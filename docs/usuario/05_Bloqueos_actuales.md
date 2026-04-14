@@ -2,8 +2,7 @@
 
 ## GitHub
 
-- falta pushear la rama oficial `codex/bootstrap-docker-migration` si aun no esta subida
-- falta poblar y pushear `C:\TFG\LOCAL\LOCALTFG` con el snapshot privado ordenado
+- falta abrir PR oficial desde `codex/bootstrap-docker-migration` hacia `integration`
 - falta configurar branch protection en `main` e `integration`
 - falta probar GHCR con push real desde Actions
 - `gh` no esta instalado en esta maquina; si se necesita automatizar repos/protecciones, instalar `gh` o exponer token local temporal fuera del repo
@@ -11,7 +10,7 @@
 ## Operativa
 
 - limpiar `C:\TFG\LOCAL`, porque ahi estan las copias accidentales `- copia`, `.venv`, `.skills`, `.playwright-mcp`, capturas y artefactos
-- mantener `LOCALTFG` como laboratorio privado, no como carpeta de copia manual
+- mantener `LOCALTFG` como laboratorio privado ya versionado, no como carpeta de copia manual
 
 ## Hardware
 

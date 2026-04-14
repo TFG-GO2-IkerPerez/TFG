@@ -2,18 +2,18 @@
 
 ## Ahora
 
-1. poblar `C:\TFG\LOCAL\LOCALTFG` desde el snapshot validado
-2. crear commits logicos en `LOCALTFG`
-3. pushear `LOCALTFG` a `https://github.com/ikerperez12/LOCALTFG.git`
-4. pushear la rama oficial `codex/bootstrap-docker-migration`
-5. abrir PR oficial hacia `integration`
+1. abrir PR oficial desde `codex/bootstrap-docker-migration` hacia `integration`
+2. revisar que Actions pase en la PR
+3. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
+4. aplicar branch protection en `main` e `integration`
+5. validar GHCR desde Actions
 
 ## Despues
 
-1. aplicar branch protection
-2. validar GHCR con Actions
-3. invitar profesores solo cuando `integration` sea estable
-4. preparar Ubuntu 22.04 nativo para `hw`
+1. invitar profesores solo cuando `integration` sea estable
+2. preparar Ubuntu 22.04 nativo para `hw`
+3. cerrar contratos con vision, brazo y orquestacion
+4. preparar primer tag `v0.1.0` cuando haya demo estable
 
 ## Si hace falta automatizar GitHub
 

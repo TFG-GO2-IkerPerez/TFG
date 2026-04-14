@@ -8,7 +8,10 @@ Validado en esta fase:
 - `docker compose -f compose/compose.yaml config`: correcto
 - `python tools/pre_push_check.py`: correcto en Windows con Docker Desktop activo
 - `scripts/validate_repo.ps1`: correcto con Docker, smoke del gateway y build de la cadena local
+- `C:\TFG\LOCAL\LOCALTFG`: poblado, validado y pusheado a `https://github.com/ikerperez12/LOCALTFG.git`
+- rama oficial `codex/bootstrap-docker-migration`: pusheada a GitHub
+- rama oficial `integration`: creada en GitHub desde `main`
 
 Bloqueo actual de infraestructura:
 
-- la validacion remota de Actions y GHCR sigue pendiente hasta tener autenticacion y primer push operativo
+- falta abrir PR hacia `integration`, ejecutar Actions y validar GHCR

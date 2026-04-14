@@ -2,7 +2,7 @@
 
 Repositorio oficial del TFG para control por voz, orquestacion ROS 2 y futura integracion con `Go2W + D1`.
 
-La rama oficial deja de tomar `WSL2 + Jazzy` como estrategia canónica. A partir de este bootstrap, el modelo soportado es:
+La rama oficial deja de tomar `WSL2 + Jazzy` como estrategia canonica. A partir de este bootstrap, el modelo soportado es:
 
 - `Windows + Docker Desktop + backend Linux interno` para `dev`, `voice` y `sim`
 - `Ubuntu 22.04 nativo + Docker Engine` para `hw`
@@ -102,7 +102,7 @@ Ya esta dentro del repo oficial:
 
 Pendiente por cerrar manualmente:
 
-- poblar y pushear el repo privado `LOCALTFG`
+- abrir PR oficial hacia `integration`
 - aplicar protecciones de rama en GitHub
 - publicar la primera imagen estable en GHCR
 - validar `hw` con `Go2W + D1` reales

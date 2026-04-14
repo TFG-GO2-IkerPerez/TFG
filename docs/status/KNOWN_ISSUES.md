@@ -1,5 +1,5 @@
 # Known Issues
 
-- `LOCALTFG` existe, pero falta poblarlo y pushearlo con commits ordenados
+- falta abrir PR oficial hacia `integration`
 - GHCR todavia no se ha probado con push real
 - el perfil `hw` no esta validado contra robot real

@@ -11,5 +11,5 @@
 
 - dependencias Unitree aun no probadas en build real aqui
 - el perfil `hw` necesita prueba de red real
-- falta poblar y pushear `LOCALTFG` para completar el flujo dual
+- falta abrir PR oficial y validar Actions/GHCR para completar el flujo dual
 - la parte de hardware sigue por delante de los mocks del resto del equipo
