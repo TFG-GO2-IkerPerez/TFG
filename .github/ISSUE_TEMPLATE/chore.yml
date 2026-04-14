@@ -1,0 +1,29 @@
+name: Chore
+description: Tarea tecnica, documentacion o mantenimiento.
+title: "chore: "
+labels: ["chore"]
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objetivo
+      description: Que debe quedar hecho.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptacion
+      description: Lista de comprobaciones objetivas.
+      placeholder: |
+        - ...
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notas
+      description: Riesgos, dependencias o bloqueos.
+    validations:
+      required: false

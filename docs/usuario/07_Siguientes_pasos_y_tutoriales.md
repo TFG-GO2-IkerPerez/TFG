@@ -20,8 +20,14 @@
 Ruta recomendada:
 
 ```powershell
-winget install --id GitHub.cli
 gh auth login
 ```
 
 No guardar tokens en el repositorio.
+
+Cuando `gh` exista:
+
+```powershell
+.\scripts\create_bootstrap_pr.ps1 -Draft
+.\scripts\configure_github_repo.ps1 -Apply
+```

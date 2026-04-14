@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentacion operativa
+    url: https://github.com/TFG-GO2-IkerPerez/TFG/tree/main/docs
+    about: Revisa primero la documentacion viva del proyecto.
