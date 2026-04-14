@@ -2,10 +2,9 @@
 
 ## GitHub
 
-- la PR oficial `#1` ya existe como `draft` desde `promote/bootstrap-docker-migration` hacia `integration`
-- falta revisar el resultado del workflow `validate` de la PR `#1`
-- falta probar GHCR con push real desde Actions
 - `gh` ya esta instalado y autenticado en esta maquina, pero los scripts deben autodetectarlo aunque no este en PATH
+- si quieres listar paquetes o versiones GHCR desde `gh`, el token actual necesita `read:packages`
+- cuando exista al menos un segundo revisor humano estable, conviene subir `main` a 1 aprobacion obligatoria
 
 ## Operativa
 

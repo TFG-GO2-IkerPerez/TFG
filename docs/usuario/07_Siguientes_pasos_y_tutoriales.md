@@ -2,22 +2,19 @@
 
 ## Ahora
 
-1. revisar `gh pr checks 1 --repo TFG-GO2-IkerPerez/TFG`
-2. si la PR `#1` queda verde, decidir cuando quitar el draft y pasarla a `ready`
-3. hacer merge a `integration`
-4. validar GHCR tras `integration`
-5. promover `integration -> main`
-6. validar GHCR tras `main`
-7. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
-8. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
+1. verificar desde GitHub que los workflows de `integration` y `main` ya terminaron en verde
+2. si quieres inspeccionar paquetes GHCR desde CLI, renovar `gh auth login` con scope `read:packages`
+3. recuperar Docker Desktop local y repetir `.\scripts\validate_repo.ps1` si quieres validacion end-to-end tambien en esta sesion
+4. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
+5. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
 
 ## Despues
 
-1. invitar profesores solo cuando `integration` sea estable
+1. invitar profesores cuando quieras abrir revision externa del repo estable
 2. preparar Ubuntu 22.04 nativo para `hw`
 3. cerrar contratos con vision, brazo y orquestacion
-4. preparar primer tag `v0.1.0` cuando haya demo estable
-5. endurecer `main` a 1 aprobacion obligatoria cuando exista al menos un segundo revisor humano
+4. endurecer `main` a 1 aprobacion obligatoria cuando exista al menos un segundo revisor humano
+5. preparar primer tag `v0.1.0` cuando haya demo estable
 
 ## Si hace falta automatizar GitHub
 
@@ -32,9 +29,8 @@ No guardar tokens en el repositorio.
 Con la autenticacion ya resuelta:
 
 ```powershell
-& "C:\Program Files\GitHub CLI\gh.exe" pr checks 1 --repo TFG-GO2-IkerPerez/TFG
-& "C:\Program Files\GitHub CLI\gh.exe" pr ready 1 --repo TFG-GO2-IkerPerez/TFG
-& "C:\Program Files\GitHub CLI\gh.exe" pr merge 1 --repo TFG-GO2-IkerPerez/TFG --squash --delete-branch=false
+& "C:\Program Files\GitHub CLI\gh.exe" run list --repo TFG-GO2-IkerPerez/TFG --limit 6
+& "C:\Program Files\GitHub CLI\gh.exe" pr list --repo TFG-GO2-IkerPerez/TFG --state all
 .\scripts\configure_github_repo.ps1 -Apply
 ```
 
