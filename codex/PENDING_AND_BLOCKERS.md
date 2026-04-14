@@ -6,6 +6,7 @@
 - Official branch `codex/bootstrap-docker-migration` is pushed.
 - Official `integration` branch exists.
 - Clean the accidental copies in `C:\TFG\LOCAL` separately from the real repo.
+- Do not use `C:\TFG\LOCAL` parent as a Git repo; old Git metadata was moved to local quarantine.
 - Open the official PR from `codex/bootstrap-docker-migration` to `integration`.
 - Apply branch protection in the official repository.
 - Publish the first image flow to GHCR.

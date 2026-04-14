@@ -9,7 +9,8 @@
 
 ## Operativa
 
-- limpiar `C:\TFG\LOCAL`, porque ahi estan las copias accidentales `- copia`, `.venv`, `.skills`, `.playwright-mcp`, capturas y artefactos
+- limpiar `C:\TFG\LOCAL`, porque ahi siguen las copias accidentales `- copia`, `.venv`, `.skills`, `.playwright-mcp`, capturas y artefactos
+- no usar `C:\TFG\LOCAL` padre como repo; el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`
 - mantener `LOCALTFG` como laboratorio privado ya versionado, no como carpeta de copia manual
 
 ## Hardware
