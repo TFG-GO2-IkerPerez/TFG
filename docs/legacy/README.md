@@ -1,14 +1,11 @@
 # Legacy
 
-Esta carpeta conserva la documentacion previa del proyecto basada en:
+El repo oficial no conserva el snapshot completo de la etapa `WSL2 + ROS 2 Jazzy`.
 
-- `WSL2`
-- `Ubuntu 24.04`
-- `ROS 2 Jazzy`
-- scripts auxiliares de HTTPS/Tailscale y lanzadores WSL
+Motivo:
 
-Se mantiene por trazabilidad, no como ruta canónica de desarrollo compartido.
+- no es la ruta canonica actual
+- contiene material experimental y scripts no homologados para el flujo oficial
+- el repo que revisaran profesores debe quedarse centrado en Docker, Ubuntu 22.04, ROS 2 Humble y contratos operativos
 
-Snapshot archivado:
-
-- [local_wsl_jazzy/README.md](local_wsl_jazzy/README.md)
+La trazabilidad completa queda en el laboratorio privado `LOCALTFG` y en la cuarentena local de `C:\TFG\LOCAL`, no en el repo oficial compartido.

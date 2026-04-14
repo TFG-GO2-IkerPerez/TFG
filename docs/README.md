@@ -10,4 +10,4 @@
 
 ## Legacy
 
-La etapa anterior basada en `WSL2 + Ubuntu 24.04 + ROS 2 Jazzy` queda congelada en [legacy/README.md](legacy/README.md). No es la referencia oficial para nuevas decisiones de arquitectura.
+La etapa anterior basada en `WSL2 + Ubuntu 24.04 + ROS 2 Jazzy` queda fuera del snapshot oficial compartido. La politica de limpieza esta en [legacy/README.md](legacy/README.md).

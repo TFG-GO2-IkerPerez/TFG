@@ -13,6 +13,7 @@
 - revisar `_git_metadata_quarantine_20260414` antes de borrarlo definitivamente
 - no usar `C:\TFG\LOCAL` padre como repo; el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`
 - mantener `LOCALTFG` como laboratorio privado ya versionado, no como carpeta de copia manual
+- mantener fuera del repo oficial material legacy, PDFs, pruebas no homologadas y scripts WSL/Jazzy
 
 ## Hardware
 

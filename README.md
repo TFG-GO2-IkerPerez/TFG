@@ -83,7 +83,7 @@ Perfiles de Compose:
 - estado actual: [docs/status/README.md](docs/status/README.md)
 - tareas manuales del usuario: [docs/usuario/README.md](docs/usuario/README.md)
 - gobierno del repo: [docs/governance/README.md](docs/governance/README.md)
-- etapa archivada `WSL/Jazzy`: [docs/legacy/README.md](docs/legacy/README.md)
+- politica de material legacy: [docs/legacy/README.md](docs/legacy/README.md)
 - continuidad de sesion de Codex: [codex/README.md](codex/README.md)
 
 ## Estado actual
