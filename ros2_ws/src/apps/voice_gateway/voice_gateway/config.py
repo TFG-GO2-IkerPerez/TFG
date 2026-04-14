@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class GatewaySettings:
+    transcriber_backend: str
+    language: str
+    faster_whisper_model: str
+    faster_whisper_device: str
+    faster_whisper_compute_type: str
+    vosk_model_path: str
+    vosk_sample_rate_hz: int
+    use_ros_orchestrator: bool
+    ros_service_name: str
+    static_dir: Path
+    command_log_path: Path
+    activity_root: Path
+    activity_recent_limit: int
+
+
+def get_settings() -> GatewaySettings:
+    package_dir = Path(__file__).resolve().parent
+    repo_root = package_dir.parents[4]
+    return GatewaySettings(
+        transcriber_backend=os.getenv("VOICE_GATEWAY_TRANSCRIBER", "mock"),
+        language=os.getenv("VOICE_GATEWAY_LANGUAGE", "es"),
+        faster_whisper_model=os.getenv("VOICE_GATEWAY_FASTER_WHISPER_MODEL", "small"),
+        faster_whisper_device=os.getenv("VOICE_GATEWAY_FASTER_WHISPER_DEVICE", "auto"),
+        faster_whisper_compute_type=os.getenv(
+            "VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE", "int8"
+        ),
+        vosk_model_path=os.getenv("VOICE_GATEWAY_VOSK_MODEL_PATH", ""),
+        vosk_sample_rate_hz=int(
+            os.getenv("VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ", "16000")
+        ),
+        use_ros_orchestrator=os.getenv(
+            "VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "0"
+        ).lower()
+        in {"1", "true", "yes"},
+        ros_service_name=os.getenv(
+            "VOICE_GATEWAY_ROS_SERVICE_NAME", "/hri/submit_high_level_command"
+        ),
+        static_dir=package_dir / "static",
+        command_log_path=repo_root / "var" / "mock_hw" / "command_log.jsonl",
+        activity_root=Path(
+            os.getenv(
+                "VOICE_GATEWAY_ACTIVITY_ROOT",
+                str(repo_root / "var" / "voice_gateway_activity"),
+            )
+        ).expanduser(),
+        activity_recent_limit=int(
+            os.getenv("VOICE_GATEWAY_ACTIVITY_RECENT_LIMIT", "12")
+        ),
+    )

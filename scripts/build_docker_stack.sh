@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+source_repo_url="${SOURCE_REPO_URL:-https://github.com/TFG-GO2-IkerPerez/TFG}"
+project_image_source_label="org.opencontainers.image.source=${source_repo_url}"
+compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
+vcs_ref="${VCS_REF:-local}"
+version_tag="${VERSION_TAG:-local}"
+host_uid="${TFG_UID:-$(id -u 2>/dev/null || echo 1000)}"
+host_gid="${TFG_GID:-$(id -g 2>/dev/null || echo 1000)}"
+compose_file="${repo_root}/compose/compose.yaml"
+stop_compose_project=0
+down_stack_script="${repo_root}/scripts/down_tfg_stack.sh"
+
+if [[ "${1:-}" == "--stop-compose-project" ]]; then
+  stop_compose_project=1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine antes de construir imagenes." >&2
+  exit 1
+fi
+
+mapfile -t tfg_containers < <(
+  {
+    docker ps -a --filter "label=${project_image_source_label}" --format "{{.Names}}"
+    docker ps -a --filter "label=com.docker.compose.project=${compose_project_name}" --format "{{.Names}}"
+  } | awk 'NF && !seen[$0]++'
+)
+if (( ${#tfg_containers[@]} > 0 )); then
+  if (( stop_compose_project == 1 )); then
+    "$down_stack_script"
+  else
+    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "%s" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$down_stack_script" >&2
+    exit 1
+  fi
+fi
+
+docker build --file docker/base/Dockerfile --tag tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+docker build --file docker/unitree/Dockerfile --tag tfg/robot-unitree:local --build-arg BASE_IMAGE=tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+docker build --file docker/dev/Dockerfile --tag tfg/robot-app-dev:local --build-arg BASE_IMAGE=tfg/robot-unitree:local --build-arg HOST_UID="$host_uid" --build-arg HOST_GID="$host_gid" --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+docker build --file docker/release/Dockerfile --tag tfg/robot-release:local --build-arg BASE_IMAGE=tfg/robot-app-dev:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+docker image prune -f --filter "label=${project_image_source_label}"
+
+echo "Cadena Docker local lista: robot-base, robot-unitree, robot-app-dev y robot-release."

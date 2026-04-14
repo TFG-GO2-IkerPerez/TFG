@@ -1,0 +1,36 @@
+name: Feature request
+description: Proponer una nueva funcionalidad o contrato.
+title: "feat: "
+labels: ["feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema
+      description: Que necesidad resuelve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+      description: Cambio esperado, modulo afectado y alcance.
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: Contratos ROS 2 afectados
+      description: Topics, servicios, acciones o mensajes.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptacion
+      placeholder: |
+        - tests actualizados
+        - mocks actualizados
+        - documentacion actualizada
+    validations:
+      required: true

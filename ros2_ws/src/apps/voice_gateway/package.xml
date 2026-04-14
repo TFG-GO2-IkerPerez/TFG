@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>voice_gateway</name>
+  <version>0.1.0</version>
+  <description>Gateway web para captura de audio y envio de comandos al stack del TFG.</description>
+  <maintainer email="tfg@example.com">TFG</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>go2_d1_interfaces</exec_depend>
+  <exec_depend>intent_parser</exec_depend>
+  <exec_depend>task_manager</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

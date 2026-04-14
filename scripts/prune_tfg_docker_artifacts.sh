@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+compose_file="${repo_root}/compose/compose.yaml"
+source_repo_url="${SOURCE_REPO_URL:-https://github.com/TFG-GO2-IkerPerez/TFG}"
+project_image_source_label="org.opencontainers.image.source=${source_repo_url}"
+compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
+stop_compose_project=0
+down_stack_script="${repo_root}/scripts/down_tfg_stack.sh"
+
+if [[ "${1:-}" == "--stop-compose-project" ]]; then
+  stop_compose_project=1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine antes de limpiar artefactos." >&2
+  exit 1
+fi
+
+if (( stop_compose_project == 1 )); then
+  "$down_stack_script"
+fi
+
+mapfile -t tfg_containers < <(
+  {
+    docker ps -a --filter "label=${project_image_source_label}" --format "{{.Names}}"
+    docker ps -a --filter "label=com.docker.compose.project=${compose_project_name}" --format "{{.Names}}"
+  } | awk 'NF && !seen[$0]++'
+)
+if (( ${#tfg_containers[@]} > 0 )); then
+  printf 'Siguen existiendo contenedores TFG (%s). La poda eliminara solo imagenes colgantes no usadas.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" >&2
+fi
+
+docker image prune -f --filter "label=${project_image_source_label}"

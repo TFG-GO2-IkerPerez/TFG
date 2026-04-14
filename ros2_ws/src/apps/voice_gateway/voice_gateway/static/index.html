@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Go2W + D1 Voice Gateway</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="top-app-bar">
+        <div class="app-title-block">
+          <p class="app-overline">Control por voz local</p>
+          <h1>Go2W + D1</h1>
+        </div>
+        <button id="refresh-status" class="icon-button" type="button" aria-label="Actualizar estado">
+          Actualizar
+        </button>
+      </header>
+
+      <section class="surface-card status-card" aria-labelledby="status-heading">
+        <div class="card-heading">
+          <div>
+            <h2 id="status-heading">Sistema listo</h2>
+          </div>
+          <span id="result-badge" class="status-pill" data-tone="idle">Sin actividad</span>
+        </div>
+        <div class="status-grid">
+          <article class="status-tile">
+            <span class="tile-label">Gateway</span>
+            <strong id="health-value">cargando...</strong>
+          </article>
+          <article class="status-tile">
+            <span class="tile-label">ASR</span>
+            <strong id="transcriber-value">-</strong>
+          </article>
+          <article class="status-tile">
+            <span class="tile-label">Canal</span>
+            <strong id="channel-value">-</strong>
+          </article>
+          <article class="status-tile">
+            <span class="tile-label">Estado</span>
+            <strong id="task-state-value">-</strong>
+          </article>
+        </div>
+        <p id="status-detail" class="supporting-text" aria-live="polite">Esperando el primer refresco.</p>
+      </section>
+
+      <section class="surface-card tab-card" aria-label="Secciones del panel">
+        <div class="tab-strip" role="tablist" aria-label="Secciones principales">
+          <button id="tab-control" class="tab-button is-active" type="button" role="tab" aria-selected="true" aria-controls="control-tab-panel">
+            Control
+          </button>
+          <button id="tab-activity" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="activity-tab-panel">
+            Actividad
+          </button>
+        </div>
+      </section>
+
+      <section id="control-tab-panel" class="tab-panel-group" role="tabpanel" aria-labelledby="tab-control">
+        <section id="voice-panel" class="surface-card primary-card" aria-labelledby="voice-heading">
+          <div class="card-heading">
+            <div>
+              <h2 id="voice-heading">Hablar</h2>
+              <p class="card-supporting">Pulsa y habla. El sistema transcribe, interpreta y valida antes de responder.</p>
+            </div>
+            <div class="inline-actions">
+              <button class="tonal-button" type="button" data-quick-command="robot, estado">Estado</button>
+              <button class="tonal-button tonal-button-danger" type="button" data-quick-command="robot, stop">STOP</button>
+            </div>
+          </div>
+          <button id="record-button" class="record-button" type="button">Mantener para hablar</button>
+          <label class="toggle-line">
+            <input id="auto-confirm" type="checkbox">
+            <span>Auto-confirmar acciones con validacion</span>
+          </label>
+          <p id="recording-status" class="supporting-text" aria-live="polite">Sin grabacion activa.</p>
+        </section>
+
+        <section class="surface-card command-card" aria-labelledby="command-heading">
+          <div class="card-heading">
+            <div>
+              <h2 id="command-heading">Herramientas</h2>
+              <p class="card-supporting">Rapido para demos repetibles. Texto para debug puntual.</p>
+            </div>
+          </div>
+          <div class="command-grid">
+            <button id="quick-mode-open" class="filled-button" type="button">Modo rapido</button>
+            <button id="toggle-text-panel" class="outlined-button" type="button" aria-expanded="false">
+              Texto
+            </button>
+          </div>
+        </section>
+
+        <section id="text-panel" class="surface-card text-card is-collapsed" aria-labelledby="text-heading" hidden>
+          <div class="card-heading">
+            <div>
+              <p class="section-kicker">Fallback</p>
+              <h2 id="text-heading">Comando por texto</h2>
+            </div>
+          </div>
+          <form id="text-command-form">
+            <label for="text-command">Comando</label>
+            <textarea
+              id="text-command"
+              name="text-command"
+              rows="4"
+              placeholder="Ejemplo: robot, avanza medio metro"
+            ></textarea>
+            <button id="send-text-button" class="filled-button" type="submit">Enviar comando</button>
+          </form>
+        </section>
+      </section>
+
+      <section id="activity-tab-panel" class="tab-panel-group" role="tabpanel" aria-labelledby="tab-activity" hidden>
+        <section class="surface-card result-card" aria-labelledby="result-heading">
+          <div class="card-heading">
+            <div>
+              <h2 id="result-heading">Ultima respuesta</h2>
+              <p class="card-supporting">Resumen de lo entendido, la decision de seguridad y la ejecucion.</p>
+            </div>
+          </div>
+          <div class="result-grid" aria-live="polite">
+            <article class="result-tile result-tile-wide">
+              <span class="tile-label">Transcripcion</span>
+              <strong id="result-transcript">Todavia no se ha enviado ningun comando.</strong>
+            </article>
+            <article class="result-tile">
+              <span class="tile-label">Accion</span>
+              <strong id="result-action">-</strong>
+            </article>
+            <article class="result-tile">
+              <span class="tile-label">Seguridad</span>
+              <strong id="result-safety">-</strong>
+            </article>
+            <article class="result-tile">
+              <span class="tile-label">Ejecucion</span>
+              <strong id="result-execution">-</strong>
+            </article>
+          </div>
+          <details class="history-disclosure">
+            <summary>Historial</summary>
+            <div class="history-panel">
+              <div class="card-heading compact-heading">
+                <div>
+                  <h3>Ultimos comandos</h3>
+                </div>
+                <button id="clear-history" class="text-button" type="button">Limpiar</button>
+              </div>
+              <div id="history-list" class="history-list" aria-live="polite">
+                <p class="history-empty">Todavia no hay comandos guardados.</p>
+              </div>
+            </div>
+          </details>
+          <details class="history-disclosure">
+            <summary>Trazas recientes</summary>
+            <div class="history-panel">
+              <div class="card-heading compact-heading">
+                <div>
+                  <h3>Audio y payload</h3>
+                </div>
+                <button id="refresh-activity-feed" class="text-button" type="button">Actualizar</button>
+              </div>
+              <div id="activity-feed-list" class="activity-feed-list" aria-live="polite">
+                <p class="history-empty">Todavia no hay actividad registrada.</p>
+              </div>
+            </div>
+          </details>
+          <details class="raw-output">
+            <summary>Payload tecnico</summary>
+            <pre id="result-output">Todavia no se ha enviado ningun comando.</pre>
+          </details>
+        </section>
+      </section>
+    </main>
+
+    <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+    <aside id="quick-mode-sheet" class="quick-mode-sheet" hidden aria-hidden="true" aria-labelledby="quick-mode-heading">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="card-heading">
+        <div>
+          <h2 id="quick-mode-heading">Acciones preescritas</h2>
+          <p class="card-supporting">Selecciona categoria y lanza ordenes tactiles sin ocupar la pantalla principal.</p>
+        </div>
+        <button id="quick-mode-close" class="text-button" type="button">Cerrar</button>
+      </div>
+      <div class="sheet-category-strip" role="tablist" aria-label="Categorias del modo rapido">
+        <button id="quick-category-base" class="sheet-category-button is-active" type="button" role="tab" aria-selected="true" aria-controls="quick-category-panel-base">Base</button>
+        <button id="quick-category-arm" class="sheet-category-button" type="button" role="tab" aria-selected="false" aria-controls="quick-category-panel-arm">Brazo</button>
+        <button id="quick-category-system" class="sheet-category-button" type="button" role="tab" aria-selected="false" aria-controls="quick-category-panel-system">Sistema</button>
+      </div>
+      <section id="quick-category-panel-base" class="sheet-panel" role="tabpanel" aria-labelledby="quick-category-base">
+        <div class="sheet-grid">
+          <button class="quick-action" type="button" data-quick-command="robot, avanza medio metro">Avanza 0.5 m</button>
+          <button class="quick-action" type="button" data-quick-command="robot, retrocede medio metro">Retrocede 0.5 m</button>
+          <button class="quick-action" type="button" data-quick-command="robot, gira 90 grados a la izquierda">Gira 90 izq</button>
+          <button class="quick-action" type="button" data-quick-command="robot, gira 90 grados a la derecha">Gira 90 der</button>
+        </div>
+      </section>
+      <section id="quick-category-panel-arm" class="sheet-panel" role="tabpanel" aria-labelledby="quick-category-arm" hidden>
+        <div class="sheet-grid">
+          <button class="quick-action" type="button" data-quick-command="robot, sube brazo">Sube brazo</button>
+          <button class="quick-action" type="button" data-quick-command="robot, guarda brazo">Guarda brazo</button>
+          <button class="quick-action" type="button" data-quick-command="robot, abre pinza">Abre pinza</button>
+          <button class="quick-action" type="button" data-quick-command="robot, cierra pinza">Cierra pinza</button>
+        </div>
+      </section>
+      <section id="quick-category-panel-system" class="sheet-panel" role="tabpanel" aria-labelledby="quick-category-system" hidden>
+        <div class="sheet-grid">
+          <button class="quick-action" type="button" data-quick-command="robot, estado">Estado</button>
+          <button class="quick-action" type="button" data-quick-command="robot, inspecciona la zona frontal">Inspeccion frontal</button>
+          <button class="quick-action quick-action-danger" type="button" data-quick-command="robot, stop">STOP</button>
+        </div>
+      </section>
+    </aside>
+
+    <nav class="bottom-dock" aria-label="Navegacion rapida">
+      <button class="dock-button" type="button" data-quick-command="robot, estado">Estado</button>
+      <button id="dock-quick-mode" class="dock-button dock-button-primary" type="button">Rapido</button>
+      <button id="dock-text" class="dock-button" type="button">Texto</button>
+      <button class="dock-button dock-button-danger" type="button" data-quick-command="robot, stop">STOP</button>
+    </nav>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>
