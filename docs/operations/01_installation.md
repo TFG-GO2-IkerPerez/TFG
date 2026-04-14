@@ -20,12 +20,14 @@
 
 ```powershell
 .\scripts\bootstrap_dev.ps1
+.\scripts\docker_image_inventory.ps1
 ```
 
 ### Bash
 
 ```bash
 ./scripts/bootstrap_dev.sh
+./scripts/docker_image_inventory.sh
 ```
 
 ## Que deja preparado
@@ -41,4 +43,19 @@ El manifiesto [deps/robot.repos](C:\TFG\TFG\deps\robot.repos) fija las fuentes e
 
 ```bash
 ./scripts/bootstrap_deps.sh
+```
+
+## Higiene Docker
+
+Si aparecen imagenes `<none>` del proyecto TFG, primero revisa el inventario y despues limpia solo los residuos del proyecto:
+
+```powershell
+.\scripts\docker_image_inventory.ps1
+.\scripts\prune_tfg_docker_artifacts.ps1
+```
+
+Si necesitas reconstruir mientras hay contenedores TFG presentes:
+
+```powershell
+.\scripts\build_docker_stack.ps1 -StopComposeProject
 ```

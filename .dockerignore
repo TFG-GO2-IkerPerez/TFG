@@ -11,8 +11,5 @@ tools/legacy_wsl
 ros2_ws/build
 ros2_ws/install
 ros2_ws/log
-var/bootstrap/*
-var/wheels/*
-var/voice_gateway_activity/*
-!var/voice_gateway_activity/.gitkeep
+var/
 ui-mobile-*.png

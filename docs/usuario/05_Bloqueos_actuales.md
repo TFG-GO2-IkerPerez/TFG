@@ -14,6 +14,8 @@
 - no usar `C:\TFG\LOCAL` padre como repo; el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`
 - mantener `LOCALTFG` como laboratorio privado ya versionado, no como carpeta de copia manual
 - mantener fuera del repo oficial material legacy, PDFs, pruebas no homologadas y scripts WSL/Jazzy
+- si reaparecen imagenes Docker `<none>` del proyecto, usar `scripts\docker_image_inventory.ps1` y `scripts\prune_tfg_docker_artifacts.ps1`; no ejecutar podas globales sin revisar el inventario
+- la cadena Docker ya esta saneada, pero sigue pendiente una futura optimizacion de tamano para separar mejor `robot-release` de `robot-app-dev`
 
 ## Hardware
 

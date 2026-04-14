@@ -57,6 +57,26 @@ make sim-up
 make test
 ```
 
+## Mantenimiento Docker
+
+Inventario rapido:
+
+```powershell
+.\scripts\docker_image_inventory.ps1
+```
+
+Limpieza segura de residuos del proyecto:
+
+```powershell
+.\scripts\prune_tfg_docker_artifacts.ps1
+```
+
+Si necesitas reconstruir con el stack TFG levantado, baja primero Compose o usa:
+
+```powershell
+.\scripts\build_docker_stack.ps1 -StopComposeProject
+```
+
 ## Imagenes y perfiles
 
 Imagenes locales:
@@ -93,6 +113,7 @@ Ya esta dentro del repo oficial:
 - paquetes ROS 2 migrados desde `LOCAL`
 - manifiesto `deps/robot.repos`
 - cadena Docker reproducible
+- inventario y poda selectiva de artefactos Docker TFG
 - Compose con perfiles
 - hooks `pre-commit` y `pre-push`
 - workflows base para PR, `integration`, `main` y `release`

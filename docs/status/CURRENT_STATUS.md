@@ -8,6 +8,8 @@ Validado en esta fase:
 - `docker compose -f compose/compose.yaml config`: correcto
 - `python tools/pre_push_check.py`: correcto en Windows con Docker Desktop activo
 - `scripts/validate_repo.ps1`: correcto con Docker, smoke del gateway y build de la cadena local
+- scripts de higiene Docker preparados para inventario y poda selectiva de residuos TFG
+- cadena local auditada: 4 imagenes `tfg/*` etiquetadas y sin residuos `<none>` tras el saneamiento
 - `C:\TFG\LOCAL\LOCALTFG`: poblado, validado y pusheado a `https://github.com/ikerperez12/LOCALTFG.git`
 - rama oficial `promote/bootstrap-docker-migration`: preparada para PR hacia `integration`
 - rama oficial `integration`: creada en GitHub desde `main`
@@ -18,3 +20,7 @@ Validado en esta fase:
 Bloqueo actual de infraestructura:
 
 - falta abrir PR hacia `integration`, ejecutar Actions y validar GHCR
+
+Observacion tecnica abierta:
+
+- `robot-release` sigue teniendo un peso cercano a `robot-app-dev`; el bootstrap es correcto, pero la optimizacion de tamano queda como mejora posterior no bloqueante

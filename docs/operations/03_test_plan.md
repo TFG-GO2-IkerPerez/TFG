@@ -11,6 +11,7 @@
 - build de la cadena de imagenes
 - `docker compose config`
 - smoke del gateway mock
+- inventario de imagenes TFG y poda selectiva de residuos `<none>`
 
 ## Nivel 3. ROS 2
 

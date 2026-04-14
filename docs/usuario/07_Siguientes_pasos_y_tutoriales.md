@@ -7,6 +7,7 @@
 3. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
 4. aplicar branch protection en `main` e `integration`
 5. validar GHCR desde Actions
+6. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
 
 ## Despues
 
@@ -30,4 +31,24 @@ Cuando `gh` exista:
 ```powershell
 .\scripts\create_bootstrap_pr.ps1 -Draft
 .\scripts\configure_github_repo.ps1 -Apply
+```
+
+## Si Docker deja residuos del proyecto
+
+Inventario:
+
+```powershell
+.\scripts\docker_image_inventory.ps1
+```
+
+Poda selectiva:
+
+```powershell
+.\scripts\prune_tfg_docker_artifacts.ps1
+```
+
+Reconstruccion cerrando el stack TFG:
+
+```powershell
+.\scripts\build_docker_stack.ps1 -StopComposeProject
 ```
