@@ -21,7 +21,12 @@ El repo `LOCALTFG` ya existe y esta limpio, pero al detectarlo solo contenia `.g
 
 ## Nota de gobierno actual
 
-El repo oficial sigue privado, pero la org esta en plan `free`. Si se quiere branch protection real sobre `main` e `integration`, el repo oficial tendra que hacerse publico o la org subir de plan.
+- el repo oficial ya esta en `PUBLIC`
+- la proteccion real ya esta aplicada en `main` e `integration`
+- en modo bootstrap:
+  - `integration` exige PR y `validate`
+  - `main` exige PR y `validate`
+- cuando haya revisores humanos estables, `main` debe subir a 1 aprobacion obligatoria
 
 ## Remotos recomendados
 

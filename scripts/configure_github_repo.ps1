@@ -46,7 +46,12 @@ function Invoke-Gh {
 }
 
 Write-Host "Configuracion objetivo para $Repository"
-Write-Host "Modo dry-run. Usa -Apply para ejecutar cambios reales."
+if ($Apply) {
+    Write-Host "Modo apply."
+}
+else {
+    Write-Host "Modo dry-run. Usa -Apply para ejecutar cambios reales."
+}
 
 Invoke-Gh -GhArgs @(
     "repo", "edit", $Repository,
@@ -55,9 +60,9 @@ Invoke-Gh -GhArgs @(
     "--enable-wiki=false",
     "--delete-branch-on-merge=true",
     "--enable-auto-merge=false",
-    "--allow-merge-commit=false",
-    "--allow-rebase-merge=false",
-    "--allow-squash-merge=true"
+    "--enable-merge-commit=false",
+    "--enable-rebase-merge=false",
+    "--enable-squash-merge=true"
 )
 
 $labels = @(
@@ -90,7 +95,7 @@ foreach ($branch in $Branches) {
         required_pull_request_reviews = @{
             dismiss_stale_reviews           = $true
             require_code_owner_reviews      = $false
-            required_approving_review_count = 1
+            required_approving_review_count = 0
         }
         restrictions                   = $null
         required_linear_history        = $false
@@ -100,7 +105,8 @@ foreach ($branch in $Branches) {
 
     $tmp = New-TemporaryFile
     try {
-        Set-Content -LiteralPath $tmp -Value $body -Encoding UTF8
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($tmp, $body, $utf8NoBom)
         Invoke-Gh -GhArgs @(
             "api",
             "--method", "PUT",

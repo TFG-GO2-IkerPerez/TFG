@@ -48,9 +48,9 @@ run repo edit "$repository" \
   --enable-wiki=false \
   --delete-branch-on-merge=true \
   --enable-auto-merge=false \
-  --allow-merge-commit=false \
-  --allow-rebase-merge=false \
-  --allow-squash-merge=true
+  --enable-merge-commit=false \
+  --enable-rebase-merge=false \
+  --enable-squash-merge=true
 
 labels=(
   "bug|d73a4a|Fallo reproducible"
@@ -83,7 +83,7 @@ for branch in "${branches[@]}"; do
   "required_pull_request_reviews": {
     "dismiss_stale_reviews": true,
     "require_code_owner_reviews": false,
-    "required_approving_review_count": 1
+    "required_approving_review_count": 0
   },
   "restrictions": null,
   "required_linear_history": false,
