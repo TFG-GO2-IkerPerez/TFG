@@ -3,9 +3,10 @@
 ## GitHub
 
 - falta abrir PR oficial desde `promote/bootstrap-docker-migration` hacia `integration`
-- falta configurar branch protection en `main` e `integration`
+- el repo oficial sigue privado y la org esta en plan `free`; para aplicar branch protection real primero hay que hacerlo publico o subir de plan
+- tras hacerlo publico, falta configurar branch protection en `main` e `integration`
 - falta probar GHCR con push real desde Actions
-- `gh` no esta instalado en esta maquina; si se necesita automatizar repos/protecciones, instalar `gh` o exponer token local temporal fuera del repo
+- `gh` ya esta instalado y autenticado en esta maquina, pero los scripts deben autodetectarlo aunque no este en PATH
 
 ## Operativa
 

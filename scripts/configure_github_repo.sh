@@ -5,16 +5,37 @@ repository="${1:-TFG-GO2-IkerPerez/TFG}"
 mode="${2:-dry-run}"
 branches=("main" "integration")
 
-if ! command -v gh >/dev/null 2>&1; then
-  echo "GitHub CLI 'gh' no esta instalado." >&2
-  echo "Instala GitHub CLI y autentica: gh auth login" >&2
+resolve_gh() {
+  if command -v gh >/dev/null 2>&1; then
+    command -v gh
+    return 0
+  fi
+  if [[ -x "/c/Program Files/GitHub CLI/gh.exe" ]]; then
+    echo "/c/Program Files/GitHub CLI/gh.exe"
+    return 0
+  fi
+  if [[ -x "/mnt/c/Program Files/GitHub CLI/gh.exe" ]]; then
+    echo "/mnt/c/Program Files/GitHub CLI/gh.exe"
+    return 0
+  fi
+  return 1
+}
+
+if ! gh_bin="$(resolve_gh)"; then
+  echo "GitHub CLI 'gh' no esta instalado ni accesible." >&2
+  echo "Instala GitHub CLI o anadelo al PATH antes de continuar." >&2
+  exit 1
+fi
+
+if ! "$gh_bin" auth status >/dev/null 2>&1; then
+  echo "GitHub CLI esta instalado pero no autenticado. Ejecuta: gh auth login" >&2
   exit 1
 fi
 
 run() {
-  echo "+ gh $*"
+  echo "+ ${gh_bin} $*"
   if [[ "$mode" == "apply" ]]; then
-    gh "$@"
+    "$gh_bin" "$@"
   fi
 }
 

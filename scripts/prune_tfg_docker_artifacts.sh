@@ -7,7 +7,7 @@ source_repo_url="${SOURCE_REPO_URL:-https://github.com/TFG-GO2-IkerPerez/TFG}"
 project_image_source_label="org.opencontainers.image.source=${source_repo_url}"
 compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
 stop_compose_project=0
-compose_profiles=(dev voice sim hw asr-whisper asr-vosk)
+down_stack_script="${repo_root}/scripts/down_tfg_stack.sh"
 
 if [[ "${1:-}" == "--stop-compose-project" ]]; then
   stop_compose_project=1
@@ -19,14 +19,7 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 if (( stop_compose_project == 1 )); then
-  docker compose -f "$compose_file" \
-    --profile "${compose_profiles[0]}" \
-    --profile "${compose_profiles[1]}" \
-    --profile "${compose_profiles[2]}" \
-    --profile "${compose_profiles[3]}" \
-    --profile "${compose_profiles[4]}" \
-    --profile "${compose_profiles[5]}" \
-    down --remove-orphans
+  "$down_stack_script"
 fi
 
 mapfile -t tfg_containers < <(

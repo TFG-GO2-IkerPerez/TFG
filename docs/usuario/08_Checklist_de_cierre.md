@@ -2,6 +2,7 @@
 
 ## Antes de invitar profesores
 
+- repo oficial publico y revisable
 - `main` e `integration` protegidas
 - CI de PR pasando
 - GHCR publicando `integration` y `stable`

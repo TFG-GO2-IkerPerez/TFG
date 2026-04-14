@@ -11,6 +11,7 @@ $packagePaths = @(
 )
 $filesToCompile = Get-ChildItem -Recurse -File -Include *.py (Join-Path $repoRoot "ros2_ws\src"), (Join-Path $repoRoot "tests"), (Join-Path $repoRoot "scripts"), (Join-Path $repoRoot "tools") | Select-Object -ExpandProperty FullName
 $composeFile = Join-Path $repoRoot "compose\compose.yaml"
+$downStackScript = Join-Path $PSScriptRoot "down_tfg_stack.ps1"
 
 $env:PYTHONPATH = ($packagePaths -join ";")
 $env:PYTHONDONTWRITEBYTECODE = "1"
@@ -46,6 +47,11 @@ try {
     exit $LASTEXITCODE
 }
 finally {
-    docker compose -f $composeFile down --remove-orphans | Out-Null
+    try {
+        & $downStackScript | Out-Null
+    }
+    catch {
+        Write-Warning "No se pudo ejecutar el teardown Docker en cleanup: $($_.Exception.Message)"
+    }
     & (Join-Path $PSScriptRoot "clean_repo.ps1")
 }

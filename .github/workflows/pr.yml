@@ -57,4 +57,4 @@ jobs:
         shell: bash
       - name: Teardown
         if: always()
-        run: docker compose -f compose/compose.yaml down --remove-orphans
+        run: bash ./scripts/down_tfg_stack.sh

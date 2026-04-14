@@ -6,8 +6,29 @@ head_branch="${2:-promote/bootstrap-docker-migration}"
 base_branch="${3:-integration}"
 draft_flag="${4:-}"
 
-if ! command -v gh >/dev/null 2>&1; then
-  echo "GitHub CLI 'gh' no esta instalado. Instala GitHub CLI y ejecuta gh auth login." >&2
+resolve_gh() {
+  if command -v gh >/dev/null 2>&1; then
+    command -v gh
+    return 0
+  fi
+  if [[ -x "/c/Program Files/GitHub CLI/gh.exe" ]]; then
+    echo "/c/Program Files/GitHub CLI/gh.exe"
+    return 0
+  fi
+  if [[ -x "/mnt/c/Program Files/GitHub CLI/gh.exe" ]]; then
+    echo "/mnt/c/Program Files/GitHub CLI/gh.exe"
+    return 0
+  fi
+  return 1
+}
+
+if ! gh_bin="$(resolve_gh)"; then
+  echo "GitHub CLI 'gh' no esta instalado ni accesible. Instala GitHub CLI o anadelo al PATH." >&2
+  exit 1
+fi
+
+if ! "$gh_bin" auth status >/dev/null 2>&1; then
+  echo "GitHub CLI esta instalado pero no autenticado. Ejecuta: gh auth login" >&2
   exit 1
 fi
 
@@ -46,4 +67,4 @@ if [[ "$draft_flag" == "--draft" ]]; then
   args+=(--draft)
 fi
 
-gh "${args[@]}"
+"$gh_bin" "${args[@]}"

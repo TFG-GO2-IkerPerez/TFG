@@ -25,7 +25,7 @@ hw-up:
 	./scripts/run_hw_stack.sh
 
 down:
-	TFG_REPO_ROOT=$$(pwd) docker compose -f compose/compose.yaml down --remove-orphans
+	./scripts/down_tfg_stack.sh
 
 test:
 	./scripts/validate_repo.sh

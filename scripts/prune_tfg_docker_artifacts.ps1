@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $repoRoot "compose\compose.yaml"
-$composeProfiles = @("dev", "voice", "sim", "hw", "asr-whisper", "asr-vosk")
+$downStackScript = Join-Path $PSScriptRoot "down_tfg_stack.ps1"
 $composeProjectName = if ($env:TFG_COMPOSE_PROJECT) { $env:TFG_COMPOSE_PROJECT } else { "tfg-go2" }
 $sourceRepoUrl = if ($env:SOURCE_REPO_URL) { $env:SOURCE_REPO_URL } else { "https://github.com/TFG-GO2-IkerPerez/TFG" }
 $projectImageSourceLabel = "org.opencontainers.image.source=$sourceRepoUrl"
@@ -52,12 +52,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($StopComposeProject) {
-    $command = @("docker", "compose", "-f", $composeFile)
-    foreach ($profile in $composeProfiles) {
-        $command += @("--profile", $profile)
-    }
-    $command += @("down", "--remove-orphans")
-    Invoke-NativeChecked -Command $command
+    Invoke-NativeChecked -Command @("powershell", "-ExecutionPolicy", "Bypass", "-File", $downStackScript)
 }
 
 $containers = Get-TfgContainerNames

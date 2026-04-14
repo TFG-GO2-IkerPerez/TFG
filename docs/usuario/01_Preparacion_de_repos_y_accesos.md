@@ -19,6 +19,10 @@ El repo `LOCALTFG` ya existe y esta limpio, pero al detectarlo solo contenia `.g
 - usar commits pequenos y con Conventional Commits
 - trabajar en privado primero y promover al oficial solo snapshots limpios
 
+## Nota de gobierno actual
+
+El repo oficial sigue privado, pero la org esta en plan `free`. Si se quiere branch protection real sobre `main` e `integration`, el repo oficial tendra que hacerse publico o la org subir de plan.
+
 ## Remotos recomendados
 
 En el repo oficial se mantiene:

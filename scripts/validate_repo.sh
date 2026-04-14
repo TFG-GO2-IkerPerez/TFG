@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python_bin="$repo_root/.venv/bin/python"
 compose_file="$repo_root/compose/compose.yaml"
+down_stack_script="$repo_root/scripts/down_tfg_stack.sh"
 
 export PYTHONPATH="$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/mocks/mock_hw:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/apps/voice_gateway"
 export PYTHONDONTWRITEBYTECODE=1
@@ -14,7 +15,7 @@ export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:
 mapfile -t files_to_compile < <(find "$repo_root/ros2_ws/src" "$repo_root/tests" "$repo_root/scripts" "$repo_root/tools" -type f -name "*.py")
 
 cleanup() {
-  docker compose -f "$compose_file" down --remove-orphans >/dev/null 2>&1 || true
+  "$down_stack_script" >/dev/null 2>&1 || true
   "$repo_root/scripts/clean_repo.sh"
 }
 trap cleanup EXIT

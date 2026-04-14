@@ -20,6 +20,7 @@ Validado en esta fase:
 Bloqueo actual de infraestructura:
 
 - falta abrir PR hacia `integration`, ejecutar Actions y validar GHCR
+- la org esta en plan `free` y el repo oficial sigue `PRIVATE`; para aplicar branch protection real hay que hacerlo publico o subir de plan
 
 Observacion tecnica abierta:
 

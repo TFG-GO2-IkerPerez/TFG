@@ -25,5 +25,5 @@ Solo en Ubuntu 22.04 nativo:
 ## Parada
 
 ```bash
-docker compose -f compose/compose.yaml down --remove-orphans
+./scripts/down_tfg_stack.sh
 ```

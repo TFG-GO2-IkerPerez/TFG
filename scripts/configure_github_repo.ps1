@@ -6,26 +6,49 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Invoke-Gh {
-    param([string[]]$Args)
+function Resolve-GhCli {
+    $command = Get-Command gh -ErrorAction SilentlyContinue
+    if ($command) {
+        return $command.Source
+    }
 
-    Write-Host "+ gh $($Args -join ' ')"
+    $candidates = @(
+        "C:\Program Files\GitHub CLI\gh.exe",
+        (Join-Path $env:LOCALAPPDATA "Programs\GitHub CLI\gh.exe")
+    )
+
+    foreach ($candidate in $candidates) {
+        if (Test-Path $candidate) {
+            return $candidate
+        }
+    }
+
+    throw "GitHub CLI 'gh' no esta disponible. Instalalo o anadelo al PATH antes de continuar."
+}
+
+$ghCli = Resolve-GhCli
+
+& $ghCli auth status *> $null
+if ($LASTEXITCODE -ne 0) {
+    throw "GitHub CLI esta instalado pero no autenticado. Ejecuta 'gh auth login' y repite."
+}
+
+function Invoke-Gh {
+    param([string[]]$GhArgs)
+
+    Write-Host "+ $ghCli $($GhArgs -join ' ')"
     if ($Apply) {
-        & gh @Args
+        & $ghCli @GhArgs
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
     }
 }
 
-if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    throw "GitHub CLI 'gh' no esta instalado. Instala GitHub CLI y ejecuta gh auth login."
-}
-
 Write-Host "Configuracion objetivo para $Repository"
 Write-Host "Modo dry-run. Usa -Apply para ejecutar cambios reales."
 
-Invoke-Gh @(
+Invoke-Gh -GhArgs @(
     "repo", "edit", $Repository,
     "--enable-issues=true",
     "--enable-projects=true",
@@ -48,7 +71,7 @@ $labels = @(
 )
 
 foreach ($label in $labels) {
-    Invoke-Gh @(
+    Invoke-Gh -GhArgs @(
         "label", "create", $label.Name,
         "--repo", $Repository,
         "--color", $label.Color,
@@ -78,7 +101,7 @@ foreach ($branch in $Branches) {
     $tmp = New-TemporaryFile
     try {
         Set-Content -LiteralPath $tmp -Value $body -Encoding UTF8
-        Invoke-Gh @(
+        Invoke-Gh -GhArgs @(
             "api",
             "--method", "PUT",
             "-H", "Accept: application/vnd.github+json",

@@ -2,12 +2,16 @@
 
 ## Ahora
 
-1. abrir PR oficial desde `promote/bootstrap-docker-migration` hacia `integration`
+1. ejecutar `.\scripts\create_bootstrap_pr.ps1 -Draft`
 2. revisar que Actions pase en la PR
-3. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
-4. aplicar branch protection en `main` e `integration`
-5. validar GHCR desde Actions
-6. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
+3. cambiar el repo oficial a publico para habilitar branch protection real en la org free
+4. ejecutar `.\scripts\configure_github_repo.ps1 -Apply`
+5. hacer merge a `integration`
+6. validar GHCR tras `integration`
+7. promover `integration -> main`
+8. validar GHCR tras `main`
+9. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
+10. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
 
 ## Despues
 
@@ -21,12 +25,12 @@
 Ruta recomendada:
 
 ```powershell
-gh auth login
+& "C:\Program Files\GitHub CLI\gh.exe" auth status
 ```
 
 No guardar tokens en el repositorio.
 
-Cuando `gh` exista:
+Con la autenticacion ya resuelta:
 
 ```powershell
 .\scripts\create_bootstrap_pr.ps1 -Draft
