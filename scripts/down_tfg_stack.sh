@@ -9,6 +9,8 @@ docker compose -f "$compose_file" \
   --profile voice \
   --profile sim \
   --profile hw \
+  --profile release \
+  --profile hw-release \
   --profile asr-whisper \
   --profile asr-vosk \
   down --remove-orphans

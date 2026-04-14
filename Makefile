@@ -1,4 +1,4 @@
-.PHONY: bootstrap build dev-up sim-up voice-up whisper-up vosk-up hw-up down test shell
+.PHONY: bootstrap build dev-up sim-up voice-up whisper-up vosk-up hw-up release-up release-validate hw-release-up down test shell
 
 bootstrap:
 	./scripts/bootstrap_dev.sh
@@ -23,6 +23,15 @@ vosk-up:
 
 hw-up:
 	./scripts/run_hw_stack.sh
+
+release-up:
+	TFG_RELEASE_IMAGE=$${TFG_RELEASE_IMAGE:-ghcr.io/tfg-go2-ikerperez/robot-release:stable} docker compose -f compose/compose.yaml --profile release up -d voice-gateway-release
+
+release-validate:
+	./scripts/validate_ghcr_release.sh
+
+hw-release-up:
+	./scripts/run_hw_release.sh
 
 down:
 	./scripts/down_tfg_stack.sh

@@ -10,12 +10,11 @@
 - Compose con perfiles
 - hooks locales
 - workflows base de GitHub Actions
+- publicacion automatica en GHCR validada en `integration` y `main`
+- ruta de validacion por imagen publicada (`release`, `hw-release`)
 - documentacion viva y legacy separadas
 - `scripts/validate_repo.ps1` pasa completo en esta maquina
 
 ## Aun no homologado
 
-- publicacion real a GHCR
-- repo privado enlazado como remoto `origin`
-- branch protection aplicada
 - hardware real `Go2W + D1`

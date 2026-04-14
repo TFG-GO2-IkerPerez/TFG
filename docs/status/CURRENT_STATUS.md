@@ -15,6 +15,8 @@ Validado en esta fase:
 - workflow `integration`: correcto y con publicacion completada
 - PR `#2`: mergeada por `squash` hacia `main`
 - workflow `main`: correcto y con publicacion completada
+- ruta preparada para validar consumo desde GHCR con `validate_ghcr_release`
+- ruta preparada para `hw` desde imagen publicada con `run_hw_release`
 - repo oficial `TFG-GO2-IkerPerez/TFG`: publicado en GitHub como `PUBLIC`
 - branch protection aplicada en modo bootstrap:
   - `integration`: PR obligatoria y check `validate`

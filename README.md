@@ -49,6 +49,18 @@ var/                  runtime local no critico
 ./scripts/validate_repo.sh
 ```
 
+### Validacion desde GHCR
+
+```bash
+./scripts/validate_ghcr_release.sh
+```
+
+### Hardware nativo desde GHCR
+
+```bash
+./scripts/run_hw_release.sh
+```
+
 ### Makefile opcional
 
 ```bash
@@ -92,6 +104,8 @@ Perfiles de Compose:
 - `voice`
 - `sim`
 - `hw`
+- `release`
+- `hw-release`
 - `asr-whisper`
 - `asr-vosk`
 
@@ -120,9 +134,12 @@ Ya esta dentro del repo oficial:
 - pruebas Python y smoke mock
 - validacion local completa con `scripts/validate_repo.ps1`
 
+Ya validado en GitHub:
+
+- promociones `integration` y `main`
+- publicacion automatica de imagenes en GHCR
+
 Pendiente por cerrar manualmente:
 
-- abrir PR oficial hacia `integration`
-- aplicar protecciones de rama en GitHub
-- publicar la primera imagen estable en GHCR
-- validar `hw` con `Go2W + D1` reales
+- validar consumo desde GHCR en un host local con Docker activo
+- validar `hw` con `Go2W + D1` reales sobre Ubuntu 22.04 nativo
