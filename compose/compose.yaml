@@ -1,0 +1,139 @@
+name: tfg-go2
+
+x-common-env: &common-env
+  TFG_REPO_ROOT: /workspace
+  TFG_COLCON_BUILD_BASE: /opt/tfg_ws/build
+  TFG_COLCON_INSTALL_BASE: /opt/tfg_ws/install
+  TFG_COLCON_LOG_BASE: /opt/tfg_ws/log
+  PYTHONPATH: /workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/core/safety_supervisor:/workspace/ros2_ws/src/mocks/mock_hw:/workspace/ros2_ws/src/core/task_manager:/workspace/ros2_ws/src/apps/voice_gateway
+  RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+  VOICE_GATEWAY_LANGUAGE: ${VOICE_GATEWAY_LANGUAGE:-es}
+  VOICE_GATEWAY_ACTIVITY_ROOT: /workspace/var/voice_gateway_activity
+  VOICE_GATEWAY_ROS_SERVICE_NAME: /hri/submit_high_level_command
+  PRE_COMMIT_HOME: /workspace/var/cache/pre-commit
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: /workspace
+
+x-common-volumes: &common-volumes
+  - ${TFG_REPO_ROOT:-..}:/workspace
+  - ros2_build:/opt/tfg_ws/build
+  - ros2_install:/opt/tfg_ws/install
+  - ros2_log:/opt/tfg_ws/log
+  - pip_cache:/home/dev/.cache/pip
+
+x-app-service: &app-service
+  image: tfg/robot-app-dev:local
+  init: true
+  tty: true
+  stdin_open: true
+  working_dir: /workspace
+  environment:
+    <<: *common-env
+  volumes: *common-volumes
+
+services:
+  dev-shell:
+    <<: *app-service
+    profiles: ["dev"]
+    command: bash -lc "sleep infinity"
+
+  ros-mock-stack:
+    <<: *app-service
+    profiles: ["sim", "asr-whisper", "asr-vosk"]
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      cd /workspace/ros2_ws &&
+      colcon --log-base $${TFG_COLCON_LOG_BASE} build --symlink-install --build-base $${TFG_COLCON_BUILD_BASE} --install-base $${TFG_COLCON_INSTALL_BASE} --packages-up-to bringup &&
+      source $${TFG_COLCON_INSTALL_BASE}/setup.bash &&
+      ros2 launch bringup mock_voice_stack.launch.py"
+
+  voice-gateway-mock:
+    <<: *app-service
+    profiles: ["voice", "sim"]
+    environment:
+      <<: *common-env
+      VOICE_GATEWAY_TRANSCRIBER: mock
+      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: ${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-1}
+    ports:
+      - "8000:8000"
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      cd /workspace &&
+      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  voice-gateway-whisper:
+    <<: *app-service
+    profiles: ["asr-whisper"]
+    environment:
+      <<: *common-env
+      VOICE_GATEWAY_TRANSCRIBER: faster-whisper
+      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
+      VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-small}
+      VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-auto}
+      VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-int8}
+    ports:
+      - "8000:8000"
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      cd /workspace &&
+      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+
+  voice-gateway-vosk:
+    <<: *app-service
+    profiles: ["asr-vosk"]
+    environment:
+      <<: *common-env
+      VOICE_GATEWAY_TRANSCRIBER: vosk
+      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
+      VOICE_GATEWAY_VOSK_MODEL_PATH: ${VOICE_GATEWAY_VOSK_MODEL_PATH:-/workspace/models/vosk}
+      VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ: ${VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ:-16000}
+    ports:
+      - "8000:8000"
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      cd /workspace &&
+      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+
+  ros-hw-stack:
+    <<: *app-service
+    profiles: ["hw"]
+    network_mode: host
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      cd /workspace/ros2_ws &&
+      colcon --log-base $${TFG_COLCON_LOG_BASE} build --symlink-install --build-base $${TFG_COLCON_BUILD_BASE} --install-base $${TFG_COLCON_INSTALL_BASE} &&
+      source $${TFG_COLCON_INSTALL_BASE}/setup.bash &&
+      ros2 run task_manager ros_orchestrator"
+
+  voice-gateway-hw:
+    <<: *app-service
+    profiles: ["hw"]
+    network_mode: host
+    environment:
+      <<: *common-env
+      VOICE_GATEWAY_TRANSCRIBER: ${VOICE_GATEWAY_TRANSCRIBER:-mock}
+      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      cd /workspace &&
+      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  ros2_build:
+  ros2_install:
+  ros2_log:
+  pip_cache:

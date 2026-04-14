@@ -1,0 +1,13 @@
+repositories:
+  unitree_sdk2:
+    type: git
+    url: https://github.com/unitreerobotics/unitree_sdk2.git
+    version: 383865da1f7a174b0462c7cf19503ca6b76e40ab
+  unitree_sdk2_python:
+    type: git
+    url: https://github.com/unitreerobotics/unitree_sdk2_python.git
+    version: ab0d8ae2fee8e3ec337ba941d5e7fd49de5fd30a
+  unitree_ros2:
+    type: git
+    url: https://github.com/unitreerobotics/unitree_ros2.git
+    version: 3ff13ea08ec619496c2651fd21b172f7958dd5a5
