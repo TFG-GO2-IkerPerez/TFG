@@ -13,6 +13,7 @@ Validado en esta fase:
 - rama oficial `integration`: creada en GitHub desde `main`
 - remoto local `lab` configurado en `C:\TFG\TFG` hacia `https://github.com/ikerperez12/LOCALTFG.git`
 - `C:\TFG\LOCAL` padre ya no es un repo Git operativo; su metadata Git antigua quedo en cuarentena local y el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`
+- las copias accidentales del padre `C:\TFG\LOCAL` se movieron a `_legacy_parent_content_20260414` para limpieza reversible
 
 Bloqueo actual de infraestructura:
 

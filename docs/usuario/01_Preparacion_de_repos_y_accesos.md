@@ -10,7 +10,7 @@
 
 El repo `LOCALTFG` ya existe y esta limpio, pero al detectarlo solo contenia `.git` y `.gitattributes`. Se usara como laboratorio privado ordenado, no como carpeta de copia manual.
 
-`C:\TFG\LOCAL` padre no debe usarse como repo. Su metadata Git antigua se movio a cuarentena local para evitar que VS Code/Git detecten dos repos privados activos.
+`C:\TFG\LOCAL` padre no debe usarse como repo. Su metadata Git antigua se movio a cuarentena local para evitar que VS Code/Git detecten dos repos privados activos. Las copias accidentales del padre se movieron a `_legacy_parent_content_20260414`.
 
 ## Reglas
 

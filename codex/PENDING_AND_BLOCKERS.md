@@ -5,7 +5,8 @@
 - Private working repo is populated and pushed at `https://github.com/ikerperez12/LOCALTFG.git`.
 - Official branch `codex/bootstrap-docker-migration` is pushed.
 - Official `integration` branch exists.
-- Clean the accidental copies in `C:\TFG\LOCAL` separately from the real repo.
+- Review and eventually delete `C:\TFG\LOCAL\_legacy_parent_content_20260414` after confirming no needed files are missing from `LOCALTFG`.
+- Review and eventually delete `C:\TFG\LOCAL\_git_metadata_quarantine_20260414` after confirming the old parent repo is not needed.
 - Do not use `C:\TFG\LOCAL` parent as a Git repo; old Git metadata was moved to local quarantine.
 - Open the official PR from `codex/bootstrap-docker-migration` to `integration`.
 - Apply branch protection in the official repository.
