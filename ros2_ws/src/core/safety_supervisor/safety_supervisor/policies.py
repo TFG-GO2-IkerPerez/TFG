@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+from intent_parser import CommandAction, CommandTarget, HighLevelCommand
+
+
+class SafetyDecision(BaseModel):
+    allowed: bool
+    requires_confirmation: bool = False
+    safety_level: str = "ok"
+    reason: str | None = None
+
+
+class SafetySupervisor:
+    def __init__(
+        self,
+        *,
+        max_distance_m: float = 3.0,
+        max_turn_deg: float = 180.0,
+        emergency_stop_engaged: bool = False,
+    ) -> None:
+        self.max_distance_m = max_distance_m
+        self.max_turn_deg = max_turn_deg
+        self.emergency_stop_engaged = emergency_stop_engaged
+
+    def evaluate(self, command: HighLevelCommand) -> SafetyDecision:
+        if command.action == CommandAction.UNKNOWN:
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason="No se identifico una accion valida.",
+            )
+
+        if command.action == CommandAction.STOP:
+            return SafetyDecision(allowed=True)
+
+        if self.emergency_stop_engaged:
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason="El sistema esta en parada de emergencia.",
+            )
+
+        if command.target == CommandTarget.BASE:
+            return self._evaluate_base_motion(command)
+
+        if command.target == CommandTarget.ARM:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="Las acciones del brazo requieren confirmacion humana.",
+            )
+
+        if command.action == CommandAction.INSPECT:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="La inspeccion debe confirmarse antes de ejecutar hardware real.",
+            )
+
+        return SafetyDecision(allowed=True)
+
+    def _evaluate_base_motion(self, command: HighLevelCommand) -> SafetyDecision:
+        if command.action in {CommandAction.MOVE_FORWARD, CommandAction.MOVE_BACKWARD}:
+            distance = float(command.parameters.get("distance_m", 0.0))
+            if distance <= 0:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason="La distancia no es valida.",
+                )
+            if distance > self.max_distance_m:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=f"La distancia supera el maximo permitido ({self.max_distance_m} m).",
+                )
+            if distance > 1.5:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    safety_level="confirm",
+                    reason="Los desplazamientos largos deben confirmarse.",
+                )
+            return SafetyDecision(allowed=True)
+
+        if command.action in {CommandAction.TURN_LEFT, CommandAction.TURN_RIGHT}:
+            degrees = float(command.parameters.get("degrees", 0.0))
+            if degrees <= 0:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason="El giro no es valido.",
+                )
+            if degrees > self.max_turn_deg:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=f"El giro supera el maximo permitido ({self.max_turn_deg} grados).",
+                )
+            if degrees > 90:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    safety_level="confirm",
+                    reason="Los giros grandes deben confirmarse.",
+                )
+            return SafetyDecision(allowed=True)
+
+        return SafetyDecision(allowed=True)

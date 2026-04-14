@@ -1,0 +1,109 @@
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient
+from voice_gateway.app import create_app
+from voice_gateway.config import get_settings
+
+
+def build_test_client(tmp_path: Path) -> TestClient:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        activity_recent_limit=5,
+    )
+    return TestClient(create_app(settings))
+
+
+def test_health_endpoint(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["transcriber"] == "mock"
+
+
+def test_favicon_endpoint(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/favicon.ico")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+
+
+def test_home_page_contains_primary_controls(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    html = response.text
+    assert "Go2W + D1" in html
+    assert "Mantener para hablar" in html
+    assert "Modo rapido" in html
+    assert "quick-category-base" in html
+
+
+def test_text_command_flow(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, avanza medio metro",
+            "auto_confirm": False,
+            "source": "test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["outcome"]["requires_confirmation"] is False
+    assert payload["outcome"]["executed"] is True
+
+    activity_response = client.get("/api/activity/recent?limit=2")
+    assert activity_response.status_code == 200
+    activity_payload = activity_response.json()
+    assert len(activity_payload["items"]) == 1
+    assert activity_payload["items"][0]["input_type"] == "text"
+    assert activity_payload["items"][0]["audio_url"] is None
+
+
+def test_audio_command_requires_confirmation_for_arm(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "abre pinza", "auto_confirm": "false"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["transcription"]["backend"] == "mock"
+    assert payload["command"]["action"] == "gripper_open"
+    assert payload["outcome"]["requires_confirmation"] is True
+    assert payload["outcome"]["executed"] is False
+
+    activity_response = client.get("/api/activity/recent?limit=2")
+    assert activity_response.status_code == 200
+    activity_payload = activity_response.json()
+    assert len(activity_payload["items"]) == 1
+    recent = activity_payload["items"][0]
+    assert recent["input_type"] == "audio"
+    assert recent["audio_url"] is not None
+    audio_response = client.get(recent["audio_url"])
+    assert audio_response.status_code == 200
+    assert audio_response.content == b"fake-audio"

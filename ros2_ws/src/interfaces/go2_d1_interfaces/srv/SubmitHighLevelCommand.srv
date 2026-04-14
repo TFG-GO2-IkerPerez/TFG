@@ -1,0 +1,12 @@
+string text
+string source
+bool auto_confirm
+---
+bool accepted
+bool executed
+bool requires_confirmation
+string action
+string target
+string normalized_text
+string parameters_json
+string message
