@@ -25,7 +25,7 @@ En el repo oficial se mantiene:
 git -C C:\TFG\TFG remote -v
 ```
 
-Cuando el flujo dual este estabilizado, se puede anadir el laboratorio como remoto secundario:
+El laboratorio privado queda configurado como remoto secundario local:
 
 ```powershell
 git -C C:\TFG\TFG remote add lab https://github.com/ikerperez12/LOCALTFG.git

@@ -11,6 +11,7 @@ Validado en esta fase:
 - `C:\TFG\LOCAL\LOCALTFG`: poblado, validado y pusheado a `https://github.com/ikerperez12/LOCALTFG.git`
 - rama oficial `codex/bootstrap-docker-migration`: pusheada a GitHub
 - rama oficial `integration`: creada en GitHub desde `main`
+- remoto local `lab` configurado en `C:\TFG\TFG` hacia `https://github.com/ikerperez12/LOCALTFG.git`
 
 Bloqueo actual de infraestructura:
 
