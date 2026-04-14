@@ -1,6 +1,6 @@
 param(
     [string]$Repository = "TFG-GO2-IkerPerez/TFG",
-    [string]$Head = "codex/bootstrap-docker-migration",
+    [string]$Head = "promote/bootstrap-docker-migration",
     [string]$Base = "integration",
     [switch]$Draft
 )

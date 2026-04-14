@@ -10,7 +10,7 @@ La rama oficial deja de tomar `WSL2 + Jazzy` como estrategia canonica. A partir 
 
 ## Modelo de trabajo
 
-- `repo privado`: laboratorio, ramas con IA, spikes y limpieza antes de compartir
+- `repo privado`: laboratorio, spikes y limpieza antes de compartir
 - `repo oficial`: integracion compartida, CI, GHCR, contratos y estados estables
 - promocion curada: lo estable entra por `promote/* -> integration -> main`
 
@@ -84,7 +84,6 @@ Perfiles de Compose:
 - tareas manuales del usuario: [docs/usuario/README.md](docs/usuario/README.md)
 - gobierno del repo: [docs/governance/README.md](docs/governance/README.md)
 - politica de material legacy: [docs/legacy/README.md](docs/legacy/README.md)
-- continuidad de sesion de Codex: [codex/README.md](codex/README.md)
 
 ## Estado actual
 

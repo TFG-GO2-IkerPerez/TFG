@@ -9,7 +9,7 @@ Validado en esta fase:
 - `python tools/pre_push_check.py`: correcto en Windows con Docker Desktop activo
 - `scripts/validate_repo.ps1`: correcto con Docker, smoke del gateway y build de la cadena local
 - `C:\TFG\LOCAL\LOCALTFG`: poblado, validado y pusheado a `https://github.com/ikerperez12/LOCALTFG.git`
-- rama oficial `codex/bootstrap-docker-migration`: pusheada a GitHub
+- rama oficial `promote/bootstrap-docker-migration`: preparada para PR hacia `integration`
 - rama oficial `integration`: creada en GitHub desde `main`
 - remoto local `lab` configurado en `C:\TFG\TFG` hacia `https://github.com/ikerperez12/LOCALTFG.git`
 - `C:\TFG\LOCAL` padre ya no es un repo Git operativo; su metadata Git antigua quedo en cuarentena local y el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`

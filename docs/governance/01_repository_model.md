@@ -7,7 +7,7 @@ Uso previsto:
 - desarrollo diario
 - ramas largas
 - experimentos
-- iteracion con IA
+- iteracion privada de laboratorio
 - limpieza antes de compartir
 
 ## Repositorio oficial

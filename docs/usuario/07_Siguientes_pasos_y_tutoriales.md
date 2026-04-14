@@ -2,7 +2,7 @@
 
 ## Ahora
 
-1. abrir PR oficial desde `codex/bootstrap-docker-migration` hacia `integration`
+1. abrir PR oficial desde `promote/bootstrap-docker-migration` hacia `integration`
 2. revisar que Actions pase en la PR
 3. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
 4. aplicar branch protection en `main` e `integration`

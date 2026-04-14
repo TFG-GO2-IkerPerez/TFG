@@ -4,7 +4,7 @@
 
 - repo oficial local: `C:\TFG\TFG`
 - repo oficial remoto: `https://github.com/TFG-GO2-IkerPerez/TFG.git`
-- rama de bootstrap oficial: `codex/bootstrap-docker-migration`
+- rama de bootstrap oficial: `promote/bootstrap-docker-migration`
 - repo privado/laboratorio local: `C:\TFG\LOCAL\LOCALTFG`
 - repo privado/laboratorio remoto: `https://github.com/ikerperez12/LOCALTFG.git`
 

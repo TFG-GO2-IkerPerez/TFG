@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repository="${1:-TFG-GO2-IkerPerez/TFG}"
-head_branch="${2:-codex/bootstrap-docker-migration}"
+head_branch="${2:-promote/bootstrap-docker-migration}"
 base_branch="${3:-integration}"
 draft_flag="${4:-}"
 

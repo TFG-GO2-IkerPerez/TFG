@@ -2,7 +2,7 @@
 
 ## GitHub
 
-- falta abrir PR oficial desde `codex/bootstrap-docker-migration` hacia `integration`
+- falta abrir PR oficial desde `promote/bootstrap-docker-migration` hacia `integration`
 - falta configurar branch protection en `main` e `integration`
 - falta probar GHCR con push real desde Actions
 - `gh` no esta instalado en esta maquina; si se necesita automatizar repos/protecciones, instalar `gh` o exponer token local temporal fuera del repo
