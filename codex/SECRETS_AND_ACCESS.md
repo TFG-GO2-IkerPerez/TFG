@@ -3,13 +3,13 @@
 ## What is needed
 
 - GitHub access for the official organization repo.
-- GitHub access for the private working repo. Current candidate remote: `https://github.com/ikerperez12/TFG.git`.
+- GitHub access for the private working repo. Current remote: `https://github.com/ikerperez12/LOCALTFG.git`.
 - `gh` authentication or SSH access for local GitHub operations.
 - Future GHCR publishing access through GitHub Actions.
 
 ## Current blocker
 
-`C:\TFG\LOCAL` has `origin` set to `https://github.com/ikerperez12/TFG.git`, but `git ls-remote origin` returns `Repository not found`. Create the repo, fix the URL, or authenticate an account with access before pushing private work.
+`C:\TFG\LOCAL\LOCALTFG` exists and points to `https://github.com/ikerperez12/LOCALTFG.git`, but it needs to be populated with the ordered private bootstrap commits and pushed.
 
 Extra verification from this session:
 
@@ -20,9 +20,8 @@ Extra verification from this session:
 Minimum unlock path:
 
 1. Install and authenticate `gh`, or provide a temporary local-only GitHub token outside git.
-2. Create or recover `ikerperez12/TFG` as a private repository.
-3. Push `C:\TFG\LOCAL` to that repository.
-4. Add the private repo as a secondary remote from `C:\TFG\TFG` only after it exists.
+2. Push `C:\TFG\LOCAL\LOCALTFG` to the private repository.
+3. Add the private repo as a secondary remote from `C:\TFG\TFG` only after it has the ordered bootstrap.
 
 ## What must stay out of git
 

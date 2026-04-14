@@ -6,11 +6,17 @@ Evitar mantener dos carpetas distintas del proyecto para privado y oficial.
 
 ## Modelo recomendado
 
-Cuando exista el repo privado real:
+Repo privado actual:
+
+```text
+https://github.com/ikerperez12/LOCALTFG.git
+```
+
+Si se decide usar una sola carpeta local conectada a ambos remotos:
 
 ```bash
 git remote rename origin oficial
-git remote add origin <URL_REPO_PRIVADO>
+git remote add origin https://github.com/ikerperez12/LOCALTFG.git
 ```
 
 Resultado:

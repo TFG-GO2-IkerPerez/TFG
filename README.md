@@ -102,7 +102,7 @@ Ya esta dentro del repo oficial:
 
 Pendiente por cerrar manualmente:
 
-- crear el repo privado real y enlazar el remoto dual
+- poblar y pushear el repo privado `LOCALTFG`
 - aplicar protecciones de rama en GitHub
 - publicar la primera imagen estable en GHCR
 - validar `hw` con `Go2W + D1` reales

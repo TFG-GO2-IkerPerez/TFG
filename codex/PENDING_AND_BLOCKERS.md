@@ -2,8 +2,10 @@
 
 ## Real pending work
 
-- Create or grant access to the private working repo. Current `LOCAL` remote is `https://github.com/ikerperez12/TFG.git`, but `git ls-remote origin` returns `Repository not found`.
-- Wire the dual remote setup after the private repo is reachable.
+- Populate and push the private working repo at `C:\TFG\LOCAL\LOCALTFG`.
+- Current private remote: `https://github.com/ikerperez12/LOCALTFG.git`.
+- Clean the accidental copies in `C:\TFG\LOCAL` separately from the real repo.
+- Wire the dual remote setup after `LOCALTFG` has the ordered bootstrap commits.
 - Apply branch protection in the official repository.
 - Publish the first image flow to GHCR.
 - Validate `Go2W + D1` on a native Ubuntu host.
@@ -15,6 +17,7 @@
 - `docker compose -f compose/compose.yaml config` is already valid.
 - `scripts/validate_repo.ps1` now passes end to end on this machine.
 - `TFG_COLCON_*` variables are expanded inside the container shell, not by host-side Compose interpolation.
+- `LOCALTFG` exists and is a clean Git repo, but it started almost empty.
 
 ## Manual items
 
