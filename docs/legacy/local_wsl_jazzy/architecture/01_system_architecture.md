@@ -55,4 +55,3 @@ smartphone web / pc mic / texto
 ## Bloqueos
 
 - integración real depende de Ubuntu 22.04, ROS 2 Humble y hardware Unitree
-

@@ -17,4 +17,3 @@ Aplica políticas de validación y confirmación sobre comandos de alto nivel.
 ## Estado
 
 Implementado y cubierto por pruebas.
-

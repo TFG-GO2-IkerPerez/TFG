@@ -12,7 +12,10 @@ from .ros_adapter import build_outcome_message, dump_execution, dump_parameters
 
 try:
     import rclpy
-    from go2_d1_interfaces.msg import ExecutionResult, HighLevelCommand as HighLevelCommandMsg
+    from go2_d1_interfaces.msg import (
+        ExecutionResult,
+        HighLevelCommand as HighLevelCommandMsg,
+    )
     from go2_d1_interfaces.srv import SubmitHighLevelCommand
     from rclpy.node import Node
 except ImportError as exc:  # pragma: no cover - exercised only in ROS-capable envs
@@ -23,11 +26,15 @@ else:
     _ROS_IMPORT_ERROR = None
 
 
-class VoiceOrchestratorNode(Node):  # pragma: no cover - integration-tested only in ROS-capable envs
+class VoiceOrchestratorNode(
+    Node
+):  # pragma: no cover - integration-tested only in ROS-capable envs
     def __init__(self) -> None:
         super().__init__("voice_orchestrator")
 
-        default_log_path = os.getenv("TFG_COMMAND_LOG_PATH", "/tmp/tfg_command_log.jsonl")
+        default_log_path = os.getenv(
+            "TFG_COMMAND_LOG_PATH", "/tmp/tfg_command_log.jsonl"
+        )
         self.declare_parameter("command_log_path", default_log_path)
         self.declare_parameter("command_topic", "/hri/high_level_command")
         self.declare_parameter("result_topic", "/hri/execution_result")
@@ -43,7 +50,9 @@ class VoiceOrchestratorNode(Node):  # pragma: no cover - integration-tested only
         status_topic = self.get_parameter("status_topic").value
         service_name = self.get_parameter("service_name").value
 
-        self.command_publisher = self.create_publisher(HighLevelCommandMsg, command_topic, 10)
+        self.command_publisher = self.create_publisher(
+            HighLevelCommandMsg, command_topic, 10
+        )
         self.result_publisher = self.create_publisher(ExecutionResult, result_topic, 10)
         self.status_publisher = self.create_publisher(String, status_topic, 10)
         self.service = self.create_service(
@@ -61,10 +70,16 @@ class VoiceOrchestratorNode(Node):  # pragma: no cover - integration-tested only
         command = self.parser.parse(request.text, source=source)
         self.command_publisher.publish(self._command_to_msg(command))
 
-        outcome = self.task_manager.handle_command(command, auto_confirm=request.auto_confirm)
+        outcome = self.task_manager.handle_command(
+            command, auto_confirm=request.auto_confirm
+        )
         self.result_publisher.publish(self._outcome_to_msg(outcome))
         self.status_publisher.publish(
-            String(data=json.dumps(self.task_manager.snapshot(), ensure_ascii=False, sort_keys=True))
+            String(
+                data=json.dumps(
+                    self.task_manager.snapshot(), ensure_ascii=False, sort_keys=True
+                )
+            )
         )
 
         response.accepted = outcome.accepted

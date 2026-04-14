@@ -7,4 +7,3 @@ string reason
 string state_before
 string state_after
 string execution_json
-

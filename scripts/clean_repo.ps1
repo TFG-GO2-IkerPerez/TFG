@@ -11,4 +11,3 @@ Get-ChildItem -Path $repoRoot -Recurse -File -Force |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
 Write-Host "Caches y artefactos temporales eliminados."
-

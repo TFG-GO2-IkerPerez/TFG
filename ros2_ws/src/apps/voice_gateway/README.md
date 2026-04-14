@@ -19,4 +19,3 @@ Gestiona transporte HTTP, UI web y entrada/salida del flujo mock.
 ## Estado
 
 Implementado para PoC local. El backend ASR real queda sujeto al entorno Ubuntu.
-

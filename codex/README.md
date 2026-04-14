@@ -24,4 +24,3 @@ This folder is the session handoff for Codex. It must stay short, operational, a
 - `codex/**` is owned exclusively by `@ikerperez12`
 - Do not use this folder for user-facing manuals
 - Do not put secrets here
-

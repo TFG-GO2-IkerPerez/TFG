@@ -35,4 +35,3 @@ git push oficial HEAD:promote/mi-rama
 - `docs/status/CURRENT_STATUS.md`
 - `docs/usuario/05_Bloqueos_actuales.md`
 - `codex/PENDING_AND_BLOCKERS.md`
-

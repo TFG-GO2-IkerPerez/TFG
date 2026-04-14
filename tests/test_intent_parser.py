@@ -36,4 +36,3 @@ def test_parse_unknown_command() -> None:
 
     assert command.action == CommandAction.UNKNOWN
     assert command.target == CommandTarget.UNKNOWN
-

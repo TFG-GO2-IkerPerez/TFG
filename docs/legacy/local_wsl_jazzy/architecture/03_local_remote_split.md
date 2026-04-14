@@ -50,4 +50,3 @@ Dejar claro qué vive en el robot, en el PC local y fuera del camino crítico.
 ## Bloqueos
 
 - la red del laboratorio y el modo de control del robot deben confirmarse
-

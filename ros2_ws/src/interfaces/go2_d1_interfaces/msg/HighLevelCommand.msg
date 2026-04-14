@@ -7,4 +7,3 @@ string target
 string parameters_json
 float32 confidence
 bool requires_confirmation
-

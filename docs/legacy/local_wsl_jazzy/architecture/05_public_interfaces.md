@@ -73,4 +73,3 @@ Estados operativos esperados:
 ## Bloqueos
 
 - falta compilación real en entorno ROS 2 Humble
-

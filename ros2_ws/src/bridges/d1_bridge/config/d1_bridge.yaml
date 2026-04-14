@@ -3,4 +3,3 @@ d1_bridge:
     safety_workspace: "inspection"
     gripper_enabled: true
     lidar_exclusion_zone_enabled: true
-

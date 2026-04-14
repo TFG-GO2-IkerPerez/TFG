@@ -34,11 +34,15 @@ class TaskManager:
         log_path: Path | None = None,
     ) -> None:
         self.safety_supervisor = safety_supervisor or SafetySupervisor()
-        self.hardware_runtime = hardware_runtime or MockHardwareRuntime(log_path=log_path)
+        self.hardware_runtime = hardware_runtime or MockHardwareRuntime(
+            log_path=log_path
+        )
         self.state = "idle"
         self.last_outcome: CommandOutcome | None = None
 
-    def handle_command(self, command: HighLevelCommand, *, auto_confirm: bool = False) -> CommandOutcome:
+    def handle_command(
+        self, command: HighLevelCommand, *, auto_confirm: bool = False
+    ) -> CommandOutcome:
         state_before = self.state
         decision = self.safety_supervisor.evaluate(command)
 
@@ -86,6 +90,8 @@ class TaskManager:
     def snapshot(self) -> dict[str, object]:
         return {
             "state": self.state,
-            "last_outcome": _dump_model(self.last_outcome) if self.last_outcome else None,
+            "last_outcome": (
+                _dump_model(self.last_outcome) if self.last_outcome else None
+            ),
             "hardware": self.hardware_runtime.snapshot(),
         }

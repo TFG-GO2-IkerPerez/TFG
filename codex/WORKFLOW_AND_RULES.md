@@ -27,4 +27,3 @@
 - Update `docs/status/` when the real state changes.
 - Update `docs/usuario/` for manual blockers, tutorials, and operator steps.
 - Update `codex/` after decisions, changes, or new pending work.
-

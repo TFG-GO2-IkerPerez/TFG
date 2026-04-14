@@ -31,4 +31,3 @@ def test_arm_action_requires_confirmation() -> None:
 
     assert decision.allowed is True
     assert decision.requires_confirmation is True
-

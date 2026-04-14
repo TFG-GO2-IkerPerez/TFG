@@ -37,4 +37,3 @@ Tener una secuencia concreta para pasar de repositorio ordenado a PoC demostrabl
 ## Bloqueos
 
 - hardware y red de laboratorio
-

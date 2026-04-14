@@ -33,4 +33,3 @@
 - `codex/**` is exclusive to `@ikerperez12`
 - Do not revert unrelated changes from other authors
 - If a file already has external edits, adapt around them
-

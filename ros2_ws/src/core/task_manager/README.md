@@ -18,4 +18,3 @@ Orquesta la ejecución del flujo tras parser y validación de seguridad.
 ## Estado
 
 Implementado para flujo mock. Integración ROS 2 real pendiente.
-

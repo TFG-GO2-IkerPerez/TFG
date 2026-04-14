@@ -33,8 +33,19 @@ class RuleIntentParser:
             matched_rule="unknown",
         )
 
-    def _parse_stop(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
-        stop_words = ("stop", "deten", "detente", "para", "parar", "cancela", "aborta", "quieto")
+    def _parse_stop(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        stop_words = (
+            "stop",
+            "deten",
+            "detente",
+            "para",
+            "parar",
+            "cancela",
+            "aborta",
+            "quieto",
+        )
         if any(word in normalized for word in stop_words):
             return HighLevelCommand(
                 raw_text=raw_text,
@@ -47,7 +58,9 @@ class RuleIntentParser:
             )
         return None
 
-    def _parse_status(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
+    def _parse_status(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
         status_words = ("estado", "status", "como estas", "diagnostico", "resume")
         if any(word in normalized for word in status_words):
             return HighLevelCommand(
@@ -61,7 +74,9 @@ class RuleIntentParser:
             )
         return None
 
-    def _parse_gripper(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
+    def _parse_gripper(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
         if "abre pinza" in normalized or "abrir pinza" in normalized:
             return HighLevelCommand(
                 raw_text=raw_text,
@@ -85,8 +100,14 @@ class RuleIntentParser:
             )
         return None
 
-    def _parse_arm_pose(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
-        if "sube brazo" in normalized or "prepara brazo" in normalized or "brazo listo" in normalized:
+    def _parse_arm_pose(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        if (
+            "sube brazo" in normalized
+            or "prepara brazo" in normalized
+            or "brazo listo" in normalized
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -97,7 +118,11 @@ class RuleIntentParser:
                 matched_rule="arm_ready",
             )
 
-        if "recoge brazo" in normalized or "repliega brazo" in normalized or "guarda brazo" in normalized:
+        if (
+            "recoge brazo" in normalized
+            or "repliega brazo" in normalized
+            or "guarda brazo" in normalized
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -109,7 +134,9 @@ class RuleIntentParser:
             )
         return None
 
-    def _parse_turn(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
+    def _parse_turn(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
         if "gira" not in normalized:
             return None
 
@@ -134,7 +161,9 @@ class RuleIntentParser:
             matched_rule=matched_rule,
         )
 
-    def _parse_move(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
+    def _parse_move(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
         forward_words = ("avanza", "adelante", "acercate", "acerca", "forward")
         backward_words = ("retrocede", "atras", "backward")
 
@@ -158,7 +187,9 @@ class RuleIntentParser:
             matched_rule=matched_rule,
         )
 
-    def _parse_inspect(self, normalized: str, raw_text: str, source: str) -> HighLevelCommand | None:
+    def _parse_inspect(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
         inspect_words = ("inspecciona", "inspeccionar", "revisa", "examina", "mira")
         if not any(word in normalized for word in inspect_words):
             return None
@@ -206,4 +237,3 @@ class RuleIntentParser:
         if not match:
             return None
         return match.group(1).strip(" .") or None
-

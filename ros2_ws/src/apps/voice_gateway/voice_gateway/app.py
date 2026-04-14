@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,7 +46,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     transcriber = build_transcriber(resolved_settings)
     activity_store = ActivityStore(resolved_settings.activity_root)
     ros_client = (
-        RosOrchestratorClient(resolved_settings.ros_service_name, language=resolved_settings.language)
+        RosOrchestratorClient(
+            resolved_settings.ros_service_name, language=resolved_settings.language
+        )
         if resolved_settings.use_ros_orchestrator
         else None
     )
@@ -108,7 +111,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def activity_audio(event_id: str) -> FileResponse:
         audio_path = activity_store.get_audio_path(event_id)
         if audio_path is None:
-            raise HTTPException(status_code=404, detail="No existe audio para ese evento.")
+            raise HTTPException(
+                status_code=404, detail="No existe audio para ese evento."
+            )
         return FileResponse(audio_path)
 
     @app.post("/api/text-command")
@@ -131,7 +136,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             return payload
 
         command = parser.parse(request.text, source=request.source)
-        outcome = task_manager.handle_command(command, auto_confirm=request.auto_confirm)
+        outcome = task_manager.handle_command(
+            command, auto_confirm=request.auto_confirm
+        )
         payload = {
             "transcription": {
                 "backend": "text",
@@ -154,13 +161,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.post("/api/audio-command")
     async def audio_command(
-        audio: UploadFile = File(...),
-        auto_confirm: bool = Form(False),
-        mock_transcript: str | None = Form(None),
+        audio: Annotated[UploadFile, File()],
+        auto_confirm: Annotated[bool, Form()] = False,
+        mock_transcript: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
         audio_bytes = await audio.read()
         if not audio_bytes:
-            raise HTTPException(status_code=400, detail="El archivo de audio esta vacio.")
+            raise HTTPException(
+                status_code=400, detail="El archivo de audio esta vacio."
+            )
 
         request_filename = audio.filename or "audio.webm"
         request_mime_type = audio.content_type or "application/octet-stream"

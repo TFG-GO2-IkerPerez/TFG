@@ -9,4 +9,3 @@ find "$repo_root" \
 find "$repo_root" -type f \( -name "*.pyc" -o -name "*.pyo" -o -name "*.pyd" \) -delete
 
 echo "Caches y artefactos temporales eliminados."
-

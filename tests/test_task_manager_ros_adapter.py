@@ -1,6 +1,11 @@
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 from safety_supervisor import SafetyDecision
-from task_manager import CommandOutcome, build_outcome_message, dump_execution, dump_parameters
+from task_manager import (
+    CommandOutcome,
+    build_outcome_message,
+    dump_execution,
+    dump_parameters,
+)
 
 
 def test_dump_parameters_returns_stable_json() -> None:
@@ -68,4 +73,7 @@ def test_build_outcome_message_covers_confirmation_and_execution() -> None:
     )
 
     assert "confirmacion" in build_outcome_message(command, confirm_outcome).lower()
-    assert build_outcome_message(command, executed_outcome) == "Ejecutado gripper_open sobre arm."
+    assert (
+        build_outcome_message(command, executed_outcome)
+        == "Ejecutado gripper_open sobre arm."
+    )

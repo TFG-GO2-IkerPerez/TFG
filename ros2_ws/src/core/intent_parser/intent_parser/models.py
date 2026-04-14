@@ -39,4 +39,3 @@ class HighLevelCommand(BaseModel):
     requires_confirmation: bool = False
     source: str = "text"
     matched_rule: str | None = None
-

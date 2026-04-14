@@ -25,4 +25,3 @@ git status --short
 Get-Content docs\status\CURRENT_STATUS.md
 Get-Content codex\PENDING_AND_BLOCKERS.md
 ```
-

@@ -38,7 +38,9 @@ class MockTranscriber(BaseTranscriber):
         mime_type: str,
         mock_transcript: str | None = None,
     ) -> TranscriptionResult:
-        transcript = mock_transcript or f"audio recibido ({filename}, {len(audio_bytes)} bytes)"
+        transcript = (
+            mock_transcript or f"audio recibido ({filename}, {len(audio_bytes)} bytes)"
+        )
         return TranscriptionResult(backend="mock", transcript=transcript, language="es")
 
 
@@ -73,7 +75,9 @@ class FasterWhisperTranscriber(BaseTranscriber):
             temp_path = Path(handle.name)
 
         try:
-            segments, info = self.model.transcribe(str(temp_path), language=self.settings.language)
+            segments, info = self.model.transcribe(
+                str(temp_path), language=self.settings.language
+            )
             transcript = " ".join(segment.text.strip() for segment in segments).strip()
             return TranscriptionResult(
                 backend="faster_whisper",

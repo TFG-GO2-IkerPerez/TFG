@@ -17,7 +17,9 @@ class RosOrchestratorClient:
         self.service_name = service_name
         self.language = language
 
-    def submit_text_command(self, *, text: str, source: str, auto_confirm: bool) -> dict[str, object]:
+    def submit_text_command(
+        self, *, text: str, source: str, auto_confirm: bool
+    ) -> dict[str, object]:
         if rclpy is None:
             raise RuntimeError(
                 "ROS mode requested but rclpy/go2_d1_interfaces are not available in this environment."
@@ -41,10 +43,14 @@ class RosOrchestratorClient:
             future = client.call_async(request)
             rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
             if not future.done() or future.result() is None:
-                raise RuntimeError(f"ROS service call to {self.service_name} timed out.")
+                raise RuntimeError(
+                    f"ROS service call to {self.service_name} timed out."
+                )
 
             response = future.result()
-            parameters = json.loads(response.parameters_json) if response.parameters_json else {}
+            parameters = (
+                json.loads(response.parameters_json) if response.parameters_json else {}
+            )
             return {
                 "transcription": {
                     "backend": "text",

@@ -24,4 +24,3 @@
 - comando pronunciado o escrito
 - latencia aproximada
 - resultado y observaciones
-

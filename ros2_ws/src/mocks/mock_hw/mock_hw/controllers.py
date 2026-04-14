@@ -25,10 +25,14 @@ class MockHardwareRuntime:
             self.base_state["x_m"] -= float(command.parameters.get("distance_m", 0.0))
             self.base_state["moving"] = True
         elif command.action == CommandAction.TURN_LEFT:
-            self.base_state["heading_deg"] += float(command.parameters.get("degrees", 0.0))
+            self.base_state["heading_deg"] += float(
+                command.parameters.get("degrees", 0.0)
+            )
             self.base_state["moving"] = True
         elif command.action == CommandAction.TURN_RIGHT:
-            self.base_state["heading_deg"] -= float(command.parameters.get("degrees", 0.0))
+            self.base_state["heading_deg"] -= float(
+                command.parameters.get("degrees", 0.0)
+            )
             self.base_state["moving"] = True
         elif command.action == CommandAction.STOP:
             self.base_state["moving"] = False
@@ -69,4 +73,3 @@ class MockHardwareRuntime:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-

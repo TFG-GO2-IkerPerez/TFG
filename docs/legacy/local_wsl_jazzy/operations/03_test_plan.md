@@ -39,4 +39,3 @@ Definir cómo se valida la lógica del proyecto antes y durante la integración 
 ## Bloqueos
 
 - falta entorno real para mediciones finales
-

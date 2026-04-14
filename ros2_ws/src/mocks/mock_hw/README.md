@@ -16,4 +16,3 @@ Simula Go2W y D1 para validar la lógica sin hardware real.
 ## Estado
 
 Implementado como capa de validación local. No debe mezclarse con hardware real ni usarse como bridge final.
-

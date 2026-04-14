@@ -23,6 +23,6 @@ def generate_launch_description() -> LaunchDescription:
                         "command_log_path": command_log_path,
                     }
                 ],
-            )
+            ),
         ]
     )

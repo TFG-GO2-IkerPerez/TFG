@@ -16,4 +16,3 @@ Convierte texto controlado en una intención estructurada de alto nivel.
 ## Estado
 
 Implementado y cubierto por pruebas.
-

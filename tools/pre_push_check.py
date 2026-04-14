@@ -58,7 +58,9 @@ def build_env() -> dict[str, str]:
     env.setdefault("TFG_COLCON_BUILD_BASE", "/opt/tfg_ws/build")
     env.setdefault("TFG_COLCON_INSTALL_BASE", "/opt/tfg_ws/install")
     env.setdefault("TFG_COLCON_LOG_BASE", "/opt/tfg_ws/log")
-    env.setdefault("VOICE_GATEWAY_ACTIVITY_ROOT", str(REPO_ROOT / "var" / "voice_gateway_activity"))
+    env.setdefault(
+        "VOICE_GATEWAY_ACTIVITY_ROOT", str(REPO_ROOT / "var" / "voice_gateway_activity")
+    )
     env.setdefault("VOICE_GATEWAY_TRANSCRIBER", "mock")
     env.setdefault("VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "1")
     return env
@@ -105,7 +107,10 @@ def main() -> int:
         *REPO_ROOT.glob("tests/*.py"),
         *REPO_ROOT.glob("tools/*.py"),
     ]
-    run(python_cmd + ["-m", "py_compile", *[str(path) for path in files_to_compile]], env=env)
+    run(
+        python_cmd + ["-m", "py_compile", *[str(path) for path in files_to_compile]],
+        env=env,
+    )
 
     run(
         [

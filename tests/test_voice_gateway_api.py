@@ -60,7 +60,11 @@ def test_text_command_flow(tmp_path: Path) -> None:
 
     response = client.post(
         "/api/text-command",
-        json={"text": "robot, avanza medio metro", "auto_confirm": False, "source": "test"},
+        json={
+            "text": "robot, avanza medio metro",
+            "auto_confirm": False,
+            "source": "test",
+        },
     )
 
     assert response.status_code == 200
