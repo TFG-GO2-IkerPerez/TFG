@@ -8,7 +8,7 @@
 
 ## Operativa
 
-- en esta sesion `docker info` falla contra `//./pipe/dockerDesktopLinuxEngine`; mientras no vuelva el daemon, no se pueden repetir validaciones Docker locales
+- si `docker info` falla contra `//./pipe/dockerDesktopLinuxEngine`, reiniciar Docker Desktop y comprobar que el backend Linux este levantado antes de repetir `validate_repo` o `validate_ghcr_release`
 - revisar `_legacy_parent_content_20260414` antes de borrarlo definitivamente
 - revisar `_git_metadata_quarantine_20260414` antes de borrarlo definitivamente
 - no usar `C:\TFG\LOCAL` padre como repo; el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`
