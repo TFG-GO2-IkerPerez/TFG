@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TFG Voice Gateway">
+  <rect width="64" height="64" rx="18" fill="#2954c8"/>
+  <rect x="14" y="12" width="36" height="40" rx="12" fill="#f8faff"/>
+  <circle cx="24" cy="28" r="4" fill="#2954c8"/>
+  <circle cx="40" cy="28" r="4" fill="#2954c8"/>
+  <rect x="26" y="40" width="12" height="5" rx="2.5" fill="#2954c8"/>
+  <path d="M32 6v8M12 20h-6M58 20h-6" stroke="#f8faff" stroke-width="4" stroke-linecap="round"/>
+</svg>

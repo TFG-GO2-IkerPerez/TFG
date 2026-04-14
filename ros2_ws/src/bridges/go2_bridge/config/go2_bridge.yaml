@@ -1,0 +1,6 @@
+go2_bridge:
+  ros__parameters:
+    robot_ip: "192.168.123.161"
+    ai_mode_required: true
+    command_timeout_ms: 500
+

@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mock_hw</name>
+  <version>0.1.0</version>
+  <description>Controladores mock para validar el flujo sin Go2W ni D1 reales.</description>
+  <maintainer email="tfg@example.com">TFG</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
+
