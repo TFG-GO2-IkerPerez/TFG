@@ -10,48 +10,25 @@ foreach ($profile in $composeProfiles) {
 }
 $command += @("down", "--remove-orphans")
 
-$stdoutFile = [System.IO.Path]::GetTempFileName()
-$stderrFile = [System.IO.Path]::GetTempFileName()
-
-try {
-    $process = Start-Process `
-        -FilePath $command[0] `
-        -ArgumentList $command[1..($command.Length - 1)] `
-        -NoNewWindow `
-        -Wait `
-        -PassThru `
-        -RedirectStandardOutput $stdoutFile `
-        -RedirectStandardError $stderrFile
-
-    $stdout = ""
-    $stderr = ""
-
-    if (Test-Path $stdoutFile) {
-        $stdoutContent = Get-Content -Path $stdoutFile -Raw -ErrorAction SilentlyContinue
-        if ($null -ne $stdoutContent) {
-            $stdout = [string]$stdoutContent
+$argumentString = (
+    $command[1..($command.Length - 1)] | ForEach-Object {
+        if ($_ -match '[\s"]') {
+            '"' + $_.Replace('"', '\"') + '"'
+        }
+        else {
+            $_
         }
     }
+) -join ' '
 
-    if (Test-Path $stderrFile) {
-        $stderrContent = Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue
-        if ($null -ne $stderrContent) {
-            $stderr = [string]$stderrContent
-        }
-    }
+$output = & cmd /d /c "$($command[0]) $argumentString 2>&1"
+$exitCode = $LASTEXITCODE
+$message = ($output | Out-String).Trim()
 
-    if ($stdout.Trim()) {
-        Write-Host $stdout.TrimEnd()
-    }
-
-    if ($stderr.Trim()) {
-        Write-Host $stderr.TrimEnd()
-    }
-
-    if ($process.ExitCode -ne 0) {
-        throw "El teardown del stack TFG fallo con salida $($process.ExitCode)."
-    }
+if ($message) {
+    Write-Host $message
 }
-finally {
-    Remove-Item -Path $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
+
+if ($exitCode -ne 0) {
+    throw "El teardown del stack TFG fallo con salida ${exitCode}."
 }
