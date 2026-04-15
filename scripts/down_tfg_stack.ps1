@@ -10,39 +10,48 @@ foreach ($profile in $composeProfiles) {
 }
 $command += @("down", "--remove-orphans")
 
-$psi = [System.Diagnostics.ProcessStartInfo]::new()
-$psi.FileName = $command[0]
-$psi.UseShellExecute = $false
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
-$psi.Arguments = (
-    $command[1..($command.Length - 1)] | ForEach-Object {
-        if ($_ -match '\s') {
-            '"' + $_.Replace('"', '\"') + '"'
-        }
-        else {
-            $_
+$stdoutFile = [System.IO.Path]::GetTempFileName()
+$stderrFile = [System.IO.Path]::GetTempFileName()
+
+try {
+    $process = Start-Process `
+        -FilePath $command[0] `
+        -ArgumentList $command[1..($command.Length - 1)] `
+        -NoNewWindow `
+        -Wait `
+        -PassThru `
+        -RedirectStandardOutput $stdoutFile `
+        -RedirectStandardError $stderrFile
+
+    $stdout = ""
+    $stderr = ""
+
+    if (Test-Path $stdoutFile) {
+        $stdoutContent = Get-Content -Path $stdoutFile -Raw -ErrorAction SilentlyContinue
+        if ($null -ne $stdoutContent) {
+            $stdout = [string]$stdoutContent
         }
     }
-) -join ' '
 
-$process = [System.Diagnostics.Process]::Start($psi)
-if ($null -eq $process) {
-    throw "No se pudo iniciar docker compose para bajar el stack TFG."
+    if (Test-Path $stderrFile) {
+        $stderrContent = Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue
+        if ($null -ne $stderrContent) {
+            $stderr = [string]$stderrContent
+        }
+    }
+
+    if ($stdout.Trim()) {
+        Write-Host $stdout.TrimEnd()
+    }
+
+    if ($stderr.Trim()) {
+        Write-Host $stderr.TrimEnd()
+    }
+
+    if ($process.ExitCode -ne 0) {
+        throw "El teardown del stack TFG fallo con salida $($process.ExitCode)."
+    }
 }
-
-$stdout = $process.StandardOutput.ReadToEnd()
-$stderr = $process.StandardError.ReadToEnd()
-$process.WaitForExit()
-
-if ($stdout.Trim()) {
-    Write-Host $stdout.TrimEnd()
-}
-
-if ($stderr.Trim()) {
-    Write-Host $stderr.TrimEnd()
-}
-
-if ($process.ExitCode -ne 0) {
-    throw "El teardown del stack TFG fallo con salida $($process.ExitCode)."
+finally {
+    Remove-Item -Path $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
 }

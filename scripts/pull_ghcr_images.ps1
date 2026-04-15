@@ -9,6 +9,11 @@ $images = @(
     "robot-app-dev$packageSuffix",
     "robot-release$packageSuffix"
 )
+$defaultReleaseImage = "$namespace/robot-release$packageSuffix`:$tag"
+
+if (-not $env:TFG_RELEASE_IMAGE) {
+    $env:TFG_RELEASE_IMAGE = $defaultReleaseImage
+}
 
 function Invoke-DockerPull {
     param(

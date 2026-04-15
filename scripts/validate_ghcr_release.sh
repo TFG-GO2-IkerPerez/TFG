@@ -5,8 +5,13 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 compose_file="$repo_root/compose/compose.yaml"
 namespace="${TFG_GHCR_NAMESPACE:-ghcr.io/tfg-go2-ikerperez}"
 tag="${1:-${TFG_RELEASE_TAG:-stable}}"
+package_suffix="-internal"
 
-export TFG_RELEASE_IMAGE="${TFG_RELEASE_IMAGE:-${namespace}/robot-release:${tag}}"
+if [[ "${tag}" == "stable" || "${tag}" =~ ^v ]]; then
+  package_suffix=""
+fi
+
+export TFG_RELEASE_IMAGE="${TFG_RELEASE_IMAGE:-${namespace}/robot-release${package_suffix}:${tag}}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-0}"
 
 "$repo_root/scripts/pull_ghcr_images.sh" "$tag"
