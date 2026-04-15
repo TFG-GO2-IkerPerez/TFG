@@ -15,6 +15,8 @@ images=(
   "robot-app-dev${package_suffix}"
   "robot-release${package_suffix}"
 )
+default_release_image="${namespace}/robot-release${package_suffix}:${tag}"
+export TFG_RELEASE_IMAGE="${TFG_RELEASE_IMAGE:-${default_release_image}}"
 
 for image in "${images[@]}"; do
   ref="${namespace}/${image}:${tag}"

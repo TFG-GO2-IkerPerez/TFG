@@ -2,47 +2,72 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $repoRoot "compose\compose.yaml"
-$composeProfiles = @("dev", "voice", "sim", "hw", "release", "hw-release", "asr-whisper", "asr-vosk")
+$projectName = "tfg-go2"
 
-$command = @("docker", "compose", "-f", $composeFile)
-foreach ($profile in $composeProfiles) {
-    $command += @("--profile", $profile)
-}
-$command += @("down", "--remove-orphans")
+function Format-ProcessArgument {
+    param([string]$Value)
 
-$psi = [System.Diagnostics.ProcessStartInfo]::new()
-$psi.FileName = $command[0]
-$psi.UseShellExecute = $false
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
-$psi.Arguments = (
-    $command[1..($command.Length - 1)] | ForEach-Object {
-        if ($_ -match '\s') {
-            '"' + $_.Replace('"', '\"') + '"'
-        }
-        else {
-            $_
-        }
+    if ($Value -notmatch '[\s"]') {
+        return $Value
     }
-) -join ' '
 
-$process = [System.Diagnostics.Process]::Start($psi)
-if ($null -eq $process) {
-    throw "No se pudo iniciar docker compose para bajar el stack TFG."
+    return '"' + ($Value -replace '"', '\"') + '"'
 }
 
-$stdout = $process.StandardOutput.ReadToEnd()
-$stderr = $process.StandardError.ReadToEnd()
-$process.WaitForExit()
+function Invoke-DockerCommand {
+    param(
+        [string[]]$Arguments,
+        [switch]$IgnoreExitCode
+    )
 
-if ($stdout.Trim()) {
-    Write-Host $stdout.TrimEnd()
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = "docker"
+    $startInfo.Arguments = (($Arguments | ForEach-Object { Format-ProcessArgument $_ }) -join " ")
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    [void]$process.Start()
+
+    $stdout = $process.StandardOutput.ReadToEnd()
+    $stderr = $process.StandardError.ReadToEnd()
+    $process.WaitForExit()
+
+    if ($stdout) {
+        Write-Host ($stdout.TrimEnd())
+    }
+
+    if ($stderr) {
+        Write-Host ($stderr.TrimEnd())
+    }
+
+    if (-not $IgnoreExitCode -and $process.ExitCode -ne 0) {
+        throw "El teardown del stack TFG fallo con salida $($process.ExitCode)."
+    }
+
+    return [pscustomobject]@{
+        ExitCode = $process.ExitCode
+        StdOut = $stdout.Trim()
+        StdErr = $stderr.Trim()
+    }
 }
 
-if ($stderr.Trim()) {
-    Write-Host $stderr.TrimEnd()
+[void](Invoke-DockerCommand -Arguments @("compose", "-f", $composeFile, "down", "--remove-orphans"))
+
+$containerIds = (Invoke-DockerCommand -Arguments @("ps", "-aq", "--filter", "label=com.docker.compose.project=$projectName")).StdOut `
+    -split '\r?\n' |
+    Where-Object { $_ }
+
+if ($containerIds.Count -gt 0) {
+    [void](Invoke-DockerCommand -Arguments (@("rm", "-f") + $containerIds))
 }
 
-if ($process.ExitCode -ne 0) {
-    throw "El teardown del stack TFG fallo con salida $($process.ExitCode)."
+$networkIds = (Invoke-DockerCommand -Arguments @("network", "ls", "-q", "--filter", "label=com.docker.compose.project=$projectName")).StdOut `
+    -split '\r?\n' |
+    Where-Object { $_ }
+
+if ($networkIds.Count -gt 0) {
+    [void](Invoke-DockerCommand -Arguments (@("network", "rm") + $networkIds) -IgnoreExitCode)
 }
