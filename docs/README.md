@@ -2,12 +2,12 @@
 
 ## Secciones vivas
 
-- [Arquitectura](architecture/01_system_architecture.md): decisiones tecnicas y contratos
-- [Operaciones](operations/01_installation.md): instalacion, bring-up y validacion
-- [Estado](status/README.md): control resumido de lo desarrollado y lo pendiente
-- [Gobernanza](governance/README.md): ramas, promociones, GHCR y calidad
-- [Usuario](usuario/README.md): tareas manuales, bloqueos y tutoriales que dependen de ti
+- [Arquitectura](architecture/01_system_architecture.md): arquitectura, contratos y compatibilidad
+- [Operaciones](operations/01_installation.md): instalacion, validacion y ejecucion
+- [Estado](status/README.md): situacion tecnica actual y siguientes pasos
+- [Gobernanza](governance/README.md): ramas, promociones, GHCR y politica editorial
+- [Usuario](usuario/README.md): tareas manuales, bloqueos y tutoriales operativos
 
-## Legacy
+## Historico
 
-La etapa anterior basada en `WSL2 + Ubuntu 24.04 + ROS 2 Jazzy` queda fuera del snapshot oficial compartido. La politica de limpieza esta en [legacy/README.md](legacy/README.md).
+- [Legacy](legacy/README.md): material historico no vigente para el flujo soportado

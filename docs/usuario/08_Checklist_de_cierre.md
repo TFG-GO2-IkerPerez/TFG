@@ -1,16 +1,16 @@
 # Checklist de cierre
 
-## Antes de invitar profesores
+## Antes de revision externa o demostracion
 
 - repo oficial publico y revisable
-- `main` e `integration` protegidas
+- `main` e `integration` protegidas con `PR + validate + 0 approvals`
 - CI de PR pasando
 - GHCR publicando `integration` y `stable`
+- `README` y documentacion publica redactados en tono tecnico y estable
 - validacion fria Windows registrada
 - `stable` consumible desde GHCR desde un host limpio
-- README actualizado
 - `docs/status/CURRENT_STATUS.md` actualizado
-- `docs/usuario/05_Bloqueos_actuales.md` sin bloqueos criticos de repo
+- `docs/usuario/05_Bloqueos_actuales.md` sin bloqueos criticos de acceso o consumo
 
 ## Antes de validar hardware
 
