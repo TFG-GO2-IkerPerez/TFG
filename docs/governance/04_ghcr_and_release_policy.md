@@ -1,28 +1,36 @@
-# GHCR y politica de releases
+# GHCR y política de releases
 
-## Tags oficiales
-
-- `integration`
-- `stable`
-- `sha-<commit>`
-- `vX.Y.Z`
-
-## Politica de visibilidad
-
-- `stable` es el canal canónico de consumo para demos, validacion desde host limpio y uso estable
-- `integration` y `sha-*` se mantienen privados por defecto
-- `vX.Y.Z` puede hacerse publico cuando represente una entrega o demostracion externa
-
-## Reglas
-
-- no usar `latest`
-- cada imagen publicada debe ser trazable
-- `sha-*` es la referencia exacta de rollback
-- `validate_ghcr_release` usa `stable` por defecto salvo override explicito
-
-## Imagenes
+## Paquetes públicos
 
 - `robot-base`
 - `robot-unitree`
 - `robot-app-dev`
 - `robot-release`
+
+Estos paquetes están reservados para consumo estable desde host limpio y demostraciones.
+
+## Paquetes internos
+
+- `robot-base-internal`
+- `robot-unitree-internal`
+- `robot-app-dev-internal`
+- `robot-release-internal`
+
+Estos paquetes se usan para CI, laboratorio y trazabilidad privada.
+
+## Tags oficiales
+
+- públicos:
+  - `stable`
+  - `vX.Y.Z`
+- internos:
+  - `integration`
+  - `sha-<commit>`
+
+## Reglas
+
+- no usar `latest`
+- `validate_ghcr_release` usa `stable` por defecto salvo override explícito
+- `main` publica `stable` en paquetes públicos y `sha-*` en paquetes internos
+- `integration` publica `integration` y `sha-*` en paquetes internos
+- los tags `vX.Y.Z` se publican en los paquetes públicos

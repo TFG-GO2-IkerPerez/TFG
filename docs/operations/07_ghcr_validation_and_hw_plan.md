@@ -4,10 +4,10 @@
 
 Separar dos caminos operativos:
 
-- validacion de consumo de imagenes publicadas en GHCR
-- ejecucion real del perfil `hw` en Ubuntu 22.04 nativo
+- validación de consumo de imágenes publicadas en GHCR
+- ejecución real del perfil `hw` en Ubuntu 22.04 nativo
 
-## Validacion GHCR
+## Validación GHCR
 
 Uso:
 
@@ -23,27 +23,28 @@ Ruta equivalente en Windows:
 
 Lo que hace:
 
-0. si se desea una validacion fria, ejecutar antes `cold_reset_tfg_docker`
-1. descarga `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release` desde GHCR
-2. exporta `TFG_RELEASE_IMAGE`
-3. levanta `voice-gateway-release` con el perfil `release`
-4. ejecuta el smoke del endpoint `/api/health`
-5. desmonta el stack al terminar
+0. si se desea una validación fría, ejecutar antes `cold_reset_tfg_docker`
+1. descarga `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release` desde GHCR cuando el tag es `stable` o `vX.Y.Z`
+2. si el tag es interno, descarga `robot-base-internal`, `robot-unitree-internal`, `robot-app-dev-internal` y `robot-release-internal`
+3. exporta `TFG_RELEASE_IMAGE`
+4. levanta `voice-gateway-release` con el perfil `release`
+5. ejecuta el smoke del endpoint `/api/health`
+6. desmonta el stack al terminar
 
-Si GHCR responde `unauthorized`, la validacion queda bloqueada por visibilidad privada del paquete o por falta de autenticacion local con `read:packages`.
+Si GHCR responde `unauthorized`, la validación queda bloqueada por visibilidad privada del paquete o por falta de autenticación local con `read:packages`.
 
 ## Plan Ubuntu 22.04 nativo
 
-### Fase 1. Preparacion del host
+### Fase 1. Preparación del host
 
 - instalar `Docker Engine` y `docker compose`
 - confirmar `docker info`
 - copiar `.env.example` a `.env` solo si hace falta personalizar `ROS_DOMAIN_ID` o transcriber
-- verificar que el host esta en la misma red del robot
+- verificar que el host está en la misma red del robot
 
-### Fase 2. Validacion previa sin robot
+### Fase 2. Validación previa sin robot
 
-Si se quiere una validacion totalmente fria del proyecto:
+Si se quiere una validación totalmente fría del proyecto:
 
 ```bash
 ./scripts/cold_reset_tfg_docker.sh
@@ -71,7 +72,7 @@ Esto usa:
 - `network_mode: host`
 - imagen `robot-release` ya publicada
 
-### Fase 4. Validacion real
+### Fase 4. Validación real
 
 Registrar en `docs/status/CURRENT_STATUS.md`:
 
@@ -83,7 +84,7 @@ Registrar en `docs/status/CURRENT_STATUS.md`:
 - resultado del gateway
 - incidencias y latencia observada
 
-## Variables utiles
+## Variables útiles
 
 - `TFG_GHCR_NAMESPACE`
 - `TFG_RELEASE_TAG`
@@ -91,7 +92,7 @@ Registrar en `docs/status/CURRENT_STATUS.md`:
 - `ROS_DOMAIN_ID`
 - `VOICE_GATEWAY_TRANSCRIBER`
 
-## Criterio de aceptacion
+## Criterio de aceptación
 
 Se considera consumido correctamente desde GHCR cuando:
 

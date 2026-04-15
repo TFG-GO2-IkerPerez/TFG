@@ -36,3 +36,12 @@ def test_parse_unknown_command() -> None:
 
     assert command.action == CommandAction.UNKNOWN
     assert command.target == CommandTarget.UNKNOWN
+
+
+def test_prepare_arm_does_not_match_stop() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("prepara brazo")
+
+    assert command.action == CommandAction.ARM_READY
+    assert command.target == CommandTarget.ARM
