@@ -1,11 +1,13 @@
 # Legacy
 
-El repo oficial no conserva el snapshot completo de la etapa `WSL2 + ROS 2 Jazzy`.
+Material historico no vigente para el flujo soportado del proyecto.
 
-Motivo:
+## Alcance
 
-- no es la ruta canonica actual
-- contiene material experimental y scripts no homologados para el flujo oficial
-- el repo que revisaran profesores debe quedarse centrado en Docker, Ubuntu 22.04, ROS 2 Humble y contratos operativos
+- referencias antiguas conservadas solo por trazabilidad tecnica
+- scripts y notas que no forman parte del entorno homologado
+- contenido que no debe usarse como guia operativa actual
 
-La trazabilidad completa queda en el laboratorio privado `LOCALTFG` y en la cuarentena local de `C:\TFG\LOCAL`, no en el repo oficial compartido.
+## Regla
+
+La documentacion y los comandos soportados para el proyecto vivo estan en `docs/operations`, `docs/usuario` y `docs/governance`.

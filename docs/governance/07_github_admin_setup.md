@@ -44,7 +44,7 @@ En Linux:
 - labels base creadas o actualizadas
 - `main` e `integration` protegidas
 - PR obligatorio
-- 1 aprobacion requerida
+- `required_approving_review_count = 0`
 - approvals obsoletas descartadas tras nuevos commits
 - check obligatorio: `validate`
 - force-push bloqueado

@@ -22,13 +22,13 @@ El manifiesto [deps/robot.repos](C:\TFG\TFG\deps\robot.repos) bloquea commits co
 
 ### Soportado
 
-- Windows para `dev`, `voice`, `sim`
-- Ubuntu 22.04 nativo para `hw`
+- Windows para `dev`, `voice`, `sim` y validacion de release
+- Ubuntu 22.04 nativo para `dev`, `voice`, `sim`, validacion de release, `hw` y `hw-release`
 
 ### No homologado
 
 - hardware real sobre Docker Desktop en Windows
-- depender de `WSL/Jazzy` como ruta operativa principal
+- cualquier ruta de ejecucion que se salga del stack soportado documentado en este repositorio
 
 ## Politica de cambio
 

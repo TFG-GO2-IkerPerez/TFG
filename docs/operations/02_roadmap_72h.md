@@ -1,21 +1,21 @@
-# Roadmap inicial
+# Roadmap operativo corto plazo
 
-## Horizonte corto
+## Prioridades inmediatas
 
-### 0 a 24 horas
+### Entorno y validacion
 
-- cerrar layout oficial
-- fijar Docker y Compose
-- dejar tests y smoke mock estables
+- mantener estable el flujo `validate_repo`
+- dejar `stable` consumible desde host limpio
+- validar el mismo recorrido en Windows y Ubuntu
 
-### 24 a 48 horas
+### Integracion
 
-- aplicar branch protection
-- preparar repo privado
-- validar publish a GHCR
+- cerrar contratos ROS 2 pendientes
+- conservar mocks operativos mientras falte hardware real
+- preparar la validacion final de `hw-release` en Ubuntu 22.04
 
-### 48 a 72 horas
+### Publicacion
 
-- fijar contratos ROS 2 con mocks
-- primer snapshot en `integration`
-- ensayo en Ubuntu 22.04 para `hw`
+- mantener `main` e `integration` con `validate`
+- conservar trazabilidad de imagenes en GHCR
+- preparar `vX.Y.Z` cuando exista una demo estable
