@@ -50,6 +50,37 @@ function Get-TfgContainerInventory {
     return @("NAMES`tIMAGE`tSTATUS") + @($names)
 }
 
+function Get-TfgVolumeInventory {
+    $volumeNames = @(
+        ("{0}_ros2_build" -f $composeProjectName),
+        ("{0}_ros2_install" -f $composeProjectName),
+        ("{0}_ros2_log" -f $composeProjectName),
+        ("{0}_pip_cache" -f $composeProjectName)
+    )
+    $rows = & docker volume ls --format "{{.Name}}`t{{.Driver}}"
+    if ($LASTEXITCODE -ne 0) {
+        throw "No se pudo consultar el inventario de volumenes Docker del proyecto TFG."
+    }
+
+    $filtered = New-Object System.Collections.Generic.List[string]
+    foreach ($row in $rows) {
+        if (-not $row -or $row.Trim().Length -eq 0) {
+            continue
+        }
+
+        $volumeName = ($row -split "`t")[0]
+        if ($volumeNames -contains $volumeName) {
+            $filtered.Add($row)
+        }
+    }
+
+    if ($filtered.Count -eq 0) {
+        return @("<vacio>")
+    }
+
+    return @("NAME`tDRIVER") + @($filtered)
+}
+
 docker info *> $null
 if ($LASTEXITCODE -ne 0) {
     throw "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine antes de revisar imagenes."
@@ -67,6 +98,7 @@ $danglingImages = Get-OutputOrDefault -Command @(
     "--format", "table {{.Repository}}`t{{.Tag}}`t{{.ID}}`t{{.CreatedSince}}`t{{.Size}}"
 )
 $containers = Get-TfgContainerInventory
+$volumes = Get-TfgVolumeInventory
 
 Write-Host "== Imagenes TFG etiquetadas ==" -ForegroundColor Cyan
 $taggedImages | ForEach-Object { Write-Host $_ }
@@ -76,3 +108,6 @@ $danglingImages | ForEach-Object { Write-Host $_ }
 Write-Host ""
 Write-Host "== Contenedores TFG ==" -ForegroundColor Cyan
 $containers | ForEach-Object { Write-Host $_ }
+Write-Host ""
+Write-Host "== Volumenes TFG ==" -ForegroundColor Cyan
+$volumes | ForEach-Object { Write-Host $_ }
