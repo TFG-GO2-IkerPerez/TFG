@@ -20,4 +20,4 @@ LABEL org.opencontainers.image.title="robot-release" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${VERSION_TAG}"
 
-CMD ["bash", "-lc", "source /opt/ros/humble/setup.bash && source /workspace/ros2_ws/install/setup.bash && python -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"]
+CMD ["bash", "-lc", "source /opt/ros/humble/setup.bash && source /workspace/ros2_ws/install/setup.bash && python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"]

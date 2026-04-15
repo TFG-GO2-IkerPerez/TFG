@@ -46,7 +46,7 @@ class RuleIntentParser:
             "aborta",
             "quieto",
         )
-        if any(word in normalized for word in stop_words):
+        if any(self._contains_phrase(normalized, word) for word in stop_words):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -237,3 +237,8 @@ class RuleIntentParser:
         if not match:
             return None
         return match.group(1).strip(" .") or None
+
+    def _contains_phrase(self, normalized: str, phrase: str) -> bool:
+        return (
+            re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", normalized) is not None
+        )
