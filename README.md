@@ -1,11 +1,11 @@
 # TFG Robot Go2W + D1
 
-Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion progresiva con `Go2W + D1`.
+Proyecto de TFG orientado a control por voz, orquestación ROS 2 e integración progresiva con `Go2W + D1`.
 
 ## Entornos soportados
 
-- `Windows + Docker Desktop + backend Linux` para `dev`, `voice`, `sim` y validacion de release
-- `Ubuntu 22.04 nativo + Docker Engine/Compose` para el mismo flujo y, ademas, `hw` y `hw-release`
+- `Windows + Docker Desktop + backend Linux` para `dev`, `voice`, `sim` y validación de release
+- `Ubuntu 22.04 nativo + Docker Engine/Compose` para el mismo flujo y, además, `hw` y `hw-release`
 - `ROS 2 Humble + rmw_cyclonedds_cpp` como base ROS soportada
 
 ## Inicio rapido
@@ -26,7 +26,7 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 ./scripts/validate_repo.sh
 ```
 
-### Validacion de la release publicada
+### Validación de la release publicada
 
 Windows:
 

@@ -1,16 +1,16 @@
 # Checklist de cierre
 
-## Antes de revision externa o demostracion
+## Antes de revisión externa o demostración
 
-- repo oficial publico y revisable
+- repo oficial público y revisable
 - `main` e `integration` protegidas con `PR + validate + 0 approvals`
 - CI de PR pasando
-- GHCR publicando `integration` y `stable`
-- `README` y documentacion publica redactados en tono tecnico y estable
-- validacion fria Windows registrada
+- GHCR publicando `stable` y `vX.Y.Z` en paquetes públicos y `integration` / `sha-*` en paquetes internos
+- `README` y documentación pública redactados en tono técnico y estable
+- validación fría Windows registrada
 - `stable` consumible desde GHCR desde un host limpio
 - `docs/status/CURRENT_STATUS.md` actualizado
-- `docs/usuario/05_Bloqueos_actuales.md` sin bloqueos criticos de acceso o consumo
+- `docs/usuario/05_Bloqueos_actuales.md` sin bloqueos críticos de acceso o consumo
 
 ## Antes de validar hardware
 
