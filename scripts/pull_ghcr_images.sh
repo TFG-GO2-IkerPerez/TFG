@@ -3,12 +3,17 @@ set -euo pipefail
 
 namespace="${TFG_GHCR_NAMESPACE:-ghcr.io/tfg-go2-ikerperez}"
 tag="${1:-${TFG_RELEASE_TAG:-stable}}"
+package_suffix="-internal"
+
+if [[ "${tag}" == "stable" || "${tag}" =~ ^v ]]; then
+  package_suffix=""
+fi
 
 images=(
-  "robot-base"
-  "robot-unitree"
-  "robot-app-dev"
-  "robot-release"
+  "robot-base${package_suffix}"
+  "robot-unitree${package_suffix}"
+  "robot-app-dev${package_suffix}"
+  "robot-release${package_suffix}"
 )
 
 for image in "${images[@]}"; do
