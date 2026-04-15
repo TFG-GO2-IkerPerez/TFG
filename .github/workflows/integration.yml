@@ -27,10 +27,10 @@ jobs:
           owner="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           sha_tag="sha-${GITHUB_SHA}"
           declare -A images=(
-            ["tfg/robot-base:local"]="ghcr.io/${owner}/robot-base"
-            ["tfg/robot-unitree:local"]="ghcr.io/${owner}/robot-unitree"
-            ["tfg/robot-app-dev:local"]="ghcr.io/${owner}/robot-app-dev"
-            ["tfg/robot-release:local"]="ghcr.io/${owner}/robot-release"
+            ["tfg/robot-base:local"]="ghcr.io/${owner}/robot-base-internal"
+            ["tfg/robot-unitree:local"]="ghcr.io/${owner}/robot-unitree-internal"
+            ["tfg/robot-app-dev:local"]="ghcr.io/${owner}/robot-app-dev-internal"
+            ["tfg/robot-release:local"]="ghcr.io/${owner}/robot-release-internal"
           )
           for local_image in "${!images[@]}"; do
             remote_image="${images[$local_image]}"
