@@ -39,7 +39,9 @@ def _safe_loads(payload: str) -> dict[str, object]:
 
 
 def _publish_json(publisher, payload: dict[str, object]) -> None:
-    publisher.publish(String(data=json.dumps(payload, ensure_ascii=False, sort_keys=True)))
+    publisher.publish(
+        String(data=json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    )
 
 
 class MockGo2BridgeNode(Node):  # pragma: no cover - integration-tested in Docker
@@ -121,7 +123,9 @@ class MockRobotStateNode(Node):  # pragma: no cover - integration-tested in Dock
         )
 
 
-class MockExecutionFeedbackNode(Node):  # pragma: no cover - integration-tested in Docker
+class MockExecutionFeedbackNode(
+    Node
+):  # pragma: no cover - integration-tested in Docker
     def __init__(self) -> None:
         super().__init__("mock_execution_feedback")
         self.publisher = self.create_publisher(String, "/mock/execution_feedback", 10)
