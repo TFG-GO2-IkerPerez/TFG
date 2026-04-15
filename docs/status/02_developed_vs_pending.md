@@ -9,11 +9,11 @@
 - contratos ROS 2 iniciales
 - trazabilidad de audios y eventos
 - automatizacion de build/test local
+- publicacion y promocion oficial en GitHub/GHCR
+- consumo por imagen publicada desde GHCR
 
 ## Pendiente
 
 - bridges funcionales de `Go2W` y `D1`
 - definicion final con el resto de proyectos
-- publish efectivo de imagenes en GHCR
-- primer flujo limpio con repo privado + repo oficial
 - validacion hardware en laboratorio

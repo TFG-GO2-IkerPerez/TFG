@@ -1,10 +1,13 @@
-.PHONY: bootstrap build dev-up sim-up voice-up whisper-up vosk-up hw-up down test shell
+.PHONY: bootstrap build cold-reset dev-up sim-up voice-up whisper-up vosk-up hw-up release-up release-validate release-validate-cold hw-release-up down test shell
 
 bootstrap:
 	./scripts/bootstrap_dev.sh
 
 build:
 	./scripts/build_docker_stack.sh
+
+cold-reset:
+	./scripts/cold_reset_tfg_docker.sh
 
 dev-up:
 	TFG_REPO_ROOT=$$(pwd) docker compose -f compose/compose.yaml --profile dev up -d dev-shell
@@ -23,6 +26,18 @@ vosk-up:
 
 hw-up:
 	./scripts/run_hw_stack.sh
+
+release-up:
+	TFG_RELEASE_IMAGE=$${TFG_RELEASE_IMAGE:-ghcr.io/tfg-go2-ikerperez/robot-release:stable} docker compose -f compose/compose.yaml --profile release up -d voice-gateway-release
+
+release-validate:
+	./scripts/validate_ghcr_release.sh
+
+release-validate-cold: cold-reset
+	./scripts/validate_ghcr_release.sh
+
+hw-release-up:
+	./scripts/run_hw_release.sh
 
 down:
 	./scripts/down_tfg_stack.sh

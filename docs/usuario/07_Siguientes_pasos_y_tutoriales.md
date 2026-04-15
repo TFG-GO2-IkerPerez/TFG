@@ -2,45 +2,77 @@
 
 ## Ahora
 
-1. revisar `gh pr checks 1 --repo TFG-GO2-IkerPerez/TFG`
-2. si la PR `#1` queda verde, decidir cuando quitar el draft y pasarla a `ready`
-3. hacer merge a `integration`
-4. validar GHCR tras `integration`
-5. promover `integration -> main`
-6. validar GHCR tras `main`
-7. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
-8. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
+1. comprobar inventario del proyecto con `.\scripts\docker_image_inventory.ps1`
+2. ejecutar reset frio con `.\scripts\cold_reset_tfg_docker.ps1`
+3. repetir `.\scripts\validate_repo.ps1`
+4. dejar `stable` accesible para consumo desde host limpio
+5. validar consumo desde GHCR con `.\scripts\validate_ghcr_release.ps1` o `./scripts/validate_ghcr_release.sh`
+6. preparar Ubuntu 22.04 nativo para `hw`
 
-## Despues
+## Si quieres dejar `stable` accesible sin credenciales
 
-1. invitar profesores solo cuando `integration` sea estable
-2. preparar Ubuntu 22.04 nativo para `hw`
-3. cerrar contratos con vision, brazo y orquestacion
-4. preparar primer tag `v0.1.0` cuando haya demo estable
-5. endurecer `main` a 1 aprobacion obligatoria cuando exista al menos un segundo revisor humano
+Ruta recomendada en GitHub, segun la documentacion oficial de paquetes:
 
-## Si hace falta automatizar GitHub
+1. abrir la organizacion `TFG-GO2-IkerPerez`
+2. entrar en `Packages`
+3. abrir cada paquete `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release`
+4. abrir `Package settings`
+5. en `Danger Zone`, usar `Change visibility`
+6. marcar `Public` para el canal que se quiera consumir sin login
 
-Ruta recomendada:
+Nota importante:
 
-```powershell
-& "C:\Program Files\GitHub CLI\gh.exe" auth status
-```
+- en GitHub Container Registry, un paquete publico se puede descargar sin autenticacion
+- una vez un paquete pasa a `Public`, no puede volver a `Private`
 
-No guardar tokens en el repositorio.
+## Si prefieres mantener GHCR privado
 
-Con la autenticacion ya resuelta:
+En ese caso cada host que consuma la imagen debe autenticarse.
 
 ```powershell
-& "C:\Program Files\GitHub CLI\gh.exe" pr checks 1 --repo TFG-GO2-IkerPerez/TFG
-& "C:\Program Files\GitHub CLI\gh.exe" pr ready 1 --repo TFG-GO2-IkerPerez/TFG
-& "C:\Program Files\GitHub CLI\gh.exe" pr merge 1 --repo TFG-GO2-IkerPerez/TFG --squash --delete-branch=false
-.\scripts\configure_github_repo.ps1 -Apply
+& "C:\Program Files\GitHub CLI\gh.exe" auth refresh -s read:packages
+$ghUser = & "C:\Program Files\GitHub CLI\gh.exe" api user --jq .login
+& "C:\Program Files\GitHub CLI\gh.exe" auth token | docker login ghcr.io -u $ghUser --password-stdin
 ```
+
+En Unix:
+
+```bash
+gh auth refresh -s read:packages
+gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
+```
+
+## Si quieres validar consumo desde GHCR
+
+Windows:
+
+```powershell
+.\scripts\cold_reset_tfg_docker.ps1
+.\scripts\validate_repo.ps1
+.\scripts\validate_ghcr_release.ps1
+```
+
+Ubuntu:
+
+```bash
+./scripts/cold_reset_tfg_docker.sh
+./scripts/validate_ghcr_release.sh
+```
+
+## Si quieres arrancar hardware en Ubuntu nativo
+
+```bash
+./scripts/run_hw_release.sh
+```
+
+Antes de ese paso:
+
+- comprobar `docker info`
+- revisar `ROS_DOMAIN_ID`
+- comprobar la red Wi-Fi hacia el robot
+- validar primero `validate_ghcr_release.sh`
 
 ## Si Docker deja de responder en Windows
-
-Comprobacion minima:
 
 ```powershell
 docker info
@@ -49,6 +81,7 @@ docker info
 Si falla contra `dockerDesktopLinuxEngine`, reabrir Docker Desktop o reiniciar su backend Linux antes de repetir:
 
 ```powershell
+.\scripts\cold_reset_tfg_docker.ps1
 .\scripts\validate_repo.ps1
 ```
 

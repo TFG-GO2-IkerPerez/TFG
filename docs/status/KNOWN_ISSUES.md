@@ -1,5 +1,4 @@
 # Known Issues
 
-- falta abrir PR oficial hacia `integration`
-- GHCR todavia no se ha probado con push real
-- el perfil `hw` no esta validado contra robot real
+- el acceso a `ghcr.io/tfg-go2-ikerperez/*:stable` debe quedar resuelto para validacion desde host limpio
+- el perfil `hw` todavia no esta validado con robot real

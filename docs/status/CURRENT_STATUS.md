@@ -1,36 +1,32 @@
 # Current Status
 
-El repositorio oficial ya no es un placeholder. Tiene estructura, CI configurada, Docker, contratos base y documentacion viva.
+El repositorio oficial ya dispone de una base estable para desarrollo, validacion y demostracion.
 
-Validado en esta fase:
+## Validado
 
-- `python -m pytest -q`: correcto en host
-- `docker compose -f compose/compose.yaml config`: correcto
-- `python tools/pre_push_check.py`: correcto en Windows con Docker Desktop activo
-- `scripts/validate_repo.ps1`: correcto con Docker, smoke del gateway y build de la cadena local
-- scripts de higiene Docker preparados para inventario y poda selectiva de residuos TFG
-- cadena local auditada: 4 imagenes `tfg/*` etiquetadas y sin residuos `<none>` tras el saneamiento
-- `C:\TFG\LOCAL\LOCALTFG`: poblado, validado y pusheado a `https://github.com/ikerperez12/LOCALTFG.git`
-- rama oficial `promote/bootstrap-docker-migration`: publicada y conectada a la PR `#1` hacia `integration`
-- rama oficial `integration`: creada en GitHub desde `main`
-- repo oficial `TFG-GO2-IkerPerez/TFG`: publicado en GitHub como `PUBLIC`
-- branch protection aplicada en modo bootstrap:
-  - `integration`: PR obligatoria y check `validate`
-  - `main`: PR obligatoria y check `validate`
-- remoto local `lab` configurado en `C:\TFG\TFG` hacia `https://github.com/ikerperez12/LOCALTFG.git`
-- `C:\TFG\LOCAL` padre ya no es un repo Git operativo; su metadata Git antigua quedo en cuarentena local y el unico repo privado operativo es `C:\TFG\LOCAL\LOCALTFG`
-- las copias accidentales del padre `C:\TFG\LOCAL` se movieron a `_legacy_parent_content_20260414` para limpieza reversible
+- `python -m pytest -q`
+- `docker compose -f compose/compose.yaml config`
+- `python tools/pre_push_check.py`
+- `scripts/cold_reset_tfg_docker.ps1`
+- `scripts/docker_image_inventory.ps1`
+- `scripts/validate_repo.ps1`
+- workflows de PR y `main` en GitHub Actions
+- publicacion automatica de imagenes en GHCR
 
-Bloqueo actual de infraestructura:
+## Estado operativo
 
-- revisar el resultado del workflow `pr` de la PR `#1` y corregir cualquier fallo antes del merge
-- falta validar GHCR en merges reales hacia `integration` y `main`
-- el daemon Docker local no responde en esta sesion de Windows; `docker info` falla contra `dockerDesktopLinuxEngine`
+- Windows usa Docker Desktop con backend Linux para `dev`, `voice`, `sim` y validacion de release
+- Ubuntu 22.04 nativo comparte el mismo flujo y añade `hw` y `hw-release`
+- `main` e `integration` exigen PR y `validate`, con `0` aprobaciones requeridas
+- el canal estable de consumo publicado es `stable`
 
-Hardening pendiente cuando haya mas revisores humanos:
+## Bloqueos actuales
 
-- subir `main` a 1 aprobacion obligatoria sin endurecer antes de tiempo el flujo diario
+- `validate_ghcr_release` sigue bloqueado mientras `stable` no quede accesible desde el host de consumo
+- el perfil `hw-release` sigue pendiente de homologacion en Ubuntu 22.04 nativo
+- falta la validacion con `Go2W + D1` reales
+- faltan contratos finales con vision, brazo y orquestacion externa
 
-Observacion tecnica abierta:
+## Observaciones tecnicas
 
-- `robot-release` sigue teniendo un peso cercano a `robot-app-dev`; el bootstrap es correcto, pero la optimizacion de tamano queda como mejora posterior no bloqueante
+- `robot-release` sigue cerca de `robot-app-dev` en tamano y puede optimizarse en una fase posterior

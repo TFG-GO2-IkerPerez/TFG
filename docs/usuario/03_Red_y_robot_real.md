@@ -6,6 +6,7 @@
 - `network_mode: host` se usa solo para integracion real
 - `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`
 - `ROS_DOMAIN_ID` debe ser comun entre procesos que deban descubrirse
+- la validacion previa de GHCR debe hacerse antes del arranque real de `hw-release`
 
 ## Pendiente de prueba fisica
 

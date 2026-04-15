@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $repoRoot "compose\compose.yaml"
-$composeProfiles = @("dev", "voice", "sim", "hw", "asr-whisper", "asr-vosk")
+$composeProfiles = @("dev", "voice", "sim", "hw", "release", "hw-release", "asr-whisper", "asr-vosk")
 
 $command = @("docker", "compose", "-f", $composeFile)
 foreach ($profile in $composeProfiles) {

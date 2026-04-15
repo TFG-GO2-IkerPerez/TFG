@@ -6,15 +6,15 @@
 
 - Docker Desktop
 - backend Linux interno de Docker Desktop
-- valido para `dev`, `voice`, `sim`
+- valido para `dev`, `voice`, `sim` y validacion de release
 
 ### Ubuntu 22.04 nativo
 
 - Docker Engine
 - Docker Compose v2
-- entorno oficial para `hw`
+- valido para `dev`, `voice`, `sim`, validacion de release, `hw` y `hw-release`
 
-## Bootstrap
+## Preparacion inicial
 
 ### PowerShell
 
@@ -52,6 +52,13 @@ Si aparecen imagenes `<none>` del proyecto TFG, primero revisa el inventario y d
 ```powershell
 .\scripts\docker_image_inventory.ps1
 .\scripts\prune_tfg_docker_artifacts.ps1
+```
+
+Si necesitas una validacion desde estado limpio:
+
+```powershell
+.\scripts\cold_reset_tfg_docker.ps1
+.\scripts\validate_repo.ps1
 ```
 
 Si necesitas reconstruir mientras hay contenedores TFG presentes:

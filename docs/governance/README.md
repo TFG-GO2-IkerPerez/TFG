@@ -7,3 +7,4 @@
 - [Tooling local y hooks](05_local_tooling_and_hooks.md)
 - [Workflow de doble remoto](06_dual_remote_workflow.md)
 - [Configuracion GitHub](07_github_admin_setup.md)
+- [Politica editorial](08_editorial_policy.md)
