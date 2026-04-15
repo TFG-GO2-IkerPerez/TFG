@@ -2,7 +2,13 @@ $ErrorActionPreference = "Stop"
 
 $namespace = if ($env:TFG_GHCR_NAMESPACE) { $env:TFG_GHCR_NAMESPACE } else { "ghcr.io/tfg-go2-ikerperez" }
 $tag = if ($args.Count -gt 0 -and $args[0]) { $args[0] } elseif ($env:TFG_RELEASE_TAG) { $env:TFG_RELEASE_TAG } else { "stable" }
-$images = @("robot-base", "robot-unitree", "robot-app-dev", "robot-release")
+$packageSuffix = if ($tag -eq "stable" -or $tag -match "^v") { "" } else { "-internal" }
+$images = @(
+    "robot-base$packageSuffix",
+    "robot-unitree$packageSuffix",
+    "robot-app-dev$packageSuffix",
+    "robot-release$packageSuffix"
+)
 
 function Invoke-DockerPull {
     param(

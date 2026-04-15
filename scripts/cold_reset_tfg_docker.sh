@@ -21,7 +21,16 @@ fi
 
 "${down_stack_script}"
 
-mapfile -t existing_volumes < <(docker volume ls --format "{{.Name}}")
+if ! existing_volumes_output="$(docker volume ls --format "{{.Name}}")"; then
+  echo "No se pudieron listar los volumenes de Docker. Abortando el reset frio para evitar un estado inconsistente." >&2
+  exit 1
+fi
+
+if [[ -n "${existing_volumes_output}" ]]; then
+  mapfile -t existing_volumes <<< "${existing_volumes_output}"
+else
+  existing_volumes=()
+fi
 
 for volume_name in "${volume_names[@]}"; do
   if printf '%s\n' "${existing_volumes[@]}" | grep -Fxq "${volume_name}"; then
