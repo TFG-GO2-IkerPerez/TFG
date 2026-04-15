@@ -3,11 +3,13 @@
 ## Ahora
 
 1. verificar desde GitHub que los workflows de `integration` y `main` ya terminaron en verde
-2. si quieres inspeccionar paquetes GHCR desde CLI, renovar `gh auth login` con scope `read:packages`
-3. recuperar Docker Desktop local y repetir `.\scripts\validate_repo.ps1`
-4. validar consumo desde GHCR con `.\scripts\validate_ghcr_release.ps1` o `./scripts/validate_ghcr_release.sh`
-5. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
-6. usar `.\scripts\docker_image_inventory.ps1` cuando se reconstruyan imagenes y `.\scripts\prune_tfg_docker_artifacts.ps1` si quedan residuos `<none>`
+2. si GHCR responde `unauthorized`, decidir entre hacer publicos los paquetes o renovar `gh auth login` con scope `read:packages` y autenticar `docker login ghcr.io`
+3. inventariar el estado Docker del proyecto con `.\scripts\docker_image_inventory.ps1`
+4. ejecutar reset frio TFG con `.\scripts\cold_reset_tfg_docker.ps1`
+5. repetir `.\scripts\validate_repo.ps1`
+6. validar consumo desde GHCR con `.\scripts\validate_ghcr_release.ps1` o `./scripts/validate_ghcr_release.sh`
+7. limpiar la carpeta accidental `C:\TFG\LOCAL` sin tocar `C:\TFG\LOCAL\LOCALTFG`
+8. guardar inventario final y comprobar que los 4 volumenes TFG se recrean de forma controlada
 
 ## Despues
 
@@ -36,17 +38,41 @@ Con la autenticacion ya resuelta:
 .\scripts\configure_github_repo.ps1 -Apply
 ```
 
+## Si GHCR responde `unauthorized`
+
+Opcion A, recomendada para consumo estable sin credenciales:
+
+- hacer publicos en GHCR los paquetes `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release`
+
+Opcion B, si quieres mantenerlos privados:
+
+```powershell
+& "C:\Program Files\GitHub CLI\gh.exe" auth refresh -s read:packages
+$ghUser = & "C:\Program Files\GitHub CLI\gh.exe" api user --jq .login
+& "C:\Program Files\GitHub CLI\gh.exe" auth token | docker login ghcr.io -u $ghUser --password-stdin
+```
+
+En Unix:
+
+```bash
+gh auth refresh -s read:packages
+gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
+```
+
 ## Si quieres validar consumo desde GHCR
 
 Windows:
 
 ```powershell
+.\scripts\cold_reset_tfg_docker.ps1
+.\scripts\validate_repo.ps1
 .\scripts\validate_ghcr_release.ps1
 ```
 
 Ubuntu:
 
 ```bash
+./scripts/cold_reset_tfg_docker.sh
 ./scripts/validate_ghcr_release.sh
 ```
 
@@ -67,6 +93,7 @@ docker info
 Si falla contra `dockerDesktopLinuxEngine`, reabrir Docker Desktop o reiniciar su backend Linux antes de repetir:
 
 ```powershell
+.\scripts\cold_reset_tfg_docker.ps1
 .\scripts\validate_repo.ps1
 ```
 
@@ -82,6 +109,12 @@ Poda selectiva:
 
 ```powershell
 .\scripts\prune_tfg_docker_artifacts.ps1
+```
+
+Reset frio TFG:
+
+```powershell
+.\scripts\cold_reset_tfg_docker.ps1
 ```
 
 Reconstruccion cerrando el stack TFG:

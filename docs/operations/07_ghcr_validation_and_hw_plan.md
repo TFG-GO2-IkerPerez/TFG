@@ -23,11 +23,14 @@ Ruta equivalente en Windows:
 
 Lo que hace:
 
+0. si se desea una validacion fria, ejecutar antes `cold_reset_tfg_docker`
 1. descarga `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release` desde GHCR
 2. exporta `TFG_RELEASE_IMAGE`
 3. levanta `voice-gateway-release` con el perfil `release`
 4. ejecuta el smoke del endpoint `/api/health`
 5. desmonta el stack al terminar
+
+Si GHCR responde `unauthorized`, la validacion queda bloqueada por visibilidad privada del paquete o por falta de autenticacion local con `read:packages`.
 
 ## Plan Ubuntu 22.04 nativo
 
@@ -39,6 +42,12 @@ Lo que hace:
 - verificar que el host esta en la misma red del robot
 
 ### Fase 2. Validacion previa sin robot
+
+Si se quiere una validacion totalmente fria del proyecto:
+
+```bash
+./scripts/cold_reset_tfg_docker.sh
+```
 
 ```bash
 ./scripts/validate_ghcr_release.sh

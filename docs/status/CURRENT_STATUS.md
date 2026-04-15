@@ -7,14 +7,18 @@ Validado en esta fase:
 - `python -m pytest -q`: correcto en host
 - `docker compose -f compose/compose.yaml config`: correcto
 - `python tools/pre_push_check.py`: correcto en Windows con Docker Desktop activo
-- `scripts/validate_repo.ps1`: correcto con Docker, smoke del gateway y build de la cadena local
-- scripts de higiene Docker preparados para inventario y poda selectiva de residuos TFG
-- cadena local auditada: 4 imagenes `tfg/*` etiquetadas y sin residuos `<none>` tras el saneamiento
+- `scripts/cold_reset_tfg_docker.ps1`: correcto, bajando el stack y eliminando `tfg-go2_ros2_build`, `tfg-go2_ros2_install`, `tfg-go2_ros2_log` y `tfg-go2_pip_cache`
+- `scripts/docker_image_inventory.ps1`: ahora inventaria imagenes, contenedores y volumenes TFG
+- `scripts/validate_repo.ps1`: correcto desde estado frio, con build de la cadena local, smoke del gateway y recreacion controlada de los 4 volumenes TFG
+- `scripts/validate_ghcr_release.ps1`: confirmado como bloqueo limpio de GHCR, fallando al primer `docker pull` con mensaje explicito de `unauthorized` y referencia a `read:packages`
+- GitHub Actions ya esta en ramas compatibles con Node 24 (`actions/checkout@v6`, `actions/setup-python@v6`)
 - `C:\TFG\LOCAL\LOCALTFG`: poblado, validado y pusheado a `https://github.com/ikerperez12/LOCALTFG.git`
 - PR `#1`: mergeada por `squash` hacia `integration`
 - workflow `integration`: correcto y con publicacion completada
 - PR `#2`: mergeada por `squash` hacia `main`
 - workflow `main`: correcto y con publicacion completada
+- PR `#4`: mergeada por `squash` hacia `main` con la ruta GHCR/release
+- PR `#5`: mergeada por `squash` hacia `main` con el hardening de Actions
 - ruta preparada para validar consumo desde GHCR con `validate_ghcr_release`
 - ruta preparada para `hw` desde imagen publicada con `run_hw_release`
 - repo oficial `TFG-GO2-IkerPerez/TFG`: publicado en GitHub como `PUBLIC`
@@ -27,8 +31,10 @@ Validado en esta fase:
 
 Bloqueos actuales:
 
-- el daemon Docker local no responde en esta sesion de Windows; `docker info` falla contra `dockerDesktopLinuxEngine`
-- si se quiere inspeccionar GHCR desde `gh`, la autenticacion actual necesita `read:packages`
+- Docker Windows ya responde en `desktop-linux`
+- `validate_ghcr_release.ps1` falla por `unauthorized` al hacer `docker pull` de `ghcr.io/tfg-go2-ikerperez/*:stable`
+- el token actual de `gh` solo tiene `gist`, `read:org`, `repo` y `workflow`; si se quiere inspeccionar GHCR o autenticar `docker login ghcr.io` desde `gh`, hace falta `read:packages`
+- el perfil `hw-release` sigue pendiente de homologacion en Ubuntu 22.04 nativo
 
 Hardening pendiente cuando haya mas revisores humanos:
 
@@ -37,4 +43,3 @@ Hardening pendiente cuando haya mas revisores humanos:
 Observaciones tecnicas abiertas:
 
 - `robot-release` sigue teniendo un peso cercano a `robot-app-dev`; el bootstrap es correcto, pero la optimizacion de tamano queda como mejora posterior no bloqueante
-- GitHub Actions avisa de deprecacion futura de Node 20 en `actions/checkout@v4` y `actions/setup-python@v5`; no bloquea ahora, pero conviene revisarlo mas adelante

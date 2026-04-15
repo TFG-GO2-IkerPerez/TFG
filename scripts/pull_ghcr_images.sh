@@ -14,7 +14,15 @@ images=(
 for image in "${images[@]}"; do
   ref="${namespace}/${image}:${tag}"
   echo "Pulling ${ref}"
-  docker pull "${ref}"
+  if ! output="$(docker pull "${ref}" 2>&1)"; then
+    if grep -Eqi "unauthorized|denied" <<<"${output}"; then
+      echo "No se pudo descargar ${ref}. GHCR devolvio unauthorized: la imagen sigue privada o este cliente no esta autenticado con read:packages." >&2
+    else
+      echo "No se pudo descargar ${ref}." >&2
+      echo "${output}" >&2
+    fi
+    exit 1
+  fi
 done
 
 echo "GHCR images pulled for tag ${tag}"
