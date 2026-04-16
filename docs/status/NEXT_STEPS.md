@@ -1,9 +1,24 @@
 # Next Steps
 
-1. renovar `gh` con `read:packages` y validar consumo GHCR desde Windows
-2. decidir visibilidad pública final de `stable` en los paquetes públicos
-3. validar `validate_ghcr_release` en Windows y después en Ubuntu 22.04 nativo
-4. completar la guía final de `hw-release` para Ubuntu 22.04 nativo
-5. ejecutar `run_hw_release.sh` con hardware real
-6. cerrar contratos con visión, brazo y orquestación
-7. optimizar la separación de tamaño entre `robot-app-dev` y `robot-release`
+## Prioridad inmediata
+
+1. instalar Ubuntu 22.04.5 Desktop amd64 en dual boot,
+2. ejecutar `bootstrap_ubuntu_host.sh` y `bootstrap_ubuntu_tfg.sh`,
+3. correr `doctor_ubuntu_host.sh` y `collect_ubuntu_audit_bundle.sh`,
+4. validar DDS real y preparar el camino gráfico con `rviz2`, `Gazebo` y `MoveIt`,
+5. abrir después `hw-release` y adaptadores reales.
+
+## Bloque técnico inmediato
+
+- seguir usando Windows para campañas mock, release y bundles,
+- conservar `validate_repo` como validación base,
+- usar `validate_mock_campaigns` para la pasada amplia,
+- mantener bundle y métricas como evidencia mínima.
+
+## Bloque de laboratorio inmediato
+
+- host Ubuntu nativo instalado,
+- login GitHub y GHCR operativo,
+- preflight DDS ejecutado,
+- interfaz de CycloneDDS fijada si hace falta,
+- primera validación real del camino nativo.

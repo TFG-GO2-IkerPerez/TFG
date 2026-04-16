@@ -1,24 +1,29 @@
 # Bloqueos actuales
 
-## GitHub y GHCR
+## Fecha de corte
 
-- `gh` sirve para repos, ramas, PRs, issues y workflows con permisos normales de repositorio
-- para inspeccionar paquetes GHCR privados o autenticar `docker login ghcr.io` desde `gh auth token`, la sesión necesita `read:packages`
-- `write:packages` es útil para gestión operativa de paquetes; no hace falta `delete:packages` por defecto
-- `validate_ghcr_release` usa `stable` por defecto para validar siempre el canal estable oficial
-- si GHCR responde `unauthorized` o `denied`, el bloqueo real es visibilidad privada del paquete o falta de autenticación con `read:packages`
-- la política vigente de ramas es `PR + validate + 0 approvals`; no hay aprobación obligatoria mientras no exista un segundo revisor humano real
-- la visibilidad pública en GHCR se decide por paquete, no por tag
+Estado revisado el **2026-04-16**.
 
-## Operativa
+## Uso de esta pagina
 
-- Docker Windows ya está operativo en `desktop-linux`; para una validación reproducible usar `cold_reset_tfg_docker` antes de `validate_repo` o `validate_ghcr_release`
-- la validación fría TFG elimina solo `tfg-go2_ros2_build`, `tfg-go2_ros2_install`, `tfg-go2_ros2_log` y `tfg-go2_pip_cache`
-- no hacer podas globales de Docker fuera de ese flujo
-- si reaparecen imágenes Docker `<none>` del proyecto, usar `scripts\docker_image_inventory.ps1` y `scripts\prune_tfg_docker_artifacts.ps1`
+Aqui solo deben quedar bloqueos vivos y verificables. Los requisitos de token o de autenticacion no se consideran bloqueo si el flujo ya esta documentado y funciona con `GH_TOKEN`.
 
-## Hardware
+## Bloqueos vivos
 
-- falta homologar Ubuntu 22.04 nativo para `hw-release`
-- falta validar `Go2W + D1` reales
-- faltan contratos finales con visión, brazo y orquestación externa
+### Ubuntu nativo y `hw-release`
+
+- `hw-release` sigue sin homologacion real en Ubuntu 22.04 nativo.
+- Sigue pendiente una pasada completa `bootstrap -> doctor -> bundle -> preflight DDS` en la maquina objetivo.
+- No existe todavia evidencia real de descubrimiento DDS funcional en el host nativo final.
+
+### Integracion real con robot y brazo
+
+- No existen todavia adaptadores reales cerrados para `Go2W` y `D1`.
+- No hay validacion fisica completa de `Go2W + D1`.
+- Los contratos finales con vision, brazo y orquestacion externa siguen abiertos.
+
+## Criterio de salida
+
+- El bloqueo nativo sale cuando exista una pasada real documentada en Ubuntu 22.04 nativo.
+- El bloqueo `hw-release` sale cuando el perfil hardware arranque y quede trazado con evidencia real.
+- El bloqueo de integracion real sale cuando `Go2W` y `D1` funcionen bajo el contrato HRI fijado.

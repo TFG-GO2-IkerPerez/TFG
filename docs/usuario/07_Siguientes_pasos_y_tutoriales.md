@@ -1,108 +1,72 @@
-# Siguientes pasos y tutoriales
+# Siguientes pasos manuales
 
-## Ahora
+## Qué hacer ahora mismo en Windows
 
-1. comprobar inventario del proyecto con `.\scripts\docker_image_inventory.ps1`
-2. ejecutar reset frío con `.\scripts\cold_reset_tfg_docker.ps1`
-3. repetir `.\scripts\validate_repo.ps1`
-4. renovar `gh` con `read:packages` si hace falta inspeccionar GHCR o autenticar `docker login`
-5. decidir si los paquetes públicos `robot-*` se dejan accesibles sin login para demos
-6. validar consumo desde GHCR con `.\scripts\validate_ghcr_release.ps1` o `./scripts/validate_ghcr_release.sh`
-7. preparar Ubuntu 22.04 nativo para `hw`
-
-## Si necesitas renovar acceso GHCR con `gh`
-
-Windows:
+Ruta corta y canónica:
 
 ```powershell
-gh auth refresh -s read:packages,write:packages
-gh auth status -t
-$ghUser = gh api user --jq .login
-gh auth token | docker login ghcr.io -u "$ghUser" --password-stdin
+$env:GH_TOKEN='<tu_token>'
+cd C:\TFG\TFG
+.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
-Ubuntu:
+Con esto dejas en una sola pasada:
+
+- Docker Desktop integrado con `Ubuntu-22.04`,
+- host WSL preparado,
+- ROS visual y Gazebo instalados,
+- `gh` y GHCR listos,
+- stack mock validado,
+- doctores y artefactos generados.
+
+## Qué hacer mañana en Ubuntu 22.04 nativo
+
+Ruta corta y canónica:
 
 ```bash
-gh auth refresh -s read:packages,write:packages
-gh auth status -t
-gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
+cd ~/TFG/TFG
+chmod +x ./scripts/*.sh
+export GH_TOKEN='<tu_token>'
+./scripts/bootstrap_native_tfg.sh
 ```
 
-## Política real de paquetes GHCR
+Ese tutorial completo está en:
 
-- `stable` y `vX.Y.Z` viven en los paquetes públicos:
-  - `robot-base`
-  - `robot-unitree`
-  - `robot-app-dev`
-  - `robot-release`
-- `integration` y `sha-*` viven en los paquetes internos:
-  - `robot-base-internal`
-  - `robot-unitree-internal`
-  - `robot-app-dev-internal`
-  - `robot-release-internal`
+- `10_Ubuntu_22_04_Desktop_nativo.md`
 
-No existe visibilidad pública por tag dentro del mismo paquete.
+## Qué hacer si solo quieres validar sin reinstalar nada
 
-## Si quieres validar consumo desde GHCR
-
-Windows:
+### Windows
 
 ```powershell
-.\scripts\cold_reset_tfg_docker.ps1
+cd C:\TFG\TFG
 .\scripts\validate_repo.ps1
-.\scripts\validate_ghcr_release.ps1
+.\scripts\validate_mock_campaigns.ps1
+.\scripts\doctor_tfg_host.ps1
+.\scripts\collect_diagnostics.ps1
 ```
 
-Ubuntu:
+### WSL o Ubuntu
 
 ```bash
-./scripts/cold_reset_tfg_docker.sh
-./scripts/validate_ghcr_release.sh
+cd /mnt/c/TFG/TFG
+./scripts/doctor_ubuntu_host.sh
+./scripts/doctor_wsl_graphics.sh
+./scripts/doctor_ros_graphics.sh
 ```
 
-## Si quieres arrancar hardware en Ubuntu nativo
+## Qué tutorial usar según el caso
 
-```bash
-./scripts/run_hw_release.sh
-```
+- host y estrategia general: `02_Preparacion_de_hosts_y_Docker.md`
+- DDS y robot real: `03_Red_y_robot_real.md`
+- pruebas y aceptación: `04_Pruebas_de_laboratorio.md`
+- Ubuntu nativo 22.04: `10_Ubuntu_22_04_Desktop_nativo.md`
+- Windows + WSL2 + GUI: `11_Windows_WSL2_ROS_GUI.md`
+- recordatorios recurrentes: `09_Tutoriales_de_referencia.md`
 
-Antes de ese paso:
+## Orden recomendado
 
-- comprobar `docker info`
-- revisar `ROS_DOMAIN_ID`
-- comprobar la red Wi-Fi hacia el robot
-- validar primero `validate_ghcr_release.sh`
-
-## Si Docker deja de responder en Windows
-
-```powershell
-docker info
-```
-
-Si falla contra `dockerDesktopLinuxEngine`, reabrir Docker Desktop o reiniciar su backend Linux antes de repetir:
-
-```powershell
-.\scripts\cold_reset_tfg_docker.ps1
-.\scripts\validate_repo.ps1
-```
-
-## Si Docker deja residuos del proyecto
-
-Inventario:
-
-```powershell
-.\scripts\docker_image_inventory.ps1
-```
-
-Poda selectiva:
-
-```powershell
-.\scripts\prune_tfg_docker_artifacts.ps1
-```
-
-Reconstrucción cerrando el stack TFG:
-
-```powershell
-.\scripts\build_docker_stack.ps1 -StopComposeProject
-```
+1. dejar hoy Windows + WSL en verde con el bootstrap unificado;
+2. trabajar hoy con mocks, voz, `rviz2` y Gazebo desde esa base;
+3. mañana clonar en Ubuntu 22.04 nativo y ejecutar el bootstrap unificado nativo;
+4. reservar el robot real y DDS final para la siguiente validación de laboratorio.

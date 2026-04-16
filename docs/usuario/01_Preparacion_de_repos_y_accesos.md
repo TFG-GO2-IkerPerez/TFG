@@ -1,18 +1,16 @@
 # Preparacion de repos y accesos
 
-## Rutas de referencia
+## Ruta recomendada
 
-- repo oficial local: `C:\TFG\TFG`
-- repo oficial remoto: `https://github.com/TFG-GO2-IkerPerez/TFG.git`
-- repo privado local: `C:\TFG\LOCAL\LOCALTFG`
-- repo privado remoto: `https://github.com/ikerperez12/LOCALTFG.git`
+- clon local oficial: `C:\TFG\TFG` en Windows o `~/TFG/TFG` en Linux
+- remoto oficial: `https://github.com/TFG-GO2-IkerPerez/TFG.git`
 
-## Reglas
+## Reglas basicas
 
-- no subir `.venv`, `.skills`, `.playwright-mcp`, capturas, caches, modelos grandes ni material temporal
+- no subir `.venv`, `.skills`, caches, capturas, modelos grandes ni material temporal
 - no guardar tokens en `.env`, `.env.example`, documentacion, issues ni commits
-- usar commits pequenos y con mensajes claros
-- trabajar en privado primero y promover al oficial solo snapshots limpios
+- usar commits pequeños y con mensajes claros
+- promover al repo oficial solo snapshots limpios y revisables
 
 ## Politica actual de ramas
 
@@ -20,22 +18,12 @@
 - `required_approving_review_count = 0`
 - no hay push directo, force-push ni borrado de rama
 
-## Remotos recomendados
-
-En el repo oficial:
+## Comprobaciones minimas
 
 ```powershell
 git -C C:\TFG\TFG remote -v
+git -C C:\TFG\TFG branch --show-current
+git -C C:\TFG\TFG status --short --branch
 ```
 
-Si se quiere trabajar con ambos remotos en una sola carpeta local:
-
-```powershell
-git -C C:\TFG\TFG remote add lab https://github.com/ikerperez12/LOCALTFG.git
-```
-
-En el repo privado:
-
-```powershell
-git -C C:\TFG\LOCAL\LOCALTFG remote -v
-```
+Si trabajas con un espejo adicional o un remoto auxiliar, tratalo como opcional y no lo documentes como requisito para instalar o validar el proyecto.

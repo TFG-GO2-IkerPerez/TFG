@@ -1,29 +1,35 @@
 # Checklist de cierre
 
-## Antes de revisión externa o demostración
+## Maquina Windows lista
 
-- repo oficial público y revisable
-- `main` e `integration` protegidas con `PR + validate + 0 approvals`
-- CI de PR pasando
-- GHCR publicando `stable` y `vX.Y.Z` en paquetes públicos y `integration` / `sha-*` en paquetes internos
-- `README` y documentación pública redactados en tono técnico y estable
-- validación fría Windows registrada
-- `stable` consumible desde GHCR desde un host limpio
-- `docs/status/CURRENT_STATUS.md` actualizado
-- `docs/usuario/05_Bloqueos_actuales.md` sin bloqueos críticos de acceso o consumo
+- `bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04` completado
+- `validate_repo.ps1` en verde
+- `validate_mock_campaigns.ps1` en verde
+- `collect_diagnostics.ps1` genera `var/diagnostics/bundles/latest.zip`
+- `doctor_tfg_host.ps1` sin fallos duros
+- WSL2 listo para `rviz2` y utilidades graficas
 
-## Antes de validar hardware
+## Maquina Ubuntu nativa lista
 
-- Ubuntu 22.04 nativo preparado
-- Docker Engine y Compose instalados
-- `validate_ghcr_release.sh` ejecutado en host Ubuntu antes de `run_hw_release.sh`
-- red Wi-Fi hacia robot comprobada
-- `ROS_DOMAIN_ID` definido
-- `network_mode: host` probado con perfil `hw-release`
+- Ubuntu 22.04.5 Desktop instalado
+- `bootstrap_native_tfg.sh` completado
+- `doctor_ubuntu_host.sh` y `doctor_ros_graphics.sh` ejecutados
+- `collect_ubuntu_audit_bundle.sh` genera evidencia reutilizable
+- `validate_repo.sh` y `validate_ghcr_release.sh` en verde
 
-## Antes de release
+## Antes de hardware real
 
-- tag `vX.Y.Z`
-- imagen GHCR versionada
-- rollback documentado
-- demo smoke registrada
+- `ROS_DOMAIN_ID` fijado
+- `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`
+- `ros2 multicast receive` y `ros2 multicast send` probados
+- `sudo ufw status` revisado
+- `CYCLONEDDS_URI` fijado solo si hace falta anclar interfaz
+- `run_hw_release.sh` reservado al host Ubuntu nativo
+
+## Antes de una demo o entrega
+
+- README y docs tecnicas actualizados
+- `docs/status/CURRENT_STATUS.md` coherente con el estado real
+- imagen `stable` consumible desde GHCR
+- rollback y comandos de validacion claros
+- no hay secretos, caches ni artefactos de trabajo versionados

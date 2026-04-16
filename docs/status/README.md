@@ -1,6 +1,12 @@
 # Estado
 
-- snapshot: [01_current_snapshot.md](01_current_snapshot.md)
-- desarrollado frente a pendiente: [02_developed_vs_pending.md](02_developed_vs_pending.md)
-- mejoras y riesgos: [03_improvements_and_risks.md](03_improvements_and_risks.md)
-- lectura rapida: [CURRENT_STATUS.md](CURRENT_STATUS.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [NEXT_STEPS.md](NEXT_STEPS.md)
+## Orden de lectura recomendado
+
+- roadmap maestro: [04_roadmap_fases.md](04_roadmap_fases.md)
+- lectura rápida derivada del roadmap: [CURRENT_STATUS.md](CURRENT_STATUS.md), [NEXT_STEPS.md](NEXT_STEPS.md)
+- snapshot y contexto complementario: [01_current_snapshot.md](01_current_snapshot.md), [02_developed_vs_pending.md](02_developed_vs_pending.md), [03_improvements_and_risks.md](03_improvements_and_risks.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md)
+
+## Regla de mantenimiento
+
+- `04_roadmap_fases.md` es el documento rector.
+- `CURRENT_STATUS.md` y `NEXT_STEPS.md` solo deben reflejar lo que ya esté fijado en el roadmap.

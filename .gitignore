@@ -26,6 +26,14 @@ ui-mobile-*.png
 var/mock_hw/*.jsonl
 var/voice_gateway_activity/*
 !var/voice_gateway_activity/.gitkeep
+var/mock_reports/*
+!var/mock_reports/.gitkeep
+var/diagnostics/*
+!var/diagnostics/.gitkeep
+var/host_audit/*
+!var/host_audit/.gitkeep
+var/bootstrap_logs/*
+!var/bootstrap_logs/.gitkeep
 var/bootstrap/*
 !var/bootstrap/.gitkeep
 var/cache/*

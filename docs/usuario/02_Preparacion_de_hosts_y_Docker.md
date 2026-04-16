@@ -1,48 +1,92 @@
 # Preparacion de hosts y Docker
 
-## Windows
+## Estrategia real del proyecto
 
-Uso permitido:
+El proyecto comparte un mismo contrato operativo en dos hosts:
 
-- desarrollo
-- pruebas con mocks
-- gateway de voz
-- build de imagenes genericas
+- `Windows + Docker Desktop + WSL2` para desarrollo, mock, release y auditoria
+- `Ubuntu 22.04 nativo + Docker Engine` para el mismo flujo y, ademas, hardware real
 
-Ruta:
+La diferencia esta en el host, no en el producto:
+
+- en Windows, Docker Desktop pone el backend de contenedores;
+- en Ubuntu nativo, el backend es Docker Engine local.
+
+## Que se acepta hoy en Windows
+
+- Docker Desktop con integracion WSL
+- Ubuntu 22.04 en WSL2 como shell principal
+- validacion contractual mock
+- consumo y validacion de release
+- ROS visual con `rviz2`
+- Gazebo si el host WSL tiene el paquete disponible
+- bundles de diagnostico e inventario
+
+## Que sigue reservado a Ubuntu nativo
+
+- DDS real de laboratorio
+- Wi-Fi y multicast del robot real
+- `hw-release`
+- cierre fisico con `Go2W + D1`
+
+## Comando recomendado en Windows + WSL2
 
 ```powershell
-.\scripts\bootstrap_dev.ps1
-.\scripts\run_mock_stack.ps1
-.\scripts\validate_repo.ps1
+$env:GH_TOKEN = "<tu_token>"
+cd C:\TFG\TFG
+.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
-Windows usa Docker Desktop con backend Linux interno. No es la ruta oficial para el robot real.
+Ese wrapper:
 
-## Ubuntu 22.04 nativo
+- valida Docker Desktop y WSL2,
+- entra en `Ubuntu-22.04`,
+- ejecuta el bootstrap unificado,
+- deja logs por fase en `var/bootstrap_logs`,
+- genera bundle y evidencia operativa.
 
-Uso obligatorio:
-
-- pruebas `hw`
-- robot real `Go2W + D1`
-- validacion de red DDS con `network_mode: host`
-- consumo homologado de la imagen `stable` desde GHCR
-
-Ruta:
+## Comando recomendado en Ubuntu 22.04 nativo
 
 ```bash
-./scripts/bootstrap_dev.sh
-./scripts/validate_ghcr_release.sh
-./scripts/run_hw_stack.sh
-./scripts/run_hw_release.sh
+cd ~/TFG/TFG
+chmod +x ./scripts/*.sh
+export GH_TOKEN="<tu_token>"
+./scripts/bootstrap_native_tfg.sh
 ```
 
-Recomendacion operativa:
+Ese wrapper:
 
-- usar `validate_ghcr_release` antes del primer `hw-release`
-- reservar `run_hw_stack.sh` para desarrollo desde workspace local
-- usar `run_hw_release.sh` para la validacion mas cercana a despliegue real
+- valida prerequisitos del host,
+- autentica `gh` y GHCR si hace falta,
+- prepara `.venv` y dependencias,
+- construye imagenes,
+- levanta el stack mock,
+- ejecuta campañas mock,
+- corre doctores y genera bundle.
 
-## Variables base
+## Validacion base por host
 
-Copiar `.env.example` a `.env` solo si se necesitan valores locales. No versionar `.env`.
+### Windows
+
+```powershell
+cd C:\TFG\TFG
+.\scripts\validate_repo.ps1
+.\scripts\validate_mock_campaigns.ps1
+.\scripts\collect_diagnostics.ps1
+```
+
+### Ubuntu
+
+```bash
+cd ~/TFG/TFG
+./scripts/validate_repo.sh
+./scripts/validate_mock_campaigns.sh
+./scripts/collect_diagnostics.sh
+```
+
+## Regla operativa
+
+- Windows es ruta valida para mock, voz, GUI y release.
+- Ubuntu 22.04 nativo es la referencia para DDS, robot real y `hw-release`.
+- La VM completa no es la estrategia principal mientras WSLg funcione bien.
+- Los bundles de diagnostico deben bastar para auditar otra maquina sin depender de memoria o capturas.
