@@ -78,6 +78,7 @@ cd ~/TFG/TFG
 
 - `bootstrap_wsl_tfg` deja Windows y WSL2 listos en una sola pasada
 - `bootstrap_native_tfg` deja preparado el host Ubuntu 22.04 nativo
+- `bootstrap_ubuntu_ssh` prepara acceso remoto SSH basico en Ubuntu nativo cuando el host vaya a operarse desde otro PC
 - `validate_repo` valida el stack local del repositorio
 - `validate_mock_campaigns` ejecuta la pasada mock ampliada
 - `validate_ghcr_release` valida la imagen publicada en GHCR
@@ -108,3 +109,4 @@ var/                  artefactos ignorados de diagnostico, bootstrap y campañas
 - inventario Ubuntu nativo: [docs/operations/08_ubuntu_native_stack_inventory.md](docs/operations/08_ubuntu_native_stack_inventory.md)
 - guia Windows + WSL2: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](docs/usuario/11_Windows_WSL2_ROS_GUI.md)
 - guia Ubuntu 22.04 nativo: [docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md](docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md)
+- acceso remoto SSH: [docs/usuario/12_Acceso_remoto_SSH.md](docs/usuario/12_Acceso_remoto_SSH.md)

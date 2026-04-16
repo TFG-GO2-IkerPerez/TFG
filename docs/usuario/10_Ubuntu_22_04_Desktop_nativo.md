@@ -50,7 +50,18 @@ grep ubuntu-22.04.5-desktop-amd64.iso SHA256SUMS | sha256sum -c -
 
 ## 4. Primer arranque en Ubuntu
 
-Instala una base minima:
+Si vas a manejar esta maquina desde otro PC, habilita SSH minimo antes de clonar el repo:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y openssh-server
+sudo systemctl enable --now ssh
+sudo ufw allow OpenSSH
+hostname
+hostname -I
+```
+
+Luego instala tambien la base minima general:
 
 ```bash
 sudo apt-get update
@@ -73,6 +84,14 @@ cd ~/TFG/TFG
 chmod +x ./scripts/*.sh
 export GH_TOKEN="<tu_token>"
 ./scripts/bootstrap_native_tfg.sh
+```
+
+Si el host va a operarse desde otro PC, ejecuta tambien:
+
+```bash
+cd ~/TFG/TFG
+./scripts/bootstrap_ubuntu_ssh.sh
+./scripts/doctor_ssh_access.sh
 ```
 
 Ese script:

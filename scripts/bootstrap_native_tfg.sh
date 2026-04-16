@@ -164,4 +164,5 @@ Siguientes comandos utiles:
 - ./scripts/collect_ubuntu_audit_bundle.sh
 - ./scripts/run_hw_stack.sh
 - ./scripts/run_hw_release.sh
+- si el host se operara desde otro PC: ./scripts/bootstrap_ubuntu_ssh.sh
 EOF
