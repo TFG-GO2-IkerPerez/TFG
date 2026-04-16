@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 if [[ "$(uname -s)" != "Linux" ]]; then
   echo "Este script solo soporta Linux dentro de WSL." >&2
   exit 1
@@ -117,6 +119,9 @@ target_bashrc="${target_home}/.bashrc"
 if ! grep -Fq "source /opt/ros/${ros_distro}/setup.bash" "$target_bashrc"; then
   printf '\nsource /opt/ros/%s/setup.bash\n' "$ros_distro" >>"$target_bashrc"
 fi
+
+phase "Configurando adaptador grafico preferido para WSLg"
+bash "$repo_root/scripts/configure_wsl_graphics_adapter.sh"
 
 phase "Bootstrap ROS visual completado"
 cat <<EOF

@@ -26,6 +26,7 @@ Ese wrapper:
 - reinicia Docker Desktop si hace falta,
 - entra en WSL,
 - ejecuta el bootstrap unificado,
+- detecta y fija la dGPU NVIDIA en `~/.config/tfg/wsl.graphics.env` cuando esta disponible,
 - deja logs por fase en `var/bootstrap_logs`.
 
 ## Comprobacion rapida del host
@@ -61,6 +62,12 @@ export MESA_D3D12_DEFAULT_ADAPTER_NAME='GeForce RTX 4060 Laptop GPU'
 gazebo
 rviz2
 gz sim
+```
+
+Si quieres dejarlo versionado como referencia local del host:
+
+```bash
+cp /mnt/c/TFG/TFG/env/wsl.graphics.env.example ~/.config/tfg/wsl.graphics.env
 ```
 
 ## Flujo diario recomendado

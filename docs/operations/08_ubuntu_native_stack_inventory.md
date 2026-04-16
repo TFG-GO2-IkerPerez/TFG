@@ -174,11 +174,9 @@ En una pasada completa de bootstrap deberian quedar:
 - `var/host_audit/latest/summary.json`
 - imagenes Docker locales listas para `validate_repo`
 
-## 9. Lo que el bootstrap nativo no instala por si solo
+## 9. Paquetes ROS graficos del host nativo
 
-El bootstrap nativo deja listo el stack del repo, Docker y GHCR, pero **no instala automaticamente** el escritorio ROS del host como hace el bootstrap grafico de WSL.
-
-Si quieres GUI ROS nativa en Ubuntu, añade en el host:
+Desde esta revision, `bootstrap_native_tfg.sh` llama a `bootstrap_ubuntu_ros_gui.sh` y deja instalado automaticamente en el host:
 
 - `mesa-utils`
 - `x11-apps`

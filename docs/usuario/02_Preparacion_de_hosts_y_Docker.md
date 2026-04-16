@@ -42,6 +42,7 @@ Ese wrapper:
 - valida Docker Desktop y WSL2,
 - entra en `Ubuntu-22.04`,
 - ejecuta el bootstrap unificado,
+- detecta la GPU NVIDIA si esta disponible y la deja fijada en `~/.config/tfg/wsl.graphics.env`,
 - deja logs por fase en `var/bootstrap_logs`,
 - genera bundle y evidencia operativa.
 
@@ -57,6 +58,7 @@ export GH_TOKEN="<tu_token>"
 Ese wrapper:
 
 - valida prerequisitos del host,
+- instala ROS Humble desktop y herramientas graficas del host nativo,
 - autentica `gh` y GHCR si hace falta,
 - prepara `.venv` y dependencias,
 - construye imagenes,

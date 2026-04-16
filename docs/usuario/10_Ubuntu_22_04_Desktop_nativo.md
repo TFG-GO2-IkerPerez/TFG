@@ -78,6 +78,7 @@ export GH_TOKEN="<tu_token>"
 Ese script:
 
 - valida prerequisitos del host,
+- instala ROS Humble desktop y herramientas graficas del host,
 - autentica `gh` y GHCR,
 - prepara `.venv` y dependencias,
 - construye imagenes,

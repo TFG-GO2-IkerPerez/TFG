@@ -27,6 +27,17 @@ phase() {
   printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
 
+source_graphics_env() {
+  local graphics_env="${HOME}/.config/tfg/wsl.graphics.env"
+  if [[ -f "$graphics_env" ]]; then
+    phase "Cargando configuracion grafica desde $graphics_env"
+    set -a
+    # shellcheck disable=SC1090
+    source "$graphics_env"
+    set +a
+  fi
+}
+
 prime_sudo() {
   if sudo -n true >/dev/null 2>&1; then
     phase "sudo ya esta validado"
@@ -127,6 +138,7 @@ trap 'kill "$KEEP_SUDO_PID" >/dev/null 2>&1 || true' EXIT
 
 run_step "bootstrap_ubuntu_host" bash "$repo_root/scripts/bootstrap_ubuntu_host.sh"
 run_step "bootstrap_wsl_ros_gui" bash "$repo_root/scripts/bootstrap_wsl_ros_gui.sh"
+source_graphics_env
 run_step "gh_auth" ensure_gh_auth
 run_step "ghcr_login" ensure_ghcr_login
 run_step "bootstrap_ubuntu_tfg" bash "$repo_root/scripts/bootstrap_ubuntu_tfg.sh"
@@ -151,6 +163,9 @@ fi
 if command -v gazebo >/dev/null 2>&1; then
   command -v gazebo
 fi
+if [[ -n "${MESA_D3D12_DEFAULT_ADAPTER_NAME:-}" ]]; then
+  printf 'Adaptador grafico preferido: %s\n' "$MESA_D3D12_DEFAULT_ADAPTER_NAME"
+fi
 
 phase "Bootstrap WSL TFG completado"
 cat <<EOF
@@ -160,7 +175,7 @@ Siguientes comandos utiles:
 - source ~/.bashrc
 - rviz2
 - gz sim
-- cd /mnt/c/TFG/LOCAL/LOCALTFG
+- cd $repo_root
 - ./scripts/validate_mock_campaigns.sh
 - ./scripts/collect_ubuntu_audit_bundle.sh
 EOF

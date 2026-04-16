@@ -10,6 +10,14 @@ if [[ ! -f /etc/os-release ]]; then
   exit 1
 fi
 
+graphics_env="${HOME}/.config/tfg/wsl.graphics.env"
+if [[ -f "$graphics_env" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$graphics_env"
+  set +a
+fi
+
 # shellcheck disable=SC1091
 . /etc/os-release
 
@@ -76,6 +84,24 @@ for env_name in WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR PULSE_SERVER; do
   fi
 done
 
+if command -v nvidia-smi >/dev/null 2>&1; then
+  gpu_name="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  if [[ -n "$gpu_name" ]]; then
+    append_check "PASS" "nvidia_gpu" "$gpu_name"
+  else
+    append_check "WARN" "nvidia_gpu" "nvidia-smi esta disponible pero no ha devuelto GPU."
+  fi
+else
+  gpu_name=""
+  append_check "WARN" "nvidia_gpu" "nvidia-smi no esta disponible en WSL."
+fi
+
+if [[ -n "${MESA_D3D12_DEFAULT_ADAPTER_NAME:-}" ]]; then
+  append_check "PASS" "env:MESA_D3D12_DEFAULT_ADAPTER_NAME" "$MESA_D3D12_DEFAULT_ADAPTER_NAME"
+else
+  append_check "WARN" "env:MESA_D3D12_DEFAULT_ADAPTER_NAME" "No definido."
+fi
+
 for cmd in glxinfo rviz2 gz gazebo; do
   if command -v "$cmd" >/dev/null 2>&1; then
     append_check "PASS" "command:${cmd}" "$(command -v "$cmd")"
@@ -90,6 +116,13 @@ if command -v glxinfo >/dev/null 2>&1; then
     append_check "PASS" "opengl_renderer" "${renderer:-renderer desconocido}"
   else
     append_check "WARN" "opengl_renderer" "glxinfo -B no ha devuelto informacion util."
+  fi
+fi
+
+if command -v glxinfo >/dev/null 2>&1 && [[ -n "${gpu_name:-}" ]]; then
+  if forced_glx_output="$(MESA_D3D12_DEFAULT_ADAPTER_NAME="$gpu_name" glxinfo -B 2>/dev/null)"; then
+    forced_renderer="$(printf '%s\n' "$forced_glx_output" | awk -F': ' '/OpenGL renderer string/{print $2; exit}')"
+    append_check "PASS" "opengl_renderer_with_nvidia_hint" "${forced_renderer:-renderer desconocido}"
   fi
 fi
 

@@ -10,6 +10,14 @@ if [[ ! -f /etc/os-release ]]; then
   exit 1
 fi
 
+graphics_env="${HOME}/.config/tfg/wsl.graphics.env"
+if [[ -f "$graphics_env" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$graphics_env"
+  set +a
+fi
+
 # shellcheck disable=SC1091
 . /etc/os-release
 

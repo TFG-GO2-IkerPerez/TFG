@@ -19,15 +19,17 @@
 ### PowerShell
 
 ```powershell
-.\scripts\bootstrap_dev.ps1
-.\scripts\docker_image_inventory.ps1
+$env:GH_TOKEN = "<tu_token>"
+cd C:\TFG\TFG
+.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
 ### Bash
 
 ```bash
-./scripts/bootstrap_dev.sh
-./scripts/docker_image_inventory.sh
+export GH_TOKEN="<tu_token>"
+cd ~/TFG/TFG
+./scripts/bootstrap_native_tfg.sh
 ```
 
 ## Que deja preparado
@@ -36,6 +38,8 @@
 - `pre-commit`
 - `pre-push`
 - imagenes Docker locales
+- WSL2 listo para ROS visual y Docker Desktop en Windows
+- host Ubuntu 22.04 nativo con ROS Humble desktop y herramientas graficas
 
 ## Dependencias externas
 

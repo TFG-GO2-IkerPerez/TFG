@@ -126,6 +126,7 @@ trap 'kill "$KEEP_SUDO_PID" >/dev/null 2>&1 || true' EXIT
 
 run_step "check_ubuntu_prereqs" bash "$repo_root/scripts/check_ubuntu_prereqs.sh"
 run_step "bootstrap_ubuntu_host" bash "$repo_root/scripts/bootstrap_ubuntu_host.sh"
+run_step "bootstrap_ubuntu_ros_gui" bash "$repo_root/scripts/bootstrap_ubuntu_ros_gui.sh"
 run_step "gh_auth" ensure_gh_auth
 run_step "ghcr_login" ensure_ghcr_login
 run_step "bootstrap_ubuntu_tfg" bash "$repo_root/scripts/bootstrap_ubuntu_tfg.sh"
