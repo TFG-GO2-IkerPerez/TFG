@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -15,6 +16,12 @@ from task_manager import TaskManager
 from .activity_store import ActivityStore
 from .asr import build_transcriber
 from .config import GatewaySettings, get_settings
+from .observability import (
+    MetricsStore,
+    build_command_id,
+    build_run_id,
+    diagnostics_bundle_path,
+)
 from .ros_client import RosOrchestratorClient
 
 
@@ -28,6 +35,44 @@ def _dump_model(model: BaseModel) -> dict[str, object]:
     if hasattr(model, "model_dump"):
         return model.model_dump()
     return model.dict()
+
+
+def _round_durations(
+    *,
+    transcription_seconds: float = 0.0,
+    parsing_seconds: float = 0.0,
+    execution_seconds: float = 0.0,
+    total_seconds: float = 0.0,
+) -> dict[str, float]:
+    return {
+        "transcription_seconds": round(max(transcription_seconds, 0.0), 6),
+        "parsing_seconds": round(max(parsing_seconds, 0.0), 6),
+        "execution_seconds": round(max(execution_seconds, 0.0), 6),
+        "total_seconds": round(max(total_seconds, 0.0), 6),
+    }
+
+
+def _outcome_summary(outcome: dict[str, object] | None) -> dict[str, object] | None:
+    if outcome is None:
+        return None
+
+    safety = outcome.get("safety")
+    safety_level = safety.get("safety_level") if isinstance(safety, dict) else None
+    return {
+        "accepted": outcome.get("accepted"),
+        "executed": outcome.get("executed"),
+        "requires_confirmation": outcome.get("requires_confirmation"),
+        "state_after": outcome.get("state_after"),
+        "safety_level": safety_level,
+    }
+
+
+def _label_value(value: object | None) -> str | None:
+    if value is None:
+        return None
+    if hasattr(value, "value"):
+        return str(value.value)
+    return str(value)
 
 
 def create_app(settings: GatewaySettings | None = None) -> FastAPI:
@@ -45,6 +90,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     task_manager = TaskManager(log_path=resolved_settings.command_log_path)
     transcriber = build_transcriber(resolved_settings)
     activity_store = ActivityStore(resolved_settings.activity_root)
+    run_id = build_run_id()
+    metrics_store = MetricsStore(resolved_settings.diagnostics_root)
     ros_client = (
         RosOrchestratorClient(
             resolved_settings.ros_service_name, language=resolved_settings.language
@@ -52,6 +99,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if resolved_settings.use_ros_orchestrator
         else None
     )
+    mode_name = "ros_service_proxy" if ros_client is not None else "mock_runtime"
 
     app.state.settings = resolved_settings
     app.state.parser = parser
@@ -59,6 +107,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.transcriber = transcriber
     app.state.ros_client = ros_client
     app.state.activity_store = activity_store
+    app.state.metrics_store = metrics_store
+    app.state.run_id = run_id
+    app.state.mode_name = mode_name
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -78,19 +129,74 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "transcriber": resolved_settings.transcriber_backend,
             "language": resolved_settings.language,
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
+            "run_id": run_id,
+            "mode": mode_name,
         }
 
     @app.get("/api/status")
     async def status() -> dict[str, object]:
         if ros_client is not None:
             return {
-                "mode": "ros_service_proxy",
+                "mode": mode_name,
+                "run_id": run_id,
                 "service_name": resolved_settings.ros_service_name,
                 "activity_root": str(resolved_settings.activity_root),
+                "command_log_path": str(resolved_settings.command_log_path),
+                "diagnostics_root": str(resolved_settings.diagnostics_root),
             }
         snapshot = task_manager.snapshot()
         snapshot["activity_root"] = str(resolved_settings.activity_root)
+        snapshot["command_log_path"] = str(resolved_settings.command_log_path)
+        snapshot["diagnostics_root"] = str(resolved_settings.diagnostics_root)
+        snapshot["run_id"] = run_id
+        snapshot["mode"] = mode_name
         return snapshot
+
+    @app.get("/api/metrics")
+    async def metrics() -> dict[str, object]:
+        payload = metrics_store.snapshot()
+        payload["run_id"] = run_id
+        payload["mode"] = mode_name
+        return payload
+
+    @app.get("/api/diagnostics/summary")
+    async def diagnostics_summary() -> dict[str, object]:
+        recent_items = activity_store.recent(5)
+        latest_bundle = diagnostics_bundle_path(resolved_settings.diagnostics_root)
+        return {
+            "status": "ok",
+            "run_id": run_id,
+            "mode": mode_name,
+            "health": {
+                "transcriber": resolved_settings.transcriber_backend,
+                "language": resolved_settings.language,
+                "ros_orchestrator": resolved_settings.use_ros_orchestrator,
+            },
+            "paths": {
+                "activity_root": str(resolved_settings.activity_root),
+                "command_log_path": str(resolved_settings.command_log_path),
+                "diagnostics_root": str(resolved_settings.diagnostics_root),
+                "bundle_latest": str(latest_bundle),
+            },
+            "artifacts": {
+                "bundle_latest_exists": latest_bundle.exists(),
+                "recent_activity_count": len(recent_items),
+                "latest_event_id": (
+                    recent_items[0]["event_id"] if recent_items else None
+                ),
+                "metrics": metrics_store.snapshot()["totals"],
+            },
+        }
+
+    @app.get("/api/diagnostics/bundle/latest")
+    async def diagnostics_bundle_latest() -> FileResponse:
+        latest_bundle = diagnostics_bundle_path(resolved_settings.diagnostics_root)
+        if not latest_bundle.exists():
+            raise HTTPException(
+                status_code=404,
+                detail="Todavia no existe un bundle diagnostico generado.",
+            )
+        return FileResponse(latest_bundle)
 
     @app.get("/api/activity/recent")
     async def activity_recent(limit: int | None = None) -> dict[str, object]:
@@ -118,13 +224,52 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.post("/api/text-command")
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
+        command_id = build_command_id()
+        total_started_at = perf_counter()
         if ros_client is not None:
-            payload = ros_client.submit_text_command(
-                text=request.text,
-                source=request.source,
-                auto_confirm=request.auto_confirm,
+            try:
+                execution_started_at = perf_counter()
+                payload = ros_client.submit_text_command(
+                    text=request.text,
+                    source=request.source,
+                    auto_confirm=request.auto_confirm,
+                )
+                execution_seconds = perf_counter() - execution_started_at
+            except RuntimeError as exc:
+                durations = _round_durations(
+                    execution_seconds=0.0,
+                    total_seconds=perf_counter() - total_started_at,
+                )
+                activity_store.record_event(
+                    run_id=run_id,
+                    command_id=command_id,
+                    mode=mode_name,
+                    input_type="text",
+                    source=request.source,
+                    auto_confirm=request.auto_confirm,
+                    request_size_bytes=len(request.text.encode("utf-8")),
+                    durations=durations,
+                    error_code="ros_service_error",
+                    error=str(exc),
+                )
+                metrics_store.record_command(
+                    source=request.source,
+                    mode=mode_name,
+                    action=None,
+                    requires_confirmation=False,
+                    error_code="ros_service_error",
+                    durations=durations,
+                )
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+            durations = _round_durations(
+                execution_seconds=execution_seconds,
+                total_seconds=perf_counter() - total_started_at,
             )
             activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
                 input_type="text",
                 source=request.source,
                 auto_confirm=request.auto_confirm,
@@ -132,13 +277,29 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 transcription=payload.get("transcription"),
                 command=payload.get("command"),
                 outcome=payload.get("outcome"),
+                outcome_summary=_outcome_summary(payload.get("outcome")),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source=request.source,
+                mode=mode_name,
+                action=_label_value(payload["command"].get("action")),
+                requires_confirmation=bool(
+                    payload["outcome"].get("requires_confirmation")
+                ),
+                error_code=None,
+                durations=durations,
             )
             return payload
 
+        parsing_started_at = perf_counter()
         command = parser.parse(request.text, source=request.source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        execution_started_at = perf_counter()
         outcome = task_manager.handle_command(
             command, auto_confirm=request.auto_confirm
         )
+        execution_seconds = perf_counter() - execution_started_at
         payload = {
             "transcription": {
                 "backend": "text",
@@ -148,7 +309,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "command": _dump_model(command),
             "outcome": _dump_model(outcome),
         }
+        durations = _round_durations(
+            parsing_seconds=parsing_seconds,
+            execution_seconds=execution_seconds,
+            total_seconds=perf_counter() - total_started_at,
+        )
         activity_store.record_event(
+            run_id=run_id,
+            command_id=command_id,
+            mode=mode_name,
             input_type="text",
             source=request.source,
             auto_confirm=request.auto_confirm,
@@ -156,6 +325,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             transcription=payload["transcription"],
             command=payload["command"],
             outcome=payload["outcome"],
+            outcome_summary=_outcome_summary(payload["outcome"]),
+            durations=durations,
+        )
+        metrics_store.record_command(
+            source=request.source,
+            mode=mode_name,
+            action=_label_value(payload["command"].get("action")),
+            requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
+            error_code=None,
+            durations=durations,
         )
         return payload
 
@@ -165,6 +344,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         auto_confirm: Annotated[bool, Form()] = False,
         mock_transcript: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
+        command_id = build_command_id()
+        total_started_at = perf_counter()
         audio_bytes = await audio.read()
         if not audio_bytes:
             raise HTTPException(
@@ -175,14 +356,22 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         request_mime_type = audio.content_type or "application/octet-stream"
 
         try:
+            transcription_started_at = perf_counter()
             transcription = transcriber.transcribe(
                 audio_bytes,
                 filename=request_filename,
                 mime_type=request_mime_type,
                 mock_transcript=mock_transcript,
             )
+            transcription_seconds = perf_counter() - transcription_started_at
         except RuntimeError as exc:
+            durations = _round_durations(
+                total_seconds=perf_counter() - total_started_at,
+            )
             activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
                 input_type="audio",
                 source="audio",
                 auto_confirm=auto_confirm,
@@ -190,18 +379,70 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 request_mime_type=request_mime_type,
                 request_size_bytes=len(audio_bytes),
                 audio_bytes=audio_bytes,
+                durations=durations,
+                error_code="transcriber_unavailable",
                 error=str(exc),
+            )
+            metrics_store.record_command(
+                source="audio",
+                mode=mode_name,
+                action=None,
+                requires_confirmation=False,
+                error_code="transcriber_unavailable",
+                durations=durations,
             )
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         if ros_client is not None:
-            payload = ros_client.submit_text_command(
-                text=transcription.transcript,
-                source="audio",
-                auto_confirm=auto_confirm,
-            )
+            try:
+                execution_started_at = perf_counter()
+                payload = ros_client.submit_text_command(
+                    text=transcription.transcript,
+                    source="audio",
+                    auto_confirm=auto_confirm,
+                )
+                execution_seconds = perf_counter() - execution_started_at
+            except RuntimeError as exc:
+                durations = _round_durations(
+                    transcription_seconds=transcription_seconds,
+                    total_seconds=perf_counter() - total_started_at,
+                )
+                activity_store.record_event(
+                    run_id=run_id,
+                    command_id=command_id,
+                    mode=mode_name,
+                    input_type="audio",
+                    source="audio",
+                    auto_confirm=auto_confirm,
+                    request_filename=request_filename,
+                    request_mime_type=request_mime_type,
+                    request_size_bytes=len(audio_bytes),
+                    audio_bytes=audio_bytes,
+                    transcription=_dump_model(transcription),
+                    durations=durations,
+                    error_code="ros_service_error",
+                    error=str(exc),
+                )
+                metrics_store.record_command(
+                    source="audio",
+                    mode=mode_name,
+                    action=None,
+                    requires_confirmation=False,
+                    error_code="ros_service_error",
+                    durations=durations,
+                )
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+
             payload["transcription"] = _dump_model(transcription)
+            durations = _round_durations(
+                transcription_seconds=transcription_seconds,
+                execution_seconds=execution_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
             activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
                 input_type="audio",
                 source="audio",
                 auto_confirm=auto_confirm,
@@ -212,17 +453,42 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 transcription=payload.get("transcription"),
                 command=payload.get("command"),
                 outcome=payload.get("outcome"),
+                outcome_summary=_outcome_summary(payload.get("outcome")),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source="audio",
+                mode=mode_name,
+                action=_label_value(payload["command"].get("action")),
+                requires_confirmation=bool(
+                    payload["outcome"].get("requires_confirmation")
+                ),
+                error_code=None,
+                durations=durations,
             )
             return payload
 
+        parsing_started_at = perf_counter()
         command = parser.parse(transcription.transcript, source="audio")
+        parsing_seconds = perf_counter() - parsing_started_at
+        execution_started_at = perf_counter()
         outcome = task_manager.handle_command(command, auto_confirm=auto_confirm)
+        execution_seconds = perf_counter() - execution_started_at
         payload = {
             "transcription": _dump_model(transcription),
             "command": _dump_model(command),
             "outcome": _dump_model(outcome),
         }
+        durations = _round_durations(
+            transcription_seconds=transcription_seconds,
+            parsing_seconds=parsing_seconds,
+            execution_seconds=execution_seconds,
+            total_seconds=perf_counter() - total_started_at,
+        )
         activity_store.record_event(
+            run_id=run_id,
+            command_id=command_id,
+            mode=mode_name,
             input_type="audio",
             source="audio",
             auto_confirm=auto_confirm,
@@ -233,6 +499,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             transcription=payload["transcription"],
             command=payload["command"],
             outcome=payload["outcome"],
+            outcome_summary=_outcome_summary(payload["outcome"]),
+            durations=durations,
+        )
+        metrics_store.record_command(
+            source="audio",
+            mode=mode_name,
+            action=_label_value(payload["command"].get("action")),
+            requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
+            error_code=None,
+            durations=durations,
         )
         return payload
 

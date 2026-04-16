@@ -5,8 +5,9 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from intent_parser import HighLevelCommand
-from mock_hw import MockHardwareRuntime
 from safety_supervisor import SafetyDecision, SafetySupervisor
+
+from .runtime import HardwareRuntime
 
 
 def _dump_model(model: BaseModel) -> dict[str, object]:
@@ -25,18 +26,22 @@ class CommandOutcome(BaseModel):
     execution: dict[str, object] | None = None
 
 
+def _build_default_runtime(log_path: Path | None) -> HardwareRuntime:
+    from mock_hw import MockHardwareRuntime
+
+    return MockHardwareRuntime(log_path=log_path)
+
+
 class TaskManager:
     def __init__(
         self,
         *,
         safety_supervisor: SafetySupervisor | None = None,
-        hardware_runtime: MockHardwareRuntime | None = None,
+        hardware_runtime: HardwareRuntime | None = None,
         log_path: Path | None = None,
     ) -> None:
         self.safety_supervisor = safety_supervisor or SafetySupervisor()
-        self.hardware_runtime = hardware_runtime or MockHardwareRuntime(
-            log_path=log_path
-        )
+        self.hardware_runtime = hardware_runtime or _build_default_runtime(log_path)
         self.state = "idle"
         self.last_outcome: CommandOutcome | None = None
 

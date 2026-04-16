@@ -10,7 +10,7 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument(
                 "command_log_path",
-                default_value="/tmp/tfg_command_log.jsonl",
+                default_value="/workspace/var/mock_hw/command_log.jsonl",
                 description="Ruta del log JSONL del runtime mock.",
             ),
             Node(

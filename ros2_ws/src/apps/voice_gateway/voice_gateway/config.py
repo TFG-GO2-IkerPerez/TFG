@@ -19,6 +19,7 @@ class GatewaySettings:
     static_dir: Path
     command_log_path: Path
     activity_root: Path
+    diagnostics_root: Path
     activity_recent_limit: int
 
 
@@ -50,6 +51,12 @@ def get_settings() -> GatewaySettings:
             os.getenv(
                 "VOICE_GATEWAY_ACTIVITY_ROOT",
                 str(repo_root / "var" / "voice_gateway_activity"),
+            )
+        ).expanduser(),
+        diagnostics_root=Path(
+            os.getenv(
+                "VOICE_GATEWAY_DIAGNOSTICS_ROOT",
+                str(repo_root / "var" / "diagnostics"),
             )
         ).expanduser(),
         activity_recent_limit=int(

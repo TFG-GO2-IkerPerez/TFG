@@ -1,4 +1,4 @@
-.PHONY: bootstrap build cold-reset dev-up sim-up voice-up whisper-up vosk-up hw-up release-up release-validate release-validate-cold hw-release-up down test shell
+.PHONY: bootstrap build cold-reset dev-up sim-up sim-scenarios voice-up whisper-up vosk-up hw-up release-up release-validate release-validate-cold hw-release-up down test shell
 
 bootstrap:
 	./scripts/bootstrap_dev.sh
@@ -14,6 +14,9 @@ dev-up:
 
 sim-up:
 	./scripts/run_mock_stack.sh
+
+sim-scenarios:
+	./scripts/run_mock_scenarios.sh
 
 voice-up:
 	TFG_REPO_ROOT=$$(pwd) docker compose -f compose/compose.yaml --profile voice up -d voice-gateway-mock

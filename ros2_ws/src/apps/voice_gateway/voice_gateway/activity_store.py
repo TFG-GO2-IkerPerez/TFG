@@ -53,6 +53,9 @@ class ActivityStore:
     def record_event(
         self,
         *,
+        run_id: str,
+        command_id: str,
+        mode: str,
         input_type: str,
         source: str,
         auto_confirm: bool,
@@ -63,6 +66,9 @@ class ActivityStore:
         transcription: dict[str, object] | None = None,
         command: dict[str, object] | None = None,
         outcome: dict[str, object] | None = None,
+        outcome_summary: dict[str, object] | None = None,
+        durations: dict[str, object] | None = None,
+        error_code: str | None = None,
         error: str | None = None,
     ) -> dict[str, object]:
         event_id = _event_id()
@@ -75,6 +81,9 @@ class ActivityStore:
         payload: dict[str, object] = {
             "event_id": event_id,
             "timestamp_utc": _timestamp_utc(),
+            "run_id": run_id,
+            "command_id": command_id,
+            "mode": mode,
             "input_type": input_type,
             "source": source,
             "auto_confirm": auto_confirm,
@@ -87,6 +96,9 @@ class ActivityStore:
             "transcription": transcription,
             "command": command,
             "outcome": outcome,
+            "outcome_summary": outcome_summary,
+            "durations": durations,
+            "error_code": error_code,
             "error": error,
         }
         _safe_dump(self.events_dir / f"{event_id}.json", payload)

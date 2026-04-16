@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from intent_parser import CommandAction, CommandTarget, HighLevelCommand
+from task_manager import TaskManager
+
+
+class StubRuntime:
+    def __init__(self) -> None:
+        self.executions: list[dict[str, object]] = []
+
+    def execute(self, command: HighLevelCommand) -> dict[str, object]:
+        record = {
+            "action": command.action.value,
+            "target": command.target.value,
+            "parameters": dict(command.parameters),
+        }
+        self.executions.append(record)
+        return record
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "runtime": "stub",
+            "executions": list(self.executions),
+        }
+
+
+def _build_command() -> HighLevelCommand:
+    return HighLevelCommand(
+        raw_text="robot para",
+        normalized_text="robot para",
+        action=CommandAction.STOP,
+        target=CommandTarget.BASE,
+        parameters={},
+        confidence=0.9,
+        source="test",
+    )
+
+
+def test_task_manager_accepts_runtime_protocol() -> None:
+    runtime = StubRuntime()
+    manager = TaskManager(hardware_runtime=runtime)
+
+    outcome = manager.handle_command(_build_command())
+
+    assert outcome.accepted is True
+    assert outcome.executed is True
+    assert outcome.execution == {
+        "action": "stop",
+        "target": "base",
+        "parameters": {},
+    }
+    assert runtime.executions == [outcome.execution]
+
+
+def test_snapshot_uses_runtime_snapshot() -> None:
+    runtime = StubRuntime()
+    manager = TaskManager(hardware_runtime=runtime)
+    manager.handle_command(_build_command())
+
+    snapshot = manager.snapshot()
+
+    assert snapshot["state"] == "idle"
+    assert snapshot["hardware"] == {
+        "runtime": "stub",
+        "executions": [
+            {
+                "action": "stop",
+                "target": "base",
+                "parameters": {},
+            }
+        ],
+    }

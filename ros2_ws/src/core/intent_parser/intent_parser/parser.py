@@ -62,7 +62,7 @@ class RuleIntentParser:
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
         status_words = ("estado", "status", "como estas", "diagnostico", "resume")
-        if any(word in normalized for word in status_words):
+        if any(self._contains_phrase(normalized, word) for word in status_words):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
