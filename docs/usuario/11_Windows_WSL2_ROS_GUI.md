@@ -58,6 +58,7 @@ En otras palabras: la NVIDIA esta disponible y usable, pero no es el adaptador g
 
 ```bash
 export MESA_D3D12_DEFAULT_ADAPTER_NAME='GeForce RTX 4060 Laptop GPU'
+gazebo
 rviz2
 gz sim
 ```
