@@ -162,6 +162,13 @@ ensure_gh_auth() {
     printf '%s' "$token" | gh auth login --with-token
   fi
 
+  printf '\nCuando el login de GitHub este terminado, pulsa Enter para continuar...' >&2
+  IFS= read -r _confirm
+  if ! gh auth status >/dev/null 2>&1; then
+    fail "GitHub CLI sigue sin autenticar tras la confirmacion."
+    return 1
+  fi
+
   gh auth setup-git >/dev/null 2>&1 || true
   pass "GitHub CLI autenticado."
 }
