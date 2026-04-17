@@ -21,7 +21,12 @@ cd C:\TFG\TFG
 ### Ubuntu 22.04 nativo
 
 ```bash
+mkdir -p ~/TFG
+cd ~/TFG
+git clone https://github.com/TFG-GO2-IkerPerez/TFG.git
 cd ~/TFG/TFG
+git fetch origin
+git checkout -B promote/dual-host-readiness origin/promote/dual-host-readiness
 chmod +x ./scripts/*.sh
 export GH_TOKEN="<tu_token>"
 ./scripts/bootstrap_native_tfg.sh

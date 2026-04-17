@@ -25,6 +25,8 @@ Con `TFG` ya clonado:
 
 ```bash
 cd ~/TFG/TFG
+git fetch origin
+git checkout -B promote/dual-host-readiness origin/promote/dual-host-readiness
 chmod +x ./scripts/*.sh
 ./scripts/bootstrap_ubuntu_ssh.sh
 ./scripts/doctor_ssh_access.sh

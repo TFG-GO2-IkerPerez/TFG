@@ -75,6 +75,8 @@ mkdir -p ~/TFG
 cd ~/TFG
 git clone https://github.com/TFG-GO2-IkerPerez/TFG.git
 cd ~/TFG/TFG
+git fetch origin
+git checkout -B promote/dual-host-readiness origin/promote/dual-host-readiness
 ```
 
 ## 6. Bootstrap recomendado
