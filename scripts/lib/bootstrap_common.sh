@@ -10,23 +10,42 @@ BOOTSTRAP_FAIL_COUNT=0
 BOOTSTRAP_WARNINGS=()
 BOOTSTRAP_FAILURES=()
 BOOTSTRAP_LOG_DIR="${BOOTSTRAP_LOG_DIR:-}"
+BOOTSTRAP_VERBOSE="${BOOTSTRAP_VERBOSE:-0}"
+
+if [[ -t 1 ]]; then
+  BOOTSTRAP_BOLD="$(printf '\033[1m')"
+  BOOTSTRAP_DIM="$(printf '\033[2m')"
+  BOOTSTRAP_GREEN="$(printf '\033[32m')"
+  BOOTSTRAP_YELLOW="$(printf '\033[33m')"
+  BOOTSTRAP_RED="$(printf '\033[31m')"
+  BOOTSTRAP_BLUE="$(printf '\033[34m')"
+  BOOTSTRAP_RESET="$(printf '\033[0m')"
+else
+  BOOTSTRAP_BOLD=""
+  BOOTSTRAP_DIM=""
+  BOOTSTRAP_GREEN=""
+  BOOTSTRAP_YELLOW=""
+  BOOTSTRAP_RED=""
+  BOOTSTRAP_BLUE=""
+  BOOTSTRAP_RESET=""
+fi
 
 phase() {
-  printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+  printf '\n%s[%s] %s%s\n' "$BOOTSTRAP_BLUE$BOOTSTRAP_BOLD" "$(date '+%Y-%m-%d %H:%M:%S')" "$*" "$BOOTSTRAP_RESET"
 }
 
 pass() {
-  printf '[PASS] %s\n' "$*"
+  printf '%s[PASS]%s %s\n' "$BOOTSTRAP_GREEN" "$BOOTSTRAP_RESET" "$*"
 }
 
 warn() {
-  printf '[WARN] %s\n' "$*"
+  printf '%s[WARN]%s %s\n' "$BOOTSTRAP_YELLOW" "$BOOTSTRAP_RESET" "$*"
   BOOTSTRAP_WARN_COUNT=$((BOOTSTRAP_WARN_COUNT + 1))
   BOOTSTRAP_WARNINGS+=("$*")
 }
 
 fail() {
-  printf '[FAIL] %s\n' "$*"
+  printf '%s[FAIL]%s %s\n' "$BOOTSTRAP_RED" "$BOOTSTRAP_RESET" "$*"
   BOOTSTRAP_FAIL_COUNT=$((BOOTSTRAP_FAIL_COUNT + 1))
   BOOTSTRAP_FAILURES+=("$*")
 }
@@ -192,30 +211,40 @@ run_step() {
     local start_ts end_ts cmd_rc
     start_ts="$(date +%s)"
     phase "INICIO: $name (intento ${attempt}/${max_attempts})"
-    printf 'Log: %s\n' "$log_file"
+    printf '%sLog completo:%s %s\n' "$BOOTSTRAP_DIM" "$BOOTSTRAP_RESET" "$log_file"
 
     set +e
-    "$@" 2>&1 | tee "$log_file"
-    cmd_rc=${PIPESTATUS[0]}
+    if [[ "$BOOTSTRAP_VERBOSE" == "1" ]]; then
+      "$@" 2>&1 | tee "$log_file"
+      cmd_rc=${PIPESTATUS[0]}
+    else
+      "$@" >"$log_file" 2>&1
+      cmd_rc=$?
+    fi
     set -e
 
     end_ts="$(date +%s)"
     case "$cmd_rc" in
       0)
-        phase "FIN: $name ($(("$end_ts" - "$start_ts"))s)"
+        pass "$name completado ($(("$end_ts" - "$start_ts"))s)."
         return 0
         ;;
       2)
         warn "$name finalizo con acciones pendientes."
-        phase "FIN: $name ($(("$end_ts" - "$start_ts"))s)"
+        printf '%sUltimas lineas del log:%s\n' "$BOOTSTRAP_DIM" "$BOOTSTRAP_RESET"
+        tail -n 20 "$log_file" || true
         return 0
         ;;
       *)
         if [[ "$attempt" -lt "$max_attempts" ]]; then
-          phase "REINTENTO: $name fallo tras $(("$end_ts" - "$start_ts"))s"
+          warn "$name fallo tras $(("$end_ts" - "$start_ts"))s; reintentando."
+          printf '%sUltimas lineas del log:%s\n' "$BOOTSTRAP_DIM" "$BOOTSTRAP_RESET"
+          tail -n 30 "$log_file" || true
           sleep 3
         else
           fail "$name fallo tras $(("$end_ts" - "$start_ts"))s"
+          printf '%sUltimas lineas del log:%s\n' "$BOOTSTRAP_DIM" "$BOOTSTRAP_RESET"
+          tail -n 60 "$log_file" || true
           return "$cmd_rc"
         fi
         ;;

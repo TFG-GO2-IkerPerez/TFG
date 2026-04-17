@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 venv_path="$repo_root/.venv"
 python_bin="$venv_path/bin/python"
-export PIP_PROGRESS_BAR=on
+export PIP_PROGRESS_BAR=off
 
 # shellcheck disable=SC1091
 source "$repo_root/scripts/lib/bootstrap_common.sh"
@@ -26,9 +26,9 @@ if [[ ! -x "$python_bin" ]]; then
 fi
 
 phase "Instalando dependencias Python y hooks"
-"$python_bin" -m pip install --upgrade pip
-"$python_bin" -m pip install -r "$repo_root/requirements-dev.txt" pre-commit
-"$python_bin" -m pre_commit install --hook-type pre-commit --hook-type pre-push
+"$python_bin" -m pip install -q --upgrade pip
+"$python_bin" -m pip install -q -r "$repo_root/requirements-dev.txt" pre-commit
+(cd "$repo_root" && "$python_bin" -m pre_commit install --hook-type pre-commit --hook-type pre-push)
 
 export TFG_REPO_ROOT="$repo_root"
 
