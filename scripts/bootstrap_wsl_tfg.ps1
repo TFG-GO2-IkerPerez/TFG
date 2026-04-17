@@ -23,24 +23,12 @@ if (Test-Path $dockerDesktop) {
     Start-Sleep -Seconds 20
 }
 
-$ghToken = $env:GH_TOKEN
-if (-not $ghToken) {
-    $ghToken = $env:GITHUB_TOKEN
-}
-
 $sudoPassword = $env:TFG_SUDO_PASSWORD
 
 $previousWslEnv = $env:WSLENV
 $wslEnvParts = @()
 if ($previousWslEnv) {
     $wslEnvParts = @($previousWslEnv -split ':')
-}
-
-if ($ghToken) {
-    $env:GH_TOKEN = $ghToken
-    if ($wslEnvParts -notcontains 'GH_TOKEN/u') {
-        $wslEnvParts = @('GH_TOKEN/u') + $wslEnvParts
-    }
 }
 
 if ($sudoPassword) {
@@ -65,7 +53,7 @@ wsl -d $Distro -- bash -lc $wslCommand
 $exitCode = $LASTEXITCODE
 Write-Host "[4/4] Bootstrap WSL finalizado con codigo $exitCode"
 
-if ($ghToken -or $sudoPassword) {
+if ($sudoPassword) {
     if ($previousWslEnv) {
         $env:WSLENV = $previousWslEnv
     }
@@ -76,9 +64,5 @@ if ($ghToken -or $sudoPassword) {
 
 if ($sudoPassword) {
     Remove-Item Env:\TFG_SUDO_PASSWORD -ErrorAction SilentlyContinue
-}
-
-if ($ghToken) {
-    Remove-Item Env:\GH_TOKEN -ErrorAction SilentlyContinue
 }
 exit $exitCode

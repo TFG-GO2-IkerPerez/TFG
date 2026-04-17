@@ -19,16 +19,16 @@
 ### PowerShell
 
 ```powershell
-$env:GH_TOKEN = "<tu_token>"
 cd C:\TFG\TFG
+gh auth login
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
 ### Bash
 
 ```bash
-export GH_TOKEN="<tu_token>"
 cd ~/TFG/TFG
+gh auth login
 ./scripts/bootstrap_native_tfg.sh
 ```
 

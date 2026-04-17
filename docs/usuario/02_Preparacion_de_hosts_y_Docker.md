@@ -32,7 +32,6 @@ La diferencia esta en el host, no en el producto:
 ## Comando recomendado en Windows + WSL2
 
 ```powershell
-$env:GH_TOKEN = "<tu_token>"
 cd C:\TFG\TFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
@@ -51,7 +50,6 @@ Ese wrapper:
 ```bash
 cd ~/TFG/TFG
 chmod +x ./scripts/*.sh
-export GH_TOKEN="<tu_token>"
 ./scripts/bootstrap_native_tfg.sh
 ```
 

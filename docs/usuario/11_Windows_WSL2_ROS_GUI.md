@@ -14,7 +14,6 @@ Dejar Windows listo para trabajar ya con:
 Si la maquina ya tiene Docker Desktop, WSL2 y `Ubuntu-22.04`:
 
 ```powershell
-$env:GH_TOKEN = "<tu_token>"
 cd C:\TFG\TFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```

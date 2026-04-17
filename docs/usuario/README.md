@@ -13,6 +13,6 @@ Esta carpeta contiene los pasos manuales, bloqueos reales y tutoriales operativo
 - [07 Siguientes pasos y tutoriales](07_Siguientes_pasos_y_tutoriales.md)
 - [08 Checklist de cierre](08_Checklist_de_cierre.md)
 - [09 Tutoriales de referencia](09_Tutoriales_de_referencia.md)
-- [10 Ubuntu 22.04 Desktop nativo](10_Ubuntu_22_04_Desktop_nativo.md)
+- [10 Ubuntu 22.04 Desktop nativo](10_Ubuntu_22_04_Desktop_nativo.md) ← flujo principal para host Ubuntu
 - [11 Windows WSL2 ROS GUI](11_Windows_WSL2_ROS_GUI.md)
 - [12 Acceso remoto SSH](12_Acceso_remoto_SSH.md)

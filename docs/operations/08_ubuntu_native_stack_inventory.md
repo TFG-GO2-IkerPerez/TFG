@@ -49,9 +49,9 @@ El bootstrap del host configura:
 
 Para que el bootstrap quede completo hacen falta:
 
-- `GH_TOKEN` o `GITHUB_TOKEN`
-- login valido de `gh`
-- `docker login ghcr.io` usando el token de `gh`
+- login valido de `gh` via `gh auth login`
+- posibilidad de obtener `gh auth token` para autenticar GHCR
+- acceso a los repositorios y paquetes del proyecto
 
 Sin eso no falla toda la maquina, pero si queda cojo el consumo de GHCR y las validaciones de release.
 
@@ -200,7 +200,7 @@ cd ~/TFG
 git clone https://github.com/TFG-GO2-IkerPerez/TFG.git
 cd ~/TFG/TFG
 chmod +x ./scripts/*.sh
-export GH_TOKEN="<tu_token>"
+gh auth login
 ./scripts/bootstrap_native_tfg.sh
 ```
 

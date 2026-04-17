@@ -6,9 +6,10 @@ venv_path="$repo_root/.venv"
 python_bin="$venv_path/bin/python"
 export PIP_PROGRESS_BAR=on
 
-phase() {
-  printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
-}
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/bootstrap_common.sh"
+
+prepare_log_dir "$repo_root/var/bootstrap_logs"
 
 if [[ ! -d "$repo_root/.git" ]]; then
   echo "No se ha encontrado .git en $repo_root. Clona primero el repositorio y vuelve a ejecutar este script." >&2
@@ -16,7 +17,7 @@ if [[ ! -d "$repo_root/.git" ]]; then
 fi
 
 phase "Actualizando metadatos Git del repositorio"
-git -C "$repo_root" fetch --all --prune || true
+git -C "$repo_root" fetch --all --prune || warn "No se pudo actualizar el metadata Git en este momento."
 
 if [[ ! -x "$python_bin" ]]; then
   phase "Creando entorno virtual Python"
@@ -31,23 +32,41 @@ phase "Instalando dependencias Python y hooks"
 
 export TFG_REPO_ROOT="$repo_root"
 
-if gh auth status >/dev/null 2>&1; then
-  gh_user="$(gh api user --jq .login)"
-  gh auth token | docker login ghcr.io -u "$gh_user" --password-stdin
-else
-  echo "gh auth status no esta autenticado. Ejecuta 'gh auth login' y despues repite el login de GHCR." >&2
+run_inline_step "gh_auth" ensure_gh_auth
+run_inline_step "ghcr_login" ghcr_login_with_gh
+
+if ! docker_cli_available; then
+  fail "Docker CLI no esta disponible; no se puede continuar con builds ni stacks locales."
+  write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_ubuntu_tfg_summary"
+  bootstrap_exit_code
+  exit $?
 fi
 
-phase "Construyendo imagenes locales"
-"$repo_root/scripts/build_docker_stack.sh"
+if ! docker_ready_for_current_user; then
+  if docker_ready_via_root; then
+    warn "Docker requiere una sesion nueva para el usuario actual. Se omiten build y validacion mock en esta pasada."
+    write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_ubuntu_tfg_summary"
+    bootstrap_exit_code
+    exit $?
+  fi
+
+  fail "Docker no responde para este host; no se puede continuar con builds ni stacks locales."
+  write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_ubuntu_tfg_summary"
+  bootstrap_exit_code
+  exit $?
+fi
+
+run_step "build_docker_stack" "$repo_root/scripts/build_docker_stack.sh"
 trap '"$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true' EXIT
-phase "Levantando stack mock local"
-"$repo_root/scripts/run_mock_stack.sh"
-phase "Ejecutando campañas mock de validacion"
-"$repo_root/scripts/validate_mock_campaigns.sh"
+run_step "run_mock_stack" "$repo_root/scripts/run_mock_stack.sh"
+run_step "validate_mock_campaigns" "$repo_root/scripts/validate_mock_campaigns.sh"
 
 phase "Bootstrap TFG completado"
-echo "Bootstrap TFG completado. Siguientes pasos recomendados:"
-echo "  1. ./scripts/doctor_ubuntu_host.sh"
-echo "  2. ./scripts/collect_ubuntu_audit_bundle.sh"
-echo "  3. ./scripts/validate_ghcr_release.sh"
+printf 'Siguientes pasos recomendados:\n'
+printf '  1. ./scripts/doctor_ubuntu_host.sh\n'
+printf '  2. ./scripts/collect_ubuntu_audit_bundle.sh\n'
+printf '  3. ./scripts/validate_ghcr_release.sh\n'
+
+write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_ubuntu_tfg_summary"
+bootstrap_exit_code
+exit $?

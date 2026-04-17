@@ -6,7 +6,7 @@ Estado revisado el **2026-04-16**.
 
 ## Uso de esta pagina
 
-Aqui solo deben quedar bloqueos vivos y verificables. Los requisitos de token o de autenticacion no se consideran bloqueo si el flujo ya esta documentado y funciona con `GH_TOKEN`.
+Aqui solo deben quedar bloqueos vivos y verificables. Los requisitos de token o de autenticacion no se consideran bloqueo si el flujo ya esta documentado y funciona con `gh auth login`.
 
 ## Bloqueos vivos
 

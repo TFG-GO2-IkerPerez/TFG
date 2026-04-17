@@ -5,7 +5,6 @@
 Ruta corta y canónica:
 
 ```powershell
-$env:GH_TOKEN='<tu_token>'
 cd C:\TFG\TFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
@@ -26,7 +25,6 @@ Ruta corta y canónica:
 ```bash
 cd ~/TFG/TFG
 chmod +x ./scripts/*.sh
-export GH_TOKEN='<tu_token>'
 ./scripts/bootstrap_native_tfg.sh
 ```
 

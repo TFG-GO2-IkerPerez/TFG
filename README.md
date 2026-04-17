@@ -13,7 +13,6 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 ### Windows + WSL2
 
 ```powershell
-$env:GH_TOKEN = "<tu_token>"
 cd C:\TFG\TFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
@@ -28,7 +27,6 @@ cd ~/TFG/TFG
 git fetch origin
 git checkout -B promote/dual-host-readiness origin/promote/dual-host-readiness
 chmod +x ./scripts/*.sh
-export GH_TOKEN="<tu_token>"
 ./scripts/bootstrap_native_tfg.sh
 ```
 
