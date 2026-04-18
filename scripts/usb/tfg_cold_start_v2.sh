@@ -346,13 +346,15 @@ ensure_gh_login() {
       fatal "No hay TTY visible para completar gh auth login."
     fi
     printf '%s\n' "Se abrira el login interactivo de GitHub CLI ahora mismo." >/dev/tty
+    printf '%s\n' "El protocolo Git quedara fijado en HTTPS para evitar prompts incompatibles con esta terminal SSH." >/dev/tty
     printf '%s\n' "No pegues tokens en comandos ni los exportes." >/dev/tty
     printf '\n' >/dev/tty
     set +e
-    gh auth login -h github.com --web </dev/tty >/dev/tty 2>&1
+    gh auth login -h github.com --git-protocol https --web </dev/tty >/dev/tty 2>&1
     local code=$?
     if [[ "$code" -ne 0 ]]; then
-      gh auth login -h github.com </dev/tty >/dev/tty 2>&1
+      printf '%s\n' "Reintentando gh auth login con HTTPS ya fijado." >/dev/tty
+      gh auth login -h github.com --git-protocol https --web </dev/tty >/dev/tty 2>&1
       code=$?
     fi
     set -e
