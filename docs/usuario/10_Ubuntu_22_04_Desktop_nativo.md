@@ -76,10 +76,12 @@ bash ~/tfg_cold_start_v2.sh
 
 ## Paso 4. Completar `gh auth login`
 
-Cuando el script abra el login:
+Cuando el script llegue al login:
 
-- completa `gh auth login` en navegador o con codigo;
-- vuelve a la terminal;
+- introduce tu `login` de GitHub si quieres validarlo;
+- pega tu PAT en entrada oculta;
+- usa preferentemente un token clasico con `repo`, `read:org` y `gist`;
+- si tambien vas a consumir GHCR, anade `read:packages`;
 - pulsa Enter cuando el script pida confirmacion.
 
 ## Paso 5. Validar con un solo comando

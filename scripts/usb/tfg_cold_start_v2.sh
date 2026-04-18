@@ -99,6 +99,24 @@ ask_value() {
   fi
 }
 
+read_secret_tty() {
+  local prompt="$1"
+  local answer=""
+  local tty_state=""
+
+  if [[ ! -r /dev/tty || ! -w /dev/tty ]]; then
+    fatal "No hay TTY visible para leer un secreto de forma segura."
+  fi
+
+  tty_state="$(stty -g </dev/tty)"
+  printf '%s: ' "$prompt" >/dev/tty
+  stty -echo </dev/tty
+  IFS= read -r answer </dev/tty || true
+  stty "$tty_state" </dev/tty
+  printf '\n' >/dev/tty
+  printf '%s' "$answer"
+}
+
 run_root() {
   if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
     "$@"
@@ -342,31 +360,47 @@ ensure_gh_login() {
   if gh auth status -h github.com >/dev/null 2>&1; then
     ok "GitHub CLI ya esta autenticado."
   else
+    local expected_login actual_login token code
+
     if [[ ! -r /dev/tty || ! -w /dev/tty ]]; then
       fatal "No hay TTY visible para completar gh auth login."
     fi
-    printf '%s\n' "Se abrira el login interactivo de GitHub CLI ahora mismo." >/dev/tty
-    printf '%s\n' "El protocolo Git quedara fijado en HTTPS para evitar prompts incompatibles con esta terminal SSH." >/dev/tty
-    printf '%s\n' "No pegues tokens en comandos ni los exportes." >/dev/tty
+    printf '%s\n' "Se hara login de GitHub por token oculto para evitar navegador y prompts rotos en SSH." >/dev/tty
+    printf '%s\n' "El protocolo Git quedara fijado en HTTPS." >/dev/tty
+    printf '%s\n' "Usa un PAT clasico con repo, read:org y gist. Si vas a usar GHCR, anade read:packages." >/dev/tty
     printf '\n' >/dev/tty
+
+    expected_login="$(ask_value "Login GitHub esperado (ej. ikerperez12)" "")"
+    token="$(read_secret_tty "Token GitHub (entrada oculta)")"
+    if [[ -z "$token" ]]; then
+      fatal "No se recibio ningun token GitHub."
+    fi
+
     set +e
-    gh auth login -h github.com --git-protocol https --web </dev/tty >/dev/tty 2>&1
-    local code=$?
-    if [[ "$code" -ne 0 ]]; then
-      printf '%s\n' "Reintentando gh auth login con HTTPS ya fijado." >/dev/tty
-      gh auth login -h github.com --git-protocol https --web </dev/tty >/dev/tty 2>&1
-      code=$?
-    fi
+    printf '%s' "$token" | gh auth login -h github.com --git-protocol https --with-token >/dev/tty 2>&1
+    code=$?
     set -e
+    token=""
+    unset token
+
     if [[ "$code" -ne 0 ]]; then
-      fatal "No se pudo completar gh auth login."
+      fatal "No se pudo completar gh auth login con token."
     fi
-    printf '\nCuando GitHub indique que el login esta completado, pulsa Enter para continuar...' >/dev/tty
-    IFS= read -r _confirm </dev/tty
+
     if gh auth status -h github.com >/dev/null 2>&1; then
-      ok "GitHub CLI autenticado."
+      actual_login="$(gh api user --jq .login 2>/dev/null || true)"
+      if [[ -n "$actual_login" ]]; then
+        printf '%sSesion iniciada como:%s %s\n' "$DIM" "$RESET" "$actual_login" >/dev/tty
+      fi
+      if [[ -n "$expected_login" && -n "$actual_login" && "$expected_login" != "$actual_login" ]]; then
+        warn "GitHub CLI autenticado como $actual_login y no como $expected_login."
+      else
+        ok "GitHub CLI autenticado."
+      fi
+      printf '\nPulsa Enter para continuar...' >/dev/tty
+      IFS= read -r _confirm </dev/tty
     else
-      fatal "GitHub CLI sigue sin autenticar tras la confirmacion."
+      fatal "GitHub CLI sigue sin autenticar tras el login por token."
     fi
   fi
 
