@@ -1,16 +1,16 @@
-# Validación mock
+# Validacion mock
 
 ## Objetivo
 
-El stack mock ya no se valida solo con `GET /api/health`. La validación contractual ahora exige:
+El stack mock ya no se valida solo con `GET /api/health`. La validacion contractual ahora exige:
 
-- campañas versionadas,
+- campanas versionadas,
 - persistencia de actividad en `var/voice_gateway_activity`,
 - persistencia de ejecuciones en `var/mock_hw/command_log.jsonl`,
-- métricas operativas en `var/diagnostics/metrics.json` y `metrics.prom`,
-- informe máquina-legible en `var/mock_reports/latest.json`.
+- metricas operativas en `var/diagnostics/metrics.json` y `metrics.prom`,
+- informe maquina-legible en `var/mock_reports/latest.json`.
 
-## Campañas disponibles
+## Campanas disponibles
 
 - `baseline_contract`
 - `voice_text_smoke`
@@ -19,19 +19,19 @@ El stack mock ya no se valida solo con `GET /api/health`. La validación contrac
 - `state_regression`
 - `mock_end_to_end`
 
-La ruta corta y estable sigue siendo `baseline_contract`. La ruta amplia para revisión diaria o antes de promoción es `all`.
+La ruta corta y estable sigue siendo `baseline_contract`. La ruta amplia para revision diaria o antes de promocion es `all`.
 
-## Rutas canónicas
+## Rutas canonicas
 
 ### Windows
 
-Validación base:
+Validacion base:
 
 ```powershell
 .\scripts\validate_repo.ps1
 ```
 
-Campañas ampliadas sin rehacer toda la cadena:
+Campanas ampliadas sin rehacer toda la cadena:
 
 ```powershell
 .\scripts\run_mock_stack.ps1
@@ -42,13 +42,13 @@ Campañas ampliadas sin rehacer toda la cadena:
 
 ### Ubuntu
 
-Validación base:
+Validacion base:
 
 ```bash
 ./scripts/validate_repo.sh
 ```
 
-Campañas ampliadas:
+Campanas ampliadas:
 
 ```bash
 ./scripts/run_mock_stack.sh
@@ -57,9 +57,9 @@ Campañas ampliadas:
 ./scripts/down_tfg_stack.sh
 ```
 
-## Qué verifica el runner
+## Que verifica el runner
 
-Por cada paso de campaña:
+Por cada paso de campana:
 
 - `command.action`
 - `command.target`
@@ -69,15 +69,15 @@ Por cada paso de campaña:
 - evento persistido en `/api/activity/recent`
 - evento persistido en `events/<event_id>.json`
 
-Por campaña o por ejecución completa:
+Por campana o por ejecucion completa:
 
 - estado final de `/api/status`
 - modo del gateway: `mock_runtime` o `ros_service_proxy`
-- crecimiento de `command_log.jsonl` según comandos realmente ejecutados
+- crecimiento de `command_log.jsonl` segun comandos realmente ejecutados
 - crecimiento de eventos persistidos en `var/voice_gateway_activity/events`
 - escritura de `var/mock_reports/latest.json`
 
-## Endpoints operativos mínimos
+## Endpoints operativos minimos
 
 - `/api/health`
 - `/api/status`
@@ -94,10 +94,10 @@ Por campaña o por ejecución completa:
 - `var/diagnostics/metrics.prom`
 - `var/diagnostics/bundles/latest.zip`
 
-## Criterio de aceptación del bloque mock
+## Criterio de aceptacion del bloque mock
 
 - `validate_repo` en verde
 - `validate_mock_campaigns` en verde
 - `collect_diagnostics` genera bundle reutilizable
-- el gateway expone métricas y resumen de diagnóstico
-- `command_log.jsonl` y `voice_gateway_activity` crecen de forma coherente con la campaña
+- el gateway expone metricas y resumen de diagnostico
+- `command_log.jsonl` y `voice_gateway_activity` crecen de forma coherente con la campana

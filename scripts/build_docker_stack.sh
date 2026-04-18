@@ -13,7 +13,7 @@ host_uid="${TFG_UID:-$(id -u 2>/dev/null || echo 1000)}"
 host_gid="${TFG_GID:-$(id -g 2>/dev/null || echo 1000)}"
 compose_file="${repo_root}/compose/compose.yaml"
 stop_compose_project=0
-down_stack_script="${repo_root}/scripts/down_tfg_stack.sh"
+compose_profiles=(dev voice sim hw asr-whisper asr-vosk)
 
 if [[ "${1:-}" == "--stop-compose-project" ]]; then
   stop_compose_project=1
@@ -32,9 +32,16 @@ mapfile -t tfg_containers < <(
 )
 if (( ${#tfg_containers[@]} > 0 )); then
   if (( stop_compose_project == 1 )); then
-    "$down_stack_script"
+    docker compose -f "$compose_file" \
+      --profile "${compose_profiles[0]}" \
+      --profile "${compose_profiles[1]}" \
+      --profile "${compose_profiles[2]}" \
+      --profile "${compose_profiles[3]}" \
+      --profile "${compose_profiles[4]}" \
+      --profile "${compose_profiles[5]}" \
+      down --remove-orphans
   else
-    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "%s" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$down_stack_script" >&2
+    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "docker compose -f %s --profile dev --profile voice --profile sim --profile hw --profile asr-whisper --profile asr-vosk down --remove-orphans" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$compose_file" >&2
     exit 1
   fi
 fi

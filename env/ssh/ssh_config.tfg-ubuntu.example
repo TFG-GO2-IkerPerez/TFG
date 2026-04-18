@@ -1,5 +1,5 @@
 Host tfg-ubuntu
-  HostName ubuntu-host
+  HostName ubuntu-22-04.local
   User ubuntu-user
   IdentityFile ~/.ssh/id_ed25519_tfg_ubuntu
   IdentitiesOnly yes

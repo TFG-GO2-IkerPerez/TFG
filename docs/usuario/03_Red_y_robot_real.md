@@ -1,20 +1,91 @@
 # Red y robot real
 
+## Alcance
+
+Esta pagina aplica a Ubuntu 22.04 nativo. No aplica a Windows Docker Desktop.
+
 ## Politica
 
-- `hw` solo se homologa en Ubuntu 22.04 nativo
-- `network_mode: host` se usa solo para integracion real
-- `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`
-- `ROS_DOMAIN_ID` debe ser comun entre procesos que deban descubrirse
-- la validacion previa de GHCR debe hacerse antes del arranque real de `hw-release`
+- `hw` y `hw-release` solo se homologan en Ubuntu nativo.
+- `network_mode: host` queda reservado a integracion real.
+- `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`.
+- `ROS_DOMAIN_ID` debe estar fijado y documentado.
+- si el host tiene varias NICs activas, no se asume descubrimiento DDS correcto sin evidencia.
 
-## Pendiente de prueba fisica
+## Preflight DDS minimo
 
-- comprobar descubrimiento DDS por Wi-Fi
-- validar latencia PC offboard hacia robot
-- cerrar IPs, interfaces y reglas de red reales
-- confirmar que Go2W y D1 exponen los canales esperados
+### 1. Variables
 
-## Criterio de aceptacion
+```bash
+echo "$ROS_DOMAIN_ID"
+echo "$RMW_IMPLEMENTATION"
+echo "$CYCLONEDDS_URI"
+```
 
-El perfil `hw` no se considera estable hasta ejecutar una prueba real con robot y registrar resultado en `docs/status/CURRENT_STATUS.md`.
+### 2. Interfaces y ruta por defecto
+
+```bash
+ip -brief addr
+ip route
+```
+
+### 3. Multicast ROS 2
+
+Terminal 1:
+
+```bash
+ros2 multicast receive
+```
+
+Terminal 2:
+
+```bash
+ros2 multicast send
+```
+
+### 4. UFW solo si falla
+
+```bash
+sudo ufw status
+```
+
+Si el multicast falla y UFW esta activo:
+
+```bash
+sudo ufw allow in proto udp to 224.0.0.0/4
+sudo ufw allow in proto udp from 224.0.0.0/4
+sudo ufw reload
+```
+
+### 5. Fijar interfaz con CycloneDDS si hace falta
+
+```bash
+python3 tools/network/render_cyclonedds_config.py --interface <tu-interfaz-real> --output ~/cyclonedds.xml --overwrite
+export CYCLONEDDS_URI="file://$HOME/cyclonedds.xml"
+```
+
+## Auditoria nativa recomendada
+
+```bash
+./scripts/doctor_bootstrap_ready.sh
+```
+
+Esto deja evidencia en:
+
+- `var/host_audit/latest/doctor_bootstrap_ready_summary.json`
+- `var/diagnostics/bundles/latest.zip`
+
+## Criterio minimo antes de `run_hw_release.sh`
+
+- Ubuntu 22.04 nativo listo
+- preflight DDS ejecutado
+- interfaz real elegida o XML de CycloneDDS generado
+- bundle de auditoria guardado
+- login GHCR correcto
+
+## Lo que sigue pendiente de prueba fisica
+
+- latencia y estabilidad real hacia `Go2W`
+- canales reales de `D1`
+- validacion prolongada de red de laboratorio
+- cierre de contratos reales con sistemas externos

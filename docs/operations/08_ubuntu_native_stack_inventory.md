@@ -192,16 +192,30 @@ Desde esta revision, `bootstrap_native_tfg.sh` llama a `bootstrap_ubuntu_ros_gui
 
 ## 10. Orden minimo para una maquina vacia
 
+Flujo recomendado:
+
 ```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git python3 python3-pip python3-venv
-mkdir -p ~/TFG
-cd ~/TFG
-git clone https://github.com/TFG-GO2-IkerPerez/TFG.git
-cd ~/TFG/TFG
+bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+scp tfg_cold_start_v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg_cold_start_v2.sh
+bash ~/tfg_cold_start_v2.sh
+```
+
+Ese lanzador instala la base minima, deja SSH operativo, hace `gh auth login`, clona los dos repos y ejecuta el bootstrap comun. Si `LOCALTFG/PRIVADO/` existe, la extension privada se ejecuta despues.
+
+Flujo manual solo si ya tienes el repo clonado:
+
+```bash
+cd ~/TFG/LOCAL/LOCALTFG
 chmod +x ./scripts/*.sh
 gh auth login
 ./scripts/bootstrap_native_tfg.sh
 ```
 
-Si ademas quieres GUI nativa en el host, instala despues los paquetes del bloque anterior.
+Ese bootstrap ya instala tambien el bloque de ROS grafico del host nativo.
+
+Validacion corta recomendada al terminar:
+
+```bash
+cd ~/TFG/TFG
+./scripts/doctor_bootstrap_ready.sh
+```

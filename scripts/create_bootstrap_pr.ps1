@@ -7,31 +7,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Resolve-GhCli {
-    $command = Get-Command gh -ErrorAction SilentlyContinue
-    if ($command) {
-        return $command.Source
-    }
-
-    $candidates = @(
-        "C:\Program Files\GitHub CLI\gh.exe",
-        (Join-Path $env:LOCALAPPDATA "Programs\GitHub CLI\gh.exe")
-    )
-
-    foreach ($candidate in $candidates) {
-        if (Test-Path $candidate) {
-            return $candidate
-        }
-    }
-
-    throw "GitHub CLI 'gh' no esta disponible. Instalalo o anadelo al PATH antes de continuar."
-}
-
-$ghCli = Resolve-GhCli
-
-& $ghCli auth status *> $null
-if ($LASTEXITCODE -ne 0) {
-    throw "GitHub CLI esta instalado pero no autenticado. Ejecuta 'gh auth login' y repite."
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    throw "GitHub CLI 'gh' no esta instalado. Instala GitHub CLI y ejecuta gh auth login."
 }
 
 $body = @'
@@ -68,5 +45,5 @@ if ($Draft) {
     $ghArgs += "--draft"
 }
 
-& $ghCli @ghArgs
+& gh @ghArgs
 exit $LASTEXITCODE

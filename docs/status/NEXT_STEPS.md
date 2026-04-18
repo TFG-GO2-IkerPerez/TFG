@@ -2,23 +2,25 @@
 
 ## Prioridad inmediata
 
-1. instalar Ubuntu 22.04.5 Desktop amd64 en dual boot,
-2. ejecutar `bootstrap_ubuntu_host.sh` y `bootstrap_ubuntu_tfg.sh`,
-3. correr `doctor_ubuntu_host.sh` y `collect_ubuntu_audit_bundle.sh`,
-4. validar DDS real y preparar el camino gráfico con `rviz2`, `Gazebo` y `MoveIt`,
-5. abrir después `hw-release` y adaptadores reales.
+1. en una Ubuntu 22.04 nueva, ejecutar `tfg_cold_ssh.sh`,
+2. entrar por SSH desde el PC controlador,
+3. subir y lanzar `tfg_cold_start_v2.sh`,
+4. completar `gh auth login` y cerrar con `./scripts/doctor_bootstrap_ready.sh`,
+5. despues abrir DDS real, `rviz2`, `Gazebo` y mas tarde `hw-release`.
 
-## Bloque técnico inmediato
+## Bloque tecnico inmediato
 
-- seguir usando Windows para campañas mock, release y bundles,
-- conservar `validate_repo` como validación base,
+- seguir usando Windows para campanas mock, release y bundles,
+- conservar `validate_repo` como validacion base,
 - usar `validate_mock_campaigns` para la pasada amplia,
-- mantener bundle y métricas como evidencia mínima.
+- usar `doctor_bootstrap_ready.sh` como validacion Linux corta,
+- mantener bundle y metricas como evidencia minima.
 
 ## Bloque de laboratorio inmediato
 
 - host Ubuntu nativo instalado,
+- SSH frio y cold-start completados,
 - login GitHub y GHCR operativo,
 - preflight DDS ejecutado,
 - interfaz de CycloneDDS fijada si hace falta,
-- primera validación real del camino nativo.
+- primera validacion real del camino nativo.

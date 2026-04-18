@@ -25,17 +25,17 @@ Smartphone o navegador
 
 ## Archivos principales
 
-- [index.html](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\static\index.html)
-- [app.js](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\static\app.js)
-- [styles.css](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\static\styles.css)
-- [app.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\app.py)
-- [config.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\config.py)
-- [asr.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\asr.py)
-- [activity_store.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\activity_store.py)
-- [parser.py](C:\TFG\TFG\ros2_ws\src\core\intent_parser\intent_parser\parser.py)
-- [policies.py](C:\TFG\TFG\ros2_ws\src\core\safety_supervisor\safety_supervisor\policies.py)
-- [manager.py](C:\TFG\TFG\ros2_ws\src\core\task_manager\task_manager\manager.py)
-- [ros_orchestrator.py](C:\TFG\TFG\ros2_ws\src\core\task_manager\task_manager\ros_orchestrator.py)
+- [index.html](../../ros2_ws/src/apps/voice_gateway/voice_gateway/static/index.html)
+- [app.js](../../ros2_ws/src/apps/voice_gateway/voice_gateway/static/app.js)
+- [styles.css](../../ros2_ws/src/apps/voice_gateway/voice_gateway/static/styles.css)
+- [app.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/app.py)
+- [config.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/config.py)
+- [asr.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/asr.py)
+- [activity_store.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/activity_store.py)
+- [parser.py](../../ros2_ws/src/core/intent_parser/intent_parser/parser.py)
+- [policies.py](../../ros2_ws/src/core/safety_supervisor/safety_supervisor/policies.py)
+- [manager.py](../../ros2_ws/src/core/task_manager/task_manager/manager.py)
+- [ros_orchestrator.py](../../ros2_ws/src/core/task_manager/task_manager/ros_orchestrator.py)
 
 ## Variables relevantes
 

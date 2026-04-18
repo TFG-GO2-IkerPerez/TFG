@@ -94,8 +94,8 @@ Siguientes comandos utiles:
 - rviz2
 - gz sim
 - cd $repo_root
-- ./scripts/validate_mock_campaigns.sh
-- ./scripts/collect_ubuntu_audit_bundle.sh
+- ./scripts/doctor_bootstrap_ready.sh
+- ./scripts/doctor_bootstrap_ready.sh --with-mock
 - ./scripts/run_hw_stack.sh
 - ./scripts/run_hw_release.sh
 EOF

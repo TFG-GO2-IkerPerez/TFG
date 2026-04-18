@@ -63,8 +63,8 @@ run_step "validate_mock_campaigns" "$repo_root/scripts/validate_mock_campaigns.s
 
 phase "Bootstrap TFG completado"
 printf 'Siguientes pasos recomendados:\n'
-printf '  1. ./scripts/doctor_ubuntu_host.sh\n'
-printf '  2. ./scripts/collect_ubuntu_audit_bundle.sh\n'
+printf '  1. ./scripts/doctor_bootstrap_ready.sh\n'
+printf '  2. ./scripts/doctor_bootstrap_ready.sh --with-mock\n'
 printf '  3. ./scripts/validate_ghcr_release.sh\n'
 
 write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_ubuntu_tfg_summary"

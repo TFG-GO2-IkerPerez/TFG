@@ -1,35 +1,37 @@
 # Checklist de cierre
 
-## Maquina Windows lista
+## Antes de promover a `TFG`
 
-- `bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04` completado
-- `validate_repo.ps1` en verde
-- `validate_mock_campaigns.ps1` en verde
-- `collect_diagnostics.ps1` genera `var/diagnostics/bundles/latest.zip`
-- `doctor_tfg_host.ps1` sin fallos duros
-- WSL2 listo para `rviz2` y utilidades graficas
+- `validate_repo` en verde
+- `validate_ghcr_release` en verde o bloqueo manual documentado con exactitud
+- `PRIVADO/` ordenado y sin fugas al arbol comun
+- diff limpio de material privado fuera de `PRIVADO/`
+- politica GHCR reflejada correctamente
+- `integration` alineada con `main` o PR de sincronizacion ya preparada
 
-## Maquina Ubuntu nativa lista
+## Antes de considerar el stack listo
 
-- Ubuntu 22.04.5 Desktop instalado
-- `bootstrap_native_tfg.sh` completado
-- `doctor_ubuntu_host.sh` y `doctor_ros_graphics.sh` ejecutados
-- `collect_ubuntu_audit_bundle.sh` genera evidencia reutilizable
-- `validate_repo.sh` y `validate_ghcr_release.sh` en verde
+- Windows validado para `dev`, `voice`, `sim` y `release`
+- Ubuntu preparado para el mismo flujo base y pendiente de validacion nativa
+- `run_hw_release` reservado a Ubuntu nativo
+- mocks explicitos disponibles para base, brazo, estado y feedback
+- runner de escenarios mock disponible y ejecutado al menos una vez
 
 ## Antes de hardware real
 
-- `ROS_DOMAIN_ID` fijado
-- `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`
-- `ros2 multicast receive` y `ros2 multicast send` probados
-- `sudo ufw status` revisado
-- `CYCLONEDDS_URI` fijado solo si hace falta anclar interfaz
-- `run_hw_release.sh` reservado al host Ubuntu nativo
+- Ubuntu 22.04 nativo preparado
+- Docker Engine y Compose instalados
+- red del robot comprobada
+- `ROS_DOMAIN_ID` definido
+- `validate_ghcr_release.sh` ejecutado antes de `run_hw_release.sh`
+- resultado de `ros2 multicast receive/send` registrado
+- estado de UFW revisado y documentado
+- interfaz efectiva de CycloneDDS identificada
+- si hizo falta fijar interfaz, `cyclonedds.xml` preparado y guardado en el host
 
-## Antes de una demo o entrega
+## Antes de cerrar una promocion funcional
 
-- README y docs tecnicas actualizados
-- `docs/status/CURRENT_STATUS.md` coherente con el estado real
-- imagen `stable` consumible desde GHCR
-- rollback y comandos de validacion claros
-- no hay secretos, caches ni artefactos de trabajo versionados
+- la PR funcional ya no esta en `CONFLICTING`
+- checks de GitHub revisados despues de la sincronizacion de ramas
+- el estado real del repo oficial coincide con el arbol comun de `LOCALTFG`
+- si `validate` fallo, el log fallido ya fue leido con `gh run view --log-failed`

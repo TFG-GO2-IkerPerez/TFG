@@ -2,15 +2,15 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-04-16**.
+Estado revisado el **2026-04-17**.
 
 ## Resumen ejecutivo honesto
 
 - Windows ya esta validado para `dev`, `voice`, `sim` y `release`.
-- El modelo de promocion oficial queda estabilizado y sin bloqueo Git activo.
-- El simulador contractual inmediato sigue siendo el stack mock contractual.
-- El runner mock ya no es una minima smoke: ahora existen campañas versionadas, metricas, diagnostico y bundle.
-- Ubuntu 22.04 nativo ya tiene bootstrap, doctor, inventario y bundle preparados en el repo, pero sigue pendiente su ejecucion real en un host nativo.
+- El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas oficiales ya es gobernable.
+- El simulador oficial inmediato sigue siendo el stack mock contractual.
+- El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
+- Ubuntu 22.04 nativo ya tiene cold-flow, doctor unificado e inventario preparados en el repo, pero sigue pendiente su ejecucion real en un host nativo.
 - `hw-release`, `Go2W` y `D1` siguen fuera de cierre hasta prueba fisica.
 
 ## Fase actual
@@ -20,7 +20,7 @@ Fase actual: **stack usable y auditable sin hardware real**.
 Esto significa:
 
 - el flujo HRI temprano ya es repetible;
-- el stack produce campañas mock, metricas y bundles;
+- el stack produce campanas mock, metricas y bundles;
 - el siguiente cierre serio ya no esta en Git;
 - el siguiente cierre serio esta en Ubuntu nativo y laboratorio real.
 
@@ -47,7 +47,7 @@ Esto significa:
 
 - Estado: **usable y ampliado**
 - Ya implementado:
-  - campañas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`
+  - campanas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`
   - informes `var/mock_reports/latest.json`
   - validacion de `command_log.jsonl`
   - validacion de actividad persistida
@@ -63,21 +63,20 @@ Esto significa:
 ### F4. Higiene Git y promocion oficial
 
 - Estado: **cerrada**
-- Evidencia: ramas oficiales protegidas, promocion por `promote/*` y diff material limpio antes de la siguiente iteracion funcional.
+- Evidencia: promocion oficial saneada y diff material controlado entre ramas oficiales.
 
 ### F5. Ubuntu nativo, DDS y host visual
 
 - Estado: **preparado en repo, pendiente en host real**
 - Ya implementado:
-  - `check_ubuntu_prereqs.sh`
-  - `bootstrap_ubuntu_host.sh`
-  - `bootstrap_ubuntu_tfg.sh`
-  - `doctor_ubuntu_host.sh`
-  - `collect_ubuntu_audit_bundle.sh`
+  - `scripts/usb/tfg_cold_ssh.sh`
+  - `scripts/usb/tfg_cold_start_v2.sh`
+  - `bootstrap_native_tfg.sh`
+  - `doctor_bootstrap_ready.sh`
   - tutorial `10_Ubuntu_22_04_Desktop_nativo.md`
 - Sigue pendiente:
-  - instalar Ubuntu 22.04.5 Desktop amd64 en dual boot
-  - ejecutar bootstrap y preflight DDS en la maquina nativa
+  - ejecutar el cold-flow completo en la maquina Ubuntu objetivo
+  - ejecutar preflight DDS en la maquina nativa
 
 ### F6. Adaptadores reales `Go2W` y `D1`
 
@@ -134,8 +133,8 @@ Esto significa:
 
 ## Orden de trabajo recomendado
 
-1. seguir iterando en Windows con campañas mock y bundles,
-2. instalar Ubuntu 22.04 nativo en dual boot,
-3. ejecutar bootstrap y doctor en Ubuntu,
+1. seguir iterando en Windows con campanas mock y bundles,
+2. ejecutar el cold-flow en la Ubuntu nativa nueva,
+3. cerrar Linux con `doctor_bootstrap_ready.sh`,
 4. validar DDS y camino grafico en Ubuntu,
 5. abrir despues `hw-release` y adaptadores reales.

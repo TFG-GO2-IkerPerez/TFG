@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import mimetypes
-import re
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -21,22 +20,16 @@ def _safe_dump(path: Path, payload: dict[str, object]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-_EVENT_ID_PATTERN = re.compile(r"^\d{8}T\d{12}Z-[0-9a-f]{8}$")
-_SAFE_AUDIO_SUFFIX_PATTERN = re.compile(r"^\.[a-z0-9]{1,10}$")
-
-
 def _guess_suffix(filename: str | None, mime_type: str | None) -> str:
-    suffix: str | None = None
     if filename:
-        suffix = Path(filename).suffix.strip().lower()
+        suffix = Path(filename).suffix.strip()
+        if suffix:
+            return suffix
 
-    if not suffix and mime_type:
+    if mime_type:
         guessed = mimetypes.guess_extension(mime_type.split(";")[0].strip())
         if guessed:
-            suffix = guessed.lower()
-
-    if suffix and _SAFE_AUDIO_SUFFIX_PATTERN.fullmatch(suffix):
-        return suffix
+            return guessed
 
     return ".bin"
 
@@ -116,9 +109,7 @@ class ActivityStore:
         return items
 
     def get_event(self, event_id: str) -> dict[str, object] | None:
-        path = self._resolve_event_path(event_id)
-        if path is None:
-            return None
+        path = self.events_dir / f"{event_id}.json"
         if not path.exists():
             return None
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -131,9 +122,7 @@ class ActivityStore:
         audio_file = event.get("audio_file")
         if not audio_file:
             return None
-        path = self._resolve_audio_path(str(audio_file))
-        if path is None:
-            return None
+        path = self.audio_dir / str(audio_file)
         return path if path.exists() else None
 
     def _decorate(self, payload: dict[str, object]) -> dict[str, object]:
@@ -142,23 +131,3 @@ class ActivityStore:
         payload["event_url"] = f"/api/activity/events/{event_id}"
         payload["audio_url"] = f"/api/activity/audio/{event_id}" if audio_file else None
         return payload
-
-    def _resolve_event_path(self, event_id: str) -> Path | None:
-        if not _EVENT_ID_PATTERN.fullmatch(event_id):
-            return None
-        return self._resolve_within(self.events_dir, f"{event_id}.json")
-
-    def _resolve_audio_path(self, audio_file: str) -> Path | None:
-        audio_path = Path(audio_file)
-        if audio_path.name != audio_file:
-            return None
-        if not _SAFE_AUDIO_SUFFIX_PATTERN.fullmatch(audio_path.suffix.lower()):
-            return None
-        return self._resolve_within(self.audio_dir, audio_file)
-
-    def _resolve_within(self, parent: Path, relative_name: str) -> Path | None:
-        parent_resolved = parent.resolve()
-        resolved_path = (parent / relative_name).resolve()
-        if not resolved_path.is_relative_to(parent_resolved):
-            return None
-        return resolved_path

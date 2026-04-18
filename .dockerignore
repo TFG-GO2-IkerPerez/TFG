@@ -2,6 +2,7 @@
 .venv
 .playwright-mcp
 .skills
+PRIVADO
 __pycache__
 .pytest_cache
 .mypy_cache

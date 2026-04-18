@@ -156,11 +156,6 @@ services:
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: ${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-0}
     ports:
       - "8000:8000"
-    command: >-
-      bash -lc
-      "source /opt/ros/humble/setup.bash &&
-      source /workspace/ros2_ws/install/setup.bash &&
-      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health >/dev/null"]
       interval: 15s

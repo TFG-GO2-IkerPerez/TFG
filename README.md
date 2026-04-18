@@ -2,6 +2,13 @@
 
 Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion progresiva con `Go2W + D1`.
 
+## Modelo de repos
+
+- `LOCALTFG` es el repositorio canonico de trabajo.
+- `TFG` es el espejo profesor-facing del arbol comun.
+- `PRIVADO/` solo existe en `LOCALTFG` y concentra lo personal, la operacion privada y el tooling no promocionable.
+- La igualdad buscada es: `TFG == LOCALTFG - PRIVADO - artefactos locales`.
+
 ## Entornos soportados
 
 - `Windows + Docker Desktop + WSL2` para `dev`, `voice`, `sim`, `release` y auditoria
@@ -10,82 +17,57 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 
 ## Arranque recomendado
 
+### Ubuntu 22.04 nativo
+
+Prepara dos lanzadores:
+
+```powershell
+Copy-Item .\scripts\usb\tfg_cold_ssh.sh $env:USERPROFILE\Desktop\tfg_cold_ssh.sh
+Copy-Item .\scripts\usb\tfg_cold_start_v2.sh $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh
+```
+
+1. ejecuta `tfg_cold_ssh.sh` localmente en la Ubuntu nueva;
+2. entra por SSH desde tu PC;
+3. ejecuta `bash ~/tfg_cold_start_v2.sh`;
+4. completa `gh auth login` cuando se pida;
+5. valida con `./scripts/doctor_bootstrap_ready.sh`.
+
+El cold-start comun clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, solo si existe `LOCALTFG/PRIVADO/`, lanza la extension privada.
+
 ### Windows + WSL2
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
-```
-
-### Ubuntu 22.04 nativo
-
-```bash
-mkdir -p ~/TFG
-cd ~/TFG
-git clone https://github.com/TFG-GO2-IkerPerez/TFG.git
-cd ~/TFG/TFG
-git fetch origin
-git checkout -B promote/dual-host-readiness origin/promote/dual-host-readiness
-chmod +x ./scripts/*.sh
-./scripts/bootstrap_native_tfg.sh
 ```
 
 ## Validacion diaria
 
-### Stack del repo
-
 Windows:
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\validate_repo.ps1
 .\scripts\validate_mock_campaigns.ps1
 .\scripts\collect_diagnostics.ps1
 ```
 
-Ubuntu:
+WSL o Ubuntu:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/validate_repo.sh
-./scripts/validate_mock_campaigns.sh
-./scripts/collect_diagnostics.sh
+./scripts/doctor_bootstrap_ready.sh
+./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-### Imagen publicada en GHCR
+## Promocion al repo oficial
 
-Windows:
+Desde `LOCALTFG`, la promocion del arbol comun hacia `TFG` se hace con los helpers privados:
 
-```powershell
-cd C:\TFG\TFG
-.\scripts\cold_reset_tfg_docker.ps1
-.\scripts\validate_ghcr_release.ps1
-```
+- `PRIVADO/scripts/promote_common_tree.ps1`
+- `PRIVADO/scripts/promote_common_tree.sh`
 
-Ubuntu:
-
-```bash
-cd ~/TFG/TFG
-./scripts/cold_reset_tfg_docker.sh
-./scripts/validate_ghcr_release.sh
-```
-
-### Hardware en Ubuntu nativo
-
-```bash
-cd ~/TFG/TFG
-./scripts/run_hw_release.sh
-```
-
-## Flujo operativo
-
-- `bootstrap_wsl_tfg` deja Windows y WSL2 listos en una sola pasada
-- `bootstrap_native_tfg` deja preparado el host Ubuntu 22.04 nativo
-- `bootstrap_ubuntu_ssh` prepara acceso remoto SSH basico en Ubuntu nativo cuando el host vaya a operarse desde otro PC
-- `validate_repo` valida el stack local del repositorio
-- `validate_mock_campaigns` ejecuta la pasada mock ampliada
-- `validate_ghcr_release` valida la imagen publicada en GHCR
-- `run_hw_release` queda reservado a Ubuntu 22.04 nativo con acceso al hardware real
+Esos scripts sincronizan solo el contenido rastreado fuera de `PRIVADO/`.
 
 ## Estructura principal
 
@@ -94,22 +76,24 @@ cd ~/TFG/TFG
 compose/              perfiles Compose del proyecto
 deps/                 manifiestos versionados de dependencias externas
 docker/               imagenes base, unitree, dev y release
-docs/                 arquitectura, operaciones, estado, gobierno y guias de usuario
+docs/                 arquitectura, operaciones, estado, gobierno y guias publicas
 env/                  plantillas de entorno para hosts
+PRIVADO/              tooling privado, docs privadas y memoria local solo en LOCALTFG
 ros2_ws/src/          paquetes ROS 2 del proyecto
-scripts/              bootstrap, build, ejecucion y validacion
+scripts/              bootstrap, build, ejecucion y validacion comunes
 tests/                pruebas Python y smoke tests
-tools/                utilidades internas
-var/                  artefactos ignorados de diagnostico, bootstrap y campañas mock
+tools/                utilidades internas comunes
+var/                  artefactos ignorados de diagnostico, bootstrap y campanas mock
 ```
 
 ## Documentacion
 
 - indice general: [docs/README.md](docs/README.md)
 - estado y roadmap: [docs/status/README.md](docs/status/README.md)
-- validacion mock: [docs/operations/05_mock_validation.md](docs/operations/05_mock_validation.md)
-- GHCR y plan de hardware: [docs/operations/07_ghcr_validation_and_hw_plan.md](docs/operations/07_ghcr_validation_and_hw_plan.md)
+- instalacion: [docs/operations/01_installation.md](docs/operations/01_installation.md)
 - inventario Ubuntu nativo: [docs/operations/08_ubuntu_native_stack_inventory.md](docs/operations/08_ubuntu_native_stack_inventory.md)
-- guia Windows + WSL2: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](docs/usuario/11_Windows_WSL2_ROS_GUI.md)
 - guia Ubuntu 22.04 nativo: [docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md](docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md)
+- guia Windows + WSL2: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](docs/usuario/11_Windows_WSL2_ROS_GUI.md)
 - acceso remoto SSH: [docs/usuario/12_Acceso_remoto_SSH.md](docs/usuario/12_Acceso_remoto_SSH.md)
+
+La documentacion privada vive solo en `PRIVADO/docs/`.

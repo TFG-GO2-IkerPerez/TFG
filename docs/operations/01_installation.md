@@ -1,72 +1,63 @@
 # Instalacion
 
-## Entornos soportados
+## Punto de entrada
 
-### Windows
+Hay dos caminos soportados y deben leerse por separado:
 
-- Docker Desktop
-- backend Linux interno de Docker Desktop
-- valido para `dev`, `voice`, `sim` y validacion de release
+- **Ubuntu 22.04 nativo, maquina nueva**: [docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md](../usuario/10_Ubuntu_22_04_Desktop_nativo.md)
+- **Windows + WSL2 + Docker Desktop**: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](../usuario/11_Windows_WSL2_ROS_GUI.md)
 
-### Ubuntu 22.04 nativo
+## Regla simple
 
-- Docker Engine
-- Docker Compose v2
-- valido para `dev`, `voice`, `sim`, validacion de release, `hw` y `hw-release`
+- si la maquina aun no tiene repo ni tooling base, usa la guia de **Ubuntu 22.04 nativo**;
+- si vas a trabajar desde **Windows con Docker Desktop y WSL2**, usa la guia de **Windows + WSL2**;
+- no mezcles ambos recorridos en la misma pasada.
 
-## Preparacion inicial
+## Flujo soportado en Ubuntu nueva
 
-### PowerShell
+La secuencia publica queda reducida a cinco pasos:
 
-```powershell
-cd C:\TFG\TFG
-gh auth login
-.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
-```
+1. ejecutar `tfg_cold_ssh.sh` en la Ubuntu nueva;
+2. entrar por SSH desde el PC controlador;
+3. subir y lanzar `tfg_cold_start_v2.sh`;
+4. completar `gh auth login` cuando lo pida;
+5. validar con `./scripts/doctor_bootstrap_ready.sh`.
 
-### Bash
+## Flujo soportado en Windows + WSL2
 
-```bash
-cd ~/TFG/TFG
-gh auth login
-./scripts/bootstrap_native_tfg.sh
-```
+La secuencia publica queda en:
 
-## Que deja preparado
+1. abrir PowerShell en `C:\TFG\LOCAL\LOCALTFG`;
+2. ejecutar `.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04`;
+3. abrir la distro WSL;
+4. validar dentro de WSL con `./scripts/doctor_bootstrap_ready.sh`;
+5. usar `validate_repo.ps1` y `validate_mock_campaigns.ps1` desde Windows solo cuando quieras la pasada contractual completa.
 
-- `.venv`
-- `pre-commit`
-- `pre-push`
-- imagenes Docker locales
-- WSL2 listo para ROS visual y Docker Desktop en Windows
-- host Ubuntu 22.04 nativo con ROS Humble desktop y herramientas graficas
+## Script de validacion unificada
 
-## Dependencias externas
-
-El manifiesto [deps/robot.repos](C:\TFG\TFG\deps\robot.repos) fija las fuentes externas. Si necesitas un checkout local adicional:
+Para Linux host o WSL, el comando corto es:
 
 ```bash
-./scripts/bootstrap_deps.sh
+./scripts/doctor_bootstrap_ready.sh
 ```
 
-## Higiene Docker
+Si quieres anadir tambien la pasada mock:
 
-Si aparecen imagenes `<none>` del proyecto TFG, primero revisa el inventario y despues limpia solo los residuos del proyecto:
-
-```powershell
-.\scripts\docker_image_inventory.ps1
-.\scripts\prune_tfg_docker_artifacts.ps1
+```bash
+./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-Si necesitas una validacion desde estado limpio:
+Ese wrapper agrupa:
 
-```powershell
-.\scripts\cold_reset_tfg_docker.ps1
-.\scripts\validate_repo.ps1
-```
+- `doctor_ssh_access.sh` cuando aplica;
+- `doctor_ubuntu_host.sh`;
+- `doctor_wsl_graphics.sh` cuando aplica;
+- `doctor_ros_graphics.sh`;
+- `collect_ubuntu_audit_bundle.sh`;
+- `validate_mock_campaigns.sh` solo si pasas `--with-mock`.
 
-Si necesitas reconstruir mientras hay contenedores TFG presentes:
+Los resumenes quedan en:
 
-```powershell
-.\scripts\build_docker_stack.ps1 -StopComposeProject
-```
+- `var/host_audit/latest/doctor_bootstrap_ready_summary.txt`
+- `var/host_audit/latest/doctor_bootstrap_ready_summary.json`
+- `var/diagnostics/bundles/latest.zip`

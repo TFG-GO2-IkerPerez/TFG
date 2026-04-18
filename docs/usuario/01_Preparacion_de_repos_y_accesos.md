@@ -1,44 +1,33 @@
 # Preparacion de repos y accesos
 
-## Ruta recomendada
+## Rutas de referencia
 
-- clon local oficial: `C:\TFG\TFG` en Windows o `~/TFG/TFG` en Linux
-- remoto oficial: `https://github.com/TFG-GO2-IkerPerez/TFG.git`
+- repo oficial local: `C:\TFG\TFG`
+- repo oficial remoto: `https://github.com/TFG-GO2-IkerPerez/TFG.git`
+- repo canonico local: `C:\TFG\LOCAL\LOCALTFG`
+- repo canonico remoto: `https://github.com/ikerperez12/LOCALTFG.git`
 
-## Reglas basicas
+## Reglas
 
-- no subir `.venv`, `.skills`, caches, capturas, modelos grandes ni material temporal
-- no guardar tokens en `.env`, `.env.example`, documentacion, issues ni commits
-- usar commits pequeños y con mensajes claros
-- promover al repo oficial solo snapshots limpios y revisables
+- trabajar en `LOCALTFG` y promover a `TFG` solo el arbol comun
+- no subir tokens, caches, capturas, modelos grandes ni material temporal
+- no sacar contenido privado fuera de `PRIVADO/`
+- usar commits pequenos y con mensajes claros
 
-## Politica actual de ramas
+## Regla de frontera
 
-- `main` e `integration` exigen PR y `validate`
-- `required_approving_review_count = 0`
-- no hay push directo, force-push ni borrado de rama
+- `LOCALTFG` contiene arbol comun + `PRIVADO/`
+- `TFG` contiene solo el arbol comun
+- la promocion correcta es `LOCALTFG - PRIVADO -> TFG`
 
-## Comprobaciones minimas
+## Acceso remoto comun
 
-```powershell
-git -C C:\TFG\TFG remote -v
-git -C C:\TFG\TFG branch --show-current
-git -C C:\TFG\TFG status --short --branch
-```
+Para una Ubuntu nativa nueva, la secuencia soportada es:
 
-Si trabajas con un espejo adicional o un remoto auxiliar, tratalo como opcional y no lo documentes como requisito para instalar o validar el proyecto.
+1. `tfg_cold_ssh.sh` localmente en la Ubuntu;
+2. conexion SSH desde el PC controlador;
+3. `tfg_cold_start_v2.sh` por SSH;
+4. `gh auth login` cuando se pida;
+5. validacion de doctors comunes.
 
-## Acceso remoto basico al host Ubuntu
-
-Si el host Ubuntu 22.04 va a administrarse desde otro PC:
-
-1. en el primer arranque habilita SSH minimo manual antes de clonar el repo;
-2. clona `TFG` en `~/TFG/TFG`;
-3. ejecuta `./scripts/bootstrap_ubuntu_ssh.sh` en el host Ubuntu;
-4. desde Windows ejecuta `.\scripts\bootstrap_windows_ssh_client.ps1`;
-5. valida el host con `./scripts/doctor_ssh_access.sh`.
-
-La ruta documentada completa queda en:
-
-- [10 Ubuntu 22.04 Desktop nativo](10_Ubuntu_22_04_Desktop_nativo.md)
-- [12 Acceso remoto SSH](12_Acceso_remoto_SSH.md)
+Si existe `LOCALTFG/PRIVADO/`, el cold-start comun lanzara despues la extension privada.

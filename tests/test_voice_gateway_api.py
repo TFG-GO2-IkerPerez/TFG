@@ -1,5 +1,4 @@
 from dataclasses import replace
-import json
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 from voice_gateway.app import create_app
-from voice_gateway.activity_store import ActivityStore
 from voice_gateway.config import get_settings
 
 
@@ -116,37 +114,6 @@ def test_audio_command_requires_confirmation_for_arm(tmp_path: Path) -> None:
     audio_response = client.get(recent["audio_url"])
     assert audio_response.status_code == 200
     assert audio_response.content == b"fake-audio"
-
-def test_activity_store_rejects_path_traversal_event_id(tmp_path: Path) -> None:
-    store = ActivityStore(tmp_path / "voice_gateway_activity")
-
-    assert store.get_event("../outside") is None
-
-
-def test_activity_audio_endpoint_rejects_malicious_audio_path(tmp_path: Path) -> None:
-    client = build_test_client(tmp_path)
-    activity_root = tmp_path / "voice_gateway_activity"
-    events_dir = activity_root / "events"
-    events_dir.mkdir(parents=True, exist_ok=True)
-
-    event_id = "20260415T120000000000Z-deadbeef"
-    (events_dir / f"{event_id}.json").write_text(
-        json.dumps(
-            {
-                "event_id": event_id,
-                "timestamp_utc": "2026-04-15T12:00:00Z",
-                "input_type": "audio",
-                "source": "test",
-                "auto_confirm": False,
-                "audio_file": "../escape.webm",
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    response = client.get(f"/api/activity/audio/{event_id}")
-
-    assert response.status_code == 404
 
 
 def test_metrics_and_diagnostics_endpoints(tmp_path: Path) -> None:

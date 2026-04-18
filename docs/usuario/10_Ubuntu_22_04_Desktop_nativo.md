@@ -1,103 +1,158 @@
 # Ubuntu 22.04 Desktop nativo
 
-## Objetivo
+## Alcance
 
-Dejar un host Ubuntu 22.04 nativo listo para:
+Esta guia es solo para una **Ubuntu 22.04 nueva** que aun no tiene el stack del proyecto.
 
-- bootstrap completo del repo oficial;
-- validacion mock y de release;
-- diagnostico y bundle auditable;
-- futura ejecucion de `hw-release`.
+Si vas a trabajar en **Windows + WSL2 + Docker Desktop**, usa la guia separada:
 
-## Flujo recomendado
+- [11_Windows_WSL2_ROS_GUI.md](11_Windows_WSL2_ROS_GUI.md)
 
-1. instalar Ubuntu 22.04.5 Desktop;
-2. clonar `TFG`;
-3. ejecutar `./scripts/bootstrap_native_tfg.sh`;
-4. completar `gh auth login` cuando el bootstrap lo pida;
-5. validar doctores y bundle.
+## Flujo canonico
 
-## Base minima previa
+La secuencia soportada queda reducida a cinco pasos:
 
-Si la maquina es totalmente nueva:
+1. ejecutar `tfg_cold_ssh.sh` localmente en la Ubuntu nueva;
+2. entrar por SSH desde tu PC;
+3. subir y lanzar `tfg_cold_start_v2.sh`;
+4. completar `gh auth login` cuando se pida;
+5. validar con `./scripts/doctor_bootstrap_ready.sh`.
 
-```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git python3 python3-pip python3-venv openssh-server
-sudo systemctl enable --now ssh
-sudo ufw allow OpenSSH
+## Preparar los dos lanzadores en Windows
+
+Desde el repo:
+
+```powershell
+cd C:\TFG\LOCAL\LOCALTFG
+Copy-Item .\scripts\usb\tfg_cold_ssh.sh $env:USERPROFILE\Desktop\tfg_cold_ssh.sh
+Copy-Item .\scripts\usb\tfg_cold_start_v2.sh $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh
 ```
 
-## Clonado del repo oficial
+## Paso 1. Ejecutar `tfg_cold_ssh.sh` en la Ubuntu nueva
+
+Con el pendrive conectado:
 
 ```bash
-mkdir -p ~/TFG
-cd ~/TFG
-git clone https://github.com/TFG-GO2-IkerPerez/TFG.git
+bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+```
+
+Ese script deja solo la capa minima de acceso:
+
+- `openssh-server`
+- `ufw`
+- clave publica SSH si la pegas
+- `PasswordAuthentication yes` temporal
+- `PermitRootLogin no`
+- `AllowUsers <tu_usuario>`
+- resumen con IP LAN y fingerprint SSH
+
+## Paso 2. Entrar por SSH desde Windows
+
+```powershell
+ssh <usuario_ubuntu>@<ip-lan>
+```
+
+Si Windows avisa que la identidad del host ha cambiado:
+
+```powershell
+ssh-keygen -R <ip-del-host>
+ssh <usuario_ubuntu>@<ip-del-host>
+```
+
+## Paso 3. Subir y lanzar `tfg_cold_start_v2.sh`
+
+Desde Windows:
+
+```powershell
+scp $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg_cold_start_v2.sh
+ssh <usuario_ubuntu>@<ip-lan>
+```
+
+Ya dentro de Ubuntu:
+
+```bash
+bash ~/tfg_cold_start_v2.sh
+```
+
+## Paso 4. Completar `gh auth login`
+
+Cuando el script abra el login:
+
+- completa `gh auth login` en navegador o con codigo;
+- vuelve a la terminal;
+- pulsa Enter cuando el script pida confirmacion.
+
+## Paso 5. Validar con un solo comando
+
+Dentro de Ubuntu:
+
+```bash
 cd ~/TFG/TFG
-git fetch origin
-git checkout -B promote/dual-host-readiness origin/promote/dual-host-readiness
-chmod +x ./scripts/*.sh
+./scripts/doctor_bootstrap_ready.sh
 ```
 
-## Bootstrap nativo
+Si quieres anadir tambien la validacion mock completa:
 
 ```bash
-cd ~/TFG/TFG
-./scripts/bootstrap_native_tfg.sh
+./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-Ese bootstrap:
+Ese wrapper agrupa en una sola pasada:
 
-- valida prerequisitos del host;
-- instala Docker, `gh` y base Python;
-- instala ROS y utilidades graficas del host;
-- abre `gh auth login` si hace falta;
-- autentica GHCR con `gh auth token`;
-- prepara `.venv`, dependencias y hooks;
-- construye imagenes si Docker ya es usable en la sesion actual;
-- ejecuta validacion mock cuando procede;
-- genera evidencia y bundle.
+- `doctor_ssh_access.sh`
+- `doctor_ubuntu_host.sh`
+- `doctor_ros_graphics.sh`
+- `collect_ubuntu_audit_bundle.sh`
+- `validate_mock_campaigns.sh` solo con `--with-mock`
 
-Importante: si Docker ya esta instalado pero la sesion actual aun no heredo el grupo `docker`, el bootstrap lo marca como pendiente y no lo trata como fallo fatal.
+## Que hace `tfg_cold_start_v2.sh`
 
-## Si el host va a operarse desde otro PC
+Ese lanzador no reconfigura SSH. La capa SSH queda separada en `tfg_cold_ssh.sh`.
 
-Ejecuta tambien:
+El v2:
 
-```bash
-cd ~/TFG/TFG
-./scripts/bootstrap_ubuntu_ssh.sh
-./scripts/doctor_ssh_access.sh
+- instala la base APT comun del host;
+- instala GitHub CLI;
+- instala Docker Engine y plugins;
+- ejecuta `gh auth login`;
+- configura identidad Git global;
+- clona o actualiza `LOCALTFG` en `~/TFG/LOCAL/LOCALTFG`;
+- clona o actualiza `TFG` en `~/TFG/TFG`;
+- ejecuta el bootstrap comun desde el repo clonado;
+- si existe `LOCALTFG/PRIVADO/`, lanza despues la extension privada.
+
+## Rutas que deben existir al terminar
+
+```text
+~/TFG/LOCAL/LOCALTFG
+~/TFG/TFG
 ```
 
-Cuando ya hayas probado el acceso por clave desde el otro PC:
+## Logs y resumenes
 
-```bash
-cd ~/TFG/TFG
-./scripts/bootstrap_ubuntu_ssh.sh --disable-password
-./scripts/doctor_ssh_access.sh
+SSH frio:
+
+```text
+~/.local/state/tfg-cold-ssh/logs/
+~/.local/state/tfg-cold-ssh/latest/tfg_cold_ssh_summary.txt
 ```
 
-## Validacion base
+Cold start v2:
 
-```bash
-cd ~/TFG/TFG
-./scripts/validate_repo.sh
-./scripts/validate_ghcr_release.sh
-./scripts/inventory_tfg_stack.sh
-./scripts/doctor_ubuntu_host.sh
-./scripts/doctor_ros_graphics.sh
-./scripts/collect_ubuntu_audit_bundle.sh
+```text
+~/.local/state/tfg-cold-start/logs/
+~/.local/state/tfg-cold-start/latest/tfg_cold_start_summary.txt
+~/.local/state/tfg-cold-start/latest/tfg_cold_start_summary.json
 ```
 
-## Resultado esperado
+Doctor unificado:
 
-Se considera cerrada esta fase cuando existan:
+```text
+~/TFG/TFG/var/host_audit/latest/doctor_bootstrap_ready_summary.txt
+~/TFG/TFG/var/host_audit/latest/doctor_bootstrap_ready_summary.json
+~/TFG/TFG/var/diagnostics/bundles/latest.zip
+```
 
-- Ubuntu 22.04 nativo instalado y usable;
-- Docker y `gh` operativos;
-- repo clonado y bootstrap completado;
-- stack mock validable;
-- bundle de auditoria generado;
-- SSH listo si el host va a operarse desde otro PC.
+## Nota sobre `PRIVADO/`
+
+Si `LOCALTFG/PRIVADO/` existe, el cold-start comun detecta esa extension y la ejecuta despues del bootstrap comun. Esa fase no forma parte del contrato publico de `TFG`.

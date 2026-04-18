@@ -1,13 +1,10 @@
-.PHONY: bootstrap build cold-reset dev-up sim-up sim-scenarios voice-up whisper-up vosk-up hw-up release-up release-validate release-validate-cold hw-release-up down test shell
+.PHONY: bootstrap build dev-up sim-up sim-scenarios voice-up whisper-up vosk-up hw-up release-up release-validate release-validate-cold hw-release-up cold-reset down test shell
 
 bootstrap:
 	./scripts/bootstrap_dev.sh
 
 build:
 	./scripts/build_docker_stack.sh
-
-cold-reset:
-	./scripts/cold_reset_tfg_docker.sh
 
 dev-up:
 	TFG_REPO_ROOT=$$(pwd) docker compose -f compose/compose.yaml --profile dev up -d dev-shell
@@ -36,8 +33,12 @@ release-up:
 release-validate:
 	./scripts/validate_ghcr_release.sh
 
-release-validate-cold: cold-reset
+release-validate-cold:
+	./scripts/cold_reset_tfg_docker.sh
 	./scripts/validate_ghcr_release.sh
+
+cold-reset:
+	./scripts/cold_reset_tfg_docker.sh
 
 hw-release-up:
 	./scripts/run_hw_release.sh

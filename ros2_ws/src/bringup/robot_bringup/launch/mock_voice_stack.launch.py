@@ -24,29 +24,5 @@ def generate_launch_description() -> LaunchDescription:
                     }
                 ],
             ),
-            Node(
-                package="mock_hw",
-                executable="mock_go2_bridge",
-                name="mock_go2_bridge",
-                output="screen",
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_d1_bridge",
-                name="mock_d1_bridge",
-                output="screen",
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_robot_state",
-                name="mock_robot_state",
-                output="screen",
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_execution_feedback",
-                name="mock_execution_feedback",
-                output="screen",
-            ),
         ]
     )

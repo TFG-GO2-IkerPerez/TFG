@@ -38,7 +38,7 @@ def test_parse_unknown_command() -> None:
     assert command.target == CommandTarget.UNKNOWN
 
 
-def test_prepare_arm_does_not_match_stop() -> None:
+def test_arm_ready_is_not_misclassified_as_stop() -> None:
     parser = RuleIntentParser()
 
     command = parser.parse("prepara brazo")

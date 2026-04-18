@@ -2,26 +2,60 @@
 
 ## Bootstrap canonico de maquina nueva
 
-### Windows + WSL2
+### Ubuntu 22.04 nativo
+
+Prepara los dos lanzadores:
 
 ```powershell
-cd C:\TFG\TFG
-.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
+Copy-Item C:\TFG\LOCAL\LOCALTFG\scripts\usb\tfg_cold_ssh.sh $env:USERPROFILE\Desktop\tfg_cold_ssh.sh
+Copy-Item C:\TFG\LOCAL\LOCALTFG\scripts\usb\tfg_cold_start_v2.sh $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh
 ```
 
-### Ubuntu 22.04 nativo
+En la Ubuntu nueva:
+
+```bash
+bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+```
+
+Despues, desde Windows:
+
+```powershell
+scp $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg_cold_start_v2.sh
+ssh <usuario_ubuntu>@<ip-lan>
+```
+
+Dentro de Ubuntu:
+
+```bash
+bash ~/tfg_cold_start_v2.sh
+```
+
+El v2 instala la base comun del host, pide `gh auth login`, clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, si existe `PRIVADO/`, lanza despues la extension privada.
+
+Validacion corta recomendada:
 
 ```bash
 cd ~/TFG/TFG
-chmod +x ./scripts/*.sh
-./scripts/bootstrap_native_tfg.sh
+./scripts/doctor_bootstrap_ready.sh
 ```
 
-Si `gh` no esta autenticado, el bootstrap abre `gh auth login` de forma interactiva.
+### Windows + WSL2
+
+```powershell
+cd C:\TFG\LOCAL\LOCALTFG
+.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
+```
+
+Al terminar, dentro de WSL:
+
+```bash
+cd /mnt/c/TFG/LOCAL/LOCALTFG
+./scripts/doctor_bootstrap_ready.sh
+```
 
 ## Login GHCR correcto
 
-### Windows
+### Windows o PowerShell
 
 ```powershell
 gh auth status
@@ -35,43 +69,3 @@ gh auth token | docker login ghcr.io -u "$ghUser" --password-stdin
 gh auth status
 gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
 ```
-
-## Validacion base del stack
-
-### Windows
-
-```powershell
-.\scripts\cold_reset_tfg_docker.ps1
-.\scripts\validate_repo.ps1
-.\scripts\validate_ghcr_release.ps1
-```
-
-### Ubuntu
-
-```bash
-./scripts/cold_reset_tfg_docker.sh
-./scripts/validate_repo.sh
-./scripts/validate_ghcr_release.sh
-```
-
-## Campanas mock
-
-### Windows
-
-```powershell
-.\scripts\run_mock_scenarios.ps1
-.\scripts\run_mock_campaigns.ps1
-```
-
-### Ubuntu
-
-```bash
-./scripts/run_mock_scenarios.sh
-./scripts/run_mock_campaigns.sh
-```
-
-## Que no hacer
-
-- no exportar tokens GitHub en consola como camino principal de instalacion;
-- no usar la contraseña web de GitHub para `docker login ghcr.io`;
-- no guardar secretos en `.env` o en logs del bootstrap.

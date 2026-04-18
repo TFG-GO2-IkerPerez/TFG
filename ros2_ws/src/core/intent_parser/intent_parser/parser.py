@@ -239,4 +239,5 @@ class RuleIntentParser:
         return match.group(1).strip(" .") or None
 
     def _contains_phrase(self, normalized: str, phrase: str) -> bool:
-        return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", normalized) is not None
+        pattern = rf"(^|\s){re.escape(phrase)}($|\s)"
+        return re.search(pattern, normalized) is not None

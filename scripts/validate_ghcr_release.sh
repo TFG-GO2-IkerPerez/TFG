@@ -5,14 +5,9 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 compose_file="$repo_root/compose/compose.yaml"
 namespace="${TFG_GHCR_NAMESPACE:-ghcr.io/tfg-go2-ikerperez}"
 tag="${1:-${TFG_RELEASE_TAG:-stable}}"
-package_suffix="-internal"
 scenario_script="$repo_root/scripts/run_mock_scenarios.sh"
 
-if [[ "${tag}" == "stable" || "${tag}" =~ ^v ]]; then
-  package_suffix=""
-fi
-
-export TFG_RELEASE_IMAGE="${TFG_RELEASE_IMAGE:-${namespace}/robot-release${package_suffix}:${tag}}"
+export TFG_RELEASE_IMAGE="${TFG_RELEASE_IMAGE:-${namespace}/robot-release:${tag}}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-0}"
 
 assert_gateway_port_free() {

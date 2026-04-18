@@ -1,25 +1,33 @@
 # Modelo de repositorio
 
-## Repositorio privado
+## Arbol comun
 
-Uso previsto:
+El proyecto mantiene un arbol comun promocionable que debe ser identico en:
 
-- desarrollo diario
-- ramas largas
-- experimentos
-- iteracion privada de laboratorio
-- limpieza antes de compartir
+- `LOCALTFG`
+- `TFG`
 
-## Repositorio oficial
+Ese arbol comun contiene:
 
-Uso previsto:
+- codigo del producto
+- bootstrap y validacion comunes
+- documentacion publica
+- gobierno y operaciones compartidas
 
-- contratos estables
-- CI
-- GHCR
-- documentacion viva
-- integracion compartida
+## Carpeta `PRIVADO/`
+
+Solo `LOCALTFG` contiene `PRIVADO/`.
+
+Ahi se agrupa lo no promocionable:
+
+- tooling de desarrollo remoto privado
+- memoria operativa local
+- instrucciones locales y ayudas no promocionables
+- documentacion privada
+- utilidades de promocion hacia `TFG`
 
 ## Regla
 
-El repo oficial no es el taller. Es el escaparate estable.
+La frontera oficial es:
+
+`TFG == LOCALTFG - PRIVADO - artefactos locales`

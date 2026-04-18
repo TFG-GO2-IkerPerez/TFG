@@ -26,15 +26,7 @@ Solo en Ubuntu 22.04 nativo:
 
 Validacion de la imagen publicada sin build local:
 
-```powershell
-.\scripts\cold_reset_tfg_docker.ps1
-.\scripts\validate_ghcr_release.ps1
-```
-
-o en Unix:
-
 ```bash
-./scripts/cold_reset_tfg_docker.sh
 ./scripts/validate_ghcr_release.sh
 ```
 

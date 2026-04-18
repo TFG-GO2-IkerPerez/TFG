@@ -1,11 +1,11 @@
 # Siguientes pasos manuales
 
-## Qué hacer ahora mismo en Windows
+## Que hacer ahora mismo en Windows
 
-Ruta corta y canónica:
+Ruta corta y canonica:
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
@@ -16,28 +16,28 @@ Con esto dejas en una sola pasada:
 - ROS visual y Gazebo instalados,
 - `gh` y GHCR listos,
 - stack mock validado,
-- doctores y artefactos generados.
+- validacion Linux resumida con `doctor_bootstrap_ready.sh`.
 
-## Qué hacer mañana en Ubuntu 22.04 nativo
+## Que hacer en una Ubuntu 22.04 nueva
 
-Ruta corta y canónica:
+Ruta corta y canonica:
 
 ```bash
-cd ~/TFG/TFG
-chmod +x ./scripts/*.sh
-./scripts/bootstrap_native_tfg.sh
+bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+# despues, ya por SSH:
+bash ~/tfg_cold_start_v2.sh
 ```
 
-Ese tutorial completo está en:
+Ese tutorial completo esta en:
 
 - `10_Ubuntu_22_04_Desktop_nativo.md`
 
-## Qué hacer si solo quieres validar sin reinstalar nada
+## Que hacer si solo quieres validar sin reinstalar nada
 
 ### Windows
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\validate_repo.ps1
 .\scripts\validate_mock_campaigns.ps1
 .\scripts\doctor_tfg_host.ps1
@@ -47,24 +47,24 @@ cd C:\TFG\TFG
 ### WSL o Ubuntu
 
 ```bash
-cd /mnt/c/TFG/TFG
-./scripts/doctor_ubuntu_host.sh
-./scripts/doctor_wsl_graphics.sh
-./scripts/doctor_ros_graphics.sh
+cd /mnt/c/TFG/LOCAL/LOCALTFG
+./scripts/doctor_bootstrap_ready.sh
+./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-## Qué tutorial usar según el caso
+## Que tutorial usar segun el caso
 
 - host y estrategia general: `02_Preparacion_de_hosts_y_Docker.md`
 - DDS y robot real: `03_Red_y_robot_real.md`
-- pruebas y aceptación: `04_Pruebas_de_laboratorio.md`
+- pruebas y aceptacion: `04_Pruebas_de_laboratorio.md`
 - Ubuntu nativo 22.04: `10_Ubuntu_22_04_Desktop_nativo.md`
-- Windows + WSL2 + GUI: `11_Windows_WSL2_ROS_GUI.md`
+- Windows + WSL2 + Docker Desktop: `11_Windows_WSL2_ROS_GUI.md`
 - recordatorios recurrentes: `09_Tutoriales_de_referencia.md`
 
 ## Orden recomendado
 
 1. dejar hoy Windows + WSL en verde con el bootstrap unificado;
 2. trabajar hoy con mocks, voz, `rviz2` y Gazebo desde esa base;
-3. mañana clonar en Ubuntu 22.04 nativo y ejecutar el bootstrap unificado nativo;
-4. reservar el robot real y DDS final para la siguiente validación de laboratorio.
+3. ejecutar `tfg_cold_ssh.sh` desde el pendrive y despues `tfg_cold_start_v2.sh` por SSH en la Ubuntu nueva;
+4. cerrar la parte Linux con `./scripts/doctor_bootstrap_ready.sh`;
+5. reservar el robot real y DDS final para la siguiente validacion de laboratorio.

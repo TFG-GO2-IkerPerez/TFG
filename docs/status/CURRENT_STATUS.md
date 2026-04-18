@@ -2,30 +2,35 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-04-16**.
+Estado revisado el **2026-04-17**.
 
 ## Resumen ejecutivo
 
 - Fase actual: **stack usable y auditable sin hardware real**.
-- Windows queda validado para `dev`, `voice`, `sim` y `release`.
-- La validacion mock ya cubre campañas versionadas, actividad persistida, metricas y bundle de diagnostico.
-- `validate_ghcr_release` ya valida la imagen publicada sin depender de build local.
-- Ubuntu 22.04 nativo ya tiene bootstrap, tutorial, doctor e inventario preparados en el repo.
+- Windows esta validado para `dev`, `voice`, `sim` y `release`.
+- El runner mock ya cubre campanas base y ampliadas.
+- El gateway ya expone metricas y diagnostico.
+- El repo ya genera bundles auditables para host y stack.
+- El arranque de Ubuntu nativo ya quedo reducido a `tfg_cold_ssh.sh` + `tfg_cold_start_v2.sh`.
+- La validacion Linux ya tiene un cierre corto con `doctor_bootstrap_ready.sh`.
+- Ubuntu nativo sigue pendiente de pasada manual completa en la maquina objetivo.
 
 ## Ya usable
 
-- texto y audio con backend mock
-- campañas mock versionadas
-- `TaskManager` desacoplado mediante `HardwareRuntime`
-- `validate_repo`, `validate_mock_campaigns` y `validate_ghcr_release`
-- `inventory_tfg_stack`, `doctor_tfg_host` y `collect_diagnostics`
-- bundle `var/diagnostics/bundles/latest.zip`
-- guias completas para Windows + WSL2 y Ubuntu 22.04 nativo
+- texto y audio con backend mock,
+- campanas mock versionadas,
+- `TaskManager` desacoplado mediante `HardwareRuntime`,
+- `validate_repo` y `validate_ghcr_release`,
+- `inventory_tfg_stack`, `doctor_tfg_host` y `collect_diagnostics`,
+- bundles `var/diagnostics/bundles/latest.zip`,
+- tutorial completo de Ubuntu 22.04 Desktop nativo,
+- guia separada de Windows + WSL2,
+- arbol comun separado de `PRIVADO/`.
 
-## Pendiente de cierre real
+## No cerrado todavia
 
-- instalacion real de Ubuntu 22.04.5 en dual boot
-- DDS real de laboratorio
-- `run_hw_release.sh` en host Ubuntu nativo
-- adaptadores reales `Go2W` y `D1`
-- contratos finales externos
+- instalacion real de Ubuntu 22.04.5 en dual boot o maquina objetivo equivalente,
+- DDS real de laboratorio,
+- `run_hw_release.sh`,
+- adaptadores reales `Go2W` y `D1`,
+- contratos finales externos.

@@ -110,8 +110,8 @@ Siguientes comandos utiles:
 - rviz2
 - gz sim
 - cd $repo_root
-- ./scripts/validate_mock_campaigns.sh
-- ./scripts/collect_ubuntu_audit_bundle.sh
+- ./scripts/doctor_bootstrap_ready.sh
+- ./scripts/doctor_bootstrap_ready.sh --with-mock
 EOF
 
 write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_wsl_tfg_summary"

@@ -1,93 +1,72 @@
-# Windows + WSL2 + ROS GUI
+# Windows + WSL2 + Docker Desktop
 
-## Objetivo
+## Alcance
 
-Dejar Windows listo para trabajar ya con:
+Esta guia aplica solo a la ruta Windows.
 
-- Docker Desktop para el stack contractual y release,
-- Ubuntu sobre WSL2 para shell Linux y ROS visual,
-- `rviz2`, Gazebo y utilidades graficas sin esperar al dual boot,
-- una ruta de auditoria reproducible.
+- Docker Desktop lleva el backend contractual de contenedores.
+- Ubuntu sobre WSL2 lleva la shell Linux y el bloque ROS visual.
+- La Ubuntu nativa nueva tiene su propia guia en [10_Ubuntu_22_04_Desktop_nativo.md](10_Ubuntu_22_04_Desktop_nativo.md).
 
-## Camino corto recomendado
+## Flujo canonico
 
-Si la maquina ya tiene Docker Desktop, WSL2 y `Ubuntu-22.04`:
+1. abrir PowerShell en `C:\TFG\LOCAL\LOCALTFG`;
+2. ejecutar `.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04`;
+3. completar `gh auth login` si el bootstrap lo pide;
+4. abrir la distro WSL;
+5. validar dentro de WSL con `./scripts/doctor_bootstrap_ready.sh`.
+
+## Comando principal
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
 Ese wrapper:
 
-- fija `Ubuntu-22.04` como distro objetivo,
-- fuerza integracion WSL de Docker Desktop,
-- reinicia Docker Desktop si hace falta,
-- entra en WSL,
-- ejecuta el bootstrap unificado,
-- detecta y fija la dGPU NVIDIA en `~/.config/tfg/wsl.graphics.env` cuando esta disponible,
-- deja logs por fase en `var/bootstrap_logs`.
+- valida WSL2 y Docker Desktop;
+- entra en la distro objetivo;
+- ejecuta el bootstrap Linux del repo;
+- intenta dejar WSLg listo para ROS visual;
+- deja logs en `var/bootstrap_logs`.
 
-## Comprobacion rapida del host
+## Distro recomendada
 
-```powershell
-wsl -l -v
-cd C:\TFG\TFG
-.\scripts\doctor_wsl_graphics.ps1 -Distro Ubuntu-22.04
-```
+- `Ubuntu-22.04` es la opcion preferida para mantener paridad con ROS Humble y con la futura Ubuntu nativa.
+- `Ubuntu` 24.04 en WSL puede servir para GUI y simulacion, pero no es la referencia publica del proyecto.
 
-Artefactos esperados:
+## Validacion corta en WSL
 
-- `var/host_audit/latest/wsl_graphics_summary.json`
-- `var/host_audit/latest/wsl_graphics_summary.txt`
-
-## Estado real de la GPU en esta maquina
-
-Comprobado el **2026-04-16**:
-
-- Windows detecta la `NVIDIA GeForce RTX 4060 Laptop GPU` con `nvidia-smi`
-- Docker Desktop expone runtime `nvidia` y acepta `docker run --gpus all ... nvidia-smi`
-- WSL2 tambien detecta la RTX 4060 con `nvidia-smi`
-- WSLg, tal como arranca ahora, usa por defecto `D3D12 (AMD Radeon(TM) Graphics)` para OpenGL
-- si se exporta `MESA_D3D12_DEFAULT_ADAPTER_NAME='GeForce RTX 4060 Laptop GPU'`, `glxinfo -B` pasa a renderizar sobre la NVIDIA
-- `rviz2` llega a arrancar con OpenGL 4.2 sobre la NVIDIA usando esa variable
-
-En otras palabras: la NVIDIA esta disponible y usable, pero no es el adaptador grafico por defecto dentro de WSLg en esta maquina hibrida.
-
-## Como forzar la NVIDIA en WSL
+Dentro de WSL:
 
 ```bash
-export MESA_D3D12_DEFAULT_ADAPTER_NAME='GeForce RTX 4060 Laptop GPU'
-gazebo
-rviz2
-gz sim
+cd /mnt/c/TFG/LOCAL/LOCALTFG
+./scripts/doctor_bootstrap_ready.sh
 ```
 
-Si quieres dejarlo versionado como referencia local del host:
+Si quieres anadir tambien la pasada mock:
 
 ```bash
-cp /mnt/c/TFG/TFG/env/wsl.graphics.env.example ~/.config/tfg/wsl.graphics.env
+./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-## Flujo diario recomendado
-
-### Validacion contractual en Windows
+## Validacion contractual en Windows
 
 ```powershell
-cd C:\TFG\TFG
-.\scripts\down_tfg_stack.ps1
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\validate_repo.ps1
 .\scripts\validate_mock_campaigns.ps1
-.\scripts\doctor_tfg_host.ps1
 .\scripts\collect_diagnostics.ps1
 ```
 
-### ROS visual en WSL
+## GPU y ROS visual
+
+Si WSLg no escoge la GPU esperada, el bootstrap intenta fijar la preferencia grafica en `~/.config/tfg/wsl.graphics.env`.
+
+Comprobacion rapida dentro de WSL:
 
 ```bash
-cd /mnt/c/TFG/TFG
-./scripts/doctor_wsl_graphics.sh
-./scripts/doctor_ros_graphics.sh
 rviz2
 gz sim
 ```
@@ -98,19 +77,17 @@ Si `gz sim` no existe pero `gazebo` si:
 gazebo
 ```
 
-## Que se considera ready en Windows
+## Que se considera ready
 
-- Docker Desktop operativo
-- `validate_repo.ps1` en verde
-- `validate_mock_campaigns.ps1` en verde
-- `doctor_tfg_host.ps1` y `collect_diagnostics.ps1` generando evidencia
-- WSL2 con `Ubuntu-22.04` listo
-- `doctor_wsl_graphics.sh` sin fallos duros
-- `doctor_ros_graphics.sh` sin fallos duros
-- `rviz2` arrancando
+- Docker Desktop operativo;
+- `bootstrap_wsl_tfg.ps1` completado;
+- `gh auth status` correcto;
+- `./scripts/doctor_bootstrap_ready.sh` en verde o solo con `WARN` asumibles;
+- `validate_repo.ps1` en verde;
+- `rviz2` arrancando;
+- Gazebo disponible si el host lo trae instalado.
 
-## Limites reales
+## Limites de esta ruta
 
-- Para `mock`, simulacion temprana y ROS visual, WSL2 es suficiente.
-- Para hardware real, DDS de laboratorio y cierre final de `hw-release`, Ubuntu nativo sigue siendo la referencia mas robusta.
-- Si el robot real termina funcionando bien desde WSL2, se podra usar, pero no debe darse por homologado hasta probarlo.
+- Windows + WSL2 es valido para `dev`, `voice`, `sim` y `release`.
+- `hw` y `hw-release` siguen reservados a Ubuntu 22.04 nativo.

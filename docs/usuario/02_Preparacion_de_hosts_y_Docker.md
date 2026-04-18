@@ -1,5 +1,14 @@
 # Preparacion de hosts y Docker
 
+## Que guia usar primero
+
+No uses esta pagina como tutorial de arranque inicial.
+
+- maquina Ubuntu nueva: [10_Ubuntu_22_04_Desktop_nativo.md](10_Ubuntu_22_04_Desktop_nativo.md)
+- Windows + Docker Desktop + WSL2: [11_Windows_WSL2_ROS_GUI.md](11_Windows_WSL2_ROS_GUI.md)
+
+Esta pagina queda como referencia de estrategia y de reparto entre hosts.
+
 ## Estrategia real del proyecto
 
 El proyecto comparte un mismo contrato operativo en dos hosts:
@@ -32,56 +41,43 @@ La diferencia esta en el host, no en el producto:
 ## Comando recomendado en Windows + WSL2
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
-Ese wrapper:
-
-- valida Docker Desktop y WSL2,
-- entra en `Ubuntu-22.04`,
-- ejecuta el bootstrap unificado,
-- detecta la GPU NVIDIA si esta disponible y la deja fijada en `~/.config/tfg/wsl.graphics.env`,
-- deja logs por fase en `var/bootstrap_logs`,
-- genera bundle y evidencia operativa.
-
 ## Comando recomendado en Ubuntu 22.04 nativo
 
+En maquina nueva, usa el lanzador frio desde pendrive:
+
 ```bash
-cd ~/TFG/TFG
-chmod +x ./scripts/*.sh
-./scripts/bootstrap_native_tfg.sh
+bash ~/tfg_cold_start_v2.sh
 ```
 
-Ese wrapper:
+Si el repo ya esta clonado, puedes relanzar solo el wrapper interno:
 
-- valida prerequisitos del host,
-- instala ROS Humble desktop y herramientas graficas del host nativo,
-- autentica `gh` y GHCR si hace falta,
-- prepara `.venv` y dependencias,
-- construye imagenes,
-- levanta el stack mock,
-- ejecuta campañas mock,
-- corre doctores y genera bundle.
+```bash
+cd ~/TFG/LOCAL/LOCALTFG
+./scripts/bootstrap_native_tfg.sh
+```
 
 ## Validacion base por host
 
 ### Windows
 
 ```powershell
-cd C:\TFG\TFG
+cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\validate_repo.ps1
 .\scripts\validate_mock_campaigns.ps1
+.\scripts\doctor_tfg_host.ps1
 .\scripts\collect_diagnostics.ps1
 ```
 
-### Ubuntu
+### Ubuntu o WSL
 
 ```bash
 cd ~/TFG/TFG
-./scripts/validate_repo.sh
-./scripts/validate_mock_campaigns.sh
-./scripts/collect_diagnostics.sh
+./scripts/doctor_bootstrap_ready.sh
+./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
 ## Regla operativa
