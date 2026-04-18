@@ -36,9 +36,42 @@ def append_check(checks: list[dict[str, str]], name: str, status: str, detail: s
     checks.append({"name": name, "status": status, "detail": detail})
 
 
+def sudo_ready() -> bool:
+    if os.geteuid() == 0:
+        return True
+    return run(["sudo", "-n", "true"]).returncode == 0
+
+
+def managed_sshd_config_path() -> str:
+    candidates = (
+        Path("/etc/ssh/sshd_config.d/90-tfg-cold-ssh.conf"),
+        Path("/etc/ssh/sshd_config.d/90-tfg-remote.conf"),
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+    return str(candidates[0])
+
+
+def read_sshd_config_fallback() -> str:
+    paths = [Path("/etc/ssh/sshd_config")]
+    config_dir = Path("/etc/ssh/sshd_config.d")
+    if config_dir.is_dir():
+        paths.extend(sorted(config_dir.glob("*.conf")))
+
+    chunks: list[str] = []
+    for path in paths:
+        try:
+            chunks.append(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    return "\n".join(chunks).lower()
+
+
 def main() -> int:
     output_dir = Path(sys.argv[1])
     checks: list[dict[str, str]] = []
+    can_use_sudo = sudo_ready()
 
     ssh_active = run(["systemctl", "is-active", "ssh"])
     append_check(
@@ -56,21 +89,36 @@ def main() -> int:
         detail_from(ssh_enabled),
     )
 
-    sshd_test = run(["sudo", "sshd", "-t"])
-    append_check(
-        checks,
-        "sshd_syntax",
-        "PASS" if sshd_test.returncode == 0 else "FAIL",
-        detail_from(sshd_test),
-    )
+    if can_use_sudo:
+        sshd_test = run(["sudo", "-n", "sshd", "-t"] if os.geteuid() != 0 else ["sshd", "-t"])
+        append_check(
+            checks,
+            "sshd_syntax",
+            "PASS" if sshd_test.returncode == 0 else "FAIL",
+            detail_from(sshd_test),
+        )
 
-    sshd_dump = run(["sudo", "sshd", "-T"])
-    sshd_text = sshd_dump.stdout.lower()
+        sshd_dump = run(["sudo", "-n", "sshd", "-T"] if os.geteuid() != 0 else ["sshd", "-T"])
+        sshd_text = sshd_dump.stdout.lower()
+    else:
+        sshd_dump = subprocess.CompletedProcess(args=["sshd", "-T"], returncode=1, stdout="", stderr="sudo no interactivo no disponible")
+        sshd_text = read_sshd_config_fallback()
+        append_check(
+            checks,
+            "sshd_syntax",
+            "WARN",
+            "sudo no interactivo no disponible; se omite sshd -t",
+        )
+
     append_check(
         checks,
         "pubkey_authentication",
-        "PASS" if "pubkeyauthentication yes" in sshd_text else "FAIL",
-        "pubkeyauthentication yes" if "pubkeyauthentication yes" in sshd_text else detail_from(sshd_dump),
+        "PASS" if "pubkeyauthentication yes" in sshd_text else ("WARN" if not can_use_sudo else "FAIL"),
+        "pubkeyauthentication yes" if "pubkeyauthentication yes" in sshd_text else (
+            "No se pudo resolver pubkeyauthentication sin sudo no interactivo"
+            if not can_use_sudo
+            else detail_from(sshd_dump)
+        ),
     )
     append_check(
         checks,
@@ -92,8 +140,11 @@ def main() -> int:
         allow_users or "No se encontro AllowUsers efectivo",
     )
 
-    ufw_status = run(["sudo", "ufw", "status", "verbose"])
-    ufw_text = detail_from(ufw_status)
+    if can_use_sudo:
+        ufw_status = run(["sudo", "-n", "ufw", "status", "verbose"] if os.geteuid() != 0 else ["ufw", "status", "verbose"])
+        ufw_text = detail_from(ufw_status)
+    else:
+        ufw_text = "sudo no interactivo no disponible; se omite ufw status"
     append_check(
         checks,
         "ufw_status",
@@ -130,7 +181,7 @@ def main() -> int:
         "checks": checks,
         "paths": {
             "sshd_config": "/etc/ssh/sshd_config",
-            "sshd_config_managed": "/etc/ssh/sshd_config.d/90-tfg-remote.conf",
+            "sshd_config_managed": managed_sshd_config_path(),
             "output_dir": str(output_dir),
         },
     }
