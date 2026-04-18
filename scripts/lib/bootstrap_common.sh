@@ -92,6 +92,8 @@ bootstrap_overall_status() {
 run_root() {
   if [[ "$(id -u)" -eq 0 ]]; then
     "$@"
+  elif [[ -n "${TFG_SUDO_PASSWORD:-}" ]]; then
+    printf '%s\n' "$TFG_SUDO_PASSWORD" | sudo -S -p "" "$@"
   elif bootstrap_is_tty; then
     sudo "$@"
   else
