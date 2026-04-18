@@ -483,11 +483,11 @@ sync_repo() {
 }
 
 resolve_common_repo() {
-  if [[ -x "$TFG_PATH/scripts/bootstrap_native_tfg.sh" ]]; then
+  if [[ -f "$TFG_PATH/scripts/bootstrap_native_tfg.sh" ]]; then
     printf '%s' "$TFG_PATH"
     return 0
   fi
-  if [[ -x "$LOCALTFG_PATH/scripts/bootstrap_native_tfg.sh" ]]; then
+  if [[ -f "$LOCALTFG_PATH/scripts/bootstrap_native_tfg.sh" ]]; then
     printf '%s' "$LOCALTFG_PATH"
     return 0
   fi
@@ -496,7 +496,7 @@ resolve_common_repo() {
 
 run_private_bootstrap_if_present() {
   local private_bootstrap="$LOCALTFG_PATH/PRIVADO/scripts/bootstrap_privado.sh"
-  if [[ -x "$private_bootstrap" ]]; then
+  if [[ -f "$private_bootstrap" ]]; then
     PRIVATE_BOOTSTRAP_RUN="true"
     bash "$private_bootstrap"
   else
