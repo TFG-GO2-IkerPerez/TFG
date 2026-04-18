@@ -2,9 +2,9 @@
 
 ## Prioridad inmediata
 
-1. en una Ubuntu 22.04 nueva, ejecutar `tfg_cold_ssh.sh`,
+1. en una Ubuntu 22.04 nueva, ejecutar `tfg-cold-ssh.sh`,
 2. entrar por SSH desde el PC controlador,
-3. subir y lanzar `tfg_cold_start_v2.sh`,
+3. subir y lanzar `tfg-cold-start-v2.sh`,
 4. completar `gh auth login` y cerrar con `./scripts/doctor_bootstrap_ready.sh`,
 5. despues abrir DDS real, `rviz2`, `Gazebo` y mas tarde `hw-release`.
 

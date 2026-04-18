@@ -12,9 +12,9 @@ Si vas a trabajar en **Windows + WSL2 + Docker Desktop**, usa la guia separada:
 
 La secuencia soportada queda reducida a cinco pasos:
 
-1. ejecutar `tfg_cold_ssh.sh` localmente en la Ubuntu nueva;
+1. ejecutar `tfg-cold-ssh.sh` localmente en la Ubuntu nueva;
 2. entrar por SSH desde tu PC;
-3. subir y lanzar `tfg_cold_start_v2.sh`;
+3. subir y lanzar `tfg-cold-start-v2.sh`;
 4. completar `gh auth login` cuando se pida;
 5. validar con `./scripts/doctor_bootstrap_ready.sh`.
 
@@ -24,16 +24,16 @@ Desde el repo:
 
 ```powershell
 cd C:\TFG\LOCAL\LOCALTFG
-Copy-Item .\scripts\usb\tfg_cold_ssh.sh $env:USERPROFILE\Desktop\tfg_cold_ssh.sh
-Copy-Item .\scripts\usb\tfg_cold_start_v2.sh $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh
+Copy-Item .\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
+Copy-Item .\scripts\usb\tfg-cold-start-v2.sh $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh
 ```
 
-## Paso 1. Ejecutar `tfg_cold_ssh.sh` en la Ubuntu nueva
+## Paso 1. Ejecutar `tfg-cold-ssh.sh` en la Ubuntu nueva
 
 Con el pendrive conectado:
 
 ```bash
-bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
 ```
 
 Ese script deja solo la capa minima de acceso:
@@ -59,19 +59,19 @@ ssh-keygen -R <ip-del-host>
 ssh <usuario_ubuntu>@<ip-del-host>
 ```
 
-## Paso 3. Subir y lanzar `tfg_cold_start_v2.sh`
+## Paso 3. Subir y lanzar `tfg-cold-start-v2.sh`
 
 Desde Windows:
 
 ```powershell
-scp $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg_cold_start_v2.sh
+scp $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg-cold-start-v2.sh
 ssh <usuario_ubuntu>@<ip-lan>
 ```
 
 Ya dentro de Ubuntu:
 
 ```bash
-bash ~/tfg_cold_start_v2.sh
+bash ~/tfg-cold-start-v2.sh
 ```
 
 ## Paso 4. Completar `gh auth login`
@@ -107,9 +107,9 @@ Ese wrapper agrupa en una sola pasada:
 - `collect_ubuntu_audit_bundle.sh`
 - `validate_mock_campaigns.sh` solo con `--with-mock`
 
-## Que hace `tfg_cold_start_v2.sh`
+## Que hace `tfg-cold-start-v2.sh`
 
-Ese lanzador no reconfigura SSH. La capa SSH queda separada en `tfg_cold_ssh.sh`.
+Ese lanzador no reconfigura SSH. La capa SSH queda separada en `tfg-cold-ssh.sh`.
 
 El v2:
 
@@ -121,7 +121,7 @@ El v2:
 - clona o actualiza `LOCALTFG` en `~/TFG/LOCAL/LOCALTFG`;
 - clona o actualiza `TFG` en `~/TFG/TFG`;
 - ejecuta el bootstrap comun desde el repo clonado;
-- si existe `LOCALTFG/PRIVADO/`, lanza despues la extension privada.
+- en el repo privado `LOCALTFG`, lanza despues la extension `PRIVADO/`.
 
 ## Rutas que deben existir al terminar
 
@@ -157,4 +157,4 @@ Doctor unificado:
 
 ## Nota sobre `PRIVADO/`
 
-Si `LOCALTFG/PRIVADO/` existe, el cold-start comun detecta esa extension y la ejecuta despues del bootstrap comun. Esa fase no forma parte del contrato publico de `TFG`.
+En `LOCALTFG`, `PRIVADO/` forma parte del repositorio privado y el cold-start comun ejecuta esa extension despues del bootstrap comun. Esa fase no forma parte del contrato publico de `TFG`.

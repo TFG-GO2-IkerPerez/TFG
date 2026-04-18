@@ -24,9 +24,9 @@
 
 Para una Ubuntu nativa nueva, la secuencia soportada es:
 
-1. `tfg_cold_ssh.sh` localmente en la Ubuntu;
+1. `tfg-cold-ssh.sh` localmente en la Ubuntu;
 2. conexion SSH desde el PC controlador;
-3. `tfg_cold_start_v2.sh` por SSH;
+3. `tfg-cold-start-v2.sh` por SSH;
 4. `gh auth login` cuando se pida;
 5. validacion de doctors comunes.
 

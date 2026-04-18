@@ -7,27 +7,27 @@
 Prepara los dos lanzadores:
 
 ```powershell
-Copy-Item C:\TFG\LOCAL\LOCALTFG\scripts\usb\tfg_cold_ssh.sh $env:USERPROFILE\Desktop\tfg_cold_ssh.sh
-Copy-Item C:\TFG\LOCAL\LOCALTFG\scripts\usb\tfg_cold_start_v2.sh $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh
+Copy-Item C:\TFG\LOCAL\LOCALTFG\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
+Copy-Item C:\TFG\LOCAL\LOCALTFG\scripts\usb\tfg-cold-start-v2.sh $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh
 ```
 
 En la Ubuntu nueva:
 
 ```bash
-bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
 ```
 
 Despues, desde Windows:
 
 ```powershell
-scp $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg_cold_start_v2.sh
+scp $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg-cold-start-v2.sh
 ssh <usuario_ubuntu>@<ip-lan>
 ```
 
 Dentro de Ubuntu:
 
 ```bash
-bash ~/tfg_cold_start_v2.sh
+bash ~/tfg-cold-start-v2.sh
 ```
 
 El v2 instala la base comun del host, pide `gh auth login`, clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, si existe `PRIVADO/`, lanza despues la extension privada.

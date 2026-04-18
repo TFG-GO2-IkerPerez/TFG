@@ -195,20 +195,19 @@ Desde esta revision, `bootstrap_native_tfg.sh` llama a `bootstrap_ubuntu_ros_gui
 Flujo recomendado:
 
 ```bash
-bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
-scp tfg_cold_start_v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg_cold_start_v2.sh
-bash ~/tfg_cold_start_v2.sh
+bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
+scp tfg-cold-start-v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg-cold-start-v2.sh
+bash ~/tfg-cold-start-v2.sh
 ```
 
-Ese lanzador instala la base minima, deja SSH operativo, hace `gh auth login`, clona los dos repos y ejecuta el bootstrap comun. Si `LOCALTFG/PRIVADO/` existe, la extension privada se ejecuta despues.
+Ese lanzador instala la base minima, deja SSH operativo, hace `gh auth login`, clona los dos repos y ejecuta el bootstrap comun. En el repo privado `LOCALTFG`, la extension `PRIVADO/` se ejecuta despues.
 
 Flujo manual solo si ya tienes el repo clonado:
 
 ```bash
 cd ~/TFG/LOCAL/LOCALTFG
-chmod +x ./scripts/*.sh
 gh auth login
-./scripts/bootstrap_native_tfg.sh
+bash ./scripts/bootstrap_native_tfg.sh
 ```
 
 Ese bootstrap ya instala tambien el bloque de ROS grafico del host nativo.

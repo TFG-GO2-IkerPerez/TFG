@@ -50,7 +50,7 @@ cd C:\TFG\LOCAL\LOCALTFG
 En maquina nueva, usa el lanzador frio desde pendrive:
 
 ```bash
-bash ~/tfg_cold_start_v2.sh
+bash ~/tfg-cold-start-v2.sh
 ```
 
 Si el repo ya esta clonado, puedes relanzar solo el wrapper interno:

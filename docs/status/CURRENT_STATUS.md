@@ -11,7 +11,7 @@ Estado revisado el **2026-04-17**.
 - El runner mock ya cubre campanas base y ampliadas.
 - El gateway ya expone metricas y diagnostico.
 - El repo ya genera bundles auditables para host y stack.
-- El arranque de Ubuntu nativo ya quedo reducido a `tfg_cold_ssh.sh` + `tfg_cold_start_v2.sh`.
+- El arranque de Ubuntu nativo ya quedo reducido a `tfg-cold-ssh.sh` + `tfg-cold-start-v2.sh`.
 - La validacion Linux ya tiene un cierre corto con `doctor_bootstrap_ready.sh`.
 - Ubuntu nativo sigue pendiente de pasada manual completa en la maquina objetivo.
 

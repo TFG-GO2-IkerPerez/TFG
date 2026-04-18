@@ -2,45 +2,93 @@
 
 ## Objetivo
 
-Dejar el host Ubuntu 22.04 accesible por SSH desde otro PC sin depender de capas privadas.
+Dejar una Ubuntu 22.04 nueva accesible por SSH desde otro PC con una capa publica, minima y neutra.
 
-## Camino recomendado
+Esta guia cubre solo SSH basico. El flujo completo de maquina nueva vive en:
 
-1. habilitar SSH minimo en la Ubuntu nueva;
-2. ejecutar `tfg_cold_ssh.sh`;
-3. probar el acceso desde el otro PC;
-4. ejecutar `tfg_cold_start_v2.sh`;
-5. cuando ya haya clave probada, desactivar password con `./scripts/bootstrap_ubuntu_ssh.sh --disable-password`.
+- [10_Ubuntu_22_04_Desktop_nativo.md](10_Ubuntu_22_04_Desktop_nativo.md)
 
-## Pre-clone minimo
+## Flujo recomendado
 
-Nada mas arrancar la maquina nueva:
+1. ejecutar `tfg-cold-ssh.sh` localmente en la Ubuntu nueva;
+2. anotar la IP LAN y el fingerprint;
+3. entrar por SSH desde Windows;
+4. si el objetivo es dejar la maquina completa, seguir con `tfg-cold-start-v2.sh`;
+5. desactivar password solo cuando la clave publica ya funcione.
 
-```bash
-sudo apt-get update
-sudo apt-get install -y openssh-server
-sudo systemctl enable --now ssh
-sudo ufw allow OpenSSH
-hostname
-hostname -I
-```
+## Script soportado
 
-## Cliente Windows
-
-Desde el PC Windows:
+Desde el repo:
 
 ```powershell
 cd C:\TFG\LOCAL\LOCALTFG
-.\scripts\bootstrap_windows_ssh_client.ps1 -UserName <usuario_ubuntu> -PrimaryHost <hostname_o_ip_principal> -LanHost <ip_lan>
+Copy-Item .\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
 ```
 
-Aliases minimos:
+En la Ubuntu nueva:
 
-- `tfg-ubuntu`
-- `tfg-ubuntu-lan`
+```bash
+bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
+```
 
-Prueba basica:
+Ese lanzador deja:
+
+- `openssh-server` instalado y habilitado;
+- `ufw` con `OpenSSH` abierto;
+- `PermitRootLogin no`;
+- `AllowUsers <usuario>`;
+- `PasswordAuthentication yes` temporal;
+- clave publica instalada si la pegas durante el arranque.
+
+## Conexion desde Windows
 
 ```powershell
-ssh tfg-ubuntu
+ssh <usuario_ubuntu>@<ip-lan>
 ```
+
+Si Windows muestra que la huella del host ha cambiado:
+
+```powershell
+ssh-keygen -R <ip-del-host>
+ssh <usuario_ubuntu>@<ip-del-host>
+```
+
+## Elegir la IP correcta
+
+Cuando Ubuntu imprime varias IP con `hostname -I`:
+
+- usa la IP LAN de tu red, normalmente `192.168.x.x`;
+- ignora `172.17.0.1` si corresponde a Docker;
+- si dudas, compruebalo en Ubuntu con `ip -br addr`.
+
+Comprobacion rapida desde Windows:
+
+```powershell
+Test-Connection <ip-lan> -Count 1
+```
+
+## Clave publica SSH
+
+En Windows:
+
+```powershell
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub
+```
+
+Si no existe:
+
+```powershell
+ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_ed25519 -N ""
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub
+```
+
+Pega esa linea completa cuando `tfg-cold-ssh.sh` la pida.
+
+## Cierre correcto
+
+La capa SSH se considera lista cuando:
+
+- puedes entrar por `ssh <usuario>@<ip>`;
+- el host responde por clave o, como minimo, por password temporal de rescate;
+- root sigue bloqueado;
+- password se desactiva solo despues de comprobar acceso por clave.

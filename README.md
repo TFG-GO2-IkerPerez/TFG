@@ -6,7 +6,7 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 
 - `LOCALTFG` es el repositorio canonico de trabajo.
 - `TFG` es el espejo profesor-facing del arbol comun.
-- `PRIVADO/` solo existe en `LOCALTFG` y concentra lo personal, la operacion privada y el tooling no promocionable.
+- `PRIVADO/` forma parte del repo privado `LOCALTFG` y concentra lo personal, la operacion privada y el tooling no promocionable.
 - La igualdad buscada es: `TFG == LOCALTFG - PRIVADO - artefactos locales`.
 
 ## Entornos soportados
@@ -22,17 +22,17 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 Prepara dos lanzadores:
 
 ```powershell
-Copy-Item .\scripts\usb\tfg_cold_ssh.sh $env:USERPROFILE\Desktop\tfg_cold_ssh.sh
-Copy-Item .\scripts\usb\tfg_cold_start_v2.sh $env:USERPROFILE\Desktop\tfg_cold_start_v2.sh
+Copy-Item .\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
+Copy-Item .\scripts\usb\tfg-cold-start-v2.sh $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh
 ```
 
-1. ejecuta `tfg_cold_ssh.sh` localmente en la Ubuntu nueva;
+1. ejecuta `tfg-cold-ssh.sh` localmente en la Ubuntu nueva;
 2. entra por SSH desde tu PC;
-3. ejecuta `bash ~/tfg_cold_start_v2.sh`;
+3. ejecuta `bash ~/tfg-cold-start-v2.sh`;
 4. completa `gh auth login` cuando se pida;
 5. valida con `./scripts/doctor_bootstrap_ready.sh`.
 
-El cold-start comun clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, solo si existe `LOCALTFG/PRIVADO/`, lanza la extension privada.
+El cold-start comun clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, en el repo privado `LOCALTFG`, lanza despues la extension `PRIVADO/`.
 
 ### Windows + WSL2
 

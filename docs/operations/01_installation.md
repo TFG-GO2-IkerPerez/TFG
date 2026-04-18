@@ -17,9 +17,9 @@ Hay dos caminos soportados y deben leerse por separado:
 
 La secuencia publica queda reducida a cinco pasos:
 
-1. ejecutar `tfg_cold_ssh.sh` en la Ubuntu nueva;
+1. ejecutar `tfg-cold-ssh.sh` en la Ubuntu nueva;
 2. entrar por SSH desde el PC controlador;
-3. subir y lanzar `tfg_cold_start_v2.sh`;
+3. subir y lanzar `tfg-cold-start-v2.sh`;
 4. completar `gh auth login` cuando lo pida;
 5. validar con `./scripts/doctor_bootstrap_ready.sh`.
 

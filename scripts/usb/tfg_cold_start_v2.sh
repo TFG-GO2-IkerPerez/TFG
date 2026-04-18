@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Stage 1 for a fresh Ubuntu 22.04 native host.
-# Run it after scripts/usb/tfg_cold_ssh.sh, normally from your controller PC over SSH.
+# Run it after scripts/usb/tfg-cold-ssh.sh, normally from your controller PC over SSH.
 
 LOCALTFG_URL="${LOCALTFG_URL:-https://github.com/ikerperez12/LOCALTFG.git}"
 TFG_URL="${TFG_URL:-https://github.com/TFG-GO2-IkerPerez/TFG.git}"

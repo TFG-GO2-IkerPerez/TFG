@@ -69,8 +69,8 @@ Esto significa:
 
 - Estado: **preparado en repo, pendiente en host real**
 - Ya implementado:
-  - `scripts/usb/tfg_cold_ssh.sh`
-  - `scripts/usb/tfg_cold_start_v2.sh`
+  - `scripts/usb/tfg-cold-ssh.sh`
+  - `scripts/usb/tfg-cold-start-v2.sh`
   - `bootstrap_native_tfg.sh`
   - `doctor_bootstrap_ready.sh`
   - tutorial `10_Ubuntu_22_04_Desktop_nativo.md`

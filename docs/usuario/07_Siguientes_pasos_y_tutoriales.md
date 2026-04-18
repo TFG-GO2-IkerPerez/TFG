@@ -23,9 +23,9 @@ Con esto dejas en una sola pasada:
 Ruta corta y canonica:
 
 ```bash
-bash /media/$USER/<nombre-del-pendrive>/tfg_cold_ssh.sh
+bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
 # despues, ya por SSH:
-bash ~/tfg_cold_start_v2.sh
+bash ~/tfg-cold-start-v2.sh
 ```
 
 Ese tutorial completo esta en:
@@ -65,6 +65,6 @@ cd /mnt/c/TFG/LOCAL/LOCALTFG
 
 1. dejar hoy Windows + WSL en verde con el bootstrap unificado;
 2. trabajar hoy con mocks, voz, `rviz2` y Gazebo desde esa base;
-3. ejecutar `tfg_cold_ssh.sh` desde el pendrive y despues `tfg_cold_start_v2.sh` por SSH en la Ubuntu nueva;
+3. ejecutar `tfg-cold-ssh.sh` desde el pendrive y despues `tfg-cold-start-v2.sh` por SSH en la Ubuntu nueva;
 4. cerrar la parte Linux con `./scripts/doctor_bootstrap_ready.sh`;
 5. reservar el robot real y DDS final para la siguiente validacion de laboratorio.
