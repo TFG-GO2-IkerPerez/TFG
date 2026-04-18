@@ -44,6 +44,12 @@ warn() {
   BOOTSTRAP_WARNINGS+=("$*")
 }
 
+pending() {
+  printf '%s[PENDING]%s %s\n' "$BOOTSTRAP_YELLOW" "$BOOTSTRAP_RESET" "$*"
+  BOOTSTRAP_WARN_COUNT=$((BOOTSTRAP_WARN_COUNT + 1))
+  BOOTSTRAP_WARNINGS+=("$*")
+}
+
 fail() {
   printf '%s[FAIL]%s %s\n' "$BOOTSTRAP_RED" "$BOOTSTRAP_RESET" "$*"
   BOOTSTRAP_FAIL_COUNT=$((BOOTSTRAP_FAIL_COUNT + 1))
