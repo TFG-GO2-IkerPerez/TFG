@@ -92,8 +92,10 @@ bootstrap_overall_status() {
 run_root() {
   if [[ "$(id -u)" -eq 0 ]]; then
     "$@"
-  else
+  elif bootstrap_is_tty; then
     sudo "$@"
+  else
+    sudo -n "$@"
   fi
 }
 
