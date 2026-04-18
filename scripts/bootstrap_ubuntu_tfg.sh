@@ -56,10 +56,10 @@ if ! docker_ready_for_current_user; then
   exit $?
 fi
 
-run_step "build_docker_stack" "$repo_root/scripts/build_docker_stack.sh"
-trap '"$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true' EXIT
-run_step "run_mock_stack" "$repo_root/scripts/run_mock_stack.sh"
-run_step "validate_mock_campaigns" "$repo_root/scripts/validate_mock_campaigns.sh"
+run_step "build_docker_stack" bash "$repo_root/scripts/build_docker_stack.sh"
+trap 'bash "$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true' EXIT
+run_step "run_mock_stack" bash "$repo_root/scripts/run_mock_stack.sh"
+run_step "validate_mock_campaigns" bash "$repo_root/scripts/validate_mock_campaigns.sh"
 
 phase "Bootstrap TFG completado"
 printf 'Siguientes pasos recomendados:\n'

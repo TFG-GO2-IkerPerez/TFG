@@ -35,15 +35,15 @@ wait_ros_mock_service_ready() {
   return 1
 }
 
-"$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true
-"$repo_root/scripts/build_docker_stack.sh"
+bash "$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true
+bash "$repo_root/scripts/build_docker_stack.sh"
 docker compose -f "$compose_file" --profile sim up -d ros-mock-stack
 wait_ros_mock_workspace_ready
-wait_ros_mock_service_ready
+wait_ros_mock_service_ready "/hri/submit_high_level_command"
 docker compose -f "$compose_file" --profile sim up -d voice-gateway-mock
 docker compose -f "$compose_file" ps
 
 echo "Stack mock levantado en Docker."
 echo "Gateway: http://127.0.0.1:8000"
-echo "Escenarios: ./scripts/run_mock_scenarios.sh"
+echo "Escenarios: bash ./scripts/run_mock_scenarios.sh"
 echo "Parar: ./scripts/down_tfg_stack.sh"

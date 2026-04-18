@@ -34,17 +34,17 @@ PY
 }
 
 cleanup() {
-  "$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true
+  bash "$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-"$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true
+bash "$repo_root/scripts/down_tfg_stack.sh" >/dev/null 2>&1 || true
 assert_gateway_port_free
-"$repo_root/scripts/pull_ghcr_images.sh" "$tag"
+bash "$repo_root/scripts/pull_ghcr_images.sh" "$tag"
 
 docker compose -f "$compose_file" --profile release up -d voice-gateway-release
-"$repo_root/scripts/smoke_gateway.sh"
-"$scenario_script"
+bash "$repo_root/scripts/smoke_gateway.sh"
+bash "$scenario_script"
 docker compose -f "$compose_file" ps
 
 echo "GHCR release image validated successfully: ${TFG_RELEASE_IMAGE}"

@@ -29,12 +29,12 @@ wait_ros_mock_workspace_ready() {
 }
 
 cleanup() {
-  "$down_stack_script" >/dev/null 2>&1 || true
-  "$repo_root/scripts/clean_repo.sh"
+  bash "$down_stack_script" >/dev/null 2>&1 || true
+  bash "$repo_root/scripts/clean_repo.sh"
 }
 trap cleanup EXIT
 
-"$down_stack_script" >/dev/null 2>&1 || true
+bash "$down_stack_script" >/dev/null 2>&1 || true
 
 if [[ -x "$python_bin" ]] && "$python_bin" -c "import pytest" >/dev/null 2>&1; then
   "$python_bin" -m pytest
@@ -46,10 +46,10 @@ fi
 
 docker compose -f "$compose_file" --profile dev --profile voice --profile sim config --quiet
 docker compose -f "$compose_file" --profile hw config --quiet
-"$repo_root/scripts/build_docker_stack.sh"
+bash "$repo_root/scripts/build_docker_stack.sh"
 docker compose -f "$compose_file" --profile sim up -d ros-mock-stack
 wait_ros_mock_workspace_ready
 docker compose -f "$compose_file" --profile sim up -d voice-gateway-mock
 sleep 8
-"$repo_root/scripts/smoke_gateway.sh"
-"$scenario_script"
+bash "$repo_root/scripts/smoke_gateway.sh"
+bash "$scenario_script"
