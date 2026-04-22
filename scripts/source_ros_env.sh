@@ -3,6 +3,28 @@ set -euo pipefail
 
 _tfg_repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+load_env_defaults() {
+  local env_file="$1"
+  local raw_line=""
+  local key=""
+
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    [[ "$raw_line" =~ ^[[:space:]]*# ]] && continue
+    [[ -z "${raw_line//[[:space:]]/}" ]] && continue
+
+    key="${raw_line%%=*}"
+    key="${key//[[:space:]]/}"
+    [[ -n "$key" ]] || continue
+
+    # Mantiene overrides del usuario o del host ya exportados.
+    if [[ -n "${!key+x}" ]]; then
+      continue
+    fi
+
+    eval "export ${raw_line}"
+  done < "$env_file"
+}
+
 for ros_setup in /opt/ros/humble/setup.bash /opt/ros/jazzy/setup.bash; do
   if [[ -f "$ros_setup" ]]; then
     set +u
@@ -23,10 +45,7 @@ elif [[ -f "$_tfg_repo_root/.env.example" ]]; then
 fi
 
 if [[ -n "$env_candidate" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$env_candidate"
-  set +a
+  load_env_defaults "$env_candidate"
 fi
 
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"

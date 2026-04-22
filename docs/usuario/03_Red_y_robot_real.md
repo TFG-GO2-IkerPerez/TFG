@@ -20,6 +20,13 @@ Esta pagina aplica a Ubuntu 22.04 nativo. No aplica a Windows Docker Desktop.
 echo "$ROS_DOMAIN_ID"
 echo "$RMW_IMPLEMENTATION"
 echo "$CYCLONEDDS_URI"
+echo "${ROS_LOCALHOST_ONLY:-}"
+```
+
+Si usaste `ROS_LOCALHOST_ONLY=1` para smoke local en una sola maquina, desactivalo antes de red real:
+
+```bash
+unset ROS_LOCALHOST_ONLY
 ```
 
 ### 2. Interfaces y ruta por defecto

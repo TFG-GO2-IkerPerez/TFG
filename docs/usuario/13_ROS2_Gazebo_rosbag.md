@@ -17,6 +17,12 @@ cd ~/TFG/TFG
 source ./scripts/source_ros_env.sh
 ```
 
+Para smoke local en una sola maquina, especialmente por SSH o sin robot real:
+
+```bash
+export ROS_LOCALHOST_ONLY=1
+```
+
 Comprobacion rapida:
 
 ```bash
@@ -86,10 +92,17 @@ var/rosbags/<timestamp>-<label>
 
 ## 6. Smoke sin robot real
 
+Para este smoke local usa `ROS_LOCALHOST_ONLY=1`. Antes de pasar a red real o laboratorio:
+
+```bash
+unset ROS_LOCALHOST_ONLY
+```
+
 Terminal 1:
 
 ```bash
 source ./scripts/source_ros_env.sh
+export ROS_LOCALHOST_ONLY=1
 ros2 run demo_nodes_cpp talker
 ```
 
@@ -97,6 +110,7 @@ Terminal 2:
 
 ```bash
 source ./scripts/source_ros_env.sh
+export ROS_LOCALHOST_ONLY=1
 ./scripts/rosbag_record.sh --label chatter /chatter
 ```
 
@@ -104,6 +118,7 @@ Terminal 3:
 
 ```bash
 source ./scripts/source_ros_env.sh
+export ROS_LOCALHOST_ONLY=1
 ros2 run demo_nodes_py listener
 ```
 
