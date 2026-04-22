@@ -116,14 +116,27 @@ fi
 
 export TURTLEBOT3_MODEL="$model"
 
-tb3_models_dir="/opt/ros/humble/share/turtlebot3_gazebo/models"
-if [[ -d "$tb3_models_dir" ]]; then
+declare -a gazebo_model_dirs=()
+for candidate in /usr/share/gazebo-11/models /usr/share/gazebo-*/models /opt/ros/humble/share/turtlebot3_gazebo/models; do
+  for resolved in $candidate; do
+    if [[ -d "$resolved" ]]; then
+      gazebo_model_dirs+=("$resolved")
+    fi
+  done
+done
+
+if (( ${#gazebo_model_dirs[@]} > 0 )); then
+  local_gazebo_model_path="$(IFS=:; echo "${gazebo_model_dirs[*]}")"
   if [[ -n "${GAZEBO_MODEL_PATH:-}" ]]; then
-    export GAZEBO_MODEL_PATH="${GAZEBO_MODEL_PATH}:$tb3_models_dir"
+    export GAZEBO_MODEL_PATH="${GAZEBO_MODEL_PATH}:$local_gazebo_model_path"
   else
-    export GAZEBO_MODEL_PATH="$tb3_models_dir"
+    export GAZEBO_MODEL_PATH="$local_gazebo_model_path"
   fi
 fi
+
+# Evita depender de la base de modelos remota para `ground_plane`, `sun` o
+# `turtlebot3_world` durante los smokes locales.
+export GAZEBO_MODEL_DATABASE_URI="${GAZEBO_MODEL_DATABASE_URI:-}"
 
 mkdir -p "$repo_root/var/nav2_logs"
 timestamp="$(date '+%Y%m%d-%H%M%S')"
@@ -151,6 +164,7 @@ printf '[INFO] TURTLEBOT3_MODEL=%s\n' "$TURTLEBOT3_MODEL"
 printf '[INFO] ROS_LOCALHOST_ONLY=%s\n' "${ROS_LOCALHOST_ONLY:-}"
 printf '[INFO] CYCLONEDDS_URI=%s\n' "${CYCLONEDDS_URI:-}"
 printf '[INFO] GAZEBO_MODEL_PATH=%s\n' "${GAZEBO_MODEL_PATH:-}"
+printf '[INFO] GAZEBO_MODEL_DATABASE_URI=%s\n' "${GAZEBO_MODEL_DATABASE_URI:-}"
 printf '[INFO] Log=%s\n' "$log_file"
 
 declare -a launch_args=(

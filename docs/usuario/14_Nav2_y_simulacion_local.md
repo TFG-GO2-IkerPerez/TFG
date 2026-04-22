@@ -77,6 +77,8 @@ cd ~/TFG/TFG
 
 Eso levanta el ejemplo oficial de `nav2_bringup` con TurtleBot3 en modo `headless`, sin abrir RViz.
 El launcher guarda su salida en `var/nav2_logs/`.
+Para que el smoke sea reproducible en una maquina aislada, el launcher usa
+modelos locales de Gazebo clasico y evita depender de la base remota de modelos.
 
 Si quieres un smoke acotado y autocerrado:
 
