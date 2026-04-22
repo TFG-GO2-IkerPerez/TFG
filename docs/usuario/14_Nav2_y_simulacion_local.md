@@ -76,6 +76,13 @@ cd ~/TFG/TFG
 ```
 
 Eso levanta el ejemplo oficial de `nav2_bringup` con TurtleBot3 en modo `headless`, sin abrir RViz.
+El launcher guarda su salida en `var/nav2_logs/`.
+
+Si quieres un smoke acotado y autocerrado:
+
+```bash
+./scripts/smoke_nav2_sim.sh --timeout 45
+```
 
 Si quieres arrancar la variante con `slam_toolbox`:
 

@@ -6,12 +6,13 @@ headless="True"
 slam_mode="False"
 model="${TURTLEBOT3_MODEL:-waffle}"
 localhost_mode="yes"
+timeout_seconds=""
 declare -a extra_args=()
 
 usage() {
   cat <<EOF
 Uso:
-  ./scripts/smoke_nav2_sim.sh [--gui|--headless] [--slam|--no-slam] [--model waffle|burger|waffle_pi] [--localhost-only|--no-localhost-only] [-- <args extra>]
+  ./scripts/smoke_nav2_sim.sh [--gui|--headless] [--slam|--no-slam] [--model waffle|burger|waffle_pi] [--localhost-only|--no-localhost-only] [--timeout segundos] [-- <args extra>]
 
 Ejemplos:
   ./scripts/smoke_nav2_sim.sh
@@ -50,6 +51,11 @@ while [[ $# -gt 0 ]]; do
     --no-localhost-only)
       localhost_mode="no"
       shift
+      ;;
+    --timeout)
+      [[ $# -ge 2 ]] || { echo "Falta valor para --timeout" >&2; exit 1; }
+      timeout_seconds="$2"
+      shift 2
       ;;
     -h|--help)
       usage
@@ -99,6 +105,16 @@ if [[ -d "$tb3_models_dir" ]]; then
 fi
 
 mkdir -p "$repo_root/var/nav2_logs"
+timestamp="$(date '+%Y%m%d-%H%M%S')"
+safe_mode="headless"
+if [[ "$headless" == "False" ]]; then
+  safe_mode="gui"
+fi
+safe_slam="noslam"
+if [[ "$slam_mode" == "True" ]]; then
+  safe_slam="slam"
+fi
+log_file="$repo_root/var/nav2_logs/${timestamp}-${safe_mode}-${safe_slam}-${model}.log"
 
 printf '[INFO] Nav2 smoke local\n'
 printf '[INFO] headless=%s\n' "$headless"
@@ -106,6 +122,7 @@ printf '[INFO] slam=%s\n' "$slam_mode"
 printf '[INFO] TURTLEBOT3_MODEL=%s\n' "$TURTLEBOT3_MODEL"
 printf '[INFO] ROS_LOCALHOST_ONLY=%s\n' "${ROS_LOCALHOST_ONLY:-}"
 printf '[INFO] GAZEBO_MODEL_PATH=%s\n' "${GAZEBO_MODEL_PATH:-}"
+printf '[INFO] Log=%s\n' "$log_file"
 
 declare -a launch_args=(
   "headless:=${headless}"
@@ -121,4 +138,21 @@ fi
 
 launch_args+=("${extra_args[@]}")
 
-exec ros2 launch nav2_bringup tb3_simulation_launch.py "${launch_args[@]}"
+declare -a run_cmd=(ros2 launch nav2_bringup tb3_simulation_launch.py "${launch_args[@]}")
+if [[ -n "$timeout_seconds" ]]; then
+  run_cmd=(timeout --foreground -s INT "$timeout_seconds" "${run_cmd[@]}")
+fi
+
+set +e
+"${run_cmd[@]}" 2>&1 | tee "$log_file"
+rc=${PIPESTATUS[0]}
+set -e
+
+case "$rc" in
+  0|124|130|143)
+    exit 0
+    ;;
+  *)
+    exit "$rc"
+    ;;
+esac

@@ -107,8 +107,10 @@ else
 fi
 
 localhost_only="${ROS_LOCALHOST_ONLY:-}"
-if [[ -n "$localhost_only" ]]; then
+if [[ "$localhost_only" == "1" ]]; then
   append_check "PASS" "env:ROS_LOCALHOST_ONLY" "$localhost_only"
+elif [[ -n "$localhost_only" ]]; then
+  append_check "WARN" "env:ROS_LOCALHOST_ONLY" "$localhost_only (desactivado para smoke local)"
 else
   append_check "WARN" "env:ROS_LOCALHOST_ONLY" "Vacio; para smoke local se recomienda 1."
 fi
