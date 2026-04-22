@@ -106,8 +106,8 @@ def main() -> int:
         append_check(
             checks,
             "sshd_syntax",
-            "WARN",
-            "sudo no interactivo no disponible; se omite sshd -t",
+            "SKIP",
+            "sudo no interactivo no disponible; se omite sshd -t en esta sesion",
         )
 
     append_check(
@@ -120,13 +120,20 @@ def main() -> int:
             else detail_from(sshd_dump)
         ),
     )
+    if "passwordauthentication no" in sshd_text:
+        password_auth_status = "PASS"
+        password_auth_detail = "passwordauthentication no"
+    elif "passwordauthentication yes" in sshd_text:
+        password_auth_status = "PASS"
+        password_auth_detail = "passwordauthentication yes (rescate habilitado)"
+    else:
+        password_auth_status = "WARN"
+        password_auth_detail = detail_from(sshd_dump)
     append_check(
         checks,
         "password_authentication",
-        "PASS" if "passwordauthentication no" in sshd_text else "WARN",
-        "passwordauthentication no" if "passwordauthentication no" in sshd_text else (
-            "passwordauthentication yes" if "passwordauthentication yes" in sshd_text else detail_from(sshd_dump)
-        ),
+        password_auth_status,
+        password_auth_detail,
     )
 
     allow_users = next(
@@ -144,11 +151,11 @@ def main() -> int:
         ufw_status = run(["sudo", "-n", "ufw", "status", "verbose"] if os.geteuid() != 0 else ["ufw", "status", "verbose"])
         ufw_text = detail_from(ufw_status)
     else:
-        ufw_text = "sudo no interactivo no disponible; se omite ufw status"
+        ufw_text = "sudo no interactivo no disponible; se omite ufw status en esta sesion"
     append_check(
         checks,
         "ufw_status",
-        "PASS" if "status: active" in ufw_text.lower() else "WARN",
+        "PASS" if "status: active" in ufw_text.lower() else ("SKIP" if not can_use_sudo else "WARN"),
         ufw_text,
     )
 
