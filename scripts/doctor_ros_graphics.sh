@@ -21,15 +21,10 @@ fi
 # shellcheck disable=SC1091
 . /etc/os-release
 
-for ros_setup in /opt/ros/humble/setup.bash /opt/ros/jazzy/setup.bash; do
-  if [[ -f "$ros_setup" ]]; then
-    set +u
-    # shellcheck disable=SC1090
-    . "$ros_setup"
-    set -u
-    break
-  fi
-done
+if [[ -f "$repo_root/scripts/source_ros_env.sh" ]]; then
+  # shellcheck disable=SC1090
+  . "$repo_root/scripts/source_ros_env.sh"
+fi
 
 status="PASS"
 checks_file="$(mktemp)"
@@ -58,16 +53,31 @@ PY
 
 append_check "PASS" "ubuntu_release" "${PRETTY_NAME:-desconocido}"
 
+headless_session="false"
+if [[ -n "${SSH_CONNECTION:-}" || -n "${SSH_TTY:-}" ]]; then
+  headless_session="true"
+elif [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+  headless_session="true"
+fi
+
+if [[ "$headless_session" == "true" ]]; then
+  append_check "SKIP" "graphics_session" "Sesion SSH o headless; la GUI oficial se valida localmente en Ubuntu."
+else
+  append_check "PASS" "graphics_session" "Sesion grafica local detectada."
+fi
+
 for env_name in WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR PULSE_SERVER; do
   env_value="${!env_name:-}"
   if [[ -n "$env_value" ]]; then
     append_check "PASS" "env:${env_name}" "$env_value"
+  elif [[ "$headless_session" == "true" && "$env_name" != "XDG_RUNTIME_DIR" ]]; then
+    append_check "SKIP" "env:${env_name}" "Variable no requerida en sesion SSH/headless."
   else
     append_check "WARN" "env:${env_name}" "Variable vacia."
   fi
 done
 
-for cmd in glxinfo rviz2 gz gazebo; do
+for cmd in glxinfo ros2 rviz2 gz gazebo; do
   if command -v "$cmd" >/dev/null 2>&1; then
     append_check "PASS" "command:${cmd}" "$(command -v "$cmd")"
   else
@@ -75,8 +85,18 @@ for cmd in glxinfo rviz2 gz gazebo; do
   fi
 done
 
+if command -v ros2 >/dev/null 2>&1; then
+  if ros2 bag --help >/dev/null 2>&1; then
+    append_check "PASS" "command:ros2_bag" "ros2 bag disponible"
+  else
+    append_check "WARN" "command:ros2_bag" "ros2 bag no responde correctamente."
+  fi
+fi
+
 if command -v glxinfo >/dev/null 2>&1; then
-  if glx_output="$(glxinfo -B 2>/dev/null)"; then
+  if [[ "$headless_session" == "true" ]]; then
+    append_check "SKIP" "opengl_renderer" "Sesion SSH/headless; renderer OpenGL se valida localmente."
+  elif glx_output="$(glxinfo -B 2>/dev/null)"; then
     renderer="$(printf '%s\n' "$glx_output" | awk -F': ' '/OpenGL renderer string/{print $2; exit}')"
     append_check "PASS" "opengl_renderer" "${renderer:-renderer desconocido}"
   else

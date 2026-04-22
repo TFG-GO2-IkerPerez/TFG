@@ -30,6 +30,8 @@ else
   SUDO="sudo"
 fi
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 phase() {
   printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
@@ -75,6 +77,7 @@ phase "Instalando ROS Humble desktop y herramientas graficas"
 apt_root update
 apt_root install -y \
   ros-humble-desktop \
+  ros-humble-rosbag2 \
   ros-humble-rviz2 \
   ros-humble-rqt \
   ros-humble-rqt-common-plugins \
@@ -101,6 +104,29 @@ if ! grep -Fq "source /opt/ros/humble/setup.bash" "$target_bashrc"; then
   printf '\nsource /opt/ros/humble/setup.bash\n' >>"$target_bashrc"
 fi
 
+mkdir -p "$repo_root/var/rosbags"
+
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_ros_env.sh"
+
+phase "Validando comandos ROS graficos"
+if ! command -v ros2 >/dev/null 2>&1; then
+  echo "ros2 no esta disponible tras cargar source_ros_env.sh." >&2
+  exit 1
+fi
+if ! command -v rviz2 >/dev/null 2>&1; then
+  echo "rviz2 no esta disponible tras cargar source_ros_env.sh." >&2
+  exit 1
+fi
+if ! ros2 bag --help >/dev/null 2>&1; then
+  echo "ros2 bag no esta disponible tras cargar source_ros_env.sh." >&2
+  exit 1
+fi
+if ! command -v gz >/dev/null 2>&1 && ! command -v gazebo >/dev/null 2>&1; then
+  echo "Ni gz ni gazebo estan disponibles tras la instalacion." >&2
+  exit 1
+fi
+
 phase "Bootstrap ROS grafico nativo completado"
 cat <<EOF
 Bootstrap ROS grafico para Ubuntu nativo completado.
@@ -109,11 +135,13 @@ Resumen:
 - Ubuntu: ${PRETTY_NAME:-desconocido}
 - ROS: humble
 - Gazebo instalado: ${gazebo_installed}
+- Directorio rosbag2: ${repo_root}/var/rosbags
 
 Siguientes pasos:
 1. Abre una nueva shell Ubuntu.
 2. Ejecuta ./scripts/doctor_ros_graphics.sh
-3. Ejecuta glxinfo -B
-4. Ejecuta rviz2
-5. Si Gazebo esta instalado, ejecuta gz sim o gazebo
+3. Ejecuta ./scripts/rosbag_record.sh --label demo /chatter
+4. Ejecuta glxinfo -B
+5. Ejecuta rviz2
+6. Si Gazebo esta instalado, ejecuta gz sim o gazebo
 EOF

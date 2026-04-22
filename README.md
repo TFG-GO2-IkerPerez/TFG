@@ -32,6 +32,15 @@ Copy-Item .\scripts\usb\tfg-cold-start-v2.sh $env:USERPROFILE\Desktop\tfg-cold-s
 4. completa `gh auth login` cuando se pida;
 5. valida con `./scripts/doctor_bootstrap_ready.sh`.
 
+Rutina diaria en la Ubuntu ya preparada:
+
+```bash
+cd ~/TFG/TFG
+./scripts/update_host_repos.sh
+./scripts/doctor_bootstrap_ready.sh
+source ./scripts/source_ros_env.sh
+```
+
 El cold-start comun clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, en el repo privado `LOCALTFG`, lanza despues la extension `PRIVADO/`.
 
 ### Windows + WSL2
@@ -95,5 +104,6 @@ var/                  artefactos ignorados de diagnostico, bootstrap y campanas 
 - guia Ubuntu 22.04 nativo: [docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md](docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md)
 - guia Windows + WSL2: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](docs/usuario/11_Windows_WSL2_ROS_GUI.md)
 - acceso remoto SSH: [docs/usuario/12_Acceso_remoto_SSH.md](docs/usuario/12_Acceso_remoto_SSH.md)
+- uso diario ROS/Gazebo/rosbag: [docs/usuario/13_ROS2_Gazebo_rosbag.md](docs/usuario/13_ROS2_Gazebo_rosbag.md)
 
 La documentacion privada vive solo en `PRIVADO/docs/`.

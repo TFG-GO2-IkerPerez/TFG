@@ -8,19 +8,16 @@ Si vas a trabajar en **Windows + WSL2 + Docker Desktop**, usa la guia separada:
 
 - [11_Windows_WSL2_ROS_GUI.md](11_Windows_WSL2_ROS_GUI.md)
 
-## Flujo canonico
+## Regla de host
 
-La secuencia soportada queda reducida a cinco pasos:
+- la administracion diaria del host se puede hacer por SSH;
+- la GUI oficial del proyecto (`rviz2`, `gazebo`, `gz sim`) se usa **localmente en Ubuntu**, no por SSH;
+- el cold-flow solo prepara el host y clona los repos;
+- el uso diario del stack se hace despues desde el repo clonado.
 
-1. ejecutar `tfg-cold-ssh.sh` localmente en la Ubuntu nueva;
-2. entrar por SSH desde tu PC;
-3. subir y lanzar `tfg-cold-start-v2.sh`;
-4. completar `gh auth login` cuando se pida;
-5. validar con `./scripts/doctor_bootstrap_ready.sh`.
+## Fase 1. Cold SSH
 
-## Preparar los dos lanzadores en Windows
-
-Desde el repo:
+### Preparar los dos lanzadores en Windows
 
 ```powershell
 cd C:\TFG\LOCAL\LOCALTFG
@@ -28,7 +25,7 @@ Copy-Item .\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
 Copy-Item .\scripts\usb\tfg-cold-start-v2.sh $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh
 ```
 
-## Paso 1. Ejecutar `tfg-cold-ssh.sh` en la Ubuntu nueva
+### Ejecutar `tfg-cold-ssh.sh` en la Ubuntu nueva
 
 Con el pendrive conectado:
 
@@ -46,7 +43,9 @@ Ese script deja solo la capa minima de acceso:
 - `AllowUsers <tu_usuario>`
 - resumen con IP LAN y fingerprint SSH
 
-## Paso 2. Entrar por SSH desde Windows
+## Fase 2. Bootstrap del host
+
+### Entrar por SSH desde Windows
 
 ```powershell
 ssh <usuario_ubuntu>@<ip-lan>
@@ -59,7 +58,7 @@ ssh-keygen -R <ip-del-host>
 ssh <usuario_ubuntu>@<ip-del-host>
 ```
 
-## Paso 3. Subir y lanzar `tfg-cold-start-v2.sh`
+### Subir y lanzar `tfg-cold-start-v2.sh`
 
 Desde Windows:
 
@@ -74,7 +73,7 @@ Ya dentro de Ubuntu:
 bash ~/tfg-cold-start-v2.sh
 ```
 
-## Paso 4. Completar `gh auth login`
+### Completar `gh auth login`
 
 Cuando el script llegue al login:
 
@@ -84,28 +83,68 @@ Cuando el script llegue al login:
 - si tambien vas a consumir GHCR, anade `read:packages`;
 - pulsa Enter cuando el script pida confirmacion.
 
-## Paso 5. Validar con un solo comando
-
-Dentro de Ubuntu:
+### Validacion corta al terminar
 
 ```bash
 cd ~/TFG/TFG
 ./scripts/doctor_bootstrap_ready.sh
 ```
 
-Si quieres anadir tambien la validacion mock completa:
+Ese comando debe cerrar al menos con `PASS` o, si estas levantando servicios opcionales aparte, con `WARN` explicable.
+
+## Fase 3. Actualizacion y doctor diario
+
+La rutina corta para una Ubuntu ya preparada es:
+
+```bash
+cd ~/TFG/TFG
+./scripts/update_host_repos.sh
+./scripts/doctor_bootstrap_ready.sh
+```
+
+Si quieres anadir tambien la pasada mock:
 
 ```bash
 ./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-Ese wrapper agrupa en una sola pasada:
+Ese wrapper agrupa:
 
 - `doctor_ssh_access.sh`
 - `doctor_ubuntu_host.sh`
 - `doctor_ros_graphics.sh`
 - `collect_ubuntu_audit_bundle.sh`
 - `validate_mock_campaigns.sh` solo con `--with-mock`
+
+## Fase 4. Uso local ROS
+
+La shell correcta para ROS en Ubuntu nativo es:
+
+```bash
+cd ~/TFG/TFG
+source ./scripts/source_ros_env.sh
+```
+
+Con esa shell ya cargada:
+
+```bash
+rviz2
+gz sim
+gazebo
+ros2 bag --help
+```
+
+Para `rosbag2`, usa los helpers publicos:
+
+```bash
+./scripts/rosbag_record.sh --label demo /chatter
+./scripts/rosbag_info.sh var/rosbags/<bag>
+./scripts/rosbag_play.sh var/rosbags/<bag>
+```
+
+La guia diaria corta de ROS, Gazebo y rosbag queda en:
+
+- [13_ROS2_Gazebo_rosbag.md](13_ROS2_Gazebo_rosbag.md)
 
 ## Que hace `tfg-cold-start-v2.sh`
 
@@ -122,6 +161,8 @@ El v2:
 - clona o actualiza `TFG` en `~/TFG/TFG`;
 - ejecuta el bootstrap comun desde el repo clonado;
 - en el repo privado `LOCALTFG`, lanza despues la extension `PRIVADO/`.
+
+No debe absorber logica pesada de simulacion, DDS, `rosbag`, `nav2`, `MoveIt` o laboratorio.
 
 ## Rutas que deben existir al terminar
 
@@ -153,6 +194,12 @@ Doctor unificado:
 ~/TFG/TFG/var/host_audit/latest/doctor_bootstrap_ready_summary.txt
 ~/TFG/TFG/var/host_audit/latest/doctor_bootstrap_ready_summary.json
 ~/TFG/TFG/var/diagnostics/bundles/latest.zip
+```
+
+Grabaciones `rosbag2`:
+
+```text
+~/TFG/TFG/var/rosbags/
 ```
 
 ## Nota sobre `PRIVADO/`

@@ -1,5 +1,4 @@
 .venv/
-/PRIVADO/
 .skills/
 __pycache__/
 .pytest_cache/
@@ -37,6 +36,8 @@ var/bootstrap_logs/*
 !var/bootstrap_logs/.gitkeep
 var/bootstrap/*
 !var/bootstrap/.gitkeep
+var/rosbags/*
+!var/rosbags/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*

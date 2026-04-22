@@ -37,19 +37,17 @@ prime_sudo() {
 }
 
 source_ros_env() {
-  local ros_setup
-  for ros_setup in /opt/ros/humble/setup.bash /opt/ros/jazzy/setup.bash; do
-    if [[ -f "$ros_setup" ]]; then
-      phase "Cargando entorno ROS desde $ros_setup"
-      set +u
-      # shellcheck disable=SC1090
-      source "$ros_setup"
-      set -u
-      return 0
-    fi
-  done
-  fail "No se ha encontrado ningun setup.bash de ROS en /opt/ros."
-  return 1
+  if [[ ! -f "$repo_root/scripts/source_ros_env.sh" ]]; then
+    fail "No existe $repo_root/scripts/source_ros_env.sh."
+    return 1
+  fi
+  phase "Cargando entorno ROS desde scripts/source_ros_env.sh"
+  # shellcheck disable=SC1090
+  source "$repo_root/scripts/source_ros_env.sh"
+  if ! command -v ros2 >/dev/null 2>&1; then
+    fail "ros2 no esta disponible tras source_ros_env.sh."
+    return 1
+  fi
 }
 
 phase "Bootstrap Ubuntu nativo TFG unificado"
@@ -91,8 +89,11 @@ Listo para trabajar en Ubuntu nativo.
 
 Siguientes comandos utiles:
 - source ~/.bashrc
+- bash ./scripts/update_host_repos.sh
+- source ./scripts/source_ros_env.sh
 - rviz2
 - gz sim
+- ./scripts/rosbag_record.sh --label demo /chatter
 - cd $repo_root
 - ./scripts/doctor_bootstrap_ready.sh
 - ./scripts/doctor_bootstrap_ready.sh --with-mock

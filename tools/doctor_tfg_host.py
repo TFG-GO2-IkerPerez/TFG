@@ -35,7 +35,33 @@ def _status_from_checks(checks: list[dict[str, object]]) -> str:
     return "PASS"
 
 
-def collect_doctor_report(profile: str, base_url: str) -> dict[str, object]:
+def _count_active_non_loopback_interfaces() -> int:
+    result = run_command(["ip", "-brief", "address"], timeout_seconds=10)
+    if not result["ok"]:
+        return 0
+
+    count = 0
+    ignored_prefixes = ("lo", "docker", "veth", "br-", "virbr")
+    for raw_line in str(result["stdout"]).splitlines():
+        parts = raw_line.split()
+        if len(parts) < 2:
+            continue
+        iface = parts[0]
+        state = parts[1]
+        if iface.startswith(ignored_prefixes):
+            continue
+        if state == "UP":
+            count += 1
+    return count
+
+
+def collect_doctor_report(
+    profile: str,
+    base_url: str,
+    *,
+    require_gateway: bool = False,
+    require_cyclonedds_uri: bool = False,
+) -> dict[str, object]:
     resolved_repo_root = repo_root()
     compose_file = resolved_repo_root / "compose" / "compose.yaml"
     env_file = resolved_repo_root / ".env"
@@ -136,11 +162,26 @@ def collect_doctor_report(profile: str, base_url: str) -> dict[str, object]:
     cyclonedds_uri = os.environ.get("CYCLONEDDS_URI") or env_map.get(
         "CYCLONEDDS_URI", ""
     )
+    active_ifaces = _count_active_non_loopback_interfaces()
+    if cyclonedds_uri:
+        cyclonedds_status = "PASS"
+        cyclonedds_detail = cyclonedds_uri
+    elif require_cyclonedds_uri:
+        cyclonedds_status = "WARN"
+        cyclonedds_detail = "Missing CYCLONEDDS_URI for DDS-focused validation"
+    elif active_ifaces > 1:
+        cyclonedds_status = "WARN"
+        cyclonedds_detail = (
+            f"Empty CYCLONEDDS_URI with {active_ifaces} active non-loopback interfaces"
+        )
+    else:
+        cyclonedds_status = "PASS"
+        cyclonedds_detail = "Using default CycloneDDS discovery"
     _append_check(
         checks,
         name="cyclonedds_uri",
-        status="WARN" if not cyclonedds_uri else "PASS",
-        detail=cyclonedds_uri or "Empty CYCLONEDDS_URI",
+        status=cyclonedds_status,
+        detail=cyclonedds_detail,
     )
 
     health = http_get_json(f"{base_url.rstrip('/')}/api/health")
@@ -155,8 +196,12 @@ def collect_doctor_report(profile: str, base_url: str) -> dict[str, object]:
         _append_check(
             checks,
             name="gateway_health",
-            status="WARN",
-            detail=str(health.get("error", "Gateway not reachable")),
+            status="WARN" if require_gateway else "SKIP",
+            detail=(
+                str(health.get("error", "Gateway not reachable"))
+                if require_gateway
+                else "Gateway not running; skipped in base host validation"
+            ),
         )
 
     if profile == "ubuntu":
@@ -185,7 +230,7 @@ def collect_doctor_report(profile: str, base_url: str) -> dict[str, object]:
         _append_check(
             checks,
             name="wsl_runtime",
-            status="PASS" if is_wsl else "WARN",
+            status="PASS",
             detail="WSL detected" if is_wsl else "Native Linux host",
         )
 
@@ -259,13 +304,28 @@ def main() -> int:
         help="Voice Gateway base URL. Default: http://127.0.0.1:8000",
     )
     parser.add_argument(
+        "--require-gateway",
+        action="store_true",
+        help="Mark gateway health as WARN when the Voice Gateway is not reachable.",
+    )
+    parser.add_argument(
+        "--require-cyclonedds-uri",
+        action="store_true",
+        help="Mark missing CYCLONEDDS_URI as WARN for DDS-focused validation.",
+    )
+    parser.add_argument(
         "--output-dir",
         default=str(repo_root() / "var" / "host_audit" / "latest"),
         help="Directory used for summary.json and summary.txt.",
     )
     args = parser.parse_args()
 
-    report = collect_doctor_report(args.profile, args.base_url)
+    report = collect_doctor_report(
+        args.profile,
+        args.base_url,
+        require_gateway=args.require_gateway,
+        require_cyclonedds_uri=args.require_cyclonedds_uri,
+    )
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     write_json(output_dir / "summary.json", report)

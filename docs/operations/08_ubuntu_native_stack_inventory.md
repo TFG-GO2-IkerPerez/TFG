@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Inventario revisado el **2026-04-16** para un host Ubuntu 22.04 nativo vacio.
+Inventario revisado el **2026-04-23** para un host Ubuntu 22.04 nativo vacio.
 
 ## Objetivo
 
@@ -188,9 +188,22 @@ Desde esta revision, `bootstrap_native_tfg.sh` llama a `bootstrap_ubuntu_ros_gui
 - `ros-humble-demo-nodes-cpp`
 - `ros-humble-demo-nodes-py`
 - `ros-humble-rmw-cyclonedds-cpp`
+- `ros-humble-rosbag2`
 - `gz-harmonic` o `gazebo`
 
-## 10. Orden minimo para una maquina vacia
+## 10. Scripts publicos de la fase cerrada
+
+- `scripts/usb/tfg-cold-ssh.sh`
+- `scripts/usb/tfg-cold-start-v2.sh`
+- `scripts/bootstrap_native_tfg.sh`
+- `scripts/update_host_repos.sh`
+- `scripts/source_ros_env.sh`
+- `scripts/doctor_bootstrap_ready.sh`
+- `scripts/rosbag_record.sh`
+- `scripts/rosbag_info.sh`
+- `scripts/rosbag_play.sh`
+
+## 11. Orden minimo para una maquina vacia
 
 Flujo recomendado:
 
@@ -201,6 +214,15 @@ bash ~/tfg-cold-start-v2.sh
 ```
 
 Ese lanzador instala la base minima, deja SSH operativo, hace `gh auth login`, clona los dos repos y ejecuta el bootstrap comun. En el repo privado `LOCALTFG`, la extension `PRIVADO/` se ejecuta despues.
+
+Rutina diaria una vez cerrada la maquina:
+
+```bash
+cd ~/TFG/TFG
+./scripts/update_host_repos.sh
+./scripts/doctor_bootstrap_ready.sh
+source ./scripts/source_ros_env.sh
+```
 
 Flujo manual solo si ya tienes el repo clonado:
 
@@ -218,3 +240,29 @@ Validacion corta recomendada al terminar:
 cd ~/TFG/TFG
 ./scripts/doctor_bootstrap_ready.sh
 ```
+
+## 12. Directorios operativos que deben existir
+
+- `var/bootstrap_logs/`
+- `var/diagnostics/bundles/`
+- `var/host_audit/latest/`
+- `var/rosbags/`
+
+## 13. Fase cerrada frente a fase siguiente
+
+### Fase cerrada ya
+
+- host Ubuntu 22.04 nativo
+- ROS2 base
+- `rviz2`
+- `gz sim` o `gazebo`
+- `rosbag2`
+- doctors y bundle de auditoria
+
+### Fase siguiente
+
+- `nav2`
+- `MoveIt`
+- `Aruco`
+- DDS final de laboratorio
+- robot real y HRI completa

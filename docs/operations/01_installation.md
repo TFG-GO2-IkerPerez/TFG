@@ -23,6 +23,18 @@ La secuencia publica queda reducida a cinco pasos:
 4. completar `gh auth login` cuando lo pida;
 5. validar con `./scripts/doctor_bootstrap_ready.sh`.
 
+Despues, la rutina diaria del host queda en:
+
+```bash
+./scripts/update_host_repos.sh
+./scripts/doctor_bootstrap_ready.sh
+source ./scripts/source_ros_env.sh
+```
+
+Y el uso local de ROS, Gazebo y `rosbag2` queda documentado en:
+
+- [docs/usuario/13_ROS2_Gazebo_rosbag.md](../usuario/13_ROS2_Gazebo_rosbag.md)
+
 ## Flujo soportado en Windows + WSL2
 
 La secuencia publica queda en:

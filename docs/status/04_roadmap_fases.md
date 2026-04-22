@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-04-17**.
+Estado revisado el **2026-04-23**.
 
 ## Resumen ejecutivo honesto
 
@@ -10,26 +10,26 @@ Estado revisado el **2026-04-17**.
 - El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas oficiales ya es gobernable.
 - El simulador oficial inmediato sigue siendo el stack mock contractual.
 - El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
-- Ubuntu 22.04 nativo ya tiene cold-flow, doctor unificado e inventario preparados en el repo, pero sigue pendiente su ejecucion real en un host nativo.
+- Ubuntu 22.04 nativo ya no esta solo "preparado": la primera ola estable del host personal queda cerrada con ROS base, Gazebo, `rosbag2`, doctors y bundle.
 - `hw-release`, `Go2W` y `D1` siguen fuera de cierre hasta prueba fisica.
 
 ## Fase actual
 
-Fase actual: **stack usable y auditable sin hardware real**.
+Fase actual: **host Ubuntu nativo cerrado como workstation ROS base, sin hardware real**.
 
 Esto significa:
 
 - el flujo HRI temprano ya es repetible;
 - el stack produce campanas mock, metricas y bundles;
-- el siguiente cierre serio ya no esta en Git;
-- el siguiente cierre serio esta en Ubuntu nativo y laboratorio real.
+- el cierre serio inmediato del host nativo ya esta hecho;
+- el siguiente cierre serio esta en laboratorio, DDS real y robot.
 
 ## Matriz por host
 
 | Host | `dev` | `voice` | `sim` | `release` | `hw` |
 | --- | --- | --- | --- | --- | --- |
 | Windows | Validado | Validado | Validado | Validado | No homologado |
-| Ubuntu 22.04 nativo | Preparado por scripts | Preparado por scripts | Preparado por scripts | Preparado por scripts | Pendiente de validacion real |
+| Ubuntu 22.04 nativo | Validado base | Validado base | Validado base | Preparado por scripts | Pendiente de validacion real |
 
 ## Fases reales
 
@@ -65,18 +65,24 @@ Esto significa:
 - Estado: **cerrada**
 - Evidencia: promocion oficial saneada y diff material controlado entre ramas oficiales.
 
-### F5. Ubuntu nativo, DDS y host visual
+### F5. Ubuntu nativo, ROS base y host visual
 
-- Estado: **preparado en repo, pendiente en host real**
+- Estado: **cerrada para uso base**
 - Ya implementado:
   - `scripts/usb/tfg-cold-ssh.sh`
   - `scripts/usb/tfg-cold-start-v2.sh`
   - `bootstrap_native_tfg.sh`
+  - `update_host_repos.sh`
+  - `source_ros_env.sh`
   - `doctor_bootstrap_ready.sh`
+  - `rosbag_record.sh`
+  - `rosbag_info.sh`
+  - `rosbag_play.sh`
   - tutorial `10_Ubuntu_22_04_Desktop_nativo.md`
+  - guia `13_ROS2_Gazebo_rosbag.md`
 - Sigue pendiente:
-  - ejecutar el cold-flow completo en la maquina Ubuntu objetivo
-  - ejecutar preflight DDS en la maquina nativa
+  - preflight DDS real en red de laboratorio
+  - validacion de GUI local y simulacion ampliada en la maquina final de laboratorio
 
 ### F6. Adaptadores reales `Go2W` y `D1`
 
@@ -88,10 +94,14 @@ Esto significa:
 - Estado: **pendiente**
 - Condicion de entrada: adaptadores reales minimos funcionando.
 
-### F8. Simulacion avanzada `Gazebo/MoveIt`
+### F8. Simulacion ampliada y herramientas de robotica
 
-- Estado: **pendiente**
-- Decision editorial cerrada: es la ruta prioritaria para simulacion avanzada y visual.
+- Estado: **fase siguiente**
+- Alcance previsto:
+  - `nav2`
+  - `MoveIt`
+  - `Aruco`
+  - `slam-toolbox`
 - Politica de host: esta fase se hara en Ubuntu nativo, no en Windows como camino principal.
 
 ### F9. Observabilidad y evidencia para memoria
@@ -119,13 +129,13 @@ Esto significa:
 - `collect_diagnostics` y `doctor_tfg_host`
 - bundles `latest.zip`
 - tutorial Ubuntu completo
+- guia diaria de ROS, Gazebo y `rosbag2`
 - estrategia host clara:
   - Windows para mock y release
-  - Ubuntu nativo para ROS grafico, Gazebo, MoveIt y laboratorio
+  - Ubuntu nativo para ROS grafico, Gazebo, `rosbag2` y laboratorio
 
 ## Que no esta cerrado todavia
 
-- instalacion real de Ubuntu 22.04 nativo en la maquina objetivo
 - DDS real en red de laboratorio
 - `run_hw_release.sh`
 - adaptadores reales `Go2W` y `D1`
@@ -134,7 +144,7 @@ Esto significa:
 ## Orden de trabajo recomendado
 
 1. seguir iterando en Windows con campanas mock y bundles,
-2. ejecutar el cold-flow en la Ubuntu nativa nueva,
-3. cerrar Linux con `doctor_bootstrap_ready.sh`,
-4. validar DDS y camino grafico en Ubuntu,
-5. abrir despues `hw-release` y adaptadores reales.
+2. mantener la Ubuntu nativa con `update_host_repos.sh` y `doctor_bootstrap_ready.sh`,
+3. validar localmente `rviz2`, `gazebo/gz` y `rosbag2`,
+4. abrir despues la fase `nav2 + MoveIt + ArUco`,
+5. llevar luego el stack a DDS real, `hw-release` y adaptadores reales.

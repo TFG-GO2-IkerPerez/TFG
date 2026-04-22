@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+usage() {
+  cat <<EOF
+Uso:
+  ./scripts/rosbag_info.sh <ruta-a-bag>
+EOF
+}
+
+if [[ $# -ne 1 ]]; then
+  usage >&2
+  exit 1
+fi
+
+bag_path="$1"
+if [[ ! -d "$bag_path" ]]; then
+  echo "No existe la bag: $bag_path" >&2
+  exit 1
+fi
+
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_ros_env.sh"
+exec ros2 bag info "$bag_path"
