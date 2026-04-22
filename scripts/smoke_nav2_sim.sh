@@ -76,6 +76,28 @@ done
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 
+write_local_cyclonedds_profile() {
+  local target_file="$1"
+  cat >"$target_file" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <AllowMulticast>false</AllowMulticast>
+      <Interfaces>
+        <NetworkInterface autodetermine="false" name="lo" priority="default" multicast="false" />
+      </Interfaces>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>256</MaxAutoParticipantIndex>
+      <Peers AddLocalhost="true" />
+    </Discovery>
+  </Domain>
+</CycloneDDS>
+EOF
+}
+
 for pkg in nav2_bringup turtlebot3_gazebo turtlebot3_description gazebo_ros; do
   if ! ros2 pkg prefix "$pkg" >/dev/null 2>&1; then
     echo "Falta el paquete ROS requerido: $pkg" >&2
@@ -115,12 +137,20 @@ if [[ "$slam_mode" == "True" ]]; then
   safe_slam="slam"
 fi
 log_file="$repo_root/var/nav2_logs/${timestamp}-${safe_mode}-${safe_slam}-${model}.log"
+cyclonedds_file=""
+
+if [[ "$localhost_mode" == "yes" ]]; then
+  cyclonedds_file="$repo_root/var/nav2_logs/${timestamp}-cyclonedds-local.xml"
+  write_local_cyclonedds_profile "$cyclonedds_file"
+  export CYCLONEDDS_URI="file://$cyclonedds_file"
+fi
 
 printf '[INFO] Nav2 smoke local\n'
 printf '[INFO] headless=%s\n' "$headless"
 printf '[INFO] slam=%s\n' "$slam_mode"
 printf '[INFO] TURTLEBOT3_MODEL=%s\n' "$TURTLEBOT3_MODEL"
 printf '[INFO] ROS_LOCALHOST_ONLY=%s\n' "${ROS_LOCALHOST_ONLY:-}"
+printf '[INFO] CYCLONEDDS_URI=%s\n' "${CYCLONEDDS_URI:-}"
 printf '[INFO] GAZEBO_MODEL_PATH=%s\n' "${GAZEBO_MODEL_PATH:-}"
 printf '[INFO] Log=%s\n' "$log_file"
 

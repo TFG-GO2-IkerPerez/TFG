@@ -110,9 +110,9 @@ localhost_only="${ROS_LOCALHOST_ONLY:-}"
 if [[ "$localhost_only" == "1" ]]; then
   append_check "PASS" "env:ROS_LOCALHOST_ONLY" "$localhost_only"
 elif [[ -n "$localhost_only" ]]; then
-  append_check "WARN" "env:ROS_LOCALHOST_ONLY" "$localhost_only (desactivado para smoke local)"
+  append_check "PASS" "env:ROS_LOCALHOST_ONLY" "$localhost_only (smoke_nav2_sim.sh puede forzar 1)"
 else
-  append_check "WARN" "env:ROS_LOCALHOST_ONLY" "Vacio; para smoke local se recomienda 1."
+  append_check "PASS" "env:ROS_LOCALHOST_ONLY" "Vacio; smoke_nav2_sim.sh fuerza 1 por defecto."
 fi
 
 summary_json="$output_dir/robotics_tools_summary.json"
