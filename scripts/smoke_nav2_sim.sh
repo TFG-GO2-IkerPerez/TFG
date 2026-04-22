@@ -84,9 +84,6 @@ write_local_cyclonedds_profile() {
   <Domain id="any">
     <General>
       <AllowMulticast>false</AllowMulticast>
-      <Interfaces>
-        <NetworkInterface autodetermine="false" name="lo" priority="default" multicast="false" />
-      </Interfaces>
     </General>
     <Discovery>
       <ParticipantIndex>auto</ParticipantIndex>
