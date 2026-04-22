@@ -38,6 +38,10 @@ var/bootstrap/*
 !var/bootstrap/.gitkeep
 var/rosbags/*
 !var/rosbags/.gitkeep
+var/graphics_smoke/*
+!var/graphics_smoke/.gitkeep
+var/nav2_logs/*
+!var/nav2_logs/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*

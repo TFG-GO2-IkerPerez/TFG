@@ -105,5 +105,6 @@ var/                  artefactos ignorados de diagnostico, bootstrap y campanas 
 - guia Windows + WSL2: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](docs/usuario/11_Windows_WSL2_ROS_GUI.md)
 - acceso remoto SSH: [docs/usuario/12_Acceso_remoto_SSH.md](docs/usuario/12_Acceso_remoto_SSH.md)
 - uso diario ROS/Gazebo/rosbag: [docs/usuario/13_ROS2_Gazebo_rosbag.md](docs/usuario/13_ROS2_Gazebo_rosbag.md)
+- nav2 y simulacion local: [docs/usuario/14_Nav2_y_simulacion_local.md](docs/usuario/14_Nav2_y_simulacion_local.md)
 
 La documentacion privada vive solo en `PRIVADO/docs/`.

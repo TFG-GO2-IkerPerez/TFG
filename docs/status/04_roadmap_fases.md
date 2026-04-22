@@ -96,12 +96,17 @@ Esto significa:
 
 ### F8. Simulacion ampliada y herramientas de robotica
 
-- Estado: **fase siguiente**
+- Estado: **preparada por scripts, pendiente de validacion en host**
 - Alcance previsto:
-  - `nav2`
-  - `MoveIt`
-  - `Aruco`
+  - `nav2` para planificar y ejecutar rutas sobre mapa
+  - `MoveIt` para agarre basico y posicionamiento del brazo
+  - `Aruco` para percepcion simplificada mediante marcadores visuales
   - `slam-toolbox`
+- Ya preparado:
+  - `bootstrap_ubuntu_robotics_tools.sh`
+  - `doctor_ubuntu_robotics_tools.sh`
+  - `smoke_ubuntu_gui_local.sh`
+  - `smoke_nav2_sim.sh`
 - Politica de host: esta fase se hara en Ubuntu nativo, no en Windows como camino principal.
 
 ### F9. Observabilidad y evidencia para memoria

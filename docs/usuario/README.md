@@ -8,6 +8,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [11 Windows WSL2 ROS GUI](11_Windows_WSL2_ROS_GUI.md): Windows + Docker Desktop + WSL2.
 - [12 Acceso remoto SSH](12_Acceso_remoto_SSH.md): capa SSH publica y neutra.
 - [13 ROS2 Gazebo rosbag](13_ROS2_Gazebo_rosbag.md): uso diario de ROS local en Ubuntu nativo.
+- [14 Nav2 y simulacion local](14_Nav2_y_simulacion_local.md): fase 2 de Ubuntu nativo con TurtleBot3 y Nav2.
 
 ## Referencias de trabajo
 

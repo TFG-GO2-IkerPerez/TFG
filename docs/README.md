@@ -15,6 +15,7 @@
 2. `./scripts/update_host_repos.sh`
 3. `./scripts/doctor_bootstrap_ready.sh`
 4. [13 ROS2 Gazebo rosbag](usuario/13_ROS2_Gazebo_rosbag.md)
+5. [14 Nav2 y simulacion local](usuario/14_Nav2_y_simulacion_local.md)
 
 ## Legacy
 

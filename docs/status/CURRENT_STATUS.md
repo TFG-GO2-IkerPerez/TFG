@@ -14,6 +14,8 @@ Estado revisado el **2026-04-23**.
 - El arranque de Ubuntu nativo ya quedo reducido a `tfg-cold-ssh.sh` + `tfg-cold-start-v2.sh`.
 - La validacion Linux ya tiene un cierre corto con `doctor_bootstrap_ready.sh` y actualizacion diaria con `update_host_repos.sh`.
 - Ubuntu nativo ya tiene `rviz2`, `gazebo/gz` y `rosbag2` como base publica cerrada.
+- la fase `nav2 + simulacion local` ya queda preparada por scripts y guias, aunque aun no se ha validado en la maquina final de laboratorio.
+- el alcance previsto de esa fase ya queda explicitado: `nav2` sobre mapa, marcadores `Aruco` para percepcion simplificada y `MoveIt` para agarre basico.
 
 ## Ya usable
 
@@ -32,7 +34,7 @@ Estado revisado el **2026-04-23**.
 ## No cerrado todavia
 
 - DDS real de laboratorio,
-- `nav2`, `MoveIt` y `Aruco`,
+- validacion efectiva de `nav2`, `MoveIt` y `Aruco` en el host final,
 - `run_hw_release.sh`,
 - adaptadores reales `Go2W` y `D1`,
 - contratos finales externos.

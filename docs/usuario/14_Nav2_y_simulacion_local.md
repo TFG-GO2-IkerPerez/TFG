@@ -1,0 +1,129 @@
+# Nav2 y simulacion local
+
+## Alcance
+
+Esta guia aplica a **Ubuntu 22.04 nativo** una vez cerrada la base del host:
+
+- `./scripts/update_host_repos.sh`
+- `./scripts/doctor_bootstrap_ready.sh`
+- `source ./scripts/source_ros_env.sh`
+
+## 1. Instalar la fase 2 de robotica
+
+```bash
+cd ~/TFG/TFG
+./scripts/bootstrap_ubuntu_robotics_tools.sh
+```
+
+Ese paso instala:
+
+- `navigation2`
+- `nav2_bringup`
+- `slam_toolbox`
+- `aruco_ros`
+- `xacro`
+- `vision_opencv`
+- `gazebo_ros`
+- `turtlebot3`
+- `turtlebot3_gazebo`
+- `turtlebot3_bringup`
+- `MoveIt` si el paquete oficial esta disponible
+
+En esta fase, el alcance queda asi:
+
+- `nav2` cubre planificacion y ejecucion de rutas entre dos puntos siempre que exista mapa del entorno
+- la percepcion simplificada se apoya en marcadores visuales tipo `Aruco`, con `aruco_ros` como base disponible en el host
+- `MoveIt` queda reservado para funciones basicas de posicionamiento y agarre del brazo
+
+## 2. Validar la fase 2
+
+```bash
+cd ~/TFG/TFG
+./scripts/doctor_ubuntu_robotics_tools.sh
+```
+
+La salida debe dejar visibles al menos:
+
+- `nav2_bringup`
+- `slam_toolbox`
+- `turtlebot3_gazebo`
+- `turtlebot3_description`
+- `gazebo_ros`
+
+## 3. Cerrar primero la GUI local
+
+Este paso se hace **en escritorio Ubuntu**, no por SSH:
+
+```bash
+cd ~/TFG/TFG
+./scripts/smoke_ubuntu_gui_local.sh --timeout 8
+```
+
+Ese smoke:
+
+- comprueba `glxinfo -B`
+- arranca `rviz2`
+- arranca `gazebo` o `gz sim`
+- guarda logs en `var/graphics_smoke/`
+
+## 4. Smoke local de Nav2 sin GUI
+
+Para una sola maquina, el launcher usa `ROS_LOCALHOST_ONLY=1` por defecto si no estaba definido.
+
+```bash
+cd ~/TFG/TFG
+./scripts/smoke_nav2_sim.sh
+```
+
+Eso levanta el ejemplo oficial de `nav2_bringup` con TurtleBot3 en modo `headless`, sin abrir RViz.
+
+Si quieres arrancar la variante con `slam_toolbox`:
+
+```bash
+./scripts/smoke_nav2_sim.sh --slam
+```
+
+## 5. Smoke local de Nav2 con GUI
+
+En escritorio Ubuntu:
+
+```bash
+cd ~/TFG/TFG
+./scripts/smoke_nav2_sim.sh --gui
+```
+
+Valores utiles:
+
+- modelo por defecto: `waffle`
+- cambio de modelo:
+
+```bash
+./scripts/smoke_nav2_sim.sh --gui --model burger
+```
+
+## 6. Politica DDS para simulacion local
+
+Mientras todo corra en una sola maquina, se admite:
+
+```bash
+export ROS_LOCALHOST_ONLY=1
+```
+
+Antes de pasar a laboratorio, red real o varias maquinas:
+
+```bash
+unset ROS_LOCALHOST_ONLY
+```
+
+Y despues ejecutar el preflight DDS de:
+
+- [03_Red_y_robot_real.md](03_Red_y_robot_real.md)
+
+## 7. Parada y limpieza
+
+Para cerrar los launchers:
+
+- usa `Ctrl+C` en la terminal que los esta ejecutando
+- no arranques varios mundos de Gazebo a la vez
+
+Si aparece una ventana de Ubuntu informando de un crash anterior, revisa la **fecha** del reporte antes de asumir que el run actual ha fallado.

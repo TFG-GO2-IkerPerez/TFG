@@ -49,8 +49,17 @@ apt_root install -y \
   ros-humble-navigation2 \
   ros-humble-nav2-bringup \
   ros-humble-slam-toolbox \
+  ros-humble-aruco-ros \
   ros-humble-xacro \
-  ros-humble-vision-opencv
+  ros-humble-vision-opencv \
+  ros-humble-gazebo-ros-pkgs \
+  ros-humble-gazebo-plugins \
+  ros-humble-turtlebot3 \
+  ros-humble-turtlebot3-msgs \
+  ros-humble-turtlebot3-bringup \
+  ros-humble-turtlebot3-gazebo \
+  ros-humble-turtlebot3-simulations \
+  gazebo
 
 moveit_installed="false"
 if apt-cache show ros-humble-moveit >/dev/null 2>&1; then
@@ -63,17 +72,27 @@ elif apt-cache show ros-humble-moveit2 >/dev/null 2>&1; then
   moveit_installed="true"
 fi
 
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_ros_env.sh"
+
 phase "Fase 2 completada"
 cat <<EOF
 Herramientas instaladas:
 - nav2
 - slam-toolbox
+- aruco_ros
 - xacro
 - vision-opencv
+- gazebo classic + gazebo_ros
+- turtlebot3 + turtlebot3_gazebo
 - MoveIt instalado: ${moveit_installed}
 
 Notas:
 - Esta fase no forma parte del cold-start v2.
 - ArUco se apoya en OpenCV/vision-opencv y en codigo del proyecto.
-- Valida despues con doctor_bootstrap_ready.sh y con la guia publica de laboratorio.
+- Valida despues con:
+  - ./scripts/doctor_ubuntu_robotics_tools.sh
+  - ./scripts/smoke_ubuntu_gui_local.sh --timeout 8
+  - ./scripts/smoke_nav2_sim.sh
+  - docs/usuario/14_Nav2_y_simulacion_local.md
 EOF

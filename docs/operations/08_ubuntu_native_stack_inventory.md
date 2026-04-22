@@ -266,3 +266,10 @@ cd ~/TFG/TFG
 - `Aruco`
 - DDS final de laboratorio
 - robot real y HRI completa
+
+Desde esta revision, la fase siguiente ya queda preparada por scripts publicos:
+
+- `scripts/bootstrap_ubuntu_robotics_tools.sh`
+- `scripts/doctor_ubuntu_robotics_tools.sh`
+- `scripts/smoke_ubuntu_gui_local.sh`
+- `scripts/smoke_nav2_sim.sh`
