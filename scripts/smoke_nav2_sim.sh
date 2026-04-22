@@ -91,7 +91,9 @@ write_local_cyclonedds_profile() {
     <Discovery>
       <ParticipantIndex>auto</ParticipantIndex>
       <MaxAutoParticipantIndex>256</MaxAutoParticipantIndex>
-      <Peers AddLocalhost="true" />
+      <Peers>
+        <Peer Address="127.0.0.1" />
+      </Peers>
     </Discovery>
   </Domain>
 </CycloneDDS>
