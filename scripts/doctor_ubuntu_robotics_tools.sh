@@ -103,7 +103,7 @@ tb3_model="${TURTLEBOT3_MODEL:-}"
 if [[ -n "$tb3_model" ]]; then
   append_check "PASS" "env:TURTLEBOT3_MODEL" "$tb3_model"
 else
-  append_check "WARN" "env:TURTLEBOT3_MODEL" "No definido; smoke_nav2_sim.sh usa waffle por defecto."
+  append_check "PASS" "env:TURTLEBOT3_MODEL" "waffle por defecto en smoke_nav2_sim.sh"
 fi
 
 localhost_only="${ROS_LOCALHOST_ONLY:-}"
