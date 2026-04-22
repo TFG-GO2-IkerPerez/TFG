@@ -79,6 +79,8 @@ Eso levanta el ejemplo oficial de `nav2_bringup` con TurtleBot3 en modo `headles
 El launcher guarda su salida en `var/nav2_logs/`.
 Para que el smoke sea reproducible en una maquina aislada, el launcher usa
 modelos locales de Gazebo clasico y evita depender de la base remota de modelos.
+En la variante sin `--slam`, el launcher publica automaticamente una pose inicial
+coherente con la pose de spawn del robot para que `amcl` pueda arrancar.
 
 Si quieres un smoke acotado y autocerrado:
 

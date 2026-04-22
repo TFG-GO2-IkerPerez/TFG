@@ -97,6 +97,14 @@ write_local_cyclonedds_profile() {
 EOF
 }
 
+schedule_initial_pose_helper() {
+  (
+    sleep 8
+    timeout --foreground 20 ros2 topic pub --once /initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
+      "{header: {frame_id: map}, pose: {pose: {position: {x: -2.0, y: -0.5, z: 0.0}, orientation: {x: 0.0, y: 0.0, z: 0.0, w: 1.0}}}}"
+  ) >>"$log_file" 2>&1 || true
+}
+
 for pkg in nav2_bringup turtlebot3_gazebo turtlebot3_description gazebo_ros; do
   if ! ros2 pkg prefix "$pkg" >/dev/null 2>&1; then
     echo "Falta el paquete ROS requerido: $pkg" >&2
@@ -150,11 +158,25 @@ if [[ "$slam_mode" == "True" ]]; then
 fi
 log_file="$repo_root/var/nav2_logs/${timestamp}-${safe_mode}-${safe_slam}-${model}.log"
 cyclonedds_file=""
+pose_helper_pid=""
+
+cleanup_background_jobs() {
+  if [[ -n "$pose_helper_pid" ]]; then
+    kill "$pose_helper_pid" >/dev/null 2>&1 || true
+  fi
+}
+
+trap cleanup_background_jobs EXIT
 
 if [[ "$localhost_mode" == "yes" ]]; then
   cyclonedds_file="$repo_root/var/nav2_logs/${timestamp}-cyclonedds-local.xml"
   write_local_cyclonedds_profile "$cyclonedds_file"
   export CYCLONEDDS_URI="file://$cyclonedds_file"
+fi
+
+if [[ "$slam_mode" != "True" ]]; then
+  schedule_initial_pose_helper &
+  pose_helper_pid="$!"
 fi
 
 printf '[INFO] Nav2 smoke local\n'
@@ -165,6 +187,7 @@ printf '[INFO] ROS_LOCALHOST_ONLY=%s\n' "${ROS_LOCALHOST_ONLY:-}"
 printf '[INFO] CYCLONEDDS_URI=%s\n' "${CYCLONEDDS_URI:-}"
 printf '[INFO] GAZEBO_MODEL_PATH=%s\n' "${GAZEBO_MODEL_PATH:-}"
 printf '[INFO] GAZEBO_MODEL_DATABASE_URI=%s\n' "${GAZEBO_MODEL_DATABASE_URI:-}"
+printf '[INFO] INITIAL_POSE_HELPER=%s\n' "${pose_helper_pid:-disabled}"
 printf '[INFO] Log=%s\n' "$log_file"
 
 declare -a launch_args=(
