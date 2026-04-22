@@ -68,7 +68,7 @@ Ese smoke:
 
 ## 4. Smoke local de Nav2 sin GUI
 
-Para una sola maquina, el launcher usa `ROS_LOCALHOST_ONLY=1` por defecto si no estaba definido.
+Para una sola maquina, el launcher fuerza `ROS_LOCALHOST_ONLY=1` por defecto.
 
 ```bash
 cd ~/TFG/TFG
@@ -113,6 +113,12 @@ Antes de pasar a laboratorio, red real o varias maquinas:
 
 ```bash
 unset ROS_LOCALHOST_ONLY
+```
+
+Si quieres probar el launcher sin forzarlo:
+
+```bash
+./scripts/smoke_nav2_sim.sh --no-localhost-only
 ```
 
 Y despues ejecutar el preflight DDS de:

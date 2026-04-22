@@ -5,7 +5,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 headless="True"
 slam_mode="False"
 model="${TURTLEBOT3_MODEL:-waffle}"
-localhost_mode="auto"
+localhost_mode="yes"
 declare -a extra_args=()
 
 usage() {
@@ -83,7 +83,7 @@ if [[ "$headless" == "False" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]
   exit 1
 fi
 
-if [[ "$localhost_mode" == "yes" || ( "$localhost_mode" == "auto" && -z "${ROS_LOCALHOST_ONLY:-}" ) ]]; then
+if [[ "$localhost_mode" == "yes" ]]; then
   export ROS_LOCALHOST_ONLY=1
 fi
 
