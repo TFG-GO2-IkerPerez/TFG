@@ -42,6 +42,7 @@ En esta fase, el alcance queda asi:
 - `MoveIt` queda reservado para funciones basicas de posicionamiento y agarre del brazo
 - `TFG ArUco Camera` abre una prueba grafica con `usb_cam`, `aruco_ros single` y `rqt_image_view` en escritorio Ubuntu local
 - `TFG ArUco ROS Topic` aplica ArUco a una imagen ROS ya publicada, util cuando la camara venga del robot o de otro nodo
+- `TFG Go2 Camera View` busca un topico `sensor_msgs/msg/Image` del Go2 y lo abre con `rqt_image_view`
 
 ## 2. Validar la fase 2
 

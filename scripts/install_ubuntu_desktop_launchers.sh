@@ -87,6 +87,10 @@ write_wrapper tfg-go2-ros-shell '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_unitree_go2_env.sh; echo "TFG Go2 ROS shell"; echo "Interfaz DDS: ${CYCLONEDDS_URI:-sin configurar}"; echo "Unitree setup: ${TFG_UNITREE_ROS2_SETUP_LOADED:-pendiente}"; exec bash'"'"
 
+write_wrapper tfg-go2-camera-view '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_camera_view.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
 make_desktop() {
   local file="$1"
   local name="$2"
@@ -126,6 +130,7 @@ make_desktop tfg-aruco-topic.desktop "TFG ArUco ROS Topic" "ArUco sobre topico d
 make_desktop tfg-lab-dds.desktop "TFG Lab DDS" "Configura CycloneDDS para laboratorio" "$bin_dir/tfg-lab-dds" network-workgroup
 make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y DDS para Go2" "$bin_dir/tfg-go2-ethernet" network-wired
 make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
+make_desktop tfg-go2-camera-view.desktop "TFG Go2 Camera View" "Visor automatico de camara ROS del Go2" "$bin_dir/tfg-go2-camera-view" camera-photo
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 

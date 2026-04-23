@@ -38,6 +38,7 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG Lab DDS
 - TFG Go2 Ethernet
 - TFG Go2 ROS Shell
+- TFG Go2 Camera View
 
 ## 2. Modo laboratorio DDS
 
@@ -84,6 +85,14 @@ ArUco:
 El icono `TFG ArUco Camera` ejecuta ese segundo comando: selecciona la primera camara `/dev/video*`, arranca `usb_cam`, arranca `aruco_ros single` y abre `rqt_image_view` sobre `/image_raw` si estas en escritorio Ubuntu local. Por SSH solo deja log y no abre visor grafico.
 
 El icono `TFG ArUco ROS Topic` usa una imagen ROS ya publicada. Por defecto escucha `/image_raw` y `/camera_info`; puedes cambiarlo con `TFG_ARUCO_IMAGE_TOPIC` y `TFG_ARUCO_CAMERA_INFO_TOPIC`.
+
+Para descubrir automaticamente topicos de camara del Go2 real:
+
+```bash
+source ./scripts/source_unitree_go2_env.sh
+./scripts/find_go2_camera_topics.sh
+./scripts/go2_camera_view.sh
+```
 
 Si quieres fijar una camara concreta:
 

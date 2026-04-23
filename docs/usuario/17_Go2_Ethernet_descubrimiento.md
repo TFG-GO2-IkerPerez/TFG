@@ -22,6 +22,133 @@ cd ~/TFG/TFG
 
 Puede quedar `WARN` en NVIDIA o Tailscale. Eso no bloquea Ethernet Go2.
 
+## Receta exacta de laboratorio desde cero
+
+Usa esta secuencia cuando estes desconectado del cable del Go2 y quieras llegar hasta ver camara.
+
+### A. Conectarte primero al Ubuntu por WiFi
+
+Desde tu PC:
+
+```bash
+ssh tfgold@10.175.73.172
+```
+
+En la Ubuntu:
+
+```bash
+cd ~/TFG/TFG
+./scripts/update_host_repos.sh
+./scripts/install_ubuntu_desktop_launchers.sh
+```
+
+### B. Conectar el cable Ethernet al Go2
+
+Conecta el Ethernet entre el PC Ubuntu y el Go2. No hace falta DHCP.
+
+Comprueba que la interfaz existe:
+
+```bash
+ip -brief addr show enp2s0
+```
+
+Si la interfaz correcta no es `enp2s0`, mira las cableadas:
+
+```bash
+ip -brief link | grep -E '^(en|eth)'
+```
+
+### C. Preparar IP, DDS y descubrimiento
+
+Comando recomendado para este laboratorio:
+
+```bash
+cd ~/TFG/TFG
+TFG_SUDO_PASSWORD=0000 ./scripts/preflight_go2_ethernet.sh --interface enp2s0
+```
+
+Aceptacion minima:
+
+- `enp2s0 tiene enlace fisico activo`
+- ping a `192.168.123.18` o `192.168.123.161` en `PASS`
+- `doctor_ros_lab_network` en `PASS`
+- `Workspace Unitree ROS2 cargado` en `PASS`
+
+Si aparece `no muestra carrier activo`, no sigas con ROS: revisa cable, puerto, robot encendido o interfaz incorrecta.
+
+### D. Abrir entorno Go2
+
+```bash
+source ./scripts/source_unitree_go2_env.sh
+echo "$RMW_IMPLEMENTATION"
+echo "$CYCLONEDDS_URI"
+echo "${ROS_LOCALHOST_ONLY:-<unset>}"
+```
+
+Debe salir:
+
+```text
+rmw_cyclonedds_cpp
+file:///home/tfgold/.config/tfg/cyclonedds-lab.xml
+<unset>
+```
+
+### E. Buscar camara publicada por ROS2
+
+```bash
+./scripts/find_go2_camera_topics.sh --timeout 15
+```
+
+Si encuentra un `sensor_msgs/msg/Image`, abre visor:
+
+```bash
+./scripts/go2_camera_view.sh
+```
+
+Desde escritorio Ubuntu local tambien puedes usar el icono:
+
+```text
+TFG Go2 Camera View
+```
+
+Para ArUco sobre ese topico, copia el comando que imprime `find_go2_camera_topics.sh`, o usa este si el topico es `/image_raw`:
+
+```bash
+./scripts/smoke_aruco_basic.sh --image-topic /image_raw --camera-info-topic /camera_info --view --timeout 300
+```
+
+Icono equivalente para el caso por defecto:
+
+```text
+TFG ArUco ROS Topic
+```
+
+### F. Si no hay topicos de camara ROS2
+
+Esto no significa que el cable este mal. El Go2 puede exponer la camara frontal mediante el SDK de Unitree y no como topico ROS2 directo.
+
+Primero confirma red:
+
+```bash
+ping -c 3 192.168.123.18
+ping -c 3 192.168.123.161
+```
+
+Despues confirma si hay cualquier topico DDS/ROS:
+
+```bash
+timeout -s INT -k 2 15 ros2 topic list
+```
+
+Si hay ping pero no hay imagen ROS, el siguiente camino es el cliente de camara frontal de Unitree SDK:
+
+```bash
+cd ~/TFG/TFG/.deps/unitree/unitree_sdk2_python
+python3 example/go2/front_camera/camera_opencv.py enp2s0
+```
+
+Ese camino requiere las dependencias Python de Unitree (`unitree_sdk2py`, `cyclonedds`, `opencv-python`). Si falla por importaciones, no es un fallo de Ethernet: falta cerrar la instalacion Python del SDK.
+
 ## 1. Identificar la interfaz Ethernet
 
 Conecta el cable y ejecuta:
