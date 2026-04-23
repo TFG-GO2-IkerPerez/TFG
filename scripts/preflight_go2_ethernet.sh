@@ -187,9 +187,9 @@ phase "Descubrimiento ROS2/DDS"
 topics_log="$BOOTSTRAP_LOG_DIR/ros2_topic_list.log"
 nodes_log="$BOOTSTRAP_LOG_DIR/ros2_node_list.log"
 set +e
-timeout --foreground "$discovery_timeout" ros2 topic list >"$topics_log" 2>&1
+timeout -s KILL "$discovery_timeout" ros2 topic list >"$topics_log" 2>&1
 topics_rc=$?
-timeout --foreground "$discovery_timeout" ros2 node list >"$nodes_log" 2>&1
+timeout -s KILL "$discovery_timeout" ros2 node list >"$nodes_log" 2>&1
 nodes_rc=$?
 set -e
 
