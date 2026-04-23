@@ -10,18 +10,18 @@ Estado revisado el **2026-04-23**.
 - El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas oficiales ya es gobernable.
 - El simulador oficial inmediato sigue siendo el stack mock contractual.
 - El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
-- Ubuntu 22.04 nativo ya no esta solo "preparado": la primera ola estable del host personal queda cerrada con ROS base, Gazebo, `rosbag2`, doctors y bundle.
+- Ubuntu 22.04 nativo ya no esta solo "preparado": queda con base fria portable, orquestador caliente, ROS base, Gazebo, `rosbag2`, Nav2/MoveIt/ArUco, doctors y bundle.
 - `hw-release`, `Go2W` y `D1` siguen fuera de cierre hasta prueba fisica.
 
 ## Fase actual
 
-Fase actual: **host Ubuntu nativo cerrado como workstation ROS base, sin hardware real**.
+Fase actual: **host Ubuntu nativo cerrado como workstation ROS/simulacion portable, sin hardware real**.
 
 Esto significa:
 
 - el flujo HRI temprano ya es repetible;
 - el stack produce campanas mock, metricas y bundles;
-- el cierre serio inmediato del host nativo ya esta hecho;
+- el cierre serio inmediato del host nativo ya esta hecho y es migrable;
 - el siguiente cierre serio esta en laboratorio, DDS real y robot.
 
 ## Matriz por host
@@ -67,22 +67,30 @@ Esto significa:
 
 ### F5. Ubuntu nativo, ROS base y host visual
 
-- Estado: **cerrada para uso base**
+- Estado: **cerrada para uso base y migracion portable**
 - Ya implementado:
   - `scripts/usb/tfg-cold-ssh.sh`
   - `scripts/usb/tfg-cold-start-v2.sh`
+  - `base fria/00-preparar-acceso.sh`
+  - `base fria/01-instalar-stack-tfg.sh`
+  - `scripts/tfg_ubuntu_workstation.sh`
   - `bootstrap_native_tfg.sh`
   - `update_host_repos.sh`
   - `source_ros_env.sh`
   - `doctor_bootstrap_ready.sh`
+  - `bootstrap_ubuntu_tailscale.sh`
+  - `doctor_tailscale_access.sh`
+  - `bootstrap_ubuntu_nvidia.sh`
+  - `doctor_ubuntu_nvidia.sh`
   - `rosbag_record.sh`
   - `rosbag_info.sh`
   - `rosbag_play.sh`
   - tutorial `10_Ubuntu_22_04_Desktop_nativo.md`
   - guia `13_ROS2_Gazebo_rosbag.md`
 - Sigue pendiente:
-  - preflight DDS real en red de laboratorio
-  - validacion de GUI local y simulacion ampliada en la maquina final de laboratorio
+  - login Tailscale si no se proporciona `TAILSCALE_AUTHKEY`
+  - activacion NVIDIA real cuando el host no arranque con `nomodeset`
+  - validacion en una maquina final con GPU sana
 
 ### F6. Adaptadores reales `Go2W` y `D1`
 
@@ -96,7 +104,7 @@ Esto significa:
 
 ### F8. Simulacion ampliada y herramientas de robotica
 
-- Estado: **preparada por scripts, pendiente de validacion en host**
+- Estado: **preparada por scripts y validada en host personal en modo headless**
 - Alcance previsto:
   - `nav2` para planificar y ejecutar rutas sobre mapa
   - `MoveIt` para agarre basico y posicionamiento del brazo
@@ -107,6 +115,9 @@ Esto significa:
   - `doctor_ubuntu_robotics_tools.sh`
   - `smoke_ubuntu_gui_local.sh`
   - `smoke_nav2_sim.sh`
+  - `smoke_moveit_basic.sh`
+  - `smoke_aruco_basic.sh`
+  - `install_ubuntu_desktop_launchers.sh`
 - Politica de host: esta fase se hara en Ubuntu nativo, no en Windows como camino principal.
 
 ### F9. Observabilidad y evidencia para memoria
@@ -151,5 +162,6 @@ Esto significa:
 1. seguir iterando en Windows con campanas mock y bundles,
 2. mantener la Ubuntu nativa con `update_host_repos.sh` y `doctor_bootstrap_ready.sh`,
 3. validar localmente `rviz2`, `gazebo/gz` y `rosbag2`,
-4. abrir despues la fase `nav2 + MoveIt + ArUco`,
-5. llevar luego el stack a DDS real, `hw-release` y adaptadores reales.
+4. usar `tfg_ubuntu_workstation.sh validate` y `smoke --headless` como rutina de host,
+5. validar en maquina nueva con mejor GPU,
+6. llevar luego el stack a DDS real, `hw-release` y adaptadores reales.

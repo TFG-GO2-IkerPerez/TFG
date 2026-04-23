@@ -12,36 +12,44 @@ Si vas a trabajar en **Windows + WSL2 + Docker Desktop**, usa la guia separada:
 
 - la administracion diaria del host se puede hacer por SSH;
 - la GUI oficial del proyecto (`rviz2`, `gazebo`, `gz sim`) se usa **localmente en Ubuntu**, no por SSH;
-- el cold-flow solo prepara el host y clona los repos;
-- el uso diario del stack se hace despues desde el repo clonado.
+- la base fria oficial son dos scripts versionados en `base fria/`;
+- despues de clonar los repos, manda el orquestador caliente `scripts/tfg_ubuntu_workstation.sh`.
 
 ## Fase 1. Cold SSH
 
-### Preparar los dos lanzadores en Windows
+### Preparar la carpeta `base fria` en Windows
 
 ```powershell
-cd C:\TFG\LOCAL\LOCALTFG
-Copy-Item .\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
-Copy-Item .\scripts\usb\tfg-cold-start-v2.sh $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh
+cd C:\TFG\TFG
+.\scripts\export_base_fria.ps1
 ```
 
-### Ejecutar `tfg-cold-ssh.sh` en la Ubuntu nueva
+Copia `C:\TFG\base fria` a un USB o a la Ubuntu nueva.
+
+### Ejecutar `00-preparar-acceso.sh` en la Ubuntu nueva
 
 Con el pendrive conectado:
 
 ```bash
-bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
+bash "/media/$USER/<nombre-del-pendrive>/base fria/00-preparar-acceso.sh"
 ```
 
 Ese script deja solo la capa minima de acceso:
 
 - `openssh-server`
 - `ufw`
+- Tailscale instalado
 - clave publica SSH si la pegas
 - `PasswordAuthentication yes` temporal
 - `PermitRootLogin no`
 - `AllowUsers <tu_usuario>`
 - resumen con IP LAN y fingerprint SSH
+
+Tailscale no bloquea el flujo:
+
+- con `TAILSCALE_AUTHKEY`, intenta login automatico;
+- sin auth key, Enter lo salta y deja `PENDING`;
+- escribiendo `login`, abre URL interactiva con timeout.
 
 ## Fase 2. Bootstrap del host
 
@@ -58,19 +66,18 @@ ssh-keygen -R <ip-del-host>
 ssh <usuario_ubuntu>@<ip-del-host>
 ```
 
-### Subir y lanzar `tfg-cold-start-v2.sh`
+### Lanzar `01-instalar-stack-tfg.sh`
 
-Desde Windows:
-
-```powershell
-scp $env:USERPROFILE\Desktop\tfg-cold-start-v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg-cold-start-v2.sh
-ssh <usuario_ubuntu>@<ip-lan>
-```
-
-Ya dentro de Ubuntu:
+Desde donde tengas la carpeta `base fria` en Ubuntu:
 
 ```bash
-bash ~/tfg-cold-start-v2.sh
+bash "base fria/01-instalar-stack-tfg.sh"
+```
+
+Si ya existe en la ruta exportada:
+
+```bash
+bash "$HOME/TFG/base fria/01-instalar-stack-tfg.sh"
 ```
 
 ### Completar `gh auth login`
@@ -98,8 +105,7 @@ La rutina corta para una Ubuntu ya preparada es:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/update_host_repos.sh
-./scripts/doctor_bootstrap_ready.sh
+./scripts/tfg_ubuntu_workstation.sh validate
 ```
 
 Si quieres anadir tambien la pasada mock:
@@ -146,23 +152,34 @@ La guia diaria corta de ROS, Gazebo y rosbag queda en:
 
 - [13_ROS2_Gazebo_rosbag.md](13_ROS2_Gazebo_rosbag.md)
 
-## Que hace `tfg-cold-start-v2.sh`
+## Que hace el orquestador caliente
 
-Ese lanzador no reconfigura SSH. La capa SSH queda separada en `tfg-cold-ssh.sh`.
+El flujo frio no debe absorber logica pesada. Una vez clonado el repo, se usa:
 
-El v2:
+```bash
+cd ~/TFG/TFG
+./scripts/tfg_ubuntu_workstation.sh setup
+./scripts/tfg_ubuntu_workstation.sh validate
+./scripts/tfg_ubuntu_workstation.sh smoke --headless
+```
+
+`setup`:
 
 - instala la base APT comun del host;
-- instala GitHub CLI;
-- instala Docker Engine y plugins;
-- ejecuta `gh auth login`;
-- configura identidad Git global;
-- clona o actualiza `LOCALTFG` en `~/TFG/LOCAL/LOCALTFG`;
-- clona o actualiza `TFG` en `~/TFG/TFG`;
-- ejecuta el bootstrap comun desde el repo clonado;
-- en el repo privado `LOCALTFG`, lanza despues la extension `PRIVADO/`.
+- configura Tailscale si hay auth key o login interactivo;
+- prepara NVIDIA de forma segura sin tocar GRUB ni reiniciar;
+- instala ROS/Gazebo/Nav2/MoveIt/ArUco;
+- instala launchers de escritorio;
+- prepara DDS de laboratorio;
+- exporta `~/TFG/base fria`.
 
-No debe absorber logica pesada de simulacion, DDS, `rosbag`, `nav2`, `MoveIt` o laboratorio.
+`validate` ejecuta doctors. `smoke` ejecuta rosbag, ArUco, MoveIt y Nav2 headless.
+
+El modo GUI solo se usa localmente:
+
+```bash
+./scripts/tfg_ubuntu_workstation.sh smoke --gui-local
+```
 
 ## Rutas que deben existir al terminar
 
@@ -183,9 +200,16 @@ SSH frio:
 Cold start v2:
 
 ```text
-~/.local/state/tfg-cold-start/logs/
-~/.local/state/tfg-cold-start/latest/tfg_cold_start_summary.txt
-~/.local/state/tfg-cold-start/latest/tfg_cold_start_summary.json
+~/.local/state/tfg-cold-stack/logs/
+~/.local/state/tfg-cold-stack/latest/tfg_cold_stack_summary.txt
+```
+
+Orquestador caliente:
+
+```text
+~/TFG/TFG/var/workstation_logs/
+~/TFG/TFG/var/host_audit/latest/tfg_ubuntu_workstation_summary.txt
+~/TFG/TFG/var/host_audit/latest/tfg_ubuntu_workstation_summary.json
 ```
 
 Doctor unificado:

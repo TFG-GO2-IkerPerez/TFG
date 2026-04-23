@@ -46,6 +46,8 @@ var/moveit_logs/*
 !var/moveit_logs/.gitkeep
 var/aruco_examples/*
 !var/aruco_examples/.gitkeep
+var/workstation_logs/*
+!var/workstation_logs/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*

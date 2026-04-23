@@ -15,6 +15,12 @@ cd ~/TFG/TFG
 ./scripts/bootstrap_ubuntu_robotics_tools.sh
 ```
 
+En una workstation nueva tambien puedes dejar que lo haga el orquestador:
+
+```bash
+./scripts/tfg_ubuntu_workstation.sh setup --headless
+```
+
 Ese paso instala:
 
 - `navigation2`
@@ -40,6 +46,12 @@ En esta fase, el alcance queda asi:
 ```bash
 cd ~/TFG/TFG
 ./scripts/doctor_ubuntu_robotics_tools.sh
+```
+
+Validacion agrupada:
+
+```bash
+./scripts/tfg_ubuntu_workstation.sh validate
 ```
 
 La salida debe dejar visibles al menos:
@@ -86,6 +98,12 @@ Si quieres un smoke acotado y autocerrado:
 
 ```bash
 ./scripts/smoke_nav2_sim.sh --timeout 45
+```
+
+Smoke agrupado sin GUI:
+
+```bash
+./scripts/tfg_ubuntu_workstation.sh smoke --headless
 ```
 
 Si quieres arrancar la variante con `slam_toolbox`:

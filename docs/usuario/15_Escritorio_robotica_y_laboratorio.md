@@ -15,6 +15,12 @@ cd ~/TFG/TFG
 ./scripts/install_ubuntu_desktop_launchers.sh
 ```
 
+Tambien se instalan desde el orquestador:
+
+```bash
+./scripts/tfg_ubuntu_workstation.sh setup --headless
+```
+
 Instala accesos directos en el escritorio y en el menu de aplicaciones:
 
 - TFG ROS Shell
@@ -81,3 +87,20 @@ source ./scripts/source_ros_lab_env.sh
 ```
 
 No uses `ROS_LOCALHOST_ONLY=1` con el Go2, el brazo D1 ni equipos externos.
+
+## 5. NVIDIA y GUI local
+
+La deteccion NVIDIA queda preparada por:
+
+```bash
+./scripts/bootstrap_ubuntu_nvidia.sh --mode auto-safe
+./scripts/doctor_ubuntu_nvidia.sh
+```
+
+Politica:
+
+- se usa el driver recomendado por `ubuntu-drivers`;
+- no se edita GRUB;
+- no se fuerza reinicio;
+- si hay `nomodeset`, Secure Boot pendiente, MOK o hardware viejo, el estado queda `WARN/PENDING`;
+- la GUI se valida solo en escritorio Ubuntu con `./scripts/tfg_ubuntu_workstation.sh smoke --gui-local`.

@@ -3,14 +3,12 @@
 ## Prioridad inmediata
 
 1. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
-2. validar a diario con `./scripts/doctor_bootstrap_ready.sh`,
-3. trabajar localmente con `source ./scripts/source_ros_env.sh`,
-4. usar `rviz2`, `Gazebo/gz` y `rosbag2` como base diaria,
-5. ejecutar `./scripts/bootstrap_ubuntu_robotics_tools.sh`,
-6. validar con `./scripts/doctor_ubuntu_robotics_tools.sh`,
-7. cerrar la GUI local con `./scripts/smoke_ubuntu_gui_local.sh --timeout 8`,
-8. abrir `./scripts/smoke_nav2_sim.sh`,
-9. despues pasar a `MoveIt`, `Aruco`, DDS real y mas tarde `hw-release`.
+2. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate`,
+3. smoke headless con `./scripts/tfg_ubuntu_workstation.sh smoke --headless`,
+4. trabajar localmente con `source ./scripts/source_ros_env.sh`,
+5. usar `rviz2`, `Gazebo/gz` y `rosbag2` como base diaria,
+6. cerrar GUI local con `./scripts/tfg_ubuntu_workstation.sh smoke --gui-local`,
+7. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
@@ -20,6 +18,8 @@
 - usar `doctor_bootstrap_ready.sh` como validacion Linux corta,
 - usar `rosbag_record.sh`, `rosbag_info.sh` y `rosbag_play.sh` como capa minima de evidencia ROS en Ubuntu,
 - usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
+- usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
+- usar `doctor_tailscale_access.sh` como evidencia VPN, aceptando `WARN/PENDING` si no hay login,
 - mantener bundle y metricas como evidencia minima.
 
 ## Bloque de laboratorio inmediato
@@ -29,4 +29,5 @@
 - primera bag `rosbag2` grabada y reproducida,
 - preflight DDS ejecutado,
 - interfaz de CycloneDDS fijada si hace falta,
+- `ROS_LOCALHOST_ONLY` desactivado,
 - primera validacion real del camino nativo.

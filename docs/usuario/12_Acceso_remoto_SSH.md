@@ -4,31 +4,33 @@
 
 Dejar una Ubuntu 22.04 nueva accesible por SSH desde otro PC con una capa publica, minima y neutra.
 
-Esta guia cubre solo SSH basico. El flujo completo de maquina nueva vive en:
+Esta guia cubre SSH y la capa VPN opcional. El flujo completo de maquina nueva vive en:
 
 - [10_Ubuntu_22_04_Desktop_nativo.md](10_Ubuntu_22_04_Desktop_nativo.md)
+- [16_Base_fria_migracion.md](16_Base_fria_migracion.md)
 
 ## Flujo recomendado
 
-1. ejecutar `tfg-cold-ssh.sh` localmente en la Ubuntu nueva;
+1. ejecutar `base fria/00-preparar-acceso.sh` localmente en la Ubuntu nueva;
 2. anotar la IP LAN y el fingerprint;
-3. entrar por SSH desde Windows;
-4. si el objetivo es dejar la maquina completa, seguir con `tfg-cold-start-v2.sh`;
-5. desactivar password solo cuando la clave publica ya funcione.
+3. si hay auth key, dejar Tailscale autenticado; si no, saltarlo con Enter;
+4. entrar por SSH desde Windows;
+5. si el objetivo es dejar la maquina completa, seguir con `base fria/01-instalar-stack-tfg.sh`;
+6. desactivar password solo cuando la clave publica ya funcione.
 
 ## Script soportado
 
 Desde el repo:
 
 ```powershell
-cd C:\TFG\LOCAL\LOCALTFG
-Copy-Item .\scripts\usb\tfg-cold-ssh.sh $env:USERPROFILE\Desktop\tfg-cold-ssh.sh
+cd C:\TFG\TFG
+.\scripts\export_base_fria.ps1
 ```
 
 En la Ubuntu nueva:
 
 ```bash
-bash /media/$USER/<nombre-del-pendrive>/tfg-cold-ssh.sh
+bash "/media/$USER/<nombre-del-pendrive>/base fria/00-preparar-acceso.sh"
 ```
 
 Ese lanzador deja:
@@ -39,6 +41,23 @@ Ese lanzador deja:
 - `AllowUsers <usuario>`;
 - `PasswordAuthentication yes` temporal;
 - clave publica instalada si la pegas durante el arranque.
+- Tailscale instalado y opcionalmente autenticado.
+
+## Tailscale
+
+Variables:
+
+```bash
+export TAILSCALE_AUTHKEY='<auth-key-efimera>'
+export TFG_TAILSCALE_ACCEPT_DNS=false
+```
+
+Sin auth key, el script pregunta:
+
+- Enter: saltar y continuar;
+- `login`: abrir login interactivo con timeout.
+
+La cuenta no se hardcodea. Depende del login o de la auth key usada.
 
 ## Conexion desde Windows
 
@@ -82,7 +101,7 @@ ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_ed25519 -N ""
 Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub
 ```
 
-Pega esa linea completa cuando `tfg-cold-ssh.sh` la pida.
+Pega esa linea completa cuando `00-preparar-acceso.sh` la pida.
 
 ## Cierre correcto
 
