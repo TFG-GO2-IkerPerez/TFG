@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/bootstrap_common.sh"
+prepare_log_dir "$repo_root/var/go2_ethernet_logs"
+
+interface=""
+auto_interface="false"
+host_cidr="${TFG_GO2_HOST_CIDR:-}"
+robot_ip="${TFG_GO2_ROBOT_IP:-}"
+domain_id="${ROS_DOMAIN_ID:-0}"
+discovery_timeout="${TFG_GO2_DISCOVERY_TIMEOUT:-12}"
+open_ufw="false"
+
+usage() {
+  cat <<EOF
+Uso:
+  ./scripts/preflight_go2_ethernet.sh --interface IFACE [opciones]
+  ./scripts/preflight_go2_ethernet.sh --auto [opciones]
+
+Opciones:
+  --interface IFACE          Interfaz Ethernet conectada al Go2, por ejemplo enp3s0.
+  --auto                    Intenta elegir una interfaz Ethernet activa.
+  --host-cidr CIDR          IP temporal del PC en esa NIC, por ejemplo 192.168.123.51/24.
+  --robot-ip IP             IP conocida del Go2 para ping/ARP, por ejemplo 192.168.123.18.
+  --domain ID               ROS_DOMAIN_ID. Default: $domain_id
+  --timeout SEGUNDOS        Timeout de descubrimiento ROS2. Default: $discovery_timeout
+  --open-ufw                Abre reglas UDP multicast en UFW para esa interfaz.
+
+Notas:
+  - No persiste cambios de IP. --host-cidr usa ip addr add temporal.
+  - No arranca control del robot; solo prepara DDS y comprueba descubrimiento.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --interface)
+      [[ $# -ge 2 ]] || { echo "Falta valor para --interface" >&2; exit 1; }
+      interface="$2"
+      shift 2
+      ;;
+    --auto)
+      auto_interface="true"
+      shift
+      ;;
+    --host-cidr)
+      [[ $# -ge 2 ]] || { echo "Falta valor para --host-cidr" >&2; exit 1; }
+      host_cidr="$2"
+      shift 2
+      ;;
+    --robot-ip)
+      [[ $# -ge 2 ]] || { echo "Falta valor para --robot-ip" >&2; exit 1; }
+      robot_ip="$2"
+      shift 2
+      ;;
+    --domain)
+      [[ $# -ge 2 ]] || { echo "Falta valor para --domain" >&2; exit 1; }
+      domain_id="$2"
+      shift 2
+      ;;
+    --timeout)
+      [[ $# -ge 2 ]] || { echo "Falta valor para --timeout" >&2; exit 1; }
+      discovery_timeout="$2"
+      shift 2
+      ;;
+    --open-ufw)
+      open_ufw="true"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Argumento no reconocido: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+pick_ethernet_interface() {
+  local candidate
+  for candidate in /sys/class/net/en* /sys/class/net/eth*; do
+    [[ -e "$candidate" ]] || continue
+    local name
+    name="$(basename "$candidate")"
+    [[ "$name" == "lo" ]] && continue
+    if [[ -f "$candidate/carrier" ]] && [[ "$(cat "$candidate/carrier" 2>/dev/null || echo 0)" == "1" ]]; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  for candidate in /sys/class/net/en* /sys/class/net/eth*; do
+    [[ -e "$candidate" ]] || continue
+    basename "$candidate"
+    return 0
+  done
+  return 1
+}
+
+phase "Preflight Go2 por Ethernet"
+
+if [[ "$auto_interface" == "true" && -z "$interface" ]]; then
+  if interface="$(pick_ethernet_interface)"; then
+    pass "Interfaz Ethernet elegida: $interface"
+  else
+    fail "No se encontro interfaz Ethernet. Conecta cable o usa --interface IFACE."
+    write_summary_files "$repo_root/var/host_audit/latest" "go2_ethernet_summary"
+    exit 1
+  fi
+fi
+
+if [[ -z "$interface" ]]; then
+  echo "Debes indicar --interface IFACE o --auto." >&2
+  usage >&2
+  exit 1
+fi
+
+if ! ip link show "$interface" >/dev/null 2>&1; then
+  fail "La interfaz no existe: $interface"
+  ip -brief link >&2 || true
+  write_summary_files "$repo_root/var/host_audit/latest" "go2_ethernet_summary"
+  exit 1
+fi
+
+pass "Interfaz objetivo: $interface"
+ip -brief addr show "$interface" || true
+
+phase "Activando interfaz"
+run_root ip link set "$interface" up
+
+if [[ -n "$host_cidr" ]]; then
+  phase "Configurando IP temporal del PC"
+  if ip -brief addr show "$interface" | grep -Fq "$host_cidr"; then
+    pass "$host_cidr ya esta en $interface."
+  else
+    run_root ip addr add "$host_cidr" dev "$interface"
+    pending "IP temporal anadida: $host_cidr en $interface. Se pierde al reiniciar o desconectar."
+  fi
+fi
+
+if [[ "$open_ufw" == "true" ]] && command -v ufw >/dev/null 2>&1; then
+  phase "Abriendo multicast en UFW para $interface"
+  run_root ufw allow in on "$interface" proto udp to 224.0.0.0/4 || true
+  run_root ufw allow out on "$interface" proto udp to 224.0.0.0/4 || true
+  run_root ufw reload || true
+  pass "Reglas UFW solicitadas aplicadas o ya existentes."
+fi
+
+run_step "configure_ros_lab_network_go2" "$repo_root/scripts/configure_ros_lab_network.sh" --interface "$interface" --domain "$domain_id"
+
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_ros_lab_env.sh"
+
+run_step "doctor_ros_lab_network" "$repo_root/scripts/doctor_ros_lab_network.sh"
+
+if [[ -n "$robot_ip" ]]; then
+  phase "Ping/ARP robot"
+  if ping -c 2 -W 2 "$robot_ip"; then
+    pass "Robot responde por ping: $robot_ip"
+  else
+    warn "No hay ping a $robot_ip. Puede estar apagado, en otra IP, bloqueando ICMP o sin ruta."
+  fi
+  ip neigh show dev "$interface" | grep -F "$robot_ip" || true
+fi
+
+phase "Descubrimiento ROS2/DDS"
+topics_log="$BOOTSTRAP_LOG_DIR/ros2_topic_list.log"
+nodes_log="$BOOTSTRAP_LOG_DIR/ros2_node_list.log"
+set +e
+timeout --foreground "$discovery_timeout" ros2 topic list >"$topics_log" 2>&1
+topics_rc=$?
+timeout --foreground "$discovery_timeout" ros2 node list >"$nodes_log" 2>&1
+nodes_rc=$?
+set -e
+
+printf 'Topics log: %s\n' "$topics_log"
+printf 'Nodes log:  %s\n' "$nodes_log"
+
+if [[ "$topics_rc" -eq 0 && -s "$topics_log" ]]; then
+  pass "ros2 topic list devolvio topicos."
+  sed -n '1,40p' "$topics_log"
+else
+  warn "No se vieron topicos ROS2 durante ${discovery_timeout}s. Revisa interfaz, ROS_DOMAIN_ID, cable, firewall y estado del Go2."
+  sed -n '1,40p' "$topics_log" || true
+fi
+
+if [[ "$nodes_rc" -eq 0 && -s "$nodes_log" ]]; then
+  pass "ros2 node list devolvio nodos."
+  sed -n '1,40p' "$nodes_log"
+else
+  warn "No se vieron nodos ROS2 durante ${discovery_timeout}s."
+  sed -n '1,40p' "$nodes_log" || true
+fi
+
+phase "Resumen Go2 Ethernet"
+cat <<EOF
+Interfaz:         $interface
+Host CIDR:        ${host_cidr:-no configurado por script}
+Robot IP:         ${robot_ip:-no indicado}
+ROS_DOMAIN_ID:    $ROS_DOMAIN_ID
+RMW:              $RMW_IMPLEMENTATION
+CYCLONEDDS_URI:   ${CYCLONEDDS_URI:-}
+ROS_LOCALHOST_ONLY:${ROS_LOCALHOST_ONLY:-<unset>}
+Logs:             $BOOTSTRAP_LOG_DIR
+EOF
+
+write_summary_files "$repo_root/var/host_audit/latest" "go2_ethernet_summary"
+bootstrap_exit_code
+exit $?

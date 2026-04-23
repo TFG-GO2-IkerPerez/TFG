@@ -11,6 +11,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [14 Nav2 y simulacion local](14_Nav2_y_simulacion_local.md): fase 2 de Ubuntu nativo con TurtleBot3 y Nav2.
 - [15 Escritorio robotica y laboratorio](15_Escritorio_robotica_y_laboratorio.md): iconos, launchers y modo laboratorio.
 - [16 Base fria migracion](16_Base_fria_migracion.md): dos scripts frios y orquestador caliente para Ubuntu nueva.
+- [17 Go2 Ethernet descubrimiento](17_Go2_Ethernet_descubrimiento.md): conexion cableada al Go2 y descubrimiento DDS desde Ubuntu.
 
 ## Referencias de trabajo
 

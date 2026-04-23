@@ -82,6 +82,7 @@ Esto significa:
   - `doctor_tailscale_access.sh`
   - `bootstrap_ubuntu_nvidia.sh`
   - `doctor_ubuntu_nvidia.sh`
+  - `preflight_go2_ethernet.sh`
   - `rosbag_record.sh`
   - `rosbag_info.sh`
   - `rosbag_play.sh`
@@ -91,6 +92,7 @@ Esto significa:
   - login Tailscale si no se proporciona `TAILSCALE_AUTHKEY`
   - activacion NVIDIA real cuando el host no arranque con `nomodeset`
   - validacion en una maquina final con GPU sana
+  - prueba fisica de Go2 conectado por Ethernet
 
 ### F6. Adaptadores reales `Go2W` y `D1`
 

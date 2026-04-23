@@ -35,6 +35,7 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG ArUco Markers
 - TFG ArUco Camera
 - TFG Lab DDS
+- TFG Go2 Ethernet
 
 ## 2. Modo laboratorio DDS
 
@@ -87,6 +88,16 @@ source ./scripts/source_ros_lab_env.sh
 ```
 
 No uses `ROS_LOCALHOST_ONLY=1` con el Go2, el brazo D1 ni equipos externos.
+
+Para cable Ethernet directo con el Go2:
+
+```bash
+./scripts/preflight_go2_ethernet.sh --interface <interfaz> --host-cidr <ip-pc/cidr> --robot-ip <ip-go2>
+```
+
+Guia completa:
+
+- [17_Go2_Ethernet_descubrimiento.md](17_Go2_Ethernet_descubrimiento.md)
 
 ## 5. NVIDIA y GUI local
 

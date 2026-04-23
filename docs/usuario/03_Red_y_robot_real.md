@@ -4,6 +4,10 @@
 
 Esta pagina aplica a Ubuntu 22.04 nativo. No aplica a Windows Docker Desktop.
 
+Para conexion directa por cable al Go2, usa tambien:
+
+- [17_Go2_Ethernet_descubrimiento.md](17_Go2_Ethernet_descubrimiento.md)
+
 ## Politica
 
 - `hw` y `hw-release` solo se homologan en Ubuntu nativo.
@@ -69,6 +73,18 @@ sudo ufw reload
 ```bash
 python3 tools/network/render_cyclonedds_config.py --interface <tu-interfaz-real> --output ~/cyclonedds.xml --overwrite
 export CYCLONEDDS_URI="file://$HOME/cyclonedds.xml"
+```
+
+Para Go2 por Ethernet, el helper recomendado es:
+
+```bash
+./scripts/preflight_go2_ethernet.sh --interface <interfaz-ethernet> --host-cidr <ip-pc/cidr> --robot-ip <ip-robot>
+```
+
+Ejemplo tipico si el laboratorio confirma la red `192.168.123.0/24`:
+
+```bash
+./scripts/preflight_go2_ethernet.sh --interface enp3s0 --host-cidr 192.168.123.51/24 --robot-ip 192.168.123.18
 ```
 
 ## Auditoria nativa recomendada

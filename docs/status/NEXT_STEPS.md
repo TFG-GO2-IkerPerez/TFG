@@ -8,7 +8,8 @@
 4. trabajar localmente con `source ./scripts/source_ros_env.sh`,
 5. usar `rviz2`, `Gazebo/gz` y `rosbag2` como base diaria,
 6. cerrar GUI local con `./scripts/tfg_ubuntu_workstation.sh smoke --gui-local`,
-7. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+7. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface> --host-cidr <ip/cidr> --robot-ip <ip-go2>`,
+8. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
@@ -20,6 +21,7 @@
 - usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
 - usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
 - usar `doctor_tailscale_access.sh` como evidencia VPN, aceptando `WARN/PENDING` si no hay login,
+- usar `preflight_go2_ethernet.sh` como evidencia de interfaz Ethernet, CycloneDDS y descubrimiento ROS2 del Go2,
 - mantener bundle y metricas como evidencia minima.
 
 ## Bloque de laboratorio inmediato

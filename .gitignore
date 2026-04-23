@@ -48,6 +48,8 @@ var/aruco_examples/*
 !var/aruco_examples/.gitkeep
 var/workstation_logs/*
 !var/workstation_logs/.gitkeep
+var/go2_ethernet_logs/*
+!var/go2_ethernet_logs/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*
