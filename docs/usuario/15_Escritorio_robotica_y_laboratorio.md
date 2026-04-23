@@ -4,30 +4,11 @@
 
 Esta fase convierte la Ubuntu nativa en una workstation grafica para ROS2:
 
-- aceleracion grafica por KMS/DRI
 - iconos de escritorio para RViz2, Gazebo, Nav2, MoveIt, ArUco, rqt y doctors
 - perfil DDS de laboratorio sin `ROS_LOCALHOST_ONLY`
 - ejemplos basicos reproducibles de Nav2, MoveIt y ArUco
 
-## 1. Aceleracion grafica
-
-Si `glxinfo -B` muestra `llvmpipe`, revisa:
-
-```bash
-cd ~/TFG/TFG
-./scripts/doctor_ubuntu_graphics_accel.sh
-```
-
-La correccion oficial es:
-
-```bash
-./scripts/configure_ubuntu_gpu_acceleration.sh --reboot
-```
-
-El reinicio es necesario porque quitar `nomodeset` solo surte efecto al arrancar
-de nuevo el kernel.
-
-## 2. Iconos de escritorio
+## 1. Iconos de escritorio
 
 ```bash
 cd ~/TFG/TFG
@@ -49,7 +30,7 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG ArUco Camera
 - TFG Lab DDS
 
-## 3. Modo laboratorio DDS
+## 2. Modo laboratorio DDS
 
 Para preparar red real:
 
@@ -67,7 +48,7 @@ Esto genera:
 
 La politica de laboratorio siempre desactiva `ROS_LOCALHOST_ONLY`.
 
-## 4. Ejemplos basicos
+## 3. Ejemplos basicos
 
 Nav2:
 
@@ -90,7 +71,7 @@ ArUco:
 ./scripts/smoke_aruco_basic.sh --camera /dev/video0 --timeout 60
 ```
 
-## 5. Antes del robot real
+## 4. Antes del robot real
 
 Ejecuta siempre:
 

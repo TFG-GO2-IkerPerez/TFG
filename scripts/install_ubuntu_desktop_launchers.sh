@@ -25,7 +25,7 @@ exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_ros_en
 
 write_wrapper tfg-doctor '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/update_host_repos.sh; ./scripts/doctor_bootstrap_ready.sh; ./scripts/doctor_ubuntu_robotics_tools.sh; ./scripts/doctor_ubuntu_graphics_accel.sh || true; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/update_host_repos.sh; ./scripts/doctor_bootstrap_ready.sh; ./scripts/doctor_ubuntu_robotics_tools.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-rviz '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
