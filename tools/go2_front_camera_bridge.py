@@ -17,7 +17,9 @@ from sensor_msgs.msg import Image
 
 from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
 from unitree_sdk2py.go2.video.video_client import VideoClient
-from unitree_sdk2py.idl.unitree_go.msg.dds_._Go2FrontVideoData_ import Go2FrontVideoData_
+from unitree_sdk2py.idl.unitree_go.msg.dds_._Go2FrontVideoData_ import (
+    Go2FrontVideoData_,
+)
 
 
 QUALITY_FIELDS = {
@@ -88,8 +90,12 @@ def parse_args(argv: Sequence[str]) -> BridgeArgs:
     parser = argparse.ArgumentParser(
         description="Bridge host-only de la camara frontal Go2 a sensor_msgs/msg/Image."
     )
-    parser.add_argument("--interface", help="Interfaz Ethernet del host, por ejemplo enp2s0.")
-    parser.add_argument("--domain", type=int, default=0, help="ROS_DOMAIN_ID / DDS domain. Default: 0")
+    parser.add_argument(
+        "--interface", help="Interfaz Ethernet del host, por ejemplo enp2s0."
+    )
+    parser.add_argument(
+        "--domain", type=int, default=0, help="ROS_DOMAIN_ID / DDS domain. Default: 0"
+    )
     parser.add_argument(
         "--mode",
         choices=("auto", "rpc", "dds"),
@@ -137,8 +143,14 @@ def parse_args(argv: Sequence[str]) -> BridgeArgs:
         default=4.0,
         help="Timeout por topico DDS candidato. Default: 4",
     )
-    parser.add_argument("--once", action="store_true", help="Publica o guarda la primera imagen y termina.")
-    parser.add_argument("--snapshot", type=Path, help="Ruta donde guardar una captura JPG/PNG.")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Publica o guarda la primera imagen y termina.",
+    )
+    parser.add_argument(
+        "--snapshot", type=Path, help="Ruta donde guardar una captura JPG/PNG."
+    )
     parser.add_argument(
         "--self-test",
         action="store_true",
@@ -182,14 +194,20 @@ def build_image_message(frame: np.ndarray, frame_id: str) -> Image:
     return msg
 
 
-def select_packet_payload(packet: Go2FrontVideoData_, preferred_quality: str) -> tuple[str, bytes]:
-    qualities = [preferred_quality] + [q for q in ("720", "360", "180") if q != preferred_quality]
+def select_packet_payload(
+    packet: Go2FrontVideoData_, preferred_quality: str
+) -> tuple[str, bytes]:
+    qualities = [preferred_quality] + [
+        q for q in ("720", "360", "180") if q != preferred_quality
+    ]
     for quality in qualities:
         field_name = QUALITY_FIELDS[quality]
         payload = getattr(packet, field_name, None)
         if payload is not None and len(payload) > 0:
             return quality, bytes(payload)
-    raise BridgeError("El paquete de video no contiene datos en ninguna calidad disponible.")
+    raise BridgeError(
+        "El paquete de video no contiene datos en ninguna calidad disponible."
+    )
 
 
 def save_snapshot(frame: np.ndarray, snapshot_path: Path) -> None:
@@ -208,7 +226,9 @@ def run_self_test() -> int:
     decoded = decode_jpeg(encoded.tobytes())
     msg = build_image_message(decoded, "go2_front_camera")
     if msg.width != 320 or msg.height != 240 or msg.encoding != "bgr8":
-        raise BridgeError("El mensaje ROS generado en self-test no tiene el formato esperado.")
+        raise BridgeError(
+            "El mensaje ROS generado en self-test no tiene el formato esperado."
+        )
     print("[PASS] Self-test del bridge Go2 completado.")
     return 0
 
@@ -279,7 +299,9 @@ def run_dds(publisher: FrontCameraPublisher, args: BridgeArgs) -> bool:
             try:
                 packet = samples.get(timeout=args.dds_probe_timeout)
             except queue.Empty:
-                print(f"[WARN] Sin frames DDS en {topic} durante {args.dds_probe_timeout}s")
+                print(
+                    f"[WARN] Sin frames DDS en {topic} durante {args.dds_probe_timeout}s"
+                )
                 continue
 
             quality, payload = select_packet_payload(packet, args.quality)
@@ -298,7 +320,9 @@ def run_dds(publisher: FrontCameraPublisher, args: BridgeArgs) -> bool:
         finally:
             subscriber.Close()
 
-    raise BridgeError("No se recibieron frames en ninguno de los topicos DDS candidatos.")
+    raise BridgeError(
+        "No se recibieron frames en ninguno de los topicos DDS candidatos."
+    )
 
 
 def run_bridge(args: BridgeArgs) -> int:

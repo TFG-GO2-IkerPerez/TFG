@@ -9,9 +9,13 @@ from dataclasses import dataclass
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Probe host-only de observabilidad Go2.")
+    parser = argparse.ArgumentParser(
+        description="Probe host-only de observabilidad Go2."
+    )
     parser.add_argument("--mode", choices=("ros", "dds"), required=True)
-    parser.add_argument("--interface", default=None, help="Interfaz Ethernet del host para DDS directo.")
+    parser.add_argument(
+        "--interface", default=None, help="Interfaz Ethernet del host para DDS directo."
+    )
     parser.add_argument("--domain", type=int, default=0)
     parser.add_argument("--timeout", type=float, default=4.0)
     return parser.parse_args()
@@ -58,7 +62,10 @@ def probe_ros(timeout_seconds: float) -> int:
     report = {
         "mode": "ros",
         "timeout": timeout_seconds,
-        "topics": {topic: {"messages": count, "visible": count > 0} for topic, count in hits.items()},
+        "topics": {
+            topic: {"messages": count, "visible": count > 0}
+            for topic, count in hits.items()
+        },
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
@@ -88,7 +95,9 @@ def make_queue(subscriber) -> queue.Queue:
 def probe_dds(interface: str | None, domain: int, timeout_seconds: float) -> int:
     from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
     from unitree_sdk2py.go2.video.video_client import VideoClient
-    from unitree_sdk2py.idl.unitree_go.msg.dds_._Go2FrontVideoData_ import Go2FrontVideoData_
+    from unitree_sdk2py.idl.unitree_go.msg.dds_._Go2FrontVideoData_ import (
+        Go2FrontVideoData_,
+    )
     from unitree_sdk2py.idl.unitree_go.msg.dds_._LowState_ import LowState_
     from unitree_sdk2py.idl.unitree_go.msg.dds_._SportModeState_ import SportModeState_
 
@@ -98,7 +107,12 @@ def probe_dds(interface: str | None, domain: int, timeout_seconds: float) -> int
         DdsProbe(
             label="sport_mode_state",
             typename=SportModeState_,
-            topics=("rt/lf/sportmodestate", "rt/sportmodestate", "/lf/sportmodestate", "/sportmodestate"),
+            topics=(
+                "rt/lf/sportmodestate",
+                "rt/sportmodestate",
+                "/lf/sportmodestate",
+                "/sportmodestate",
+            ),
         ),
         DdsProbe(
             label="low_state",
@@ -156,7 +170,7 @@ def probe_dds(interface: str | None, domain: int, timeout_seconds: float) -> int
 def main() -> int:
     args = parse_args()
     if args.mode == "ros":
-      return probe_ros(args.timeout)
+        return probe_ros(args.timeout)
     return probe_dds(args.interface, args.domain, args.timeout)
 
 
