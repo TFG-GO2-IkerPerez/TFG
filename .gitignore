@@ -42,6 +42,8 @@ var/graphics_smoke/*
 !var/graphics_smoke/.gitkeep
 var/nav2_logs/*
 !var/nav2_logs/.gitkeep
+var/moveit_logs/*
+!var/moveit_logs/.gitkeep
 var/aruco_examples/*
 !var/aruco_examples/.gitkeep
 var/cache/*
