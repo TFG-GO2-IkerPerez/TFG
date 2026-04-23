@@ -135,6 +135,7 @@ setup_workstation() {
   run_step "bootstrap_ubuntu_tailscale" "$repo_root/scripts/bootstrap_ubuntu_tailscale.sh" --login-timeout "$tailscale_login_timeout"
   run_step "bootstrap_ubuntu_nvidia" "$repo_root/scripts/bootstrap_ubuntu_nvidia.sh" --mode "$nvidia_mode"
   run_step "bootstrap_ubuntu_robotics_tools" "$repo_root/scripts/bootstrap_ubuntu_robotics_tools.sh"
+  run_step "bootstrap_go2_camera_host" "$repo_root/scripts/bootstrap_go2_camera_host.sh"
   run_step "install_ubuntu_desktop_launchers" "$repo_root/scripts/install_ubuntu_desktop_launchers.sh"
   run_step "configure_ros_lab_network" "$repo_root/scripts/configure_ros_lab_network.sh" --auto
   run_step "export_base_fria" "$repo_root/scripts/export_base_fria.sh"
@@ -144,6 +145,7 @@ validate_workstation() {
   require_ubuntu_native
   run_step "doctor_bootstrap_ready" "$repo_root/scripts/doctor_bootstrap_ready.sh"
   run_step "doctor_ubuntu_robotics_tools" "$repo_root/scripts/doctor_ubuntu_robotics_tools.sh"
+  run_step "doctor_go2_camera_host" "$repo_root/scripts/doctor_go2_camera_host.sh"
   run_step "doctor_ros_lab_network" "$repo_root/scripts/doctor_ros_lab_network.sh"
   run_step "doctor_ubuntu_nvidia" "$repo_root/scripts/doctor_ubuntu_nvidia.sh"
   run_step "doctor_tailscale_access" "$repo_root/scripts/doctor_tailscale_access.sh"

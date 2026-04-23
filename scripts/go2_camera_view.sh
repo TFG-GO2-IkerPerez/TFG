@@ -66,6 +66,8 @@ fi
 if [[ -z "$image_topic" ]]; then
   echo "[WARN] No se encontro ningun topico sensor_msgs/msg/Image."
   echo "Ejecuta: ./scripts/find_go2_camera_topics.sh"
+  echo "Si el Go2 solo expone /frontvideostream, usa:"
+  echo "  ./scripts/go2_front_camera_rviz.sh --interface enp2s0"
   exit 2
 fi
 

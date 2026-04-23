@@ -91,6 +91,28 @@ write_wrapper tfg-go2-camera-view '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_camera_view.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
+write_wrapper tfg-go2-probe '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/probe_go2_observability.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_OBSERVABILITY_TIMEOUT:-4}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
+write_wrapper tfg-go2-rviz-observability '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_unitree_go2_ros_graph_env.sh
+exec ./scripts/go2_rviz_observability.sh'
+
+write_wrapper tfg-go2-rqt-observability '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_unitree_go2_ros_graph_env.sh
+exec ./scripts/go2_rqt_observability.sh'
+
+write_wrapper tfg-go2-front-camera-rviz '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_rviz.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
+write_wrapper tfg-go2-front-camera-snapshot '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_bridge.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --once --snapshot "$HOME/TFG/TFG/var/go2_camera/front-camera-latest.jpg"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
 make_desktop() {
   local file="$1"
   local name="$2"
@@ -131,6 +153,11 @@ make_desktop tfg-lab-dds.desktop "TFG Lab DDS" "Configura CycloneDDS para labora
 make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y DDS para Go2" "$bin_dir/tfg-go2-ethernet" network-wired
 make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
 make_desktop tfg-go2-camera-view.desktop "TFG Go2 Camera View" "Visor automatico de camara ROS del Go2" "$bin_dir/tfg-go2-camera-view" camera-photo
+make_desktop tfg-go2-probe.desktop "TFG Go2 Probe" "Sonda de observabilidad ROS y DDS para el Go2" "$bin_dir/tfg-go2-probe" utilities-system-monitor
+make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz preparado para TF, odom, cloud e imagen del Go2" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
+make_desktop tfg-go2-rqt-observability.desktop "TFG Go2 rqt" "rqt preparado para la grafica ROS del Go2" "$bin_dir/tfg-go2-rqt-observability" applications-system
+make_desktop tfg-go2-front-camera-rviz.desktop "TFG Go2 Front Camera RViz" "Bridge host-only y RViz de la camara frontal del Go2" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
+make_desktop tfg-go2-front-camera-snapshot.desktop "TFG Go2 Front Camera Snapshot" "Guarda una captura de la camara frontal del Go2" "$bin_dir/tfg-go2-front-camera-snapshot" camera-video
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 

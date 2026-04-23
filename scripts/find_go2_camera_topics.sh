@@ -106,9 +106,13 @@ fi
 if [[ -n "$compressed_images" ]]; then
   echo
   echo "[WARN] Solo se han visto imagenes comprimidas. rqt puede verlas, pero aruco_ros necesita sensor_msgs/msg/Image sin comprimir."
+  echo "Si el Go2 no publica sensor_msgs/msg/Image, prueba el bridge host-only:"
+  echo "  ./scripts/go2_front_camera_rviz.sh --interface enp2s0"
   exit 3
 fi
 
 echo
-echo "[WARN] No se han visto topicos de camara. Si el ping al Go2 funciona, prueba el cliente SDK de camara frontal de Unitree."
+echo "[WARN] No se han visto topicos de camara. Si el ping al Go2 funciona, prueba el bridge host-only de camara frontal:"
+echo "  ./scripts/bootstrap_go2_camera_host.sh"
+echo "  ./scripts/go2_front_camera_rviz.sh --interface enp2s0"
 exit 2

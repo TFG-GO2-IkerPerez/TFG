@@ -39,6 +39,11 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG Go2 Ethernet
 - TFG Go2 ROS Shell
 - TFG Go2 Camera View
+- TFG Go2 Probe
+- TFG Go2 RViz
+- TFG Go2 rqt
+- TFG Go2 Front Camera RViz
+- TFG Go2 Front Camera Snapshot
 
 ## 2. Modo laboratorio DDS
 
@@ -93,6 +98,53 @@ source ./scripts/source_unitree_go2_env.sh
 ./scripts/find_go2_camera_topics.sh
 ./scripts/go2_camera_view.sh
 ```
+
+Si el Go2 no publica `sensor_msgs/msg/Image` hacia el host, prepara la pila host-only de camara frontal:
+
+```bash
+./scripts/bootstrap_go2_camera_host.sh
+./scripts/doctor_go2_camera_host.sh
+```
+
+Snapshot rapido sin GUI:
+
+```bash
+./scripts/go2_front_camera_bridge.sh --interface enp2s0 --once --snapshot ./var/go2_camera/front-camera-latest.jpg
+```
+
+RViz local con bridge host-only:
+
+```bash
+./scripts/go2_front_camera_rviz.sh --interface enp2s0
+```
+
+Ese camino no instala nada en el robot. Solo prepara el host Ubuntu para leer la camara y publicarla localmente como `/go2/front_camera/image_raw`.
+
+Antes de insistir con RViz o rqt sobre el robot real, ejecuta la sonda:
+
+```bash
+./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
+```
+
+O desde el icono:
+
+- `TFG Go2 Probe`
+
+La sonda separa dos caminos:
+
+- ROS graph por CycloneDDS: `/tf`, `/tf_static`, `odom`, `imu`
+- DDS/SDK directo: `sportmodestate`, `lowstate` y video
+
+Si ambos salen sin mensajes, RViz y rqt no tienen aun datos reales del robot que consumir desde el host.
+
+Para abrir las herramientas graficas del robot con el RMW correcto:
+
+```bash
+./scripts/go2_rviz_observability.sh
+./scripts/go2_rqt_observability.sh
+```
+
+Estos launchers usan `source_unitree_go2_ros_graph_env.sh`, que deja `rviz2` y `rqt` en el mismo entorno CycloneDDS del consumidor Go2.
 
 Si quieres fijar una camara concreta:
 

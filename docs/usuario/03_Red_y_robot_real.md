@@ -99,6 +99,18 @@ source ./scripts/source_unitree_go2_env.sh
 ros2 topic list
 ```
 
+Antes de abrir RViz o rqt contra el Go2 real, usa:
+
+```bash
+./scripts/probe_go2_observability.sh --interface <interfaz-ethernet>
+```
+
+Interpretacion:
+
+- si el bloque ROS graph ve `/tf`, `/tf_static`, `odom` o `imu`, el host ya tiene datos para RViz/rqt;
+- si el bloque DDS ve `sportmodestate`, `lowstate` o video, se puede construir un bridge host-only;
+- si ambos bloques salen vacios, el problema no esta en RViz: el robot no esta exportando esos datos al host por los caminos probados.
+
 ## Auditoria nativa recomendada
 
 ```bash

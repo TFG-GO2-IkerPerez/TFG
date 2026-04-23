@@ -93,6 +93,26 @@ file:///home/tfgold/.config/tfg/cyclonedds-lab.xml
 <unset>
 ```
 
+### D.1. Comprobar observabilidad real antes de abrir RViz o rqt
+
+```bash
+./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
+```
+
+La sonda deja dos JSON en `var/go2_camera/`:
+
+- uno para ROS graph por CycloneDDS (`/tf`, `/tf_static`, `odom`, `imu`)
+- otro para DDS/SDK directo (`sportmodestate`, `lowstate`, video)
+
+Si ambos salen sin mensajes, el host esta bien conectado por Ethernet pero el robot no esta exportando aun esos datos al host por los caminos probados. En ese caso RViz no podra ofrecer `map`, `odom` ni sensores reales todavia.
+
+Si el bloque ROS graph si ve mensajes, abre las herramientas del host con:
+
+```bash
+./scripts/go2_rviz_observability.sh
+./scripts/go2_rqt_observability.sh
+```
+
 ### E. Buscar camara publicada por ROS2
 
 ```bash
@@ -125,7 +145,7 @@ TFG ArUco ROS Topic
 
 ### F. Si no hay topicos de camara ROS2
 
-Esto no significa que el cable este mal. El Go2 puede exponer la camara frontal mediante el SDK de Unitree y no como topico ROS2 directo.
+Esto no significa que el cable este mal. El Go2 puede exponer la camara frontal mediante su flujo de video y no como `sensor_msgs/msg/Image` visible directamente desde el host.
 
 Primero confirma red:
 
@@ -140,14 +160,27 @@ Despues confirma si hay cualquier topico DDS/ROS:
 timeout -s INT -k 2 15 ros2 topic list
 ```
 
-Si hay ping pero no hay imagen ROS, el siguiente camino es el cliente de camara frontal de Unitree SDK:
+Si hay ping pero no hay imagen ROS, prepara la pila host-only de camara:
 
 ```bash
-cd ~/TFG/TFG/.deps/unitree/unitree_sdk2_python
-python3 example/go2/front_camera/camera_opencv.py enp2s0
+cd ~/TFG/TFG
+./scripts/bootstrap_go2_camera_host.sh
+./scripts/doctor_go2_camera_host.sh
 ```
 
-Ese camino requiere las dependencias Python de Unitree (`unitree_sdk2py`, `cyclonedds`, `opencv-python`). Si falla por importaciones, no es un fallo de Ethernet: falta cerrar la instalacion Python del SDK.
+Despues abre RViz desde el escritorio Ubuntu local:
+
+```bash
+./scripts/go2_front_camera_rviz.sh --interface enp2s0
+```
+
+O guarda una captura unica sin GUI:
+
+```bash
+./scripts/go2_front_camera_bridge.sh --interface enp2s0 --once --snapshot ./var/go2_camera/front-camera-latest.jpg
+```
+
+Este camino no instala nada en el robot. Solo prepara el host Ubuntu para leer la camara y publicarla localmente.
 
 ## 1. Identificar la interfaz Ethernet
 
@@ -351,6 +384,8 @@ var/host_audit/latest/go2_ethernet_summary.json
 Cuando el descubrimiento funcione, ya se puede pasar a:
 
 - listar topicos reales;
+- validar la camara frontal desde el host Ubuntu con `go2_front_camera_rviz.sh`;
+- validar primero `probe_go2_observability.sh` antes de esperar `map`, `odom` o `tf` en RViz;
 - grabar `rosbag2`;
 - probar adaptadores reales;
 - ejecutar control solo si el robot esta asegurado y el supervisor de seguridad esta activo.
