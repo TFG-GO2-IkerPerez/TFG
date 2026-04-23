@@ -7,6 +7,7 @@ slam_mode="False"
 model="${TURTLEBOT3_MODEL:-waffle}"
 localhost_mode="yes"
 timeout_seconds=""
+timeout_signal="INT"
 declare -a extra_args=()
 
 usage() {
@@ -188,6 +189,7 @@ printf '[INFO] CYCLONEDDS_URI=%s\n' "${CYCLONEDDS_URI:-}"
 printf '[INFO] GAZEBO_MODEL_PATH=%s\n' "${GAZEBO_MODEL_PATH:-}"
 printf '[INFO] GAZEBO_MODEL_DATABASE_URI=%s\n' "${GAZEBO_MODEL_DATABASE_URI:-}"
 printf '[INFO] INITIAL_POSE_HELPER=%s\n' "${pose_helper_pid:-disabled}"
+printf '[INFO] TIMEOUT_SIGNAL=%s\n' "$timeout_signal"
 printf '[INFO] Log=%s\n' "$log_file"
 
 declare -a launch_args=(
@@ -200,13 +202,15 @@ if [[ "$headless" == "True" ]]; then
     "use_rviz:=False"
     "use_composition:=False"
   )
+else
+  timeout_signal="TERM"
 fi
 
 launch_args+=("${extra_args[@]}")
 
 declare -a run_cmd=(ros2 launch nav2_bringup tb3_simulation_launch.py "${launch_args[@]}")
 if [[ -n "$timeout_seconds" ]]; then
-  run_cmd=(timeout --foreground -s INT "$timeout_seconds" "${run_cmd[@]}")
+  run_cmd=(timeout --foreground -s "$timeout_signal" "$timeout_seconds" "${run_cmd[@]}")
 fi
 
 set +e
