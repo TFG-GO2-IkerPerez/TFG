@@ -81,12 +81,15 @@ require_command rviz2
 require_pkg nav2_bringup
 require_pkg slam_toolbox
 require_pkg aruco_ros
+require_pkg aruco_opencv
 require_pkg xacro
+require_pkg usb_cam
 require_pkg turtlebot3_gazebo
 require_pkg turtlebot3_description
 require_pkg turtlebot3_bringup
 require_pkg gazebo_ros
 optional_pkg moveit_ros_move_group
+optional_pkg moveit_setup_assistant
 
 if command -v glxinfo >/dev/null 2>&1; then
   if [[ "$headless_session" == "true" ]]; then

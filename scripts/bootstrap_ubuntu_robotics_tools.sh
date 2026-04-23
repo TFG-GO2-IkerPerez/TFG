@@ -74,6 +74,7 @@ if apt-cache show ros-humble-moveit >/dev/null 2>&1; then
   phase "Instalando MoveIt para Humble"
   apt_root install -y \
     ros-humble-moveit \
+    ros-humble-moveit-setup-assistant \
     ros-humble-moveit-resources-panda-description \
     ros-humble-moveit-resources-panda-moveit-config \
     ros-humble-moveit-visual-tools

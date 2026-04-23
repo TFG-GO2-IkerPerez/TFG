@@ -50,7 +50,7 @@ exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_nav2_sim.sh --
 write_wrapper tfg-moveit '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
 source ./scripts/source_ros_env.sh
-exec moveit_setup_assistant'
+exec ros2 run moveit_setup_assistant moveit_setup_assistant'
 
 write_wrapper tfg-moveit-panda '#!/usr/bin/env bash
 '"$terminal_cmd"'

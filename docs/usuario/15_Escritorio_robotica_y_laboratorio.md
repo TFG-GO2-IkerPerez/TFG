@@ -61,7 +61,7 @@ MoveIt:
 
 ```bash
 ./scripts/smoke_moveit_basic.sh --timeout 30
-moveit_setup_assistant
+ros2 run moveit_setup_assistant moveit_setup_assistant
 ```
 
 ArUco:

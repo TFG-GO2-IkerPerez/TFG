@@ -25,8 +25,8 @@ done
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 
-if ! command -v moveit_setup_assistant >/dev/null 2>&1; then
-  echo "Falta moveit_setup_assistant. Ejecuta ./scripts/bootstrap_ubuntu_robotics_tools.sh" >&2
+if ! ros2 pkg prefix moveit_setup_assistant >/dev/null 2>&1; then
+  echo "Falta el paquete moveit_setup_assistant. Ejecuta ./scripts/bootstrap_ubuntu_robotics_tools.sh" >&2
   exit 1
 fi
 
@@ -38,5 +38,5 @@ if ros2 pkg prefix moveit_resources_panda_moveit_config >/dev/null 2>&1; then
   "${cmd[@]}"
 else
   echo "[PASS] MoveIt instalado. Demo Panda no instalado; abre el asistente con:"
-  echo "  moveit_setup_assistant"
+  echo "  ros2 run moveit_setup_assistant moveit_setup_assistant"
 fi
