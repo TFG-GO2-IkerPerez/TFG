@@ -8,7 +8,7 @@
 4. trabajar localmente con `source ./scripts/source_ros_env.sh`,
 5. usar `rviz2`, `Gazebo/gz` y `rosbag2` como base diaria,
 6. cerrar GUI local con `./scripts/tfg_ubuntu_workstation.sh smoke --gui-local`,
-7. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface> --host-cidr <ip/cidr> --robot-ip <ip-go2>`,
+7. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
 8. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato

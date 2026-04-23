@@ -5,14 +5,16 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 camera_device=""
 timeout_seconds=""
 show_marker="false"
+view_camera="false"
 
 usage() {
   cat <<EOF
 Uso:
-  ./scripts/smoke_aruco_basic.sh [--show-marker] [--camera /dev/video0] [--timeout segundos]
+  ./scripts/smoke_aruco_basic.sh [--show-marker] [--camera /dev/video0|auto] [--view] [--timeout segundos]
 
 Sin --camera prepara marcadores de ejemplo en var/aruco_examples/.
 Con --camera arranca usb_cam + aruco_ros sobre /image_raw y /camera_info.
+Con --view abre rqt_image_view en una sesion grafica local.
 EOF
 }
 
@@ -26,6 +28,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "Falta valor para --camera" >&2; exit 1; }
       camera_device="$2"
       shift 2
+      ;;
+    --view)
+      view_camera="true"
+      shift
       ;;
     --timeout)
       [[ $# -ge 2 ]] || { echo "Falta valor para --timeout" >&2; exit 1; }
@@ -67,6 +73,15 @@ if [[ -z "$camera_device" ]]; then
   exit 0
 fi
 
+if [[ "$camera_device" == "auto" ]]; then
+  camera_device="$(find /dev -maxdepth 1 -type c -name 'video*' 2>/dev/null | sort | head -n 1 || true)"
+  if [[ -z "$camera_device" ]]; then
+    echo "No se ha encontrado ninguna camara /dev/video*." >&2
+    exit 1
+  fi
+  echo "[PASS] Camara auto detectada: $camera_device"
+fi
+
 if [[ ! -e "$camera_device" ]]; then
   echo "No existe la camara: $camera_device" >&2
   exit 1
@@ -80,15 +95,27 @@ fi
 log_dir="$repo_root/var/aruco_examples"
 timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_file="$log_dir/${timestamp}-aruco-camera.log"
+pids=()
+
+cleanup() {
+  if (( ${#pids[@]} > 0 )); then
+    kill "${pids[@]}" >/dev/null 2>&1 || true
+    wait "${pids[@]}" >/dev/null 2>&1 || true
+  fi
+}
+
+start_logged() {
+  "$@" >>"$log_file" 2>&1 &
+  pids+=("$!")
+}
 
 run_stack() {
-  ros2 run usb_cam usb_cam_node_exe --ros-args \
+  start_logged ros2 run usb_cam usb_cam_node_exe --ros-args \
     -p video_device:="$camera_device" \
     -r /image_raw:=/image_raw \
-    -r /camera_info:=/camera_info >>"$log_file" 2>&1 &
-  cam_pid="$!"
+    -r /camera_info:=/camera_info
 
-  ros2 run aruco_ros single --ros-args \
+  start_logged ros2 run aruco_ros single --ros-args \
     -p image_is_rectified:=false \
     -p marker_size:=0.05 \
     -p marker_id:=26 \
@@ -96,16 +123,32 @@ run_stack() {
     -p camera_frame:=camera_link \
     -p marker_frame:=aruco_marker_26 \
     -r /image:=/image_raw \
-    -r /camera_info:=/camera_info >>"$log_file" 2>&1 &
-  aruco_pid="$!"
+    -r /camera_info:=/camera_info
 
-  trap 'kill "$cam_pid" "$aruco_pid" >/dev/null 2>&1 || true' EXIT
-  wait
+  if [[ "$view_camera" == "true" ]]; then
+    if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+      if ros2 pkg prefix rqt_image_view >/dev/null 2>&1; then
+        start_logged ros2 run rqt_image_view rqt_image_view /image_raw
+      else
+        echo "[WARN] Falta rqt_image_view; instala ros-humble-rqt-image-view." | tee -a "$log_file"
+      fi
+    else
+      echo "[WARN] No hay DISPLAY/WAYLAND_DISPLAY; se arranca deteccion sin visor grafico." | tee -a "$log_file"
+    fi
+  fi
+
+  trap cleanup EXIT
+
+  if [[ -n "$timeout_seconds" ]]; then
+    sleep "$timeout_seconds" &
+    timer_pid="$!"
+    pids+=("$timer_pid")
+    wait -n "${pids[@]}" || true
+    cleanup
+  else
+    wait "${pids[@]}"
+  fi
 }
 
 echo "[INFO] Arrancando ArUco camera smoke. Log: $log_file"
-if [[ -n "$timeout_seconds" ]]; then
-  timeout --foreground -s INT "$timeout_seconds" bash -c "$(declare -f run_stack); run_stack"
-else
-  run_stack
-fi
+run_stack

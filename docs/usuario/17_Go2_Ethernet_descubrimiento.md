@@ -63,11 +63,20 @@ La IP exacta depende de la configuracion del Go2/laboratorio.
 Valores de este laboratorio:
 
 - subred: `192.168.123.0/24`
-- IP del PC Ubuntu: una libre dentro de la subred, por ejemplo `192.168.123.51/24`
+- IP del PC Ubuntu: una libre dentro de la subred, por defecto `192.168.123.51/24`
 - PCs del Go2: `192.168.123.18` y `192.168.123.161`
 
 No uses en tu PC las IPs `192.168.123.18` ni `192.168.123.161`, porque pertenecen al Go2.
 No hace falta montar DHCP si el robot ya usa IPs fijas; basta con poner una IP estatica temporal en la NIC cableada del PC.
+
+Comando manual equivalente:
+
+```bash
+sudo ip link set enp2s0 up
+sudo ip addr add 192.168.123.51/24 dev enp2s0
+```
+
+Si ya has puesto otra IP libre, como `192.168.123.32/24`, tambien sirve. Evita siempre `.18` y `.161`.
 
 ## 4. Preflight automatico recomendado
 
@@ -76,8 +85,7 @@ Ejemplo con interfaz explicita:
 ```bash
 cd ~/TFG/TFG
 ./scripts/preflight_go2_ethernet.sh \
-  --interface enp3s0 \
-  --host-cidr 192.168.123.51/24 \
+  --interface enp2s0 \
   --robot-ip 192.168.123.18 \
   --robot-ip 192.168.123.161
 ```
@@ -85,7 +93,7 @@ cd ~/TFG/TFG
 Que hace:
 
 - levanta la interfaz;
-- asigna IP temporal al PC si pasas `--host-cidr`;
+- asigna IP temporal al PC, por defecto `192.168.123.51/24`;
 - genera `~/.config/tfg/cyclonedds-lab.xml`;
 - escribe `~/.config/tfg/ros_lab.env`;
 - desactiva `ROS_LOCALHOST_ONLY`;
@@ -93,9 +101,11 @@ Que hace:
 - ejecuta `doctor_ros_lab_network.sh`;
 - hace ping/ARP si pasas `--robot-ip`;
 - si no pasas `--robot-ip`, prueba por defecto `192.168.123.18` y `192.168.123.161`;
+- carga automaticamente el workspace ROS2 de Unitree si existe en `.deps/unitree/unitree_ros2/cyclonedds_ws/install/setup.bash`;
 - ejecuta `ros2 topic list` y `ros2 node list` con timeout.
 
 La IP configurada con `--host-cidr` es temporal. No queda persistida tras reiniciar.
+Si no quieres que el script anada ninguna IP temporal, usa `--no-host-cidr`.
 
 ## 5. Si no sabes la interfaz
 
@@ -116,7 +126,7 @@ Si hay varias interfaces, usa siempre la explicita:
 Despues de generar la configuracion:
 
 ```bash
-source ./scripts/source_ros_lab_env.sh
+source ./scripts/source_unitree_go2_env.sh
 ./scripts/doctor_ros_lab_network.sh
 ```
 
@@ -127,6 +137,7 @@ echo "$RMW_IMPLEMENTATION"
 echo "$ROS_DOMAIN_ID"
 echo "$CYCLONEDDS_URI"
 echo "${ROS_LOCALHOST_ONLY:-<unset>}"
+echo "${TFG_UNITREE_ROS2_SETUP_LOADED:-<unitree workspace no cargado>}"
 ```
 
 Esperado:
@@ -143,16 +154,26 @@ file:///home/<usuario>/.config/tfg/cyclonedds-lab.xml
 Terminal 1:
 
 ```bash
-source ./scripts/source_ros_lab_env.sh
+source ./scripts/source_unitree_go2_env.sh
 ros2 topic list
 ```
 
 Terminal 2:
 
 ```bash
-source ./scripts/source_ros_lab_env.sh
+source ./scripts/source_unitree_go2_env.sh
 ros2 node list
 ```
+
+Topicos utiles a probar primero:
+
+```bash
+timeout -s KILL 10 ros2 topic list
+timeout -s KILL 10 ros2 topic echo /sportmodestate
+timeout -s KILL 10 ros2 topic echo /lf/sportmodestate
+```
+
+Si `topic list` no ensena nada pero el ping a `.18` y `.161` funciona, la red IP esta bien y el problema ya no es el cable: revisa dominio ROS, CycloneDDS, servicio ROS activo en el robot o namespace usado por Unitree.
 
 Si aparecen topicos/nodos del robot, guarda evidencia:
 
@@ -185,7 +206,7 @@ sudo ufw reload
 O deja que el preflight lo intente:
 
 ```bash
-./scripts/preflight_go2_ethernet.sh --interface enp3s0 --open-ufw
+./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw
 ```
 
 ## 9. Evidencia

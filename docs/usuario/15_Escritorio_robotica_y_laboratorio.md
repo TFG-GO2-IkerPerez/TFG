@@ -36,6 +36,7 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG ArUco Camera
 - TFG Lab DDS
 - TFG Go2 Ethernet
+- TFG Go2 ROS Shell
 
 ## 2. Modo laboratorio DDS
 
@@ -75,7 +76,15 @@ ArUco:
 
 ```bash
 ./scripts/smoke_aruco_basic.sh --show-marker
-./scripts/smoke_aruco_basic.sh --camera /dev/video0 --timeout 60
+./scripts/smoke_aruco_basic.sh --camera auto --view --timeout 120
+```
+
+El icono `TFG ArUco Camera` ejecuta ese segundo comando: selecciona la primera camara `/dev/video*`, arranca `usb_cam`, arranca `aruco_ros single` y abre `rqt_image_view` sobre `/image_raw` si estas en escritorio Ubuntu local. Por SSH solo deja log y no abre visor grafico.
+
+Si quieres fijar una camara concreta:
+
+```bash
+./scripts/smoke_aruco_basic.sh --camera /dev/video0 --view --timeout 120
 ```
 
 ## 4. Antes del robot real
@@ -92,7 +101,16 @@ No uses `ROS_LOCALHOST_ONLY=1` con el Go2, el brazo D1 ni equipos externos.
 Para cable Ethernet directo con el Go2:
 
 ```bash
-./scripts/preflight_go2_ethernet.sh --interface <interfaz> --host-cidr <ip-pc/cidr> --robot-ip <ip-go2>
+./scripts/preflight_go2_ethernet.sh --interface <interfaz>
+```
+
+El preflight usa `192.168.123.51/24` por defecto para el PC y comprueba `192.168.123.18` y `192.168.123.161`.
+
+Para abrir un terminal ROS2 preparado para Go2 real:
+
+```bash
+source ./scripts/source_unitree_go2_env.sh
+ros2 topic list
 ```
 
 Guia completa:

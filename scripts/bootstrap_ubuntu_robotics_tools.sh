@@ -67,10 +67,12 @@ apt_root install -y \
   ros-humble-turtlebot3-simulations \
   ros-humble-rqt \
   ros-humble-rqt-common-plugins \
+  ros-humble-rqt-image-view \
   ros-humble-rqt-tf-tree \
   ros-humble-plotjuggler-ros \
   ros-humble-tf2-tools \
-  gazebo
+  gazebo \
+  v4l-utils
 
 moveit_installed="false"
 if apt-cache show ros-humble-moveit >/dev/null 2>&1; then
@@ -99,6 +101,7 @@ Herramientas instaladas:
 - aruco_ros
 - usb_cam + image_tools
 - rqt + rqt_common_plugins + plotjuggler
+- rqt_image_view + v4l-utils para camaras USB
 - xacro
 - vision-opencv
 - gazebo classic + gazebo_ros

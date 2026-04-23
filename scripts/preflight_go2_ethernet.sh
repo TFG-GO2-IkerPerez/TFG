@@ -9,7 +9,7 @@ prepare_log_dir "$repo_root/var/go2_ethernet_logs"
 
 interface=""
 auto_interface="false"
-host_cidr="${TFG_GO2_HOST_CIDR:-}"
+host_cidr="${TFG_GO2_HOST_CIDR:-192.168.123.51/24}"
 declare -a robot_ips=()
 domain_id="${ROS_DOMAIN_ID:-0}"
 discovery_timeout="${TFG_GO2_DISCOVERY_TIMEOUT:-12}"
@@ -24,7 +24,8 @@ Uso:
 Opciones:
   --interface IFACE          Interfaz Ethernet conectada al Go2, por ejemplo enp3s0.
   --auto                    Intenta elegir una interfaz Ethernet activa.
-  --host-cidr CIDR          IP temporal del PC en esa NIC, por ejemplo 192.168.123.51/24.
+  --host-cidr CIDR          IP temporal del PC en esa NIC. Default: $host_cidr
+  --no-host-cidr            No configura IP temporal en la NIC.
   --robot-ip IP             IP conocida del Go2 para ping/ARP. Repetible.
   --domain ID               ROS_DOMAIN_ID. Default: $domain_id
   --timeout SEGUNDOS        Timeout de descubrimiento ROS2. Default: $discovery_timeout
@@ -60,6 +61,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "Falta valor para --host-cidr" >&2; exit 1; }
       host_cidr="$2"
       shift 2
+      ;;
+    --no-host-cidr)
+      host_cidr=""
+      shift
       ;;
     --robot-ip)
       [[ $# -ge 2 ]] || { echo "Falta valor para --robot-ip" >&2; exit 1; }
@@ -167,7 +172,13 @@ fi
 run_step "configure_ros_lab_network_go2" "$repo_root/scripts/configure_ros_lab_network.sh" --interface "$interface" --domain "$domain_id"
 
 # shellcheck disable=SC1091
-source "$repo_root/scripts/source_ros_lab_env.sh"
+source "$repo_root/scripts/source_unitree_go2_env.sh"
+
+if [[ -n "${TFG_UNITREE_ROS2_SETUP_LOADED:-}" ]]; then
+  pass "Workspace Unitree ROS2 cargado: $TFG_UNITREE_ROS2_SETUP_LOADED"
+else
+  warn "Workspace Unitree ROS2 no cargado. Ejecuta bootstrap_deps.sh y compila .deps/unitree/unitree_ros2/cyclonedds_ws si necesitas tipos Go2."
+fi
 
 run_step "doctor_ros_lab_network" "$repo_root/scripts/doctor_ros_lab_network.sh"
 

@@ -78,17 +78,25 @@ export CYCLONEDDS_URI="file://$HOME/cyclonedds.xml"
 Para Go2 por Ethernet, el helper recomendado es:
 
 ```bash
-./scripts/preflight_go2_ethernet.sh --interface <interfaz-ethernet> --host-cidr <ip-pc/cidr> --robot-ip <ip-robot>
+./scripts/preflight_go2_ethernet.sh --interface <interfaz-ethernet>
 ```
 
 Ejemplo para el Go2 del laboratorio, con PCs del robot en `192.168.123.18` y `192.168.123.161`:
 
 ```bash
 ./scripts/preflight_go2_ethernet.sh \
-  --interface enp3s0 \
-  --host-cidr 192.168.123.51/24 \
+  --interface enp2s0 \
   --robot-ip 192.168.123.18 \
   --robot-ip 192.168.123.161
+```
+
+El Go2 del laboratorio usa IPs fijas en `192.168.123.0/24`; `192.168.123.18` y `192.168.123.161` pertenecen a los PCs del robot. El PC Ubuntu debe usar otra IP libre. El preflight usa por defecto `192.168.123.51/24`; si ya has configurado otra IP libre, como `192.168.123.32/24`, tambien vale.
+
+Para trabajar con ROS2 del Go2 despues del preflight:
+
+```bash
+source ./scripts/source_unitree_go2_env.sh
+ros2 topic list
 ```
 
 ## Auditoria nativa recomendada

@@ -69,7 +69,7 @@ xdg-open "$HOME/TFG/TFG/var/aruco_examples" >/dev/null 2>&1 || true'
 
 write_wrapper tfg-aruco-camera '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_aruco_basic.sh --camera /dev/video0 --timeout 60; exec bash'"'"
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_aruco_basic.sh --camera auto --view --timeout 120; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-lab-dds '#!/usr/bin/env bash
 '"$terminal_cmd"'
@@ -78,6 +78,10 @@ exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/configure_ros_lab_ne
 write_wrapper tfg-go2-ethernet '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/preflight_go2_ethernet.sh --auto; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
+write_wrapper tfg-go2-ros-shell '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_unitree_go2_env.sh; echo "TFG Go2 ROS shell"; echo "Interfaz DDS: ${CYCLONEDDS_URI:-sin configurar}"; echo "Unitree setup: ${TFG_UNITREE_ROS2_SETUP_LOADED:-pendiente}"; exec bash'"'"
 
 make_desktop() {
   local file="$1"
@@ -116,6 +120,7 @@ make_desktop tfg-aruco-markers.desktop "TFG ArUco Markers" "Marcadores ArUco de 
 make_desktop tfg-aruco-camera.desktop "TFG ArUco Camera" "Smoke ArUco con camara USB" "$bin_dir/tfg-aruco-camera" camera-photo
 make_desktop tfg-lab-dds.desktop "TFG Lab DDS" "Configura CycloneDDS para laboratorio" "$bin_dir/tfg-lab-dds" network-workgroup
 make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y DDS para Go2" "$bin_dir/tfg-go2-ethernet" network-wired
+make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 
