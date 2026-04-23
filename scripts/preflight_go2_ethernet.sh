@@ -14,6 +14,7 @@ declare -a robot_ips=()
 domain_id="${ROS_DOMAIN_ID:-0}"
 discovery_timeout="${TFG_GO2_DISCOVERY_TIMEOUT:-12}"
 open_ufw="false"
+robot_network=""
 
 usage() {
   cat <<EOF
@@ -44,6 +45,16 @@ elif [[ -n "${TFG_GO2_ROBOT_IP:-}" ]]; then
   robot_ips=("$TFG_GO2_ROBOT_IP")
 else
   robot_ips=("192.168.123.18" "192.168.123.161")
+fi
+
+if [[ -n "${TFG_GO2_ROBOT_NETWORK:-}" ]]; then
+  robot_network="$TFG_GO2_ROBOT_NETWORK"
+elif [[ -n "$host_cidr" ]]; then
+  robot_network="$(python3 - <<PY
+import ipaddress
+print(ipaddress.ip_interface("$host_cidr").network)
+PY
+)"
 fi
 
 while [[ $# -gt 0 ]]; do
@@ -171,6 +182,13 @@ if [[ "$open_ufw" == "true" ]] && command -v ufw >/dev/null 2>&1; then
   phase "Abriendo multicast en UFW para $interface"
   run_root ufw allow in on "$interface" proto udp to 224.0.0.0/4 || true
   run_root ufw allow out on "$interface" proto udp to 224.0.0.0/4 || true
+  if [[ -n "$robot_network" ]]; then
+    run_root ufw allow in on "$interface" from "$robot_network" || true
+    run_root ufw allow out on "$interface" to "$robot_network" || true
+    pass "Reglas UFW abiertas para la red del robot: $robot_network"
+  else
+    warn "No se pudo deducir la red del robot para abrir UFW unicast."
+  fi
   run_root ufw reload || true
   pass "Reglas UFW solicitadas aplicadas o ya existentes."
 fi

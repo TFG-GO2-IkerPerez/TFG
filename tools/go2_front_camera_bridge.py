@@ -13,13 +13,13 @@ import cv2
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from sensor_msgs.msg import Image
-
-from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
-from unitree_sdk2py.go2.video.video_client import VideoClient
-from unitree_sdk2py.idl.unitree_go.msg.dds_._Go2FrontVideoData_ import (
-    Go2FrontVideoData_,
+from rclpy.qos import (
+    DurabilityPolicy,
+    HistoryPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
 )
+from sensor_msgs.msg import Image
 
 
 QUALITY_FIELDS = {
@@ -44,6 +44,7 @@ class BridgeArgs:
     interface: str | None
     domain: int
     mode: str
+    source_topic: str
     dds_topics: tuple[str, ...]
     quality: str
     ros_topic: str
@@ -68,7 +69,12 @@ class FrontCameraPublisher:
     def publish(self, frame: np.ndarray, source: str, quality: str) -> None:
         msg = build_image_message(frame, self.frame_id)
         msg.header.stamp = self.node.get_clock().now().to_msg()
-        self.publisher.publish(msg)
+        try:
+            self.publisher.publish(msg)
+        except Exception as exc:
+            if "context is invalid" in str(exc):
+                raise KeyboardInterrupt from exc
+            raise
         self.frames_published += 1
         if self.frames_published == 1:
             self.node.get_logger().info(
@@ -83,7 +89,11 @@ class FrontCameraPublisher:
         try:
             self.node.destroy_node()
         finally:
-            rclpy.shutdown()
+            if rclpy.ok():
+                try:
+                    rclpy.shutdown()
+                except Exception:
+                    pass
 
 
 def parse_args(argv: Sequence[str]) -> BridgeArgs:
@@ -98,9 +108,14 @@ def parse_args(argv: Sequence[str]) -> BridgeArgs:
     )
     parser.add_argument(
         "--mode",
-        choices=("auto", "rpc", "dds"),
+        choices=("auto", "ros", "rpc", "dds"),
         default="auto",
-        help="auto intenta RPC y luego DDS directo. Default: auto",
+        help="auto intenta ROS, luego RPC y luego DDS directo. Default: auto",
+    )
+    parser.add_argument(
+        "--source-topic",
+        default="/frontvideostream",
+        help="Topico ROS2 fuente con unitree_go/msg/Go2FrontVideoData. Default: /frontvideostream",
     )
     parser.add_argument(
         "--dds-topic",
@@ -161,6 +176,7 @@ def parse_args(argv: Sequence[str]) -> BridgeArgs:
         interface=ns.interface,
         domain=ns.domain,
         mode=ns.mode,
+        source_topic=ns.source_topic,
         dds_topics=tuple(ns.dds_topics) if ns.dds_topics else DEFAULT_DDS_TOPICS,
         quality=ns.quality,
         ros_topic=ns.ros_topic,
@@ -195,7 +211,7 @@ def build_image_message(frame: np.ndarray, frame_id: str) -> Image:
 
 
 def select_packet_payload(
-    packet: Go2FrontVideoData_, preferred_quality: str
+    packet: object, preferred_quality: str
 ) -> tuple[str, bytes]:
     qualities = [preferred_quality] + [
         q for q in ("720", "360", "180") if q != preferred_quality
@@ -217,6 +233,64 @@ def save_snapshot(frame: np.ndarray, snapshot_path: Path) -> None:
     print(f"[PASS] Captura guardada en {snapshot_path}")
 
 
+def run_ros_topic(publisher: FrontCameraPublisher, args: BridgeArgs) -> bool:
+    try:
+        from unitree_go.msg import Go2FrontVideoData
+    except ImportError as exc:
+        raise BridgeError(
+            "No se pudo importar unitree_go.msg.Go2FrontVideoData. "
+            "Carga source_unitree_go2_env.sh antes del bridge."
+        ) from exc
+
+    qos = QoSProfile(
+        history=HistoryPolicy.KEEP_LAST,
+        depth=1,
+        reliability=ReliabilityPolicy.RELIABLE,
+        durability=DurabilityPolicy.VOLATILE,
+    )
+    received_frames = 0
+    callback_error: Exception | None = None
+
+    def callback(packet: Go2FrontVideoData) -> None:
+        nonlocal received_frames, callback_error
+        try:
+            quality, payload = select_packet_payload(packet, args.quality)
+            frame = decode_jpeg(payload)
+            publisher.publish(frame, f"ros:{args.source_topic}", quality)
+            if args.snapshot and received_frames == 0:
+                save_snapshot(frame, args.snapshot)
+            received_frames += 1
+        except Exception as exc:  # pragma: no cover - defensive path
+            callback_error = exc
+
+    subscription = publisher.node.create_subscription(
+        Go2FrontVideoData,
+        args.source_topic,
+        callback,
+        qos,
+    )
+    deadline = None if args.timeout <= 0 else time.monotonic() + args.timeout
+
+    try:
+        while rclpy.ok():
+            rclpy.spin_once(publisher.node, timeout_sec=0.5)
+
+            if callback_error is not None:
+                raise BridgeError(
+                    f"Error procesando frame ROS2 en {args.source_topic}: {callback_error}"
+                ) from callback_error
+
+            if args.once and received_frames > 0:
+                return True
+
+            if deadline is not None and time.monotonic() >= deadline:
+                raise BridgeError(
+                    f"No se recibio imagen ROS2 en {args.source_topic} dentro del timeout."
+                )
+    finally:
+        publisher.node.destroy_subscription(subscription)
+
+
 def run_self_test() -> int:
     test_image = np.zeros((240, 320, 3), dtype=np.uint8)
     test_image[:, :, 1] = 180
@@ -234,10 +308,14 @@ def run_self_test() -> int:
 
 
 def init_channel_factory(domain: int, interface: str | None) -> None:
+    from unitree_sdk2py.core.channel import ChannelFactoryInitialize
+
     ChannelFactoryInitialize(domain, interface)
 
 
 def run_rpc(publisher: FrontCameraPublisher, args: BridgeArgs) -> bool:
+    from unitree_sdk2py.go2.video.video_client import VideoClient
+
     init_channel_factory(args.domain, args.interface)
     client = VideoClient()
     client.SetTimeout(args.rpc_timeout)
@@ -268,10 +346,10 @@ def run_rpc(publisher: FrontCameraPublisher, args: BridgeArgs) -> bool:
         time.sleep(0.25)
 
 
-def dds_packet_queue(subscriber: ChannelSubscriber) -> queue.Queue[Go2FrontVideoData_]:
-    samples: queue.Queue[Go2FrontVideoData_] = queue.Queue(maxsize=4)
+def dds_packet_queue(subscriber: object) -> queue.Queue[object]:
+    samples: queue.Queue[object] = queue.Queue(maxsize=4)
 
-    def handler(sample: Go2FrontVideoData_) -> None:
+    def handler(sample: object) -> None:
         try:
             samples.put_nowait(sample)
         except queue.Full:
@@ -289,6 +367,11 @@ def dds_packet_queue(subscriber: ChannelSubscriber) -> queue.Queue[Go2FrontVideo
 
 
 def run_dds(publisher: FrontCameraPublisher, args: BridgeArgs) -> bool:
+    from unitree_sdk2py.core.channel import ChannelSubscriber
+    from unitree_sdk2py.idl.unitree_go.msg.dds_._Go2FrontVideoData_ import (
+        Go2FrontVideoData_,
+    )
+
     init_channel_factory(args.domain, args.interface)
 
     for topic in args.dds_topics:
@@ -331,6 +414,9 @@ def run_bridge(args: BridgeArgs) -> int:
 
     publisher = FrontCameraPublisher(args.ros_topic, args.frame_id)
     try:
+        if args.mode == "ros":
+            run_ros_topic(publisher, args)
+            return 0
         if args.mode == "rpc":
             run_rpc(publisher, args)
             return 0
@@ -339,12 +425,19 @@ def run_bridge(args: BridgeArgs) -> int:
             return 0
 
         try:
+            run_ros_topic(publisher, args)
+            return 0
+        except BridgeError as ros_error:
+            print(f"[WARN] ROS2 video no disponible: {ros_error}")
+
+        try:
             run_rpc(publisher, args)
             return 0
         except BridgeError as rpc_error:
             print(f"[WARN] RPC no disponible: {rpc_error}")
-            run_dds(publisher, args)
-            return 0
+
+        run_dds(publisher, args)
+        return 0
     finally:
         publisher.close()
 

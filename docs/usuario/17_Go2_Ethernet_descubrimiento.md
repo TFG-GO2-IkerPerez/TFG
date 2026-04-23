@@ -113,6 +113,10 @@ Si el bloque ROS graph si ve mensajes, abre las herramientas del host con:
 ./scripts/go2_rqt_observability.sh
 ```
 
+`go2_rviz_observability.sh` no depende de que `/frontvideostream` sea una imagen ROS nativa. Levanta un bridge host-only por RPC para publicar `/go2/front_camera/image_raw` y abre RViz con TF, odom, cloud e imagen.
+
+Para una sesion de escritorio centrada solo en camara, usa `go2_front_camera_rviz.sh` o el icono `RViz Bueno Camara`.
+
 ### E. Buscar camara publicada por ROS2
 
 ```bash
@@ -173,6 +177,8 @@ Despues abre RViz desde el escritorio Ubuntu local:
 ```bash
 ./scripts/go2_front_camera_rviz.sh --interface enp2s0
 ```
+
+Ese launcher usa por defecto el cliente RPC del SDK en el host, que es la ruta estable cuando `/frontvideostream` llega fragmentado y no como JPEG directo. La configuracion RViz deja preparada tambien `External Camera` sobre `/image_raw`.
 
 O guarda una captura unica sin GUI:
 
@@ -385,6 +391,7 @@ Cuando el descubrimiento funcione, ya se puede pasar a:
 
 - listar topicos reales;
 - validar la camara frontal desde el host Ubuntu con `go2_front_camera_rviz.sh`;
+- abrir `go2_rviz_observability.sh` o el icono `RViz Bueno Camara` para ver TF, odom, cloud y camara en una sola sesion RViz;
 - validar primero `probe_go2_observability.sh` antes de esperar `map`, `odom` o `tf` en RViz;
 - grabar `rosbag2`;
 - probar adaptadores reales;

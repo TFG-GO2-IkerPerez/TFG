@@ -38,12 +38,11 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG Lab DDS
 - TFG Go2 Ethernet
 - TFG Go2 ROS Shell
-- TFG Go2 Camera View
 - TFG Go2 Probe
 - TFG Go2 RViz
 - TFG Go2 rqt
-- TFG Go2 Front Camera RViz
-- TFG Go2 Front Camera Snapshot
+- RViz Bueno Camara
+- RViz Bueno Camara
 
 ## 2. Modo laboratorio DDS
 
@@ -112,13 +111,24 @@ Snapshot rapido sin GUI:
 ./scripts/go2_front_camera_bridge.sh --interface enp2s0 --once --snapshot ./var/go2_camera/front-camera-latest.jpg
 ```
 
-RViz local con bridge host-only:
+RViz local de camara, preparado para escritorio:
 
 ```bash
 ./scripts/go2_front_camera_rviz.sh --interface enp2s0
 ```
 
-Ese camino no instala nada en el robot. Solo prepara el host Ubuntu para leer la camara y publicarla localmente como `/go2/front_camera/image_raw`.
+Ese camino usa por defecto el cliente RPC del SDK en el host, publica `/go2/front_camera/image_raw` y carga una configuracion RViz centrada en camaras:
+
+- `Front Camera`: `/go2/front_camera/image_raw`
+- `External Camera`: `/image_raw` preparada en la configuracion, desactivada por defecto
+
+RViz integrado para robot + camara:
+
+```bash
+./scripts/go2_rviz_observability.sh --interface enp2s0
+```
+
+Ese launcher hace preflight Ethernet, levanta el bridge host-only de camara frontal y abre una configuracion RViz con TF, odom, cloud e imagen en la misma sesion.
 
 Antes de insistir con RViz o rqt sobre el robot real, ejecuta la sonda:
 
@@ -143,6 +153,14 @@ Para abrir las herramientas graficas del robot con el RMW correcto:
 ./scripts/go2_rviz_observability.sh
 ./scripts/go2_rqt_observability.sh
 ```
+
+Desde el escritorio Ubuntu, el acceso directo equivalente para la sesion RViz completa es:
+
+- `RViz Bueno Camara`
+
+Y para observabilidad completa del robot:
+
+- `TFG Go2 RViz`
 
 Estos launchers usan `source_unitree_go2_ros_graph_env.sh`, que deja `rviz2` y `rqt` en el mismo entorno CycloneDDS del consumidor Go2.
 
