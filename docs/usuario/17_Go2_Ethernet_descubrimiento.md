@@ -60,13 +60,14 @@ Si `ROS_LOCALHOST_ONLY=1`, ROS2 solo mira dentro de tu PC y no vera el Go2.
 
 La IP exacta depende de la configuracion del Go2/laboratorio.
 
-Valores vistos habitualmente en redes Go2 por Ethernet:
+Valores de este laboratorio:
 
 - subred: `192.168.123.0/24`
-- IP del PC: `192.168.123.51/24` o la que indique el laboratorio
-- IP del Go2/PC auxiliar: frecuentemente `192.168.123.18`
+- IP del PC Ubuntu: una libre dentro de la subred, por ejemplo `192.168.123.51/24`
+- PCs del Go2: `192.168.123.18` y `192.168.123.161`
 
-No lo trates como contrato universal. Si el laboratorio te da otra IP, usa esa.
+No uses en tu PC las IPs `192.168.123.18` ni `192.168.123.161`, porque pertenecen al Go2.
+No hace falta montar DHCP si el robot ya usa IPs fijas; basta con poner una IP estatica temporal en la NIC cableada del PC.
 
 ## 4. Preflight automatico recomendado
 
@@ -77,7 +78,8 @@ cd ~/TFG/TFG
 ./scripts/preflight_go2_ethernet.sh \
   --interface enp3s0 \
   --host-cidr 192.168.123.51/24 \
-  --robot-ip 192.168.123.18
+  --robot-ip 192.168.123.18 \
+  --robot-ip 192.168.123.161
 ```
 
 Que hace:
@@ -90,6 +92,7 @@ Que hace:
 - fija `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`;
 - ejecuta `doctor_ros_lab_network.sh`;
 - hace ping/ARP si pasas `--robot-ip`;
+- si no pasas `--robot-ip`, prueba por defecto `192.168.123.18` y `192.168.123.161`;
 - ejecuta `ros2 topic list` y `ros2 node list` con timeout.
 
 La IP configurada con `--host-cidr` es temporal. No queda persistida tras reiniciar.
@@ -164,11 +167,12 @@ Checklist:
 
 1. El cable esta conectado y la interfaz aparece `UP`.
 2. La IP del PC esta en la misma subred que el robot.
-3. `ROS_LOCALHOST_ONLY` esta desactivado.
-4. `CYCLONEDDS_URI` apunta al XML generado.
-5. El XML fija la interfaz Ethernet correcta.
-6. `ROS_DOMAIN_ID` coincide con el entorno esperado.
-7. UFW no bloquea multicast.
+3. La IP del PC no pisa `192.168.123.18` ni `192.168.123.161`.
+4. `ROS_LOCALHOST_ONLY` esta desactivado.
+5. `CYCLONEDDS_URI` apunta al XML generado.
+6. El XML fija la interfaz Ethernet correcta.
+7. `ROS_DOMAIN_ID` coincide con el entorno esperado.
+8. UFW no bloquea multicast.
 
 Para abrir multicast si UFW esta activo:
 

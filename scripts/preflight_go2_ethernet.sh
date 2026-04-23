@@ -10,7 +10,7 @@ prepare_log_dir "$repo_root/var/go2_ethernet_logs"
 interface=""
 auto_interface="false"
 host_cidr="${TFG_GO2_HOST_CIDR:-}"
-robot_ip="${TFG_GO2_ROBOT_IP:-}"
+declare -a robot_ips=()
 domain_id="${ROS_DOMAIN_ID:-0}"
 discovery_timeout="${TFG_GO2_DISCOVERY_TIMEOUT:-12}"
 open_ufw="false"
@@ -25,7 +25,7 @@ Opciones:
   --interface IFACE          Interfaz Ethernet conectada al Go2, por ejemplo enp3s0.
   --auto                    Intenta elegir una interfaz Ethernet activa.
   --host-cidr CIDR          IP temporal del PC en esa NIC, por ejemplo 192.168.123.51/24.
-  --robot-ip IP             IP conocida del Go2 para ping/ARP, por ejemplo 192.168.123.18.
+  --robot-ip IP             IP conocida del Go2 para ping/ARP. Repetible.
   --domain ID               ROS_DOMAIN_ID. Default: $domain_id
   --timeout SEGUNDOS        Timeout de descubrimiento ROS2. Default: $discovery_timeout
   --open-ufw                Abre reglas UDP multicast en UFW para esa interfaz.
@@ -35,6 +35,15 @@ Notas:
   - No arranca control del robot; solo prepara DDS y comprueba descubrimiento.
 EOF
 }
+
+if [[ -n "${TFG_GO2_ROBOT_IPS:-}" ]]; then
+  # shellcheck disable=SC2206
+  robot_ips=($TFG_GO2_ROBOT_IPS)
+elif [[ -n "${TFG_GO2_ROBOT_IP:-}" ]]; then
+  robot_ips=("$TFG_GO2_ROBOT_IP")
+else
+  robot_ips=("192.168.123.18" "192.168.123.161")
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -54,7 +63,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --robot-ip)
       [[ $# -ge 2 ]] || { echo "Falta valor para --robot-ip" >&2; exit 1; }
-      robot_ip="$2"
+      if (( ${#robot_ips[@]} == 2 )) && [[ "${robot_ips[0]}" == "192.168.123.18" && "${robot_ips[1]}" == "192.168.123.161" ]]; then
+        robot_ips=()
+      fi
+      robot_ips+=("$2")
       shift 2
       ;;
     --domain)
@@ -159,14 +171,16 @@ source "$repo_root/scripts/source_ros_lab_env.sh"
 
 run_step "doctor_ros_lab_network" "$repo_root/scripts/doctor_ros_lab_network.sh"
 
-if [[ -n "$robot_ip" ]]; then
+if (( ${#robot_ips[@]} > 0 )); then
   phase "Ping/ARP robot"
-  if ping -c 2 -W 2 "$robot_ip"; then
-    pass "Robot responde por ping: $robot_ip"
-  else
-    warn "No hay ping a $robot_ip. Puede estar apagado, en otra IP, bloqueando ICMP o sin ruta."
-  fi
-  ip neigh show dev "$interface" | grep -F "$robot_ip" || true
+  for robot_ip in "${robot_ips[@]}"; do
+    if ping -c 2 -W 2 "$robot_ip"; then
+      pass "Robot responde por ping: $robot_ip"
+    else
+      warn "No hay ping a $robot_ip. Puede estar apagado, en otra IP, bloqueando ICMP o sin ruta."
+    fi
+    ip neigh show dev "$interface" | grep -F "$robot_ip" || true
+  done
 fi
 
 phase "Descubrimiento ROS2/DDS"
@@ -202,7 +216,7 @@ phase "Resumen Go2 Ethernet"
 cat <<EOF
 Interfaz:         $interface
 Host CIDR:        ${host_cidr:-no configurado por script}
-Robot IP:         ${robot_ip:-no indicado}
+Robot IPs:        ${robot_ips[*]:-no indicadas}
 ROS_DOMAIN_ID:    $ROS_DOMAIN_ID
 RMW:              $RMW_IMPLEMENTATION
 CYCLONEDDS_URI:   ${CYCLONEDDS_URI:-}

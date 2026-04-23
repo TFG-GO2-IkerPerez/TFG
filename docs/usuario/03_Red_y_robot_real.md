@@ -81,10 +81,14 @@ Para Go2 por Ethernet, el helper recomendado es:
 ./scripts/preflight_go2_ethernet.sh --interface <interfaz-ethernet> --host-cidr <ip-pc/cidr> --robot-ip <ip-robot>
 ```
 
-Ejemplo tipico si el laboratorio confirma la red `192.168.123.0/24`:
+Ejemplo para el Go2 del laboratorio, con PCs del robot en `192.168.123.18` y `192.168.123.161`:
 
 ```bash
-./scripts/preflight_go2_ethernet.sh --interface enp3s0 --host-cidr 192.168.123.51/24 --robot-ip 192.168.123.18
+./scripts/preflight_go2_ethernet.sh \
+  --interface enp3s0 \
+  --host-cidr 192.168.123.51/24 \
+  --robot-ip 192.168.123.18 \
+  --robot-ip 192.168.123.161
 ```
 
 ## Auditoria nativa recomendada
