@@ -4,6 +4,12 @@ set -euo pipefail
 # Stage 0 for a fresh Ubuntu 22.04 host.
 # Run this locally from a USB drive to make SSH reachable from the controller PC.
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CANONICAL_BASE_FRIA="$SCRIPT_DIR/../../base fria/00-preparar-acceso.sh"
+if [[ "${TFG_USE_LEGACY_COLD:-0}" != "1" && -x "$CANONICAL_BASE_FRIA" ]]; then
+  exec bash "$CANONICAL_BASE_FRIA" "$@"
+fi
+
 if [[ -t 1 ]]; then
   BOLD="$(printf '\033[1m')"
   DIM="$(printf '\033[2m')"

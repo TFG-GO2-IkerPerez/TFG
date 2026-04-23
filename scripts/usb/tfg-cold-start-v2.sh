@@ -4,6 +4,12 @@ set -euo pipefail
 # Stage 1 for a fresh Ubuntu 22.04 native host.
 # Run it after scripts/usb/tfg-cold-ssh.sh, normally from your controller PC over SSH.
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CANONICAL_BASE_FRIA="$SCRIPT_DIR/../../base fria/01-instalar-stack-tfg.sh"
+if [[ "${TFG_USE_LEGACY_COLD:-0}" != "1" && -x "$CANONICAL_BASE_FRIA" ]]; then
+  exec bash "$CANONICAL_BASE_FRIA" "$@"
+fi
+
 LOCALTFG_URL="${LOCALTFG_URL:-https://github.com/ikerperez12/LOCALTFG.git}"
 TFG_URL="${TFG_URL:-https://github.com/TFG-GO2-IkerPerez/TFG.git}"
 LOCALTFG_BRANCH="${LOCALTFG_BRANCH:-cx/remote-dev-stack}"
