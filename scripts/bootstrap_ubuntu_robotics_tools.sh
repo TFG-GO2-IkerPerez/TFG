@@ -50,8 +50,11 @@ apt_root install -y \
   ros-humble-nav2-bringup \
   ros-humble-slam-toolbox \
   ros-humble-aruco-ros \
+  ros-humble-aruco-opencv \
   ros-humble-xacro \
   ros-humble-vision-opencv \
+  ros-humble-image-tools \
+  ros-humble-usb-cam \
   ros-humble-gazebo-ros-pkgs \
   ros-humble-gazebo-plugins \
   ros-humble-turtlebot3 \
@@ -59,12 +62,21 @@ apt_root install -y \
   ros-humble-turtlebot3-bringup \
   ros-humble-turtlebot3-gazebo \
   ros-humble-turtlebot3-simulations \
+  ros-humble-rqt \
+  ros-humble-rqt-common-plugins \
+  ros-humble-rqt-tf-tree \
+  ros-humble-plotjuggler-ros \
+  ros-humble-tf2-tools \
   gazebo
 
 moveit_installed="false"
 if apt-cache show ros-humble-moveit >/dev/null 2>&1; then
   phase "Instalando MoveIt para Humble"
-  apt_root install -y ros-humble-moveit
+  apt_root install -y \
+    ros-humble-moveit \
+    ros-humble-moveit-resources-panda-description \
+    ros-humble-moveit-resources-panda-moveit-config \
+    ros-humble-moveit-visual-tools
   moveit_installed="true"
 elif apt-cache show ros-humble-moveit2 >/dev/null 2>&1; then
   phase "Instalando MoveIt2 para Humble"
@@ -81,6 +93,8 @@ Herramientas instaladas:
 - nav2
 - slam-toolbox
 - aruco_ros
+- usb_cam + image_tools
+- rqt + rqt_common_plugins + plotjuggler
 - xacro
 - vision-opencv
 - gazebo classic + gazebo_ros

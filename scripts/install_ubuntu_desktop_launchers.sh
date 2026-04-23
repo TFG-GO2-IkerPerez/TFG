@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+bin_dir="$HOME/.local/bin"
+app_dir="$HOME/.local/share/applications"
+desktop_dir="$HOME/Desktop"
+
+mkdir -p "$bin_dir" "$app_dir" "$desktop_dir"
+
+write_wrapper() {
+  local name="$1"
+  local body="$2"
+  local path="$bin_dir/$name"
+  printf '%s\n' "$body" >"$path"
+  chmod +x "$path"
+  echo "$path"
+}
+
+terminal_cmd='term="${TERMINAL:-}"; if [[ -z "$term" ]]; then if command -v gnome-terminal >/dev/null 2>&1; then term=gnome-terminal; else term=x-terminal-emulator; fi; fi'
+
+write_wrapper tfg-ros-shell '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_ros_env.sh; echo "TFG ROS shell"; exec bash'"'"
+
+write_wrapper tfg-doctor '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/update_host_repos.sh; ./scripts/doctor_bootstrap_ready.sh; ./scripts/doctor_ubuntu_robotics_tools.sh; ./scripts/doctor_ubuntu_graphics_accel.sh || true; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
+write_wrapper tfg-rviz '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_ros_env.sh
+exec rviz2'
+
+write_wrapper tfg-gazebo '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_ros_env.sh
+export GAZEBO_MODEL_DATABASE_URI="${GAZEBO_MODEL_DATABASE_URI:-}"
+export GAZEBO_MODEL_PATH="/usr/share/gazebo-11/models:/opt/ros/humble/share/turtlebot3_gazebo/models:${GAZEBO_MODEL_PATH:-}"
+exec gazebo --verbose'
+
+write_wrapper tfg-nav2-gui '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_nav2_sim.sh --gui; exec bash'"'"
+
+write_wrapper tfg-nav2-slam-gui '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_nav2_sim.sh --gui --slam; exec bash'"'"
+
+write_wrapper tfg-moveit '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_ros_env.sh
+exec moveit_setup_assistant'
+
+write_wrapper tfg-moveit-panda '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_moveit_basic.sh; exec bash'"'"
+
+write_wrapper tfg-rqt '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_ros_env.sh
+exec rqt'
+
+write_wrapper tfg-aruco-markers '#!/usr/bin/env bash
+cd "$HOME/TFG/TFG"
+source ./scripts/source_ros_env.sh
+./scripts/smoke_aruco_basic.sh --show-marker
+xdg-open "$HOME/TFG/TFG/var/aruco_examples" >/dev/null 2>&1 || true'
+
+write_wrapper tfg-aruco-camera '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_aruco_basic.sh --camera /dev/video0 --timeout 60; exec bash'"'"
+
+write_wrapper tfg-lab-dds '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/configure_ros_lab_network.sh --auto; ./scripts/doctor_ros_lab_network.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
+make_desktop() {
+  local file="$1"
+  local name="$2"
+  local comment="$3"
+  local exec_path="$4"
+  local icon="$5"
+  local terminal="${6:-false}"
+  local target="$app_dir/$file"
+  cat >"$target" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$name
+Comment=$comment
+Exec=$exec_path
+Icon=$icon
+Terminal=$terminal
+Categories=Development;Science;Robotics;
+EOF
+  chmod +x "$target"
+  cp "$target" "$desktop_dir/$file"
+  chmod +x "$desktop_dir/$file"
+  gio set "$desktop_dir/$file" metadata::trusted true >/dev/null 2>&1 || true
+}
+
+make_desktop tfg-ros-shell.desktop "TFG ROS Shell" "Terminal ROS2 preparada" "$bin_dir/tfg-ros-shell" utilities-terminal
+make_desktop tfg-doctor.desktop "TFG Doctor" "Valida el host y la pila ROS" "$bin_dir/tfg-doctor" emblem-system
+make_desktop tfg-rviz.desktop "TFG RViz2" "Visualizador RViz2" "$bin_dir/tfg-rviz" applications-graphics
+make_desktop tfg-gazebo.desktop "TFG Gazebo" "Gazebo clasico con modelos locales" "$bin_dir/tfg-gazebo" applications-games
+make_desktop tfg-nav2-gui.desktop "TFG Nav2 GUI" "Simulacion TurtleBot3 con Nav2" "$bin_dir/tfg-nav2-gui" applications-engineering
+make_desktop tfg-nav2-slam-gui.desktop "TFG Nav2 SLAM" "Simulacion TurtleBot3 con SLAM" "$bin_dir/tfg-nav2-slam-gui" applications-science
+make_desktop tfg-moveit.desktop "TFG MoveIt Setup" "Asistente MoveIt" "$bin_dir/tfg-moveit" applications-engineering
+make_desktop tfg-moveit-panda.desktop "TFG MoveIt Panda" "Demo MoveIt Panda" "$bin_dir/tfg-moveit-panda" applications-engineering
+make_desktop tfg-rqt.desktop "TFG rqt" "Herramientas graficas ROS rqt" "$bin_dir/tfg-rqt" applications-utilities
+make_desktop tfg-aruco-markers.desktop "TFG ArUco Markers" "Marcadores ArUco de ejemplo" "$bin_dir/tfg-aruco-markers" image-x-generic
+make_desktop tfg-aruco-camera.desktop "TFG ArUco Camera" "Smoke ArUco con camara USB" "$bin_dir/tfg-aruco-camera" camera-photo
+make_desktop tfg-lab-dds.desktop "TFG Lab DDS" "Configura CycloneDDS para laboratorio" "$bin_dir/tfg-lab-dds" network-workgroup
+
+update-desktop-database "$app_dir" >/dev/null 2>&1 || true
+
+cat <<EOF
+[PASS] Launchers instalados.
+Aplicaciones: $app_dir
+Escritorio:   $desktop_dir
+
+Si GNOME pide permiso, click derecho sobre el icono y "Allow Launching".
+EOF
