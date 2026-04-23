@@ -34,6 +34,7 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG rqt
 - TFG ArUco Markers
 - TFG ArUco Camera
+- TFG ArUco ROS Topic
 - TFG Lab DDS
 - TFG Go2 Ethernet
 - TFG Go2 ROS Shell
@@ -77,9 +78,12 @@ ArUco:
 ```bash
 ./scripts/smoke_aruco_basic.sh --show-marker
 ./scripts/smoke_aruco_basic.sh --camera auto --view --timeout 120
+./scripts/smoke_aruco_basic.sh --image-topic /image_raw --camera-info-topic /camera_info --view --timeout 120
 ```
 
 El icono `TFG ArUco Camera` ejecuta ese segundo comando: selecciona la primera camara `/dev/video*`, arranca `usb_cam`, arranca `aruco_ros single` y abre `rqt_image_view` sobre `/image_raw` si estas en escritorio Ubuntu local. Por SSH solo deja log y no abre visor grafico.
+
+El icono `TFG ArUco ROS Topic` usa una imagen ROS ya publicada. Por defecto escucha `/image_raw` y `/camera_info`; puedes cambiarlo con `TFG_ARUCO_IMAGE_TOPIC` y `TFG_ARUCO_CAMERA_INFO_TOPIC`.
 
 Si quieres fijar una camara concreta:
 

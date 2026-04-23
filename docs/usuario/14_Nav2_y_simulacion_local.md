@@ -41,6 +41,7 @@ En esta fase, el alcance queda asi:
 - la percepcion simplificada se apoya en marcadores visuales tipo `Aruco`, con `aruco_ros` como base disponible en el host
 - `MoveIt` queda reservado para funciones basicas de posicionamiento y agarre del brazo
 - `TFG ArUco Camera` abre una prueba grafica con `usb_cam`, `aruco_ros single` y `rqt_image_view` en escritorio Ubuntu local
+- `TFG ArUco ROS Topic` aplica ArUco a una imagen ROS ya publicada, util cuando la camara venga del robot o de otro nodo
 
 ## 2. Validar la fase 2
 

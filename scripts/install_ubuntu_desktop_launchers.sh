@@ -71,6 +71,10 @@ write_wrapper tfg-aruco-camera '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_aruco_basic.sh --camera auto --view --timeout 120; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
+write_wrapper tfg-aruco-topic '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_unitree_go2_env.sh; ./scripts/smoke_aruco_basic.sh --image-topic "${TFG_ARUCO_IMAGE_TOPIC:-/image_raw}" --camera-info-topic "${TFG_ARUCO_CAMERA_INFO_TOPIC:-/camera_info}" --view --timeout 120; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
 write_wrapper tfg-lab-dds '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/configure_ros_lab_network.sh --auto; ./scripts/doctor_ros_lab_network.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
@@ -118,6 +122,7 @@ make_desktop tfg-moveit-panda.desktop "TFG MoveIt Panda" "Demo MoveIt Panda" "$b
 make_desktop tfg-rqt.desktop "TFG rqt" "Herramientas graficas ROS rqt" "$bin_dir/tfg-rqt" applications-utilities
 make_desktop tfg-aruco-markers.desktop "TFG ArUco Markers" "Marcadores ArUco de ejemplo" "$bin_dir/tfg-aruco-markers" image-x-generic
 make_desktop tfg-aruco-camera.desktop "TFG ArUco Camera" "Smoke ArUco con camara USB" "$bin_dir/tfg-aruco-camera" camera-photo
+make_desktop tfg-aruco-topic.desktop "TFG ArUco ROS Topic" "ArUco sobre topico de imagen ROS" "$bin_dir/tfg-aruco-topic" camera-photo
 make_desktop tfg-lab-dds.desktop "TFG Lab DDS" "Configura CycloneDDS para laboratorio" "$bin_dir/tfg-lab-dds" network-workgroup
 make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y DDS para Go2" "$bin_dir/tfg-go2-ethernet" network-wired
 make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
