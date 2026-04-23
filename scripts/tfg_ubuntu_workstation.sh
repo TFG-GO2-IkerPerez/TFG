@@ -168,7 +168,7 @@ smoke_rosbag_chatter() {
 
   cleanup_talker() {
     trap - RETURN
-    if [[ -n "$talker_pid" ]]; then
+    if [[ -n "${talker_pid:-}" ]]; then
       kill "$talker_pid" >/dev/null 2>&1 || true
       wait "$talker_pid" >/dev/null 2>&1 || true
     fi
