@@ -22,7 +22,8 @@ run_root() {
   if [[ "$(id -u)" -eq 0 ]]; then
     "$@"
   elif [[ -n "${TFG_SUDO_PASSWORD:-}" ]]; then
-    printf '%s\n' "$TFG_SUDO_PASSWORD" | sudo -S -p "" "$@"
+    printf '%s\n' "$TFG_SUDO_PASSWORD" | sudo -S -p "" -v
+    sudo -n "$@"
   else
     sudo "$@"
   fi
