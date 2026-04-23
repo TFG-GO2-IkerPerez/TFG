@@ -150,6 +150,12 @@ ip -brief addr show "$interface" || true
 
 phase "Activando interfaz"
 run_root ip link set "$interface" up
+carrier_file="/sys/class/net/$interface/carrier"
+if [[ -f "$carrier_file" && "$(cat "$carrier_file" 2>/dev/null || echo 0)" == "1" ]]; then
+  pass "$interface tiene enlace fisico activo."
+else
+  warn "$interface no muestra carrier activo. Revisa cable, robot encendido o puerto Ethernet."
+fi
 
 if [[ -n "$host_cidr" ]]; then
   phase "Configurando IP temporal del PC"
@@ -197,10 +203,17 @@ fi
 phase "Descubrimiento ROS2/DDS"
 topics_log="$BOOTSTRAP_LOG_DIR/ros2_topic_list.log"
 nodes_log="$BOOTSTRAP_LOG_DIR/ros2_node_list.log"
+
+run_ros2_probe() {
+  local log_file="$1"
+  shift
+  timeout -s INT -k 2 "$discovery_timeout" "$@" >"$log_file" 2>&1
+}
+
 set +e
-timeout -s KILL "$discovery_timeout" ros2 topic list >"$topics_log" 2>&1
+run_ros2_probe "$topics_log" ros2 topic list
 topics_rc=$?
-timeout -s KILL "$discovery_timeout" ros2 node list >"$nodes_log" 2>&1
+run_ros2_probe "$nodes_log" ros2 node list
 nodes_rc=$?
 set -e
 
