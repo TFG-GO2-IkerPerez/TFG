@@ -32,10 +32,13 @@ phase() {
 }
 
 run_root() {
-  if [[ -n "$SUDO" ]]; then
-    "$SUDO" "$@"
-  else
+  if [[ -z "$SUDO" ]]; then
     "$@"
+  elif [[ -n "${TFG_SUDO_PASSWORD:-}" ]]; then
+    printf '%s\n' "$TFG_SUDO_PASSWORD" | sudo -S -p "" -v
+    sudo -n "$@"
+  else
+    "$SUDO" "$@"
   fi
 }
 

@@ -33,7 +33,11 @@ prime_sudo() {
   fi
 
   phase "Validando sudo"
-  sudo -v
+  if [[ -n "${TFG_SUDO_PASSWORD:-}" ]]; then
+    printf '%s\n' "$TFG_SUDO_PASSWORD" | sudo -S -p "" -v
+  else
+    sudo -v
+  fi
 }
 
 source_ros_env() {
