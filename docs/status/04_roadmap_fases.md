@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-04-23**.
+Estado revisado el **2026-05-21**.
 
 ## Resumen ejecutivo honesto
 
@@ -10,6 +10,7 @@ Estado revisado el **2026-04-23**.
 - El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas oficiales ya es gobernable.
 - El simulador oficial inmediato sigue siendo el stack mock contractual.
 - El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
+- El bloque de voz queda ampliado para reunion sin robot con acciones de navegacion simulada, vision, ArUco y brazo basico.
 - Ubuntu 22.04 nativo ya no esta solo "preparado": queda con base fria portable, orquestador caliente, ROS base, Gazebo, `rosbag2`, Nav2/MoveIt/ArUco, doctors y bundle.
 - `hw-release`, `Go2W` y `D1` siguen fuera de cierre hasta prueba fisica.
 
@@ -40,14 +41,15 @@ Esto significa:
 
 ### F1. Flujo HRI temprano
 
-- Estado: **usable**
-- Evidencia: parser, supervisor, `TaskManager`, gateway de texto y audio, tests en verde.
+- Estado: **usable y ampliado para demo**
+- Evidencia: parser, supervisor, `TaskManager`, gateway de texto/audio, endpoint `/api/action-contract`, campania `professor_voice_demo`, tests en verde.
+- Acciones nuevas: `go_to_pose`, `return_home`, `take_snapshot`, `approach_marker`, `inspect_marker`.
 
 ### F2. Simulador contractual inmediato
 
 - Estado: **usable y ampliado**
 - Ya implementado:
-  - campanas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`
+  - campanas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`, `professor_voice_demo`
   - informes `var/mock_reports/latest.json`
   - validacion de `command_log.jsonl`
   - validacion de actividad persistida
@@ -121,6 +123,7 @@ Esto significa:
   - `smoke_aruco_basic.sh`
   - `install_ubuntu_desktop_launchers.sh`
 - Politica de host: esta fase se hara en Ubuntu nativo, no en Windows como camino principal.
+- Integracion prevista con voz: `go_to_pose` y `return_home` se mapearan a Nav2 cuando se implemente el adaptador real de simulacion/robot.
 
 ### F9. Observabilidad y evidencia para memoria
 

@@ -47,7 +47,14 @@ def _publish_json(publisher, payload: dict[str, object]) -> None:
 class MockGo2BridgeNode(Node):  # pragma: no cover - integration-tested in Docker
     def __init__(self) -> None:
         super().__init__("mock_go2_bridge")
-        self.state = {"x_m": 0.0, "heading_deg": 0.0, "moving": False}
+        self.state = {
+            "x_m": 0.0,
+            "y_m": 0.0,
+            "heading_deg": 0.0,
+            "moving": False,
+            "last_nav_goal": None,
+            "near_marker_id": None,
+        }
         self.publisher = self.create_publisher(String, "/mock/go2_bridge/state", 10)
         self.create_subscription(
             HighLevelCommandMsg,
@@ -70,7 +77,27 @@ class MockGo2BridgeNode(Node):  # pragma: no cover - integration-tested in Docke
         elif msg.action == "turn_right":
             self.state["heading_deg"] -= float(parameters.get("degrees", 0.0))
             self.state["moving"] = True
-        elif msg.action in ("stop", "inspect"):
+        elif msg.action == "go_to_pose":
+            goal = {
+                "x_m": float(parameters.get("x_m", 0.0)),
+                "y_m": float(parameters.get("y_m", 0.0)),
+                "yaw_deg": float(parameters.get("yaw_deg", 0.0)),
+            }
+            self.state["x_m"] = goal["x_m"]
+            self.state["y_m"] = goal["y_m"]
+            self.state["heading_deg"] = goal["yaw_deg"]
+            self.state["moving"] = False
+            self.state["last_nav_goal"] = goal
+        elif msg.action == "return_home":
+            self.state["x_m"] = 0.0
+            self.state["y_m"] = 0.0
+            self.state["heading_deg"] = 0.0
+            self.state["moving"] = False
+            self.state["last_nav_goal"] = {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0}
+        elif msg.action == "approach_marker":
+            self.state["near_marker_id"] = parameters.get("marker_id")
+            self.state["moving"] = False
+        elif msg.action in ("stop", "inspect", "inspect_marker"):
             self.state["moving"] = False
 
         _publish_json(
@@ -101,6 +128,8 @@ class MockD1BridgeNode(Node):  # pragma: no cover - integration-tested in Docker
         elif msg.action == "gripper_close":
             self.state["gripper_open"] = False
         elif msg.action == "inspect":
+            self.state["pose"] = "inspection"
+        elif msg.action == "inspect_marker":
             self.state["pose"] = "inspection"
 
         _publish_json(

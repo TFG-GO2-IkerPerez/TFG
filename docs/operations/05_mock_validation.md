@@ -18,8 +18,12 @@ El stack mock ya no se valida solo con `GET /api/health`. La validacion contract
 - `safety_confirmation`
 - `state_regression`
 - `mock_end_to_end`
+- `professor_visual_demo_text`
+- `professor_voice_demo`
 
 La ruta corta y estable sigue siendo `baseline_contract`. La ruta amplia para revision diaria o antes de promocion es `all`.
+La ruta de demostracion garantizada para reunion sin robot es `professor_voice_demo` con backend `mock`.
+La ruta de validacion textual para backends reales de micro o cloud es `professor_visual_demo_text`.
 
 ## Rutas canonicas
 
@@ -40,6 +44,25 @@ Campanas ampliadas sin rehacer toda la cadena:
 .\scripts\down_tfg_stack.ps1
 ```
 
+Demo de reunion:
+
+```powershell
+.\scripts\run_voice_demo.ps1
+```
+
+Demo con micro local:
+
+```powershell
+.\scripts\run_voice_demo.ps1 -Backend whisper
+```
+
+Demo con transcripcion cloud:
+
+```powershell
+$env:OPENAI_API_KEY="<clave>"
+.\scripts\run_voice_demo.ps1 -Backend openai
+```
+
 ### Ubuntu
 
 Validacion base:
@@ -55,6 +78,18 @@ Campanas ampliadas:
 ./scripts/validate_mock_campaigns.sh
 ./scripts/collect_diagnostics.sh
 ./scripts/down_tfg_stack.sh
+```
+
+Demo de reunion:
+
+```bash
+bash ./scripts/run_voice_demo.sh
+```
+
+Demo con micro local:
+
+```bash
+bash ./scripts/run_voice_demo.sh --backend whisper
 ```
 
 ## Que verifica el runner
@@ -85,6 +120,7 @@ Por campana o por ejecucion completa:
 - `/api/metrics`
 - `/api/diagnostics/summary`
 - `/api/diagnostics/bundle/latest`
+- `/api/action-contract`
 
 ## Artefactos esperados
 

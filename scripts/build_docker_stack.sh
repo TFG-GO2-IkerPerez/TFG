@@ -13,7 +13,7 @@ host_uid="${TFG_UID:-$(id -u 2>/dev/null || echo 1000)}"
 host_gid="${TFG_GID:-$(id -g 2>/dev/null || echo 1000)}"
 compose_file="${repo_root}/compose/compose.yaml"
 stop_compose_project=0
-compose_profiles=(dev voice sim hw asr-whisper asr-vosk)
+compose_profiles=(dev voice sim hw asr-whisper asr-vosk asr-openai)
 
 if [[ "${1:-}" == "--stop-compose-project" ]]; then
   stop_compose_project=1
@@ -39,9 +39,10 @@ if (( ${#tfg_containers[@]} > 0 )); then
       --profile "${compose_profiles[3]}" \
       --profile "${compose_profiles[4]}" \
       --profile "${compose_profiles[5]}" \
+      --profile "${compose_profiles[6]}" \
       down --remove-orphans
   else
-    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "docker compose -f %s --profile dev --profile voice --profile sim --profile hw --profile asr-whisper --profile asr-vosk down --remove-orphans" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$compose_file" >&2
+    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "docker compose -f %s --profile dev --profile voice --profile sim --profile hw --profile asr-whisper --profile asr-vosk --profile asr-openai down --remove-orphans" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$compose_file" >&2
     exit 1
   fi
 fi

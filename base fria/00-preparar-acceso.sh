@@ -13,10 +13,19 @@ target_home="$(getent passwd "$target_user" | cut -d: -f6)"
 tailscale_authkey="${TAILSCALE_AUTHKEY:-}"
 tailscale_accept_dns="${TFG_TAILSCALE_ACCEPT_DNS:-false}"
 tailscale_timeout="${TFG_TAILSCALE_LOGIN_TIMEOUT:-120}"
+apt_lock_timeout="${TFG_APT_LOCK_TIMEOUT:-300}"
+script_lock_timeout="${TFG_COLD_ACCESS_LOCK_TIMEOUT:-300}"
 
 phase() { printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 pass() { printf '[PASS] %s\n' "$*"; }
 warn() { printf '[WARN] %s\n' "$*"; }
+
+script_lock_file="$state_dir/run.lock"
+exec 9>"$script_lock_file"
+if ! flock -w "$script_lock_timeout" 9; then
+  echo "[FAIL] Otro tfg-cold-access sigue en curso. Espera a que acabe o cierra el proceso anterior." >&2
+  exit 1
+fi
 
 run_root() {
   if [[ "$(id -u)" -eq 0 ]]; then
@@ -30,7 +39,11 @@ run_root() {
 }
 
 apt_root() {
-  DEBIAN_FRONTEND=noninteractive run_root apt-get -o Dpkg::Use-Pty=0 -o APT::Color=0 "$@"
+  DEBIAN_FRONTEND=noninteractive run_root apt-get \
+    -o Dpkg::Use-Pty=0 \
+    -o APT::Color=0 \
+    -o DPkg::Lock::Timeout="$apt_lock_timeout" \
+    "$@"
 }
 
 write_summary() {

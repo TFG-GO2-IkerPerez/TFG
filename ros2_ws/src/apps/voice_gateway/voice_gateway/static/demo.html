@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Panel HRI Voz + Nav2</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/demo.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="title-block">
+          <p class="eyebrow">TFG Go2-D1</p>
+          <h1>Voz, confirmacion y simulacion ROS</h1>
+          <p class="topbar-copy">Habla, revisa la interpretacion y ejecuta sobre TurtleBot3/Nav2 en Gazebo y RViz2.</p>
+        </div>
+        <div class="system-status" aria-live="polite">
+          <span id="demo-health">Gateway...</span>
+          <span id="demo-asr">ASR...</span>
+          <span id="demo-mode">Modo...</span>
+          <span id="mic-value">Micro...</span>
+        </div>
+      </header>
+
+      <section class="pipeline" aria-label="Flujo HRI">
+        <div class="pipeline-step" data-stage="audio"><span>1</span><strong>Voz</strong><small>entrada</small></div>
+        <div class="pipeline-step" data-stage="asr"><span>2</span><strong>Texto</strong><small>ASR</small></div>
+        <div class="pipeline-step" data-stage="intent"><span>3</span><strong>Intencion</strong><small>parser</small></div>
+        <div class="pipeline-step" data-stage="safety"><span>4</span><strong>Seguridad</strong><small>policy</small></div>
+        <div class="pipeline-step" data-stage="confirm"><span>5</span><strong>Confirmar</strong><small>humano</small></div>
+        <div class="pipeline-step" data-stage="runtime"><span>6</span><strong>ROS</strong><small>Nav2</small></div>
+      </section>
+
+      <section class="workspace">
+        <section class="voice-console" aria-labelledby="voice-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Control principal</p>
+              <h2 id="voice-title">Orden preparada antes de ejecutar</h2>
+            </div>
+            <div class="toolbar">
+              <button id="refresh-button" class="ghost-button" type="button">Actualizar estado</button>
+              <button id="clear-button" class="ghost-button" type="button">Limpiar</button>
+            </div>
+          </div>
+
+          <div class="control-grid">
+            <button id="record-button" class="record-button" type="button">
+              Mantener pulsado y hablar
+              <span>El sistema solo previsualiza. La ejecucion requiere confirmar.</span>
+            </button>
+
+            <form id="text-form" class="text-form">
+              <label for="text-command">Comando reconocido o corregido</label>
+              <div class="text-row">
+                <textarea id="text-command" rows="4">robot, navega a x 1 y 2</textarea>
+                <button id="preview-button" type="submit">Previsualizar</button>
+              </div>
+            </form>
+          </div>
+
+          <p id="recording-status" class="status-line">Usa el navegador abierto en Ubuntu con <code>http://127.0.0.1:8000/demo</code>.</p>
+
+          <div class="decision-panel" aria-live="polite">
+            <article class="decision-main">
+              <span>Texto reconocido</span>
+              <strong id="transcript-value">Sin entrada.</strong>
+            </article>
+            <article>
+              <span>Accion</span>
+              <strong id="intent-value">-</strong>
+            </article>
+            <article>
+              <span>Parametros</span>
+              <strong id="params-value">-</strong>
+            </article>
+            <article>
+              <span>Seguridad</span>
+              <strong id="safety-value">-</strong>
+            </article>
+          </div>
+
+          <div class="execution-row">
+            <button id="execute-button" class="execute-button" type="button" disabled>Confirmar y ejecutar en simulador</button>
+            <p id="execution-status" class="status-line">Al ejecutar, mira Gazebo/RViz2. El adaptador publica en Nav2 o en <code>/cmd_vel</code>.</p>
+          </div>
+        </section>
+
+        <aside class="side-panel" aria-labelledby="side-title">
+          <div class="side-header">
+            <div>
+              <p class="eyebrow">Sesion visual</p>
+              <h2 id="side-title">Estado de la demo</h2>
+            </div>
+            <span id="outcome-badge" class="outcome-badge">esperando</span>
+          </div>
+
+          <div class="run-state">
+            <div><strong>Gazebo</strong><span>TurtleBot3 debe estar visible.</span></div>
+            <div><strong>RViz2</strong><span>Mapa, TF, odom, scan y objetivos.</span></div>
+            <div><strong>Backend</strong><span>Gateway + HRI adapter + Nav2.</span></div>
+          </div>
+
+          <details class="foldout" open>
+            <summary>Comandos de demostracion</summary>
+            <div class="example-list">
+              <button data-command="robot, estado">estado</button>
+              <button data-command="robot, avanza medio metro">avanza medio metro</button>
+              <button data-command="robot, gira izquierda">gira izquierda</button>
+              <button data-command="robot, navega a x 1 y 2">navega a x 1 y 2</button>
+              <button data-command="robot, vuelve al origen">vuelve al origen</button>
+              <button data-command="robot, acercate al marcador aruco 23">acercate a aruco 23</button>
+              <button data-command="robot para">para</button>
+            </div>
+          </details>
+
+          <details class="foldout">
+            <summary>Enlaces tecnicos</summary>
+            <div class="links">
+              <a href="/api/action-contract" target="_blank" rel="noreferrer">Contrato</a>
+              <a href="/api/activity/recent" target="_blank" rel="noreferrer">Actividad</a>
+              <a href="/api/diagnostics/summary" target="_blank" rel="noreferrer">Diagnostico</a>
+              <a href="/api/status" target="_blank" rel="noreferrer">Estado runtime</a>
+            </div>
+          </details>
+
+          <details class="foldout">
+            <summary>Checklist si no se mueve</summary>
+            <ol class="checklist">
+              <li>Ejecuta <code>./scripts/smoke_voice_nav2_motion.sh</code>.</li>
+              <li>Si falla <code>/odom</code>, Gazebo no tiene robot operativo.</li>
+              <li>Si falta suscriptor en <code>/cmd_vel</code>, relanza la demo.</li>
+              <li>Si <code>/odom</code> cambia, ajusta la vista de Gazebo/RViz2.</li>
+            </ol>
+          </details>
+        </aside>
+      </section>
+
+      <section class="lower-grid">
+        <details class="foldout activity-panel" open>
+          <summary>Ultimos eventos</summary>
+          <div id="activity-list" class="activity-list">
+            <p class="status-line">Sin eventos cargados.</p>
+          </div>
+        </details>
+
+        <details class="foldout payload-panel">
+          <summary>Ultima respuesta tecnica</summary>
+          <pre id="payload-value">Sin datos todavia.</pre>
+        </details>
+      </section>
+    </main>
+
+    <script src="/static/demo.js" defer></script>
+  </body>
+</html>

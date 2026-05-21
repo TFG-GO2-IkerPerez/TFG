@@ -17,6 +17,14 @@
 4. [13 ROS2 Gazebo rosbag](usuario/13_ROS2_Gazebo_rosbag.md)
 5. [14 Nav2 y simulacion local](usuario/14_Nav2_y_simulacion_local.md)
 
+## Ruta publica recomendada para demo sin robot
+
+1. [18 Demo voz simulacion profesores](usuario/18_Demo_voz_simulacion_profesores.md)
+2. En Ubuntu local: `./scripts/run_voice_nav2_demo.sh --backend whisper`
+3. Abrir `http://127.0.0.1:8000/demo`
+4. Compartir navegador + RViz2 + Gazebo
+5. En Windows solo validacion HRI: `.\scripts\run_voice_demo.ps1 -Backend whisper`
+
 ## Legacy
 
 La etapa anterior basada en `WSL2 + Ubuntu 24.04 + ROS 2 Jazzy` queda congelada en [legacy/README.md](legacy/README.md). No es la referencia oficial para nuevas decisiones de arquitectura.

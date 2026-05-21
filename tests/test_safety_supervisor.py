@@ -31,3 +31,34 @@ def test_arm_action_requires_confirmation() -> None:
 
     assert decision.allowed is True
     assert decision.requires_confirmation is True
+
+
+def test_navigation_goal_requires_confirmation() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor()
+
+    decision = supervisor.evaluate(parser.parse("navega a x 1 y 2"))
+
+    assert decision.allowed is True
+    assert decision.requires_confirmation is True
+    assert decision.safety_level == "confirm"
+
+
+def test_far_navigation_goal_is_blocked() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor(max_nav_goal_distance_m=3.0)
+
+    decision = supervisor.evaluate(parser.parse("navega a x 4 y 4"))
+
+    assert decision.allowed is False
+    assert decision.safety_level == "blocked"
+
+
+def test_snapshot_is_read_only_allowed() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor()
+
+    decision = supervisor.evaluate(parser.parse("saca una foto"))
+
+    assert decision.allowed is True
+    assert decision.requires_confirmation is False

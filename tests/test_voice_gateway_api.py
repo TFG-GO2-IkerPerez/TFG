@@ -56,6 +56,56 @@ def test_home_page_contains_primary_controls(tmp_path: Path) -> None:
     assert "Mantener para hablar" in html
     assert "Modo rapido" in html
     assert "quick-category-base" in html
+    assert "/demo" in html
+
+
+def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/demo")
+
+    assert response.status_code == 200
+    html = response.text
+    assert "Voz, confirmacion y simulacion ROS" in html
+    assert "Flujo HRI" in html
+    assert "Comandos de demostracion" in html
+    assert "Confirmar y ejecutar en simulador" in html
+    assert "data-command" in html
+
+
+def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/preview-command",
+        json={"text": "robot, navega a x 1 y 2", "source": "test_preview"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["safety"]["requires_confirmation"] is True
+    assert payload["preview"]["requires_confirmation"] is True
+
+    activity_response = client.get("/api/activity/recent?limit=2")
+    assert activity_response.status_code == 200
+    assert activity_response.json()["items"] == []
+
+
+def test_audio_preview_transcribes_without_executing(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/audio-preview",
+        data={"mock_transcript": "robot para"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["transcription"]["transcript"] == "robot para"
+    assert payload["command"]["action"] == "stop"
+    assert payload["preview"]["requires_confirmation"] is False
 
 
 def test_text_command_flow(tmp_path: Path) -> None:
@@ -148,3 +198,16 @@ def test_metrics_and_diagnostics_endpoints(tmp_path: Path) -> None:
 
     bundle_response = client.get("/api/diagnostics/bundle/latest")
     assert bundle_response.status_code == 404
+
+
+def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/action-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    actions = {item["action"] for item in payload["actions"]}
+    assert "go_to_pose" in actions
+    assert "take_snapshot" in actions
+    assert payload["safety"]["unknown"] == "blocked"

@@ -10,5 +10,10 @@ setup(
         ("share/mock_hw", ["package.xml"]),
     ],
     install_requires=["pydantic>=2.7,<3.0", "intent_parser"],
+    entry_points={
+        "console_scripts": [
+            "turtlebot_hri_adapter = mock_hw.turtlebot_sim_adapter:main",
+        ],
+    },
     zip_safe=True,
 )

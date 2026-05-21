@@ -1,0 +1,367 @@
+const stageOrder = ["audio", "asr", "intent", "safety", "confirm", "runtime"];
+const pipelineSteps = Array.from(document.querySelectorAll(".pipeline-step"));
+const healthValue = document.getElementById("demo-health");
+const asrValue = document.getElementById("demo-asr");
+const modeValue = document.getElementById("demo-mode");
+const micValue = document.getElementById("mic-value");
+const refreshButton = document.getElementById("refresh-button");
+const recordButton = document.getElementById("record-button");
+const recordingStatus = document.getElementById("recording-status");
+const textForm = document.getElementById("text-form");
+const textField = document.getElementById("text-command");
+const executeButton = document.getElementById("execute-button");
+const clearButton = document.getElementById("clear-button");
+const transcriptValue = document.getElementById("transcript-value");
+const intentValue = document.getElementById("intent-value");
+const paramsValue = document.getElementById("params-value");
+const safetyValue = document.getElementById("safety-value");
+const executionStatus = document.getElementById("execution-status");
+const payloadValue = document.getElementById("payload-value");
+const outcomeBadge = document.getElementById("outcome-badge");
+const activityList = document.getElementById("activity-list");
+const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
+
+let mediaRecorder = null;
+let audioChunks = [];
+let busy = false;
+let previewPayload = null;
+
+const preferredMimeTypes = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/ogg;codecs=opus",
+  "audio/ogg",
+];
+
+function selectRecorderMimeType() {
+  if (!window.MediaRecorder?.isTypeSupported) {
+    return "";
+  }
+  return preferredMimeTypes.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+function extensionForMimeType(mimeType) {
+  if (mimeType.includes("ogg")) {
+    return "ogg";
+  }
+  if (mimeType.includes("wav")) {
+    return "wav";
+  }
+  return "webm";
+}
+
+function formatToken(value) {
+  return value ? String(value).replace(/_/g, " ") : "-";
+}
+
+async function parseJsonResponse(response) {
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+function setBusy(nextBusy) {
+  busy = nextBusy;
+  recordButton.disabled = nextBusy;
+  executeButton.disabled = nextBusy || !previewPayload;
+}
+
+function setStage(stage) {
+  pipelineSteps.forEach((step) => {
+    step.classList.toggle("is-active", step.dataset.stage === stage);
+  });
+}
+
+async function animatePipeline(untilStage = "confirm") {
+  for (const stage of stageOrder) {
+    setStage(stage);
+    await new Promise((resolve) => window.setTimeout(resolve, 100));
+    if (stage === untilStage) {
+      break;
+    }
+  }
+  setStage("");
+}
+
+async function refreshHeader() {
+  const [healthResponse, statusResponse] = await Promise.all([
+    fetch("/api/health"),
+    fetch("/api/status"),
+  ]);
+  const health = await parseJsonResponse(healthResponse);
+  const status = await parseJsonResponse(statusResponse);
+  healthValue.textContent = `Gateway ${health.status}`;
+  asrValue.textContent = `ASR ${health.transcriber}`;
+  modeValue.textContent = status.mode === "ros_service_proxy" ? "ROS conectado" : "mock local";
+}
+
+function updateOutcomeBadge(kind, label) {
+  outcomeBadge.textContent = label;
+  outcomeBadge.dataset.tone = kind;
+}
+
+function summarizeSafety(payload) {
+  const safety = payload.safety || payload.outcome?.safety;
+  if (safety?.reason) {
+    return `${formatToken(safety.safety_level)} | ${safety.reason}`;
+  }
+  if (payload.outcome?.requires_confirmation || payload.preview?.requires_confirmation) {
+    return "confirmacion humana requerida";
+  }
+  if (payload.outcome?.executed) {
+    return "validado y ejecutado";
+  }
+  return "validado para previsualizacion";
+}
+
+function updatePreview(payload) {
+  previewPayload = payload;
+  const command = payload.command || {};
+  const params = command.parameters || {};
+  const transcript = payload.transcription?.transcript || command.raw_text || "";
+  transcriptValue.textContent = transcript || "Sin texto reconocido.";
+  intentValue.textContent = `${formatToken(command.action)} -> ${formatToken(command.target)}`;
+  paramsValue.textContent = Object.keys(params).length ? JSON.stringify(params) : "sin parametros";
+  safetyValue.textContent = summarizeSafety(payload);
+  payloadValue.textContent = JSON.stringify(payload, null, 2);
+  textField.value = transcript || textField.value;
+
+  if (command.action === "unknown" || payload.safety?.allowed === false) {
+    updateOutcomeBadge("blocked", "bloqueado");
+    executeButton.disabled = true;
+  } else if (payload.preview?.requires_confirmation) {
+    updateOutcomeBadge("confirm", "requiere confirmar");
+    executeButton.disabled = false;
+  } else {
+    updateOutcomeBadge("ok", "listo");
+    executeButton.disabled = false;
+  }
+}
+
+function updateExecution(payload) {
+  const outcome = payload.outcome || {};
+  payloadValue.textContent = JSON.stringify(payload, null, 2);
+  if (outcome.executed) {
+    updateOutcomeBadge("ok", "ejecutado");
+    executionStatus.textContent = "Ejecutado. Mira RViz/Gazebo para ver la accion del robot simulado.";
+  } else if (outcome.requires_confirmation) {
+    updateOutcomeBadge("confirm", "confirmar");
+    executionStatus.textContent = "No ejecutado: falta confirmacion humana.";
+  } else {
+    updateOutcomeBadge("blocked", "bloqueado");
+    executionStatus.textContent = outcome.message || "No ejecutado.";
+  }
+}
+
+async function previewText(text) {
+  const clean = text.trim();
+  if (!clean || busy) {
+    return;
+  }
+  setBusy(true);
+  recordingStatus.textContent = "Previsualizando comando...";
+  try {
+    await animatePipeline("confirm");
+    const response = await fetch("/api/preview-command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: clean, source: "demo_preview" }),
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview(payload);
+    await refreshActivity();
+    recordingStatus.textContent = "Revisa la intencion y pulsa ejecutar si es correcto.";
+  } catch (error) {
+    recordingStatus.textContent = `Error: ${error.message}`;
+    updateOutcomeBadge("blocked", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function previewAudio(blob) {
+  if (busy) {
+    return;
+  }
+  const formData = new FormData();
+  const extension = extensionForMimeType(blob.type || "audio/webm");
+  formData.append("audio", blob, `voice-command.${extension}`);
+
+  setBusy(true);
+  recordingStatus.textContent = `Transcribiendo audio (${Math.round(blob.size / 1024)} KB)...`;
+  try {
+    await animatePipeline("confirm");
+    const response = await fetch("/api/audio-preview", {
+      method: "POST",
+      body: formData,
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview(payload);
+    await refreshActivity();
+    recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
+  } catch (error) {
+    recordingStatus.textContent = `Error audio: ${error.message}`;
+    updateOutcomeBadge("blocked", "error audio");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function executePreview() {
+  if (!previewPayload || busy) {
+    return;
+  }
+  const transcript = previewPayload.transcription?.transcript || textField.value;
+  setBusy(true);
+  executionStatus.textContent = "Enviando orden confirmada a ROS...";
+  try {
+    await animatePipeline("runtime");
+    const response = await fetch("/api/text-command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: transcript,
+        auto_confirm: true,
+        source: "demo_confirmed",
+      }),
+    });
+    const payload = await parseJsonResponse(response);
+    updateExecution(payload);
+    await refreshHeader();
+    await refreshActivity();
+  } catch (error) {
+    executionStatus.textContent = `Error ejecucion: ${error.message}`;
+    updateOutcomeBadge("blocked", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function refreshActivity() {
+  const response = await fetch("/api/activity/recent?limit=6");
+  const payload = await parseJsonResponse(response);
+  const items = payload.items || [];
+  activityList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "status-line";
+    empty.textContent = "Sin eventos cargados.";
+    activityList.appendChild(empty);
+    return;
+  }
+  items.slice(0, 6).forEach((item) => {
+    const article = document.createElement("article");
+    article.className = "activity-item";
+    const title = document.createElement("strong");
+    title.textContent = item?.transcription?.transcript || item?.error || "Evento";
+    const meta = document.createElement("span");
+    const action = item?.command?.action || "sin accion";
+    const result = item?.outcome?.executed ? "ejecutado" : item?.outcome?.requires_confirmation ? "confirmar" : "bloqueado/recibido";
+    meta.textContent = `${formatToken(action)} | ${result}`;
+    article.appendChild(meta);
+    article.appendChild(title);
+    activityList.appendChild(article);
+  });
+}
+
+async function ensureRecorder() {
+  if (mediaRecorder) {
+    return mediaRecorder;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+  const audioTrack = stream.getAudioTracks()[0];
+  micValue.textContent = audioTrack?.label ? `Micro ${audioTrack.label}` : "Micro activo";
+  const mimeType = selectRecorderMimeType();
+  mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  mediaRecorder.addEventListener("dataavailable", (event) => {
+    if (event.data.size > 0) {
+      audioChunks.push(event.data);
+    }
+  });
+  mediaRecorder.addEventListener("stop", async () => {
+    const type = mediaRecorder.mimeType || audioChunks[0]?.type || "audio/webm";
+    const blob = new Blob(audioChunks, { type });
+    audioChunks = [];
+    recordButton.classList.remove("is-recording");
+    await previewAudio(blob);
+  });
+  return mediaRecorder;
+}
+
+async function startRecording() {
+  try {
+    const recorder = await ensureRecorder();
+    if (recorder.state === "inactive") {
+      audioChunks = [];
+      recorder.start();
+      recordButton.classList.add("is-recording");
+      recordingStatus.textContent = "Grabando... suelta para previsualizar.";
+    }
+  } catch (error) {
+    recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    mediaRecorder.stop();
+  }
+}
+
+function clearPreview() {
+  previewPayload = null;
+  transcriptValue.textContent = "Sin entrada.";
+  intentValue.textContent = "-";
+  paramsValue.textContent = "-";
+  safetyValue.textContent = "-";
+  payloadValue.textContent = "Sin datos todavia.";
+  executionStatus.textContent = "Cuando ejecutes, mira RViz/Gazebo: el adaptador HRI publica en Nav2 o /cmd_vel.";
+  updateOutcomeBadge("", "esperando");
+  executeButton.disabled = true;
+}
+
+textForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await previewText(textField.value);
+});
+
+executeButton.addEventListener("click", executePreview);
+clearButton.addEventListener("click", clearPreview);
+refreshButton.addEventListener("click", async () => {
+  await refreshHeader();
+  await refreshActivity();
+});
+
+exampleButtons.forEach((button) => {
+  button.addEventListener("click", async () => {
+    textField.value = button.dataset.command || "";
+    await previewText(textField.value);
+  });
+});
+
+recordButton.addEventListener("mousedown", startRecording);
+recordButton.addEventListener("mouseup", stopRecording);
+recordButton.addEventListener("mouseleave", stopRecording);
+recordButton.addEventListener("touchstart", async (event) => {
+  event.preventDefault();
+  await startRecording();
+});
+recordButton.addEventListener("touchend", (event) => {
+  event.preventDefault();
+  stopRecording();
+});
+
+clearPreview();
+refreshHeader().catch((error) => {
+  healthValue.textContent = "Gateway error";
+  recordingStatus.textContent = error.message;
+});
+refreshActivity().catch(() => {});

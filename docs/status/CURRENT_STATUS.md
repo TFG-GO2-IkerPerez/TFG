@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-04-23**.
+Estado revisado el **2026-05-21**.
 
 ## Resumen ejecutivo
 
@@ -18,11 +18,24 @@ Estado revisado el **2026-04-23**.
 - el alcance previsto de esa fase ya queda explicitado: `nav2` sobre mapa, marcadores `Aruco` para percepcion simplificada y `MoveIt` para agarre basico.
 - NVIDIA y Tailscale quedan contemplados con politica segura: no GRUB, no reinicio, auth key opcional y `WARN/PENDING` cuando dependan de hardware/login.
 - Go2 por Ethernet queda documentado y automatizado con preflight de interfaz, IP temporal, CycloneDDS y descubrimiento ROS2.
+- La demo de voz sin robot queda reforzada con pantalla `/demo`, contrato ampliado de acciones, `professor_voice_demo`, `professor_visual_demo_text`, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS de simulacion TurtleBot3/Nav2.
 
 ## Ya usable
 
 - texto y audio con backend mock,
+- demo visual guiada en `http://127.0.0.1:8000/demo`,
+- lanzador unico `run_voice_demo` con selector `mock|whisper|openai`,
+- lanzador Ubuntu `run_voice_nav2_demo.sh` para panel de voz + TurtleBot3 + Nav2 + RViz2 + Gazebo,
+- carpeta de escritorio `V2 visualizacion` instalable con `install_v2_visualizacion_desktop.sh` o `make voice-nav2-desktop`,
+- el lanzador de simulacion valida que TurtleBot3 publique `/odom` y que Gazebo este suscrito a `/cmd_vel` antes de declarar la demo lista,
+- smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento medible en `/odom`,
+- backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
+- backend ASR local `faster-whisper` mediante `-Backend whisper`,
 - campanas mock versionadas,
+- campania `professor_voice_demo` para reunion sin robot,
+- campania `professor_visual_demo_text` para validar backends no mock sin audio sintetico,
+- contrato de acciones de voz/simulacion en `/api/action-contract`,
+- adaptador visible `turtlebot_hri_adapter`: HRI ejecutada -> `/cmd_vel` o Nav2 `NavigateToPose`,
 - `TaskManager` desacoplado mediante `HardwareRuntime`,
 - `validate_repo` y `validate_ghcr_release`,
 - `inventory_tfg_stack`, `doctor_tfg_host` y `collect_diagnostics`,

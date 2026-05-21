@@ -70,3 +70,21 @@ def test_snapshot_uses_runtime_snapshot() -> None:
             }
         ],
     }
+
+
+def test_default_runtime_tracks_navigation_and_vision(tmp_path: Path) -> None:
+    from intent_parser import RuleIntentParser
+
+    parser = RuleIntentParser()
+    manager = TaskManager(log_path=tmp_path / "commands.jsonl")
+
+    nav_outcome = manager.handle_command(
+        parser.parse("robot, navega a x 1 y 2"),
+        auto_confirm=True,
+    )
+    snapshot_outcome = manager.handle_command(parser.parse("saca una foto"))
+
+    assert nav_outcome.executed is True
+    assert nav_outcome.execution["adapter_hint"] == "nav2/NavigateToPose"
+    assert snapshot_outcome.executed is True
+    assert snapshot_outcome.execution["vision_state"]["front_snapshots"] == 1

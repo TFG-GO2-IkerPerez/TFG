@@ -52,6 +52,14 @@ write_wrapper tfg-nav2-slam-gui '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_nav2_sim.sh --gui --slam; exec bash'"'"
 
+write_wrapper tfg-voice-nav2-demo '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_VOICE_DEMO_BACKEND:-whisper}"; exec bash'"'"
+
+write_wrapper tfg-stop-voice-nav2-demo '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/stop_voice_nav2_demo.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
 write_wrapper tfg-moveit '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
 source ./scripts/source_ros_env.sh
@@ -152,6 +160,8 @@ make_desktop tfg-rviz.desktop "TFG RViz2" "Visualizador RViz2" "$bin_dir/tfg-rvi
 make_desktop tfg-gazebo.desktop "TFG Gazebo" "Gazebo clasico con modelos locales" "$bin_dir/tfg-gazebo" applications-games
 make_desktop tfg-nav2-gui.desktop "TFG Nav2 GUI" "Simulacion TurtleBot3 con Nav2" "$bin_dir/tfg-nav2-gui" applications-engineering
 make_desktop tfg-nav2-slam-gui.desktop "TFG Nav2 SLAM" "Simulacion TurtleBot3 con SLAM" "$bin_dir/tfg-nav2-slam-gui" applications-science
+make_desktop tfg-voice-nav2-demo.desktop "TFG Voz + Nav2 Demo" "Panel de voz conectado a TurtleBot3, RViz y Gazebo" "$bin_dir/tfg-voice-nav2-demo" audio-input-microphone
+make_desktop tfg-stop-voice-nav2-demo.desktop "TFG Stop Voz + Nav2" "Para la demo de voz y simulacion" "$bin_dir/tfg-stop-voice-nav2-demo" process-stop
 make_desktop tfg-moveit.desktop "TFG MoveIt Setup" "Asistente MoveIt" "$bin_dir/tfg-moveit" applications-engineering
 make_desktop tfg-moveit-panda.desktop "TFG MoveIt Panda" "Demo MoveIt Panda" "$bin_dir/tfg-moveit-panda" applications-engineering
 make_desktop tfg-rqt.desktop "TFG rqt" "Herramientas graficas ROS rqt" "$bin_dir/tfg-rqt" applications-utilities

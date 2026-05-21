@@ -8,8 +8,15 @@ x-common-env: &common-env
   PYTHONPATH: /workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/core/safety_supervisor:/workspace/ros2_ws/src/mocks/mock_hw:/workspace/ros2_ws/src/core/task_manager:/workspace/ros2_ws/src/apps/voice_gateway
   RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
   CYCLONEDDS_URI: ${CYCLONEDDS_URI:-}
+  ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-}
   ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
   VOICE_GATEWAY_LANGUAGE: ${VOICE_GATEWAY_LANGUAGE:-es}
+  VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-small}
+  VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-auto}
+  VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-int8}
+  VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL: ${VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL:-gpt-4o-mini-transcribe}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
   VOICE_GATEWAY_ACTIVITY_ROOT: /workspace/var/voice_gateway_activity
   VOICE_GATEWAY_DIAGNOSTICS_ROOT: /workspace/var/diagnostics
   VOICE_GATEWAY_ROS_SERVICE_NAME: /hri/submit_high_level_command
@@ -52,7 +59,7 @@ services:
 
   ros-mock-stack:
     <<: *app-service
-    profiles: ["sim", "asr-whisper", "asr-vosk"]
+    profiles: ["sim", "asr-whisper", "asr-vosk", "asr-openai"]
     command: >-
       bash -lc
       "source /opt/ros/humble/setup.bash &&
@@ -120,6 +127,25 @@ services:
       cd /workspace &&
       python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
 
+  voice-gateway-openai:
+    <<: *app-service
+    profiles: ["asr-openai"]
+    environment:
+      <<: *common-env
+      VOICE_GATEWAY_TRANSCRIBER: openai
+      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL: ${VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL:-gpt-4o-mini-transcribe}
+    ports:
+      - "8000:8000"
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      if [ -f $${TFG_COLCON_INSTALL_BASE}/setup.bash ]; then source $${TFG_COLCON_INSTALL_BASE}/setup.bash; fi &&
+      cd /workspace &&
+      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+
   ros-hw-stack:
     <<: *app-service
     profiles: ["hw"]
@@ -177,8 +203,11 @@ services:
     <<: *release-service
     profiles: ["hw-release"]
     network_mode: host
+    volumes:
+      - ${TFG_REPO_ROOT:-..}/var/voice_nav2_demo:/workspace/var/voice_nav2_demo:ro
     environment:
       <<: *common-env
+      CYCLONEDDS_URI: ${VOICE_GATEWAY_CYCLONEDDS_URI:-}
       VOICE_GATEWAY_TRANSCRIBER: ${VOICE_GATEWAY_TRANSCRIBER:-mock}
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
     command: >-

@@ -41,6 +41,13 @@ cd C:\TFG\LOCAL\LOCALTFG
 .\scripts\down_tfg_stack.ps1
 ```
 
+Demo de voz para reunion sin robot:
+
+```powershell
+cd C:\TFG\TFG
+.\scripts\run_voice_demo.ps1
+```
+
 ### Ubuntu o WSL
 
 ```bash
@@ -80,6 +87,10 @@ cd ~/TFG/TFG
 - `var/host_audit/latest/doctor_bootstrap_ready_summary.json`
 - `var/mock_hw/command_log.jsonl`
 - `var/voice_gateway_activity/events/*.json`
+
+## Demo de voz actual
+
+La campania `professor_voice_demo` cubre voz/texto, confirmaciones, navegacion simulada, snapshot, aproximacion a ArUco e inspeccion de marcador. Es la ruta recomendada para ensenar avances sin robot fisico.
 
 ## Que sigue fuera de cierre
 

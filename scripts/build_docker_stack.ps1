@@ -8,7 +8,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
 $composeFile = Join-Path $repoRoot "compose\compose.yaml"
-$composeProfiles = @("dev", "voice", "sim", "hw", "asr-whisper", "asr-vosk")
+$composeProfiles = @("dev", "voice", "sim", "hw", "asr-whisper", "asr-vosk", "asr-openai")
 $composeProjectName = if ($env:TFG_COMPOSE_PROJECT) { $env:TFG_COMPOSE_PROJECT } else { "tfg-go2" }
 $sourceRepoUrl = if ($env:SOURCE_REPO_URL) { $env:SOURCE_REPO_URL } else { "https://github.com/TFG-GO2-IkerPerez/TFG" }
 $projectImageSourceLabel = "org.opencontainers.image.source=$sourceRepoUrl"
@@ -73,7 +73,7 @@ function Assert-BuildSafe {
     }
 
     $containerList = $containers -join ", "
-    throw "Hay contenedores Docker del proyecto TFG presentes ($containerList). Bajalos con 'docker compose -f $composeFile --profile dev --profile voice --profile sim --profile hw --profile asr-whisper --profile asr-vosk down --remove-orphans' o vuelve a ejecutar este script con -StopComposeProject antes de reconstruir imagenes."
+    throw "Hay contenedores Docker del proyecto TFG presentes ($containerList). Bajalos con 'docker compose -f $composeFile --profile dev --profile voice --profile sim --profile hw --profile asr-whisper --profile asr-vosk --profile asr-openai down --remove-orphans' o vuelve a ejecutar este script con -StopComposeProject antes de reconstruir imagenes."
 }
 
 function Prune-TfgDanglingImages {

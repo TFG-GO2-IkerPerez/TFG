@@ -11,8 +11,21 @@ from intent_parser import CommandAction, HighLevelCommand
 class MockHardwareRuntime:
     def __init__(self, log_path: Path | None = None) -> None:
         self.log_path = log_path
-        self.base_state = {"x_m": 0.0, "heading_deg": 0.0, "moving": False}
+        self.base_state = {
+            "x_m": 0.0,
+            "y_m": 0.0,
+            "heading_deg": 0.0,
+            "moving": False,
+            "last_nav_goal": None,
+            "near_marker_id": None,
+        }
         self.arm_state = {"pose": "stowed", "gripper_open": True}
+        self.vision_state = {
+            "front_snapshots": 0,
+            "external_snapshots": 0,
+            "last_marker_id": None,
+            "last_inspection": None,
+        }
         self.execution_log: list[dict[str, object]] = []
 
     def execute(self, command: HighLevelCommand) -> dict[str, object]:
@@ -34,6 +47,28 @@ class MockHardwareRuntime:
                 command.parameters.get("degrees", 0.0)
             )
             self.base_state["moving"] = True
+        elif command.action == CommandAction.GO_TO_POSE:
+            goal = {
+                "x_m": float(command.parameters.get("x_m", 0.0)),
+                "y_m": float(command.parameters.get("y_m", 0.0)),
+                "yaw_deg": float(command.parameters.get("yaw_deg", 0.0)),
+            }
+            self.base_state["x_m"] = goal["x_m"]
+            self.base_state["y_m"] = goal["y_m"]
+            self.base_state["heading_deg"] = goal["yaw_deg"]
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = goal
+        elif command.action == CommandAction.RETURN_HOME:
+            self.base_state["x_m"] = 0.0
+            self.base_state["y_m"] = 0.0
+            self.base_state["heading_deg"] = 0.0
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0}
+        elif command.action == CommandAction.APPROACH_MARKER:
+            marker_id = command.parameters.get("marker_id")
+            self.base_state["near_marker_id"] = marker_id
+            self.base_state["moving"] = False
+            self.vision_state["last_marker_id"] = marker_id
         elif command.action == CommandAction.STOP:
             self.base_state["moving"] = False
         elif command.action == CommandAction.ARM_READY:
@@ -47,6 +82,21 @@ class MockHardwareRuntime:
         elif command.action == CommandAction.INSPECT:
             self.arm_state["pose"] = "inspection"
             self.base_state["moving"] = False
+            self.vision_state["last_inspection"] = command.parameters.get(
+                "target_name", "front_area"
+            )
+        elif command.action == CommandAction.INSPECT_MARKER:
+            marker_id = command.parameters.get("marker_id")
+            self.arm_state["pose"] = "inspection"
+            self.base_state["moving"] = False
+            self.vision_state["last_marker_id"] = marker_id
+            self.vision_state["last_inspection"] = f"marker:{marker_id}"
+        elif command.action == CommandAction.TAKE_SNAPSHOT:
+            camera = str(command.parameters.get("camera", "front"))
+            if camera == "external":
+                self.vision_state["external_snapshots"] += 1
+            else:
+                self.vision_state["front_snapshots"] += 1
 
         record = {
             "timestamp": timestamp,
@@ -55,6 +105,8 @@ class MockHardwareRuntime:
             "parameters": deepcopy(command.parameters),
             "base_state": deepcopy(self.base_state),
             "arm_state": deepcopy(self.arm_state),
+            "vision_state": deepcopy(self.vision_state),
+            "adapter_hint": self._adapter_hint(command),
         }
         self.execution_log.append(record)
         self._persist(record)
@@ -64,6 +116,7 @@ class MockHardwareRuntime:
         return {
             "base_state": deepcopy(self.base_state),
             "arm_state": deepcopy(self.arm_state),
+            "vision_state": deepcopy(self.vision_state),
             "executions": deepcopy(self.execution_log[-20:]),
         }
 
@@ -73,3 +126,18 @@ class MockHardwareRuntime:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def _adapter_hint(self, command: HighLevelCommand) -> str:
+        if command.action == CommandAction.GO_TO_POSE:
+            return "nav2/NavigateToPose"
+        if command.action == CommandAction.RETURN_HOME:
+            return "nav2/NavigateToPose(home)"
+        if command.action == CommandAction.APPROACH_MARKER:
+            return "aruco_pose -> nav2/NavigateToPose"
+        if command.action == CommandAction.INSPECT_MARKER:
+            return "aruco_pose -> d1_basic_grasp_or_inspect"
+        if command.action == CommandAction.TAKE_SNAPSHOT:
+            return "camera/image_raw -> snapshot"
+        if command.target.value == "arm":
+            return "moveit/basic_arm_action"
+        return "mock_runtime"

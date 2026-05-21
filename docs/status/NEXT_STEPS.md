@@ -2,19 +2,23 @@
 
 ## Prioridad inmediata
 
-1. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
-2. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate`,
-3. smoke headless con `./scripts/tfg_ubuntu_workstation.sh smoke --headless`,
-4. trabajar localmente con `source ./scripts/source_ros_env.sh`,
-5. usar `rviz2`, `Gazebo/gz` y `rosbag2` como base diaria,
-6. cerrar GUI local con `./scripts/tfg_ubuntu_workstation.sh smoke --gui-local`,
-7. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
-8. dejar el host Ubuntu listo para la camara frontal con `./scripts/bootstrap_go2_camera_host.sh` y `./scripts/go2_front_camera_rviz.sh`,
+1. preparar la reunion sin robot en Ubuntu con `./scripts/run_voice_nav2_demo.sh --backend whisper`,
+2. compartir navegador `http://127.0.0.1:8000/demo` junto a RViz2/Gazebo,
+3. ensenar `/api/action-contract` y `var/mock_reports/latest.json`,
+4. explicar que `go_to_pose`, `approach_marker` e `inspect_marker` son contrato estable para Nav2/ArUco/MoveIt,
+5. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
+6. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
+7. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate`,
+8. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
 9. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
 - seguir usando Windows para campanas mock, release y bundles,
+- usar `run_voice_demo.ps1` como demo publica de reunion,
+- usar `run_voice_nav2_demo.sh` cuando se quiera ensenar simulacion real en RViz/Gazebo,
+- usar `professor_voice_demo` como campania especifica de voz/simulacion,
+- usar `professor_visual_demo_text` cuando el backend ASR sea `whisper` u `openai`,
 - conservar `validate_repo` como validacion base,
 - usar `validate_mock_campaigns` para la pasada amplia,
 - usar `doctor_bootstrap_ready.sh` como validacion Linux corta,

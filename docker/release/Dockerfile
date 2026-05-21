@@ -5,6 +5,7 @@ FROM ${BASE_IMAGE}
 ARG SOURCE_REPO_URL=https://github.com/TFG-GO2-IkerPerez/TFG
 ARG VCS_REF=local
 ARG VERSION_TAG=local
+ARG TFG_COLCON_PACKAGES_SKIP=go2_video_bridge
 
 USER root
 WORKDIR /workspace
@@ -13,7 +14,9 @@ RUN chown -R dev:dev /workspace
 
 USER dev
 SHELL ["/bin/bash", "-lc"]
-RUN source /opt/ros/humble/setup.bash && cd /workspace/ros2_ws && colcon build --merge-install
+RUN source /opt/ros/humble/setup.bash && \
+    cd /workspace/ros2_ws && \
+    colcon build --merge-install --packages-skip ${TFG_COLCON_PACKAGES_SKIP}
 
 LABEL org.opencontainers.image.title="robot-release" \
       org.opencontainers.image.source="${SOURCE_REPO_URL}" \

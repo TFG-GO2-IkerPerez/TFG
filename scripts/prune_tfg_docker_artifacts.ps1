@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $repoRoot "compose\compose.yaml"
-$composeProfiles = @("dev", "voice", "sim", "hw", "asr-whisper", "asr-vosk")
+$composeProfiles = @("dev", "voice", "sim", "hw", "asr-whisper", "asr-vosk", "asr-openai")
 $composeProjectName = if ($env:TFG_COMPOSE_PROJECT) { $env:TFG_COMPOSE_PROJECT } else { "tfg-go2" }
 $sourceRepoUrl = if ($env:SOURCE_REPO_URL) { $env:SOURCE_REPO_URL } else { "https://github.com/TFG-GO2-IkerPerez/TFG" }
 $projectImageSourceLabel = "org.opencontainers.image.source=$sourceRepoUrl"

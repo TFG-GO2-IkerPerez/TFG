@@ -35,6 +35,8 @@ Separar claramente:
 - Docker Desktop
 - backend Linux interno de Docker Desktop
 - perfiles `dev`, `voice`, `sim`, `asr-whisper`, `asr-vosk`
+- perfil `asr-openai` opcional para transcripcion cloud con clave externa
+- la imagen `release` omite `go2_video_bridge` por defecto porque ese puente requiere dependencias `unitree_go`; se compila con `scripts/build_go2_video_bridge.sh` en el host que tenga el workspace Unitree preparado
 
 ### Hardware real
 
@@ -63,3 +65,18 @@ No se integra hardware real sin que exista antes:
 - mock equivalente
 - smoke mock estable
 - build Docker reproducible
+
+## Contrato HRI actual
+
+El contrato de acciones se puede consultar en:
+
+```text
+/api/action-contract
+```
+
+Este contrato es la frontera estable entre lenguaje natural y robotica. En simulacion lo ejecuta `mock_hw`; en la ruta real se mapeara a adaptadores:
+
+- Nav2 para `go_to_pose` y `return_home`;
+- ArUco para `approach_marker` e `inspect_marker`;
+- MoveIt/D1 para inspeccion o agarre basico;
+- camaras ROS o bridge host para `take_snapshot`.

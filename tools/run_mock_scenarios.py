@@ -263,6 +263,148 @@ def _campaigns() -> dict[str, Campaign]:
             ),
             tags=("expanded",),
         ),
+        Campaign(
+            name="professor_visual_demo_text",
+            version="2026.05.21",
+            description=(
+                "Demo visual de reunion sin audio sintetico: texto, seguridad, "
+                "navegacion simulada, vision y tareas con marcador."
+            ),
+            steps=(
+                ScenarioStep(
+                    name="status_intro",
+                    request_kind="text",
+                    text="robot, estado",
+                    expect_action="status",
+                    expect_target="system",
+                ),
+                ScenarioStep(
+                    name="front_snapshot",
+                    request_kind="text",
+                    text="robot, saca una foto",
+                    expect_action="take_snapshot",
+                    expect_target="vision",
+                ),
+                ScenarioStep(
+                    name="nav_goal_needs_confirmation",
+                    request_kind="text",
+                    text="robot, navega a x 1 y 2",
+                    expect_action="go_to_pose",
+                    expect_target="base",
+                    expect_accepted=False,
+                    expect_executed=False,
+                    expect_requires_confirmation=True,
+                ),
+                ScenarioStep(
+                    name="nav_goal_confirmed",
+                    request_kind="text",
+                    text="robot, navega a x 1 y 2",
+                    auto_confirm=True,
+                    expect_action="go_to_pose",
+                    expect_target="base",
+                ),
+                ScenarioStep(
+                    name="approach_marker_confirmed",
+                    request_kind="text",
+                    text="robot, acercate al marcador aruco 23",
+                    auto_confirm=True,
+                    expect_action="approach_marker",
+                    expect_target="base",
+                ),
+                ScenarioStep(
+                    name="inspect_marker_confirmed",
+                    request_kind="text",
+                    text="robot, inspecciona el marcador 23",
+                    auto_confirm=True,
+                    expect_action="inspect_marker",
+                    expect_target="task",
+                ),
+                ScenarioStep(
+                    name="return_home_confirmed",
+                    request_kind="text",
+                    text="robot, vuelve al origen",
+                    auto_confirm=True,
+                    expect_action="return_home",
+                    expect_target="base",
+                ),
+            ),
+            tags=("demo", "professors", "visual", "simulation"),
+        ),
+        Campaign(
+            name="professor_voice_demo",
+            version="2026.05.21",
+            description=(
+                "Demo de reunion sin robot: voz/texto, seguridad, navegacion "
+                "simulada, vision y tareas con marcador."
+            ),
+            steps=(
+                ScenarioStep(
+                    name="status_intro",
+                    request_kind="text",
+                    text="robot, estado",
+                    expect_action="status",
+                    expect_target="system",
+                ),
+                ScenarioStep(
+                    name="front_snapshot",
+                    request_kind="text",
+                    text="robot, saca una foto",
+                    expect_action="take_snapshot",
+                    expect_target="vision",
+                ),
+                ScenarioStep(
+                    name="nav_goal_needs_confirmation",
+                    request_kind="text",
+                    text="robot, navega a x 1 y 2",
+                    expect_action="go_to_pose",
+                    expect_target="base",
+                    expect_accepted=False,
+                    expect_executed=False,
+                    expect_requires_confirmation=True,
+                ),
+                ScenarioStep(
+                    name="nav_goal_confirmed",
+                    request_kind="text",
+                    text="robot, navega a x 1 y 2",
+                    auto_confirm=True,
+                    expect_action="go_to_pose",
+                    expect_target="base",
+                ),
+                ScenarioStep(
+                    name="approach_marker_confirmed",
+                    request_kind="text",
+                    text="robot, acercate al marcador aruco 23",
+                    auto_confirm=True,
+                    expect_action="approach_marker",
+                    expect_target="base",
+                ),
+                ScenarioStep(
+                    name="inspect_marker_confirmed",
+                    request_kind="text",
+                    text="robot, inspecciona el marcador 23",
+                    auto_confirm=True,
+                    expect_action="inspect_marker",
+                    expect_target="task",
+                ),
+                ScenarioStep(
+                    name="return_home_confirmed",
+                    request_kind="text",
+                    text="robot, vuelve al origen",
+                    auto_confirm=True,
+                    expect_action="return_home",
+                    expect_target="base",
+                ),
+                ScenarioStep(
+                    name="audio_stop",
+                    request_kind="audio",
+                    mock_transcript="robot para",
+                    expect_action="stop",
+                    expect_target="system",
+                    expect_transcription_backend="mock",
+                ),
+            ),
+            tags=("demo", "professors", "voice", "simulation"),
+        ),
     )
     return {campaign.name: campaign for campaign in campaigns}
 

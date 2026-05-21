@@ -18,10 +18,12 @@ class SafetySupervisor:
         *,
         max_distance_m: float = 3.0,
         max_turn_deg: float = 180.0,
+        max_nav_goal_distance_m: float = 8.0,
         emergency_stop_engaged: bool = False,
     ) -> None:
         self.max_distance_m = max_distance_m
         self.max_turn_deg = max_turn_deg
+        self.max_nav_goal_distance_m = max_nav_goal_distance_m
         self.emergency_stop_engaged = emergency_stop_engaged
 
     def evaluate(self, command: HighLevelCommand) -> SafetyDecision:
@@ -47,6 +49,9 @@ class SafetySupervisor:
         if command.target == CommandTarget.BASE:
             return self._evaluate_base_motion(command)
 
+        if command.target == CommandTarget.VISION:
+            return SafetyDecision(allowed=True)
+
         if command.target == CommandTarget.ARM:
             return SafetyDecision(
                 allowed=True,
@@ -55,7 +60,7 @@ class SafetySupervisor:
                 reason="Las acciones del brazo requieren confirmacion humana.",
             )
 
-        if command.action == CommandAction.INSPECT:
+        if command.action in {CommandAction.INSPECT, CommandAction.INSPECT_MARKER}:
             return SafetyDecision(
                 allowed=True,
                 requires_confirmation=True,
@@ -115,5 +120,42 @@ class SafetySupervisor:
                     reason="Los giros grandes deben confirmarse.",
                 )
             return SafetyDecision(allowed=True)
+
+        if command.action == CommandAction.GO_TO_POSE:
+            x_m = float(command.parameters.get("x_m", 0.0))
+            y_m = float(command.parameters.get("y_m", 0.0))
+            goal_distance = (x_m**2 + y_m**2) ** 0.5
+            if goal_distance > self.max_nav_goal_distance_m:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=(
+                        "El objetivo de navegacion supera el radio maximo "
+                        f"permitido ({self.max_nav_goal_distance_m} m)."
+                    ),
+                )
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="La navegacion autonoma requiere confirmacion humana.",
+            )
+
+        if command.action == CommandAction.RETURN_HOME:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="Volver al origen implica navegacion autonoma.",
+            )
+
+        if command.action == CommandAction.APPROACH_MARKER:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="La aproximacion a marcador requiere confirmacion humana.",
+            )
 
         return SafetyDecision(allowed=True)

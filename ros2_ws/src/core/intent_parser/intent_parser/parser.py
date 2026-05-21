@@ -13,6 +13,10 @@ class RuleIntentParser:
         for parser in (
             self._parse_stop,
             self._parse_status,
+            self._parse_snapshot,
+            self._parse_return_home,
+            self._parse_go_to_pose,
+            self._parse_marker_task,
             self._parse_gripper,
             self._parse_arm_pose,
             self._parse_turn,
@@ -72,6 +76,131 @@ class RuleIntentParser:
                 source=source,
                 matched_rule="status",
             )
+        return None
+
+    def _parse_snapshot(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        snapshot_words = (
+            "captura",
+            "saca foto",
+            "sacar foto",
+            "foto",
+            "snapshot",
+            "imagen",
+            "camara",
+        )
+        if not any(self._contains_phrase(normalized, word) for word in snapshot_words):
+            return None
+
+        camera = "front"
+        if "externa" in normalized or "realsense" in normalized:
+            camera = "external"
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.TAKE_SNAPSHOT,
+            target=CommandTarget.VISION,
+            parameters={"camera": camera},
+            confidence=0.93,
+            source=source,
+            matched_rule="take_snapshot",
+        )
+
+    def _parse_return_home(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        home_phrases = (
+            "vuelve a casa",
+            "vuelve al origen",
+            "regresa al origen",
+            "return home",
+            "home",
+        )
+        if not any(phrase in normalized for phrase in home_phrases):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.RETURN_HOME,
+            target=CommandTarget.BASE,
+            parameters={"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+            confidence=0.91,
+            source=source,
+            matched_rule="return_home",
+        )
+
+    def _parse_go_to_pose(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        if not any(
+            phrase in normalized
+            for phrase in (
+                "ve a",
+                "vete a",
+                "navega a",
+                "ir a",
+                "go to",
+                "go-to",
+            )
+        ):
+            return None
+
+        pose = self._extract_pose(normalized)
+        if pose is None:
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.GO_TO_POSE,
+            target=CommandTarget.BASE,
+            parameters=pose,
+            confidence=0.9,
+            source=source,
+            matched_rule="go_to_pose",
+        )
+
+    def _parse_marker_task(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        marker_id = self._extract_marker_id(normalized)
+        mentions_marker = marker_id is not None or "marcador" in normalized or "aruco" in normalized
+        if not mentions_marker:
+            return None
+
+        parameters: dict[str, int | str | float] = {}
+        if marker_id is not None:
+            parameters["marker_id"] = marker_id
+        else:
+            parameters["target_name"] = self._extract_target_name(normalized) or "marker"
+
+        if "acerc" in normalized or "aproxima" in normalized or "approach" in normalized:
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.APPROACH_MARKER,
+                target=CommandTarget.BASE,
+                parameters={**parameters, "standoff_m": 0.7},
+                confidence=0.89,
+                source=source,
+                matched_rule="approach_marker",
+            )
+
+        if any(word in normalized for word in ("inspecciona", "revisa", "examina", "mira")):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.INSPECT_MARKER,
+                target=CommandTarget.TASK,
+                parameters=parameters,
+                confidence=0.89,
+                source=source,
+                matched_rule="inspect_marker",
+            )
+
         return None
 
     def _parse_gripper(
@@ -228,6 +357,40 @@ class RuleIntentParser:
     def _extract_degrees(self, normalized: str) -> float:
         match = re.search(r"(\d+(?:[.,]\d+)?)\s*grados?\b", normalized)
         return float(match.group(1).replace(",", ".")) if match else 90.0
+
+    def _extract_pose(self, normalized: str) -> dict[str, float] | None:
+        x_match = re.search(r"\bx\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)", normalized)
+        y_match = re.search(r"\by\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)", normalized)
+        if not x_match or not y_match:
+            tuple_match = re.search(
+                r"(?:punto|pose|posicion)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)",
+                normalized,
+            )
+            if not tuple_match:
+                return None
+            x_value = tuple_match.group(1)
+            y_value = tuple_match.group(2)
+        else:
+            x_value = x_match.group(1)
+            y_value = y_match.group(1)
+
+        yaw = 0.0
+        yaw_match = re.search(
+            r"(?:yaw|rumbo|orientacion)\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)",
+            normalized,
+        )
+        if yaw_match:
+            yaw = float(yaw_match.group(1).replace(",", "."))
+
+        return {
+            "x_m": float(x_value.replace(",", ".")),
+            "y_m": float(y_value.replace(",", ".")),
+            "yaw_deg": yaw,
+        }
+
+    def _extract_marker_id(self, normalized: str) -> int | None:
+        match = re.search(r"(?:aruco|marcador)\s*(?:id)?\s*(\d+)", normalized)
+        return int(match.group(1)) if match else None
 
     def _extract_target_name(self, normalized: str) -> str | None:
         match = re.search(

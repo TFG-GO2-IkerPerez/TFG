@@ -38,6 +38,38 @@ def test_parse_unknown_command() -> None:
     assert command.target == CommandTarget.UNKNOWN
 
 
+def test_parse_go_to_pose() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, navega a x 1 y 2")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.target == CommandTarget.BASE
+    assert command.parameters == {"x_m": 1.0, "y_m": 2.0, "yaw_deg": 0.0}
+
+
+def test_parse_marker_workflow_actions() -> None:
+    parser = RuleIntentParser()
+
+    approach = parser.parse("acercate al marcador aruco 23")
+    inspect = parser.parse("inspecciona el marcador 23")
+
+    assert approach.action == CommandAction.APPROACH_MARKER
+    assert approach.parameters["marker_id"] == 23
+    assert inspect.action == CommandAction.INSPECT_MARKER
+    assert inspect.parameters["marker_id"] == 23
+
+
+def test_parse_snapshot_external_camera() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("captura camara externa")
+
+    assert command.action == CommandAction.TAKE_SNAPSHOT
+    assert command.target == CommandTarget.VISION
+    assert command.parameters["camera"] == "external"
+
+
 def test_arm_ready_is_not_misclassified_as_stop() -> None:
     parser = RuleIntentParser()
 

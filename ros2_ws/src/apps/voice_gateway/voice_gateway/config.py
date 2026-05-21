@@ -9,9 +9,15 @@ from pathlib import Path
 class GatewaySettings:
     transcriber_backend: str
     language: str
+    openai_api_key: str
+    openai_base_url: str
+    openai_transcribe_model: str
     faster_whisper_model: str
     faster_whisper_device: str
     faster_whisper_compute_type: str
+    faster_whisper_initial_prompt: str
+    faster_whisper_vad_filter: bool
+    faster_whisper_beam_size: int
     vosk_model_path: str
     vosk_sample_rate_hz: int
     use_ros_orchestrator: bool
@@ -26,13 +32,29 @@ class GatewaySettings:
 def get_settings() -> GatewaySettings:
     package_dir = Path(__file__).resolve().parent
     repo_root = package_dir.parents[4]
+    faster_whisper_vad_filter = os.getenv(
+        "VOICE_GATEWAY_FASTER_WHISPER_VAD_FILTER", "1"
+    ).lower() in {"1", "true", "yes"}
     return GatewaySettings(
         transcriber_backend=os.getenv("VOICE_GATEWAY_TRANSCRIBER", "mock"),
         language=os.getenv("VOICE_GATEWAY_LANGUAGE", "es"),
+        openai_api_key=os.getenv("OPENAI_API_KEY", ""),
+        openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        openai_transcribe_model=os.getenv(
+            "VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL", "gpt-4o-mini-transcribe"
+        ),
         faster_whisper_model=os.getenv("VOICE_GATEWAY_FASTER_WHISPER_MODEL", "small"),
         faster_whisper_device=os.getenv("VOICE_GATEWAY_FASTER_WHISPER_DEVICE", "auto"),
         faster_whisper_compute_type=os.getenv(
             "VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE", "int8"
+        ),
+        faster_whisper_initial_prompt=os.getenv(
+            "VOICE_GATEWAY_FASTER_WHISPER_INITIAL_PROMPT",
+            "Comandos breves en espanol para un robot movil: estado, avanza, retrocede, gira izquierda, gira derecha, navega a x uno y dos, vuelve al origen, acercate al marcador aruco, para.",
+        ),
+        faster_whisper_vad_filter=faster_whisper_vad_filter,
+        faster_whisper_beam_size=int(
+            os.getenv("VOICE_GATEWAY_FASTER_WHISPER_BEAM_SIZE", "5")
         ),
         vosk_model_path=os.getenv("VOICE_GATEWAY_VOSK_MODEL_PATH", ""),
         vosk_sample_rate_hz=int(

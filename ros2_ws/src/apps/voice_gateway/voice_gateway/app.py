@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from intent_parser import RuleIntentParser
+from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
 
 from .activity_store import ActivityStore
@@ -29,6 +30,64 @@ class TextCommandRequest(BaseModel):
     text: str
     auto_confirm: bool = False
     source: str = "text"
+
+
+class PreviewTextRequest(BaseModel):
+    text: str
+    source: str = "preview_text"
+
+
+ACTION_CONTRACT: tuple[dict[str, object], ...] = (
+    {
+        "action": "stop",
+        "target": "system",
+        "examples": ["robot para", "stop"],
+        "safety": "always_allowed",
+        "adapter": "emergency_stop_or_runtime_stop",
+    },
+    {
+        "action": "move_forward",
+        "target": "base",
+        "examples": ["robot, avanza medio metro", "avanza 1 metro"],
+        "safety": "bounded_distance",
+        "adapter": "go2_velocity_or_mock",
+    },
+    {
+        "action": "go_to_pose",
+        "target": "base",
+        "examples": ["navega a x 1 y 2", "ve a punto 1 2"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/NavigateToPose",
+    },
+    {
+        "action": "return_home",
+        "target": "base",
+        "examples": ["vuelve al origen", "return home"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/NavigateToPose(home)",
+    },
+    {
+        "action": "approach_marker",
+        "target": "base",
+        "examples": ["acercate al marcador aruco 23"],
+        "safety": "requires_confirmation",
+        "adapter": "aruco_pose_to_nav2_goal",
+    },
+    {
+        "action": "inspect_marker",
+        "target": "task",
+        "examples": ["inspecciona el marcador 23"],
+        "safety": "requires_confirmation",
+        "adapter": "aruco_pose_to_moveit_basic_inspection",
+    },
+    {
+        "action": "take_snapshot",
+        "target": "vision",
+        "examples": ["saca una foto", "captura camara externa"],
+        "safety": "read_only",
+        "adapter": "camera_snapshot",
+    },
+)
 
 
 def _dump_model(model: BaseModel) -> dict[str, object]:
@@ -87,6 +146,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     )
 
     parser = RuleIntentParser()
+    safety_supervisor = SafetySupervisor()
     task_manager = TaskManager(log_path=resolved_settings.command_log_path)
     transcriber = build_transcriber(resolved_settings)
     activity_store = ActivityStore(resolved_settings.activity_root)
@@ -103,6 +163,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     app.state.settings = resolved_settings
     app.state.parser = parser
+    app.state.safety_supervisor = safety_supervisor
     app.state.task_manager = task_manager
     app.state.transcriber = transcriber
     app.state.ros_client = ros_client
@@ -118,6 +179,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def index() -> FileResponse:
         return FileResponse(static_dir / "index.html")
 
+    @app.get("/demo")
+    async def demo() -> FileResponse:
+        return FileResponse(static_dir / "demo.html")
+
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> FileResponse:
         return FileResponse(static_dir / "favicon.svg", media_type="image/svg+xml")
@@ -131,6 +196,20 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
             "run_id": run_id,
             "mode": mode_name,
+        }
+
+    @app.get("/api/action-contract")
+    async def action_contract() -> dict[str, object]:
+        return {
+            "version": "2026.05.voice-demo",
+            "default_mode": mode_name,
+            "actions": ACTION_CONTRACT,
+            "safety": {
+                "unknown": "blocked",
+                "arm": "requires_confirmation",
+                "navigation": "requires_confirmation",
+                "vision_read_only": "allowed",
+            },
         }
 
     @app.get("/api/status")
@@ -338,6 +417,32 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
         return payload
 
+    @app.post("/api/preview-command")
+    async def preview_command(request: PreviewTextRequest) -> dict[str, object]:
+        total_started_at = perf_counter()
+        parsing_started_at = perf_counter()
+        command = parser.parse(request.text, source=request.source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        safety = safety_supervisor.evaluate(command)
+        return {
+            "transcription": {
+                "backend": "text",
+                "transcript": request.text,
+                "language": resolved_settings.language,
+            },
+            "command": _dump_model(command),
+            "safety": _dump_model(safety),
+            "preview": {
+                "would_execute": bool(safety.allowed and not safety.requires_confirmation),
+                "requires_confirmation": bool(safety.requires_confirmation),
+                "mode": mode_name,
+            },
+            "durations": _round_durations(
+                parsing_seconds=parsing_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            ),
+        }
+
     @app.post("/api/audio-command")
     async def audio_command(
         audio: Annotated[UploadFile, File()],
@@ -511,6 +616,53 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             durations=durations,
         )
         return payload
+
+    @app.post("/api/audio-preview")
+    async def audio_preview(
+        audio: Annotated[UploadFile, File()],
+        mock_transcript: Annotated[str | None, Form()] = None,
+    ) -> dict[str, object]:
+        total_started_at = perf_counter()
+        audio_bytes = await audio.read()
+        if not audio_bytes:
+            raise HTTPException(
+                status_code=400, detail="El archivo de audio esta vacio."
+            )
+
+        request_filename = audio.filename or "audio.webm"
+        request_mime_type = audio.content_type or "application/octet-stream"
+
+        try:
+            transcription_started_at = perf_counter()
+            transcription = transcriber.transcribe(
+                audio_bytes,
+                filename=request_filename,
+                mime_type=request_mime_type,
+                mock_transcript=mock_transcript,
+            )
+            transcription_seconds = perf_counter() - transcription_started_at
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        parsing_started_at = perf_counter()
+        command = parser.parse(transcription.transcript, source="audio_preview")
+        parsing_seconds = perf_counter() - parsing_started_at
+        safety = safety_supervisor.evaluate(command)
+        return {
+            "transcription": _dump_model(transcription),
+            "command": _dump_model(command),
+            "safety": _dump_model(safety),
+            "preview": {
+                "would_execute": bool(safety.allowed and not safety.requires_confirmation),
+                "requires_confirmation": bool(safety.requires_confirmation),
+                "mode": mode_name,
+            },
+            "durations": _round_durations(
+                transcription_seconds=transcription_seconds,
+                parsing_seconds=parsing_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            ),
+        }
 
     return app
 

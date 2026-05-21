@@ -12,6 +12,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [15 Escritorio robotica y laboratorio](15_Escritorio_robotica_y_laboratorio.md): iconos, launchers y modo laboratorio.
 - [16 Base fria migracion](16_Base_fria_migracion.md): dos scripts frios y orquestador caliente para Ubuntu nueva.
 - [17 Go2 Ethernet descubrimiento](17_Go2_Ethernet_descubrimiento.md): conexion cableada al Go2 y descubrimiento DDS desde Ubuntu.
+- [18 Demo voz simulacion profesores](18_Demo_voz_simulacion_profesores.md): demo sin robot con panel de voz, RViz2, Gazebo, TurtleBot3, Nav2 y carpeta de escritorio `V2 visualizacion`.
 
 ## Referencias de trabajo
 
