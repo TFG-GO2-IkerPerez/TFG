@@ -34,7 +34,7 @@ El panel web muestra:
 - parametros extraidos;
 - decision de seguridad;
 - entorno conocido por HRI;
-- bloque `Herramientas de reunion` con los accesos que viven en `~/Desktop/V2 visualizacion`;
+- bloque `Herramientas de reunion` con los iconos `V2 ...` instalados directamente en el escritorio Ubuntu;
 - boton explicito para confirmar y ejecutar;
 - boton rojo `PARADA EXTREMA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
@@ -80,9 +80,9 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --aut
 
 Esto arranca de forma controlada:
 
-1. `gzserver` y el servicio `gazebo_ros_factory`, con modelos locales.
+1. `gzserver` y el servicio `gazebo_ros_factory`, con el mundo local `config/gazebo/tfg_semantic_lab.world`.
 2. TurtleBot3 y el escenario visual `config/gazebo/tfg_demo_stations.sdf`.
-3. `robot_state_publisher` propio sin prefijo de frames y Nav2 sobre el mapa de TurtleBot3.
+3. `robot_state_publisher` propio sin prefijo de frames y Nav2 sobre `config/maps/tfg_semantic_demo.yaml`.
 4. `voice_orchestrator` y `turtlebot_hri_adapter`.
 5. RViz2 con `config/rviz/voice_nav2_sim_demo.rviz` y el cliente visual Gazebo, una vez validado el backend.
 6. Voice Gateway en Docker host-network.
@@ -99,7 +99,7 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 
-La carga de Gazebo se hace con modelos locales. Esto evita que una maquina sin acceso estable al repositorio remoto de modelos abra ventanas pero deje sin insertar el robot.
+La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; las paredes del geofence, los obstaculos y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
 La pose inicial se publica durante la activacion de AMCL, antes de esperar comandos Nav2, para que el arbol `map -> odom -> base_link` quede disponible desde el arranque.
 Gazebo GUI y RViz se abren al final del bringup, despues de validar `/odom`, Nav2 y los topics HRI. Esta secuencia evita que equipos que renderizan por CPU retrasen el spawn y produzcan un falso fallo de arranque.
 Si `glxinfo` detecta `llvmpipe`, el launcher selecciona automaticamente `config/rviz/voice_nav2_sim_demo_software.rviz`: conserva robot, TF, laser, plan, trayectoria, estaciones, brazo y camaras, pero no carga los mapas raster que disparan el error GLSL del renderer software. En una maquina acelerada mantiene el perfil completo con mapas/costmap.
@@ -141,7 +141,7 @@ Para validar el contrato completo visible:
 ./scripts/smoke_voice_nav2_contract.sh
 ```
 
-Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, escoge entre inspeccion y zona segura un destino alejado de la pose actual, mide la navegacion nombrada, inicia una patrulla y completa la recogida mock sobre ArUco tras aproximarse con Nav2. La eleccion dinamica permite repetirlo durante la reunion sin reiniciar la simulacion.
+Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, mide una navegacion nombrada, fuerza un retorno medido a `SAFE`, inicia/preempta una patrulla de forma controlada y completa la recogida mock sobre ArUco tras aproximarse con Nav2. Las secuencias agresivas quedan reservadas al smoke de stress.
 
 Para validar stress de seguridad y regresion:
 
@@ -149,7 +149,7 @@ Para validar stress de seguridad y regresion:
 ./scripts/smoke_voice_nav2_stress.sh
 ```
 
-Este smoke comprueba tipos ROS estandar de camaras y `JointState`, movimiento medido, navegacion a zona segura e inspeccion, patrulla de zonas peligrosas, abort prioritario, bloqueo por geofence, objetivo encerrado con recuperacion/abort de operador, racha de cinco ordenes contradictorias y una grabacion `rosbag2` corta del dominio `42`.
+Este smoke comprueba tipos ROS estandar de camaras y `JointState`, movimiento medido, navegacion a zona segura e inspeccion, patrulla de zonas peligrosas, abort prioritario con llegada verificada por `/odom`, bloqueo por geofence, objetivo encerrado que Nav2 no puede alcanzar, racha de cinco ordenes contradictorias y una grabacion `rosbag2` corta del dominio `42`.
 
 Para auditar el catalogo completo:
 
@@ -166,11 +166,12 @@ Para comprobar que el mundo semantico se regenera de forma determinista:
 La herramienta de generacion no es una aplicacion grafica. Es el script reproducible `tools/sim_world_generator.py`, invocado por `scripts/generate_tfg_semantic_world.sh`. Genera:
 
 - `config/gazebo/tfg_demo_stations.sdf`;
+- `config/gazebo/tfg_semantic_lab.world`;
 - `config/maps/tfg_semantic_demo.yaml`;
 - `config/maps/tfg_semantic_demo.pgm`;
 - `config/maps/tfg_semantic_demo_metadata.json`.
 
-## Carpeta de escritorio `V2 visualizacion`
+## Iconos `V2` en el escritorio Ubuntu
 
 Para la reunion, la ruta mas simple es instalar los accesos directos preparados:
 
@@ -185,34 +186,37 @@ Tambien puede lanzarse con:
 make voice-nav2-desktop
 ```
 
-Esto crea `~/Desktop/V2 visualizacion` con:
+Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu iconos funcionales con prefijo `V2`:
 
-- `00 Lanzar demo Voz Nav2`: arranca panel, Gazebo, RViz2, Nav2 y adaptador HRI.
-- `01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
-- `02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
-- `03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
-- `04 Abrir visualizadores`: abre RViz2 y Gazebo si se cerraron las ventanas.
-- `05 PARADA EXTREMA`: envia `/api/emergency-stop` y `Twist` cero en `/cmd_vel`, sin ruta posterior.
-- `06 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
-- `07 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
-- `08 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
-- `09 Smoke catalogo acciones`: audita las 23 acciones permitidas del contrato HRI.
-- `10 Smoke mundo semantico`: valida generacion SDF/mapa.
-- `11 Abrir logs`: abre `var/voice_nav2_demo/latest`.
-- `12 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
-- `13 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
-- `14 Regenerar mundo y mapa`: ejecuta `scripts/generate_tfg_semantic_world.sh` y `smoke_tfg_semantic_world.sh`.
-- `15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
-- `16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
+- `V2 00 Lanzar demo Voz real`: arranca panel, Gazebo, RViz2, Nav2, adaptador HRI y `faster-whisper` para el microfono.
+- `V2 01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
+- `V2 02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
+- `V2 03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
+- `V2 04 Abrir visualizadores`: abre RViz2 y Gazebo si se cerraron las ventanas.
+- `V2 05 PARADA EXTREMA`: envia `/api/emergency-stop` y `Twist` cero en `/cmd_vel`, sin ruta posterior.
+- `V2 06 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
+- `V2 07 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
+- `V2 08 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
+- `V2 09 Smoke catalogo acciones`: audita las 23 acciones permitidas del contrato HRI.
+- `V2 10 Smoke mundo semantico`: valida generacion SDF/mapa.
+- `V2 11 Abrir logs`: abre `var/voice_nav2_demo/latest`.
+- `V2 12 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
+- `V2 13 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
+- `V2 14 Regenerar mundo y mapa`: ejecuta `scripts/generate_tfg_semantic_world.sh` y `smoke_tfg_semantic_world.sh`.
+- `V2 15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
+- `V2 16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
+- `V2 17 Lanzar demo tecnica sin micro`: usa backend `mock` para texto y smokes deterministas; no transcribe audio capturado.
+
+Los accesos se colocan directamente en el escritorio porque GNOME Files puede abrir como texto un `.desktop` que se encuentre dentro de una subcarpeta incluso estando marcado como confiable.
 
 Orden recomendado durante la presentacion:
 
-1. abrir `00 Lanzar demo Voz Nav2`;
+1. abrir `V2 00 Lanzar demo Voz real`;
 2. esperar literalmente a `[PASS] Demo lista`;
 3. abrir o traer al frente navegador, Gazebo y RViz2;
 4. usar el panel de voz;
 5. si una ventana se cierra, reabrirla con `02`, `03` o `04`;
-6. si quieres cortar una accion sin apagar todo, pulsar `05 PARADA EXTREMA` o el boton rojo de la web;
+6. si quieres cortar una accion sin apagar todo, pulsar `V2 05 PARADA EXTREMA` o el boton rojo de la web;
 7. si algo no se ve, ejecutar `06 Smoke movimiento` y `07 Smoke contrato visual`;
 8. si quieres evidencia fuerte de seguridad, ejecutar `08 Smoke stress seguridad`;
 9. si quieres ensenar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
@@ -224,6 +228,8 @@ Si solo quieres validar sin abrir GUI:
 ```bash
 ./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser
 ```
+
+Este modo no transcribe la voz recogida por el navegador. Es la ruta determinista de texto y smokes. Para hablar por microfono se debe usar `--backend whisper` o `V2 00 Lanzar demo Voz real`; si se abre el panel en modo `mock`, la interfaz deshabilita la grabacion e indica el motivo.
 
 ## Lanzamiento rapido en Windows
 
@@ -328,7 +334,7 @@ Politica de seguridad:
 
 ## Flujo de uso en la reunion
 
-1. Abre el lanzador de escritorio `TFG Voz + Nav2 Demo` o ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper`.
+1. Abre el lanzador de escritorio `V2 00 Lanzar demo Voz real` o ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper`.
 2. Espera a que aparezcan Gazebo, RViz2 y el navegador.
 3. En el panel web, manten pulsado el boton de microfono y di una frase.
 4. Comprueba en pantalla el texto reconocido.
@@ -379,7 +385,7 @@ Para backends de micro real o cloud, usar la variante sin audio sintetico:
 ### Camino estable de demo
 
 - `VOICE_GATEWAY_TRANSCRIBER=faster_whisper`: recomendado para hablar por microfono sin depender de API cloud.
-- `VOICE_GATEWAY_TRANSCRIBER=mock`: permite probar el flujo completo sin micro real.
+- `VOICE_GATEWAY_TRANSCRIBER=mock`: permite probar parser, seguridad y ejecucion mediante texto/smokes; no transcribe el microfono.
 
 Parametros utiles de `faster_whisper`:
 

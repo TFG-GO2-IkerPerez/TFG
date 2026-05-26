@@ -73,6 +73,8 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Herramientas de reunion" in html
     assert "Confirmar y ejecutar en simulador" in html
     assert "PARADA EXTREMA" in html
+    assert "V2 00 Lanzar demo Voz real" in html
+    assert "asr-notice" in html
     assert "data-command" in html
 
 

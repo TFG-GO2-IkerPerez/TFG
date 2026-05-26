@@ -2,10 +2,10 @@
   "source": "tools/sim_world_generator.py",
   "resolution_m": 0.05,
   "bounds": {
-    "min_x": -2.95,
-    "min_y": -2.5,
-    "max_x": 3.0,
-    "max_y": 3.1
+    "min_x": -3.65,
+    "min_y": -3.25,
+    "max_x": 3.65,
+    "max_y": 3.75
   },
   "stations": {
     "inspection_station": {
@@ -200,12 +200,12 @@
     {
       "label": "Objetivo bloqueado para recovery",
       "short_label": "RECOVERY",
-      "x_m": 2.22,
-      "y_m": 0.58,
-      "label_dx": 0.36,
-      "label_dy": 0.12,
-      "sx": 0.42,
-      "sy": 0.42,
+      "x_m": 2.55,
+      "y_m": 2.65,
+      "label_dx": -0.48,
+      "label_dy": 0.55,
+      "sx": 0.9,
+      "sy": 0.9,
       "color": [
         0.92,
         0.18,

@@ -253,6 +253,24 @@ h2 {
   animation: pulse 950ms ease-in-out infinite;
 }
 
+.record-button:disabled {
+  cursor: not-allowed;
+  background: #c4cec9;
+  border-color: #b7c6bf;
+  color: #43534c;
+}
+
+.asr-notice {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border: 1px solid #e7bc4a;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: #624900;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
 .text-form {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -612,6 +630,11 @@ pre {
 .outcome-badge[data-tone="blocked"] {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.outcome-badge[data-tone="unknown"] {
+  color: var(--warn);
+  background: var(--warn-soft);
 }
 
 @keyframes pulse {

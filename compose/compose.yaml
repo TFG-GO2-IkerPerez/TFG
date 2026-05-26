@@ -95,7 +95,7 @@ services:
     profiles: ["asr-whisper"]
     environment:
       <<: *common-env
-      VOICE_GATEWAY_TRANSCRIBER: faster-whisper
+      VOICE_GATEWAY_TRANSCRIBER: faster_whisper
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
       VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-small}
       VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-auto}
@@ -205,6 +205,7 @@ services:
     network_mode: host
     volumes:
       - ${TFG_REPO_ROOT:-..}/var/voice_nav2_demo:/workspace/var/voice_nav2_demo:ro
+      - ${TFG_REPO_ROOT:-..}/var/cache/huggingface:/home/dev/.cache/huggingface
     environment:
       <<: *common-env
       CYCLONEDDS_URI: ${VOICE_GATEWAY_CYCLONEDDS_URI:-}

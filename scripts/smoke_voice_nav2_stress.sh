@@ -80,6 +80,41 @@ wait_status_contains() {
   return 1
 }
 
+read_odom_xy() {
+  timeout --kill-after=1s 12 ros2 topic echo --once /odom --field pose.pose.position |
+    awk '
+      /^x:/ { x=$2 }
+      /^y:/ { y=$2 }
+      END { if (x != "" && y != "") print x, y }
+    '
+}
+
+wait_odom_near() {
+  local target_x="$1"
+  local target_y="$2"
+  local tolerance="${3:-0.45}"
+  local timeout_seconds="${4:-75}"
+  local deadline=$((SECONDS + timeout_seconds))
+  local pose=""
+  while (( SECONDS < deadline )); do
+    pose="$(read_odom_xy || true)"
+    if [[ -n "$pose" ]] && TARGET_X="$target_x" TARGET_Y="$target_y" TOLERANCE="$tolerance" POSE="$pose" python3 - <<'PY'
+import math
+import os
+
+target = (float(os.environ["TARGET_X"]), float(os.environ["TARGET_Y"]))
+pose = tuple(float(value) for value in os.environ["POSE"].split())
+raise SystemExit(0 if math.dist(target, pose) <= float(os.environ["TOLERANCE"]) else 1)
+PY
+    then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "[FAIL] /odom no alcanzo (${target_x}, ${target_y}) en ${timeout_seconds}s. Ultima pose: ${pose}" >&2
+  return 1
+}
+
 require_topic_type() {
   local topic="$1"
   local expected="$2"
@@ -122,27 +157,33 @@ require_topic_type "/tfg/sim_demo/front_camera/image_raw" "sensor_msgs/msg/Image
 require_topic_type "/tfg/sim_demo/external_camera/image_raw" "sensor_msgs/msg/Image"
 require_topic_type "/tfg/sim_demo/d1_mock/joint_states" "sensor_msgs/msg/JointState"
 
+submit_command "robot, ve a la zona segura"
+wait_odom_near -2.0 -0.5
+echo "[PASS] Inicio de stress establecido fisicamente en zona segura."
+
 "$repo_root/scripts/smoke_voice_nav2_motion.sh" "robot, avanza medio metro"
 
 submit_command "robot, ve a la zona segura"
-wait_status_contains "safe_zone" 35
+wait_odom_near -2.0 -0.5
 submit_command "robot, ve a la zona de inspeccion"
-wait_status_contains "inspection_station" 35
+wait_odom_near 1.0 2.0 0.5 90
+echo "[PASS] Navegacion completa a inspeccion verificada por /odom."
 
 submit_command "robot, patrulla las zonas peligrosas"
 wait_status_contains "hazardous" 35
 submit_command "robot, aborta emergencia a zona segura"
-wait_status_contains "safe_zone" 45
+wait_odom_near -2.0 -0.5 0.45 90
+echo "[PASS] Abort prioritario desde patrulla regreso fisicamente a zona segura."
 
 submit_command "robot, navega a x 3.5 y 0" "blocked"
 
-submit_command "robot, navega a x 2.22 y 0.48"
+submit_command "robot, navega a x 2.55 y 2.65"
 if wait_status_contains "nav_failed" "$stress_timeout"; then
   echo "[PASS] Objetivo encerrado fallo limpiamente con Nav2."
 else
   echo "[WARN] El objetivo encerrado no fallo dentro de ${stress_timeout}s; probando abort seguro."
   submit_command "robot, aborta emergencia a zona segura"
-  wait_status_contains "safe_zone" 45
+  wait_odom_near -2.0 -0.5 0.45 90
   echo "[PASS] Watchdog de operador recupero la mision sin colgar TaskManager."
 fi
 
@@ -179,7 +220,7 @@ if elapsed > 2.0:
     print(f"[WARN] Racha semantica tardo {elapsed:.2f}s; aceptado por latencia de host.")
 print("[PASS] Racha de 5 ordenes contradictorias procesada sin error HTTP.")
 PY
-wait_status_contains "safe_zone" 45
+wait_odom_near -2.0 -0.5 0.45 90
 echo "[PASS] La ultima orden prioritaria dejo la mision en zona segura."
 
 record_stress_bag

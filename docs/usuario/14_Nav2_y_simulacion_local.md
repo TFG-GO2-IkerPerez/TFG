@@ -147,7 +147,8 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --aut
 
 El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario semantico, `robot_state_publisher` sin namespace para exponer `base_link`, pose inicial para activar AMCL, Nav2, adaptador HRI, RViz2/Gazebo GUI y gateway de voz. Los clientes graficos se abren despues de validar el backend para no ralentizar el spawn en equipos que renderizan por CPU. Carga:
 
-- escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`, generado por `tools/sim_world_generator.py`, con zonas semanticas, props locales y obstaculos fisicos;
+- mundo Gazebo base: `config/gazebo/tfg_semantic_lab.world`, con suelo e iluminacion locales sin geometria externa oculta;
+- escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`, generado por `tools/sim_world_generator.py`, con zonas semanticas, props, obstaculos fisicos y paredes del geofence;
 - mapa semantico regenerable: `config/maps/tfg_semantic_demo.yaml` y `config/maps/tfg_semantic_demo.pgm`;
 - metadata del mapa: `config/maps/tfg_semantic_demo_metadata.json`, con nombres largos, codigos cortos y coordenadas;
 - vista RViz2: `config/rviz/voice_nav2_sim_demo.rviz`;
@@ -178,7 +179,7 @@ robot, vuelve al origen
 
 La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar ahora el contrato HRI y la integracion con navegacion, para sustituir luego esos publishers/actuadores por Go2, ArUco y MoveIt/D1.
 
-El mapa semantico generado se versiona para auditar etiquetas y obstaculos. La demo Nav2 usa por defecto el mapa oficial de TurtleBot3 porque `world_only.model` contiene geometria base propia que AMCL necesita para localizarse de forma estable. Si se quiere probar el mapa generado como experimento, se puede lanzar con `TFG_NAV_MAP=~/TFG/TFG/config/maps/tfg_semantic_demo.yaml`, pero no es la ruta oficial de demostracion hasta generar un mundo Gazebo completo que sustituya tambien `world_only.model`.
+El mapa semantico generado se versiona para auditar etiquetas y obstaculos y es el mapa oficial de la demo. `run_voice_nav2_demo.sh` carga `tfg_semantic_lab.world` y `tfg_semantic_demo.yaml` por defecto: el SDF, el mapa y el adaptador usan un unico catalogo de coordenadas. El perimetro del geofence se materializa como paredes fisicas en Gazebo y como ocupacion en el mapa, dejando corredores amplios de retorno a `SAFE`.
 
 Para regenerar mundo y mapa:
 
@@ -187,7 +188,7 @@ Para regenerar mundo y mapa:
 ./scripts/smoke_tfg_semantic_world.sh
 ```
 
-En escritorio, esos pasos estan agrupados en `~/Desktop/V2 visualizacion/14 Regenerar mundo y mapa`.
+En escritorio, esos pasos se ejecutan desde el icono `V2 14 Regenerar mundo y mapa`, instalado directamente en el escritorio Ubuntu.
 
 Tambien quedan preparados dos nodos opcionales, no lanzados por defecto:
 
@@ -219,7 +220,7 @@ Validacion no grafica del mismo contrato:
 ./scripts/smoke_tfg_semantic_world.sh
 ```
 
-El primer smoke exige un desplazamiento bidimensional entre `0.40` y `0.70 m` en `/odom` para la orden de medio metro. El adaptador detiene avances y giros por feedback odometrico con timeout de seguridad, no por velocidad de renderizado. El segundo exige camaras/brazo/escenario vivos, mide una navegacion nombrada, comprueba una patrulla y completa una aproximacion Nav2 con recogida ArUco/D1 mock. El tercero audita todas las acciones permitidas del contrato HRI. El cuarto estresa geofence, abort prioritario, rachas de ordenes contradictorias, objetivo encerrado y grabacion `rosbag2`. El quinto valida generacion determinista de SDF y mapa sin GUI.
+El primer smoke exige un desplazamiento bidimensional entre `0.40` y `0.70 m` en `/odom` para la orden de medio metro. El adaptador detiene avances y giros por feedback odometrico con timeout de seguridad, no por velocidad de renderizado. El segundo exige camaras/brazo/escenario vivos, mide una navegacion nombrada, preempta una patrulla con retorno medido a zona segura y completa una aproximacion Nav2 con recogida ArUco/D1 mock. El tercero audita todas las acciones permitidas del contrato HRI y restablece zona segura antes de percepcion mock. El cuarto estresa geofence, abort prioritario con retorno medido por `/odom`, rachas de ordenes contradictorias, objetivo realmente inalcanzable y grabacion `rosbag2`. El quinto valida generacion determinista de SDF, mapa y paredes fisicas alineadas con el geofence sin GUI.
 
 El adaptador impide que se ejecuten ordenes incompatibles a la vez: un avance manual o un nuevo objetivo cancela el objetivo Nav2 previo antes de despachar la nueva accion. El launcher deja los procesos desacoplados del terminal, por lo que RViz/Gazebo siguen activos al abrir la interfaz o un smoke desde otra terminal.
 

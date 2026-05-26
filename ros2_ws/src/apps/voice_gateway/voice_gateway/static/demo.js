@@ -10,6 +10,7 @@ const hardStopButton = document.getElementById("hard-stop-button");
 const hardStopExample = document.getElementById("hard-stop-example");
 const recordButton = document.getElementById("record-button");
 const recordingStatus = document.getElementById("recording-status");
+const asrNotice = document.getElementById("asr-notice");
 const textForm = document.getElementById("text-form");
 const textField = document.getElementById("text-command");
 const executeButton = document.getElementById("execute-button");
@@ -29,6 +30,7 @@ let mediaRecorder = null;
 let audioChunks = [];
 let busy = false;
 let previewPayload = null;
+let microphoneTranscriptionEnabled = true;
 
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -68,7 +70,7 @@ async function parseJsonResponse(response) {
 
 function setBusy(nextBusy) {
   busy = nextBusy;
-  recordButton.disabled = nextBusy;
+  recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;
   abortButton.disabled = nextBusy;
   if (hardStopButton) {
     hardStopButton.disabled = false;
@@ -103,6 +105,16 @@ async function refreshHeader() {
   healthValue.textContent = `Gateway ${health.status}`;
   asrValue.textContent = `ASR ${health.transcriber}`;
   modeValue.textContent = status.mode === "ros_service_proxy" ? "ROS conectado" : "mock local";
+  microphoneTranscriptionEnabled = health.transcriber !== "mock";
+  recordButton.disabled = busy || !microphoneTranscriptionEnabled;
+  if (!microphoneTranscriptionEnabled) {
+    micValue.textContent = "Micro desactivado en mock";
+    asrNotice.hidden = false;
+    asrNotice.textContent = "Modo tecnico mock activo: la grabacion no se transcribe y generaria una accion no reconocida. Cierra la demo y abre V2 00 Lanzar demo Voz real.";
+  } else {
+    asrNotice.hidden = true;
+    asrNotice.textContent = "";
+  }
 }
 
 async function refreshEnvironment() {
@@ -165,8 +177,11 @@ function updatePreview(payload) {
   payloadValue.textContent = JSON.stringify(payload, null, 2);
   textField.value = transcript || textField.value;
 
-  if (command.action === "unknown" || payload.safety?.allowed === false) {
-    updateOutcomeBadge("blocked", "bloqueado");
+  if (command.action === "unknown") {
+    updateOutcomeBadge("unknown", "no reconocido");
+    executeButton.disabled = true;
+  } else if (payload.safety?.allowed === false) {
+    updateOutcomeBadge("blocked", "bloqueado seguridad");
     executeButton.disabled = true;
   } else if (payload.preview?.requires_confirmation) {
     updateOutcomeBadge("confirm", "requiere confirmar");
@@ -401,6 +416,10 @@ async function ensureRecorder() {
 }
 
 async function startRecording() {
+  if (!microphoneTranscriptionEnabled) {
+    recordingStatus.textContent = "El backend mock no transcribe el microfono. Lanza V2 00 Lanzar demo Voz real.";
+    return;
+  }
   try {
     const recorder = await ensureRecorder();
     if (recorder.state === "inactive") {

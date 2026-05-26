@@ -2,10 +2,10 @@
 
 ## Prioridad inmediata
 
-1. abrir `~/Desktop/V2 visualizacion/00 Lanzar demo Voz Nav2` en el escritorio Ubuntu para la reunion sin robot,
+1. abrir el icono `V2 00 Lanzar demo Voz real` en el escritorio Ubuntu para la reunion sin robot,
 2. compartir navegador `http://127.0.0.1:8000/demo` junto a RViz2/Gazebo,
 3. tener visible el boton rojo `PARADA EXTREMA` y explicar que no planifica ruta nueva,
-4. ensenar `V2 visualizacion/14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
+4. ensenar `V2 14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
 5. ensenar `/api/action-contract` y `var/mock_reports/latest.json`,
 6. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
 7. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
@@ -29,9 +29,9 @@
 - usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
 - usar `doctor_gazebo_factory_service.sh`, `smoke_voice_nav2_motion.sh` y `smoke_voice_nav2_contract.sh` como evidencia del banco integrado,
 - usar `smoke_voice_nav2_action_catalog.sh` como auditoria del contrato completo de acciones HRI,
-- usar `scripts/emergency_stop_sim.sh` o `V2 visualizacion/05 PARADA EXTREMA` como corte directo durante la demo,
-- usar `smoke_tfg_semantic_world.sh` como evidencia de que el SDF y el mapa semantico se pueden regenerar de forma determinista,
-- usar `smoke_voice_nav2_stress.sh` como evidencia de hardening: geofence, abort prioritario, saturacion semantica, objetivo encerrado y `rosbag2`,
+- usar `scripts/emergency_stop_sim.sh` o el icono `V2 05 PARADA EXTREMA` como corte directo durante la demo,
+- usar `smoke_tfg_semantic_world.sh` como evidencia de que el SDF, el mapa semantico y el perimetro fisico del geofence se pueden regenerar de forma determinista,
+- usar `smoke_voice_nav2_stress.sh` como evidencia de hardening: geofence, abort prioritario medido por `/odom`, saturacion semantica, objetivo inalcanzable y `rosbag2`,
 - usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
 - usar `doctor_tailscale_access.sh` como evidencia VPN, aceptando `WARN/PENDING` si no hay login,
 - usar `preflight_go2_ethernet.sh` como evidencia de interfaz Ethernet, CycloneDDS y descubrimiento ROS2 del Go2,
@@ -42,7 +42,7 @@
 ## Bloque de laboratorio inmediato
 
 - host Ubuntu nativo ya preparado y estable,
-- GUI local lanzable desde `V2 visualizacion`; volver a comprobarla en la maquina/pantalla de la reunion,
+- GUI local lanzable desde los iconos de escritorio `V2`; volver a comprobarla en la maquina/pantalla de la reunion,
 - primera bag `rosbag2` grabada y reproducida,
 - preflight DDS ejecutado,
 - interfaz de CycloneDDS fijada si hace falta,

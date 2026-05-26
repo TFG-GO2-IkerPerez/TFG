@@ -67,6 +67,41 @@ wait_status_contains() {
   return 1
 }
 
+read_odom_xy() {
+  timeout --kill-after=1s 12 ros2 topic echo --once /odom --field pose.pose.position |
+    awk '
+      /^x:/ { x=$2 }
+      /^y:/ { y=$2 }
+      END { if (x != "" && y != "") print x, y }
+    '
+}
+
+wait_odom_near() {
+  local target_x="$1"
+  local target_y="$2"
+  local tolerance="${3:-0.45}"
+  local timeout_seconds="${4:-90}"
+  local deadline=$((SECONDS + timeout_seconds))
+  local pose=""
+  while (( SECONDS < deadline )); do
+    pose="$(read_odom_xy || true)"
+    if [[ -n "$pose" ]] && TARGET_X="$target_x" TARGET_Y="$target_y" TOLERANCE="$tolerance" POSE="$pose" python3 - <<'PY'
+import math
+import os
+
+target = (float(os.environ["TARGET_X"]), float(os.environ["TARGET_Y"]))
+pose = tuple(float(value) for value in os.environ["POSE"].split())
+raise SystemExit(0 if math.dist(target, pose) <= float(os.environ["TOLERANCE"]) else 1)
+PY
+    then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "[FAIL] /odom no alcanzo (${target_x}, ${target_y}) en ${timeout_seconds}s. Ultima pose: ${pose}" >&2
+  return 1
+}
+
 require_contract_actions() {
   VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
 import json
@@ -125,14 +160,19 @@ submit_expected "go_to_pose" "robot, ve al punto 32"
 wait_status_contains '"location_name": "checkpoint_32"' 60
 echo "[PASS] Punto 32 validado como destino conocido de mapa."
 submit_expected "return_home" "robot, vuelve al origen"
+wait_odom_near -2.0 -0.5
+echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
 submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
 submit_expected "explore_environment" "robot, explora el laboratorio"
 wait_status_contains '"route_name": "exploration"' 20
 echo "[PASS] Exploracion semantica visible como ruta de exploracion mock."
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
+wait_odom_near -2.0 -0.5
 submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
 submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
+submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
+wait_odom_near -2.0 -0.5
 submit_expected "find_visual_target" "robot, busca el punto amarillo"
 wait_status_contains "visual_target_found_mock" 60
 echo "[PASS] Punto amarillo validado como objetivo de percepcion mock."

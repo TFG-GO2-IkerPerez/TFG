@@ -1,12 +1,13 @@
 # Catalogo de acciones HRI permitidas
 
-Estado: validado en simulacion Ubuntu/ROS2 el **2026-05-26**.
+Estado: validado en simulacion Ubuntu/ROS2 el **2026-05-27**.
 
 Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de este catalogo debe quedar como `unknown` y bloquearse antes de llegar al runtime.
 
 ## Principios
 
 - La locomocion base se ejecuta realmente en Gazebo mediante TurtleBot3, `/cmd_vel`, `/odom` y Nav2.
+- El mundo Gazebo, el mapa Nav2 y el perimetro del geofence proceden del mismo catalogo semantico versionado.
 - La percepcion, ArUco, objetivo amarillo y brazo D1 son mocks ROS explicitos y sustituibles.
 - La navegacion autonoma requiere confirmacion humana.
 - El geofence bloquea objetivos fuera del area permitida.
@@ -77,7 +78,7 @@ El gateway expone tambien `/api/environment` y `/api/update-environment`. El nod
 | `report_status` | `robot, estado` | lectura de estado runtime | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
 | `emergency_abort_to_safe_zone` | `robot, aborta emergencia a zona segura` | cancela cola, STOP y Nav2 a zona segura | prioridad maxima | `smoke_voice_nav2_stress.sh` |
 
-Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `05 PARADA EXTREMA`. El endpoint intenta publicar `Twist` cero en `/cmd_vel` y fuerza la accion `stop`; el script `scripts/emergency_stop_sim.sh` repite el pulso cero desde fuera del contenedor en el dominio de simulacion. Este canal es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener.
+Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `V2 05 PARADA EXTREMA`. El endpoint intenta publicar `Twist` cero en `/cmd_vel` y fuerza la accion `stop`; el script `scripts/emergency_stop_sim.sh` repite el pulso cero desde fuera del contenedor en el dominio de simulacion. Este canal es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener.
 
 ## Validacion
 
@@ -91,4 +92,4 @@ Comandos principales:
 ./scripts/smoke_voice_nav2_stress.sh
 ```
 
-El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas y que cada ejemplo se parsea y se ejecuta contra el gateway ROS.
+El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas, que cada ejemplo se parsea y se ejecuta contra el gateway ROS, y que las acciones visuales parten de una zona segura alcanzada por Nav2. El smoke de stress exige retorno fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que un objetivo encerrado falle limpiamente.

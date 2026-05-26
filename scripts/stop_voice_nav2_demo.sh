@@ -20,6 +20,8 @@ if [[ -f "$pid_file" ]]; then
 fi
 
 demo_process_patterns=(
+  "nav2_bringup bringup_launch.py"
+  "bringup_launch.py"
   "tb3_simulation_launch.py"
   "turtlebot3_world.launch.py"
   "turtlebot3_gazebo"

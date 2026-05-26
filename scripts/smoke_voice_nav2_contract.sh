@@ -177,9 +177,19 @@ PY
 wait_status_contains "$nominal_status" 12
 echo "[PASS] Objetivo nombrado visible en el estado ROS: $nominal_label."
 
+# Este smoke valida contratos funcionales en condiciones reproducibles. La
+# preempcion agresiva se cubre por separado en smoke_voice_nav2_stress.sh.
+submit_command "robot, aborta emergencia a zona segura"
+wait_odom_near -2.0 -0.5 0.45 60
+echo "[PASS] Reset operativo a zona segura antes de las tareas compuestas."
+
 submit_command "robot, patrulla la ruta de inspeccion"
 wait_status_contains '"route_name": "inspection"' 12
 echo "[PASS] Patrulla de alto nivel convertida en objetivo Nav2."
+
+submit_command "robot, aborta emergencia a zona segura"
+wait_odom_near -2.0 -0.5 0.45 60
+echo "[PASS] Patrulla preemptada de forma controlada antes de la manipulacion mock."
 
 submit_command "robot, recoge la muestra del marcador aruco 23"
 wait_status_contains "pick_complete_mock" 60

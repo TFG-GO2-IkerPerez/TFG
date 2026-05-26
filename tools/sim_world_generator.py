@@ -99,6 +99,54 @@ class StationFactory(WorldElementFactory):
         self._add_material(visual)
 
 
+class BoundaryFactory(WorldElementFactory):
+    """Physical wall perimeter sharing the same coordinates as the software geofence."""
+
+    WALL_THICKNESS_M = 0.10
+    WALL_HEIGHT_M = 0.38
+
+    def __init__(self) -> None:
+        min_x = float(GEOFENCE_BOUNDS["min_x"])
+        min_y = float(GEOFENCE_BOUNDS["min_y"])
+        max_x = float(GEOFENCE_BOUNDS["max_x"])
+        max_y = float(GEOFENCE_BOUNDS["max_y"])
+        width = max_x - min_x + self.WALL_THICKNESS_M
+        height = max_y - min_y + self.WALL_THICKNESS_M
+        cx = (min_x + max_x) / 2
+        cy = (min_y + max_y) / 2
+        self.walls = (
+            ("south", cx, min_y, width, self.WALL_THICKNESS_M),
+            ("north", cx, max_y, width, self.WALL_THICKNESS_M),
+            ("west", min_x, cy, self.WALL_THICKNESS_M, height),
+            ("east", max_x, cy, self.WALL_THICKNESS_M, height),
+        )
+
+    def append_to(self, model: ET.Element) -> None:
+        for name, x_m, y_m, sx_m, sy_m in self.walls:
+            link = ET.SubElement(model, "link", {"name": f"boundary_{name}"})
+            size = f"{sx_m:.3f} {sy_m:.3f} {self.WALL_HEIGHT_M:.3f}"
+            pose = f"{x_m:.3f} {y_m:.3f} {self.WALL_HEIGHT_M / 2:.3f} 0 0 0"
+            collision = ET.SubElement(link, "collision", {"name": "collision"})
+            ET.SubElement(collision, "pose").text = pose
+            self._box_geometry(collision, size)
+            visual = ET.SubElement(link, "visual", {"name": "visual"})
+            ET.SubElement(visual, "pose").text = pose
+            self._box_geometry(visual, size)
+            material = ET.SubElement(visual, "material")
+            ET.SubElement(material, "ambient").text = "0.100 0.140 0.170 1"
+            ET.SubElement(material, "diffuse").text = "0.100 0.140 0.170 1"
+
+    def occupancy_rectangles(self) -> Iterable[OccupancyRect]:
+        for _, x_m, y_m, sx_m, sy_m in self.walls:
+            yield OccupancyRect(x_m, y_m, sx_m, sy_m)
+
+    @staticmethod
+    def _box_geometry(parent: ET.Element, size: str) -> None:
+        geometry = ET.SubElement(parent, "geometry")
+        box = ET.SubElement(geometry, "box")
+        ET.SubElement(box, "size").text = size
+
+
 class ObstacleFactory(WorldElementFactory):
     def __init__(self, index: int, obstacle: dict[str, object]) -> None:
         self.index = index
@@ -151,6 +199,7 @@ def build_sdf() -> ET.ElementTree:
     model = ET.SubElement(sdf, "model", {"name": "tfg_demo_stations"})
     ET.SubElement(model, "static").text = "true"
 
+    BoundaryFactory().append_to(model)
     for name, station in STATIONS.items():
         StationFactory(name, station).append_to(model)
     for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
@@ -196,6 +245,8 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
                 wy = min_y + row_bottom * resolution
                 set_occupied(wx, wy)
 
+    for rect in BoundaryFactory().occupancy_rectangles():
+        fill_rect(rect, inflation=0.0)
     for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
         factory = ObstacleFactory(index, obstacle)
         for rect in factory.occupancy_rectangles():

@@ -11,18 +11,24 @@ python3 "$repo_root/tools/sim_world_generator.py" \
   --map-dir "$tmp_dir/maps" >/tmp/tfg_world_generator.log
 
 xmllint --noout "$tmp_dir/tfg_demo_stations.sdf"
+xmllint --noout "$repo_root/config/gazebo/tfg_semantic_lab.world"
 test -s "$tmp_dir/maps/tfg_semantic_demo.pgm"
 test -s "$tmp_dir/maps/tfg_semantic_demo.yaml"
 test -s "$tmp_dir/maps/tfg_semantic_demo_metadata.json"
 
-METADATA="$tmp_dir/maps/tfg_semantic_demo_metadata.json" python3 - <<'PY'
+METADATA="$tmp_dir/maps/tfg_semantic_demo_metadata.json" SDF="$tmp_dir/tfg_demo_stations.sdf" python3 - <<'PY'
 import json
 import os
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 metadata = json.loads(Path(os.environ["METADATA"]).read_text(encoding="utf-8"))
 stations = metadata.get("stations", {})
 obstacles = metadata.get("obstacles", [])
+links = {
+    link.attrib["name"]
+    for link in ET.parse(os.environ["SDF"]).findall("./model/link")
+}
 required = {
     "safe_zone",
     "inspection_station",
@@ -38,7 +44,13 @@ if missing:
     raise SystemExit(f"[FAIL] Faltan estaciones semanticas: {missing}")
 if len(obstacles) < 7:
     raise SystemExit("[FAIL] El escenario no contiene suficientes obstaculos.")
-print(f"[PASS] Mundo con {len(stations)} estaciones y {len(obstacles)} obstaculos.")
+required_boundaries = {"boundary_north", "boundary_south", "boundary_east", "boundary_west"}
+if required_boundaries - links:
+    raise SystemExit("[FAIL] El escenario no contiene el perimetro fisico del geofence.")
+print(
+    f"[PASS] Mundo con {len(stations)} estaciones, {len(obstacles)} obstaculos "
+    "y perimetro fisico alineado con geofence."
+)
 PY
 
 echo "[PASS] SDF y mapa semantico generables sin GUI."

@@ -5,10 +5,10 @@ from typing import Any
 
 
 GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
-    (-2.7, -2.25),
-    (2.75, -2.25),
-    (2.75, 2.85),
-    (-2.7, 2.85),
+    (-3.4, -3.0),
+    (3.4, -3.0),
+    (3.4, 3.5),
+    (-3.4, 3.5),
 )
 
 GEOFENCE_BOUNDS = {
@@ -199,12 +199,12 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Objetivo bloqueado para recovery",
         "short_label": "RECOVERY",
-        "x_m": 2.22,
-        "y_m": 0.58,
-        "label_dx": 0.36,
-        "label_dy": 0.12,
-        "sx": 0.42,
-        "sy": 0.42,
+        "x_m": 2.55,
+        "y_m": 2.65,
+        "label_dx": -0.48,
+        "label_dy": 0.55,
+        "sx": 0.90,
+        "sy": 0.90,
         "color": (0.92, 0.18, 0.18),
     },
     {

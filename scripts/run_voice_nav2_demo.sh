@@ -14,9 +14,9 @@ robot_yaw="0.0"
 rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
 semantic_props="$repo_root/config/gazebo/tfg_demo_stations.sdf"
-nav_map="${TFG_NAV_MAP:-/opt/ros/humble/share/nav2_bringup/maps/turtlebot3_world.yaml}"
+nav_map="${TFG_NAV_MAP:-$repo_root/config/maps/tfg_semantic_demo.yaml}"
 nav_params="/opt/ros/humble/share/nav2_bringup/params/nav2_params.yaml"
-gazebo_world="/opt/ros/humble/share/nav2_bringup/worlds/world_only.model"
+gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
 
 usage() {
   cat <<'EOF'
@@ -77,6 +77,8 @@ fi
 case "$backend" in
   mock)
     export VOICE_GATEWAY_TRANSCRIBER="mock"
+    echo "[WARN] Backend mock: no transcribe el audio del microfono."
+    echo "[WARN] Sirve para comandos escritos y smokes; para hablar usa --backend whisper."
     ;;
   whisper)
     export VOICE_GATEWAY_TRANSCRIBER="faster_whisper"
@@ -149,7 +151,8 @@ fi
 timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_dir="$repo_root/var/voice_nav2_demo/$timestamp"
 latest_dir="$repo_root/var/voice_nav2_demo/latest"
-mkdir -p "$log_dir" "$repo_root/var/voice_nav2_demo"
+model_cache_dir="$repo_root/var/cache/huggingface"
+mkdir -p "$log_dir" "$repo_root/var/voice_nav2_demo" "$model_cache_dir"
 rm -rf "$latest_dir"
 ln -s "$(basename "$log_dir")" "$latest_dir"
 pid_file="$log_dir/pids.env"
@@ -319,7 +322,8 @@ spawn_semantic_props() {
 }
 
 wait_http_ready() {
-  local deadline=$((SECONDS + 180))
+  local timeout_seconds="${1:-180}"
+  local deadline=$((SECONDS + timeout_seconds))
   while (( SECONDS < deadline )); do
     if curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
       return 0
@@ -338,6 +342,8 @@ echo "[TFG] TurtleBot3: $TURTLEBOT3_MODEL"
 echo "[TFG] Robot SDF: $robot_sdf"
 echo "[TFG] RViz config: $rviz_config"
 echo "[TFG] Escenario: $semantic_props"
+echo "[TFG] Mundo Gazebo: $gazebo_world"
+echo "[TFG] Mapa Nav2: $nav_map"
 echo "[TFG] Logs: $log_dir"
 echo "[TFG] ROS_DOMAIN_ID: $ROS_DOMAIN_ID (simulacion aislada)"
 echo "[TFG] ROS_LOCALHOST_ONLY: $ROS_LOCALHOST_ONLY"
@@ -411,7 +417,12 @@ fi
 
 echo "[TFG] Arrancando Voice Gateway en Docker host-network..."
 docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release up -d voice-gateway-hw-release >"$log_dir/voice_gateway_docker.log" 2>&1
-wait_http_ready
+gateway_timeout="180"
+if [[ "$backend" == "whisper" ]]; then
+  gateway_timeout="360"
+  echo "[TFG] ASR Whisper local: el primer arranque puede descargar/cargar el modelo."
+fi
+wait_http_ready "$gateway_timeout"
 
 echo
 echo "[PASS] Demo lista"
