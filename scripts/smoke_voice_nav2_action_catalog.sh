@@ -50,6 +50,23 @@ print(f"[PASS] {expected}: {os.environ['COMMAND_TEXT']}")
 PY
 }
 
+wait_status_contains() {
+  local expected="$1"
+  local timeout_seconds="${2:-30}"
+  local deadline=$((SECONDS + timeout_seconds))
+  local status=""
+  while (( SECONDS < deadline )); do
+    status="$(timeout --kill-after=1s 8 ros2 topic echo --once --full-length /tfg/sim_demo/status 2>/dev/null || true)"
+    if grep -F "$expected" <<<"$status" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "[FAIL] Estado HRI no contiene: $expected" >&2
+  echo "$status" >&2
+  return 1
+}
+
 require_contract_actions() {
   VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
 import json
@@ -105,14 +122,20 @@ submit_expected "move_backward" "robot, retrocede medio metro"
 submit_expected "turn_left" "robot, gira izquierda 45 grados"
 submit_expected "turn_right" "robot, gira derecha 45 grados"
 submit_expected "go_to_pose" "robot, ve al punto 32"
+wait_status_contains '"location_name": "checkpoint_32"' 60
+echo "[PASS] Punto 32 validado como destino conocido de mapa."
 submit_expected "return_home" "robot, vuelve al origen"
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
 submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
 submit_expected "explore_environment" "robot, explora el laboratorio"
+wait_status_contains '"route_name": "exploration"' 20
+echo "[PASS] Exploracion semantica visible como ruta de exploracion mock."
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
 submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
 submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
 submit_expected "find_visual_target" "robot, busca el punto amarillo"
+wait_status_contains "visual_target_found_mock" 60
+echo "[PASS] Punto amarillo validado como objetivo de percepcion mock."
 submit_expected "approach_marker" "robot, acercate al marcador aruco 23"
 submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23"
 submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23"

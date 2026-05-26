@@ -223,6 +223,36 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "pick_marker_object" in actions
     assert payload["version"] == "2026.05.simulation-contract-v4"
     assert payload["safety"]["unknown"] == "blocked"
+    assert payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
+
+
+def test_environment_update_endpoint_tracks_discovered_zones(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    before = client.get("/api/environment")
+    assert before.status_code == 200
+    before_payload = before.json()
+    assert before_payload["validated_count"] >= 1
+
+    update = client.post(
+        "/api/update-environment",
+        json={
+            "name": "Estacion Descubierta Amarilla",
+            "x_m": 1.55,
+            "y_m": 0.95,
+            "source": "test_circuit_analyzer",
+            "kind": "visual_target",
+            "confidence": 0.91,
+            "validated": True,
+        },
+    )
+    assert update.status_code == 200
+    assert update.json()["accepted"] is True
+
+    after = client.get("/api/environment")
+    zones = {item["name"]: item for item in after.json()["known_zones"]}
+    assert "estacion_descubierta_amarilla" in zones
+    assert zones["estacion_descubierta_amarilla"]["kind"] == "visual_target"
 
 
 def test_action_contract_examples_are_parseable() -> None:

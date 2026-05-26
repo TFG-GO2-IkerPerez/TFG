@@ -33,6 +33,7 @@ El panel web muestra:
 - intencion robotica prevista;
 - parametros extraidos;
 - decision de seguridad;
+- entorno conocido por HRI;
 - boton explicito para confirmar y ejecutar;
 - payload tecnico y actividad reciente.
 
@@ -422,8 +423,8 @@ Secuencia recomendada:
 1. Di "robot, estado" y ensena que se reconoce texto sin movimiento.
 2. Di "robot, avanza medio metro", revisa la intencion y pulsa ejecutar; Gazebo debe mostrar movimiento por `/cmd_vel`.
 3. Di "robot, ve a la zona de inspeccion", confirma; la base navega al punto semantico visible en Gazebo y RViz.
-4. Di "robot, ve al punto 32"; explica que es destino conocido de mapa.
-5. Di "robot, busca el punto amarillo"; explica que es percepcion mock sustituible por OpenCV/ArUco/camara real.
+4. Di "robot, ve al punto 32"; explica que es destino conocido de mapa y que el smoke lo verifica como `checkpoint_32`.
+5. Di "robot, busca el punto amarillo"; explica que es percepcion mock sustituible por OpenCV/ArUco/camara real y que el panel ya tiene estado de entorno vivo.
 6. Di "robot, patrulla las zonas peligrosas", confirma; Nav2 ejecuta una secuencia con inspeccion, vertido, laberinto y zona segura.
 7. Di "robot, inspecciona el vertido peligroso"; ensena que la base llega y la inspeccion sigue mock.
 8. Di "robot, captura camara externa"; ensena el topic mock que mantiene estable la interfaz de percepcion.

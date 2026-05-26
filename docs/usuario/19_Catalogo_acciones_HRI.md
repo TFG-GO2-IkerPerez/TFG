@@ -40,7 +40,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 | `patrol_hazardous_zones` | `robot, patrulla las zonas peligrosas` | secuencia Nav2 con dwell-time | confirmacion y preempcion | `smoke_voice_nav2_stress.sh` |
 | `explore_environment` | `robot, explora el laboratorio` | ruta semantica de exploracion mock | confirmacion y preempcion | `smoke_voice_nav2_action_catalog.sh` |
 
-`explore_environment` no es todavia Frontier-Based Exploration real. Simula una exploracion semantica sobre zonas ya modeladas para demostrar el contrato HRI. La implementacion real con `slam_toolbox`, fronteras y cancelacion por laser queda como fase posterior.
+`explore_environment` no se vende todavia como Frontier-Based Exploration real en la demo principal. Simula una exploracion semantica sobre zonas ya modeladas para demostrar el contrato HRI. El paquete ya incluye el nodo opcional `active_exploration_node`, con algoritmo de fronteras sobre `nav_msgs/msg/OccupancyGrid` y cliente Nav2 `NavigateToPose`, pero no se lanza por defecto para no interferir con la demo estable hasta activar SLAM real con mapa consistente.
 
 ## Percepcion y vision
 
@@ -56,6 +56,8 @@ La diferencia entre `ve al punto 32` y `busca el punto amarillo` es intencionada
 
 - `punto 32` es un destino conocido en el mapa semantico;
 - `punto amarillo` representa una tarea perceptiva, por ahora mock, que en robot real dependera de camara/ArUco/OpenCV.
+
+El gateway expone tambien `/api/environment` y `/api/update-environment`. El nodo opcional `circuit_analyzer_node` puede alimentar ese estado vivo desde imagenes ROS; en la demo actual se mantiene como infraestructura preparada, no como percepcion real calibrada.
 
 ## Brazo D1 mock
 

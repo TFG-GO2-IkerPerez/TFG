@@ -38,6 +38,10 @@ Estado revisado el **2026-05-26**.
 - smoke `smoke_voice_nav2_action_catalog.sh` para auditar todas las acciones permitidas de `/api/action-contract`,
 - smoke `smoke_tfg_semantic_world.sh` para validar que el escenario SDF y el mapa semantico se generan sin GUI,
 - smoke `smoke_voice_nav2_stress.sh` para verificar geofence, abort prioritario, saturacion de ordenes, objetivo encerrado, tipos ROS estandar y `rosbag2`,
+- preflight de TurtleBot3 endurecido: acepta `/odom` por publisher activo y `/cmd_vel` por subscriber activo para evitar falsos negativos de `ros2 topic echo` durante discovery DDS lento,
+- endpoint de entorno vivo `/api/environment` + `/api/update-environment` visible en la demo web,
+- nodos opcionales no lanzados por defecto: `active_exploration_node` y `circuit_analyzer_node`,
+- estrategia sim-to-real inyectable con `TFG_TARGET_MODE=SIMULATION|HARDWARE`; el modo `HARDWARE` queda bloqueado de forma segura hasta validar contratos Go2/D1 reales,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
 - backend ASR local `faster-whisper` mediante `-Backend whisper`,
@@ -81,13 +85,13 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-26**, sin robot real:
 - `doctor_ubuntu_robotics_tools.sh`: `PASS` con checks graficos en `SKIP` por sesion SSH.
 - `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
 - `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
-- `run_voice_nav2_demo.sh --backend mock --headless --no-browser --rebuild-gateway`: `PASS`; Gazebo, TurtleBot, Nav2, escenario semantico, topics visuales y gateway HTTP reconstruido arrancados. Ultimo log validado: `var/voice_nav2_demo/20260526-210758`.
+- `run_voice_nav2_demo.sh --backend mock --headless --no-browser --rebuild-gateway`: `PASS`; Gazebo, TurtleBot, Nav2, escenario semantico, topics visuales y gateway HTTP reconstruido arrancados. Ultimo log validado: `var/voice_nav2_demo/20260526-230317`.
 - `/api/action-contract`: `PASS`; contrato HTTP `2026.05.simulation-contract-v4` expone 23 acciones auditadas y la politica de seguridad.
 - `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.522 m` medidos por `/odom`.
-- `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, patrulla y recogida ArUco mock completadas. Navegacion nominal medida: `1.442 m`.
-- `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS.
+- `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, patrulla y recogida ArUco mock completadas. Navegacion nominal medida: `1.428 m`.
+- `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS, incluyendo validacion semantica de `checkpoint_32`, ruta `exploration` y objetivo visual amarillo mock.
 - `smoke_tfg_semantic_world.sh`: `PASS`; 8 estaciones y 7 obstaculos generables sin GUI.
-- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario, bloqueo de objetivo fuera de limite, recuperacion segura de objetivo encerrado, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260526-211210-stress`.
+- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario, bloqueo de objetivo fuera de limite, recuperacion segura de objetivo encerrado, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260526-231111-stress`.
 - ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
 
 La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo debe hacerse en el escritorio Ubuntu mediante `V2 visualizacion/00 Lanzar demo Voz Nav2`.

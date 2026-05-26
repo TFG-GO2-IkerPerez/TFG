@@ -414,6 +414,34 @@ textarea {
   color: var(--muted);
 }
 
+.environment-list {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.environment-item {
+  min-height: 58px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 4px;
+}
+
+.environment-item span {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.environment-item strong {
+  font-size: 0.91rem;
+  line-height: 1.2;
+}
+
 .foldout {
   padding: 0;
   overflow: hidden;

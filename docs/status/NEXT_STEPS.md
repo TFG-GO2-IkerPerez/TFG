@@ -53,6 +53,9 @@
 - sustituir D1 mock por pipeline MoveIt/D1 cuando el otro TFG entregue interfaz estable;
 - convertir `explore_environment` de ruta semantica mock a Frontier-Based Exploration real con `slam_toolbox`;
 - convertir `find_visual_target` de objetivo amarillo mock a OpenCV/ArUco/camara real con actualizacion dinamica del entorno;
+- activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
+- activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
+- sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
 - mover el geofence de demostracion a limites reales del laboratorio;
 - validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;
 - grabar bags reales con `/tf`, `/odom`, video, estado del robot y comandos HRI.

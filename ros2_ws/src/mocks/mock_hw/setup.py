@@ -12,6 +12,8 @@ setup(
     install_requires=["pydantic>=2.7,<3.0", "intent_parser"],
     entry_points={
         "console_scripts": [
+            "active_exploration_node = mock_hw.active_exploration_node:main",
+            "circuit_analyzer_node = mock_hw.circuit_analyzer_node:main",
             "turtlebot_hri_adapter = mock_hw.turtlebot_sim_adapter:main",
         ],
     },

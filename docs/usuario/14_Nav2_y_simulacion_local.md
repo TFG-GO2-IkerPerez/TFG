@@ -156,6 +156,8 @@ El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario
 
 Ambos topics de camara mock se cargan visibles en RViz. En equipos sin aceleracion, el perfil software quita solo `Map` y `Costmap` raster para evitar el warning GLSL de `llvmpipe`; Gazebo y los marcadores/TF/trayectoria siguen mostrando la actuacion.
 
+El preflight de TurtleBot3 acepta la demo cuando ROS ve publisher en `/odom` y subscriber en `/cmd_vel`. Esto evita falsos fallos de arranque en equipos lentos donde `ros2 topic echo --once /odom` tarda mas que el discovery DDS aunque Gazebo ya haya cargado el plugin diferencial.
+
 Las estaciones visuales permiten ordenar por voz destinos comprensibles:
 
 ```text
@@ -174,6 +176,13 @@ robot, vuelve al origen
 La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar ahora el contrato HRI y la integracion con navegacion, para sustituir luego esos publishers/actuadores por Go2, ArUco y MoveIt/D1.
 
 El mapa semantico generado se versiona para auditar etiquetas y obstaculos. La demo Nav2 usa por defecto el mapa oficial de TurtleBot3 porque `world_only.model` contiene geometria base propia que AMCL necesita para localizarse de forma estable. Si se quiere probar el mapa generado como experimento, se puede lanzar con `TFG_NAV_MAP=~/TFG/TFG/config/maps/tfg_semantic_demo.yaml`, pero no es la ruta oficial de demostracion hasta generar un mundo Gazebo completo que sustituya tambien `world_only.model`.
+
+Tambien quedan preparados dos nodos opcionales, no lanzados por defecto:
+
+- `active_exploration_node`: algoritmo Frontier-Based Exploration sobre `/map` y cliente Nav2 `NavigateToPose`;
+- `circuit_analyzer_node`: analizador visual de camara mock que puede registrar zonas mediante `/api/update-environment`.
+
+No se activan en la demo principal porque requieren SLAM/mapa y TF de camara consistentes. La ruta demostrable hoy sigue siendo Nav2 estable sobre mapa conocido mas mocks ROS explicitos.
 
 ### Hardening de seguridad en simulacion
 

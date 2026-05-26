@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 from task_manager import TaskManager
 
@@ -143,3 +145,22 @@ def test_default_runtime_tracks_visual_search_and_exploration(tmp_path: Path) ->
     assert visual.execution["adapter_hint"] == "camera/color_target_mock -> nav2/NavigateToPose"
     assert exploration.executed is True
     assert exploration.execution["adapter_hint"] == "nav2/sequential_NavigateToPose(scripted_exploration)"
+
+
+def test_hardware_mode_blocks_unvalidated_unitree_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+    from intent_parser import RuleIntentParser
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    parser = RuleIntentParser()
+    manager = TaskManager()
+
+    outcome = manager.handle_command(
+        parser.parse("robot, avanza medio metro"),
+        auto_confirm=True,
+    )
+
+    assert outcome.accepted is False
+    assert outcome.executed is False
+    assert outcome.state_after == "safe_blocked"
+    assert outcome.execution is not None
+    assert "UnitreeRealRuntime" in outcome.execution["error"]

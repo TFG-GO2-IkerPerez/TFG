@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -7,7 +8,7 @@ from pydantic import BaseModel
 from intent_parser import HighLevelCommand
 from safety_supervisor import SafetyDecision, SafetySupervisor
 
-from .runtime import HardwareRuntime
+from .runtime import HardwareRuntime, UnitreeRealRuntime
 
 
 def _dump_model(model: BaseModel) -> dict[str, object]:
@@ -27,6 +28,11 @@ class CommandOutcome(BaseModel):
 
 
 def _build_default_runtime(log_path: Path | None) -> HardwareRuntime:
+    target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+    if target_mode == "HARDWARE":
+        return UnitreeRealRuntime()
+    if target_mode not in {"", "SIMULATION"}:
+        raise RuntimeError(f"TFG_TARGET_MODE no soportado: {target_mode}")
     from mock_hw import MockHardwareRuntime
 
     return MockHardwareRuntime(log_path=log_path)
@@ -77,8 +83,22 @@ class TaskManager:
             return outcome
 
         self.state = "executing"
-        execution = self.hardware_runtime.execute(command)
-        self.state = "idle"
+        try:
+            execution = self.hardware_runtime.execute(command)
+            self.state = "idle"
+        except RuntimeError as exc:
+            self.state = "safe_blocked"
+            outcome = CommandOutcome(
+                accepted=False,
+                executed=False,
+                requires_confirmation=False,
+                state_before=state_before,
+                state_after=self.state,
+                safety=decision,
+                execution={"error": str(exc), "runtime": "hardware_strategy"},
+            )
+            self.last_outcome = outcome
+            return outcome
 
         outcome = CommandOutcome(
             accepted=True,

@@ -37,6 +37,16 @@ class PreviewTextRequest(BaseModel):
     source: str = "preview_text"
 
 
+class EnvironmentUpdateRequest(BaseModel):
+    name: str
+    x_m: float
+    y_m: float
+    source: str = "manual"
+    kind: str = "semantic_zone"
+    confidence: float = 1.0
+    validated: bool = True
+
+
 ACTION_CONTRACT: tuple[dict[str, object], ...] = (
     {
         "action": "stop",
@@ -264,6 +274,38 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     activity_store = ActivityStore(resolved_settings.activity_root)
     run_id = build_run_id()
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
+    environment_state: dict[str, dict[str, object]] = {
+        "safe_zone": {
+            "name": "safe_zone",
+            "label": "Zona Segura / Inicio",
+            "x_m": -2.0,
+            "y_m": -0.5,
+            "kind": "known_map_zone",
+            "source": "sim_catalog",
+            "confidence": 1.0,
+            "validated": True,
+        },
+        "inspection_station": {
+            "name": "inspection_station",
+            "label": "Estacion 23 - Inspeccion critica",
+            "x_m": 1.0,
+            "y_m": 2.0,
+            "kind": "known_map_zone",
+            "source": "sim_catalog",
+            "confidence": 1.0,
+            "validated": True,
+        },
+        "charging_station": {
+            "name": "charging_station",
+            "label": "Zona de Carga Bateria",
+            "x_m": -1.5,
+            "y_m": -1.2,
+            "kind": "known_map_zone",
+            "source": "sim_catalog",
+            "confidence": 1.0,
+            "validated": True,
+        },
+    }
     ros_client = (
         RosOrchestratorClient(
             resolved_settings.ros_service_name, language=resolved_settings.language
@@ -283,6 +325,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.metrics_store = metrics_store
     app.state.run_id = run_id
     app.state.mode_name = mode_name
+    app.state.environment_state = environment_state
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -316,6 +359,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "version": "2026.05.simulation-contract-v4",
             "default_mode": mode_name,
             "actions": ACTION_CONTRACT,
+            "dynamic_environment": {
+                "status": "enabled",
+                "read_endpoint": "/api/environment",
+                "update_endpoint": "/api/update-environment",
+                "note": "Los destinos descubiertos son visibles para HRI; el bloqueo estricto de destinos no validados se hara al activar percepcion real.",
+            },
             "safety": {
                 "unknown": "blocked",
                 "arm": "requires_confirmation",
@@ -327,6 +376,35 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
             },
         }
+
+    @app.get("/api/environment")
+    async def environment() -> dict[str, object]:
+        zones = sorted(environment_state.values(), key=lambda item: str(item["name"]))
+        return {
+            "mode": mode_name,
+            "known_zones": zones,
+            "validated_count": sum(1 for zone in zones if bool(zone.get("validated"))),
+        }
+
+    @app.post("/api/update-environment")
+    async def update_environment(update: EnvironmentUpdateRequest) -> dict[str, object]:
+        if not update.name.strip():
+            raise HTTPException(status_code=400, detail="El nombre de zona no puede estar vacio.")
+        if not 0.0 <= update.confidence <= 1.0:
+            raise HTTPException(status_code=400, detail="confidence debe estar entre 0 y 1.")
+        key = update.name.strip().lower().replace(" ", "_")
+        record = {
+            "name": key,
+            "label": update.name.strip(),
+            "x_m": round(update.x_m, 3),
+            "y_m": round(update.y_m, 3),
+            "kind": update.kind,
+            "source": update.source,
+            "confidence": round(update.confidence, 3),
+            "validated": update.validated,
+        }
+        environment_state[key] = record
+        return {"accepted": True, "zone": record, "known_zones": len(environment_state)}
 
     @app.get("/api/status")
     async def status() -> dict[str, object]:

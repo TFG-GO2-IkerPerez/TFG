@@ -20,6 +20,7 @@ const executionStatus = document.getElementById("execution-status");
 const payloadValue = document.getElementById("payload-value");
 const outcomeBadge = document.getElementById("outcome-badge");
 const activityList = document.getElementById("activity-list");
+const environmentList = document.getElementById("environment-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -97,6 +98,35 @@ async function refreshHeader() {
   healthValue.textContent = `Gateway ${health.status}`;
   asrValue.textContent = `ASR ${health.transcriber}`;
   modeValue.textContent = status.mode === "ros_service_proxy" ? "ROS conectado" : "mock local";
+}
+
+async function refreshEnvironment() {
+  if (!environmentList) {
+    return;
+  }
+  const response = await fetch("/api/environment");
+  const payload = await parseJsonResponse(response);
+  const zones = payload.known_zones || [];
+  environmentList.replaceChildren();
+  if (!zones.length) {
+    const empty = document.createElement("p");
+    empty.className = "status-line";
+    empty.textContent = "Sin zonas registradas.";
+    environmentList.appendChild(empty);
+    return;
+  }
+  zones.slice(0, 8).forEach((zone) => {
+    const article = document.createElement("article");
+    article.className = "environment-item";
+    const title = document.createElement("strong");
+    title.textContent = zone.label || zone.name;
+    const meta = document.createElement("span");
+    const validated = zone.validated ? "validada" : "pendiente";
+    meta.textContent = `${zone.kind || "zona"} | ${validated} | (${zone.x_m}, ${zone.y_m})`;
+    article.appendChild(meta);
+    article.appendChild(title);
+    environmentList.appendChild(article);
+  });
 }
 
 function updateOutcomeBadge(kind, label) {
@@ -233,6 +263,7 @@ async function executePreview() {
     updateExecution(payload);
     await refreshHeader();
     await refreshActivity();
+    await refreshEnvironment();
   } catch (error) {
     executionStatus.textContent = `Error ejecucion: ${error.message}`;
     updateOutcomeBadge("blocked", "error");
@@ -267,6 +298,7 @@ async function executeImmediateCommand(text) {
     updateExecution(payload);
     await refreshHeader();
     await refreshActivity();
+    await refreshEnvironment();
   } catch (error) {
     executionStatus.textContent = `Error orden prioritaria: ${error.message}`;
     updateOutcomeBadge("blocked", "error");
@@ -375,6 +407,7 @@ clearButton.addEventListener("click", clearPreview);
 refreshButton.addEventListener("click", async () => {
   await refreshHeader();
   await refreshActivity();
+  await refreshEnvironment();
 });
 
 exampleButtons.forEach((button) => {
@@ -402,3 +435,4 @@ refreshHeader().catch((error) => {
   recordingStatus.textContent = error.message;
 });
 refreshActivity().catch(() => {});
+refreshEnvironment().catch(() => {});

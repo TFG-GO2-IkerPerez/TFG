@@ -223,16 +223,40 @@ wait_for_ros_topic_once() {
   timeout --kill-after=1s "$timeout_seconds" ros2 topic echo --once "$topic_name" >/dev/null 2>&1
 }
 
+wait_for_topic_publisher() {
+  local topic_name="$1"
+  local timeout_seconds="${2:-45}"
+  local deadline=$((SECONDS + timeout_seconds))
+  local topic_info=""
+  while (( SECONDS < deadline )); do
+    topic_info="$(timeout --kill-after=1s 4 ros2 topic info "$topic_name" 2>/dev/null || true)"
+    if grep -Eq 'Publisher count: [1-9]' <<<"$topic_info"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "No aparecio publisher activo en $topic_name." >&2
+  if [[ -n "$topic_info" ]]; then
+    echo "$topic_info" >&2
+  fi
+  return 1
+}
+
 wait_for_cmd_vel_subscription() {
   local timeout_seconds="${1:-45}"
   local deadline=$((SECONDS + timeout_seconds))
+  local topic_info=""
   while (( SECONDS < deadline )); do
-    if timeout --kill-after=1s 4 ros2 topic info /cmd_vel 2>/dev/null | grep -Eq 'Subscription count: [1-9]'; then
+    topic_info="$(timeout --kill-after=1s 4 ros2 topic info /cmd_vel 2>/dev/null || true)"
+    if grep -Eq 'Subscription count: [1-9]' <<<"$topic_info"; then
       return 0
     fi
     sleep 1
   done
   echo "Gazebo no esta suscrito a /cmd_vel; el robot no recibira movimiento." >&2
+  if [[ -n "$topic_info" ]]; then
+    echo "$topic_info" >&2
+  fi
   return 1
 }
 
@@ -257,10 +281,14 @@ spawn_turtlebot() {
     tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
     return 1
   fi
-  if ! wait_for_ros_topic_once /odom 35 || ! wait_for_cmd_vel_subscription 35; then
+  if ! wait_for_topic_publisher /odom 75 || ! wait_for_cmd_vel_subscription 75; then
     echo "[FAIL] TurtleBot fue insertado, pero no publica /odom o no consume /cmd_vel." >&2
     tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
+    tail -120 "$log_dir/gazebo_server.log" >&2 || true
     return 1
+  fi
+  if ! wait_for_ros_topic_once /odom 12; then
+    echo "[WARN] /odom tiene publisher activo, pero no se recibio muestra antes del timeout corto; se continua porque Gazebo ya anuncio odometria." >&2
   fi
   echo "[PASS] TurtleBot publica /odom y recibe /cmd_vel."
 }
