@@ -104,3 +104,21 @@ def test_default_runtime_tracks_mock_pick_workflow(tmp_path: Path) -> None:
     assert outcome.executed is True
     assert outcome.execution["adapter_hint"] == "aruco_pose -> moveit/basic_pick_mock"
     assert outcome.execution["arm_state"]["gripper_open"] is False
+
+
+def test_default_runtime_tracks_hazard_and_emergency_workflows(tmp_path: Path) -> None:
+    from intent_parser import RuleIntentParser
+
+    parser = RuleIntentParser()
+    manager = TaskManager(log_path=tmp_path / "commands.jsonl")
+
+    patrol = manager.handle_command(
+        parser.parse("patrulla las zonas peligrosas"),
+        auto_confirm=True,
+    )
+    abort = manager.handle_command(parser.parse("aborta emergencia a zona segura"))
+
+    assert patrol.executed is True
+    assert patrol.execution["adapter_hint"] == "nav2/sequential_NavigateToPose(hazardous_zones)"
+    assert abort.executed is True
+    assert abort.execution["base_state"]["last_nav_goal"]["location_name"] == "safe_zone"

@@ -40,6 +40,7 @@
               <h2 id="voice-title">Orden preparada antes de ejecutar</h2>
             </div>
             <div class="toolbar">
+              <button id="abort-button" class="danger-button" type="button">Abort a zona segura</button>
               <button id="refresh-button" class="ghost-button" type="button">Actualizar estado</button>
               <button id="clear-button" class="ghost-button" type="button">Limpiar</button>
             </div>
@@ -100,6 +101,7 @@
             <div><strong>Base ejecutable</strong><span>TurtleBot3 se mueve realmente en Gazebo y Nav2.</span></div>
             <div><strong>Percepcion mock</strong><span>ArUco y dos camaras en topics ROS sustituibles.</span></div>
             <div><strong>Brazo mock</strong><span>D1 visible en RViz; MoveIt/hardware se conectara despues.</span></div>
+            <div><strong>Seguridad logica</strong><span>Geofence, velocity clamp y abort prioritario activos en simulacion.</span></div>
           </div>
 
           <details class="foldout" open>
@@ -109,7 +111,13 @@
               <button data-command="robot, avanza medio metro">avanza medio metro</button>
               <button data-command="robot, ve a la zona de inspeccion">ve a zona inspeccion</button>
               <button data-command="robot, patrulla la ruta de inspeccion">patrulla inspeccion</button>
+              <button data-command="robot, ve a la estacion de carga">ve a carga</button>
               <button data-command="robot, vuelve al origen">vuelve al origen</button>
+              <p class="example-category">Zonas de riesgo y obstaculos</p>
+              <button data-command="robot, patrulla las zonas peligrosas">patrulla riesgo</button>
+              <button data-command="robot, inspecciona el vertido peligroso">inspecciona vertido</button>
+              <button data-command="robot, ve a la zona de vertido">ve a vertido</button>
+              <button data-command="robot, navega a x 3.5 y 0">test geofence bloqueado</button>
               <p class="example-category">Percepcion y brazo mock</p>
               <button data-command="robot, captura camara externa">captura camara externa</button>
               <button data-command="robot, acercate al marcador aruco 23">acercate a ArUco 23</button>
@@ -117,6 +125,7 @@
               <button data-command="robot, recoge la muestra del marcador aruco 23">recoge muestra</button>
               <p class="example-category">Control seguro</p>
               <button data-command="robot, estado">estado</button>
+              <button data-command="robot, aborta emergencia a zona segura">abort seguro</button>
               <button data-command="robot para">parada</button>
             </div>
           </details>

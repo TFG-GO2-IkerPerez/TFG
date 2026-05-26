@@ -221,6 +221,7 @@ smoke_voice_nav2_bank() (
   demo_started="true"
   "$repo_root/scripts/smoke_voice_nav2_motion.sh"
   "$repo_root/scripts/smoke_voice_nav2_contract.sh"
+  "$repo_root/scripts/smoke_voice_nav2_stress.sh"
   "$repo_root/scripts/stop_voice_nav2_demo.sh"
   demo_started="false"
   printf '[PASS] Banco integrado voz + Gazebo/Nav2 + mocks visuales.\n'

@@ -74,6 +74,33 @@ class MockHardwareRuntime:
             self.base_state["last_nav_goal"] = {
                 "route_name": command.parameters.get("route_name", "inspection")
             }
+        elif command.action == CommandAction.PATROL_HAZARDOUS_ZONES:
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {
+                "route_name": command.parameters.get("route_name", "hazardous"),
+                "dwell_time_s": command.parameters.get("dwell_time_s", 2.0),
+            }
+            self.vision_state["last_inspection"] = "hazardous_zones_patrol_mock"
+        elif command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
+            self.base_state.update(
+                {
+                    "x_m": -2.0,
+                    "y_m": -0.5,
+                    "heading_deg": 0.0,
+                    "moving": False,
+                    "last_nav_goal": {"location_name": "safe_zone"},
+                }
+            )
+        elif command.action == CommandAction.GO_TO_CHARGING_STATION:
+            self.base_state.update(
+                {
+                    "x_m": -1.5,
+                    "y_m": -1.2,
+                    "heading_deg": 180.0,
+                    "moving": False,
+                    "last_nav_goal": {"location_name": "charging_station"},
+                }
+            )
         elif command.action == CommandAction.STOP:
             self.base_state["moving"] = False
         elif command.action == CommandAction.ARM_READY:
@@ -96,6 +123,13 @@ class MockHardwareRuntime:
             self.base_state["moving"] = False
             self.vision_state["last_marker_id"] = marker_id
             self.vision_state["last_inspection"] = f"marker:{marker_id}"
+        elif command.action == CommandAction.INSPECT_HAZARD_ZONE:
+            self.arm_state["pose"] = "inspection"
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {
+                "location_name": command.parameters.get("location_name", "hazard_dump")
+            }
+            self.vision_state["last_inspection"] = "hazard_dump_mock"
         elif command.action == CommandAction.PICK_MARKER_OBJECT:
             marker_id = command.parameters.get("marker_id")
             self.arm_state["pose"] = "pick"
@@ -109,6 +143,8 @@ class MockHardwareRuntime:
                 self.vision_state["external_snapshots"] += 1
             else:
                 self.vision_state["front_snapshots"] += 1
+        elif command.action in {CommandAction.REPORT_STATUS, CommandAction.STATUS}:
+            self.base_state["moving"] = False
 
         record = {
             "timestamp": timestamp,
@@ -148,6 +184,14 @@ class MockHardwareRuntime:
             return "aruco_pose -> nav2/NavigateToPose"
         if command.action == CommandAction.PATROL_ROUTE:
             return "nav2/NavigateThroughPoses"
+        if command.action == CommandAction.PATROL_HAZARDOUS_ZONES:
+            return "nav2/sequential_NavigateToPose(hazardous_zones)"
+        if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
+            return "nav2/preempt_to_safe_zone"
+        if command.action == CommandAction.GO_TO_CHARGING_STATION:
+            return "nav2/NavigateToPose(charging_station)"
+        if command.action == CommandAction.INSPECT_HAZARD_ZONE:
+            return "nav2 + camera/mock_hazard_inspection"
         if command.action == CommandAction.INSPECT_MARKER:
             return "aruco_pose -> d1_basic_grasp_or_inspect"
         if command.action == CommandAction.PICK_MARKER_OBJECT:

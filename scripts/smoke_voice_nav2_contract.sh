@@ -147,7 +147,7 @@ wait_status_contains "$nominal_status" 12
 echo "[PASS] Objetivo nombrado visible en el estado ROS: $nominal_label."
 
 submit_command "robot, patrulla la ruta de inspeccion"
-wait_status_contains "MUESTRA / RECOGIDA" 12
+wait_status_contains "Muestra A1 - Recogida mock" 12
 echo "[PASS] Patrulla de alto nivel convertida en objetivo Nav2."
 
 submit_command "robot, recoge la muestra del marcador aruco 23"

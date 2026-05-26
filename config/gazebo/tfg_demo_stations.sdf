@@ -2,31 +2,31 @@
 <sdf version="1.6">
   <model name="tfg_demo_stations">
     <static>true</static>
-    <!-- Semantic task props are visual-only. The official TurtleBot3 map remains
-         the navigation/collision source so Nav2 behaviour stays reproducible. -->
+
     <link name="inspection_station">
       <pose>1.0 2.0 0 0 0 0</pose>
       <visual name="inspection_pad">
         <pose>0 0 0.015 0 0 0</pose>
-        <geometry><cylinder><radius>0.32</radius><length>0.03</length></cylinder></geometry>
+        <geometry><cylinder><radius>0.34</radius><length>0.03</length></cylinder></geometry>
         <material><ambient>0.02 0.55 0.72 1</ambient><diffuse>0.02 0.75 0.92 1</diffuse></material>
       </visual>
       <visual name="aruco_panel">
-        <pose>0 0 0.32 0 1.570796 0</pose>
-        <geometry><box><size>0.42 0.04 0.42</size></box></geometry>
+        <pose>0 0 0.34 0 1.570796 0</pose>
+        <geometry><box><size>0.48 0.04 0.48</size></box></geometry>
         <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material>
       </visual>
       <visual name="aruco_center">
-        <pose>-0.022 0 0.32 0 1.570796 0</pose>
-        <geometry><box><size>0.18 0.045 0.18</size></box></geometry>
+        <pose>-0.022 0 0.34 0 1.570796 0</pose>
+        <geometry><box><size>0.2 0.045 0.2</size></box></geometry>
         <material><ambient>0.02 0.02 0.02 1</ambient><diffuse>0.02 0.02 0.02 1</diffuse></material>
       </visual>
     </link>
+
     <link name="pickup_station">
       <pose>-0.4 1.2 0 0 0 0</pose>
       <visual name="pickup_pad">
         <pose>0 0 0.015 0 0 0</pose>
-        <geometry><cylinder><radius>0.3</radius><length>0.03</length></cylinder></geometry>
+        <geometry><cylinder><radius>0.31</radius><length>0.03</length></cylinder></geometry>
         <material><ambient>0.68 0.44 0.02 1</ambient><diffuse>0.96 0.68 0.08 1</diffuse></material>
       </visual>
       <visual name="sample_box">
@@ -35,30 +35,137 @@
         <material><ambient>0.75 0.22 0.04 1</ambient><diffuse>0.95 0.32 0.05 1</diffuse></material>
       </visual>
     </link>
+
     <link name="charging_station">
       <pose>-1.5 -1.2 0 0 0 0</pose>
       <visual name="charge_pad">
         <pose>0 0 0.015 0 0 0</pose>
-        <geometry><box><size>0.62 0.46 0.03</size></box></geometry>
+        <geometry><box><size>0.68 0.5 0.03</size></box></geometry>
         <material><ambient>0.02 0.48 0.2 1</ambient><diffuse>0.08 0.8 0.38 1</diffuse></material>
       </visual>
       <visual name="charger_post">
-        <pose>-0.2 0 0.22 0 0 0</pose>
-        <geometry><box><size>0.06 0.3 0.42</size></box></geometry>
+        <pose>-0.24 0 0.25 0 0 0</pose>
+        <geometry><box><size>0.08 0.34 0.5</size></box></geometry>
         <material><ambient>0.12 0.16 0.18 1</ambient><diffuse>0.25 0.3 0.32 1</diffuse></material>
       </visual>
     </link>
+
     <link name="safe_zone">
       <pose>-2.0 -0.5 0 0 0 0</pose>
       <visual name="safe_pad">
         <pose>0 0 0.01 0 0 0</pose>
-        <geometry><cylinder><radius>0.35</radius><length>0.02</length></cylinder></geometry>
+        <geometry><cylinder><radius>0.36</radius><length>0.02</length></cylinder></geometry>
         <material><ambient>0.06 0.2 0.55 1</ambient><diffuse>0.15 0.45 0.95 1</diffuse></material>
       </visual>
       <visual name="safe_center">
         <pose>0 0 0.025 0 0 0</pose>
         <geometry><cylinder><radius>0.16</radius><length>0.025</length></cylinder></geometry>
         <material><ambient>0.9 0.94 1 1</ambient><diffuse>0.9 0.94 1 1</diffuse></material>
+      </visual>
+    </link>
+
+    <link name="hazard_dump">
+      <pose>1.85 -1.35 0 0 0 0</pose>
+      <visual name="hazard_pad">
+        <pose>0 0 0.018 0 0 0</pose>
+        <geometry><cylinder><radius>0.36</radius><length>0.035</length></cylinder></geometry>
+        <material><ambient>0.72 0.03 0.02 1</ambient><diffuse>0.92 0.14 0.12 1</diffuse></material>
+      </visual>
+      <visual name="hazard_container">
+        <pose>0.08 0 0.18 0 0 0.2</pose>
+        <geometry><box><size>0.34 0.24 0.3</size></box></geometry>
+        <material><ambient>0.38 0.04 0.04 1</ambient><diffuse>0.8 0.12 0.08 1</diffuse></material>
+      </visual>
+    </link>
+
+    <link name="labyrinth_zone">
+      <pose>0.25 -1.55 0 0 0 0</pose>
+      <visual name="labyrinth_pad">
+        <pose>0 0 0.012 0 0 0</pose>
+        <geometry><box><size>1.35 0.9 0.025</size></box></geometry>
+        <material><ambient>0.22 0.12 0.38 1</ambient><diffuse>0.42 0.25 0.75 1</diffuse></material>
+      </visual>
+    </link>
+
+    <link name="narrow_columns">
+      <pose>0 0 0 0 0 0</pose>
+      <collision name="column_a_collision">
+        <pose>0.35 -0.35 0.35 0 0 0</pose>
+        <geometry><cylinder><radius>0.09</radius><length>0.7</length></cylinder></geometry>
+        <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+      </collision>
+      <visual name="column_a_visual">
+        <pose>0.35 -0.35 0.35 0 0 0</pose>
+        <geometry><cylinder><radius>0.09</radius><length>0.7</length></cylinder></geometry>
+        <material><ambient>0.55 0.58 0.6 1</ambient><diffuse>0.72 0.76 0.78 1</diffuse></material>
+      </visual>
+      <collision name="column_b_collision">
+        <pose>0.85 -0.35 0.35 0 0 0</pose>
+        <geometry><cylinder><radius>0.09</radius><length>0.7</length></cylinder></geometry>
+        <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+      </collision>
+      <visual name="column_b_visual">
+        <pose>0.85 -0.35 0.35 0 0 0</pose>
+        <geometry><cylinder><radius>0.09</radius><length>0.7</length></cylinder></geometry>
+        <material><ambient>0.55 0.58 0.6 1</ambient><diffuse>0.72 0.76 0.78 1</diffuse></material>
+      </visual>
+    </link>
+
+    <link name="blind_corner_and_corridor">
+      <pose>0 0 0 0 0 0</pose>
+      <collision name="blind_corner_collision">
+        <pose>0.55 -1.02 0.23 0 0 0</pose>
+        <geometry><box><size>0.88 0.12 0.46</size></box></geometry>
+        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>
+      </collision>
+      <visual name="blind_corner_visual">
+        <pose>0.55 -1.02 0.23 0 0 0</pose>
+        <geometry><box><size>0.88 0.12 0.46</size></box></geometry>
+        <material><ambient>0.3 0.32 0.34 1</ambient><diffuse>0.44 0.47 0.5 1</diffuse></material>
+      </visual>
+      <collision name="corridor_wall_collision">
+        <pose>-0.15 -1.65 0.23 0 0 0</pose>
+        <geometry><box><size>1.12 0.12 0.46</size></box></geometry>
+        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>
+      </collision>
+      <visual name="corridor_wall_visual">
+        <pose>-0.15 -1.65 0.23 0 0 0</pose>
+        <geometry><box><size>1.12 0.12 0.46</size></box></geometry>
+        <material><ambient>0.3 0.32 0.34 1</ambient><diffuse>0.44 0.47 0.5 1</diffuse></material>
+      </visual>
+    </link>
+
+    <link name="blocked_goal_recovery_cell">
+      <pose>0 0 0 0 0 0</pose>
+      <collision name="blocked_a_collision">
+        <pose>2.0 0.35 0.24 0 0 0</pose>
+        <geometry><box><size>0.12 0.62 0.48</size></box></geometry>
+        <surface><friction><ode><mu>1.1</mu><mu2>1.1</mu2></ode></friction></surface>
+      </collision>
+      <visual name="blocked_a_visual">
+        <pose>2.0 0.35 0.24 0 0 0</pose>
+        <geometry><box><size>0.12 0.62 0.48</size></box></geometry>
+        <material><ambient>0.64 0.08 0.08 1</ambient><diffuse>0.92 0.18 0.18 1</diffuse></material>
+      </visual>
+      <collision name="blocked_b_collision">
+        <pose>2.42 0.35 0.24 0 0 0</pose>
+        <geometry><box><size>0.12 0.62 0.48</size></box></geometry>
+        <surface><friction><ode><mu>1.1</mu><mu2>1.1</mu2></ode></friction></surface>
+      </collision>
+      <visual name="blocked_b_visual">
+        <pose>2.42 0.35 0.24 0 0 0</pose>
+        <geometry><box><size>0.12 0.62 0.48</size></box></geometry>
+        <material><ambient>0.64 0.08 0.08 1</ambient><diffuse>0.92 0.18 0.18 1</diffuse></material>
+      </visual>
+      <collision name="blocked_c_collision">
+        <pose>2.21 0.66 0.24 0 0 0</pose>
+        <geometry><box><size>0.54 0.12 0.48</size></box></geometry>
+        <surface><friction><ode><mu>1.1</mu><mu2>1.1</mu2></ode></friction></surface>
+      </collision>
+      <visual name="blocked_c_visual">
+        <pose>2.21 0.66 0.24 0 0 0</pose>
+        <geometry><box><size>0.54 0.12 0.48</size></box></geometry>
+        <material><ambient>0.64 0.08 0.08 1</ambient><diffuse>0.92 0.18 0.18 1</diffuse></material>
       </visual>
     </link>
   </model>

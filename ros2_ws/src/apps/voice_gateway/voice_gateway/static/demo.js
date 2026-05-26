@@ -5,6 +5,7 @@ const asrValue = document.getElementById("demo-asr");
 const modeValue = document.getElementById("demo-mode");
 const micValue = document.getElementById("mic-value");
 const refreshButton = document.getElementById("refresh-button");
+const abortButton = document.getElementById("abort-button");
 const recordButton = document.getElementById("record-button");
 const recordingStatus = document.getElementById("recording-status");
 const textForm = document.getElementById("text-form");
@@ -65,6 +66,7 @@ async function parseJsonResponse(response) {
 function setBusy(nextBusy) {
   busy = nextBusy;
   recordButton.disabled = nextBusy;
+  abortButton.disabled = nextBusy;
   executeButton.disabled = nextBusy || !previewPayload;
 }
 
@@ -239,6 +241,40 @@ async function executePreview() {
   }
 }
 
+async function executeImmediateCommand(text) {
+  if (busy) {
+    return;
+  }
+  setBusy(true);
+  executionStatus.textContent = "Ejecutando orden prioritaria...";
+  try {
+    await animatePipeline("runtime");
+    const response = await fetch("/api/text-command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        auto_confirm: true,
+        source: "demo_priority",
+      }),
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview({
+      transcription: payload.transcription,
+      command: payload.command,
+      outcome: payload.outcome,
+    });
+    updateExecution(payload);
+    await refreshHeader();
+    await refreshActivity();
+  } catch (error) {
+    executionStatus.textContent = `Error orden prioritaria: ${error.message}`;
+    updateOutcomeBadge("blocked", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function refreshActivity() {
   const response = await fetch("/api/activity/recent?limit=6");
   const payload = await parseJsonResponse(response);
@@ -334,6 +370,7 @@ textForm.addEventListener("submit", async (event) => {
 });
 
 executeButton.addEventListener("click", executePreview);
+abortButton.addEventListener("click", () => executeImmediateCommand("robot, aborta emergencia a zona segura"));
 clearButton.addEventListener("click", clearPreview);
 refreshButton.addEventListener("click", async () => {
   await refreshHeader();

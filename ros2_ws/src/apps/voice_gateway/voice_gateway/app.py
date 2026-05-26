@@ -81,6 +81,41 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "adapter": "nav2/sequential_NavigateToPose",
     },
     {
+        "action": "patrol_hazardous_zones",
+        "target": "base",
+        "examples": ["patrulla las zonas peligrosas", "haz ronda de riesgo"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/sequential_NavigateToPose(hazardous_zones)",
+    },
+    {
+        "action": "emergency_abort_to_safe_zone",
+        "target": "system",
+        "examples": ["aborta emergencia a zona segura", "parada segura"],
+        "safety": "always_allowed_priority_preempt",
+        "adapter": "cancel_nav2_clear_queues_stop_cmd_vel_then_safe_zone",
+    },
+    {
+        "action": "inspect_hazard_zone",
+        "target": "task",
+        "examples": ["inspecciona el vertido peligroso"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2_to_hazard_zone_then_camera_mock",
+    },
+    {
+        "action": "go_to_charging_station",
+        "target": "base",
+        "examples": ["ve a la estacion de carga", "recarga bateria"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/NavigateToPose(charging_station)",
+    },
+    {
+        "action": "report_status",
+        "target": "system",
+        "examples": ["robot, estado", "diagnostico"],
+        "safety": "read_only",
+        "adapter": "runtime_status_snapshot",
+    },
+    {
         "action": "inspect_marker",
         "target": "task",
         "examples": ["inspecciona el marcador 23"],
@@ -243,13 +278,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.simulation-contract-v2",
+            "version": "2026.05.simulation-contract-v3",
             "default_mode": mode_name,
             "actions": ACTION_CONTRACT,
             "safety": {
                 "unknown": "blocked",
                 "arm": "requires_confirmation",
                 "navigation": "requires_confirmation",
+                "geofence": "software_polygon_blocks_outside_goals",
+                "velocity_clamp": "manual_cmd_vel_limited_before_publish",
+                "emergency_abort": "priority_preempt_to_safe_zone",
                 "vision_read_only": "allowed",
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
             },

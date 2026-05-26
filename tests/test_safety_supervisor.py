@@ -54,6 +54,17 @@ def test_far_navigation_goal_is_blocked() -> None:
     assert decision.safety_level == "blocked"
 
 
+def test_navigation_goal_outside_geofence_is_blocked() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor(max_nav_goal_distance_m=20.0)
+
+    decision = supervisor.evaluate(parser.parse("navega a x 3.5 y 0"))
+
+    assert decision.allowed is False
+    assert decision.safety_level == "blocked"
+    assert "geofence" in decision.reason
+
+
 def test_snapshot_is_read_only_allowed() -> None:
     parser = RuleIntentParser()
     supervisor = SafetySupervisor()
@@ -75,3 +86,27 @@ def test_patrol_and_mock_pick_require_confirmation() -> None:
     assert patrol.requires_confirmation is True
     assert pick.allowed is True
     assert pick.requires_confirmation is True
+
+
+def test_hazard_patrol_and_hazard_inspection_require_confirmation() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor()
+
+    patrol = supervisor.evaluate(parser.parse("patrulla las zonas peligrosas"))
+    inspect = supervisor.evaluate(parser.parse("inspecciona el vertido peligroso"))
+
+    assert patrol.allowed is True
+    assert patrol.requires_confirmation is True
+    assert inspect.allowed is True
+    assert inspect.requires_confirmation is True
+
+
+def test_emergency_abort_and_status_are_always_allowed() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor(emergency_stop_engaged=True)
+
+    abort = supervisor.evaluate(parser.parse("aborta emergencia a zona segura"))
+    status = supervisor.evaluate(parser.parse("estado"))
+
+    assert abort.allowed is True
+    assert status.allowed is True

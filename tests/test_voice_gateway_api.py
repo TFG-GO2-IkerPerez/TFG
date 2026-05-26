@@ -211,5 +211,8 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "go_to_pose" in actions
     assert "take_snapshot" in actions
     assert "patrol_route" in actions
+    assert "patrol_hazardous_zones" in actions
+    assert "emergency_abort_to_safe_zone" in actions
+    assert "inspect_hazard_zone" in actions
     assert "pick_marker_object" in actions
     assert payload["safety"]["unknown"] == "blocked"

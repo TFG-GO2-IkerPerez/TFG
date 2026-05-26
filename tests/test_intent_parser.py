@@ -68,6 +68,45 @@ def test_parse_patrol_route() -> None:
     assert command.parameters["route_name"] == "inspection"
 
 
+def test_parse_hazardous_patrol_route() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, patrulla las zonas peligrosas")
+
+    assert command.action == CommandAction.PATROL_HAZARDOUS_ZONES
+    assert command.target == CommandTarget.BASE
+    assert command.parameters["route_name"] == "hazardous"
+
+
+def test_parse_emergency_abort_to_safe_zone() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, aborta emergencia a zona segura")
+
+    assert command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE
+    assert command.target == CommandTarget.SYSTEM
+    assert command.parameters["location_name"] == "safe_zone"
+
+
+def test_parse_charging_station() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, ve a la estacion de carga")
+
+    assert command.action == CommandAction.GO_TO_CHARGING_STATION
+    assert command.parameters["location_name"] == "charging_station"
+
+
+def test_parse_hazard_zone_inspection() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, inspecciona el vertido peligroso")
+
+    assert command.action == CommandAction.INSPECT_HAZARD_ZONE
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["location_name"] == "hazard_dump"
+
+
 def test_parse_marker_workflow_actions() -> None:
     parser = RuleIntentParser()
 
@@ -107,3 +146,12 @@ def test_arm_ready_is_not_misclassified_as_stop() -> None:
 
     assert command.action == CommandAction.ARM_READY
     assert command.target == CommandTarget.ARM
+
+
+def test_parse_report_status() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, estado")
+
+    assert command.action == CommandAction.REPORT_STATUS
+    assert command.target == CommandTarget.SYSTEM

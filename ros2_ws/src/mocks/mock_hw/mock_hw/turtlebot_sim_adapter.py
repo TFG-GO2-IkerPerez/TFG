@@ -18,7 +18,7 @@ try:
     from rclpy.action import ActionClient
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-    from sensor_msgs.msg import Image
+    from sensor_msgs.msg import Image, JointState
     from std_msgs.msg import String
     from visualization_msgs.msg import Marker, MarkerArray
 except ImportError as exc:  # pragma: no cover - ROS integration only
@@ -48,6 +48,36 @@ def _quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
     return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
 
 
+GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
+    (-2.7, -2.25),
+    (2.75, -2.25),
+    (2.75, 2.85),
+    (-2.7, 2.85),
+)
+
+GEOFENCE_BOUNDS = {
+    "min_x": min(point[0] for point in GEOFENCE_POLYGON),
+    "max_x": max(point[0] for point in GEOFENCE_POLYGON),
+    "min_y": min(point[1] for point in GEOFENCE_POLYGON),
+    "max_y": max(point[1] for point in GEOFENCE_POLYGON),
+}
+
+
+def _point_inside_polygon(
+    x_m: float, y_m: float, polygon: tuple[tuple[float, float], ...] = GEOFENCE_POLYGON
+) -> bool:
+    inside = False
+    j = len(polygon) - 1
+    for i, (xi, yi) in enumerate(polygon):
+        xj, yj = polygon[j]
+        if ((yi > y_m) != (yj > y_m)) and (
+            x_m < (xj - xi) * (y_m - yi) / ((yj - yi) or 1e-9) + xi
+        ):
+            inside = not inside
+        j = i
+    return inside
+
+
 class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     """Adapts the hardware-facing HRI contract to a visible TurtleBot/Nav2 simulator.
 
@@ -62,10 +92,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("nav_action_name", "navigate_to_pose")
         self.declare_parameter("linear_speed", 0.16)
         self.declare_parameter("angular_speed", 0.55)
+        self.declare_parameter("max_linear_speed", 0.18)
+        self.declare_parameter("max_angular_speed", 0.6)
+        self.declare_parameter("geofence_margin_m", 0.08)
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
-        self.linear_speed = float(self.get_parameter("linear_speed").value)
-        self.angular_speed = float(self.get_parameter("angular_speed").value)
+        self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
+        self.max_angular_speed = abs(float(self.get_parameter("max_angular_speed").value))
+        self.geofence_margin_m = float(self.get_parameter("geofence_margin_m").value)
+        self.linear_speed = min(
+            abs(float(self.get_parameter("linear_speed").value)), self.max_linear_speed
+        )
+        self.angular_speed = min(
+            abs(float(self.get_parameter("angular_speed").value)), self.max_angular_speed
+        )
 
         self.last_command: HighLevelCommandMsg | None = None
         self.last_pose: tuple[float, float] | None = None
@@ -78,9 +118,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.motion_target = 0.0
         self.motion_timeout = 0.0
         self.trail = Path()
-        # The trail is a mission overlay: keeping it in map avoids retaining
-        # odom samples recorded before AMCL publishes map -> odom.
-        self.trail.header.frame_id = "map"
+        # The trail uses odom and RViz transforms it to map; this avoids mixing
+        # untransformed odometry samples into a map-framed Path.
+        self.trail.header.frame_id = "odom"
         self.active_nav_goal: Any | None = None
         self.nav_generation = 0
         self.nav_cancel_pending = False
@@ -88,6 +128,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.deferred_nav_goal: dict[str, object] | None = None
         self.pending_task: dict[str, object] | None = None
         self.nav_queue: list[dict[str, object]] = []
+        self.nav_dwell_until = 0.0
+        self.nav_dwell_time_s = 0.0
+        self.nav_route_name: str | None = None
+        self.geofence_stop_engaged = False
         self.last_snapshot_camera: str | None = None
         self.frame_sequence = 0
         self.arm_state = {"pose": "stowed", "gripper": "open", "held_object": None}
@@ -106,11 +150,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "base": "TurtleBot3 + Gazebo + Nav2 real",
                 "vision": "mock ROS visible; sustituible por ArUco/camaras",
                 "arm": "mock ROS visible; sustituible por MoveIt/D1",
+                "geofence": GEOFENCE_POLYGON,
+                "velocity_clamp": {
+                    "linear_mps": self.max_linear_speed,
+                    "angular_radps": self.max_angular_speed,
+                },
             },
         }
         self.stations = {
             "inspection_station": {
-                "label": "INSPECCION / ARUCO 23",
+                "label": "Estacion 23 - Inspeccion critica",
+                "zone_type": "inspection",
                 "x_m": 1.0,
                 "y_m": 2.0,
                 "yaw_deg": 0.0,
@@ -118,30 +168,54 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "color": (0.0, 0.78, 0.9),
             },
             "pickup_station": {
-                "label": "MUESTRA / RECOGIDA",
+                "label": "Muestra A1 - Recogida mock",
+                "zone_type": "pickup",
                 "x_m": -0.4,
                 "y_m": 1.2,
                 "yaw_deg": 90.0,
+                "marker_id": "1",
                 "color": (0.96, 0.72, 0.1),
             },
             "charging_station": {
-                "label": "CARGA",
+                "label": "Zona de Carga Bateria",
+                "zone_type": "charging",
                 "x_m": -1.5,
                 "y_m": -1.2,
                 "yaw_deg": 180.0,
+                "marker_id": "7",
                 "color": (0.12, 0.8, 0.4),
             },
             "safe_zone": {
-                "label": "ORIGEN / ZONA SEGURA",
+                "label": "Zona Segura / Inicio",
+                "zone_type": "safe",
                 "x_m": -2.0,
                 "y_m": -0.5,
                 "yaw_deg": 0.0,
                 "color": (0.25, 0.55, 1.0),
             },
+            "hazard_dump": {
+                "label": "Vertido HAZ-5 - Material peligroso",
+                "zone_type": "hazard",
+                "x_m": 1.85,
+                "y_m": -1.35,
+                "yaw_deg": 180.0,
+                "marker_id": "5",
+                "color": (0.92, 0.14, 0.12),
+            },
+            "obstacle_labyrinth": {
+                "label": "Laberinto - Obstaculos estaticos",
+                "zone_type": "obstacle_course",
+                "x_m": 0.25,
+                "y_m": -1.55,
+                "yaw_deg": 90.0,
+                "marker_id": "31",
+                "color": (0.62, 0.35, 0.95),
+            },
         }
         self.marker_goals = {
             "23": {"x_m": 1.0, "y_m": 1.55, "yaw_deg": 90.0, "marker_id": "23"},
             "1": {"x_m": -0.4, "y_m": 0.85, "yaw_deg": 90.0, "marker_id": "1"},
+            "5": {"x_m": 1.55, "y_m": -1.25, "yaw_deg": 180.0, "marker_id": "5"},
         }
         self.routes = {
             "inspection": [
@@ -154,7 +228,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 deepcopy(self.stations["inspection_station"]),
                 deepcopy(self.stations["safe_zone"]),
             ],
+            "hazardous": [
+                deepcopy(self.stations["inspection_station"]),
+                deepcopy(self.stations["hazard_dump"]),
+                deepcopy(self.stations["obstacle_labyrinth"]),
+                deepcopy(self.stations["safe_zone"]),
+            ],
         }
+        self.semantic_obstacles = [
+            {"label": "Columna estrecha A", "x_m": 0.35, "y_m": -0.35, "sx": 0.18, "sy": 0.18, "color": (0.72, 0.76, 0.78)},
+            {"label": "Columna estrecha B", "x_m": 0.85, "y_m": -0.35, "sx": 0.18, "sy": 0.18, "color": (0.72, 0.76, 0.78)},
+            {"label": "Esquina ciega", "x_m": 0.55, "y_m": -1.02, "sx": 0.88, "sy": 0.12, "color": (0.44, 0.47, 0.5)},
+            {"label": "Pasillo estrecho", "x_m": -0.15, "y_m": -1.65, "sx": 1.12, "sy": 0.12, "color": (0.44, 0.47, 0.5)},
+            {"label": "Objetivo bloqueado para recovery", "x_m": 2.22, "y_m": 0.58, "sx": 0.42, "sy": 0.42, "color": (0.92, 0.18, 0.18)},
+        ]
 
         transient = QoSProfile(depth=1)
         transient.durability = DurabilityPolicy.TRANSIENT_LOCAL
@@ -170,6 +257,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         self.arm_pub = self.create_publisher(
             MarkerArray, "/tfg/sim_demo/arm_mock", transient
+        )
+        self.d1_joint_pub = self.create_publisher(
+            JointState, "/tfg/sim_demo/d1_mock/joint_states", 10
         )
         self.trail_pub = self.create_publisher(Path, "/tfg/sim_demo/trail", 10)
         self.front_image_pub = self.create_publisher(
@@ -190,6 +280,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         self.create_subscription(Odometry, "/odom", self._handle_odom, 10)
         self.create_timer(0.1, self._tick_motion)
+        self.create_timer(0.2, self._tick_workflow)
         self.create_timer(0.5, self._publish_dynamic_outputs)
         self.create_timer(1.0, self._publish_status)
         self.get_logger().info(
@@ -227,13 +318,25 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         if self.last_pose is None or math.hypot(x_m - self.last_pose[0], y_m - self.last_pose[1]) > 0.06:
             pose = PoseStamped()
             pose.header = msg.header
-            pose.header.frame_id = "map"
             pose.header.frame_id = "odom"
             pose.pose = msg.pose.pose
             self.trail.poses.append(pose)
             self.trail.poses = self.trail.poses[-300:]
             self.last_pose = (x_m, y_m)
         self.status["robot_pose"] = {"x_m": round(x_m, 3), "y_m": round(y_m, 3)}
+        if not _point_inside_polygon(x_m, y_m):
+            self._force_geofence_stop(
+                f"Robot fuera del geofence: ({x_m:.2f}, {y_m:.2f})."
+            )
+        elif self._near_geofence_boundary(x_m, y_m):
+            self.status["geofence_warning"] = {
+                "x_m": round(x_m, 3),
+                "y_m": round(y_m, 3),
+                "message": "Cerca del limite virtual; supervisor mantiene vigilancia.",
+            }
+        else:
+            self.geofence_stop_engaged = False
+            self.status.pop("geofence_warning", None)
 
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
@@ -256,6 +359,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         elif action == "stop":
             self._stop()
             self.status["last_message"] = "Parada publicada en /cmd_vel."
+        elif action == "emergency_abort_to_safe_zone":
+            self._emergency_abort_to_safe_zone()
         elif action == "go_to_pose":
             self.nav_queue.clear()
             self.pending_task = None
@@ -267,15 +372,30 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     "location_name": parameters.get("location_name"),
                 }
             )
+        elif action == "go_to_charging_station":
+            self.nav_queue.clear()
+            self.pending_task = None
+            self._send_nav_goal(deepcopy(self.stations["charging_station"]))
         elif action == "return_home":
             self.nav_queue.clear()
             self.pending_task = None
             self._send_nav_goal(deepcopy(self.stations["safe_zone"]))
         elif action == "patrol_route":
             route_name = str(parameters.get("route_name", "inspection"))
+            self.nav_dwell_time_s = 0.0
+            self.nav_route_name = route_name
             self.pending_task = None
             self.nav_queue = deepcopy(self.routes.get(route_name, self.routes["inspection"]))
             self.status["last_message"] = f"Patrulla {route_name} iniciada con Nav2."
+            self._send_next_goal()
+        elif action == "patrol_hazardous_zones":
+            self.nav_route_name = "hazardous"
+            self.nav_dwell_time_s = float(parameters.get("dwell_time_s", 2.0))
+            self.pending_task = None
+            self.nav_queue = deepcopy(self.routes["hazardous"])
+            self.status["last_message"] = (
+                f"Patrulla de zonas peligrosas iniciada; dwell {self.nav_dwell_time_s:.1f}s."
+            )
             self._send_next_goal()
         elif action == "approach_marker":
             marker_id = str(parameters.get("marker_id", "23"))
@@ -292,6 +412,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.arm_state["pose"] = "ready"
             self.pending_task = {"action": action, "marker_id": marker_id}
             self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+        elif action == "inspect_hazard_zone":
+            self.nav_queue.clear()
+            self.vision_state["mode"] = "hazard_inspection_requested"
+            self.arm_state["pose"] = "inspection"
+            self.pending_task = {"action": action, "zone": "hazard_dump"}
+            self._send_nav_goal(deepcopy(self.stations["hazard_dump"]))
         elif action == "pick_marker_object":
             marker_id = str(parameters.get("marker_id", "23"))
             self.nav_queue.clear()
@@ -321,7 +447,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         elif action == "gripper_close":
             self.arm_state["gripper"] = "closed"
             self.status["last_message"] = "Pinza mock cerrada."
-        elif action in {"inspect", "status"}:
+        elif action in {"inspect", "status", "report_status"}:
             self.status["last_message"] = (
                 f"Accion {action} registrada; estado publicado en /tfg/sim_demo/status."
             )
@@ -330,9 +456,19 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._publish_status()
 
     def _drive(self, distance_m: float) -> None:
+        if not self._manual_motion_allowed(distance_m):
+            self._publish_zero_twist()
+            self.status.update(
+                {
+                    "mode": "geofence_blocked",
+                    "last_message": "Movimiento manual bloqueado por geofence predictivo.",
+                }
+            )
+            self._publish_status()
+            return
         speed = self.linear_speed if distance_m >= 0 else -self.linear_speed
         self.motion_twist = Twist()
-        self.motion_twist.linear.x = speed
+        self.motion_twist.linear.x = self._clamp_linear(speed)
         self.motion_kind = "translation"
         self.motion_start_pose = self.current_pose
         self.motion_target = abs(distance_m)
@@ -345,7 +481,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _turn(self, degrees: float) -> None:
         speed = self.angular_speed if degrees >= 0 else -self.angular_speed
         self.motion_twist = Twist()
-        self.motion_twist.angular.z = speed
+        self.motion_twist.angular.z = self._clamp_angular(speed)
         self.motion_kind = "rotation"
         self.motion_start_yaw = self.current_yaw
         self.motion_target = abs(math.radians(degrees))
@@ -360,7 +496,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         progress = self._motion_progress()
         if progress < self.motion_target and time.monotonic() < self.motion_timeout:
-            self.cmd_vel_pub.publish(self.motion_twist)
+            self.cmd_vel_pub.publish(self._clamp_twist(self.motion_twist))
             return
         timed_out = progress < self.motion_target
         self._stop()
@@ -393,9 +529,67 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _stop(self) -> None:
         self._cancel_navigation()
-        self.cmd_vel_pub.publish(Twist())
+        self._publish_zero_twist()
         self.motion_twist = None
         self.motion_kind = None
+
+    def _emergency_abort_to_safe_zone(self) -> None:
+        self.nav_queue.clear()
+        self.pending_task = None
+        self.nav_dwell_until = 0.0
+        self.nav_dwell_time_s = 0.0
+        self.nav_route_name = None
+        self._cancel_navigation(clear_workflow=True)
+        self._publish_zero_twist()
+        self.status.update(
+            {
+                "mode": "emergency_abort",
+                "last_message": "Abort prioritario: STOP y ruta a zona segura.",
+            }
+        )
+        self._send_nav_goal(deepcopy(self.stations["safe_zone"]))
+
+    def _publish_zero_twist(self) -> None:
+        self.cmd_vel_pub.publish(Twist())
+
+    def _clamp_linear(self, value: float) -> float:
+        return max(-self.max_linear_speed, min(self.max_linear_speed, value))
+
+    def _clamp_angular(self, value: float) -> float:
+        return max(-self.max_angular_speed, min(self.max_angular_speed, value))
+
+    def _clamp_twist(self, twist: Twist) -> Twist:
+        clamped = Twist()
+        clamped.linear.x = self._clamp_linear(float(twist.linear.x))
+        clamped.linear.y = self._clamp_linear(float(twist.linear.y))
+        clamped.angular.z = self._clamp_angular(float(twist.angular.z))
+        return clamped
+
+    def _manual_motion_allowed(self, distance_m: float) -> bool:
+        if self.current_pose is None or self.current_yaw is None:
+            return True
+        target_x = self.current_pose[0] + math.cos(self.current_yaw) * distance_m
+        target_y = self.current_pose[1] + math.sin(self.current_yaw) * distance_m
+        return _point_inside_polygon(target_x, target_y)
+
+    def _near_geofence_boundary(self, x_m: float, y_m: float) -> bool:
+        return (
+            x_m - GEOFENCE_BOUNDS["min_x"] < self.geofence_margin_m
+            or GEOFENCE_BOUNDS["max_x"] - x_m < self.geofence_margin_m
+            or y_m - GEOFENCE_BOUNDS["min_y"] < self.geofence_margin_m
+            or GEOFENCE_BOUNDS["max_y"] - y_m < self.geofence_margin_m
+        )
+
+    def _force_geofence_stop(self, message: str) -> None:
+        if self.geofence_stop_engaged:
+            return
+        self.geofence_stop_engaged = True
+        self._cancel_navigation(clear_workflow=True)
+        self.motion_twist = None
+        self.motion_kind = None
+        self._publish_zero_twist()
+        self.status.update({"mode": "geofence_stop", "last_message": message})
+        self._publish_status()
 
     def _cancel_navigation(self, clear_workflow: bool = True) -> None:
         self.nav_generation += 1
@@ -407,18 +601,34 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         if clear_workflow:
             self.nav_queue.clear()
             self.pending_task = None
+            self.nav_dwell_until = 0.0
+            self.nav_dwell_time_s = 0.0
 
     def _send_next_goal(self) -> None:
+        self.nav_dwell_until = 0.0
         if self.nav_queue:
             self._send_nav_goal(self.nav_queue.pop(0))
         else:
+            self.nav_route_name = None
             self.status["mode"] = "ready"
             self.status["last_message"] = "Patrulla Nav2 completada."
             self._publish_status()
 
     def _send_nav_goal(self, goal: dict[str, object]) -> None:
+        if not self._goal_inside_geofence(goal):
+            self.status.update(
+                {
+                    "mode": "geofence_blocked",
+                    "last_goal": deepcopy(goal),
+                    "last_message": "Objetivo Nav2 bloqueado por geofence software.",
+                }
+            )
+            self.nav_queue.clear()
+            self.pending_task = None
+            self._publish_status()
+            return
         if self.motion_twist is not None:
-            self.cmd_vel_pub.publish(Twist())
+            self._publish_zero_twist()
             self.motion_twist = None
             self.motion_kind = None
         if (
@@ -442,6 +652,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._publish_status()
             return
         self._dispatch_nav_goal(goal)
+
+    def _goal_inside_geofence(self, goal: dict[str, object]) -> bool:
+        return _point_inside_polygon(
+            float(goal.get("x_m", 0.0)),
+            float(goal.get("y_m", 0.0)),
+        )
 
     def _dispatch_nav_goal(self, goal: dict[str, object]) -> None:
         self.nav_generation += 1
@@ -478,7 +694,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
 
     def _goal_response_callback(self, future: Any, generation: int) -> None:
-        goal_handle = future.result()
+        try:
+            goal_handle = future.result()
+        except Exception as exc:  # noqa: BLE001 - ROS action futures surface middleware errors.
+            self.nav_request_pending = False
+            self.status["mode"] = "nav_error"
+            self.status["last_message"] = f"Error enviando objetivo a Nav2: {exc}"
+            self._publish_status()
+            return
         if generation != self.nav_generation:
             self.nav_request_pending = False
             if goal_handle.accepted:
@@ -517,7 +740,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self._dispatch_nav_goal(deferred_goal)
             return
         self.active_nav_goal = None
-        status = int(future.result().status)
+        try:
+            result = future.result()
+            status = int(result.status)
+        except Exception as exc:  # noqa: BLE001 - keep TaskManager from hanging on DDS errors.
+            self.status["mode"] = "nav_error"
+            self.status["last_message"] = f"Error recibiendo resultado Nav2: {exc}"
+            self.nav_queue.clear()
+            self.pending_task = None
+            self._publish_status()
+            return
         if status != 4:
             self.status["mode"] = "nav_failed"
             self.status["last_message"] = f"Nav2 termino con estado {status}."
@@ -534,6 +766,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.status["last_message"] = (
                     f"Inspeccion mock completada sobre ArUco {marker_id}; base movida por Nav2."
                 )
+            elif action == "inspect_hazard_zone":
+                self.arm_state["pose"] = "inspection"
+                self.vision_state["mode"] = "hazard_inspection_complete_mock"
+                self.status["last_message"] = (
+                    "Inspeccion mock completada en zona de material peligroso; "
+                    "camara/ArUco real pendiente."
+                )
             elif action == "pick_marker_object":
                 self.arm_state.update(
                     {"pose": "pick", "gripper": "closed", "held_object": f"sample_{marker_id}"}
@@ -541,16 +780,29 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.vision_state["mode"] = "pick_complete_mock"
                 self.status["last_message"] = (
                     f"Recogida mock completada en ArUco {marker_id}; MoveIt/D1 pendiente."
-                )
+            )
             self.pending_task = None
         elif self.nav_queue:
-            self._send_next_goal()
+            if self.nav_dwell_time_s > 0:
+                self.nav_dwell_until = time.monotonic() + self.nav_dwell_time_s
+                self.status["mode"] = "route_dwell"
+                self.status["last_message"] = (
+                    f"Esperando {self.nav_dwell_time_s:.1f}s antes del siguiente waypoint."
+                )
+                self._publish_status()
+            else:
+                self._send_next_goal()
             return
         else:
             self.status["last_message"] = "Objetivo Nav2 alcanzado."
         self.status["mode"] = "ready"
         self._publish_dynamic_outputs()
         self._publish_status()
+
+    def _tick_workflow(self) -> None:
+        if self.nav_dwell_until and time.monotonic() >= self.nav_dwell_until:
+            self.nav_dwell_until = 0.0
+            self._send_next_goal()
 
     def _make_marker(
         self,
@@ -572,25 +824,71 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _publish_scene(self) -> None:
         markers: list[Marker] = []
+        geofence = self._make_marker(1, "geofence", Marker.LINE_STRIP)
+        geofence.pose.orientation.w = 1.0
+        geofence.scale.x = 0.035
+        geofence.color.r, geofence.color.g, geofence.color.b = (1.0, 0.18, 0.1)
+        geofence.color.a = 0.95
+        for x_m, y_m in (*GEOFENCE_POLYGON, GEOFENCE_POLYGON[0]):
+            point = Point()
+            point.x = x_m
+            point.y = y_m
+            point.z = 0.04
+            geofence.points.append(point)
+        markers.append(geofence)
+
+        geofence_label = self._make_marker(2, "geofence_label", Marker.TEXT_VIEW_FACING)
+        geofence_label.pose.position.x = GEOFENCE_BOUNDS["min_x"] + 0.35
+        geofence_label.pose.position.y = GEOFENCE_BOUNDS["max_y"] - 0.2
+        geofence_label.pose.position.z = 0.35
+        geofence_label.scale.z = 0.15
+        geofence_label.color.r, geofence_label.color.g, geofence_label.color.b = (1.0, 0.32, 0.22)
+        geofence_label.text = "GEOFENCE SOFTWARE - limite no cruzable"
+        markers.append(geofence_label)
+
         for index, station in enumerate(self.stations.values()):
             color = station["color"]
-            base = self._make_marker(index * 10, "stations", Marker.CYLINDER)
+            base = self._make_marker(20 + index * 10, "stations", Marker.CYLINDER)
             base.pose.position.x = float(station["x_m"])
             base.pose.position.y = float(station["y_m"])
             base.pose.position.z = 0.04
-            base.scale.x = base.scale.y = 0.45
+            base.scale.x = base.scale.y = 0.52 if station.get("zone_type") == "hazard" else 0.45
             base.scale.z = 0.08
             base.color.r, base.color.g, base.color.b = color
             markers.append(base)
 
-            text = self._make_marker(index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING)
+            text = self._make_marker(20 + index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING)
             text.pose.position.x = float(station["x_m"])
             text.pose.position.y = float(station["y_m"])
-            text.pose.position.z = 0.58
+            text.pose.position.z = 0.64
             text.scale.z = 0.17
             text.color.r = text.color.g = text.color.b = 0.96
-            text.text = str(station["label"])
+            marker_suffix = f" | ID {station['marker_id']}" if "marker_id" in station else ""
+            text.text = f"{station['label']}{marker_suffix} | {station['zone_type']}"
             markers.append(text)
+
+        for index, obstacle in enumerate(self.semantic_obstacles):
+            obstacle_marker = self._make_marker(200 + index * 10, "semantic_obstacles", Marker.CUBE)
+            obstacle_marker.pose.position.x = float(obstacle["x_m"])
+            obstacle_marker.pose.position.y = float(obstacle["y_m"])
+            obstacle_marker.pose.position.z = 0.18
+            obstacle_marker.scale.x = float(obstacle["sx"])
+            obstacle_marker.scale.y = float(obstacle["sy"])
+            obstacle_marker.scale.z = 0.36
+            obstacle_marker.color.r, obstacle_marker.color.g, obstacle_marker.color.b = obstacle["color"]
+            obstacle_marker.color.a = 0.72
+            markers.append(obstacle_marker)
+
+            obstacle_text = self._make_marker(
+                200 + index * 10 + 1, "obstacle_labels", Marker.TEXT_VIEW_FACING
+            )
+            obstacle_text.pose.position.x = float(obstacle["x_m"])
+            obstacle_text.pose.position.y = float(obstacle["y_m"])
+            obstacle_text.pose.position.z = 0.62
+            obstacle_text.scale.z = 0.12
+            obstacle_text.color.r, obstacle_text.color.g, obstacle_text.color.b = (0.94, 0.94, 0.9)
+            obstacle_text.text = str(obstacle["label"])
+            markers.append(obstacle_text)
 
         aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
         aruco.pose.position.x = 1.0
@@ -679,6 +977,31 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         text.text = f"D1 MOCK | {self.arm_state['pose']} | pinza {self.arm_state['gripper']}"
         markers.append(text)
         self.arm_pub.publish(MarkerArray(markers=markers))
+        self._publish_d1_joint_state()
+
+    def _publish_d1_joint_state(self) -> None:
+        ready = self.arm_state["pose"] != "stowed"
+        joint_state = JointState()
+        joint_state.header.stamp = self.get_clock().now().to_msg()
+        joint_state.name = [
+            "d1_mock_shoulder_pan",
+            "d1_mock_shoulder_lift",
+            "d1_mock_elbow",
+            "d1_mock_wrist",
+            "d1_mock_gripper_left",
+            "d1_mock_gripper_right",
+        ]
+        gripper = 0.04 if self.arm_state["gripper"] == "open" else 0.012
+        if self.arm_state["pose"] == "pick":
+            positions = [0.15, 0.85, -0.7, 0.28, gripper, gripper]
+        elif ready:
+            positions = [0.0, 0.65, -0.45, 0.2, gripper, gripper]
+        else:
+            positions = [0.0, 0.1, -0.2, 0.0, gripper, gripper]
+        joint_state.position = positions
+        joint_state.velocity = [0.0] * len(positions)
+        joint_state.effort = [0.0] * len(positions)
+        self.d1_joint_pub.publish(joint_state)
 
     def _render_camera_image(self, camera: str) -> Image:
         width, height = 320, 180
@@ -745,6 +1068,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         payload["arm_mock"] = deepcopy(self.arm_state)
         payload["vision_mock"] = deepcopy(self.vision_state)
         payload["route_remaining"] = len(self.nav_queue)
+        payload["route_name"] = self.nav_route_name
+        payload["dwell_remaining_s"] = (
+            max(0.0, round(self.nav_dwell_until - time.monotonic(), 2))
+            if self.nav_dwell_until
+            else 0.0
+        )
+        payload["geofence"] = {
+            "polygon": GEOFENCE_POLYGON,
+            "stop_engaged": self.geofence_stop_engaged,
+        }
+        payload["velocity_clamp"] = {
+            "max_linear_mps": self.max_linear_speed,
+            "max_angular_radps": self.max_angular_speed,
+        }
         self.status_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
 
 

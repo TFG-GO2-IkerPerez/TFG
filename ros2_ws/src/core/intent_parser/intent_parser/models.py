@@ -15,6 +15,10 @@ class CommandAction(str, Enum):
     RETURN_HOME = "return_home"
     APPROACH_MARKER = "approach_marker"
     PATROL_ROUTE = "patrol_route"
+    PATROL_HAZARDOUS_ZONES = "patrol_hazardous_zones"
+    EMERGENCY_ABORT_TO_SAFE_ZONE = "emergency_abort_to_safe_zone"
+    INSPECT_HAZARD_ZONE = "inspect_hazard_zone"
+    GO_TO_CHARGING_STATION = "go_to_charging_station"
     STOP = "stop"
     ARM_READY = "arm_ready"
     ARM_STOW = "arm_stow"
@@ -25,6 +29,7 @@ class CommandAction(str, Enum):
     PICK_MARKER_OBJECT = "pick_marker_object"
     TAKE_SNAPSHOT = "take_snapshot"
     STATUS = "status"
+    REPORT_STATUS = "report_status"
     UNKNOWN = "unknown"
 
 

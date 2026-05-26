@@ -284,6 +284,7 @@ textarea {
 .text-row button,
 .execute-button,
 .ghost-button,
+.danger-button,
 .example-list button,
 .links a {
   min-height: 44px;
@@ -304,6 +305,12 @@ textarea {
 .execute-button {
   background: var(--accent);
   border-color: var(--accent);
+  color: white;
+}
+
+.danger-button {
+  background: var(--danger);
+  border-color: var(--danger);
   color: white;
 }
 

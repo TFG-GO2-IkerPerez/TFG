@@ -8,7 +8,7 @@
 4. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
 5. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
 6. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
-7. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`,
+7. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
 8. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
 9. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
@@ -26,6 +26,7 @@
 - usar `rosbag_record.sh`, `rosbag_info.sh` y `rosbag_play.sh` como capa minima de evidencia ROS en Ubuntu,
 - usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
 - usar `doctor_gazebo_factory_service.sh`, `smoke_voice_nav2_motion.sh` y `smoke_voice_nav2_contract.sh` como evidencia del banco integrado,
+- usar `smoke_voice_nav2_stress.sh` como evidencia de hardening: geofence, abort prioritario, saturacion semantica, objetivo encerrado y `rosbag2`,
 - usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
 - usar `doctor_tailscale_access.sh` como evidencia VPN, aceptando `WARN/PENDING` si no hay login,
 - usar `preflight_go2_ethernet.sh` como evidencia de interfaz Ethernet, CycloneDDS y descubrimiento ROS2 del Go2,
@@ -43,3 +44,11 @@
 - `ROS_LOCALHOST_ONLY` desactivado,
 - host-only de camara Go2 preparado,
 - primera validacion real del camino nativo.
+
+## Siguiente frontera tecnica tras esta simulacion
+
+- sustituir camaras mock por topicos reales `sensor_msgs/msg/Image` del Go2 o RealSense;
+- sustituir D1 mock por pipeline MoveIt/D1 cuando el otro TFG entregue interfaz estable;
+- mover el geofence de demostracion a limites reales del laboratorio;
+- validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;
+- grabar bags reales con `/tf`, `/odom`, video, estado del robot y comandos HRI.

@@ -11,10 +11,14 @@ class RuleIntentParser:
         normalized = self._normalize(text)
 
         for parser in (
+            self._parse_emergency_abort,
             self._parse_stop,
             self._parse_status,
             self._parse_snapshot,
             self._parse_return_home,
+            self._parse_charging_station,
+            self._parse_hazard_patrol,
+            self._parse_hazard_inspection,
             self._parse_patrol,
             self._parse_go_to_pose,
             self._parse_marker_task,
@@ -63,6 +67,39 @@ class RuleIntentParser:
             )
         return None
 
+    def _parse_emergency_abort(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        emergency_phrases = (
+            "abort emergencia",
+            "aborta emergencia",
+            "aborta a zona segura",
+            "emergencia zona segura",
+            "escape a zona segura",
+            "parada segura",
+            "emergency abort",
+            "emergency safe zone",
+        )
+        if not any(phrase in normalized for phrase in emergency_phrases):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE,
+            target=CommandTarget.SYSTEM,
+            parameters={
+                "location_name": "safe_zone",
+                "x_m": -2.0,
+                "y_m": -0.5,
+                "yaw_deg": 0.0,
+                "priority": "emergency",
+            },
+            confidence=0.99,
+            source=source,
+            matched_rule="emergency_abort_to_safe_zone",
+        )
+
     def _parse_status(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
@@ -71,11 +108,11 @@ class RuleIntentParser:
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
-                action=CommandAction.STATUS,
+                action=CommandAction.REPORT_STATUS,
                 target=CommandTarget.SYSTEM,
                 confidence=0.95,
                 source=source,
-                matched_rule="status",
+                matched_rule="report_status",
             )
         return None
 
@@ -131,6 +168,82 @@ class RuleIntentParser:
             confidence=0.91,
             source=source,
             matched_rule="return_home",
+        )
+
+    def _parse_charging_station(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        phrases = (
+            "ve a cargar",
+            "vete a cargar",
+            "estacion de carga",
+            "zona de carga",
+            "cargador",
+            "recarga bateria",
+            "carga bateria",
+        )
+        if not any(phrase in normalized for phrase in phrases):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.GO_TO_CHARGING_STATION,
+            target=CommandTarget.BASE,
+            parameters={
+                "location_name": "charging_station",
+                "x_m": -1.5,
+                "y_m": -1.2,
+                "yaw_deg": 180.0,
+            },
+            confidence=0.91,
+            source=source,
+            matched_rule="go_to_charging_station",
+        )
+
+    def _parse_hazard_patrol(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        if "patrulla" not in normalized and "ronda" not in normalized:
+            return None
+        if not any(word in normalized for word in ("riesgo", "peligro", "peligrosas", "hazard")):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.PATROL_HAZARDOUS_ZONES,
+            target=CommandTarget.BASE,
+            parameters={"route_name": "hazardous", "dwell_time_s": 2.0},
+            confidence=0.9,
+            source=source,
+            matched_rule="patrol_hazardous_zones",
+        )
+
+    def _parse_hazard_inspection(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        inspect_words = ("inspecciona", "inspeccionar", "revisa", "examina", "mira")
+        hazard_words = ("riesgo", "peligro", "peligrosa", "vertedero", "vertido", "hazard")
+        if not any(word in normalized for word in inspect_words):
+            return None
+        if not any(word in normalized for word in hazard_words):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.INSPECT_HAZARD_ZONE,
+            target=CommandTarget.TASK,
+            parameters={
+                "location_name": "hazard_dump",
+                "x_m": 1.85,
+                "y_m": -1.35,
+                "yaw_deg": 180.0,
+            },
+            confidence=0.9,
+            source=source,
+            matched_rule="inspect_hazard_zone",
         )
 
     def _parse_go_to_pose(
@@ -428,6 +541,8 @@ class RuleIntentParser:
             (("zona de inspeccion", "estacion de inspeccion"), "inspection_station", 1.0, 2.0, 0.0),
             (("punto de recogida", "zona de recogida"), "pickup_station", -0.4, 1.2, 90.0),
             (("estacion de carga", "zona de carga", "cargador"), "charging_station", -1.5, -1.2, 180.0),
+            (("zona de vertido", "vertido peligroso", "material peligroso"), "hazard_dump", 1.85, -1.35, 180.0),
+            (("laberinto", "obstaculos estaticos"), "obstacle_labyrinth", 0.25, -1.55, 90.0),
             (("zona segura", "punto seguro"), "safe_zone", -2.0, -0.5, 0.0),
         )
         for phrases, location_name, x_m, y_m, yaw_deg in locations:
