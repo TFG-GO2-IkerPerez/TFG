@@ -81,6 +81,13 @@ class MockHardwareRuntime:
                 "dwell_time_s": command.parameters.get("dwell_time_s", 2.0),
             }
             self.vision_state["last_inspection"] = "hazardous_zones_patrol_mock"
+        elif command.action == CommandAction.EXPLORE_ENVIRONMENT:
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {
+                "route_name": command.parameters.get("route_name", "exploration"),
+                "mode": command.parameters.get("mode", "scripted_frontier_mock"),
+            }
+            self.vision_state["last_inspection"] = "exploration_route_mock"
         elif command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
             self.base_state.update(
                 {
@@ -130,6 +137,14 @@ class MockHardwareRuntime:
                 "location_name": command.parameters.get("location_name", "hazard_dump")
             }
             self.vision_state["last_inspection"] = "hazard_dump_mock"
+        elif command.action == CommandAction.FIND_VISUAL_TARGET:
+            self.arm_state["pose"] = "inspection"
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {
+                "location_name": command.parameters.get("target_name", "yellow_target")
+            }
+            self.vision_state["last_inspection"] = "visual_target_mock"
+            self.vision_state["last_marker_id"] = command.parameters.get("color", "yellow")
         elif command.action == CommandAction.PICK_MARKER_OBJECT:
             marker_id = command.parameters.get("marker_id")
             self.arm_state["pose"] = "pick"
@@ -186,12 +201,16 @@ class MockHardwareRuntime:
             return "nav2/NavigateThroughPoses"
         if command.action == CommandAction.PATROL_HAZARDOUS_ZONES:
             return "nav2/sequential_NavigateToPose(hazardous_zones)"
+        if command.action == CommandAction.EXPLORE_ENVIRONMENT:
+            return "nav2/sequential_NavigateToPose(scripted_exploration)"
         if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
             return "nav2/preempt_to_safe_zone"
         if command.action == CommandAction.GO_TO_CHARGING_STATION:
             return "nav2/NavigateToPose(charging_station)"
         if command.action == CommandAction.INSPECT_HAZARD_ZONE:
             return "nav2 + camera/mock_hazard_inspection"
+        if command.action == CommandAction.FIND_VISUAL_TARGET:
+            return "camera/color_target_mock -> nav2/NavigateToPose"
         if command.action == CommandAction.INSPECT_MARKER:
             return "aruco_pose -> d1_basic_grasp_or_inspect"
         if command.action == CommandAction.PICK_MARKER_OBJECT:

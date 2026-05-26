@@ -80,6 +80,7 @@ class SafetySupervisor:
             CommandAction.INSPECT_MARKER,
             CommandAction.INSPECT_HAZARD_ZONE,
             CommandAction.PICK_MARKER_OBJECT,
+            CommandAction.FIND_VISUAL_TARGET,
         }:
             if "x_m" in command.parameters and "y_m" in command.parameters:
                 geofence_decision = self._evaluate_geofenced_goal(command)
@@ -170,6 +171,7 @@ class SafetySupervisor:
         if command.action in {
             CommandAction.PATROL_ROUTE,
             CommandAction.PATROL_HAZARDOUS_ZONES,
+            CommandAction.EXPLORE_ENVIRONMENT,
         }:
             return SafetyDecision(
                 allowed=True,

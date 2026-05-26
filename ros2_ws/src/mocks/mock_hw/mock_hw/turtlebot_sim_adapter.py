@@ -28,6 +28,16 @@ except ImportError as exc:  # pragma: no cover - ROS integration only
 else:
     _ROS_IMPORT_ERROR = None
 
+from .sim_catalog import (
+    GEOFENCE_BOUNDS,
+    GEOFENCE_POLYGON,
+    MARKER_GOALS,
+    ROUTES,
+    SEMANTIC_OBSTACLES,
+    STATIONS,
+    point_inside_geofence,
+)
+
 
 def _safe_loads(payload: str) -> dict[str, object]:
     if not payload:
@@ -46,36 +56,6 @@ def _yaw_to_quaternion(yaw_deg: float) -> tuple[float, float, float, float]:
 
 def _quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
     return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
-
-
-GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
-    (-2.7, -2.25),
-    (2.75, -2.25),
-    (2.75, 2.85),
-    (-2.7, 2.85),
-)
-
-GEOFENCE_BOUNDS = {
-    "min_x": min(point[0] for point in GEOFENCE_POLYGON),
-    "max_x": max(point[0] for point in GEOFENCE_POLYGON),
-    "min_y": min(point[1] for point in GEOFENCE_POLYGON),
-    "max_y": max(point[1] for point in GEOFENCE_POLYGON),
-}
-
-
-def _point_inside_polygon(
-    x_m: float, y_m: float, polygon: tuple[tuple[float, float], ...] = GEOFENCE_POLYGON
-) -> bool:
-    inside = False
-    j = len(polygon) - 1
-    for i, (xi, yi) in enumerate(polygon):
-        xj, yj = polygon[j]
-        if ((yi > y_m) != (yj > y_m)) and (
-            x_m < (xj - xi) * (y_m - yi) / ((yj - yi) or 1e-9) + xi
-        ):
-            inside = not inside
-        j = i
-    return inside
 
 
 class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
@@ -157,91 +137,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 },
             },
         }
-        self.stations = {
-            "inspection_station": {
-                "label": "Estacion 23 - Inspeccion critica",
-                "zone_type": "inspection",
-                "x_m": 1.0,
-                "y_m": 2.0,
-                "yaw_deg": 0.0,
-                "marker_id": "23",
-                "color": (0.0, 0.78, 0.9),
-            },
-            "pickup_station": {
-                "label": "Muestra A1 - Recogida mock",
-                "zone_type": "pickup",
-                "x_m": -0.4,
-                "y_m": 1.2,
-                "yaw_deg": 90.0,
-                "marker_id": "1",
-                "color": (0.96, 0.72, 0.1),
-            },
-            "charging_station": {
-                "label": "Zona de Carga Bateria",
-                "zone_type": "charging",
-                "x_m": -1.5,
-                "y_m": -1.2,
-                "yaw_deg": 180.0,
-                "marker_id": "7",
-                "color": (0.12, 0.8, 0.4),
-            },
-            "safe_zone": {
-                "label": "Zona Segura / Inicio",
-                "zone_type": "safe",
-                "x_m": -2.0,
-                "y_m": -0.5,
-                "yaw_deg": 0.0,
-                "color": (0.25, 0.55, 1.0),
-            },
-            "hazard_dump": {
-                "label": "Vertido HAZ-5 - Material peligroso",
-                "zone_type": "hazard",
-                "x_m": 1.85,
-                "y_m": -1.35,
-                "yaw_deg": 180.0,
-                "marker_id": "5",
-                "color": (0.92, 0.14, 0.12),
-            },
-            "obstacle_labyrinth": {
-                "label": "Laberinto - Obstaculos estaticos",
-                "zone_type": "obstacle_course",
-                "x_m": 0.25,
-                "y_m": -1.55,
-                "yaw_deg": 90.0,
-                "marker_id": "31",
-                "color": (0.62, 0.35, 0.95),
-            },
-        }
-        self.marker_goals = {
-            "23": {"x_m": 1.0, "y_m": 1.55, "yaw_deg": 90.0, "marker_id": "23"},
-            "1": {"x_m": -0.4, "y_m": 0.85, "yaw_deg": 90.0, "marker_id": "1"},
-            "5": {"x_m": 1.55, "y_m": -1.25, "yaw_deg": 180.0, "marker_id": "5"},
-        }
-        self.routes = {
-            "inspection": [
-                deepcopy(self.stations["pickup_station"]),
-                deepcopy(self.marker_goals["23"]),
-                deepcopy(self.stations["safe_zone"]),
-            ],
-            "safety": [
-                deepcopy(self.stations["charging_station"]),
-                deepcopy(self.stations["inspection_station"]),
-                deepcopy(self.stations["safe_zone"]),
-            ],
-            "hazardous": [
-                deepcopy(self.stations["inspection_station"]),
-                deepcopy(self.stations["hazard_dump"]),
-                deepcopy(self.stations["obstacle_labyrinth"]),
-                deepcopy(self.stations["safe_zone"]),
-            ],
-        }
-        self.semantic_obstacles = [
-            {"label": "Columna estrecha A", "x_m": 0.35, "y_m": -0.35, "sx": 0.18, "sy": 0.18, "color": (0.72, 0.76, 0.78)},
-            {"label": "Columna estrecha B", "x_m": 0.85, "y_m": -0.35, "sx": 0.18, "sy": 0.18, "color": (0.72, 0.76, 0.78)},
-            {"label": "Esquina ciega", "x_m": 0.55, "y_m": -1.02, "sx": 0.88, "sy": 0.12, "color": (0.44, 0.47, 0.5)},
-            {"label": "Pasillo estrecho", "x_m": -0.15, "y_m": -1.65, "sx": 1.12, "sy": 0.12, "color": (0.44, 0.47, 0.5)},
-            {"label": "Objetivo bloqueado para recovery", "x_m": 2.22, "y_m": 0.58, "sx": 0.42, "sy": 0.42, "color": (0.92, 0.18, 0.18)},
-        ]
+        self.stations = deepcopy(STATIONS)
+        self.marker_goals = deepcopy(MARKER_GOALS)
+        self.routes = deepcopy(ROUTES)
+        self.semantic_obstacles = deepcopy(SEMANTIC_OBSTACLES)
 
         transient = QoSProfile(depth=1)
         transient.durability = DurabilityPolicy.TRANSIENT_LOCAL
@@ -324,7 +223,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.trail.poses = self.trail.poses[-300:]
             self.last_pose = (x_m, y_m)
         self.status["robot_pose"] = {"x_m": round(x_m, 3), "y_m": round(y_m, 3)}
-        if not _point_inside_polygon(x_m, y_m):
+        if not point_inside_geofence(x_m, y_m):
             self._force_geofence_stop(
                 f"Robot fuera del geofence: ({x_m:.2f}, {y_m:.2f})."
             )
@@ -397,6 +296,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 f"Patrulla de zonas peligrosas iniciada; dwell {self.nav_dwell_time_s:.1f}s."
             )
             self._send_next_goal()
+        elif action == "explore_environment":
+            self.nav_route_name = "exploration"
+            self.nav_dwell_time_s = 1.0
+            self.pending_task = None
+            self.nav_queue = deepcopy(self.routes["exploration"])
+            self.vision_state["mode"] = "scripted_exploration_mock"
+            self.status["last_message"] = (
+                "Exploracion semantica simulada iniciada; "
+                "frontier/SLAM real queda como siguiente fase."
+            )
+            self._send_next_goal()
         elif action == "approach_marker":
             marker_id = str(parameters.get("marker_id", "23"))
             self.nav_queue.clear()
@@ -418,6 +328,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.arm_state["pose"] = "inspection"
             self.pending_task = {"action": action, "zone": "hazard_dump"}
             self._send_nav_goal(deepcopy(self.stations["hazard_dump"]))
+        elif action == "find_visual_target":
+            target_name = str(parameters.get("target_name", "yellow_target"))
+            color = str(parameters.get("color", "yellow"))
+            self.nav_queue.clear()
+            self.vision_state["detected_marker"] = "color:" + color
+            self.vision_state["mode"] = "visual_search_requested"
+            self.arm_state["pose"] = "inspection"
+            self.pending_task = {"action": action, "target_name": target_name, "color": color}
+            self._send_nav_goal(deepcopy(self.stations.get(target_name, self.stations["yellow_target"])))
         elif action == "pick_marker_object":
             marker_id = str(parameters.get("marker_id", "23"))
             self.nav_queue.clear()
@@ -570,7 +489,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return True
         target_x = self.current_pose[0] + math.cos(self.current_yaw) * distance_m
         target_y = self.current_pose[1] + math.sin(self.current_yaw) * distance_m
-        return _point_inside_polygon(target_x, target_y)
+        return point_inside_geofence(target_x, target_y)
 
     def _near_geofence_boundary(self, x_m: float, y_m: float) -> bool:
         return (
@@ -654,7 +573,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._dispatch_nav_goal(goal)
 
     def _goal_inside_geofence(self, goal: dict[str, object]) -> bool:
-        return _point_inside_polygon(
+        return point_inside_geofence(
             float(goal.get("x_m", 0.0)),
             float(goal.get("y_m", 0.0)),
         )
@@ -772,6 +691,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.status["last_message"] = (
                     "Inspeccion mock completada en zona de material peligroso; "
                     "camara/ArUco real pendiente."
+                )
+            elif action == "find_visual_target":
+                color = str(self.pending_task.get("color", "yellow"))
+                self.arm_state["pose"] = "inspection"
+                self.vision_state["mode"] = "visual_target_found_mock"
+                self.status["last_message"] = (
+                    f"Objetivo visual {color} localizado en simulacion; "
+                    "percepcion real pendiente."
                 )
             elif action == "pick_marker_object":
                 self.arm_state.update(

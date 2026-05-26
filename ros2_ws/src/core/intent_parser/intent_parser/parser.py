@@ -19,6 +19,8 @@ class RuleIntentParser:
             self._parse_charging_station,
             self._parse_hazard_patrol,
             self._parse_hazard_inspection,
+            self._parse_exploration,
+            self._parse_visual_target,
             self._parse_patrol,
             self._parse_go_to_pose,
             self._parse_marker_task,
@@ -244,6 +246,52 @@ class RuleIntentParser:
             confidence=0.9,
             source=source,
             matched_rule="inspect_hazard_zone",
+        )
+
+    def _parse_exploration(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        if not any(word in normalized for word in ("explora", "explorar", "descubre", "mapea")):
+            return None
+        if not any(word in normalized for word in ("laboratorio", "entorno", "mapa", "circuito")):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.EXPLORE_ENVIRONMENT,
+            target=CommandTarget.BASE,
+            parameters={"route_name": "exploration", "mode": "scripted_frontier_mock"},
+            confidence=0.86,
+            source=source,
+            matched_rule="explore_environment",
+        )
+
+    def _parse_visual_target(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        visual_words = ("amarillo", "amarilla", "yellow")
+        task_words = ("busca", "encuentra", "localiza", "ve a", "vete a", "acercate", "inspecciona")
+        if not any(word in normalized for word in visual_words):
+            return None
+        if not any(word in normalized for word in task_words):
+            return None
+
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.FIND_VISUAL_TARGET,
+            target=CommandTarget.TASK,
+            parameters={
+                "target_name": "yellow_target",
+                "color": "yellow",
+                "x_m": 1.55,
+                "y_m": 0.95,
+                "yaw_deg": 90.0,
+            },
+            confidence=0.85,
+            source=source,
+            matched_rule="find_visual_target",
         )
 
     def _parse_go_to_pose(
@@ -543,6 +591,7 @@ class RuleIntentParser:
             (("estacion de carga", "zona de carga", "cargador"), "charging_station", -1.5, -1.2, 180.0),
             (("zona de vertido", "vertido peligroso", "material peligroso"), "hazard_dump", 1.85, -1.35, 180.0),
             (("laberinto", "obstaculos estaticos"), "obstacle_labyrinth", 0.25, -1.55, 90.0),
+            (("punto 32", "checkpoint 32"), "checkpoint_32", -1.05, 2.15, 45.0),
             (("zona segura", "punto seguro"), "safe_zone", -2.0, -0.5, 0.0),
         )
         for phrases, location_name, x_m, y_m, yaw_deg in locations:

@@ -101,6 +101,19 @@ def test_hazard_patrol_and_hazard_inspection_require_confirmation() -> None:
     assert inspect.requires_confirmation is True
 
 
+def test_visual_search_and_exploration_require_confirmation() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor()
+
+    visual = supervisor.evaluate(parser.parse("busca el punto amarillo"))
+    exploration = supervisor.evaluate(parser.parse("explora el laboratorio"))
+
+    assert visual.allowed is True
+    assert visual.requires_confirmation is True
+    assert exploration.allowed is True
+    assert exploration.requires_confirmation is True
+
+
 def test_emergency_abort_and_status_are_always_allowed() -> None:
     parser = RuleIntentParser()
     supervisor = SafetySupervisor(emergency_stop_engaged=True)

@@ -107,6 +107,36 @@ def test_parse_hazard_zone_inspection() -> None:
     assert command.parameters["location_name"] == "hazard_dump"
 
 
+def test_parse_known_point_32_as_navigation_goal() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, ve al punto 32")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.parameters["location_name"] == "checkpoint_32"
+
+
+def test_parse_visual_yellow_target_requires_search() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, busca el punto amarillo")
+
+    assert command.action == CommandAction.FIND_VISUAL_TARGET
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["target_name"] == "yellow_target"
+    assert command.parameters["color"] == "yellow"
+
+
+def test_parse_explore_environment() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, explora el laboratorio")
+
+    assert command.action == CommandAction.EXPLORE_ENVIRONMENT
+    assert command.target == CommandTarget.BASE
+    assert command.parameters["route_name"] == "exploration"
+
+
 def test_parse_marker_workflow_actions() -> None:
     parser = RuleIntentParser()
 

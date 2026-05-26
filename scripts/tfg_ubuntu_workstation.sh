@@ -219,8 +219,10 @@ smoke_voice_nav2_bank() (
 
   "$repo_root/scripts/run_voice_nav2_demo.sh" --backend mock --headless --no-browser
   demo_started="true"
+  "$repo_root/scripts/smoke_tfg_semantic_world.sh"
   "$repo_root/scripts/smoke_voice_nav2_motion.sh"
   "$repo_root/scripts/smoke_voice_nav2_contract.sh"
+  "$repo_root/scripts/smoke_voice_nav2_action_catalog.sh"
   "$repo_root/scripts/smoke_voice_nav2_stress.sh"
   "$repo_root/scripts/stop_voice_nav2_demo.sh"
   demo_started="false"

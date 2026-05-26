@@ -6,7 +6,8 @@ import pytest
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
-from voice_gateway.app import create_app
+from intent_parser import RuleIntentParser
+from voice_gateway.app import ACTION_CONTRACT, create_app
 from voice_gateway.config import get_settings
 
 
@@ -209,10 +210,26 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     payload = response.json()
     actions = {item["action"] for item in payload["actions"]}
     assert "go_to_pose" in actions
+    assert "move_backward" in actions
+    assert "turn_left" in actions
+    assert "turn_right" in actions
     assert "take_snapshot" in actions
     assert "patrol_route" in actions
     assert "patrol_hazardous_zones" in actions
     assert "emergency_abort_to_safe_zone" in actions
     assert "inspect_hazard_zone" in actions
+    assert "explore_environment" in actions
+    assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
+    assert payload["version"] == "2026.05.simulation-contract-v4"
     assert payload["safety"]["unknown"] == "blocked"
+
+
+def test_action_contract_examples_are_parseable() -> None:
+    parser = RuleIntentParser()
+
+    for item in ACTION_CONTRACT:
+        examples = item.get("examples") or []
+        assert examples, item["action"]
+        parsed = parser.parse(str(examples[0]), source="contract_test")
+        assert parsed.action.value == item["action"]

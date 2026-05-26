@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+port="${VOICE_GATEWAY_PORT:-8000}"
+
+set +u
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_ros_env.sh"
+set -u
+export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
+export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
+  export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
+else
+  unset CYCLONEDDS_URI
+fi
+
+submit_expected() {
+  local expected_action="$1"
+  local text="$2"
+  EXPECTED_ACTION="$expected_action" COMMAND_TEXT="$text" VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
+import json
+import os
+import urllib.request
+
+payload = json.dumps(
+    {
+        "text": os.environ["COMMAND_TEXT"],
+        "auto_confirm": True,
+        "source": "smoke_voice_nav2_action_catalog",
+    }
+).encode()
+request = urllib.request.Request(
+    f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}/api/text-command",
+    data=payload,
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(request, timeout=35) as response:
+    body = json.loads(response.read().decode())
+actual = body.get("command", {}).get("action")
+expected = os.environ["EXPECTED_ACTION"]
+if actual != expected:
+    raise SystemExit(f"[FAIL] Accion esperada {expected}, recibida {actual}: {body}")
+outcome = body.get("outcome", {})
+if not outcome.get("executed"):
+    raise SystemExit(f"[FAIL] Accion no ejecutada para {expected}: {body}")
+print(f"[PASS] {expected}: {os.environ['COMMAND_TEXT']}")
+PY
+}
+
+require_contract_actions() {
+  VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
+import json
+import os
+import urllib.request
+
+expected = {
+    "stop",
+    "move_forward",
+    "move_backward",
+    "turn_left",
+    "turn_right",
+    "go_to_pose",
+    "return_home",
+    "approach_marker",
+    "find_visual_target",
+    "patrol_route",
+    "patrol_hazardous_zones",
+    "explore_environment",
+    "emergency_abort_to_safe_zone",
+    "inspect_hazard_zone",
+    "go_to_charging_station",
+    "report_status",
+    "inspect_marker",
+    "pick_marker_object",
+    "arm_ready",
+    "arm_stow",
+    "gripper_open",
+    "gripper_close",
+    "take_snapshot",
+}
+with urllib.request.urlopen(
+    f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}/api/action-contract",
+    timeout=10,
+) as response:
+    payload = json.loads(response.read().decode())
+actions = {item["action"] for item in payload.get("actions", [])}
+missing = sorted(expected - actions)
+if missing:
+    raise SystemExit(f"[FAIL] Contrato sin acciones esperadas: {missing}")
+print(f"[PASS] Contrato {payload.get('version')} contiene {len(expected)} acciones auditadas.")
+PY
+}
+
+echo "[TFG] Smoke catalogo completo de acciones HRI"
+echo "[TFG] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
+curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
+require_contract_actions
+
+submit_expected "report_status" "robot, estado"
+submit_expected "move_forward" "robot, avanza medio metro"
+submit_expected "move_backward" "robot, retrocede medio metro"
+submit_expected "turn_left" "robot, gira izquierda 45 grados"
+submit_expected "turn_right" "robot, gira derecha 45 grados"
+submit_expected "go_to_pose" "robot, ve al punto 32"
+submit_expected "return_home" "robot, vuelve al origen"
+submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
+submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
+submit_expected "explore_environment" "robot, explora el laboratorio"
+submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
+submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
+submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
+submit_expected "find_visual_target" "robot, busca el punto amarillo"
+submit_expected "approach_marker" "robot, acercate al marcador aruco 23"
+submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23"
+submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23"
+submit_expected "take_snapshot" "robot, captura camara externa"
+submit_expected "arm_ready" "robot, prepara brazo"
+submit_expected "gripper_open" "robot, abre pinza"
+submit_expected "gripper_close" "robot, cierra pinza"
+submit_expected "arm_stow" "robot, recoge brazo"
+submit_expected "stop" "robot para"
+
+timeout --kill-after=1s 10 ros2 topic echo --once /tfg/sim_demo/status >/dev/null
+echo "[PASS] Catalogo completo de acciones aceptado y publicado en ROS."

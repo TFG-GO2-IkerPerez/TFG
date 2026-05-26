@@ -14,7 +14,7 @@ robot_yaw="0.0"
 rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
 semantic_props="$repo_root/config/gazebo/tfg_demo_stations.sdf"
-nav_map="/opt/ros/humble/share/nav2_bringup/maps/turtlebot3_world.yaml"
+nav_map="${TFG_NAV_MAP:-/opt/ros/humble/share/nav2_bringup/maps/turtlebot3_world.yaml}"
 nav_params="/opt/ros/humble/share/nav2_bringup/params/nav2_params.yaml"
 gazebo_world="/opt/ros/humble/share/nav2_bringup/worlds/world_only.model"
 
@@ -125,6 +125,11 @@ if [[ "$TURTLEBOT3_MODEL" != "waffle" ]]; then
   if [[ -f "$candidate_sdf" ]]; then
     robot_sdf="$candidate_sdf"
   fi
+fi
+
+if [[ ! -f "$semantic_props" ]]; then
+  echo "[TFG] Generando escenario semantico determinista..."
+  "$repo_root/scripts/generate_tfg_semantic_world.sh"
 fi
 
 for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world"; do

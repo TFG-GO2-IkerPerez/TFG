@@ -59,7 +59,7 @@ EOF
 
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_VOICE_DEMO_BACKEND:-whisper}"; echo; echo "Demo lanzada. Si quieres cerrar todo usa 07 Parar demo."; exec bash'"'"''
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_VOICE_DEMO_BACKEND:-whisper}"; echo; echo "Demo lanzada. Si quieres cerrar todo usa 09 Parar demo."; exec bash'"'"''
 
 write_script "01-abrir-panel-voz.sh" '#!/usr/bin/env bash
 xdg-open http://127.0.0.1:8000/demo >/dev/null 2>&1 || true'
@@ -80,10 +80,18 @@ write_script "04-smoke-stress.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_stress.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
-write_script "05-abrir-logs.sh" '#!/usr/bin/env bash
+write_script "05-smoke-catalogo-acciones.sh" '#!/usr/bin/env bash
+'"${terminal_launcher}"'
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_action_catalog.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+
+write_script "06-smoke-mundo-semantico.sh" '#!/usr/bin/env bash
+'"${terminal_launcher}"'
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_tfg_semantic_world.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+
+write_script "07-abrir-logs.sh" '#!/usr/bin/env bash
 xdg-open "$HOME/TFG/TFG/var/voice_nav2_demo/latest" >/dev/null 2>&1 || true'
 
-write_script "06-estado-ros-demo.sh" '#!/usr/bin/env bash
+write_script "08-estado-ros-demo.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; source /opt/ros/humble/setup.bash; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; unset ROS2CLI_NO_DAEMON; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; ros2 daemon stop >/dev/null 2>&1 || true; ros2 daemon start >/dev/null 2>&1 || true; sleep 2; echo "Dominio de simulacion: $ROS_DOMAIN_ID"; echo; echo "Servicio HRI:"; ros2 service list | grep -E "^/hri/submit_high_level_command$" || true; echo; echo "Accion Nav2:"; ros2 action list | grep -E "^/navigate_to_pose$" || true; echo; echo "Topicos visuales:"; ros2 topic list | grep -E "^/cmd_vel$|^/map$|^/odom$|^/tf$|^/scan$|^/tfg/sim_demo/(status|scene|arm_mock|trail|front_camera/image_raw|external_camera/image_raw|d1_mock/joint_states)$" || true; echo; echo "Estado adaptador:"; timeout --kill-after=1s 8 ros2 topic echo --once /tfg/sim_demo/status || true; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
@@ -92,9 +100,11 @@ write_entry "01 Abrir panel voz.desktop" "01 Abrir panel voz" "Abre http://127.0
 write_entry "02 Smoke movimiento.desktop" "02 Smoke movimiento" "Comprueba que una orden mueve /odom" "$bin_dir/02-smoke-movimiento.sh" utilities-system-monitor
 write_entry "03 Smoke contrato visual.desktop" "03 Smoke contrato visual" "Prueba camaras, brazo mock y objetivo Nav2 nombrado" "$bin_dir/03-smoke-contrato-visual.sh" utilities-system-monitor
 write_entry "04 Smoke stress seguridad.desktop" "04 Smoke stress seguridad" "Prueba geofence, abort, saturacion y rosbag2" "$bin_dir/04-smoke-stress.sh" utilities-system-monitor
-write_entry "07 Parar demo.desktop" "07 Parar demo" "Para Docker, Gazebo, RViz2, Nav2 y adaptador" "$bin_dir/04-parar-demo.sh" process-stop
-write_entry "05 Abrir logs.desktop" "05 Abrir logs" "Abre la carpeta de logs de la ultima demo" "$bin_dir/05-abrir-logs.sh" folder
-write_entry "06 Estado ROS demo.desktop" "06 Estado ROS demo" "Lista servicios, topicos y estado HRI" "$bin_dir/06-estado-ros-demo.sh" utilities-terminal
+write_entry "05 Smoke catalogo acciones.desktop" "05 Smoke catalogo acciones" "Audita todas las acciones permitidas" "$bin_dir/05-smoke-catalogo-acciones.sh" utilities-system-monitor
+write_entry "06 Smoke mundo semantico.desktop" "06 Smoke mundo semantico" "Valida generador SDF y mapa" "$bin_dir/06-smoke-mundo-semantico.sh" utilities-system-monitor
+write_entry "07 Abrir logs.desktop" "07 Abrir logs" "Abre la carpeta de logs de la ultima demo" "$bin_dir/07-abrir-logs.sh" folder
+write_entry "08 Estado ROS demo.desktop" "08 Estado ROS demo" "Lista servicios, topicos y estado HRI" "$bin_dir/08-estado-ros-demo.sh" utilities-terminal
+write_entry "09 Parar demo.desktop" "09 Parar demo" "Para Docker, Gazebo, RViz2, Nav2 y adaptador" "$bin_dir/04-parar-demo.sh" process-stop
 
 cat >"$target_dir/README_USO.txt" <<'EOF'
 V2 visualizacion - demo voz + simulacion
@@ -107,7 +117,9 @@ Orden recomendado:
 4. Para verificar que la base mueve de verdad, usa "02 Smoke movimiento".
 5. Para verificar camaras, brazo mock y Nav2 nombrado, usa "03 Smoke contrato visual".
 6. Para stress de seguridad y regresion, usa "04 Smoke stress seguridad".
-7. Para cerrar todo, usa "07 Parar demo".
+7. Para auditar todas las acciones permitidas, usa "05 Smoke catalogo acciones".
+8. Para validar el SDF/mapa generado, usa "06 Smoke mundo semantico".
+9. Para cerrar todo, usa "09 Parar demo".
 
 Notas:
 

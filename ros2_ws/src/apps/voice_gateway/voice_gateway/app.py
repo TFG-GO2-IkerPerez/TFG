@@ -53,6 +53,27 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "adapter": "go2_velocity_or_mock",
     },
     {
+        "action": "move_backward",
+        "target": "base",
+        "examples": ["robot, retrocede medio metro", "atras 1 metro"],
+        "safety": "bounded_distance",
+        "adapter": "go2_velocity_or_mock",
+    },
+    {
+        "action": "turn_left",
+        "target": "base",
+        "examples": ["gira izquierda 45 grados"],
+        "safety": "bounded_turn",
+        "adapter": "go2_yaw_or_mock",
+    },
+    {
+        "action": "turn_right",
+        "target": "base",
+        "examples": ["gira derecha 45 grados"],
+        "safety": "bounded_turn",
+        "adapter": "go2_yaw_or_mock",
+    },
+    {
         "action": "go_to_pose",
         "target": "base",
         "examples": ["navega a x 1 y 2", "ve a la zona de inspeccion"],
@@ -88,6 +109,13 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "adapter": "nav2/sequential_NavigateToPose(hazardous_zones)",
     },
     {
+        "action": "explore_environment",
+        "target": "base",
+        "examples": ["explora el laboratorio", "mapea el entorno"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/sequential_NavigateToPose(scripted_exploration_mock)",
+    },
+    {
         "action": "emergency_abort_to_safe_zone",
         "target": "system",
         "examples": ["aborta emergencia a zona segura", "parada segura"],
@@ -100,6 +128,13 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "examples": ["inspecciona el vertido peligroso"],
         "safety": "requires_confirmation",
         "adapter": "nav2_to_hazard_zone_then_camera_mock",
+    },
+    {
+        "action": "find_visual_target",
+        "target": "task",
+        "examples": ["busca el punto amarillo", "ve al objeto amarillo"],
+        "safety": "requires_confirmation",
+        "adapter": "camera/color_target_mock_to_nav2_goal",
     },
     {
         "action": "go_to_charging_station",
@@ -278,7 +313,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.simulation-contract-v3",
+            "version": "2026.05.simulation-contract-v4",
             "default_mode": mode_name,
             "actions": ACTION_CONTRACT,
             "safety": {

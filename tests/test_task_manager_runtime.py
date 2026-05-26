@@ -122,3 +122,24 @@ def test_default_runtime_tracks_hazard_and_emergency_workflows(tmp_path: Path) -
     assert patrol.execution["adapter_hint"] == "nav2/sequential_NavigateToPose(hazardous_zones)"
     assert abort.executed is True
     assert abort.execution["base_state"]["last_nav_goal"]["location_name"] == "safe_zone"
+
+
+def test_default_runtime_tracks_visual_search_and_exploration(tmp_path: Path) -> None:
+    from intent_parser import RuleIntentParser
+
+    parser = RuleIntentParser()
+    manager = TaskManager(log_path=tmp_path / "commands.jsonl")
+
+    visual = manager.handle_command(
+        parser.parse("busca el punto amarillo"),
+        auto_confirm=True,
+    )
+    exploration = manager.handle_command(
+        parser.parse("explora el laboratorio"),
+        auto_confirm=True,
+    )
+
+    assert visual.executed is True
+    assert visual.execution["adapter_hint"] == "camera/color_target_mock -> nav2/NavigateToPose"
+    assert exploration.executed is True
+    assert exploration.execution["adapter_hint"] == "nav2/sequential_NavigateToPose(scripted_exploration)"

@@ -147,7 +147,8 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --aut
 
 El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario semantico, `robot_state_publisher` sin namespace para exponer `base_link`, pose inicial para activar AMCL, Nav2, adaptador HRI, RViz2/Gazebo GUI y gateway de voz. Los clientes graficos se abren despues de validar el backend para no ralentizar el spawn en equipos que renderizan por CPU. Carga:
 
-- escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`, con zonas semanticas, props locales y obstaculos fisicos;
+- escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`, generado por `tools/sim_world_generator.py`, con zonas semanticas, props locales y obstaculos fisicos;
+- mapa semantico regenerable: `config/maps/tfg_semantic_demo.yaml` y `config/maps/tfg_semantic_demo.pgm`;
 - vista RViz2: `config/rviz/voice_nav2_sim_demo.rviz`;
 - fallback RViz software: `config/rviz/voice_nav2_sim_demo_software.rviz`, seleccionado automaticamente con `llvmpipe`;
 - movimiento real de la base en Gazebo mediante `/cmd_vel` y Nav2;
@@ -163,11 +164,16 @@ robot, patrulla ruta de inspeccion
 robot, patrulla las zonas peligrosas
 robot, inspecciona el vertido peligroso
 robot, ve a la estacion de carga
+robot, ve al punto 32
+robot, busca el punto amarillo
+robot, explora el laboratorio
 robot, aborta emergencia a zona segura
 robot, vuelve al origen
 ```
 
 La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar ahora el contrato HRI y la integracion con navegacion, para sustituir luego esos publishers/actuadores por Go2, ArUco y MoveIt/D1.
+
+El mapa semantico generado se versiona para auditar etiquetas y obstaculos. La demo Nav2 usa por defecto el mapa oficial de TurtleBot3 porque `world_only.model` contiene geometria base propia que AMCL necesita para localizarse de forma estable. Si se quiere probar el mapa generado como experimento, se puede lanzar con `TFG_NAV_MAP=~/TFG/TFG/config/maps/tfg_semantic_demo.yaml`, pero no es la ruta oficial de demostracion hasta generar un mundo Gazebo completo que sustituya tambien `world_only.model`.
 
 ### Hardening de seguridad en simulacion
 
@@ -186,10 +192,12 @@ Validacion no grafica del mismo contrato:
 ```bash
 ./scripts/smoke_voice_nav2_motion.sh
 ./scripts/smoke_voice_nav2_contract.sh
+./scripts/smoke_voice_nav2_action_catalog.sh
 ./scripts/smoke_voice_nav2_stress.sh
+./scripts/smoke_tfg_semantic_world.sh
 ```
 
-El primer smoke exige un desplazamiento bidimensional entre `0.40` y `0.70 m` en `/odom` para la orden de medio metro. El adaptador detiene avances y giros por feedback odometrico con timeout de seguridad, no por velocidad de renderizado. El segundo exige camaras/brazo/escenario vivos, mide una navegacion nombrada, comprueba una patrulla y completa una aproximacion Nav2 con recogida ArUco/D1 mock. El tercero estresa geofence, abort prioritario, rachas de ordenes contradictorias, objetivo encerrado y grabacion `rosbag2`.
+El primer smoke exige un desplazamiento bidimensional entre `0.40` y `0.70 m` en `/odom` para la orden de medio metro. El adaptador detiene avances y giros por feedback odometrico con timeout de seguridad, no por velocidad de renderizado. El segundo exige camaras/brazo/escenario vivos, mide una navegacion nombrada, comprueba una patrulla y completa una aproximacion Nav2 con recogida ArUco/D1 mock. El tercero audita todas las acciones permitidas del contrato HRI. El cuarto estresa geofence, abort prioritario, rachas de ordenes contradictorias, objetivo encerrado y grabacion `rosbag2`. El quinto valida generacion determinista de SDF y mapa sin GUI.
 
 El adaptador impide que se ejecuten ordenes incompatibles a la vez: un avance manual o un nuevo objetivo cancela el objetivo Nav2 previo antes de despachar la nueva accion. El launcher deja los procesos desacoplados del terminal, por lo que RViz/Gazebo siguen activos al abrir la interfaz o un smoke desde otra terminal.
 

@@ -35,6 +35,8 @@ Estado revisado el **2026-05-26**.
 - perfil RViz automatico para renderer software `config/rviz/voice_nav2_sim_demo_software.rviz`, con camaras mock visibles y sin mapas raster incompatibles con `llvmpipe`,
 - smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,
 - smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
+- smoke `smoke_voice_nav2_action_catalog.sh` para auditar todas las acciones permitidas de `/api/action-contract`,
+- smoke `smoke_tfg_semantic_world.sh` para validar que el escenario SDF y el mapa semantico se generan sin GUI,
 - smoke `smoke_voice_nav2_stress.sh` para verificar geofence, abort prioritario, saturacion de ordenes, objetivo encerrado, tipos ROS estandar y `rosbag2`,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
@@ -43,7 +45,8 @@ Estado revisado el **2026-05-26**.
 - campania `professor_voice_demo` para reunion sin robot,
 - campania `professor_visual_demo_text` para validar backends no mock sin audio sintetico,
 - contrato de acciones de voz/simulacion en `/api/action-contract`,
-- acciones nuevas: `patrol_hazardous_zones`, `emergency_abort_to_safe_zone`, `inspect_hazard_zone`, `go_to_charging_station` y `report_status`,
+- acciones nuevas: `patrol_hazardous_zones`, `emergency_abort_to_safe_zone`, `inspect_hazard_zone`, `go_to_charging_station`, `explore_environment`, `find_visual_target` y `report_status`,
+- catalogo publico de acciones en `docs/usuario/19_Catalogo_acciones_HRI.md`,
 - adaptador visible `turtlebot_hri_adapter`: HRI ejecutada -> `/cmd_vel` o Nav2 `NavigateToPose`,
 - `TaskManager` desacoplado mediante `HardwareRuntime`,
 - `validate_repo` y `validate_ghcr_release`,
@@ -78,11 +81,13 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-26**, sin robot real:
 - `doctor_ubuntu_robotics_tools.sh`: `PASS` con checks graficos en `SKIP` por sesion SSH.
 - `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
 - `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
-- `run_voice_nav2_demo.sh --backend mock --headless --no-browser --rebuild-gateway`: `PASS`; Gazebo, TurtleBot, Nav2, escenario semantico, topics visuales y gateway HTTP reconstruido arrancados. Ultimo log validado: `var/voice_nav2_demo/20260526-201824`.
-- `/api/action-contract`: `PASS`; contrato HTTP `2026.05.simulation-contract-v3` expone las acciones nuevas y la politica de seguridad.
-- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.528 m` medidos por `/odom`.
-- `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, patrulla y recogida ArUco mock completadas. Navegacion nominal medida: `1.364 m`.
-- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario, bloqueo de objetivo fuera de limite, recuperacion segura de objetivo encerrado, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260526-201220-stress`.
+- `run_voice_nav2_demo.sh --backend mock --headless --no-browser --rebuild-gateway`: `PASS`; Gazebo, TurtleBot, Nav2, escenario semantico, topics visuales y gateway HTTP reconstruido arrancados. Ultimo log validado: `var/voice_nav2_demo/20260526-210758`.
+- `/api/action-contract`: `PASS`; contrato HTTP `2026.05.simulation-contract-v4` expone 23 acciones auditadas y la politica de seguridad.
+- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.522 m` medidos por `/odom`.
+- `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, patrulla y recogida ArUco mock completadas. Navegacion nominal medida: `1.442 m`.
+- `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS.
+- `smoke_tfg_semantic_world.sh`: `PASS`; 8 estaciones y 7 obstaculos generables sin GUI.
+- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario, bloqueo de objetivo fuera de limite, recuperacion segura de objetivo encerrado, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260526-211210-stress`.
 - ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
 
 La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo debe hacerse en el escritorio Ubuntu mediante `V2 visualizacion/00 Lanzar demo Voz Nav2`.

@@ -67,6 +67,35 @@ read_odom_xy() {
     '
 }
 
+wait_odom_near() {
+  local target_x="$1"
+  local target_y="$2"
+  local tolerance="${3:-0.35}"
+  local timeout_seconds="${4:-45}"
+  local deadline=$((SECONDS + timeout_seconds))
+  local pose=""
+  while (( SECONDS < deadline )); do
+    pose="$(read_odom_xy || true)"
+    if [[ -n "$pose" ]]; then
+      if TARGET_X="$target_x" TARGET_Y="$target_y" TOLERANCE="$tolerance" POSE="$pose" python3 - <<'PY'
+import math
+import os
+
+target = (float(os.environ["TARGET_X"]), float(os.environ["TARGET_Y"]))
+pose = tuple(float(value) for value in os.environ["POSE"].split())
+tolerance = float(os.environ["TOLERANCE"])
+raise SystemExit(0 if math.dist(target, pose) <= tolerance else 1)
+PY
+      then
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  echo "[FAIL] /odom no se acerco a (${target_x}, ${target_y}) en ${timeout_seconds}s. Ultima pose: ${pose}" >&2
+  return 1
+}
+
 wait_status_contains() {
   local expected="$1"
   local timeout_seconds="${2:-40}"
@@ -95,6 +124,8 @@ require_topic_data "/tfg/sim_demo/external_camera/image_raw"
 
 submit_command "robot, captura camara externa"
 submit_command "robot, prepara brazo"
+submit_command "robot, aborta emergencia a zona segura"
+wait_odom_near -2.0 -0.5 0.45 60
 
 before_pose="$(read_odom_xy)"
 if [[ -z "$before_pose" ]]; then
@@ -147,7 +178,7 @@ wait_status_contains "$nominal_status" 12
 echo "[PASS] Objetivo nombrado visible en el estado ROS: $nominal_label."
 
 submit_command "robot, patrulla la ruta de inspeccion"
-wait_status_contains "Muestra A1 - Recogida mock" 12
+wait_status_contains '"route_name": "inspection"' 12
 echo "[PASS] Patrulla de alto nivel convertida en objetivo Nav2."
 
 submit_command "robot, recoge la muestra del marcador aruco 23"

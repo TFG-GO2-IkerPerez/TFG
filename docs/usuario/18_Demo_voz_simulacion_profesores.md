@@ -137,6 +137,18 @@ Para validar stress de seguridad y regresion:
 
 Este smoke comprueba tipos ROS estandar de camaras y `JointState`, movimiento medido, navegacion a zona segura e inspeccion, patrulla de zonas peligrosas, abort prioritario, bloqueo por geofence, objetivo encerrado con recuperacion/abort de operador, racha de cinco ordenes contradictorias y una grabacion `rosbag2` corta del dominio `42`.
 
+Para auditar el catalogo completo:
+
+```bash
+./scripts/smoke_voice_nav2_action_catalog.sh
+```
+
+Para comprobar que el mundo semantico se regenera de forma determinista:
+
+```bash
+./scripts/smoke_tfg_semantic_world.sh
+```
+
 ## Carpeta de escritorio `V2 visualizacion`
 
 Para la reunion, la ruta mas simple es instalar los accesos directos preparados:
@@ -159,9 +171,11 @@ Esto crea `~/Desktop/V2 visualizacion` con:
 - `02 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
 - `03 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
 - `04 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
-- `05 Abrir logs`: abre `var/voice_nav2_demo/latest`.
-- `06 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
-- `07 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
+- `05 Smoke catalogo acciones`: audita las 23 acciones permitidas del contrato HRI.
+- `06 Smoke mundo semantico`: valida generacion SDF/mapa.
+- `07 Abrir logs`: abre `var/voice_nav2_demo/latest`.
+- `08 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
+- `09 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
 
 Orden recomendado durante la presentacion:
 
@@ -171,7 +185,8 @@ Orden recomendado durante la presentacion:
 4. usar el panel de voz;
 5. si algo no se ve, ejecutar `02 Smoke movimiento` y `03 Smoke contrato visual`;
 6. si quieres evidencia fuerte de seguridad, ejecutar `04 Smoke stress seguridad`;
-7. cerrar con `07 Parar demo`.
+7. si quieres ensenar auditoria de alcance, ejecutar `05 Smoke catalogo acciones`;
+8. cerrar con `09 Parar demo`.
 
 Si solo quieres validar sin abrir GUI:
 
@@ -254,9 +269,11 @@ Acciones ya contempladas:
 - `return_home`: vuelta al origen.
 - `patrol_route`: ruta de inspeccion o seguridad con varios objetivos Nav2.
 - `patrol_hazardous_zones`: ruta compuesta por inspeccion critica, vertido peligroso, laberinto y zona segura con dwell-time acotado.
+- `explore_environment`: ruta semantica de exploracion mock; sustituible por Frontier-Based Exploration real.
 - `emergency_abort_to_safe_zone`: preempcion prioritaria, STOP y navegacion a zona segura.
 - `inspect_hazard_zone`: navegacion a vertido peligroso e inspeccion visual mock.
 - `go_to_charging_station`: navegacion a la zona de carga de bateria.
+- `find_visual_target`: busqueda visual mock de objetivo amarillo y aproximacion por Nav2.
 - `report_status`: lectura de estado sin movimiento.
 - `take_snapshot`: captura de camara, accion de solo lectura.
 - `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
@@ -405,12 +422,14 @@ Secuencia recomendada:
 1. Di "robot, estado" y ensena que se reconoce texto sin movimiento.
 2. Di "robot, avanza medio metro", revisa la intencion y pulsa ejecutar; Gazebo debe mostrar movimiento por `/cmd_vel`.
 3. Di "robot, ve a la zona de inspeccion", confirma; la base navega al punto semantico visible en Gazebo y RViz.
-4. Di "robot, patrulla las zonas peligrosas", confirma; Nav2 ejecuta una secuencia con inspeccion, vertido, laberinto y zona segura.
-5. Di "robot, inspecciona el vertido peligroso"; ensena que la base llega y la inspeccion sigue mock.
-6. Di "robot, captura camara externa"; ensena el topic mock que mantiene estable la interfaz de percepcion.
-7. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
-8. Di "robot, aborta emergencia a zona segura" durante una patrulla para ensenar preempcion.
-9. Di "robot para" para cerrar con una orden segura.
+4. Di "robot, ve al punto 32"; explica que es destino conocido de mapa.
+5. Di "robot, busca el punto amarillo"; explica que es percepcion mock sustituible por OpenCV/ArUco/camara real.
+6. Di "robot, patrulla las zonas peligrosas", confirma; Nav2 ejecuta una secuencia con inspeccion, vertido, laberinto y zona segura.
+7. Di "robot, inspecciona el vertido peligroso"; ensena que la base llega y la inspeccion sigue mock.
+8. Di "robot, captura camara externa"; ensena el topic mock que mantiene estable la interfaz de percepcion.
+9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
+10. Di "robot, aborta emergencia a zona segura" durante una patrulla para ensenar preempcion.
+11. Di "robot para" para cerrar con una orden segura.
 
 ## Guion para explicar a profesores
 

@@ -1,0 +1,263 @@
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import sys
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
+from xml.etree import ElementTree as ET
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CATALOG_PATH = (
+    REPO_ROOT / "ros2_ws" / "src" / "mocks" / "mock_hw" / "mock_hw" / "sim_catalog.py"
+)
+spec = importlib.util.spec_from_file_location("tfg_sim_catalog", CATALOG_PATH)
+if spec is None or spec.loader is None:
+    raise RuntimeError(f"No se pudo cargar catalogo semantico: {CATALOG_PATH}")
+sim_catalog = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sim_catalog)
+
+GEOFENCE_BOUNDS = sim_catalog.GEOFENCE_BOUNDS
+SEMANTIC_OBSTACLES = sim_catalog.SEMANTIC_OBSTACLES
+STATIONS = sim_catalog.STATIONS
+
+
+@dataclass(frozen=True)
+class OccupancyRect:
+    x_m: float
+    y_m: float
+    sx_m: float
+    sy_m: float
+
+
+class WorldElementFactory(ABC):
+    @abstractmethod
+    def append_to(self, model: ET.Element) -> None:
+        """Append this element to an SDF model."""
+
+    def occupancy_rectangles(self) -> Iterable[OccupancyRect]:
+        return ()
+
+
+class StationFactory(WorldElementFactory):
+    def __init__(self, name: str, station: dict[str, object]) -> None:
+        self.name = name
+        self.station = station
+
+    def append_to(self, model: ET.Element) -> None:
+        link = ET.SubElement(model, "link", {"name": self.name})
+        ET.SubElement(link, "pose").text = (
+            f"{self.station['x_m']} {self.station['y_m']} 0 0 0 0"
+        )
+        zone_type = str(self.station.get("zone_type", "station"))
+        if zone_type in {"inspection", "safe", "hazard"}:
+            self._add_cylinder(link, f"{self.name}_pad", radius=0.36, height=0.035)
+        else:
+            self._add_box(link, f"{self.name}_pad", "0 0 0.018 0 0 0", "0.62 0.46 0.035")
+
+        if zone_type == "inspection":
+            self._add_box(link, "aruco_panel", "0 0 0.34 0 1.570796 0", "0.48 0.04 0.48")
+            self._add_box(link, "aruco_center", "-0.022 0 0.34 0 1.570796 0", "0.2 0.045 0.2")
+        elif zone_type == "pickup":
+            self._add_box(link, "sample_box", "0 0 0.12 0 0 0", "0.18 0.18 0.2")
+        elif zone_type == "charging":
+            self._add_box(link, "charger_post", "-0.24 0 0.25 0 0 0", "0.08 0.34 0.5")
+        elif zone_type == "hazard":
+            self._add_box(link, "hazard_container", "0.08 0 0.18 0 0 0.2", "0.34 0.24 0.3")
+        elif zone_type == "visual_target":
+            self._add_box(link, "yellow_target_panel", "0 0 0.22 0 0 0", "0.22 0.22 0.32")
+
+    def _station_color(self) -> tuple[float, float, float]:
+        color = self.station.get("color", (0.5, 0.5, 0.5))
+        return tuple(float(component) for component in color[:3])  # type: ignore[index]
+
+    def _add_material(self, visual: ET.Element) -> None:
+        r, g, b = self._station_color()
+        material = ET.SubElement(visual, "material")
+        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+
+    def _add_cylinder(self, link: ET.Element, name: str, *, radius: float, height: float) -> None:
+        visual = ET.SubElement(link, "visual", {"name": name})
+        ET.SubElement(visual, "pose").text = f"0 0 {height / 2:.3f} 0 0 0"
+        geometry = ET.SubElement(visual, "geometry")
+        cylinder = ET.SubElement(geometry, "cylinder")
+        ET.SubElement(cylinder, "radius").text = f"{radius:.3f}"
+        ET.SubElement(cylinder, "length").text = f"{height:.3f}"
+        self._add_material(visual)
+
+    def _add_box(self, link: ET.Element, name: str, pose: str, size: str) -> None:
+        visual = ET.SubElement(link, "visual", {"name": name})
+        ET.SubElement(visual, "pose").text = pose
+        geometry = ET.SubElement(visual, "geometry")
+        box = ET.SubElement(geometry, "box")
+        ET.SubElement(box, "size").text = size
+        self._add_material(visual)
+
+
+class ObstacleFactory(WorldElementFactory):
+    def __init__(self, index: int, obstacle: dict[str, object]) -> None:
+        self.index = index
+        self.obstacle = obstacle
+
+    def append_to(self, model: ET.Element) -> None:
+        link = ET.SubElement(model, "link", {"name": f"obstacle_{self.index:02d}"})
+        x = float(self.obstacle["x_m"])
+        y = float(self.obstacle["y_m"])
+        sx = float(self.obstacle["sx"])
+        sy = float(self.obstacle["sy"])
+        sz = 0.48 if sx > 0.2 or sy > 0.2 else 0.72
+        pose = f"{x:.3f} {y:.3f} {sz / 2:.3f} 0 0 0"
+        size = f"{sx:.3f} {sy:.3f} {sz:.3f}"
+
+        collision = ET.SubElement(link, "collision", {"name": "collision"})
+        ET.SubElement(collision, "pose").text = pose
+        self._box_geometry(collision, size)
+        surface = ET.SubElement(collision, "surface")
+        friction = ET.SubElement(surface, "friction")
+        ode = ET.SubElement(friction, "ode")
+        ET.SubElement(ode, "mu").text = "1.2"
+        ET.SubElement(ode, "mu2").text = "1.2"
+
+        visual = ET.SubElement(link, "visual", {"name": "visual"})
+        ET.SubElement(visual, "pose").text = pose
+        self._box_geometry(visual, size)
+        color = self.obstacle.get("color", (0.5, 0.5, 0.5))
+        r, g, b = (float(component) for component in color[:3])  # type: ignore[index]
+        material = ET.SubElement(visual, "material")
+        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+
+    def occupancy_rectangles(self) -> Iterable[OccupancyRect]:
+        yield OccupancyRect(
+            float(self.obstacle["x_m"]),
+            float(self.obstacle["y_m"]),
+            float(self.obstacle["sx"]),
+            float(self.obstacle["sy"]),
+        )
+
+    def _box_geometry(self, parent: ET.Element, size: str) -> None:
+        geometry = ET.SubElement(parent, "geometry")
+        box = ET.SubElement(geometry, "box")
+        ET.SubElement(box, "size").text = size
+
+
+def build_sdf() -> ET.ElementTree:
+    sdf = ET.Element("sdf", {"version": "1.6"})
+    model = ET.SubElement(sdf, "model", {"name": "tfg_demo_stations"})
+    ET.SubElement(model, "static").text = "true"
+
+    for name, station in STATIONS.items():
+        StationFactory(name, station).append_to(model)
+    for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
+        ObstacleFactory(index, obstacle).append_to(model)
+
+    return ET.ElementTree(sdf)
+
+
+def write_sdf(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tree = build_sdf()
+    ET.indent(tree, space="  ")
+    tree.write(path, encoding="utf-8", xml_declaration=False)
+
+
+def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
+    map_dir.mkdir(parents=True, exist_ok=True)
+    min_x = float(GEOFENCE_BOUNDS["min_x"]) - 0.25
+    min_y = float(GEOFENCE_BOUNDS["min_y"]) - 0.25
+    max_x = float(GEOFENCE_BOUNDS["max_x"]) + 0.25
+    max_y = float(GEOFENCE_BOUNDS["max_y"]) + 0.25
+    width = int(round((max_x - min_x) / resolution))
+    height = int(round((max_y - min_y) / resolution))
+    pixels = bytearray([254] * (width * height))
+
+    def set_occupied(wx: float, wy: float) -> None:
+        col = int((wx - min_x) / resolution)
+        row_from_bottom = int((wy - min_y) / resolution)
+        row = height - 1 - row_from_bottom
+        if 0 <= col < width and 0 <= row < height:
+            pixels[row * width + col] = 0
+
+    def fill_rect(rect: OccupancyRect, inflation: float = 0.12) -> None:
+        x0 = rect.x_m - rect.sx_m / 2 - inflation
+        x1 = rect.x_m + rect.sx_m / 2 + inflation
+        y0 = rect.y_m - rect.sy_m / 2 - inflation
+        y1 = rect.y_m + rect.sy_m / 2 + inflation
+        steps_x = range(int((x0 - min_x) / resolution), int((x1 - min_x) / resolution) + 1)
+        steps_y = range(int((y0 - min_y) / resolution), int((y1 - min_y) / resolution) + 1)
+        for col in steps_x:
+            for row_bottom in steps_y:
+                wx = min_x + col * resolution
+                wy = min_y + row_bottom * resolution
+                set_occupied(wx, wy)
+
+    for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
+        factory = ObstacleFactory(index, obstacle)
+        for rect in factory.occupancy_rectangles():
+            fill_rect(rect)
+
+    for col in range(width):
+        for row_bottom in (0, height - 1):
+            pixels[(height - 1 - row_bottom) * width + col] = 0
+    for row_bottom in range(height):
+        for col in (0, width - 1):
+            pixels[(height - 1 - row_bottom) * width + col] = 0
+
+    pgm_path = map_dir / "tfg_semantic_demo.pgm"
+    pgm_path.write_bytes(f"P5\n{width} {height}\n255\n".encode("ascii") + bytes(pixels))
+
+    yaml_path = map_dir / "tfg_semantic_demo.yaml"
+    yaml_path.write_text(
+        "\n".join(
+            [
+                "image: tfg_semantic_demo.pgm",
+                "mode: trinary",
+                f"resolution: {resolution}",
+                f"origin: [{min_x:.3f}, {min_y:.3f}, 0.0]",
+                "negate: 0",
+                "occupied_thresh: 0.65",
+                "free_thresh: 0.25",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    metadata = {
+        "source": "tools/sim_world_generator.py",
+        "resolution_m": resolution,
+        "bounds": {"min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y},
+        "stations": STATIONS,
+        "obstacles": SEMANTIC_OBSTACLES,
+    }
+    (map_dir / "tfg_semantic_demo_metadata.json").write_text(
+        json.dumps(metadata, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sdf", type=Path, default=REPO_ROOT / "config/gazebo/tfg_demo_stations.sdf")
+    parser.add_argument("--map-dir", type=Path, default=REPO_ROOT / "config/maps")
+    args = parser.parse_args()
+
+    try:
+        write_sdf(args.sdf)
+        write_map(args.map_dir)
+    except OSError as exc:
+        print(f"[FAIL] No se pudo generar el mundo semantico: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"[PASS] SDF generado: {args.sdf}")
+    print(f"[PASS] Mapa generado: {args.map_dir / 'tfg_semantic_demo.yaml'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
