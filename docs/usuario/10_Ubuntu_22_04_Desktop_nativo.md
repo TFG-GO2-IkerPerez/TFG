@@ -173,13 +173,22 @@ cd ~/TFG/TFG
 - prepara DDS de laboratorio;
 - exporta `~/TFG/base fria`.
 
-`validate` ejecuta doctors. `smoke` ejecuta rosbag, ArUco, MoveIt y Nav2 headless.
+`validate` ejecuta doctors. `smoke` ejecuta rosbag, ArUco, MoveIt, Nav2 headless y el banco integrado voz + Gazebo/Nav2 + interfaces visuales mock.
 
 El modo GUI solo se usa localmente:
 
 ```bash
 ./scripts/tfg_ubuntu_workstation.sh smoke --gui-local
 ```
+
+Para la demostracion integrada de voz, RViz y Gazebo, permite una vez el descubrimiento CycloneDDS por la interfaz activa y crea los lanzadores visuales:
+
+```bash
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --auto
+./scripts/install_v2_visualizacion_desktop.sh
+```
+
+La carpeta `~/Desktop/V2 visualizacion` abre el panel de voz, TurtleBot3/Nav2, Gazebo y RViz con un escenario ya configurado. La simulacion usa `ROS_DOMAIN_ID=42`; la configuracion de laboratorio/Go2 se carga aparte.
 
 ## Rutas que deben existir al terminar
 

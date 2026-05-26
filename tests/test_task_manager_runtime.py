@@ -88,3 +88,19 @@ def test_default_runtime_tracks_navigation_and_vision(tmp_path: Path) -> None:
     assert nav_outcome.execution["adapter_hint"] == "nav2/NavigateToPose"
     assert snapshot_outcome.executed is True
     assert snapshot_outcome.execution["vision_state"]["front_snapshots"] == 1
+
+
+def test_default_runtime_tracks_mock_pick_workflow(tmp_path: Path) -> None:
+    from intent_parser import RuleIntentParser
+
+    parser = RuleIntentParser()
+    manager = TaskManager(log_path=tmp_path / "commands.jsonl")
+
+    outcome = manager.handle_command(
+        parser.parse("recoge la muestra del marcador aruco 23"),
+        auto_confirm=True,
+    )
+
+    assert outcome.executed is True
+    assert outcome.execution["adapter_hint"] == "aruco_pose -> moveit/basic_pick_mock"
+    assert outcome.execution["arm_state"]["gripper_open"] is False

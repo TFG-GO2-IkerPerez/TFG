@@ -15,6 +15,7 @@ class RuleIntentParser:
             self._parse_status,
             self._parse_snapshot,
             self._parse_return_home,
+            self._parse_patrol,
             self._parse_go_to_pose,
             self._parse_marker_task,
             self._parse_gripper,
@@ -150,6 +151,8 @@ class RuleIntentParser:
 
         pose = self._extract_pose(normalized)
         if pose is None:
+            pose = self._extract_named_location(normalized)
+        if pose is None:
             return None
 
         return HighLevelCommand(
@@ -161,6 +164,26 @@ class RuleIntentParser:
             confidence=0.9,
             source=source,
             matched_rule="go_to_pose",
+        )
+
+    def _parse_patrol(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        if not any(word in normalized for word in ("patrulla", "patrullar", "ronda")):
+            return None
+
+        route = "inspection"
+        if "seguridad" in normalized or "perimetro" in normalized:
+            route = "safety"
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.PATROL_ROUTE,
+            target=CommandTarget.BASE,
+            parameters={"route_name": route},
+            confidence=0.88,
+            source=source,
+            matched_rule="patrol_route",
         )
 
     def _parse_marker_task(
@@ -187,6 +210,18 @@ class RuleIntentParser:
                 confidence=0.89,
                 source=source,
                 matched_rule="approach_marker",
+            )
+
+        if any(word in normalized for word in ("recoge", "agarra", "coge", "toma muestra")):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.PICK_MARKER_OBJECT,
+                target=CommandTarget.TASK,
+                parameters=parameters,
+                confidence=0.86,
+                source=source,
+                matched_rule="pick_marker_object",
             )
 
         if any(word in normalized for word in ("inspecciona", "revisa", "examina", "mira")):
@@ -387,6 +422,23 @@ class RuleIntentParser:
             "y_m": float(y_value.replace(",", ".")),
             "yaw_deg": yaw,
         }
+
+    def _extract_named_location(self, normalized: str) -> dict[str, float | str] | None:
+        locations: tuple[tuple[tuple[str, ...], str, float, float, float], ...] = (
+            (("zona de inspeccion", "estacion de inspeccion"), "inspection_station", 1.0, 2.0, 0.0),
+            (("punto de recogida", "zona de recogida"), "pickup_station", -0.4, 1.2, 90.0),
+            (("estacion de carga", "zona de carga", "cargador"), "charging_station", -1.5, -1.2, 180.0),
+            (("zona segura", "punto seguro"), "safe_zone", -2.0, -0.5, 0.0),
+        )
+        for phrases, location_name, x_m, y_m, yaw_deg in locations:
+            if any(phrase in normalized for phrase in phrases):
+                return {
+                    "location_name": location_name,
+                    "x_m": x_m,
+                    "y_m": y_m,
+                    "yaw_deg": yaw_deg,
+                }
+        return None
 
     def _extract_marker_id(self, normalized: str) -> int | None:
         match = re.search(r"(?:aruco|marcador)\s*(?:id)?\s*(\d+)", normalized)

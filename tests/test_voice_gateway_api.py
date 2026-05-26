@@ -210,4 +210,6 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     actions = {item["action"] for item in payload["actions"]}
     assert "go_to_pose" in actions
     assert "take_snapshot" in actions
+    assert "patrol_route" in actions
+    assert "pick_marker_object" in actions
     assert payload["safety"]["unknown"] == "blocked"

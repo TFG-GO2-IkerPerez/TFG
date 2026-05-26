@@ -6,19 +6,27 @@ backend="whisper"
 model="${TURTLEBOT3_MODEL:-waffle}"
 open_browser="yes"
 gui="yes"
+rebuild_gateway="no"
 port="8000"
 robot_x="-2.0"
 robot_y="-0.5"
 robot_yaw="0.0"
+rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
+rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
+semantic_props="$repo_root/config/gazebo/tfg_demo_stations.sdf"
+nav_map="/opt/ros/humble/share/nav2_bringup/maps/turtlebot3_world.yaml"
+nav_params="/opt/ros/humble/share/nav2_bringup/params/nav2_params.yaml"
+gazebo_world="/opt/ros/humble/share/nav2_bringup/worlds/world_only.model"
 
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--headless] [--no-browser]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--headless] [--no-browser] [--rebuild-gateway]
 
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
   - voice_orchestrator + adaptador HRI -> TurtleBot/Nav2
+  - estaciones de tarea visibles y mocks ROS de camara/brazo para sustitucion futura
   - Voice Gateway en http://127.0.0.1:8000/demo
 
 La web solo previsualiza voz/intencion y pide ejecutar; el movimiento visible ocurre en RViz/Gazebo.
@@ -41,6 +49,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-browser)
       open_browser="no"
+      shift
+      ;;
+    --rebuild-gateway)
+      rebuild_gateway="yes"
       shift
       ;;
     -h|--help)
@@ -93,8 +105,14 @@ set +u
 source "$repo_root/scripts/source_ros_env.sh"
 set -u
 
-export ROS_LOCALHOST_ONLY=1
+# El dominio separa la simulacion del robot; la red local permite que RViz y los
+# smokes abiertos despues del bringup descubran a los participantes CycloneDDS.
+export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
+export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
 export TURTLEBOT3_MODEL="$model"
+export GAZEBO_MODEL_DATABASE_URI=""
+gazebo_local_models="/opt/ros/humble/share/turtlebot3_gazebo/models:/usr/share/gazebo-11/models"
+export GAZEBO_MODEL_PATH="${GAZEBO_MODEL_PATH:+${GAZEBO_MODEL_PATH}:}${gazebo_local_models}"
 export TFG_REPO_ROOT="$repo_root"
 export TFG_RELEASE_IMAGE="tfg/robot-release:local"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=1
@@ -109,6 +127,20 @@ if [[ "$TURTLEBOT3_MODEL" != "waffle" ]]; then
   fi
 fi
 
+for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world"; do
+  if [[ ! -f "$required_asset" ]]; then
+    echo "Falta asset requerido de simulacion: $required_asset" >&2
+    exit 1
+  fi
+done
+
+if [[ "$gui" == "yes" && "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software_config" ]]; then
+  if command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then
+    rviz_config="$rviz_software_config"
+    echo "[WARN] Renderer software detectado; RViz usara perfil sin mapas raster para evitar el fallo GLSL."
+  fi
+fi
+
 timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_dir="$repo_root/var/voice_nav2_demo/$timestamp"
 latest_dir="$repo_root/var/voice_nav2_demo/latest"
@@ -117,32 +149,25 @@ rm -rf "$latest_dir"
 ln -s "$(basename "$log_dir")" "$latest_dir"
 pid_file="$log_dir/pids.env"
 touch "$pid_file"
+demo_ready="no"
 
-write_local_cyclonedds_profile() {
-  local target_file="$1"
-  cat >"$target_file" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<CycloneDDS xmlns="https://cdds.io/config">
-  <Domain id="any">
-    <General>
-      <AllowMulticast>false</AllowMulticast>
-    </General>
-    <Discovery>
-      <ParticipantIndex>auto</ParticipantIndex>
-      <MaxAutoParticipantIndex>512</MaxAutoParticipantIndex>
-      <Peers>
-        <Peer Address="127.0.0.1" />
-      </Peers>
-    </Discovery>
-  </Domain>
-</CycloneDDS>
-EOF
+cleanup_failed_start() {
+  local rc=$?
+  trap - EXIT
+  if [[ "$demo_ready" != "yes" && "$rc" -ne 0 ]]; then
+    echo "[WARN] El arranque fallo; cerrando procesos parciales de la simulacion." >&2
+    "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+  fi
+  exit "$rc"
 }
+trap cleanup_failed_start EXIT
 
-cyclonedds_file="$log_dir/cyclonedds-local.xml"
-write_local_cyclonedds_profile "$cyclonedds_file"
-export CYCLONEDDS_URI="file://$cyclonedds_file"
-export VOICE_GATEWAY_CYCLONEDDS_URI="file:///workspace/var/voice_nav2_demo/latest/cyclonedds-local.xml"
+if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
+  export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
+else
+  unset CYCLONEDDS_URI
+fi
+export VOICE_GATEWAY_CYCLONEDDS_URI="${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}"
 
 record_pid() {
   local name="$1"
@@ -150,30 +175,54 @@ record_pid() {
   printf '%s=%s\n' "$name" "$pid" >>"$pid_file"
 }
 
+start_background() {
+  local name="$1"
+  local log_file="$2"
+  shift 2
+  nohup setsid "$@" >"$log_file" 2>&1 </dev/null &
+  record_pid "$name" "$!"
+}
+
 wait_for_ros_service() {
   local service_name="$1"
   local timeout_seconds="${2:-120}"
   local deadline=$((SECONDS + timeout_seconds))
   while (( SECONDS < deadline )); do
-    if ros2 service list | grep -Fx "$service_name" >/dev/null 2>&1; then
+    if timeout --kill-after=1s 4 ros2 service list 2>/dev/null | grep -Fx "$service_name" >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
   done
   echo "No aparecio el servicio ROS $service_name." >&2
+  echo "Si UFW esta activo, ejecuta: ./scripts/configure_ros_sim_network.sh --auto" >&2
+  return 1
+}
+
+wait_for_ros_action() {
+  local action_name="$1"
+  local timeout_seconds="${2:-120}"
+  local deadline=$((SECONDS + timeout_seconds))
+  while (( SECONDS < deadline )); do
+    if timeout --kill-after=1s 4 ros2 action list 2>/dev/null | grep -Fx "$action_name" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "No aparecio la accion ROS $action_name." >&2
   return 1
 }
 
 wait_for_ros_topic_once() {
   local topic_name="$1"
   local timeout_seconds="${2:-30}"
-  timeout --foreground "$timeout_seconds" ros2 topic echo --once "$topic_name" >/dev/null 2>&1
+  timeout --kill-after=1s "$timeout_seconds" ros2 topic echo --once "$topic_name" >/dev/null 2>&1
 }
 
 wait_for_cmd_vel_subscription() {
-  local deadline=$((SECONDS + 45))
+  local timeout_seconds="${1:-45}"
+  local deadline=$((SECONDS + timeout_seconds))
   while (( SECONDS < deadline )); do
-    if ros2 topic info /cmd_vel 2>/dev/null | grep -Eq 'Subscription count: [1-9]'; then
+    if timeout --kill-after=1s 4 ros2 topic info /cmd_vel 2>/dev/null | grep -Eq 'Subscription count: [1-9]'; then
       return 0
     fi
     sleep 1
@@ -183,49 +232,57 @@ wait_for_cmd_vel_subscription() {
 }
 
 publish_initial_pose() {
-  timeout --foreground 20 ros2 topic pub --once /initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
+  timeout --signal=KILL 5 ros2 topic pub --once /initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
     "{header: {frame_id: map}, pose: {pose: {position: {x: ${robot_x}, y: ${robot_y}, z: 0.0}, orientation: {w: 1.0}}}}" \
     >"$log_dir/initial_pose.log" 2>&1 || true
 }
 
-ensure_turtlebot_spawned() {
-  echo "[TFG] Verificando robot simulado en Gazebo..."
-  if wait_for_ros_topic_once /odom 45 && wait_for_cmd_vel_subscription; then
-    echo "[PASS] TurtleBot ya publica /odom y recibe /cmd_vel."
-    publish_initial_pose
+spawn_turtlebot() {
+  echo "[TFG] Insertando TurtleBot3 en Gazebo..."
+  if ! timeout --foreground 45 ros2 run gazebo_ros spawn_entity.py \
+    -entity "$robot_name" \
+    -file "$robot_sdf" \
+    -timeout 35 \
+    -x "$robot_x" \
+    -y "$robot_y" \
+    -z 0.01 \
+    -Y "$robot_yaw" \
+    >"$log_dir/turtlebot_spawn.log" 2>&1; then
+    echo "[FAIL] Gazebo no pudo insertar TurtleBot3." >&2
+    tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
+    return 1
+  fi
+  if ! wait_for_ros_topic_once /odom 35 || ! wait_for_cmd_vel_subscription 35; then
+    echo "[FAIL] TurtleBot fue insertado, pero no publica /odom o no consume /cmd_vel." >&2
+    tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
+    return 1
+  fi
+  echo "[PASS] TurtleBot publica /odom y recibe /cmd_vel."
+}
+
+spawn_semantic_props() {
+  echo "[TFG] Cargando estaciones visuales de inspeccion, muestra y carga en Gazebo..."
+  local deadline=$((SECONDS + 12))
+  while (( SECONDS < deadline )); do
+    if ros2 service list 2>/dev/null | grep -Fx "/spawn_entity" >/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+  if ! ros2 service list 2>/dev/null | grep -Fx "/spawn_entity" >/dev/null; then
+    echo "[WARN] Gazebo no expone /spawn_entity; las estaciones quedan visibles en RViz."
     return 0
   fi
-
-  echo "[WARN] El spawn oficial no produjo /odom; intentando respawn controlado con reintentos."
-  for attempt in 1 2 3 4; do
-    if wait_for_ros_topic_once /odom 5 && wait_for_cmd_vel_subscription; then
-      echo "[PASS] TurtleBot quedo operativo antes del reintento $attempt."
-      publish_initial_pose
-      return 0
-    fi
-
-    echo "[TFG] Respawn TurtleBot intento $attempt/4..."
-    ros2 run gazebo_ros spawn_entity.py \
-      -entity "$robot_name" \
-      -file "$robot_sdf" \
-      -timeout 90 \
-      -x "$robot_x" \
-      -y "$robot_y" \
-      -z 0.01 \
-      -Y "$robot_yaw" \
-      >"$log_dir/turtlebot_respawn.attempt${attempt}.log" 2>&1 || true
-
-    if wait_for_ros_topic_once /odom 20 && wait_for_cmd_vel_subscription; then
-      publish_initial_pose
-      echo "[PASS] TurtleBot operativo tras respawn: /odom vivo y /cmd_vel conectado."
-      return 0
-    fi
-    sleep 8
-  done
-
-  echo "No se pudo dejar TurtleBot operativo. Ultimos logs de respawn:" >&2
-  tail -80 "$log_dir"/turtlebot_respawn.attempt*.log >&2 || true
-  return 1
+  if timeout --foreground 25 ros2 run gazebo_ros spawn_entity.py \
+    -entity "tfg_demo_stations" \
+    -file "$semantic_props" \
+    -timeout 20 \
+    >"$log_dir/semantic_props.log" 2>&1; then
+    echo "[PASS] Escenario semantico TFG visible en Gazebo."
+    return 0
+  fi
+  echo "[WARN] No se pudieron insertar props visuales en Gazebo; RViz seguira mostrando la escena."
+  tail -40 "$log_dir/semantic_props.log" >&2 || true
 }
 
 wait_http_ready() {
@@ -246,8 +303,13 @@ echo "[TFG] Repo: $repo_root"
 echo "[TFG] Backend voz: $backend"
 echo "[TFG] TurtleBot3: $TURTLEBOT3_MODEL"
 echo "[TFG] Robot SDF: $robot_sdf"
+echo "[TFG] RViz config: $rviz_config"
+echo "[TFG] Escenario: $semantic_props"
 echo "[TFG] Logs: $log_dir"
-echo "[TFG] CYCLONEDDS_URI: $CYCLONEDDS_URI"
+echo "[TFG] ROS_DOMAIN_ID: $ROS_DOMAIN_ID (simulacion aislada)"
+echo "[TFG] ROS_LOCALHOST_ONLY: $ROS_LOCALHOST_ONLY"
+echo "[TFG] CYCLONEDDS_URI: ${CYCLONEDDS_URI:-<CycloneDDS por defecto>}"
+echo "[TFG] GAZEBO_MODEL_PATH: $GAZEBO_MODEL_PATH"
 echo
 
 "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
@@ -259,37 +321,60 @@ set +u
 source "$repo_root/ros2_ws/install/setup.bash"
 set -u
 
-headless_arg="False"
-rviz_arg="True"
-if [[ "$gui" != "yes" ]]; then
-  headless_arg="True"
-  rviz_arg="False"
-fi
+echo "[TFG] Arrancando Gazebo de forma controlada..."
+ros2 daemon stop >/dev/null 2>&1 || true
+export ROS2CLI_NO_DAEMON=1
+sleep 1
+start_background GAZEBO_SERVER_PID "$log_dir/gazebo_server.log" \
+  gzserver --verbose -s libgazebo_ros_init.so -s libgazebo_ros_factory.so "$gazebo_world"
+wait_for_ros_service "/spawn_entity" 40
+echo "[PASS] Gazebo factory listo: /spawn_entity disponible."
 
-echo "[TFG] Arrancando Gazebo/Nav2/RViz..."
-ros2 launch nav2_bringup tb3_simulation_launch.py \
-  headless:="$headless_arg" \
-  use_rviz:="$rviz_arg" \
-  slam:=False \
+spawn_turtlebot
+spawn_semantic_props
+
+echo "[TFG] Arrancando descripcion del robot y Nav2..."
+start_background ROBOT_STATE_PUBLISHER_PID "$log_dir/robot_state_publisher.log" \
+  ros2 launch bringup turtlebot3_state_publisher_plain.launch.py use_sim_time:=true
+
+start_background NAV2_PID "$log_dir/nav2.log" ros2 launch nav2_bringup bringup_launch.py \
+  map:="$nav_map" \
+  params_file:="$nav_params" \
+  use_sim_time:=true \
+  autostart:=true \
   use_composition:=False \
-  robot_name:="$robot_name" \
-  robot_sdf:="$robot_sdf" \
-  >"$log_dir/nav2_gazebo_rviz.log" 2>&1 &
-record_pid NAV2_PID "$!"
+  slam:=False
 
-ensure_turtlebot_spawned
+echo "[TFG] Publicando pose inicial para activar localizacion AMCL..."
+sleep 2
+publish_initial_pose
+wait_for_ros_action "/navigate_to_pose" 90
+echo "[PASS] Nav2 operativo y pose inicial publicada."
 
 echo "[TFG] Arrancando orquestador HRI y adaptador TurtleBot..."
-ros2 launch bringup voice_nav2_sim_demo.launch.py \
-  command_log_path:="$repo_root/var/mock_hw/command_log.jsonl" \
-  >"$log_dir/hri_adapter.log" 2>&1 &
-record_pid HRI_PID "$!"
+start_background HRI_PID "$log_dir/hri_adapter.log" \
+  ros2 launch bringup voice_nav2_sim_demo.launch.py \
+  command_log_path:="$repo_root/var/mock_hw/command_log.jsonl"
 
 wait_for_ros_service "/hri/submit_high_level_command"
+wait_for_ros_topic_once "/tfg/sim_demo/scene" 30
+wait_for_ros_topic_once "/tfg/sim_demo/arm_mock" 30
+wait_for_ros_topic_once "/tfg/sim_demo/front_camera/image_raw" 30
+echo "[PASS] RViz recibe escena, brazo mock y camaras mock del contrato sustituible."
 
-echo "[TFG] Construyendo imagen del gateway si hace falta..."
+if [[ "$gui" == "yes" ]]; then
+  echo "[TFG] Abriendo Gazebo y RViz tras validar el backend de simulacion..."
+  start_background GAZEBO_CLIENT_PID "$log_dir/gazebo_client.log" gzclient
+  start_background RVIZ_PID "$log_dir/rviz2.log" rviz2 -d "$rviz_config" --ros-args -p use_sim_time:=true
+fi
+
 cd "$repo_root"
-bash "$repo_root/scripts/build_docker_stack.sh" >"$log_dir/docker_build.log" 2>&1
+if [[ "$rebuild_gateway" == "yes" ]] || ! docker image inspect "$TFG_RELEASE_IMAGE" >/dev/null 2>&1; then
+  echo "[TFG] Construyendo imagen del gateway..."
+  bash "$repo_root/scripts/build_docker_stack.sh" >"$log_dir/docker_build.log" 2>&1
+else
+  echo "[PASS] Imagen del gateway disponible; usa --rebuild-gateway tras cambiar su codigo."
+fi
 
 echo "[TFG] Arrancando Voice Gateway en Docker host-network..."
 docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release up -d voice-gateway-hw-release >"$log_dir/voice_gateway_docker.log" 2>&1
@@ -297,9 +382,20 @@ wait_http_ready
 
 echo
 echo "[PASS] Demo lista"
+demo_ready="yes"
 echo "Panel voz: http://127.0.0.1:${port}/demo"
 echo "Contrato:  http://127.0.0.1:${port}/api/action-contract"
-echo "RViz/Gazebo: abiertos en el escritorio Ubuntu"
+if [[ "$gui" == "yes" ]]; then
+  echo "RViz/Gazebo: abiertos en el escritorio Ubuntu"
+  if [[ "$rviz_config" == "$rviz_software_config" ]]; then
+    echo "RViz:       escena, TF, Nav2, trayectoria, estaciones y D1 MOCK cargados (perfil software)"
+  else
+    echo "RViz:       mapa, Nav2, trayectoria, estaciones y D1 MOCK cargados"
+  fi
+  echo "Camaras:    displays MOCK frontal y externa cargados en RViz"
+else
+  echo "Visualizacion: validada en modo headless; abre el launcher de escritorio para RViz/Gazebo"
+fi
 echo "Logs:      $log_dir"
 echo "Parar:     ./scripts/stop_voice_nav2_demo.sh"
 

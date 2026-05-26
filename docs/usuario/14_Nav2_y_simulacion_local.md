@@ -109,6 +109,8 @@ Smoke agrupado sin GUI:
 ./scripts/tfg_ubuntu_workstation.sh smoke --headless
 ```
 
+La pasada agrupada incluye ademas el banco integrado de voz: arranca el gateway, ejecuta movimiento medido, navegacion/patrulla y recogida mock, y limpia la escena al terminar.
+
 Si quieres arrancar la variante con `slam_toolbox`:
 
 ```bash
@@ -133,18 +135,70 @@ Valores utiles:
 ./scripts/smoke_nav2_sim.sh --gui --model burger
 ```
 
-## 6. Politica DDS para simulacion local
+## 6. Banco de voz y navegacion visible
+
+Para la demostracion funcional del TFG no se usa un visor vacio ni un panel web aislado. El launcher integrado abre el sistema completo:
+
+```bash
+cd ~/TFG/TFG
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --auto
+./scripts/run_voice_nav2_demo.sh --backend whisper
+```
+
+El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario semantico, `robot_state_publisher` sin namespace para exponer `base_link`, pose inicial para activar AMCL, Nav2, adaptador HRI, RViz2/Gazebo GUI y gateway de voz. Los clientes graficos se abren despues de validar el backend para no ralentizar el spawn en equipos que renderizan por CPU. Carga:
+
+- escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`;
+- vista RViz2: `config/rviz/voice_nav2_sim_demo.rviz`;
+- fallback RViz software: `config/rviz/voice_nav2_sim_demo_software.rviz`, seleccionado automaticamente con `llvmpipe`;
+- movimiento real de la base en Gazebo mediante `/cmd_vel` y Nav2;
+- topics visuales de interfaces futuras: `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/front_camera/image_raw` y `/tfg/sim_demo/external_camera/image_raw`.
+
+Ambos topics de camara mock se cargan visibles en RViz. En equipos sin aceleracion, el perfil software quita solo `Map` y `Costmap` raster para evitar el warning GLSL de `llvmpipe`; Gazebo y los marcadores/TF/trayectoria siguen mostrando la actuacion.
+
+Las estaciones visuales permiten ordenar por voz destinos comprensibles:
+
+```text
+robot, ve a la zona de inspeccion
+robot, patrulla ruta de inspeccion
+robot, vuelve al origen
+```
+
+La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar ahora el contrato HRI y la integracion con navegacion, para sustituir luego esos publishers/actuadores por Go2, ArUco y MoveIt/D1.
+
+Validacion no grafica del mismo contrato:
+
+```bash
+./scripts/smoke_voice_nav2_motion.sh
+./scripts/smoke_voice_nav2_contract.sh
+```
+
+El primer smoke exige un desplazamiento bidimensional entre `0.40` y `0.70 m` en `/odom` para la orden de medio metro. El adaptador detiene avances y giros por feedback odometrico con timeout de seguridad, no por velocidad de renderizado. El segundo exige camaras/brazo/escenario vivos, mide una navegacion nombrada, comprueba una patrulla y completa una aproximacion Nav2 con recogida ArUco/D1 mock.
+
+El adaptador impide que se ejecuten ordenes incompatibles a la vez: un avance manual o un nuevo objetivo cancela el objetivo Nav2 previo antes de despachar la nueva accion. El launcher deja los procesos desacoplados del terminal, por lo que RViz/Gazebo siguen activos al abrir la interfaz o un smoke desde otra terminal.
+
+Tras cambiar codigo del gateway, reconstruye la imagen una vez:
+
+```bash
+./scripts/run_voice_nav2_demo.sh --backend whisper --rebuild-gateway
+```
+
+Los arranques siguientes reutilizan la imagen y reducen el tiempo de preparacion.
+
+## 7. Politica DDS para simulacion local
 
 Mientras todo corra en una sola maquina, se admite:
 
 ```bash
 export ROS_LOCALHOST_ONLY=1
+export ROS_DOMAIN_ID=42
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ```
 
-Antes de pasar a laboratorio, red real o varias maquinas:
+El smoke simple puede usar localhost. El banco integrado de voz usa, por defecto, `ROS_LOCALHOST_ONLY=0` y `ROS_DOMAIN_ID=42`: el dominio aisla la simulacion y la red activa permite que RViz y las sondas lanzadas despues descubran el grafo CycloneDDS. Si UFW esta activo, `configure_ros_sim_network.sh --auto` abre solamente UDP multicast DDS en esa interfaz activa; sin esa regla pueden abrirse procesos sin que RViz los descubra. Antes de pasar a laboratorio o robot:
 
 ```bash
 unset ROS_LOCALHOST_ONLY
+source ./scripts/source_unitree_go2_env.sh
 ```
 
 Si quieres probar el launcher sin forzarlo:
@@ -157,11 +211,14 @@ Y despues ejecutar el preflight DDS de:
 
 - [03_Red_y_robot_real.md](03_Red_y_robot_real.md)
 
-## 7. Parada y limpieza
+## 8. Parada y limpieza
 
-Para cerrar los launchers:
+Para cerrar el banco completo:
 
-- usa `Ctrl+C` en la terminal que los esta ejecutando
-- no arranques varios mundos de Gazebo a la vez
+```bash
+./scripts/stop_voice_nav2_demo.sh
+```
+
+El script termina el gateway y los procesos del mundo activo, y fuerza el cierre de procesos residuales de Gazebo si una ejecucion anterior no atendio `SIGTERM`.
 
 Si aparece una ventana de Ubuntu informando de un crash anterior, revisa la **fecha** del reporte antes de asumir que el run actual ha fallado.

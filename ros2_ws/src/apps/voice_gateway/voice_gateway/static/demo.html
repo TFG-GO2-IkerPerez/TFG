@@ -97,21 +97,27 @@
           </div>
 
           <div class="run-state">
-            <div><strong>Gazebo</strong><span>TurtleBot3 debe estar visible.</span></div>
-            <div><strong>RViz2</strong><span>Mapa, TF, odom, scan y objetivos.</span></div>
-            <div><strong>Backend</strong><span>Gateway + HRI adapter + Nav2.</span></div>
+            <div><strong>Base ejecutable</strong><span>TurtleBot3 se mueve realmente en Gazebo y Nav2.</span></div>
+            <div><strong>Percepcion mock</strong><span>ArUco y dos camaras en topics ROS sustituibles.</span></div>
+            <div><strong>Brazo mock</strong><span>D1 visible en RViz; MoveIt/hardware se conectara despues.</span></div>
           </div>
 
           <details class="foldout" open>
             <summary>Comandos de demostracion</summary>
             <div class="example-list">
-              <button data-command="robot, estado">estado</button>
+              <p class="example-category">Movimiento real / Nav2</p>
               <button data-command="robot, avanza medio metro">avanza medio metro</button>
-              <button data-command="robot, gira izquierda">gira izquierda</button>
-              <button data-command="robot, navega a x 1 y 2">navega a x 1 y 2</button>
+              <button data-command="robot, ve a la zona de inspeccion">ve a zona inspeccion</button>
+              <button data-command="robot, patrulla la ruta de inspeccion">patrulla inspeccion</button>
               <button data-command="robot, vuelve al origen">vuelve al origen</button>
-              <button data-command="robot, acercate al marcador aruco 23">acercate a aruco 23</button>
-              <button data-command="robot para">para</button>
+              <p class="example-category">Percepcion y brazo mock</p>
+              <button data-command="robot, captura camara externa">captura camara externa</button>
+              <button data-command="robot, acercate al marcador aruco 23">acercate a ArUco 23</button>
+              <button data-command="robot, inspecciona el marcador aruco 23">inspecciona marcador</button>
+              <button data-command="robot, recoge la muestra del marcador aruco 23">recoge muestra</button>
+              <p class="example-category">Control seguro</p>
+              <button data-command="robot, estado">estado</button>
+              <button data-command="robot para">parada</button>
             </div>
           </details>
 
@@ -129,6 +135,7 @@
             <summary>Checklist si no se mueve</summary>
             <ol class="checklist">
               <li>Ejecuta <code>./scripts/smoke_voice_nav2_motion.sh</code>.</li>
+              <li>Ejecuta <code>./scripts/smoke_voice_nav2_contract.sh</code> para vision y brazo.</li>
               <li>Si falla <code>/odom</code>, Gazebo no tiene robot operativo.</li>
               <li>Si falta suscriptor en <code>/cmd_vel</code>, relanza la demo.</li>
               <li>Si <code>/odom</code> cambia, ajusta la vista de Gazebo/RViz2.</li>

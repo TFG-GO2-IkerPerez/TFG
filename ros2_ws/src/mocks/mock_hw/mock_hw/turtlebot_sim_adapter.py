@@ -4,19 +4,23 @@ import json
 import math
 import time
 from copy import deepcopy
+from typing import Any
 
 try:
     import rclpy
-    from geometry_msgs.msg import PoseStamped, Twist
+    from geometry_msgs.msg import Point, PoseStamped, Twist
     from go2_d1_interfaces.msg import (
         ExecutionResult,
         HighLevelCommand as HighLevelCommandMsg,
     )
     from nav2_msgs.action import NavigateToPose
+    from nav_msgs.msg import Odometry, Path
     from rclpy.action import ActionClient
     from rclpy.node import Node
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+    from sensor_msgs.msg import Image
     from std_msgs.msg import String
-    from visualization_msgs.msg import Marker
+    from visualization_msgs.msg import Marker, MarkerArray
 except ImportError as exc:  # pragma: no cover - ROS integration only
     rclpy = None
     Node = object  # type: ignore[assignment]
@@ -40,7 +44,18 @@ def _yaw_to_quaternion(yaw_deg: float) -> tuple[float, float, float, float]:
     return (0.0, 0.0, math.sin(yaw_rad / 2.0), math.cos(yaw_rad / 2.0))
 
 
+def _quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
 class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
+    """Adapts the hardware-facing HRI contract to a visible TurtleBot/Nav2 simulator.
+
+    Base locomotion is executed by Gazebo/Nav2. Perception and D1 manipulation are
+    explicitly represented as mock ROS topics and markers until real hardware is
+    available.
+    """
+
     def __init__(self) -> None:
         super().__init__("turtlebot_hri_adapter")
         self.declare_parameter("cmd_vel_topic", "/cmd_vel")
@@ -53,40 +68,132 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.angular_speed = float(self.get_parameter("angular_speed").value)
 
         self.last_command: HighLevelCommandMsg | None = None
-        self.status = {
+        self.last_pose: tuple[float, float] | None = None
+        self.current_pose: tuple[float, float] | None = None
+        self.current_yaw: float | None = None
+        self.motion_twist: Twist | None = None
+        self.motion_kind: str | None = None
+        self.motion_start_pose: tuple[float, float] | None = None
+        self.motion_start_yaw: float | None = None
+        self.motion_target = 0.0
+        self.motion_timeout = 0.0
+        self.trail = Path()
+        # The trail is a mission overlay: keeping it in map avoids retaining
+        # odom samples recorded before AMCL publishes map -> odom.
+        self.trail.header.frame_id = "map"
+        self.active_nav_goal: Any | None = None
+        self.nav_generation = 0
+        self.nav_cancel_pending = False
+        self.nav_request_pending = False
+        self.deferred_nav_goal: dict[str, object] | None = None
+        self.pending_task: dict[str, object] | None = None
+        self.nav_queue: list[dict[str, object]] = []
+        self.last_snapshot_camera: str | None = None
+        self.frame_sequence = 0
+        self.arm_state = {"pose": "stowed", "gripper": "open", "held_object": None}
+        self.vision_state = {
+            "mode": "mock_ready",
+            "detected_marker": None,
+            "front_snapshots": 0,
+            "external_snapshots": 0,
+        }
+        self.status: dict[str, Any] = {
             "mode": "ready",
             "last_action": None,
             "last_goal": None,
             "last_message": "Esperando orden HRI ejecutable.",
+            "contract": {
+                "base": "TurtleBot3 + Gazebo + Nav2 real",
+                "vision": "mock ROS visible; sustituible por ArUco/camaras",
+                "arm": "mock ROS visible; sustituible por MoveIt/D1",
+            },
+        }
+        self.stations = {
+            "inspection_station": {
+                "label": "INSPECCION / ARUCO 23",
+                "x_m": 1.0,
+                "y_m": 2.0,
+                "yaw_deg": 0.0,
+                "marker_id": "23",
+                "color": (0.0, 0.78, 0.9),
+            },
+            "pickup_station": {
+                "label": "MUESTRA / RECOGIDA",
+                "x_m": -0.4,
+                "y_m": 1.2,
+                "yaw_deg": 90.0,
+                "color": (0.96, 0.72, 0.1),
+            },
+            "charging_station": {
+                "label": "CARGA",
+                "x_m": -1.5,
+                "y_m": -1.2,
+                "yaw_deg": 180.0,
+                "color": (0.12, 0.8, 0.4),
+            },
+            "safe_zone": {
+                "label": "ORIGEN / ZONA SEGURA",
+                "x_m": -2.0,
+                "y_m": -0.5,
+                "yaw_deg": 0.0,
+                "color": (0.25, 0.55, 1.0),
+            },
         }
         self.marker_goals = {
-            "23": {"x_m": 1.5, "y_m": 0.4, "yaw_deg": 0.0},
-            "1": {"x_m": 0.8, "y_m": 0.0, "yaw_deg": 0.0},
+            "23": {"x_m": 1.0, "y_m": 1.55, "yaw_deg": 90.0, "marker_id": "23"},
+            "1": {"x_m": -0.4, "y_m": 0.85, "yaw_deg": 90.0, "marker_id": "1"},
+        }
+        self.routes = {
+            "inspection": [
+                deepcopy(self.stations["pickup_station"]),
+                deepcopy(self.marker_goals["23"]),
+                deepcopy(self.stations["safe_zone"]),
+            ],
+            "safety": [
+                deepcopy(self.stations["charging_station"]),
+                deepcopy(self.stations["inspection_station"]),
+                deepcopy(self.stations["safe_zone"]),
+            ],
         }
 
+        transient = QoSProfile(depth=1)
+        transient.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        transient.reliability = ReliabilityPolicy.RELIABLE
+
         self.cmd_vel_pub = self.create_publisher(Twist, self.cmd_vel_topic, 10)
-        self.status_pub = self.create_publisher(String, "/tfg/sim_demo/status", 10)
-        self.marker_pub = self.create_publisher(Marker, "/tfg/sim_demo/markers", 10)
+        self.status_pub = self.create_publisher(String, "/tfg/sim_demo/status", transient)
+        self.legacy_marker_pub = self.create_publisher(
+            Marker, "/tfg/sim_demo/markers", transient
+        )
+        self.scene_pub = self.create_publisher(
+            MarkerArray, "/tfg/sim_demo/scene", transient
+        )
+        self.arm_pub = self.create_publisher(
+            MarkerArray, "/tfg/sim_demo/arm_mock", transient
+        )
+        self.trail_pub = self.create_publisher(Path, "/tfg/sim_demo/trail", 10)
+        self.front_image_pub = self.create_publisher(
+            Image, "/tfg/sim_demo/front_camera/image_raw", 10
+        )
+        self.external_image_pub = self.create_publisher(
+            Image, "/tfg/sim_demo/external_camera/image_raw", 10
+        )
         self.nav_client = ActionClient(
             self, NavigateToPose, str(self.get_parameter("nav_action_name").value)
         )
 
         self.create_subscription(
-            HighLevelCommandMsg,
-            "/hri/high_level_command",
-            self._handle_command,
-            10,
+            HighLevelCommandMsg, "/hri/high_level_command", self._handle_command, 10
         )
         self.create_subscription(
-            ExecutionResult,
-            "/hri/execution_result",
-            self._handle_result,
-            10,
+            ExecutionResult, "/hri/execution_result", self._handle_result, 10
         )
+        self.create_subscription(Odometry, "/odom", self._handle_odom, 10)
+        self.create_timer(0.1, self._tick_motion)
+        self.create_timer(0.5, self._publish_dynamic_outputs)
         self.create_timer(1.0, self._publish_status)
-        self.create_timer(2.0, self._publish_marker)
         self.get_logger().info(
-            f"TurtleBot HRI adapter listo: comandos HRI -> {self.cmd_vel_topic} / Nav2"
+            "Adaptador HRI sim listo: base real TurtleBot/Nav2, vision y brazo mock visibles."
         )
 
     def _handle_command(self, msg: HighLevelCommandMsg) -> None:
@@ -103,79 +210,242 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             )
             self._publish_status()
             return
-        if self.last_command is None:
-            return
-        self._execute(self.last_command)
+        if self.last_command is not None:
+            self._execute(self.last_command)
+
+    def _handle_odom(self, msg: Odometry) -> None:
+        x_m = float(msg.pose.pose.position.x)
+        y_m = float(msg.pose.pose.position.y)
+        orientation = msg.pose.pose.orientation
+        self.current_pose = (x_m, y_m)
+        self.current_yaw = _quaternion_to_yaw(
+            float(orientation.x),
+            float(orientation.y),
+            float(orientation.z),
+            float(orientation.w),
+        )
+        if self.last_pose is None or math.hypot(x_m - self.last_pose[0], y_m - self.last_pose[1]) > 0.06:
+            pose = PoseStamped()
+            pose.header = msg.header
+            pose.header.frame_id = "map"
+            pose.header.frame_id = "odom"
+            pose.pose = msg.pose.pose
+            self.trail.poses.append(pose)
+            self.trail.poses = self.trail.poses[-300:]
+            self.last_pose = (x_m, y_m)
+        self.status["robot_pose"] = {"x_m": round(x_m, 3), "y_m": round(y_m, 3)}
 
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
         action = command.action
         self.status["last_action"] = action
+        self.status["last_message"] = f"Ejecutando {action}."
 
         if action == "move_forward":
+            self._cancel_navigation()
             self._drive(float(parameters.get("distance_m", 0.5)))
         elif action == "move_backward":
+            self._cancel_navigation()
             self._drive(-float(parameters.get("distance_m", 0.5)))
         elif action == "turn_left":
+            self._cancel_navigation()
             self._turn(float(parameters.get("degrees", 90.0)))
         elif action == "turn_right":
+            self._cancel_navigation()
             self._turn(-float(parameters.get("degrees", 90.0)))
         elif action == "stop":
             self._stop()
             self.status["last_message"] = "Parada publicada en /cmd_vel."
         elif action == "go_to_pose":
-            goal = {
-                "x_m": float(parameters.get("x_m", 0.0)),
-                "y_m": float(parameters.get("y_m", 0.0)),
-                "yaw_deg": float(parameters.get("yaw_deg", 0.0)),
-            }
-            self._send_nav_goal(goal)
+            self.nav_queue.clear()
+            self.pending_task = None
+            self._send_nav_goal(
+                {
+                    "x_m": float(parameters.get("x_m", 0.0)),
+                    "y_m": float(parameters.get("y_m", 0.0)),
+                    "yaw_deg": float(parameters.get("yaw_deg", 0.0)),
+                    "location_name": parameters.get("location_name"),
+                }
+            )
         elif action == "return_home":
-            self._send_nav_goal({"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0})
+            self.nav_queue.clear()
+            self.pending_task = None
+            self._send_nav_goal(deepcopy(self.stations["safe_zone"]))
+        elif action == "patrol_route":
+            route_name = str(parameters.get("route_name", "inspection"))
+            self.pending_task = None
+            self.nav_queue = deepcopy(self.routes.get(route_name, self.routes["inspection"]))
+            self.status["last_message"] = f"Patrulla {route_name} iniciada con Nav2."
+            self._send_next_goal()
         elif action == "approach_marker":
             marker_id = str(parameters.get("marker_id", "23"))
-            goal = deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
-            goal["marker_id"] = marker_id
-            self._send_nav_goal(goal)
-        elif action in {"inspect_marker", "take_snapshot", "status"}:
+            self.nav_queue.clear()
+            self.pending_task = None
+            self.vision_state["detected_marker"] = marker_id
+            self.vision_state["mode"] = "aruco_mock_detected"
+            self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+        elif action == "inspect_marker":
+            marker_id = str(parameters.get("marker_id", "23"))
+            self.nav_queue.clear()
+            self.vision_state["detected_marker"] = marker_id
+            self.vision_state["mode"] = "inspection_requested"
+            self.arm_state["pose"] = "ready"
+            self.pending_task = {"action": action, "marker_id": marker_id}
+            self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+        elif action == "pick_marker_object":
+            marker_id = str(parameters.get("marker_id", "23"))
+            self.nav_queue.clear()
+            self.vision_state["detected_marker"] = marker_id
+            self.vision_state["mode"] = "pick_requested"
+            self.arm_state["pose"] = "ready"
+            self.arm_state["gripper"] = "open"
+            self.pending_task = {"action": action, "marker_id": marker_id}
+            self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+        elif action == "take_snapshot":
+            camera = str(parameters.get("camera", "front"))
+            self.last_snapshot_camera = camera
+            key = "external_snapshots" if camera == "external" else "front_snapshots"
+            self.vision_state[key] = int(self.vision_state[key]) + 1
+            self.vision_state["mode"] = f"snapshot_{camera}"
+            self.status["last_message"] = f"Captura mock registrada: camara {camera}."
+        elif action == "arm_ready":
+            self.arm_state["pose"] = "ready"
+            self.status["last_message"] = "Brazo D1 mock situado en pose preparada."
+        elif action == "arm_stow":
+            self.arm_state["pose"] = "stowed"
+            self.status["last_message"] = "Brazo D1 mock replegado."
+        elif action == "gripper_open":
+            self.arm_state["gripper"] = "open"
+            self.arm_state["held_object"] = None
+            self.status["last_message"] = "Pinza mock abierta."
+        elif action == "gripper_close":
+            self.arm_state["gripper"] = "closed"
+            self.status["last_message"] = "Pinza mock cerrada."
+        elif action in {"inspect", "status"}:
             self.status["last_message"] = (
-                f"Accion {action} registrada. No requiere movimiento en TurtleBot."
+                f"Accion {action} registrada; estado publicado en /tfg/sim_demo/status."
             )
-        else:
-            self.status["last_message"] = f"Accion {action} sin adaptador sim visible."
 
+        self._publish_dynamic_outputs()
         self._publish_status()
 
     def _drive(self, distance_m: float) -> None:
         speed = self.linear_speed if distance_m >= 0 else -self.linear_speed
-        duration = min(abs(distance_m) / max(self.linear_speed, 0.01), 8.0)
-        twist = Twist()
-        twist.linear.x = speed
+        self.motion_twist = Twist()
+        self.motion_twist.linear.x = speed
+        self.motion_kind = "translation"
+        self.motion_start_pose = self.current_pose
+        self.motion_target = abs(distance_m)
+        self.motion_timeout = time.monotonic() + max(
+            abs(distance_m) / max(self.linear_speed, 0.01) * 6.0, 15.0
+        )
         self.status["mode"] = "cmd_vel"
         self.status["last_message"] = f"Publicando avance {distance_m:.2f} m en /cmd_vel."
-        end_time = time.monotonic() + duration
-        while time.monotonic() < end_time and rclpy.ok():
-            self.cmd_vel_pub.publish(twist)
-            time.sleep(0.08)
-        self._stop()
 
     def _turn(self, degrees: float) -> None:
         speed = self.angular_speed if degrees >= 0 else -self.angular_speed
-        duration = min(abs(math.radians(degrees)) / max(self.angular_speed, 0.01), 8.0)
-        twist = Twist()
-        twist.angular.z = speed
+        self.motion_twist = Twist()
+        self.motion_twist.angular.z = speed
+        self.motion_kind = "rotation"
+        self.motion_start_yaw = self.current_yaw
+        self.motion_target = abs(math.radians(degrees))
+        self.motion_timeout = time.monotonic() + max(
+            abs(math.radians(degrees)) / max(self.angular_speed, 0.01) * 6.0, 15.0
+        )
         self.status["mode"] = "cmd_vel"
         self.status["last_message"] = f"Publicando giro {degrees:.1f} grados en /cmd_vel."
-        end_time = time.monotonic() + duration
-        while time.monotonic() < end_time and rclpy.ok():
-            self.cmd_vel_pub.publish(twist)
-            time.sleep(0.08)
+
+    def _tick_motion(self) -> None:
+        if self.motion_twist is None:
+            return
+        progress = self._motion_progress()
+        if progress < self.motion_target and time.monotonic() < self.motion_timeout:
+            self.cmd_vel_pub.publish(self.motion_twist)
+            return
+        timed_out = progress < self.motion_target
         self._stop()
+        self.status["mode"] = "ready"
+        if timed_out:
+            self.status["last_message"] = (
+                f"Movimiento detenido por timeout de seguridad: progreso {progress:.2f}."
+            )
+        else:
+            self.status["last_message"] = (
+                f"Movimiento base finalizado por odometria: progreso {progress:.2f}."
+            )
+        self._publish_status()
+
+    def _motion_progress(self) -> float:
+        if (
+            self.motion_kind == "translation"
+            and self.motion_start_pose is not None
+            and self.current_pose is not None
+        ):
+            return math.dist(self.motion_start_pose, self.current_pose)
+        if (
+            self.motion_kind == "rotation"
+            and self.motion_start_yaw is not None
+            and self.current_yaw is not None
+        ):
+            delta = self.current_yaw - self.motion_start_yaw
+            return abs(math.atan2(math.sin(delta), math.cos(delta)))
+        return 0.0
 
     def _stop(self) -> None:
+        self._cancel_navigation()
         self.cmd_vel_pub.publish(Twist())
+        self.motion_twist = None
+        self.motion_kind = None
+
+    def _cancel_navigation(self, clear_workflow: bool = True) -> None:
+        self.nav_generation += 1
+        self.deferred_nav_goal = None
+        if self.active_nav_goal is not None:
+            self.nav_cancel_pending = True
+            self.active_nav_goal.cancel_goal_async()
+            self.active_nav_goal = None
+        if clear_workflow:
+            self.nav_queue.clear()
+            self.pending_task = None
+
+    def _send_next_goal(self) -> None:
+        if self.nav_queue:
+            self._send_nav_goal(self.nav_queue.pop(0))
+        else:
+            self.status["mode"] = "ready"
+            self.status["last_message"] = "Patrulla Nav2 completada."
+            self._publish_status()
 
     def _send_nav_goal(self, goal: dict[str, object]) -> None:
+        if self.motion_twist is not None:
+            self.cmd_vel_pub.publish(Twist())
+            self.motion_twist = None
+            self.motion_kind = None
+        if (
+            self.active_nav_goal is not None
+            or self.nav_cancel_pending
+            or self.nav_request_pending
+        ):
+            self.nav_generation += 1
+            self.deferred_nav_goal = deepcopy(goal)
+            if self.active_nav_goal is not None:
+                self.nav_cancel_pending = True
+                self.active_nav_goal.cancel_goal_async()
+                self.active_nav_goal = None
+            self.status.update(
+                {
+                    "mode": "nav_preempting",
+                    "last_goal": deepcopy(goal),
+                    "last_message": "Cancelando objetivo anterior antes de enviar el nuevo a Nav2.",
+                }
+            )
+            self._publish_status()
+            return
+        self._dispatch_nav_goal(goal)
+
+    def _dispatch_nav_goal(self, goal: dict[str, object]) -> None:
+        self.nav_generation += 1
+        generation = self.nav_generation
         pose = PoseStamped()
         pose.header.frame_id = "map"
         pose.header.stamp = self.get_clock().now().to_msg()
@@ -186,48 +456,296 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         pose.pose.orientation.y = qy
         pose.pose.orientation.z = qz
         pose.pose.orientation.w = qw
-
         self.status.update(
             {
                 "mode": "nav2",
                 "last_goal": deepcopy(goal),
-                "last_message": "Enviando objetivo a Nav2 NavigateToPose.",
+                "last_message": "Enviando objetivo real a Nav2 NavigateToPose.",
             }
         )
         if not self.nav_client.wait_for_server(timeout_sec=2.0):
-            self.status["last_message"] = (
-                "Nav2 NavigateToPose no disponible todavia; abre primero la simulacion."
-            )
+            self.status["last_message"] = "Nav2 NavigateToPose no disponible."
             self.get_logger().warn(str(self.status["last_message"]))
             return
-
         nav_goal = NavigateToPose.Goal()
         nav_goal.pose = pose
-        self.nav_client.send_goal_async(nav_goal)
+        self.nav_request_pending = True
+        future = self.nav_client.send_goal_async(nav_goal)
+        future.add_done_callback(
+            lambda result, target_generation=generation: self._goal_response_callback(
+                result, target_generation
+            )
+        )
+
+    def _goal_response_callback(self, future: Any, generation: int) -> None:
+        goal_handle = future.result()
+        if generation != self.nav_generation:
+            self.nav_request_pending = False
+            if goal_handle.accepted:
+                self.nav_cancel_pending = True
+                goal_handle.cancel_goal_async()
+                goal_handle.get_result_async().add_done_callback(
+                    lambda result, old_generation=generation: self._goal_result_callback(
+                        result, old_generation
+                    )
+                )
+            elif self.deferred_nav_goal is not None:
+                deferred_goal = self.deferred_nav_goal
+                self.deferred_nav_goal = None
+                self._dispatch_nav_goal(deferred_goal)
+            return
+        self.nav_request_pending = False
+        if not goal_handle.accepted:
+            self.status["mode"] = "nav_rejected"
+            self.status["last_message"] = "Nav2 rechazo el objetivo solicitado."
+            self._publish_status()
+            return
+        self.active_nav_goal = goal_handle
+        self.status["last_message"] = "Objetivo aceptado; Nav2 esta navegando."
+        goal_handle.get_result_async().add_done_callback(
+            lambda result, target_generation=generation: self._goal_result_callback(
+                result, target_generation
+            )
+        )
+
+    def _goal_result_callback(self, future: Any, generation: int) -> None:
+        if generation != self.nav_generation:
+            self.nav_cancel_pending = False
+            if self.deferred_nav_goal is not None:
+                deferred_goal = self.deferred_nav_goal
+                self.deferred_nav_goal = None
+                self._dispatch_nav_goal(deferred_goal)
+            return
+        self.active_nav_goal = None
+        status = int(future.result().status)
+        if status != 4:
+            self.status["mode"] = "nav_failed"
+            self.status["last_message"] = f"Nav2 termino con estado {status}."
+            self.nav_queue.clear()
+            self.pending_task = None
+            self._publish_status()
+            return
+        if self.pending_task:
+            action = str(self.pending_task.get("action"))
+            marker_id = str(self.pending_task.get("marker_id", "23"))
+            if action == "inspect_marker":
+                self.arm_state["pose"] = "inspection"
+                self.vision_state["mode"] = "inspection_complete_mock"
+                self.status["last_message"] = (
+                    f"Inspeccion mock completada sobre ArUco {marker_id}; base movida por Nav2."
+                )
+            elif action == "pick_marker_object":
+                self.arm_state.update(
+                    {"pose": "pick", "gripper": "closed", "held_object": f"sample_{marker_id}"}
+                )
+                self.vision_state["mode"] = "pick_complete_mock"
+                self.status["last_message"] = (
+                    f"Recogida mock completada en ArUco {marker_id}; MoveIt/D1 pendiente."
+                )
+            self.pending_task = None
+        elif self.nav_queue:
+            self._send_next_goal()
+            return
+        else:
+            self.status["last_message"] = "Objetivo Nav2 alcanzado."
+        self.status["mode"] = "ready"
+        self._publish_dynamic_outputs()
+        self._publish_status()
+
+    def _make_marker(
+        self,
+        marker_id: int,
+        ns: str,
+        marker_type: int,
+        frame: str = "map",
+    ) -> Marker:
+        marker = Marker()
+        marker.header.frame_id = frame
+        marker.header.stamp = self.get_clock().now().to_msg()
+        marker.ns = ns
+        marker.id = marker_id
+        marker.type = marker_type
+        marker.action = Marker.ADD
+        marker.pose.orientation.w = 1.0
+        marker.color.a = 0.92
+        return marker
+
+    def _publish_scene(self) -> None:
+        markers: list[Marker] = []
+        for index, station in enumerate(self.stations.values()):
+            color = station["color"]
+            base = self._make_marker(index * 10, "stations", Marker.CYLINDER)
+            base.pose.position.x = float(station["x_m"])
+            base.pose.position.y = float(station["y_m"])
+            base.pose.position.z = 0.04
+            base.scale.x = base.scale.y = 0.45
+            base.scale.z = 0.08
+            base.color.r, base.color.g, base.color.b = color
+            markers.append(base)
+
+            text = self._make_marker(index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING)
+            text.pose.position.x = float(station["x_m"])
+            text.pose.position.y = float(station["y_m"])
+            text.pose.position.z = 0.58
+            text.scale.z = 0.17
+            text.color.r = text.color.g = text.color.b = 0.96
+            text.text = str(station["label"])
+            markers.append(text)
+
+        aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
+        aruco.pose.position.x = 1.0
+        aruco.pose.position.y = 2.0
+        aruco.pose.position.z = 0.25
+        aruco.scale.x = 0.04
+        aruco.scale.y = 0.42
+        aruco.scale.z = 0.42
+        aruco.color.r, aruco.color.g, aruco.color.b = (0.05, 0.95, 1.0)
+        markers.append(aruco)
+
+        sample = self._make_marker(91, "sample_mock", Marker.CUBE)
+        sample.pose.position.x = -0.4
+        sample.pose.position.y = 1.2
+        sample.pose.position.z = 0.13
+        sample.scale.x = sample.scale.y = sample.scale.z = 0.2
+        sample.color.r, sample.color.g, sample.color.b = (0.98, 0.72, 0.08)
+        sample.color.a = 0.15 if self.arm_state["held_object"] else 0.95
+        markers.append(sample)
+
+        if self.status.get("last_goal"):
+            goal = self.status["last_goal"]
+            target = self._make_marker(100, "active_goal", Marker.ARROW)
+            target.pose.position.x = float(goal.get("x_m", 0.0))
+            target.pose.position.y = float(goal.get("y_m", 0.0))
+            target.pose.position.z = 0.1
+            _, _, qz, qw = _yaw_to_quaternion(float(goal.get("yaw_deg", 0.0)))
+            target.pose.orientation.z = qz
+            target.pose.orientation.w = qw
+            target.scale.x, target.scale.y, target.scale.z = (0.55, 0.12, 0.12)
+            target.color.r, target.color.g, target.color.b = (1.0, 0.2, 0.18)
+            markers.append(target)
+
+        banner = self._make_marker(101, "mission_state", Marker.TEXT_VIEW_FACING)
+        banner.pose.position.x = -2.2
+        banner.pose.position.y = 2.8
+        banner.pose.position.z = 0.55
+        banner.scale.z = 0.19
+        banner.color.r, banner.color.g, banner.color.b = (0.1, 1.0, 0.58)
+        banner.text = "TFG HRI | " + str(self.status.get("last_message", "READY"))
+        markers.append(banner)
+
+        array = MarkerArray(markers=markers)
+        self.scene_pub.publish(array)
+        self.legacy_marker_pub.publish(aruco)
+
+    def _publish_arm(self) -> None:
+        markers: list[Marker] = []
+        ready = self.arm_state["pose"] != "stowed"
+
+        mount = self._make_marker(0, "d1_mock", Marker.CUBE, "base_link")
+        mount.pose.position.z = 0.28
+        mount.scale.x, mount.scale.y, mount.scale.z = (0.18, 0.16, 0.08)
+        mount.color.r, mount.color.g, mount.color.b = (0.22, 0.28, 0.33)
+        markers.append(mount)
+
+        link = self._make_marker(1, "d1_mock", Marker.CYLINDER, "base_link")
+        link.pose.position.x = 0.13 if ready else -0.08
+        link.pose.position.z = 0.48 if ready else 0.34
+        link.scale.x = link.scale.y = 0.07
+        link.scale.z = 0.36 if ready else 0.22
+        link.color.r, link.color.g, link.color.b = (0.12, 0.78, 0.9)
+        markers.append(link)
+
+        tool = self._make_marker(2, "d1_mock", Marker.SPHERE, "base_link")
+        tool.pose.position.x = 0.26 if ready else -0.08
+        tool.pose.position.z = 0.67 if ready else 0.46
+        tool.scale.x = tool.scale.y = tool.scale.z = 0.1
+        tool.color.r, tool.color.g, tool.color.b = (0.98, 0.75, 0.12)
+        markers.append(tool)
+
+        spread = 0.08 if self.arm_state["gripper"] == "open" else 0.035
+        for side, marker_id in ((-1, 3), (1, 4)):
+            finger = self._make_marker(marker_id, "d1_mock", Marker.CUBE, "base_link")
+            finger.pose.position.x = tool.pose.position.x + 0.06
+            finger.pose.position.y = side * spread
+            finger.pose.position.z = tool.pose.position.z
+            finger.scale.x, finger.scale.y, finger.scale.z = (0.12, 0.025, 0.04)
+            finger.color.r, finger.color.g, finger.color.b = (0.95, 0.95, 0.98)
+            markers.append(finger)
+
+        text = self._make_marker(5, "d1_mock_label", Marker.TEXT_VIEW_FACING, "base_link")
+        text.pose.position.z = 0.86
+        text.scale.z = 0.1
+        text.color.r, text.color.g, text.color.b = (1.0, 0.75, 0.12)
+        text.text = f"D1 MOCK | {self.arm_state['pose']} | pinza {self.arm_state['gripper']}"
+        markers.append(text)
+        self.arm_pub.publish(MarkerArray(markers=markers))
+
+    def _render_camera_image(self, camera: str) -> Image:
+        width, height = 320, 180
+        pixels = bytearray(width * height * 3)
+
+        def fill_rect(x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]) -> None:
+            for y in range(max(0, y0), min(height, y1)):
+                offset = (y * width + max(0, x0)) * 3
+                for _x in range(max(0, x0), min(width, x1)):
+                    pixels[offset : offset + 3] = bytes(rgb)
+                    offset += 3
+
+        sky = (24, 41, 52) if camera == "front" else (19, 33, 45)
+        ground = (48, 61, 55) if camera == "front" else (38, 47, 42)
+        fill_rect(0, 0, width, 86, sky)
+        fill_rect(0, 86, width, height, ground)
+        fill_rect(28, 116, 292, 120, (105, 130, 112))
+        fill_rect(154, 88, 166, 180, (90, 105, 94))
+
+        marker_visible = camera == "external" or self.vision_state["detected_marker"] is not None
+        if marker_visible:
+            left, top, size = 126, 38, 58
+            fill_rect(left - 4, top - 4, left + size + 4, top + size + 4, (235, 238, 236))
+            cell = size // 4
+            for row in range(4):
+                for col in range(4):
+                    if (row * 3 + col * 5 + (1 if camera == "front" else 0)) % 2 == 0:
+                        fill_rect(
+                            left + col * cell,
+                            top + row * cell,
+                            left + (col + 1) * cell,
+                            top + (row + 1) * cell,
+                            (5, 10, 12),
+                        )
+
+        if self.last_snapshot_camera == camera:
+            fill_rect(0, 0, width, 4, (0, 235, 180))
+            fill_rect(0, height - 4, width, height, (0, 235, 180))
+            fill_rect(0, 0, 4, height, (0, 235, 180))
+            fill_rect(width - 4, 0, width, height, (0, 235, 180))
+
+        msg = Image()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = "base_link"
+        msg.height = height
+        msg.width = width
+        msg.encoding = "rgb8"
+        msg.is_bigendian = 0
+        msg.step = width * 3
+        msg.data = bytes(pixels)
+        return msg
+
+    def _publish_dynamic_outputs(self) -> None:
+        self.frame_sequence += 1
+        self.trail.header.stamp = self.get_clock().now().to_msg()
+        self.trail_pub.publish(self.trail)
+        self._publish_scene()
+        self._publish_arm()
+        self.front_image_pub.publish(self._render_camera_image("front"))
+        self.external_image_pub.publish(self._render_camera_image("external"))
 
     def _publish_status(self) -> None:
-        self.status_pub.publish(String(data=json.dumps(self.status, sort_keys=True)))
-
-    def _publish_marker(self) -> None:
-        marker = Marker()
-        marker.header.frame_id = "map"
-        marker.header.stamp = self.get_clock().now().to_msg()
-        marker.ns = "tfg_demo"
-        marker.id = 23
-        marker.type = Marker.CUBE
-        marker.action = Marker.ADD
-        marker.pose.position.x = 1.5
-        marker.pose.position.y = 0.4
-        marker.pose.position.z = 0.15
-        marker.pose.orientation.w = 1.0
-        marker.scale.x = 0.25
-        marker.scale.y = 0.25
-        marker.scale.z = 0.3
-        marker.color.r = 0.05
-        marker.color.g = 0.75
-        marker.color.b = 1.0
-        marker.color.a = 0.9
-        self.marker_pub.publish(marker)
+        payload = deepcopy(self.status)
+        payload["arm_mock"] = deepcopy(self.arm_state)
+        payload["vision_mock"] = deepcopy(self.vision_state)
+        payload["route_remaining"] = len(self.nav_queue)
+        self.status_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
 
 
 def main() -> None:  # pragma: no cover - ROS integration only

@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-21**.
+Estado revisado el **2026-05-26**.
 
 ## Resumen ejecutivo
 
@@ -14,11 +14,13 @@ Estado revisado el **2026-05-21**.
 - El arranque de Ubuntu nativo queda reducido a `base fria/00-preparar-acceso.sh` + `base fria/01-instalar-stack-tfg.sh`.
 - La validacion Linux ya tiene cierre agrupado con `tfg_ubuntu_workstation.sh validate`.
 - Ubuntu nativo ya tiene `rviz2`, `gazebo/gz`, `rosbag2`, Nav2, MoveIt, ArUco y launchers como base publica.
-- la fase `nav2 + simulacion local` queda preparada y validada en modo headless en el host personal; la GUI final depende de una maquina con GPU sana.
+- la fase `voz + nav2 + simulacion local` queda validada funcionalmente en el host personal: el gateway ejecuta ordenes ROS y el desplazamiento se mide en `/odom`.
 - el alcance previsto de esa fase ya queda explicitado: `nav2` sobre mapa, marcadores `Aruco` para percepcion simplificada y `MoveIt` para agarre basico.
 - NVIDIA y Tailscale quedan contemplados con politica segura: no GRUB, no reinicio, auth key opcional y `WARN/PENDING` cuando dependan de hardware/login.
 - Go2 por Ethernet queda documentado y automatizado con preflight de interfaz, IP temporal, CycloneDDS y descubrimiento ROS2.
-- La demo de voz sin robot queda reforzada con pantalla `/demo`, contrato ampliado de acciones, `professor_voice_demo`, `professor_visual_demo_text`, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS de simulacion TurtleBot3/Nav2.
+- La demo de voz sin robot queda reforzada con pantalla `/demo`, escenario semantico de Gazebo, configuracion RViz, contrato ampliado de acciones, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS TurtleBot3/Nav2.
+- La base se mueve realmente en Gazebo mediante `/cmd_vel` y Nav2; camaras, ArUco y D1 se representan mediante topics ROS mock sustituibles por la futura integracion hardware.
+- La simulacion integrada usa `rmw_cyclonedds_cpp`, dominio `42` y reglas multicast UFW limitadas a la interfaz activa para que RViz y herramientas abiertas despues del launcher descubran el grafo.
 
 ## Ya usable
 
@@ -28,7 +30,11 @@ Estado revisado el **2026-05-21**.
 - lanzador Ubuntu `run_voice_nav2_demo.sh` para panel de voz + TurtleBot3 + Nav2 + RViz2 + Gazebo,
 - carpeta de escritorio `V2 visualizacion` instalable con `install_v2_visualizacion_desktop.sh` o `make voice-nav2-desktop`,
 - el lanzador de simulacion valida que TurtleBot3 publique `/odom` y que Gazebo este suscrito a `/cmd_vel` antes de declarar la demo lista,
-- smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento medible en `/odom`,
+- escenario visible `config/gazebo/tfg_demo_stations.sdf` y vista `config/rviz/voice_nav2_sim_demo.rviz`,
+- perfil RViz automatico para renderer software `config/rviz/voice_nav2_sim_demo_software.rviz`, con camaras mock visibles y sin mapas raster incompatibles con `llvmpipe`,
+- smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,
+- smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
+- preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
 - backend ASR local `faster-whisper` mediante `-Backend whisper`,
 - campanas mock versionadas,
@@ -45,6 +51,7 @@ Estado revisado el **2026-05-21**.
 - `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
 - `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
 - `preflight_go2_ethernet.sh`,
+- `configure_ros_sim_network.sh` y `doctor_gazebo_factory_service.sh`,
 - tutorial completo de Ubuntu 22.04 Desktop nativo,
 - guia de base fria y migracion,
 - guia diaria de ROS, Gazebo y `rosbag2`,
@@ -54,8 +61,23 @@ Estado revisado el **2026-05-21**.
 ## No cerrado todavia
 
 - DDS real de laboratorio,
-- validacion efectiva de GUI y GPU en el host final,
+- validacion visual final de GUI/GPU en la maquina que se vaya a usar en la presentacion,
 - Tailscale autenticado si no se proporciona `TAILSCALE_AUTHKEY`,
 - `run_hw_release.sh`,
 - adaptadores reales `Go2W` y `D1`,
 - contratos finales externos.
+
+## Evidencia de validacion de simulacion
+
+Ejecutada en Ubuntu nativo por SSH el **2026-05-26**, sin robot real:
+
+- `doctor_bootstrap_ready.sh`: `PASS`.
+- `doctor_ubuntu_robotics_tools.sh`: `PASS` con checks graficos en `SKIP` por sesion SSH.
+- `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
+- `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
+- `run_voice_nav2_demo.sh --backend mock --headless --no-browser`: `PASS`; Gazebo, TurtleBot, Nav2 y topics visuales arrancados.
+- `smoke_voice_nav2_contract.sh`: `PASS`; navegacion a inspeccion con `1.377 m` medidos, patrulla transformada a Nav2 y recogida mock ArUco completada.
+- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual tras la secuencia con `0.482 m` medidos.
+- ejecucion GUI local `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos. En esa sesion, avance cerrado por odometria `0.563 m` y contrato visual completo `PASS`, sin error GLSL en el log RViz.
+
+La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo debe hacerse en el escritorio Ubuntu mediante `V2 visualizacion/00 Lanzar demo Voz Nav2`.

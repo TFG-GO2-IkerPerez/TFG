@@ -1,8 +1,8 @@
-# Demo de voz con TurtleBot/Nav2 para reunion
+# Banco funcional de voz, navegacion y simulacion para reunion
 
 ## Objetivo
 
-Demostrar graficamente, compartiendo pantalla en la llamada, que el sistema ya tiene una cadena HRI conectada a simulacion ROS real. La pantalla web no es la simulacion principal: es el panel de voz, previsualizacion y confirmacion. La ejecucion visible se ve en `RViz2` y `Gazebo` con TurtleBot3/Nav2.
+Demostrar graficamente, compartiendo pantalla en la llamada, que el sistema ya tiene una cadena HRI conectada a una ejecucion ROS real en simulacion. La pantalla web no sustituye al simulador: es el panel de voz, interpretacion, seguridad y confirmacion. La actuacion se ejecuta y se observa en `RViz2` y `Gazebo` con TurtleBot3/Nav2.
 
 ```text
 microfono o texto
@@ -17,7 +17,7 @@ microfono o texto
 -> trazas y reporte
 ```
 
-La demo no mueve hardware real. Sirve para ensenar el contrato de acciones que luego se conectara a Go2, ArUco, MoveIt y D1 cuando el robot este disponible.
+Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe `/cmd_vel` o objetivos Nav2 y publica `/odom`, `/scan` y TF. Las camaras, el marcador visual y el brazo D1 se publican como mocks ROS visibles y reemplazables por los topics/adaptadores de Go2, ArUco y MoveIt cuando el hardware este disponible.
 
 Ventanas que deben estar abiertas:
 
@@ -42,7 +42,10 @@ RViz2/Gazebo muestran:
 - mapa/TF/odom segun Nav2;
 - objetivo `NavigateToPose`;
 - movimiento por `/cmd_vel` o Nav2;
-- marcador de demo `/tfg/sim_demo/markers`.
+- escenario semantico con estacion de inspeccion, muestra, carga y zona segura;
+- plan Nav2, laser, coste, TF y trayectoria recorrida;
+- brazo D1 mock y estado de agarre;
+- camaras frontal y externa mock como topics ROS de imagen.
 
 ## Donde hacerla
 
@@ -64,27 +67,44 @@ Desde el escritorio Ubuntu local:
 
 ```bash
 cd ~/TFG/TFG
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --auto
 ./scripts/run_voice_nav2_demo.sh --backend whisper
 ```
 
-Esto arranca:
+Esto arranca de forma controlada:
 
-1. Gazebo + TurtleBot3 + Nav2.
-2. RViz2.
-3. `voice_orchestrator`.
-4. `turtlebot_hri_adapter`.
-5. Voice Gateway en Docker host-network.
-6. Navegador en `http://127.0.0.1:8000/demo`.
+1. `gzserver` y el servicio `gazebo_ros_factory`, con modelos locales.
+2. TurtleBot3 y el escenario visual `config/gazebo/tfg_demo_stations.sdf`.
+3. `robot_state_publisher` propio sin prefijo de frames y Nav2 sobre el mapa de TurtleBot3.
+4. `voice_orchestrator` y `turtlebot_hri_adapter`.
+5. RViz2 con `config/rviz/voice_nav2_sim_demo.rviz` y el cliente visual Gazebo, una vez validado el backend.
+6. Voice Gateway en Docker host-network.
+7. Navegador en `http://127.0.0.1:8000/demo`.
 
 El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de declarar `[PASS] Demo lista`, verifica que:
 
 - TurtleBot3 existe dentro de Gazebo;
 - `/odom` publica datos;
 - Gazebo esta suscrito a `/cmd_vel`;
-- el perfil local de CycloneDDS esta activo;
+- CycloneDDS esta activo en `ROS_DOMAIN_ID=42`;
+- los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock` y camaras mock publican;
 - el gateway HTTP responde.
 
-En maquinas lentas, el spawn oficial de Nav2 puede agotar su timeout inicial. El script contempla ese caso y hace un respawn controlado hasta que `/odom` y `/cmd_vel` queden operativos.
+El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
+
+La carga de Gazebo se hace con modelos locales. Esto evita que una maquina sin acceso estable al repositorio remoto de modelos abra ventanas pero deje sin insertar el robot.
+La pose inicial se publica durante la activacion de AMCL, antes de esperar comandos Nav2, para que el arbol `map -> odom -> base_link` quede disponible desde el arranque.
+Gazebo GUI y RViz se abren al final del bringup, despues de validar `/odom`, Nav2 y los topics HRI. Esta secuencia evita que equipos que renderizan por CPU retrasen el spawn y produzcan un falso fallo de arranque.
+Si `glxinfo` detecta `llvmpipe`, el launcher selecciona automaticamente `config/rviz/voice_nav2_sim_demo_software.rviz`: conserva robot, TF, laser, plan, trayectoria, estaciones, brazo y camaras, pero no carga los mapas raster que disparan el error GLSL del renderer software. En una maquina acelerada mantiene el perfil completo con mapas/costmap.
+Los procesos Gazebo/Nav2/RViz se desacoplan del terminal de arranque, por lo que el launcher puede cerrar su consola sin apagar la escena. Al sustituir una orden activa, el adaptador cancela el objetivo Nav2 anterior antes de despachar el nuevo para evitar actuadores en conflicto.
+
+Si has modificado el codigo del gateway y necesitas reconstruir su imagen:
+
+```bash
+./scripts/run_voice_nav2_demo.sh --backend whisper --rebuild-gateway
+```
+
+En uso diario el launcher reutiliza la imagen disponible y arranca mas rapido.
 
 Para parar:
 
@@ -98,7 +118,15 @@ Para validar que una orden realmente mueve el robot simulado:
 ./scripts/smoke_voice_nav2_motion.sh
 ```
 
-El smoke envia `robot, avanza medio metro` al gateway, lee `/odom` antes y despues, y falla si el desplazamiento no es medible.
+El smoke envia `robot, avanza medio metro` al gateway, lee `/odom` antes y despues en el plano `x,y`, y exige una banda segura de `0.40` a `0.70 m`. Las acciones basicas se cierran por odometria, no por tiempo de pared, para conservar la distancia aunque Gazebo renderice lentamente.
+
+Para validar el contrato completo visible:
+
+```bash
+./scripts/smoke_voice_nav2_contract.sh
+```
+
+Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, mide la navegacion nombrada hacia inspeccion, inicia una patrulla y completa la recogida mock sobre ArUco tras aproximarse con Nav2.
 
 ## Carpeta de escritorio `V2 visualizacion`
 
@@ -120,9 +148,10 @@ Esto crea `~/Desktop/V2 visualizacion` con:
 - `00 Lanzar demo Voz Nav2`: arranca panel, Gazebo, RViz2, Nav2 y adaptador HRI.
 - `01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
 - `02 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
-- `03 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
-- `04 Abrir logs`: abre `var/voice_nav2_demo/latest`.
-- `05 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
+- `03 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
+- `04 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
+- `05 Abrir logs`: abre `var/voice_nav2_demo/latest`.
+- `06 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
 
 Orden recomendado durante la presentacion:
 
@@ -130,8 +159,8 @@ Orden recomendado durante la presentacion:
 2. esperar literalmente a `[PASS] Demo lista`;
 3. abrir o traer al frente navegador, Gazebo y RViz2;
 4. usar el panel de voz;
-5. si algo no se ve, ejecutar `02 Smoke movimiento`;
-6. cerrar con `03 Parar demo`.
+5. si algo no se ve, ejecutar `02 Smoke movimiento` y `03 Smoke contrato visual`;
+6. cerrar con `04 Parar demo`.
 
 Si solo quieres validar sin abrir GUI:
 
@@ -210,11 +239,13 @@ Acciones ya contempladas:
 
 - `stop`: parada de sistema.
 - `move_forward`, `move_backward`, `turn_left`, `turn_right`: movimiento basico acotado.
-- `go_to_pose`: objetivo de navegacion, futuro `Nav2 NavigateToPose`.
+- `go_to_pose`: objetivo `Nav2 NavigateToPose` ya ejecutado en simulacion; pendiente de adaptador Go2 real.
 - `return_home`: vuelta al origen.
+- `patrol_route`: ruta de inspeccion o seguridad con varios objetivos Nav2.
 - `take_snapshot`: captura de camara, accion de solo lectura.
-- `approach_marker`: aproximacion a marcador ArUco.
-- `inspect_marker`: inspeccion asociada a marcador y futuro brazo/MoveIt.
+- `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
+- `inspect_marker`: inspeccion asociada a marcador y representacion D1 mock; futuro brazo/MoveIt.
+- `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador.
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`: acciones basicas de brazo.
 - `status`: estado del sistema.
 
@@ -354,10 +385,12 @@ Secuencia recomendada:
 
 1. Di "robot, estado" y ensena que se reconoce texto sin movimiento.
 2. Di "robot, avanza medio metro", revisa la intencion y pulsa ejecutar; Gazebo debe mostrar movimiento por `/cmd_vel`.
-3. Di "robot, navega a x 1 y 2", revisa `go_to_pose` y pulsa ejecutar; RViz/Nav2 debe recibir objetivo.
-4. Di "robot, vuelve al origen", confirma y observa la vuelta.
-5. Di "robot, acercate al marcador aruco 23", explica que hoy el marcador es simulado y luego vendra de ArUco real.
-6. Di "robot para" para cerrar con una orden segura.
+3. Di "robot, ve a la zona de inspeccion", confirma; la base navega al punto semantico visible en Gazebo y RViz.
+4. Di "robot, patrulla ruta de inspeccion", confirma; Nav2 ejecuta una secuencia de objetivos.
+5. Di "robot, captura camara externa"; ensena el topic mock que mantiene estable la interfaz de percepcion.
+6. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
+7. Di "robot, vuelve al origen", confirma y observa la vuelta.
+8. Di "robot para" para cerrar con una orden segura.
 
 ## Guion para explicar a profesores
 
@@ -367,7 +400,8 @@ Secuencia recomendada:
 4. "Nada autonomo se ejecuta sin confirmacion humana desde el panel."
 5. "Al confirmar, el comando entra en ROS y el adaptador lo traduce a `/cmd_vel` o a `NavigateToPose` de Nav2."
 6. "Cada orden deja trazas, metricas y reporte JSON para poder auditar lo que paso."
-7. "El siguiente paso con robot sera sustituir TurtleBot3 por Go2 y conectar ArUco/MoveIt/D1 manteniendo el mismo contrato."
+7. "El movimiento que se ve no es una animacion de la web: se ejecuta en Gazebo y se mide por odometria ROS."
+8. "Las camaras y el brazo se presentan hoy como interfaces mock porque dependen del hardware/otro TFG; el siguiente paso es sustituir sus publicadores y actuadores manteniendo el contrato."
 
 ## Que no prometer
 

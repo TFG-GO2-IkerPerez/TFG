@@ -12,7 +12,7 @@ Smartphone o navegador
 -> confirmacion humana en /demo
 -> task_manager
 -> ROS service
--> adaptador TurtleBot/Nav2 o mock
+-> adaptador TurtleBot/Nav2 o adaptador hardware posterior
 ```
 
 ## Tecnologias implicadas
@@ -27,6 +27,7 @@ Smartphone o navegador
 - supervisor de seguridad
 - trazabilidad de eventos y audios en `var/voice_gateway_activity`
 - adaptador ROS de simulacion `mock_hw.turtlebot_hri_adapter`
+- escenario semantico Gazebo y perfil RViz con observabilidad de navegacion
 
 ## Archivos principales
 
@@ -55,7 +56,7 @@ Smartphone o navegador
 
 ## Estrategia de modelos revisada
 
-Fecha de revision: **2026-05-21**.
+Fecha de revision: **2026-05-26**.
 
 La estrategia recomendada es hibrida:
 
@@ -126,19 +127,37 @@ Acciones de demo:
 - `move_forward`, `move_backward`, `turn_left`, `turn_right`
 - `go_to_pose`
 - `return_home`
+- `patrol_route`
 - `take_snapshot`
 - `approach_marker`
 - `inspect_marker`
+- `pick_marker_object`
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`
 - `status`
 
 Adaptadores previstos:
 
-- `go_to_pose` y `return_home` -> Nav2 `NavigateToPose`
+- `go_to_pose`, `return_home` y `patrol_route` -> Nav2 `NavigateToPose`
 - `move_forward`, `move_backward`, `turn_left`, `turn_right`, `stop` -> `/cmd_vel` en simulacion TurtleBot3
 - `approach_marker` -> marcador simulado + Nav2; futuro ArUco + Nav2
 - `inspect_marker` -> ArUco + MoveIt/D1
+- `pick_marker_object` -> aproximacion Nav2 + agarre D1/MoveIt
 - `take_snapshot` -> camara ROS/bridge host
+
+## Contrato de simulacion visible
+
+La demostracion ROS integrada mantiene una frontera explicita:
+
+- la base TurtleBot3 se mueve realmente dentro de Gazebo y se verifica por `/odom`;
+- los movimientos basicos cierran distancia y giro por odometria, manteniendo un timeout de seguridad para no depender del rendimiento grafico;
+- Nav2 planifica y ejecuta los destinos de alto nivel;
+- el adaptador cancela un objetivo Nav2 activo antes de ejecutar una orden manual o despachar otro objetivo incompatible;
+- RViz muestra mapa, TF, laser, coste, plan y trayectoria;
+- `/tfg/sim_demo/scene` publica estaciones y objeto asociado al escenario;
+- `/tfg/sim_demo/arm_mock` representa el D1 hasta disponer del actuador integrado;
+- `/tfg/sim_demo/front_camera/image_raw` y `/tfg/sim_demo/external_camera/image_raw` representan interfaces de imagen sustituibles por los topics reales.
+
+El launcher de esta simulacion utiliza CycloneDDS con `ROS_DOMAIN_ID=42` y, por defecto, `ROS_LOCALHOST_ONLY=0` para que RViz y los smokes que se abren despues del arranque descubran el grafo. `configure_ros_sim_network.sh --auto` limita la apertura multicast DDS de UFW a la interfaz activa. No es la configuracion del robot: la fase de laboratorio carga el entorno CycloneDDS de Go2 en su interfaz Ethernet.
 
 ## Criterio de calidad
 
@@ -148,4 +167,5 @@ El stack de voz solo se considera estable cuando:
 - registra actividad reciente
 - acepta texto y audio
 - ejecuta el flujo mock completo
+- verifica movimiento real de simulacion por `/odom` y el contrato visible Nav2/camaras/D1 mock
 - mantiene la misma semantica tanto en host como en contenedor

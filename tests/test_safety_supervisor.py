@@ -62,3 +62,16 @@ def test_snapshot_is_read_only_allowed() -> None:
 
     assert decision.allowed is True
     assert decision.requires_confirmation is False
+
+
+def test_patrol_and_mock_pick_require_confirmation() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor()
+
+    patrol = supervisor.evaluate(parser.parse("patrulla la ruta de inspeccion"))
+    pick = supervisor.evaluate(parser.parse("recoge la muestra del marcador aruco 23"))
+
+    assert patrol.allowed is True
+    assert patrol.requires_confirmation is True
+    assert pick.allowed is True
+    assert pick.requires_confirmation is True

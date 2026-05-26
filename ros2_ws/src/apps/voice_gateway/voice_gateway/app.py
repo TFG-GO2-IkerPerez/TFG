@@ -55,7 +55,7 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
     {
         "action": "go_to_pose",
         "target": "base",
-        "examples": ["navega a x 1 y 2", "ve a punto 1 2"],
+        "examples": ["navega a x 1 y 2", "ve a la zona de inspeccion"],
         "safety": "requires_confirmation",
         "adapter": "nav2/NavigateToPose",
     },
@@ -74,11 +74,53 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "adapter": "aruco_pose_to_nav2_goal",
     },
     {
+        "action": "patrol_route",
+        "target": "base",
+        "examples": ["patrulla la ruta de inspeccion", "haz una ronda de seguridad"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/sequential_NavigateToPose",
+    },
+    {
         "action": "inspect_marker",
         "target": "task",
         "examples": ["inspecciona el marcador 23"],
         "safety": "requires_confirmation",
         "adapter": "aruco_pose_to_moveit_basic_inspection",
+    },
+    {
+        "action": "pick_marker_object",
+        "target": "task",
+        "examples": ["recoge la muestra del marcador aruco 23"],
+        "safety": "requires_confirmation",
+        "adapter": "aruco_pose_to_moveit_basic_pick_mock",
+    },
+    {
+        "action": "arm_ready",
+        "target": "arm",
+        "examples": ["prepara brazo"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "arm_stow",
+        "target": "arm",
+        "examples": ["recoge brazo"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "gripper_open",
+        "target": "arm",
+        "examples": ["abre pinza"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "gripper_close",
+        "target": "arm",
+        "examples": ["cierra pinza"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
     },
     {
         "action": "take_snapshot",
@@ -201,7 +243,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.voice-demo",
+            "version": "2026.05.simulation-contract-v2",
             "default_mode": mode_name,
             "actions": ACTION_CONTRACT,
             "safety": {
@@ -209,6 +251,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "arm": "requires_confirmation",
                 "navigation": "requires_confirmation",
                 "vision_read_only": "allowed",
+                "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
             },
         }
 

@@ -60,6 +60,7 @@ def collect_doctor_report(
     base_url: str,
     *,
     require_gateway: bool = False,
+    require_ros_environment: bool = False,
     require_cyclonedds_uri: bool = False,
 ) -> dict[str, object]:
     resolved_repo_root = repo_root()
@@ -147,16 +148,32 @@ def collect_doctor_report(
     _append_check(
         checks,
         name="rmw_implementation",
-        status="PASS" if rmw_value else "WARN",
-        detail=rmw_value or "Missing RMW_IMPLEMENTATION",
+        status="PASS" if rmw_value else ("WARN" if require_ros_environment else "SKIP"),
+        detail=(
+            rmw_value
+            or (
+                "Missing RMW_IMPLEMENTATION for ROS-focused validation"
+                if require_ros_environment
+                else "Not exported in base host validation; loaded by ROS scenario scripts"
+            )
+        ),
     )
 
     ros_domain_id = os.environ.get("ROS_DOMAIN_ID") or env_map.get("ROS_DOMAIN_ID", "")
     _append_check(
         checks,
         name="ros_domain_id",
-        status="PASS" if ros_domain_id else "WARN",
-        detail=ros_domain_id or "Missing ROS_DOMAIN_ID",
+        status="PASS"
+        if ros_domain_id
+        else ("WARN" if require_ros_environment else "SKIP"),
+        detail=(
+            ros_domain_id
+            or (
+                "Missing ROS_DOMAIN_ID for ROS-focused validation"
+                if require_ros_environment
+                else "Not exported in base host validation; selected per scenario"
+            )
+        ),
     )
 
     cyclonedds_uri = os.environ.get("CYCLONEDDS_URI") or env_map.get(
@@ -309,6 +326,11 @@ def main() -> int:
         help="Mark gateway health as WARN when the Voice Gateway is not reachable.",
     )
     parser.add_argument(
+        "--require-ros-environment",
+        action="store_true",
+        help="Mark missing RMW_IMPLEMENTATION and ROS_DOMAIN_ID as WARN.",
+    )
+    parser.add_argument(
         "--require-cyclonedds-uri",
         action="store_true",
         help="Mark missing CYCLONEDDS_URI as WARN for DDS-focused validation.",
@@ -324,6 +346,7 @@ def main() -> int:
         args.profile,
         args.base_url,
         require_gateway=args.require_gateway,
+        require_ros_environment=args.require_ros_environment,
         require_cyclonedds_uri=args.require_cyclonedds_uri,
     )
     output_dir = Path(args.output_dir)

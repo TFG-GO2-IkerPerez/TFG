@@ -60,12 +60,16 @@ class SafetySupervisor:
                 reason="Las acciones del brazo requieren confirmacion humana.",
             )
 
-        if command.action in {CommandAction.INSPECT, CommandAction.INSPECT_MARKER}:
+        if command.action in {
+            CommandAction.INSPECT,
+            CommandAction.INSPECT_MARKER,
+            CommandAction.PICK_MARKER_OBJECT,
+        }:
             return SafetyDecision(
                 allowed=True,
                 requires_confirmation=True,
                 safety_level="confirm",
-                reason="La inspeccion debe confirmarse antes de ejecutar hardware real.",
+                reason="La tarea de percepcion/manipulacion debe confirmarse antes de ejecutar hardware real.",
             )
 
         return SafetyDecision(allowed=True)
@@ -156,6 +160,14 @@ class SafetySupervisor:
                 requires_confirmation=True,
                 safety_level="confirm",
                 reason="La aproximacion a marcador requiere confirmacion humana.",
+            )
+
+        if command.action == CommandAction.PATROL_ROUTE:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="La patrulla autonoma requiere confirmacion humana.",
             )
 
         return SafetyDecision(allowed=True)

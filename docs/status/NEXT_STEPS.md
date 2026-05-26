@@ -2,13 +2,13 @@
 
 ## Prioridad inmediata
 
-1. preparar la reunion sin robot en Ubuntu con `./scripts/run_voice_nav2_demo.sh --backend whisper`,
+1. abrir `~/Desktop/V2 visualizacion/00 Lanzar demo Voz Nav2` en el escritorio Ubuntu para la reunion sin robot,
 2. compartir navegador `http://127.0.0.1:8000/demo` junto a RViz2/Gazebo,
 3. ensenar `/api/action-contract` y `var/mock_reports/latest.json`,
-4. explicar que `go_to_pose`, `approach_marker` e `inspect_marker` son contrato estable para Nav2/ArUco/MoveIt,
+4. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
 5. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
 6. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
-7. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate`,
+7. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`,
 8. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
 9. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
@@ -17,6 +17,7 @@
 - seguir usando Windows para campanas mock, release y bundles,
 - usar `run_voice_demo.ps1` como demo publica de reunion,
 - usar `run_voice_nav2_demo.sh` cuando se quiera ensenar simulacion real en RViz/Gazebo,
+- ejecutar `configure_ros_sim_network.sh --auto` una vez por host o tras cambiar de interfaz para permitir descubrimiento CycloneDDS de RViz en el dominio de simulacion,
 - usar `professor_voice_demo` como campania especifica de voz/simulacion,
 - usar `professor_visual_demo_text` cuando el backend ASR sea `whisper` u `openai`,
 - conservar `validate_repo` como validacion base,
@@ -24,6 +25,7 @@
 - usar `doctor_bootstrap_ready.sh` como validacion Linux corta,
 - usar `rosbag_record.sh`, `rosbag_info.sh` y `rosbag_play.sh` como capa minima de evidencia ROS en Ubuntu,
 - usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
+- usar `doctor_gazebo_factory_service.sh`, `smoke_voice_nav2_motion.sh` y `smoke_voice_nav2_contract.sh` como evidencia del banco integrado,
 - usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
 - usar `doctor_tailscale_access.sh` como evidencia VPN, aceptando `WARN/PENDING` si no hay login,
 - usar `preflight_go2_ethernet.sh` como evidencia de interfaz Ethernet, CycloneDDS y descubrimiento ROS2 del Go2,
@@ -34,7 +36,7 @@
 ## Bloque de laboratorio inmediato
 
 - host Ubuntu nativo ya preparado y estable,
-- GUI local validada con `rviz2` y `Gazebo/gz`,
+- GUI local lanzable desde `V2 visualizacion`; volver a comprobarla en la maquina/pantalla de la reunion,
 - primera bag `rosbag2` grabada y reproducida,
 - preflight DDS ejecutado,
 - interfaz de CycloneDDS fijada si hace falta,

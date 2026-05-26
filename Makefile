@@ -1,4 +1,4 @@
-.PHONY: bootstrap build dev-up sim-up sim-scenarios voice-demo voice-nav2-demo voice-nav2-stop voice-nav2-smoke voice-nav2-desktop voice-up whisper-up vosk-up openai-up hw-up release-up release-validate release-validate-cold hw-release-up cold-reset down test shell
+.PHONY: bootstrap build dev-up sim-up sim-scenarios voice-demo voice-nav2-demo voice-nav2-stop voice-nav2-smoke voice-nav2-contract-smoke voice-nav2-desktop voice-up whisper-up vosk-up openai-up hw-up release-up release-validate release-validate-cold hw-release-up cold-reset down test shell
 
 bootstrap:
 	./scripts/bootstrap_dev.sh
@@ -26,6 +26,9 @@ voice-nav2-stop:
 
 voice-nav2-smoke:
 	bash ./scripts/smoke_voice_nav2_motion.sh
+
+voice-nav2-contract-smoke:
+	bash ./scripts/smoke_voice_nav2_contract.sh
 
 voice-nav2-desktop:
 	bash ./scripts/install_v2_visualizacion_desktop.sh

@@ -69,6 +69,11 @@ class MockHardwareRuntime:
             self.base_state["near_marker_id"] = marker_id
             self.base_state["moving"] = False
             self.vision_state["last_marker_id"] = marker_id
+        elif command.action == CommandAction.PATROL_ROUTE:
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {
+                "route_name": command.parameters.get("route_name", "inspection")
+            }
         elif command.action == CommandAction.STOP:
             self.base_state["moving"] = False
         elif command.action == CommandAction.ARM_READY:
@@ -91,6 +96,13 @@ class MockHardwareRuntime:
             self.base_state["moving"] = False
             self.vision_state["last_marker_id"] = marker_id
             self.vision_state["last_inspection"] = f"marker:{marker_id}"
+        elif command.action == CommandAction.PICK_MARKER_OBJECT:
+            marker_id = command.parameters.get("marker_id")
+            self.arm_state["pose"] = "pick"
+            self.arm_state["gripper_open"] = False
+            self.base_state["near_marker_id"] = marker_id
+            self.vision_state["last_marker_id"] = marker_id
+            self.vision_state["last_inspection"] = f"picked_mock_marker:{marker_id}"
         elif command.action == CommandAction.TAKE_SNAPSHOT:
             camera = str(command.parameters.get("camera", "front"))
             if camera == "external":
@@ -134,8 +146,12 @@ class MockHardwareRuntime:
             return "nav2/NavigateToPose(home)"
         if command.action == CommandAction.APPROACH_MARKER:
             return "aruco_pose -> nav2/NavigateToPose"
+        if command.action == CommandAction.PATROL_ROUTE:
+            return "nav2/NavigateThroughPoses"
         if command.action == CommandAction.INSPECT_MARKER:
             return "aruco_pose -> d1_basic_grasp_or_inspect"
+        if command.action == CommandAction.PICK_MARKER_OBJECT:
+            return "aruco_pose -> moveit/basic_pick_mock"
         if command.action == CommandAction.TAKE_SNAPSHOT:
             return "camera/image_raw -> snapshot"
         if command.target.value == "arm":

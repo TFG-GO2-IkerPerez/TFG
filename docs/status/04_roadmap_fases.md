@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-21**.
+Estado revisado el **2026-05-26**.
 
 ## Resumen ejecutivo honesto
 
@@ -10,27 +10,27 @@ Estado revisado el **2026-05-21**.
 - El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas oficiales ya es gobernable.
 - El simulador oficial inmediato sigue siendo el stack mock contractual.
 - El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
-- El bloque de voz queda ampliado para reunion sin robot con acciones de navegacion simulada, vision, ArUco y brazo basico.
+- El bloque de voz queda integrado con TurtleBot3/Nav2: la base se mueve en Gazebo y vision/ArUco/brazo quedan como interfaces mock visibles y sustituibles.
 - Ubuntu 22.04 nativo ya no esta solo "preparado": queda con base fria portable, orquestador caliente, ROS base, Gazebo, `rosbag2`, Nav2/MoveIt/ArUco, doctors y bundle.
 - `hw-release`, `Go2W` y `D1` siguen fuera de cierre hasta prueba fisica.
 
 ## Fase actual
 
-Fase actual: **host Ubuntu nativo cerrado como workstation ROS/simulacion portable, sin hardware real**.
+Fase actual: **banco funcional HRI + Nav2 validado en simulacion ROS sobre Ubuntu nativo, sin hardware real**.
 
 Esto significa:
 
 - el flujo HRI temprano ya es repetible;
 - el stack produce campanas mock, metricas y bundles;
 - el cierre serio inmediato del host nativo ya esta hecho y es migrable;
-- el siguiente cierre serio esta en laboratorio, DDS real y robot.
+- el siguiente cierre serio esta en la presentacion visual local y, despues, en laboratorio, DDS real y robot.
 
 ## Matriz por host
 
 | Host | `dev` | `voice` | `sim` | `release` | `hw` |
 | --- | --- | --- | --- | --- | --- |
 | Windows | Validado | Validado | Validado | Validado | No homologado |
-| Ubuntu 22.04 nativo | Validado base | Validado base | Validado base | Preparado por scripts | Pendiente de validacion real |
+| Ubuntu 22.04 nativo | Validado base | Validado con gateway/ROS | Validado con Gazebo/Nav2 headless | Preparado por scripts | Pendiente de robot real |
 
 ## Fases reales
 
@@ -41,9 +41,9 @@ Esto significa:
 
 ### F1. Flujo HRI temprano
 
-- Estado: **usable y ampliado para demo**
+- Estado: **usable e integrado con navegacion real en simulacion**
 - Evidencia: parser, supervisor, `TaskManager`, gateway de texto/audio, endpoint `/api/action-contract`, campania `professor_voice_demo`, tests en verde.
-- Acciones nuevas: `go_to_pose`, `return_home`, `take_snapshot`, `approach_marker`, `inspect_marker`.
+- Acciones nuevas: `go_to_pose`, `return_home`, `patrol_route`, `take_snapshot`, `approach_marker`, `inspect_marker`, `pick_marker_object` y comandos basicos D1 mock.
 
 ### F2. Simulador contractual inmediato
 
@@ -108,7 +108,7 @@ Esto significa:
 
 ### F8. Simulacion ampliada y herramientas de robotica
 
-- Estado: **preparada por scripts y validada en host personal en modo headless**
+- Estado: **banco integrado validado funcionalmente en host personal en modo headless**
 - Alcance previsto:
   - `nav2` para planificar y ejecutar rutas sobre mapa
   - `MoveIt` para agarre basico y posicionamiento del brazo
@@ -122,8 +122,18 @@ Esto significa:
   - `smoke_moveit_basic.sh`
   - `smoke_aruco_basic.sh`
   - `install_ubuntu_desktop_launchers.sh`
+  - `run_voice_nav2_demo.sh`
+  - `configure_ros_sim_network.sh`
+  - `doctor_gazebo_factory_service.sh`
+  - `smoke_voice_nav2_motion.sh`
+  - `smoke_voice_nav2_contract.sh`
+- Evidencia del 2026-05-26:
+  - factory Gazebo inserta modelos: `PASS`
+  - objetivo de inspeccion Nav2: `1.377 m` de desplazamiento medido
+  - patrulla de alto nivel y recogida ArUco mock: `PASS`
+  - avance manual tras preempcion: `0.482 m` de desplazamiento medido
 - Politica de host: esta fase se hara en Ubuntu nativo, no en Windows como camino principal.
-- Integracion prevista con voz: `go_to_pose` y `return_home` se mapearan a Nav2 cuando se implemente el adaptador real de simulacion/robot.
+- Integracion con voz ya probada en simulacion: movimientos basicos, `go_to_pose`, `return_home` y `patrol_route` se mapean a Gazebo/Nav2; vision y D1 siguen explicitamente en mock.
 
 ### F9. Observabilidad y evidencia para memoria
 

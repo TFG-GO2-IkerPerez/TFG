@@ -48,6 +48,26 @@ def test_parse_go_to_pose() -> None:
     assert command.parameters == {"x_m": 1.0, "y_m": 2.0, "yaw_deg": 0.0}
 
 
+def test_parse_named_location_as_navigation_goal() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, ve a la zona de inspeccion")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.parameters["location_name"] == "inspection_station"
+    assert command.parameters["x_m"] == 1.0
+    assert command.parameters["y_m"] == 2.0
+
+
+def test_parse_patrol_route() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, patrulla la ruta de inspeccion")
+
+    assert command.action == CommandAction.PATROL_ROUTE
+    assert command.parameters["route_name"] == "inspection"
+
+
 def test_parse_marker_workflow_actions() -> None:
     parser = RuleIntentParser()
 
@@ -58,6 +78,16 @@ def test_parse_marker_workflow_actions() -> None:
     assert approach.parameters["marker_id"] == 23
     assert inspect.action == CommandAction.INSPECT_MARKER
     assert inspect.parameters["marker_id"] == 23
+
+
+def test_parse_pick_marker_task() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("recoge la muestra del marcador aruco 23")
+
+    assert command.action == CommandAction.PICK_MARKER_OBJECT
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["marker_id"] == 23
 
 
 def test_parse_snapshot_external_camera() -> None:

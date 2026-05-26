@@ -135,8 +135,10 @@ setup_workstation() {
   run_step "bootstrap_ubuntu_tailscale" "$repo_root/scripts/bootstrap_ubuntu_tailscale.sh" --login-timeout "$tailscale_login_timeout"
   run_step "bootstrap_ubuntu_nvidia" "$repo_root/scripts/bootstrap_ubuntu_nvidia.sh" --mode "$nvidia_mode"
   run_step "bootstrap_ubuntu_robotics_tools" "$repo_root/scripts/bootstrap_ubuntu_robotics_tools.sh"
+  run_step "configure_ros_sim_network" "$repo_root/scripts/configure_ros_sim_network.sh" --auto
   run_step "bootstrap_go2_camera_host" "$repo_root/scripts/bootstrap_go2_camera_host.sh"
   run_step "install_ubuntu_desktop_launchers" "$repo_root/scripts/install_ubuntu_desktop_launchers.sh"
+  run_step "install_v2_visualizacion_desktop" "$repo_root/scripts/install_v2_visualizacion_desktop.sh"
   run_step "configure_ros_lab_network" "$repo_root/scripts/configure_ros_lab_network.sh" --auto
   run_step "export_base_fria" "$repo_root/scripts/export_base_fria.sh"
 }
@@ -145,6 +147,7 @@ validate_workstation() {
   require_ubuntu_native
   run_step "doctor_bootstrap_ready" "$repo_root/scripts/doctor_bootstrap_ready.sh"
   run_step "doctor_ubuntu_robotics_tools" "$repo_root/scripts/doctor_ubuntu_robotics_tools.sh"
+  run_step "doctor_gazebo_factory_service" "$repo_root/scripts/doctor_gazebo_factory_service.sh" --timeout 20
   run_step "doctor_go2_camera_host" "$repo_root/scripts/doctor_go2_camera_host.sh"
   run_step "doctor_ros_lab_network" "$repo_root/scripts/doctor_ros_lab_network.sh"
   run_step "doctor_ubuntu_nvidia" "$repo_root/scripts/doctor_ubuntu_nvidia.sh"
@@ -204,6 +207,25 @@ smoke_rosbag_chatter() {
   printf '[PASS] rosbag smoke: %s\n' "$bag_path"
 }
 
+smoke_voice_nav2_bank() (
+  local demo_started="false"
+
+  cleanup_voice_demo() {
+    if [[ "${demo_started:-false}" == "true" ]]; then
+      "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+    fi
+  }
+  trap cleanup_voice_demo EXIT
+
+  "$repo_root/scripts/run_voice_nav2_demo.sh" --backend mock --headless --no-browser
+  demo_started="true"
+  "$repo_root/scripts/smoke_voice_nav2_motion.sh"
+  "$repo_root/scripts/smoke_voice_nav2_contract.sh"
+  "$repo_root/scripts/stop_voice_nav2_demo.sh"
+  demo_started="false"
+  printf '[PASS] Banco integrado voz + Gazebo/Nav2 + mocks visuales.\n'
+)
+
 smoke_workstation() {
   require_ubuntu_native
   run_step "smoke_rosbag_chatter" smoke_rosbag_chatter
@@ -211,6 +233,7 @@ smoke_workstation() {
   run_step "smoke_moveit_basic_headless" "$repo_root/scripts/smoke_moveit_basic.sh" --timeout "$smoke_timeout"
   run_step "smoke_nav2_headless" "$repo_root/scripts/smoke_nav2_sim.sh" --headless --timeout "$smoke_timeout"
   run_step "smoke_nav2_slam_headless" "$repo_root/scripts/smoke_nav2_sim.sh" --headless --slam --timeout "$smoke_timeout"
+  run_step "smoke_voice_nav2_bank" smoke_voice_nav2_bank
 
   if [[ "$gui_local" == "true" ]]; then
     if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
