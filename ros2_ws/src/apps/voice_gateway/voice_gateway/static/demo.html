@@ -40,6 +40,7 @@
               <h2 id="voice-title">Orden preparada antes de ejecutar</h2>
             </div>
             <div class="toolbar">
+              <button id="hard-stop-button" class="hard-stop-button" type="button">PARADA EXTREMA</button>
               <button id="abort-button" class="danger-button" type="button">Abort a zona segura</button>
               <button id="refresh-button" class="ghost-button" type="button">Actualizar estado</button>
               <button id="clear-button" class="ghost-button" type="button">Limpiar</button>
@@ -112,6 +113,32 @@
           </details>
 
           <details class="foldout" open>
+            <summary>Herramientas de reunion</summary>
+            <div class="tool-list">
+              <article>
+                <strong>V2 visualizacion</strong>
+                <span>Carpeta de accesos: <code>~/Desktop/V2 visualizacion</code></span>
+              </article>
+              <article>
+                <strong>02 Abrir RViz demo</strong>
+                <span>Mapa, TF, Nav2, trayectoria, estaciones, camaras y D1 mock.</span>
+              </article>
+              <article>
+                <strong>03 Abrir Gazebo cliente</strong>
+                <span>Vista 3D del mundo con TurtleBot3 y obstaculos fisicos.</span>
+              </article>
+              <article>
+                <strong>05 PARADA EXTREMA</strong>
+                <span>El mismo canal del boton rojo: stop directo sin ruta posterior.</span>
+              </article>
+              <article>
+                <strong>14 Regenerar mundo/mapa</strong>
+                <span>Ejecuta el generador determinista SDF + mapa semantico.</span>
+              </article>
+            </div>
+          </details>
+
+          <details class="foldout" open>
             <summary>Comandos de demostracion</summary>
             <div class="example-list">
               <p class="example-category">Movimiento real / Nav2</p>
@@ -137,6 +164,7 @@
               <button data-command="robot, estado">estado</button>
               <button data-command="robot, aborta emergencia a zona segura">abort seguro</button>
               <button data-command="robot para">parada</button>
+              <button id="hard-stop-example" class="hard-stop-inline" type="button">parada extrema directa</button>
             </div>
           </details>
 
@@ -158,6 +186,7 @@
               <li>Si falla <code>/odom</code>, Gazebo no tiene robot operativo.</li>
               <li>Si falta suscriptor en <code>/cmd_vel</code>, relanza la demo.</li>
               <li>Si <code>/odom</code> cambia, ajusta la vista de Gazebo/RViz2.</li>
+              <li>El boton <strong>PARADA EXTREMA</strong> envia <code>/api/emergency-stop</code> y no planifica ruta nueva.</li>
             </ol>
           </details>
         </aside>

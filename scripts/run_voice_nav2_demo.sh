@@ -430,6 +430,7 @@ else
   echo "Visualizacion: validada en modo headless; abre el launcher de escritorio para RViz/Gazebo"
 fi
 echo "Logs:      $log_dir"
+echo "Stop duro: ./scripts/emergency_stop_sim.sh"
 echo "Parar:     ./scripts/stop_voice_nav2_demo.sh"
 
 if [[ "$open_browser" == "yes" && "$gui" == "yes" ]]; then

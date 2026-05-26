@@ -70,7 +70,9 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Voz, confirmacion y simulacion ROS" in html
     assert "Flujo HRI" in html
     assert "Comandos de demostracion" in html
+    assert "Herramientas de reunion" in html
     assert "Confirmar y ejecutar en simulador" in html
+    assert "PARADA EXTREMA" in html
     assert "data-command" in html
 
 
@@ -201,6 +203,26 @@ def test_metrics_and_diagnostics_endpoints(tmp_path: Path) -> None:
     assert bundle_response.status_code == 404
 
 
+def test_emergency_stop_endpoint_executes_plain_stop(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/emergency-stop")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "stop"
+    assert payload["outcome"]["executed"] is True
+    assert payload["emergency_stop"]["kind"] == "hard_stop"
+    assert payload["emergency_stop"]["safe_zone_navigation_started"] is False
+    assert payload["emergency_stop"]["direct_zero_twist_published"] is False
+
+    metrics_response = client.get("/api/metrics")
+    assert metrics_response.status_code == 200
+    metrics_payload = metrics_response.json()
+    assert metrics_payload["by_action"]["stop"] == 1
+    assert metrics_payload["by_source"]["demo_hard_stop"] == 1
+
+
 def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -221,8 +243,9 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.simulation-contract-v4"
+    assert payload["version"] == "2026.05.simulation-contract-v5"
     assert payload["safety"]["unknown"] == "blocked"
+    assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
 
 

@@ -285,6 +285,7 @@ textarea {
 .execute-button,
 .ghost-button,
 .danger-button,
+.hard-stop-button,
 .example-list button,
 .links a {
   min-height: 44px;
@@ -312,6 +313,27 @@ textarea {
   background: var(--danger);
   border-color: var(--danger);
   color: white;
+}
+
+.hard-stop-button {
+  min-width: 168px;
+  min-height: 48px;
+  background: #c51f1a;
+  border-color: #9d1612;
+  color: white;
+  box-shadow: 0 0 0 3px rgba(197, 31, 26, 0.16);
+}
+
+.hard-stop-button:hover,
+.hard-stop-inline:hover {
+  transform: translateY(-1px);
+  border-color: #6f0f0c;
+}
+
+.hard-stop-inline {
+  background: var(--danger-soft) !important;
+  border-color: var(--danger) !important;
+  color: var(--danger) !important;
 }
 
 .execute-button:disabled {
@@ -419,6 +441,29 @@ textarea {
   gap: 8px;
   padding: 10px;
   border-top: 1px solid var(--line);
+}
+
+.tool-list {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.tool-list article {
+  min-height: 60px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 4px;
+}
+
+.tool-list span {
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.35;
 }
 
 .environment-item {

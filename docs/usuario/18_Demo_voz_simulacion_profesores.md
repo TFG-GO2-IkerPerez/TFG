@@ -34,7 +34,9 @@ El panel web muestra:
 - parametros extraidos;
 - decision de seguridad;
 - entorno conocido por HRI;
+- bloque `Herramientas de reunion` con los accesos que viven en `~/Desktop/V2 visualizacion`;
 - boton explicito para confirmar y ejecutar;
+- boton rojo `PARADA EXTREMA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
 
 RViz2/Gazebo muestran:
@@ -48,6 +50,9 @@ RViz2/Gazebo muestran:
 - brazo D1 mock y estado de agarre;
 - camaras frontal y externa mock como topics ROS de imagen.
 - geofence software, velocity clamp y estado de abort seguro.
+- parada extrema directa: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
+
+RViz usa etiquetas cortas (`Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40`) para evitar solapes. Los nombres largos y la semantica completa quedan en el panel web, `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`.
 
 ## Donde hacerla
 
@@ -114,6 +119,14 @@ Para parar:
 ./scripts/stop_voice_nav2_demo.sh
 ```
 
+Para cortar movimiento sin desmontar la demo:
+
+```bash
+./scripts/emergency_stop_sim.sh
+```
+
+El endpoint `POST /api/emergency-stop` intenta publicar `geometry_msgs/msg/Twist` cero en `/cmd_vel` desde el gateway ROS y despues envia la accion `stop` al orquestador HRI. El script `emergency_stop_sim.sh` repite ese corte desde fuera del navegador como segunda capa. No equivale a `emergency_abort_to_safe_zone`: no ordena navegar a la zona segura despues de detener.
+
 Para validar que una orden realmente mueve el robot simulado:
 
 ```bash
@@ -150,6 +163,13 @@ Para comprobar que el mundo semantico se regenera de forma determinista:
 ./scripts/smoke_tfg_semantic_world.sh
 ```
 
+La herramienta de generacion no es una aplicacion grafica. Es el script reproducible `tools/sim_world_generator.py`, invocado por `scripts/generate_tfg_semantic_world.sh`. Genera:
+
+- `config/gazebo/tfg_demo_stations.sdf`;
+- `config/maps/tfg_semantic_demo.yaml`;
+- `config/maps/tfg_semantic_demo.pgm`;
+- `config/maps/tfg_semantic_demo_metadata.json`.
+
 ## Carpeta de escritorio `V2 visualizacion`
 
 Para la reunion, la ruta mas simple es instalar los accesos directos preparados:
@@ -169,14 +189,21 @@ Esto crea `~/Desktop/V2 visualizacion` con:
 
 - `00 Lanzar demo Voz Nav2`: arranca panel, Gazebo, RViz2, Nav2 y adaptador HRI.
 - `01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
-- `02 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
-- `03 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
-- `04 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
-- `05 Smoke catalogo acciones`: audita las 23 acciones permitidas del contrato HRI.
-- `06 Smoke mundo semantico`: valida generacion SDF/mapa.
-- `07 Abrir logs`: abre `var/voice_nav2_demo/latest`.
-- `08 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
-- `09 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
+- `02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
+- `03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
+- `04 Abrir visualizadores`: abre RViz2 y Gazebo si se cerraron las ventanas.
+- `05 PARADA EXTREMA`: envia `/api/emergency-stop` y `Twist` cero en `/cmd_vel`, sin ruta posterior.
+- `06 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
+- `07 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
+- `08 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
+- `09 Smoke catalogo acciones`: audita las 23 acciones permitidas del contrato HRI.
+- `10 Smoke mundo semantico`: valida generacion SDF/mapa.
+- `11 Abrir logs`: abre `var/voice_nav2_demo/latest`.
+- `12 Estado ROS demo`: muestra servicios, topicos y estado publicado por el adaptador.
+- `13 Parar demo`: cierra Docker, Gazebo, RViz2, Nav2 y procesos auxiliares.
+- `14 Regenerar mundo y mapa`: ejecuta `scripts/generate_tfg_semantic_world.sh` y `smoke_tfg_semantic_world.sh`.
+- `15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
+- `16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
 
 Orden recomendado durante la presentacion:
 
@@ -184,10 +211,13 @@ Orden recomendado durante la presentacion:
 2. esperar literalmente a `[PASS] Demo lista`;
 3. abrir o traer al frente navegador, Gazebo y RViz2;
 4. usar el panel de voz;
-5. si algo no se ve, ejecutar `02 Smoke movimiento` y `03 Smoke contrato visual`;
-6. si quieres evidencia fuerte de seguridad, ejecutar `04 Smoke stress seguridad`;
-7. si quieres ensenar auditoria de alcance, ejecutar `05 Smoke catalogo acciones`;
-8. cerrar con `09 Parar demo`.
+5. si una ventana se cierra, reabrirla con `02`, `03` o `04`;
+6. si quieres cortar una accion sin apagar todo, pulsar `05 PARADA EXTREMA` o el boton rojo de la web;
+7. si algo no se ve, ejecutar `06 Smoke movimiento` y `07 Smoke contrato visual`;
+8. si quieres evidencia fuerte de seguridad, ejecutar `08 Smoke stress seguridad`;
+9. si quieres ensenar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
+10. si quieres ensenar la herramienta de generacion, abrir `14 Regenerar mundo y mapa`;
+11. cerrar con `13 Parar demo`.
 
 Si solo quieres validar sin abrir GUI:
 
@@ -272,6 +302,7 @@ Acciones ya contempladas:
 - `patrol_hazardous_zones`: ruta compuesta por inspeccion critica, vertido peligroso, laberinto y zona segura con dwell-time acotado.
 - `explore_environment`: ruta semantica de exploracion mock; sustituible por Frontier-Based Exploration real.
 - `emergency_abort_to_safe_zone`: preempcion prioritaria, STOP y navegacion a zona segura.
+- `/api/emergency-stop`: parada extrema directa; usa `stop`, cancela flujo y no planifica ruta nueva.
 - `inspect_hazard_zone`: navegacion a vertido peligroso e inspeccion visual mock.
 - `go_to_charging_station`: navegacion a la zona de carga de bateria.
 - `find_visual_target`: busqueda visual mock de objetivo amarillo y aproximacion por Nav2.
@@ -430,7 +461,8 @@ Secuencia recomendada:
 8. Di "robot, captura camara externa"; ensena el topic mock que mantiene estable la interfaz de percepcion.
 9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
 10. Di "robot, aborta emergencia a zona segura" durante una patrulla para ensenar preempcion.
-11. Di "robot para" para cerrar con una orden segura.
+11. Pulsa `PARADA EXTREMA` para ensenar el canal de corte inmediato sin ruta posterior.
+12. Di "robot para" para cerrar con una orden segura.
 
 ## Guion para explicar a profesores
 

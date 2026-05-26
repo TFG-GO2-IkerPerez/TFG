@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import time
 
 try:
+    from geometry_msgs.msg import Twist
     import rclpy
     from go2_d1_interfaces.srv import SubmitHighLevelCommand
 except ImportError as exc:  # pragma: no cover - exercised only in ROS-capable envs
@@ -79,6 +81,30 @@ class RosOrchestratorClient:
                     "message": response.message,
                 },
             }
+        finally:
+            node.destroy_node()
+            if init_here and rclpy.ok():
+                rclpy.shutdown()
+
+    def publish_zero_twist(self, *, topic: str = "/cmd_vel", pulses: int = 5) -> bool:
+        if rclpy is None:
+            raise RuntimeError(
+                "ROS mode requested but rclpy/geometry_msgs are not available in this environment."
+            ) from _ROS_IMPORT_ERROR
+
+        init_here = not rclpy.ok()
+        if init_here:
+            rclpy.init()
+
+        node = rclpy.create_node("voice_gateway_hard_stop_publisher")
+        try:
+            publisher = node.create_publisher(Twist, topic, 10)
+            time.sleep(0.15)
+            for _ in range(max(1, pulses)):
+                publisher.publish(Twist())
+                rclpy.spin_once(node, timeout_sec=0.02)
+                time.sleep(0.04)
+            return True
         finally:
             node.destroy_node()
             if init_here and rclpy.ok():

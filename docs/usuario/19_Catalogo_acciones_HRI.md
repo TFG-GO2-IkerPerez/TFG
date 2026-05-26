@@ -11,6 +11,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - La navegacion autonoma requiere confirmacion humana.
 - El geofence bloquea objetivos fuera del area permitida.
 - El abort a zona segura esta permitido siempre como accion prioritaria.
+- La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
 - El robot real Go2/D1 no se toca en esta fase.
 
 ## Movimiento directo
@@ -75,6 +76,8 @@ El gateway expone tambien `/api/environment` y `/api/update-environment`. El nod
 |---|---|---|---|---|
 | `report_status` | `robot, estado` | lectura de estado runtime | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
 | `emergency_abort_to_safe_zone` | `robot, aborta emergencia a zona segura` | cancela cola, STOP y Nav2 a zona segura | prioridad maxima | `smoke_voice_nav2_stress.sh` |
+
+Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `05 PARADA EXTREMA`. El endpoint intenta publicar `Twist` cero en `/cmd_vel` y fuerza la accion `stop`; el script `scripts/emergency_stop_sim.sh` repite el pulso cero desde fuera del contenedor en el dominio de simulacion. Este canal es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener.
 
 ## Validacion
 

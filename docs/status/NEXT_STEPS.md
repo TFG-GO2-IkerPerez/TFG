@@ -4,13 +4,15 @@
 
 1. abrir `~/Desktop/V2 visualizacion/00 Lanzar demo Voz Nav2` en el escritorio Ubuntu para la reunion sin robot,
 2. compartir navegador `http://127.0.0.1:8000/demo` junto a RViz2/Gazebo,
-3. ensenar `/api/action-contract` y `var/mock_reports/latest.json`,
-4. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
-5. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
-6. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
-7. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
-8. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
-9. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+3. tener visible el boton rojo `PARADA EXTREMA` y explicar que no planifica ruta nueva,
+4. ensenar `V2 visualizacion/14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
+5. ensenar `/api/action-contract` y `var/mock_reports/latest.json`,
+6. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
+7. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
+8. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
+9. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
+10. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
+11. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
@@ -27,6 +29,7 @@
 - usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
 - usar `doctor_gazebo_factory_service.sh`, `smoke_voice_nav2_motion.sh` y `smoke_voice_nav2_contract.sh` como evidencia del banco integrado,
 - usar `smoke_voice_nav2_action_catalog.sh` como auditoria del contrato completo de acciones HRI,
+- usar `scripts/emergency_stop_sim.sh` o `V2 visualizacion/05 PARADA EXTREMA` como corte directo durante la demo,
 - usar `smoke_tfg_semantic_world.sh` como evidencia de que el SDF y el mapa semantico se pueden regenerar de forma determinista,
 - usar `smoke_voice_nav2_stress.sh` como evidencia de hardening: geofence, abort prioritario, saturacion semantica, objetivo encerrado y `rosbag2`,
 - usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
@@ -56,6 +59,7 @@
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
 - sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
+- mapear la parada extrema a un canal de seguridad real del Go2/D1 antes de permitir cualquier movimiento hardware;
 - mover el geofence de demostracion a limites reales del laboratorio;
 - validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;
 - grabar bags reales con `/tf`, `/odom`, video, estado del robot y comandos HRI.

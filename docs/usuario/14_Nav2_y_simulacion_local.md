@@ -149,12 +149,15 @@ El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario
 
 - escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`, generado por `tools/sim_world_generator.py`, con zonas semanticas, props locales y obstaculos fisicos;
 - mapa semantico regenerable: `config/maps/tfg_semantic_demo.yaml` y `config/maps/tfg_semantic_demo.pgm`;
+- metadata del mapa: `config/maps/tfg_semantic_demo_metadata.json`, con nombres largos, codigos cortos y coordenadas;
 - vista RViz2: `config/rviz/voice_nav2_sim_demo.rviz`;
 - fallback RViz software: `config/rviz/voice_nav2_sim_demo_software.rviz`, seleccionado automaticamente con `llvmpipe`;
 - movimiento real de la base en Gazebo mediante `/cmd_vel` y Nav2;
 - topics visuales de interfaces futuras: `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states`, `/tfg/sim_demo/front_camera/image_raw` y `/tfg/sim_demo/external_camera/image_raw`.
 
 Ambos topics de camara mock se cargan visibles en RViz. En equipos sin aceleracion, el perfil software quita solo `Map` y `Costmap` raster para evitar el warning GLSL de `llvmpipe`; Gazebo y los marcadores/TF/trayectoria siguen mostrando la actuacion.
+
+RViz muestra etiquetas cortas para que la vista no se sature: `Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40` y codigos `OBS-*` para obstaculos. La descripcion larga queda en `/api/environment` y en la metadata generada; no debe duplicarse toda como texto flotante porque tapa el mapa.
 
 El preflight de TurtleBot3 acepta la demo cuando ROS ve publisher en `/odom` y subscriber en `/cmd_vel`. Esto evita falsos fallos de arranque en equipos lentos donde `ros2 topic echo --once /odom` tarda mas que el discovery DDS aunque Gazebo ya haya cargado el plugin diferencial.
 
@@ -177,6 +180,15 @@ La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar
 
 El mapa semantico generado se versiona para auditar etiquetas y obstaculos. La demo Nav2 usa por defecto el mapa oficial de TurtleBot3 porque `world_only.model` contiene geometria base propia que AMCL necesita para localizarse de forma estable. Si se quiere probar el mapa generado como experimento, se puede lanzar con `TFG_NAV_MAP=~/TFG/TFG/config/maps/tfg_semantic_demo.yaml`, pero no es la ruta oficial de demostracion hasta generar un mundo Gazebo completo que sustituya tambien `world_only.model`.
 
+Para regenerar mundo y mapa:
+
+```bash
+./scripts/generate_tfg_semantic_world.sh
+./scripts/smoke_tfg_semantic_world.sh
+```
+
+En escritorio, esos pasos estan agrupados en `~/Desktop/V2 visualizacion/14 Regenerar mundo y mapa`.
+
 Tambien quedan preparados dos nodos opcionales, no lanzados por defecto:
 
 - `active_exploration_node`: algoritmo Frontier-Based Exploration sobre `/map` y cliente Nav2 `NavigateToPose`;
@@ -193,6 +205,7 @@ El adaptador HRI aplica una capa defensiva antes de publicar comandos manuales:
 - `velocity clamp` conservador antes de publicar `/cmd_vel`, simulando restricciones por estabilidad del Go2 con brazo D1;
 - preempcion de objetivos Nav2 incompatibles;
 - `emergency_abort_to_safe_zone`, que cancela colas, publica STOP y planifica a zona segura.
+- parada extrema directa con `/api/emergency-stop` y `scripts/emergency_stop_sim.sh`, que usa la accion `stop` y no inicia una ruta nueva.
 
 La velocidad de Nav2 se mantiene controlada por sus parametros oficiales. Si en una fase posterior se necesita limitar todo el canal Nav2, el diseno correcto sera separar `/cmd_vel_raw -> velocity_clamper -> /cmd_vel`.
 
@@ -209,6 +222,14 @@ Validacion no grafica del mismo contrato:
 El primer smoke exige un desplazamiento bidimensional entre `0.40` y `0.70 m` en `/odom` para la orden de medio metro. El adaptador detiene avances y giros por feedback odometrico con timeout de seguridad, no por velocidad de renderizado. El segundo exige camaras/brazo/escenario vivos, mide una navegacion nombrada, comprueba una patrulla y completa una aproximacion Nav2 con recogida ArUco/D1 mock. El tercero audita todas las acciones permitidas del contrato HRI. El cuarto estresa geofence, abort prioritario, rachas de ordenes contradictorias, objetivo encerrado y grabacion `rosbag2`. El quinto valida generacion determinista de SDF y mapa sin GUI.
 
 El adaptador impide que se ejecuten ordenes incompatibles a la vez: un avance manual o un nuevo objetivo cancela el objetivo Nav2 previo antes de despachar la nueva accion. El launcher deja los procesos desacoplados del terminal, por lo que RViz/Gazebo siguen activos al abrir la interfaz o un smoke desde otra terminal.
+
+Si necesitas cortar una accion durante la demo sin apagar Gazebo/Nav2:
+
+```bash
+./scripts/emergency_stop_sim.sh
+```
+
+El endpoint del gateway intenta publicar `Twist` cero en `/cmd_vel` y enviar `stop` al orquestador HRI. El script llama a ese endpoint y ademas repite varios pulsos `Twist` cero desde fuera del contenedor dentro de `ROS_DOMAIN_ID=42`. Es un mecanismo de demostracion/simulacion; antes de usarlo como parada hardware real debe mapearse al canal de seguridad validado del Go2/D1 con los profesores.
 
 Tras cambiar codigo del gateway, reconstruye la imagen una vez:
 

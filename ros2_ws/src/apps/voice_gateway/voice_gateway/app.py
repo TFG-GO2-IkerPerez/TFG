@@ -356,7 +356,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.simulation-contract-v4",
+            "version": "2026.05.simulation-contract-v5",
             "default_mode": mode_name,
             "actions": ACTION_CONTRACT,
             "dynamic_environment": {
@@ -371,6 +371,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "navigation": "requires_confirmation",
                 "geofence": "software_polygon_blocks_outside_goals",
                 "velocity_clamp": "manual_cmd_vel_limited_before_publish",
+                "hard_stop": "priority_endpoint_posts_stop_without_safe_zone_motion",
+                "hard_stop_endpoint": "/api/emergency-stop",
                 "emergency_abort": "priority_preempt_to_safe_zone",
                 "vision_read_only": "allowed",
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
@@ -603,6 +605,144 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
         metrics_store.record_command(
             source=request.source,
+            mode=mode_name,
+            action=_label_value(payload["command"].get("action")),
+            requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
+            error_code=None,
+            durations=durations,
+        )
+        return payload
+
+    @app.post("/api/emergency-stop")
+    async def emergency_stop() -> dict[str, object]:
+        """Priority stop path for the demo UI.
+
+        This intentionally uses the plain `stop` action, not the safe-zone abort,
+        so it does not start a new navigation after cutting motion.
+        """
+        command_id = build_command_id()
+        total_started_at = perf_counter()
+        stop_text = "robot para"
+        source = "demo_hard_stop"
+        if ros_client is not None:
+            direct_zero_twist_published = False
+            direct_zero_twist_error: str | None = None
+            try:
+                direct_zero_twist_published = ros_client.publish_zero_twist()
+            except RuntimeError as exc:
+                direct_zero_twist_error = str(exc)
+            try:
+                execution_started_at = perf_counter()
+                payload = ros_client.submit_text_command(
+                    text=stop_text,
+                    source=source,
+                    auto_confirm=True,
+                )
+                execution_seconds = perf_counter() - execution_started_at
+            except RuntimeError as exc:
+                durations = _round_durations(
+                    total_seconds=perf_counter() - total_started_at,
+                )
+                activity_store.record_event(
+                    run_id=run_id,
+                    command_id=command_id,
+                    mode=mode_name,
+                    input_type="text",
+                    source=source,
+                    auto_confirm=True,
+                    request_size_bytes=len(stop_text.encode("utf-8")),
+                    durations=durations,
+                    error_code="ros_service_error",
+                    error=str(exc),
+                )
+                metrics_store.record_command(
+                    source=source,
+                    mode=mode_name,
+                    action="stop",
+                    requires_confirmation=False,
+                    error_code="ros_service_error",
+                    durations=durations,
+                )
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+            durations = _round_durations(
+                execution_seconds=execution_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
+            activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
+                input_type="text",
+                source=source,
+                auto_confirm=True,
+                request_size_bytes=len(stop_text.encode("utf-8")),
+                transcription=payload.get("transcription"),
+                command=payload.get("command"),
+                outcome=payload.get("outcome"),
+                outcome_summary=_outcome_summary(payload.get("outcome")),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source=source,
+                mode=mode_name,
+                action=_label_value(payload["command"].get("action")),
+                requires_confirmation=bool(
+                    payload["outcome"].get("requires_confirmation")
+                ),
+                error_code=None,
+                durations=durations,
+            )
+            payload["emergency_stop"] = {
+                "kind": "hard_stop",
+                "safe_zone_navigation_started": False,
+                "direct_zero_twist_published": direct_zero_twist_published,
+                "direct_zero_twist_error": direct_zero_twist_error,
+            }
+            return payload
+
+        parsing_started_at = perf_counter()
+        command = parser.parse(stop_text, source=source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        execution_started_at = perf_counter()
+        outcome = task_manager.handle_command(command, auto_confirm=True)
+        execution_seconds = perf_counter() - execution_started_at
+        payload = {
+            "transcription": {
+                "backend": "text",
+                "transcript": stop_text,
+                "language": resolved_settings.language,
+            },
+            "command": _dump_model(command),
+            "outcome": _dump_model(outcome),
+            "emergency_stop": {
+                "kind": "hard_stop",
+                "safe_zone_navigation_started": False,
+                "direct_zero_twist_published": False,
+                "direct_zero_twist_error": "mock_runtime_without_ros_publisher",
+            },
+        }
+        durations = _round_durations(
+            parsing_seconds=parsing_seconds,
+            execution_seconds=execution_seconds,
+            total_seconds=perf_counter() - total_started_at,
+        )
+        activity_store.record_event(
+            run_id=run_id,
+            command_id=command_id,
+            mode=mode_name,
+            input_type="text",
+            source=source,
+            auto_confirm=True,
+            request_size_bytes=len(stop_text.encode("utf-8")),
+            transcription=payload["transcription"],
+            command=payload["command"],
+            outcome=payload["outcome"],
+            outcome_summary=_outcome_summary(payload["outcome"]),
+            durations=durations,
+        )
+        metrics_store.record_command(
+            source=source,
             mode=mode_name,
             action=_label_value(payload["command"].get("action")),
             requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),

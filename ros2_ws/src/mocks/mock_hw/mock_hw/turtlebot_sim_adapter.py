@@ -765,12 +765,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         markers.append(geofence)
 
         geofence_label = self._make_marker(2, "geofence_label", Marker.TEXT_VIEW_FACING)
-        geofence_label.pose.position.x = GEOFENCE_BOUNDS["min_x"] + 0.35
-        geofence_label.pose.position.y = GEOFENCE_BOUNDS["max_y"] - 0.2
-        geofence_label.pose.position.z = 0.35
-        geofence_label.scale.z = 0.15
+        geofence_label.pose.position.x = GEOFENCE_BOUNDS["min_x"] + 0.55
+        geofence_label.pose.position.y = GEOFENCE_BOUNDS["max_y"] - 0.35
+        geofence_label.pose.position.z = 1.15
+        geofence_label.scale.z = 0.13
         geofence_label.color.r, geofence_label.color.g, geofence_label.color.b = (1.0, 0.32, 0.22)
-        geofence_label.text = "GEOFENCE SOFTWARE - limite no cruzable"
+        geofence_label.color.a = 1.0
+        geofence_label.text = "LIMITE\nSOFTWARE"
         markers.append(geofence_label)
 
         for index, station in enumerate(self.stations.values()):
@@ -785,13 +786,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             markers.append(base)
 
             text = self._make_marker(20 + index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING)
-            text.pose.position.x = float(station["x_m"])
-            text.pose.position.y = float(station["y_m"])
-            text.pose.position.z = 0.64
-            text.scale.z = 0.17
+            text.pose.position.x = float(station["x_m"]) + float(station.get("label_dx", 0.0))
+            text.pose.position.y = float(station["y_m"]) + float(station.get("label_dy", 0.0))
+            text.pose.position.z = 1.05
+            text.scale.z = 0.14
             text.color.r = text.color.g = text.color.b = 0.96
-            marker_suffix = f" | ID {station['marker_id']}" if "marker_id" in station else ""
-            text.text = f"{station['label']}{marker_suffix} | {station['zone_type']}"
+            text.color.a = 1.0
+            text.text = str(station.get("short_label", station["label"]))
             markers.append(text)
 
         for index, obstacle in enumerate(self.semantic_obstacles):
@@ -809,12 +810,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             obstacle_text = self._make_marker(
                 200 + index * 10 + 1, "obstacle_labels", Marker.TEXT_VIEW_FACING
             )
-            obstacle_text.pose.position.x = float(obstacle["x_m"])
-            obstacle_text.pose.position.y = float(obstacle["y_m"])
-            obstacle_text.pose.position.z = 0.62
-            obstacle_text.scale.z = 0.12
+            obstacle_text.pose.position.x = float(obstacle["x_m"]) + float(obstacle.get("label_dx", 0.0))
+            obstacle_text.pose.position.y = float(obstacle["y_m"]) + float(obstacle.get("label_dy", 0.0))
+            obstacle_text.pose.position.z = 0.82
+            obstacle_text.scale.z = 0.09
             obstacle_text.color.r, obstacle_text.color.g, obstacle_text.color.b = (0.94, 0.94, 0.9)
-            obstacle_text.text = str(obstacle["label"])
+            obstacle_text.color.a = 0.92
+            obstacle_text.text = str(obstacle.get("short_label", obstacle["label"]))
             markers.append(obstacle_text)
 
         aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
@@ -852,10 +854,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         banner = self._make_marker(101, "mission_state", Marker.TEXT_VIEW_FACING)
         banner.pose.position.x = -2.2
         banner.pose.position.y = 2.8
-        banner.pose.position.z = 0.55
-        banner.scale.z = 0.19
+        banner.pose.position.z = 1.35
+        banner.scale.z = 0.14
         banner.color.r, banner.color.g, banner.color.b = (0.1, 1.0, 0.58)
-        banner.text = "TFG HRI | " + str(self.status.get("last_message", "READY"))
+        banner.color.a = 1.0
+        banner.text = "TFG HRI\n" + str(self.status.get("last_message", "READY"))[:72]
         markers.append(banner)
 
         array = MarkerArray(markers=markers)

@@ -21,6 +21,7 @@ Estado revisado el **2026-05-26**.
 - La demo de voz sin robot queda reforzada con pantalla `/demo`, escenario semantico endurecido de Gazebo, configuracion RViz, contrato ampliado de acciones, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS TurtleBot3/Nav2.
 - La base se mueve realmente en Gazebo mediante `/cmd_vel` y Nav2; camaras, ArUco y D1 se representan mediante topics ROS mock sustituibles por la futura integracion hardware.
 - La simulacion incorpora geofence software, velocity clamp para comandos manuales, abort prioritario a zona segura y una ruta de zonas peligrosas con dwell-time.
+- La interfaz y los launchers incorporan parada extrema directa: `/api/emergency-stop`, boton rojo en `/demo` y shortcut `05 PARADA EXTREMA`, separados del abort a zona segura.
 - La simulacion integrada usa `rmw_cyclonedds_cpp`, dominio `42` y reglas multicast UFW limitadas a la interfaz activa para que RViz y herramientas abiertas despues del launcher descubran el grafo.
 
 ## Ya usable
@@ -30,8 +31,11 @@ Estado revisado el **2026-05-26**.
 - lanzador unico `run_voice_demo` con selector `mock|whisper|openai`,
 - lanzador Ubuntu `run_voice_nav2_demo.sh` para panel de voz + TurtleBot3 + Nav2 + RViz2 + Gazebo,
 - carpeta de escritorio `V2 visualizacion` instalable con `install_v2_visualizacion_desktop.sh` o `make voice-nav2-desktop`,
+- accesos directos de visualizacion independientes: abrir RViz2, abrir Gazebo cliente, abrir ambos visualizadores y ejecutar parada extrema sin cerrar la demo,
+- accesos directos de utilidad en `V2 visualizacion`: regenerar mundo/mapa, abrir `config/maps` y abrir `config/gazebo`,
 - el lanzador de simulacion valida que TurtleBot3 publique `/odom` y que Gazebo este suscrito a `/cmd_vel` antes de declarar la demo lista,
 - escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, laberinto y obstaculos fisicos; vista `config/rviz/voice_nav2_sim_demo.rviz`,
+- etiquetas RViz compactas y elevadas para evitar solapes; los nombres largos quedan en `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`,
 - perfil RViz automatico para renderer software `config/rviz/voice_nav2_sim_demo_software.rviz`, con camaras mock visibles y sin mapas raster incompatibles con `llvmpipe`,
 - smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,
 - smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
@@ -86,7 +90,7 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-26**, sin robot real:
 - `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
 - `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
 - `run_voice_nav2_demo.sh --backend mock --headless --no-browser --rebuild-gateway`: `PASS`; Gazebo, TurtleBot, Nav2, escenario semantico, topics visuales y gateway HTTP reconstruido arrancados. Ultimo log validado: `var/voice_nav2_demo/20260526-230317`.
-- `/api/action-contract`: `PASS`; contrato HTTP `2026.05.simulation-contract-v4` expone 23 acciones auditadas y la politica de seguridad.
+- `/api/action-contract`: `PASS`; contrato HTTP `2026.05.simulation-contract-v5` expone 23 acciones auditadas, politica de seguridad y endpoint de parada extrema.
 - `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.522 m` medidos por `/odom`.
 - `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, patrulla y recogida ArUco mock completadas. Navegacion nominal medida: `1.428 m`.
 - `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS, incluyendo validacion semantica de `checkpoint_32`, ruta `exploration` y objetivo visual amarillo mock.

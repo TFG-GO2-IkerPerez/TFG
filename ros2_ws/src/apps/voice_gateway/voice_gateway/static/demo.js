@@ -6,6 +6,8 @@ const modeValue = document.getElementById("demo-mode");
 const micValue = document.getElementById("mic-value");
 const refreshButton = document.getElementById("refresh-button");
 const abortButton = document.getElementById("abort-button");
+const hardStopButton = document.getElementById("hard-stop-button");
+const hardStopExample = document.getElementById("hard-stop-example");
 const recordButton = document.getElementById("record-button");
 const recordingStatus = document.getElementById("recording-status");
 const textForm = document.getElementById("text-form");
@@ -68,6 +70,9 @@ function setBusy(nextBusy) {
   busy = nextBusy;
   recordButton.disabled = nextBusy;
   abortButton.disabled = nextBusy;
+  if (hardStopButton) {
+    hardStopButton.disabled = false;
+  }
   executeButton.disabled = nextBusy || !previewPayload;
 }
 
@@ -307,6 +312,37 @@ async function executeImmediateCommand(text) {
   }
 }
 
+async function executeHardStop() {
+  executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
+  updateOutcomeBadge("blocked", "parando");
+  setBusy(true);
+  try {
+    setStage("runtime");
+    const response = await fetch("/api/emergency-stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview({
+      transcription: payload.transcription,
+      command: payload.command,
+      outcome: payload.outcome,
+    });
+    updateExecution(payload);
+    executionStatus.textContent = "Parada extrema enviada. No se inicia ruta nueva; revisa que /cmd_vel quede a cero.";
+    updateOutcomeBadge("blocked", "stop enviado");
+    await refreshHeader();
+    await refreshActivity();
+    await refreshEnvironment();
+  } catch (error) {
+    executionStatus.textContent = `Fallo en parada extrema: ${error.message}`;
+    updateOutcomeBadge("blocked", "stop fallo");
+  } finally {
+    setStage("");
+    setBusy(false);
+  }
+}
+
 async function refreshActivity() {
   const response = await fetch("/api/activity/recent?limit=6");
   const payload = await parseJsonResponse(response);
@@ -403,6 +439,12 @@ textForm.addEventListener("submit", async (event) => {
 
 executeButton.addEventListener("click", executePreview);
 abortButton.addEventListener("click", () => executeImmediateCommand("robot, aborta emergencia a zona segura"));
+if (hardStopButton) {
+  hardStopButton.addEventListener("click", executeHardStop);
+}
+if (hardStopExample) {
+  hardStopExample.addEventListener("click", executeHardStop);
+}
 clearButton.addEventListener("click", clearPreview);
 refreshButton.addEventListener("click", async () => {
   await refreshHeader();

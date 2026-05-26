@@ -10,9 +10,12 @@
   "stations": {
     "inspection_station": {
       "label": "Estacion 23 - Inspeccion critica",
+      "short_label": "Z23\nInspeccion",
       "zone_type": "inspection",
       "x_m": 1.0,
       "y_m": 2.0,
+      "label_dx": -0.42,
+      "label_dy": 0.36,
       "yaw_deg": 0.0,
       "marker_id": "23",
       "color": [
@@ -23,9 +26,12 @@
     },
     "pickup_station": {
       "label": "Muestra A1 - Recogida mock",
+      "short_label": "A1\nMuestra",
       "zone_type": "pickup",
       "x_m": -0.4,
       "y_m": 1.2,
+      "label_dx": -0.35,
+      "label_dy": 0.24,
       "yaw_deg": 90.0,
       "marker_id": "1",
       "color": [
@@ -36,9 +42,12 @@
     },
     "charging_station": {
       "label": "Zona de Carga Bateria",
+      "short_label": "BAT\nCarga",
       "zone_type": "charging",
       "x_m": -1.5,
       "y_m": -1.2,
+      "label_dx": -0.12,
+      "label_dy": -0.44,
       "yaw_deg": 180.0,
       "marker_id": "7",
       "color": [
@@ -49,9 +58,12 @@
     },
     "safe_zone": {
       "label": "Zona Segura / Inicio",
+      "short_label": "SAFE\nInicio",
       "zone_type": "safe",
       "x_m": -2.0,
       "y_m": -0.5,
+      "label_dx": -0.28,
+      "label_dy": -0.35,
       "yaw_deg": 0.0,
       "color": [
         0.25,
@@ -61,9 +73,12 @@
     },
     "hazard_dump": {
       "label": "Vertido HAZ-5 - Material peligroso",
+      "short_label": "HAZ-5\nVertido",
       "zone_type": "hazard",
       "x_m": 1.85,
       "y_m": -1.35,
+      "label_dx": 0.24,
+      "label_dy": -0.42,
       "yaw_deg": 180.0,
       "marker_id": "5",
       "color": [
@@ -74,9 +89,12 @@
     },
     "obstacle_labyrinth": {
       "label": "Laberinto - Obstaculos estaticos",
+      "short_label": "LAB\nObstaculos",
       "zone_type": "obstacle_course",
       "x_m": 0.25,
       "y_m": -1.55,
+      "label_dx": -0.28,
+      "label_dy": -0.42,
       "yaw_deg": 90.0,
       "marker_id": "31",
       "color": [
@@ -87,9 +105,12 @@
     },
     "checkpoint_32": {
       "label": "Punto 32 - Checkpoint conocido",
+      "short_label": "P32\nCheckpoint",
       "zone_type": "known_checkpoint",
       "x_m": -1.05,
       "y_m": 2.15,
+      "label_dx": -0.38,
+      "label_dy": 0.34,
       "yaw_deg": 45.0,
       "marker_id": "32",
       "color": [
@@ -100,9 +121,12 @@
     },
     "yellow_target": {
       "label": "Objetivo amarillo - busqueda visual mock",
+      "short_label": "Y40\nObjetivo",
       "zone_type": "visual_target",
       "x_m": 1.55,
       "y_m": 0.95,
+      "label_dx": 0.32,
+      "label_dy": 0.3,
       "yaw_deg": 90.0,
       "marker_id": "40",
       "color": [
@@ -115,8 +139,11 @@
   "obstacles": [
     {
       "label": "Columna estrecha A",
+      "short_label": "OBS-A",
       "x_m": 0.35,
       "y_m": -0.35,
+      "label_dx": -0.16,
+      "label_dy": 0.24,
       "sx": 0.18,
       "sy": 0.18,
       "color": [
@@ -127,8 +154,11 @@
     },
     {
       "label": "Columna estrecha B",
+      "short_label": "OBS-B",
       "x_m": 0.85,
       "y_m": -0.35,
+      "label_dx": 0.18,
+      "label_dy": 0.24,
       "sx": 0.18,
       "sy": 0.18,
       "color": [
@@ -139,8 +169,11 @@
     },
     {
       "label": "Esquina ciega",
+      "short_label": "CIEGA",
       "x_m": 0.55,
       "y_m": -1.02,
+      "label_dx": 0.0,
+      "label_dy": -0.23,
       "sx": 0.88,
       "sy": 0.12,
       "color": [
@@ -151,8 +184,11 @@
     },
     {
       "label": "Pasillo estrecho",
+      "short_label": "PASILLO",
       "x_m": -0.15,
       "y_m": -1.65,
+      "label_dx": 0.0,
+      "label_dy": -0.25,
       "sx": 1.12,
       "sy": 0.12,
       "color": [
@@ -163,8 +199,11 @@
     },
     {
       "label": "Objetivo bloqueado para recovery",
+      "short_label": "RECOVERY",
       "x_m": 2.22,
       "y_m": 0.58,
+      "label_dx": 0.36,
+      "label_dy": 0.12,
       "sx": 0.42,
       "sy": 0.42,
       "color": [
@@ -175,8 +214,11 @@
     },
     {
       "label": "Caja baja izquierda",
+      "short_label": "CAJA",
       "x_m": -1.45,
       "y_m": 0.85,
+      "label_dx": -0.26,
+      "label_dy": -0.28,
       "sx": 0.34,
       "sy": 0.42,
       "color": [
@@ -187,8 +229,11 @@
     },
     {
       "label": "Paso en S",
+      "short_label": "PASO-S",
       "x_m": 1.35,
       "y_m": -0.55,
+      "label_dx": 0.26,
+      "label_dy": -0.22,
       "sx": 0.18,
       "sy": 0.92,
       "color": [
