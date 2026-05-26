@@ -101,7 +101,25 @@ if [[ -z "$before_pose" ]]; then
   echo "[FAIL] /odom no publico pose inicial para validar Nav2." >&2
   exit 1
 fi
-submit_command "robot, ve a la zona de inspeccion"
+nav_selection="$(
+  BEFORE_POSE="$before_pose" python3 - <<'PY'
+import math
+import os
+
+pose = [float(value) for value in os.environ["BEFORE_POSE"].split()]
+targets = [
+    ("robot, ve a la zona de inspeccion", "inspection_station", "inspeccion", (1.0, 2.0)),
+    ("robot, ve a la zona segura", "safe_zone", "zona segura", (-2.0, -0.5)),
+]
+command, status, label, _ = max(
+    targets, key=lambda target: math.dist(pose, target[3])
+)
+print(f"{command}|{status}|{label}")
+PY
+)"
+IFS="|" read -r nominal_command nominal_status nominal_label <<< "$nav_selection"
+echo "[TFG] Objetivo nominal elegido para producir desplazamiento: $nominal_label"
+submit_command "$nominal_command"
 sleep 5
 after_pose="$(read_odom_xy)"
 if [[ -z "$after_pose" ]]; then
@@ -125,8 +143,8 @@ if delta < 0.05:
 print("[PASS] Navegacion nominal visible verificada por /odom.")
 PY
 
-wait_status_contains "inspection_station" 12
-echo "[PASS] Objetivo de inspeccion nombrado visible en el estado ROS."
+wait_status_contains "$nominal_status" 12
+echo "[PASS] Objetivo nombrado visible en el estado ROS: $nominal_label."
 
 submit_command "robot, patrulla la ruta de inspeccion"
 wait_status_contains "MUESTRA / RECOGIDA" 12

@@ -76,8 +76,8 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-26**, sin robot real:
 - `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
 - `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
 - `run_voice_nav2_demo.sh --backend mock --headless --no-browser`: `PASS`; Gazebo, TurtleBot, Nav2 y topics visuales arrancados.
-- `smoke_voice_nav2_contract.sh`: `PASS`; navegacion a inspeccion con `1.377 m` medidos, patrulla transformada a Nav2 y recogida mock ArUco completada.
-- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual tras la secuencia con `0.482 m` medidos.
+- `smoke_voice_nav2_contract.sh`: `PASS`; la comprobacion repetible selecciono zona segura desde una pose cercana a inspeccion, midio `0.623 m`, transformo la patrulla a Nav2 y completo la recogida mock ArUco.
+- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.534 m` medidos en la sesion GUI final.
 - ejecucion GUI local `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos. En esa sesion, avance cerrado por odometria `0.563 m` y contrato visual completo `PASS`, sin error GLSL en el log RViz.
 
 La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo debe hacerse en el escritorio Ubuntu mediante `V2 visualizacion/00 Lanzar demo Voz Nav2`.

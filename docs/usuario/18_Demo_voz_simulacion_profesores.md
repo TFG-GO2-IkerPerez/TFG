@@ -126,7 +126,7 @@ Para validar el contrato completo visible:
 ./scripts/smoke_voice_nav2_contract.sh
 ```
 
-Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, mide la navegacion nombrada hacia inspeccion, inicia una patrulla y completa la recogida mock sobre ArUco tras aproximarse con Nav2.
+Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, escoge entre inspeccion y zona segura un destino alejado de la pose actual, mide la navegacion nombrada, inicia una patrulla y completa la recogida mock sobre ArUco tras aproximarse con Nav2. La eleccion dinamica permite repetirlo durante la reunion sin reiniciar la simulacion.
 
 ## Carpeta de escritorio `V2 visualizacion`
 
