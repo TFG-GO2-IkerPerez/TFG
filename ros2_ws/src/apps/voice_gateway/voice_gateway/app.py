@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from time import perf_counter
 from typing import Annotated
+import os
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -351,14 +352,37 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
             "run_id": run_id,
             "mode": mode_name,
+            "target_mode": os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper(),
+            "real_motion_enabled": os.getenv("TFG_GO2_REAL_MOTION_ENABLE", "0").lower()
+            in {"1", "true", "yes"},
         }
 
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.simulation-contract-v5",
+            "version": "2026.05.sim-real-contract-v6",
             "default_mode": mode_name,
             "actions": ACTION_CONTRACT,
+            "deployment_modes": {
+                "SIMULATION": {
+                    "base_motion": "enabled: Gazebo/TurtleBot3 via /cmd_vel and Nav2",
+                    "navigation": "enabled on tfg_semantic_demo map",
+                    "vision": "mock sensor_msgs/Image replaceable by Go2/RealSense topics",
+                    "arm": "mock JointState/markers replaceable by MoveIt/D1",
+                },
+                "HARDWARE_SAFE_LAB": {
+                    "base_motion": "blocked by default until Unitree runtime is validated",
+                    "navigation": "blocked without a real lab map and stable map->odom->base_link TF",
+                    "vision": "read-only through camera bridges and ROS image topics",
+                    "arm": "blocked until D1/MoveIt contract is delivered",
+                    "allowed_without_motion": [
+                        "report_status",
+                        "take_snapshot",
+                        "stop",
+                        "emergency_abort_to_safe_zone_as_stop_only",
+                    ],
+                },
+            },
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",

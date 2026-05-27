@@ -123,3 +123,21 @@ def test_emergency_abort_and_status_are_always_allowed() -> None:
 
     assert abort.allowed is True
     assert status.allowed is True
+
+
+def test_hardware_safe_lab_blocks_motion_but_allows_read_only_and_stop() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor(target_mode="HARDWARE")
+
+    move = supervisor.evaluate(parser.parse("robot, avanza medio metro"))
+    snapshot = supervisor.evaluate(parser.parse("saca una foto"))
+    stop = supervisor.evaluate(parser.parse("robot para"))
+    abort = supervisor.evaluate(parser.parse("aborta emergencia a zona segura"))
+
+    assert move.allowed is False
+    assert move.safety_level == "blocked"
+    assert "hardware seguro" in move.reason
+    assert snapshot.allowed is True
+    assert stop.allowed is True
+    assert abort.allowed is True
+    assert "sin navegar" in abort.reason

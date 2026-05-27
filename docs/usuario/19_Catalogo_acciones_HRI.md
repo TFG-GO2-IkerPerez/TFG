@@ -13,7 +13,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - El geofence bloquea objetivos fuera del area permitida.
 - El abort a zona segura esta permitido siempre como accion prioritaria.
 - La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
-- El robot real Go2/D1 no se toca en esta fase.
+- El modo real `HARDWARE` queda bloqueado para movimiento por defecto mientras no exista mapa/adaptador Unitree validado.
 
 ## Movimiento directo
 
@@ -25,6 +25,8 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 | `turn_right` | `robot, gira derecha 45 grados` | `/cmd_vel.angular.z` acotado por odometria | giro maximo y velocity clamp | `smoke_voice_nav2_action_catalog.sh` |
 | `stop` | `robot para` | publica cero en `/cmd_vel` | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
 
+En Go2 real sin mapa, `move_forward`, `move_backward`, `turn_left` y `turn_right` se reconocen pero quedan bloqueadas por `SafetySupervisor(target_mode=HARDWARE)`. No se habilitan por voz hasta validar parada real, canal Unitree y limites fisicos.
+
 ## Navegacion conocida por mapa
 
 | Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
@@ -33,6 +35,8 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 | `go_to_pose` con zona | `robot, ve al punto 32` | Nav2 a `checkpoint_32` | confirmacion y geofence | `smoke_voice_nav2_action_catalog.sh` |
 | `return_home` | `robot, vuelve al origen` | Nav2 a zona segura | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
 | `go_to_charging_station` | `robot, ve a la estacion de carga` | Nav2 a estacion de carga | confirmacion y geofence | `smoke_voice_nav2_action_catalog.sh` |
+
+En Go2 real sin mapa, todas las acciones Nav2 quedan bloqueadas. Primero hay que construir mapa, estabilizar `map -> odom -> base_link` y fijar geofence real del laboratorio.
 
 ## Patrullas y exploracion
 
@@ -61,6 +65,8 @@ La diferencia entre `ve al punto 32` y `busca el punto amarillo` es intencionada
 
 El gateway expone tambien `/api/environment` y `/api/update-environment`. El nodo opcional `circuit_analyzer_node` puede alimentar ese estado vivo desde imagenes ROS; en la demo actual se mantiene como infraestructura preparada, no como percepcion real calibrada.
 
+En laboratorio sin YOLO, la vision util pasa por imagen real y ArUco/etiquetas simples. `take_snapshot` es lectura y se permite en modo hardware seguro; aproximarse a un marcador o buscar un color sigue bloqueado hasta disponer de pose visual fiable y mapa.
+
 ## Brazo D1 mock
 
 | Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
@@ -71,6 +77,8 @@ El gateway expone tambien `/api/environment` y `/api/update-environment`. El nod
 | `gripper_close` | `robot, cierra pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
 | `pick_marker_object` | `robot, recoge la muestra del marcador aruco 23` | Nav2 + agarre mock | confirmacion | `smoke_voice_nav2_contract.sh` |
 
+En robot real, todas las acciones del brazo quedan bloqueadas hasta que el TFG del D1 entregue interfaz MoveIt/ROS estable y se valide espacio de trabajo.
+
 ## Sistema y seguridad
 
 | Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
@@ -79,6 +87,16 @@ El gateway expone tambien `/api/environment` y `/api/update-environment`. El nod
 | `emergency_abort_to_safe_zone` | `robot, aborta emergencia a zona segura` | cancela cola, STOP y Nav2 a zona segura | prioridad maxima | `smoke_voice_nav2_stress.sh` |
 
 Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `V2 05 PARADA EXTREMA`. El endpoint intenta publicar `Twist` cero en `/cmd_vel` y fuerza la accion `stop`; el script `scripts/emergency_stop_sim.sh` repite el pulso cero desde fuera del contenedor en el dominio de simulacion. Este canal es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener.
+
+En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada/abort logico sin navegar a zona segura. La navegacion de escape real queda pendiente de mapa y canal de parada homologado.
+
+## Politica de despliegue
+
+| Modo | Movimiento base | Vision | Brazo | Uso |
+|---|---|---|---|---|
+| `SIMULATION` | real en Gazebo/Nav2 | mock ROS sustituible | mock ROS sustituible | presentacion y smokes |
+| `HARDWARE` seguro | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
+| `HARDWARE` operativo | pendiente | pendiente | pendiente | solo tras validar Unitree/D1 reales |
 
 ## Validacion
 

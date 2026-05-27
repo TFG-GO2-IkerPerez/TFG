@@ -161,6 +161,23 @@ def test_hardware_mode_blocks_unvalidated_unitree_commands(monkeypatch: pytest.M
 
     assert outcome.accepted is False
     assert outcome.executed is False
-    assert outcome.state_after == "safe_blocked"
+    assert outcome.state_after == "idle"
+    assert outcome.execution is None
+    assert outcome.safety.reason is not None
+    assert "hardware seguro" in outcome.safety.reason
+
+
+def test_hardware_mode_allows_status_without_sending_motion(monkeypatch: pytest.MonkeyPatch) -> None:
+    from intent_parser import RuleIntentParser
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    parser = RuleIntentParser()
+    manager = TaskManager()
+
+    outcome = manager.handle_command(parser.parse("robot, estado"), auto_confirm=True)
+
+    assert outcome.accepted is True
+    assert outcome.executed is True
     assert outcome.execution is not None
-    assert "UnitreeRealRuntime" in outcome.execution["error"]
+    assert outcome.execution["mode"] == "hardware"
+    assert outcome.execution["hardware_command_sent"] is False

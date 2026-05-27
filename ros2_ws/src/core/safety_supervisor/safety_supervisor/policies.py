@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from pydantic import BaseModel
 
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
@@ -29,12 +31,22 @@ class SafetySupervisor:
         max_nav_goal_distance_m: float = 8.0,
         geofence_polygon: tuple[tuple[float, float], ...] = DEFAULT_GEOFENCE_POLYGON,
         emergency_stop_engaged: bool = False,
+        target_mode: str | None = None,
+        real_motion_enabled: bool | None = None,
     ) -> None:
         self.max_distance_m = max_distance_m
         self.max_turn_deg = max_turn_deg
         self.max_nav_goal_distance_m = max_nav_goal_distance_m
         self.geofence_polygon = geofence_polygon
         self.emergency_stop_engaged = emergency_stop_engaged
+        self.target_mode = (target_mode or os.getenv("TFG_TARGET_MODE", "SIMULATION")).strip().upper()
+        if real_motion_enabled is None:
+            real_motion_enabled = os.getenv("TFG_GO2_REAL_MOTION_ENABLE", "0").lower() in {
+                "1",
+                "true",
+                "yes",
+            }
+        self.real_motion_enabled = bool(real_motion_enabled)
 
     def evaluate(self, command: HighLevelCommand) -> SafetyDecision:
         if command.action == CommandAction.UNKNOWN:
@@ -44,6 +56,11 @@ class SafetySupervisor:
                 safety_level="blocked",
                 reason="No se identifico una accion valida.",
             )
+
+        if self.target_mode == "HARDWARE":
+            hardware_decision = self._evaluate_hardware_safe_lab(command)
+            if hardware_decision is not None:
+                return hardware_decision
 
         if command.action in {
             CommandAction.STOP,
@@ -94,6 +111,53 @@ class SafetySupervisor:
             )
 
         return SafetyDecision(allowed=True)
+
+    def _evaluate_hardware_safe_lab(
+        self, command: HighLevelCommand
+    ) -> SafetyDecision | None:
+        if command.action in {CommandAction.STOP, CommandAction.REPORT_STATUS, CommandAction.STATUS}:
+            return SafetyDecision(allowed=True)
+
+        if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=False,
+                safety_level="ok",
+                reason=(
+                    "Modo hardware seguro: se interpreta como parada/abort, "
+                    "sin navegar a zona segura porque no hay mapa real validado."
+                ),
+            )
+
+        if command.action == CommandAction.TAKE_SNAPSHOT:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=False,
+                safety_level="ok",
+                reason="Lectura de camara permitida en modo hardware seguro.",
+            )
+
+        if self.real_motion_enabled:
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "TFG_GO2_REAL_MOTION_ENABLE esta activo, pero el adaptador "
+                    "Unitree/D1 real aun no esta homologado. Movimiento bloqueado."
+                ),
+            )
+
+        return SafetyDecision(
+            allowed=False,
+            requires_confirmation=False,
+            safety_level="blocked",
+            reason=(
+                "Modo hardware seguro sin mapa: movimiento, brazo y tareas "
+                "autonomas quedan bloqueadas. Usa primero observabilidad, camara, "
+                "rosbag y validacion manual del adaptador real."
+            ),
+        )
 
     def _evaluate_base_motion(self, command: HighLevelCommand) -> SafetyDecision:
         if command.action in {CommandAction.MOVE_FORWARD, CommandAction.MOVE_BACKWARD}:

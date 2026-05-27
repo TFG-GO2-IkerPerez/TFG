@@ -126,6 +126,14 @@ write_wrapper tfg-go2-front-camera-snapshot '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_bridge.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --once --snapshot "$HOME/TFG/TFG/var/go2_camera/front-camera-latest.jpg"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
+write_wrapper tfg-go2-lab-safe-voice '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
+write_wrapper tfg-go2-lab-safe-stop '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/stop_go2_lab_safe_voice.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
 cleanup_desktop_entry tfg-go2-camera-view.desktop
 cleanup_desktop_entry tfg-go2-front-camera-rviz.desktop
 cleanup_desktop_entry tfg-go2-front-camera-snapshot.desktop
@@ -175,6 +183,8 @@ make_desktop tfg-go2-probe.desktop "TFG Go2 Probe" "Sonda de observabilidad ROS 
 make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz preparado para TF, odom, cloud e imagen del Go2" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
 make_desktop tfg-go2-rqt-observability.desktop "TFG Go2 rqt" "rqt preparado para la grafica ROS del Go2" "$bin_dir/tfg-go2-rqt-observability" applications-system
 make_desktop rviz-bueno-camara.desktop "RViz Bueno Camara" "Abre RViz de camara del Go2 con la sesion correcta" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
+make_desktop tfg-go2-lab-safe-voice.desktop "TFG Go2 Lab Voz Segura" "Panel de voz contra Go2 en modo hardware bloqueado" "$bin_dir/tfg-go2-lab-safe-voice" audio-input-microphone
+make_desktop tfg-go2-lab-safe-stop.desktop "TFG Go2 Lab STOP" "Para gateway seguro y bridges de camara Go2" "$bin_dir/tfg-go2-lab-safe-stop" process-stop
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 

@@ -34,6 +34,7 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert payload["status"] == "ok"
     assert payload["transcriber"] == "mock"
     assert payload["mode"] == "mock_runtime"
+    assert payload["target_mode"] in {"SIMULATION", "HARDWARE"}
     assert payload["run_id"].startswith("run-")
 
 
@@ -245,10 +246,11 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.simulation-contract-v5"
+    assert payload["version"] == "2026.05.sim-real-contract-v6"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
+    assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith("blocked")
 
 
 def test_environment_update_endpoint_tracks_discovered_zones(tmp_path: Path) -> None:

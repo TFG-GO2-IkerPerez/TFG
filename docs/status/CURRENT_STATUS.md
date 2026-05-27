@@ -48,6 +48,8 @@ Estado revisado el **2026-05-27**.
 - endpoint de entorno vivo `/api/environment` + `/api/update-environment` visible en la demo web,
 - nodos opcionales no lanzados por defecto: `active_exploration_node` y `circuit_analyzer_node`,
 - estrategia sim-to-real inyectable con `TFG_TARGET_MODE=SIMULATION|HARDWARE`; el modo `HARDWARE` queda bloqueado de forma segura hasta validar contratos Go2/D1 reales,
+- modo `Go2 laboratorio seguro` preparado: `run_go2_lab_safe_voice.sh` arranca voz/observabilidad con `TFG_TARGET_MODE=HARDWARE` y `TFG_GO2_REAL_MOTION_ENABLE=0`, bloqueando movimiento real sin mapa,
+- nuevos iconos de escritorio de laboratorio: `TFG Go2 Lab Voz Segura` y `TFG Go2 Lab STOP`,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
 - backend ASR local `faster-whisper` mediante `--backend whisper`; el backend `mock` queda para texto/smokes y la interfaz indica que no transcribe el microfono,
@@ -77,6 +79,9 @@ Estado revisado el **2026-05-27**.
 ## No cerrado todavia
 
 - DDS real de laboratorio,
+- mapa real del laboratorio y geofence fisico medido,
+- adaptador de movimiento Unitree real homologado,
+- canal de parada hardware real validado con el profesor,
 - validacion visual final de GUI/GPU en la maquina que se vaya a usar en la presentacion,
 - Tailscale autenticado si no se proporciona `TAILSCALE_AUTHKEY`,
 - `run_hw_release.sh`,
@@ -102,3 +107,5 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 - ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
 
 La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo y el uso del microfono deben hacerse en el escritorio Ubuntu mediante `V2 00 Lanzar demo Voz real`.
+
+Para la sesion con robot real sin mapa, la ruta preparada es `TFG Go2 Lab Voz Segura`: valida voz, contrato, camara y observabilidad, pero bloquea cualquier movimiento real hasta que exista contrato Unitree/parada/mapa.

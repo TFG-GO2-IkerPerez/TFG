@@ -393,6 +393,11 @@ Cuando el descubrimiento funcione, ya se puede pasar a:
 - validar la camara frontal desde el host Ubuntu con `go2_front_camera_rviz.sh`;
 - abrir `go2_rviz_observability.sh` o el icono `RViz Bueno Camara` para ver TF, odom, cloud y camara en una sola sesion RViz;
 - validar primero `probe_go2_observability.sh` antes de esperar `map`, `odom` o `tf` en RViz;
+- abrir `run_go2_lab_safe_voice.sh` o el icono `TFG Go2 Lab Voz Segura` para probar voz/contrato sin permitir movimiento real;
 - grabar `rosbag2`;
 - probar adaptadores reales;
 - ejecutar control solo si el robot esta asegurado y el supervisor de seguridad esta activo.
+
+Para trabajo sin mapa del laboratorio, sigue tambien:
+
+- [20_Go2_laboratorio_seguro_sin_mapa.md](20_Go2_laboratorio_seguro_sin_mapa.md)

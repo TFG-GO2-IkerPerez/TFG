@@ -57,6 +57,8 @@ var/go2_ethernet_logs/*
 !var/go2_ethernet_logs/.gitkeep
 var/go2_camera/*
 !var/go2_camera/.gitkeep
+var/go2_lab_safe/*
+!var/go2_lab_safe/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*

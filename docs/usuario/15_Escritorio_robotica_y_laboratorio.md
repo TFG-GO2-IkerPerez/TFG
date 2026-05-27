@@ -42,7 +42,8 @@ Instala accesos directos en el escritorio y en el menu de aplicaciones:
 - TFG Go2 RViz
 - TFG Go2 rqt
 - RViz Bueno Camara
-- RViz Bueno Camara
+- TFG Go2 Lab Voz Segura
+- TFG Go2 Lab STOP
 
 ## 2. Modo laboratorio DDS
 
@@ -163,6 +164,16 @@ Y para observabilidad completa del robot:
 - `TFG Go2 RViz`
 
 Estos launchers usan `source_unitree_go2_ros_graph_env.sh`, que deja `rviz2` y `rqt` en el mismo entorno CycloneDDS del consumidor Go2.
+
+Para voz contra el Go2 real sin mapa, usa el icono:
+
+- `TFG Go2 Lab Voz Segura`
+
+Ese launcher arranca `run_go2_lab_safe_voice.sh` con `TFG_TARGET_MODE=HARDWARE` y `TFG_GO2_REAL_MOTION_ENABLE=0`. La interfaz entiende comandos, pero bloquea movimiento, brazo y navegacion real hasta validar mapa, parada y adaptador Unitree.
+
+Para cerrar ese modo:
+
+- `TFG Go2 Lab STOP`
 
 Si quieres fijar una camara concreta:
 

@@ -14,6 +14,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [17 Go2 Ethernet descubrimiento](17_Go2_Ethernet_descubrimiento.md): conexion cableada al Go2 y descubrimiento DDS desde Ubuntu.
 - [18 Demo voz simulacion profesores](18_Demo_voz_simulacion_profesores.md): demo sin robot con panel de voz, RViz2, Gazebo, TurtleBot3, Nav2 e iconos `V2` directos en el escritorio Ubuntu.
 - [19 Catalogo acciones HRI](19_Catalogo_acciones_HRI.md): lista auditada de acciones de voz permitidas, seguridad, ejemplos y smokes.
+- [20 Go2 laboratorio seguro sin mapa](20_Go2_laboratorio_seguro_sin_mapa.md): uso del Go2 real sin mapa, con voz bloqueada para movimiento y observabilidad/camara.
 
 ## Referencias de trabajo
 
