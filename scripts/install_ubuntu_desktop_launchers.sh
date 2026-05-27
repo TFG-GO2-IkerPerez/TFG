@@ -77,8 +77,9 @@ exec rqt'
 write_wrapper tfg-aruco-markers '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
 source ./scripts/source_ros_env.sh
+./scripts/generate_lab_markers.sh --open
 ./scripts/smoke_aruco_basic.sh --show-marker
-xdg-open "$HOME/TFG/TFG/var/aruco_examples" >/dev/null 2>&1 || true'
+xdg-open "$HOME/TFG/TFG/var/lab_markers" >/dev/null 2>&1 || true'
 
 write_wrapper tfg-aruco-camera '#!/usr/bin/env bash
 '"$terminal_cmd"'

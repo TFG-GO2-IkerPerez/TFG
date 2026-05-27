@@ -8,6 +8,21 @@ Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra
 
 La regla de seguridad es estricta: sin mapa real, sin `map -> odom -> base_link` estable y sin adaptador Unitree validado, la interfaz de voz no debe mover el robot. Primero se valida red, camara, lidar, odometria, TF, rosbag y contrato HRI en modo bloqueado.
 
+Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta real queda separada de la demo grande de Gazebo:
+
+| Perfil | Uso | Estado |
+|---|---|---|
+| `SIMULATION` | mundo grande Gazebo/Nav2, patrullas, objetivos, ArUco/D1 mock | ejecutable |
+| `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada logica | ejecutable por defecto |
+| `LAB_MICRO_MOTION` | 20 cm, giros de 15 grados, pruebas basicas en zona < 1 m² | preparado, no activado |
+| `LAB_MAPPED_NAV` | Nav2 real sobre mapa pequeno del laboratorio | futuro |
+
+El endpoint que refleja esto en la interfaz es:
+
+```bash
+curl http://127.0.0.1:8000/api/lab-plan
+```
+
 ## Que puede ver el robot ahora
 
 Depende de los topicos que exporte el Go2 en esa sesion. La ruta preparada en este repo permite comprobar:
@@ -42,6 +57,14 @@ Icono de escritorio:
 
 ```text
 TFG Go2 Lab Voz Segura
+```
+
+Iconos V2 equivalentes si reinstalas la vista de presentacion:
+
+```text
+V2 18 Go2 Lab Voz Segura
+V2 19 Go2 Assets laboratorio
+V2 20 Go2 Lab STOP
 ```
 
 Este modo arranca:
@@ -127,13 +150,38 @@ robot, estado
 robot, saca una foto
 robot para
 robot, aborta emergencia a zona segura
+robot, avanza 20 centimetros
+robot, gira izquierda 15 grados
 robot, avanza medio metro
 robot, ve al punto 32
 robot, busca el punto amarillo
 robot, prepara brazo
 ```
 
-Las cuatro ultimas deben quedar bloqueadas en hardware seguro. Eso demuestra que el contrato HRI entiende la orden, pero no toca el robot mientras no exista mapa/adaptador homologado.
+Las ordenes de micro-movimiento (`20 centimetros`, `15 grados`) tambien deben quedar bloqueadas en `HARDWARE_SAFE_LAB`. La diferencia es que el panel indicara que son comandos reconocidos para una fase posterior, no comandos desconocidos. Eso permite ensenar a los profesores que la bateria real esta preparada pero no se ejecuta sin parada/adaptador/zona validada.
+
+## Zona fisica minima para manana
+
+Prepara una zona muy pequena y visible, no un circuito:
+
+```text
+Tamano inicial: 1.0 m x 1.0 m maximo
+Inicio: robot centrado y parado
+Movimiento permitido inicialmente: ninguno
+Movimiento futuro: avance <= 0.20 m, retroceso <= 0.10 m, giro <= 15 grados
+Navegacion Nav2: no usar hasta mapa real
+Brazo D1: no mover hasta interfaz validada
+```
+
+Secuencia fisica recomendada:
+
+1. Colocar el robot quieto en la zona marcada.
+2. Ejecutar `preflight_go2_ethernet.sh`.
+3. Abrir `V2 18 Go2 Lab Voz Segura`.
+4. Comprobar camara/RViz/rosbag.
+5. Probar voz de solo lectura.
+6. Probar que `avanza 20 centimetros` se reconoce y se bloquea.
+7. Solo despues de revisar parada real con el profesor, plantear activar micro-movimiento en otro commit.
 
 ## Comandos: simulacion frente a robot real
 
@@ -155,7 +203,7 @@ Las cuatro ultimas deben quedar bloqueadas en hardware seguro. Eso demuestra que
 
 Para una primera sesion sin YOLO:
 
-1. Imprime 3 ArUco grandes: `23`, `32`, `40`.
+1. Genera e imprime 3 ArUco grandes: `23`, `32`, `40`.
 2. Coloca cada marcador en una pared o soporte vertical, no en el suelo.
 3. Mide a mano una zona segura del laboratorio y marcala con cinta.
 4. No intentes que el robot vaya a un marcador hasta que exista pose `map` fiable.
@@ -168,6 +216,36 @@ Asignacion sugerida:
 | 23 | Estacion de inspeccion critica | deteccion y snapshot |
 | 32 | Checkpoint conocido | etiqueta manual de zona |
 | 40 | Zona de vertido/material peligroso | deteccion y reporte |
+
+Generacion desde Ubuntu:
+
+```bash
+cd ~/TFG/TFG
+./scripts/prepare_go2_lab_safe_assets.sh --open
+```
+
+Salida esperada:
+
+```text
+var/lab_markers/aruco_23_tfg-23_inspeccion.png
+var/lab_markers/aruco_32_tfg-32_checkpoint.png
+var/lab_markers/aruco_40_tfg-40_riesgo.png
+var/go2_lab_safe/lab_checklist_latest.md
+```
+
+La especificacion versionada del area fisica inicial esta en:
+
+```text
+config/lab/go2_lab_micro_area.yaml
+```
+
+Colocacion:
+
+- usa papel mate o cartulina;
+- coloca el marcador vertical, estable y bien iluminado;
+- no lo pegues en el suelo;
+- deja al menos 40-60 cm de distancia libre delante;
+- no pidas aproximacion autonoma hasta tener pose visual en `map`.
 
 ## Cuando se podra mover el Go2 desde voz
 

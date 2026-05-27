@@ -35,6 +35,7 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert payload["transcriber"] == "mock"
     assert payload["mode"] == "mock_runtime"
     assert payload["target_mode"] in {"SIMULATION", "HARDWARE"}
+    assert payload["deployment_profile"] in {"SIMULATION", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB_PENDING"}
     assert payload["run_id"].startswith("run-")
 
 
@@ -68,13 +69,14 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     html = response.text
-    assert "Voz, confirmacion y simulacion ROS" in html
+    assert "Consola HRI de voz para simulacion y laboratorio" in html
     assert "Flujo HRI" in html
     assert "Comandos de demostracion" in html
-    assert "Herramientas de reunion" in html
-    assert "Confirmar y ejecutar en simulador" in html
+    assert "Herramientas de reunion y laboratorio" in html
+    assert "Confirmar y ejecutar en simulacion" in html
     assert "PARADA EXTREMA" in html
     assert "V2 00 Lanzar demo Voz real" in html
+    assert "Plan de laboratorio real" in html
     assert "asr-notice" in html
     assert "data-command" in html
 
@@ -246,11 +248,51 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.sim-real-contract-v6"
+    assert payload["version"] == "2026.05.sim-real-lab-contract-v7"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
     assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith("blocked")
+    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB_PENDING"]["base_motion"].startswith("planned")
+    assert payload["lab_plan_endpoint"] == "/api/lab-plan"
+    assert all("profiles" in item for item in payload["actions"])
+
+
+def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-plan")
+
+    assert response.status_code == 200
+    payload = response.json()
+    phases = {item["id"]: item for item in payload["phases"]}
+    assert "lab_readonly" in phases
+    assert "lab_micro_motion" in phases
+    assert phases["lab_readonly"]["enabled_by_default"] is True
+    assert phases["lab_micro_motion"]["enabled_by_default"] is False
+    assert payload["physical_area"]["size_m"]["x"] <= 1.0
+    assert {item["id"] for item in payload["markers"]} >= {23, 32, 40}
+    assert "robot, avanza 20 centimetros" in payload["voice_examples"]["recognized_but_blocked"]
+
+
+def test_hardware_safe_preview_blocks_micro_motion_but_not_as_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/preview-command",
+        json={"text": "robot, avanza 20 centimetros", "source": "lab_test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["command"]["parameters"]["distance_m"] == 0.2
+    assert payload["safety"]["allowed"] is False
+    assert "Micro-movimiento reconocido" in payload["safety"]["reason"]
 
 
 def test_environment_update_endpoint_tracks_discovered_zones(tmp_path: Path) -> None:

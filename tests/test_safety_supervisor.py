@@ -130,6 +130,7 @@ def test_hardware_safe_lab_blocks_motion_but_allows_read_only_and_stop() -> None
     supervisor = SafetySupervisor(target_mode="HARDWARE")
 
     move = supervisor.evaluate(parser.parse("robot, avanza medio metro"))
+    micro_move = supervisor.evaluate(parser.parse("robot, avanza 20 centimetros"))
     snapshot = supervisor.evaluate(parser.parse("saca una foto"))
     stop = supervisor.evaluate(parser.parse("robot para"))
     abort = supervisor.evaluate(parser.parse("aborta emergencia a zona segura"))
@@ -137,6 +138,8 @@ def test_hardware_safe_lab_blocks_motion_but_allows_read_only_and_stop() -> None
     assert move.allowed is False
     assert move.safety_level == "blocked"
     assert "hardware seguro" in move.reason
+    assert micro_move.allowed is False
+    assert "Micro-movimiento reconocido" in micro_move.reason
     assert snapshot.allowed is True
     assert stop.allowed is True
     assert abort.allowed is True

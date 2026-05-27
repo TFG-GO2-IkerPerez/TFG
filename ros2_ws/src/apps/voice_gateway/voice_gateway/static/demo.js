@@ -4,6 +4,7 @@ const healthValue = document.getElementById("demo-health");
 const asrValue = document.getElementById("demo-asr");
 const modeValue = document.getElementById("demo-mode");
 const micValue = document.getElementById("mic-value");
+const profileValue = document.getElementById("profile-value");
 const refreshButton = document.getElementById("refresh-button");
 const abortButton = document.getElementById("abort-button");
 const hardStopButton = document.getElementById("hard-stop-button");
@@ -24,6 +25,7 @@ const payloadValue = document.getElementById("payload-value");
 const outcomeBadge = document.getElementById("outcome-badge");
 const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
+const labPlanList = document.getElementById("lab-plan-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -104,7 +106,13 @@ async function refreshHeader() {
   const status = await parseJsonResponse(statusResponse);
   healthValue.textContent = `Gateway ${health.status}`;
   asrValue.textContent = `ASR ${health.transcriber}`;
-  modeValue.textContent = status.mode === "ros_service_proxy" ? "ROS conectado" : "mock local";
+  modeValue.textContent = `${health.target_mode || "SIMULATION"} | ${status.mode === "ros_service_proxy" ? "ROS" : "runtime local"}`;
+  if (profileValue) {
+    profileValue.textContent = `Perfil ${health.deployment_profile || "SIMULATION"}`;
+  }
+  executeButton.textContent = health.target_mode === "HARDWARE"
+    ? "Confirmar en modo laboratorio seguro"
+    : "Confirmar y ejecutar en simulacion";
   microphoneTranscriptionEnabled = health.transcriber !== "mock";
   recordButton.disabled = busy || !microphoneTranscriptionEnabled;
   if (!microphoneTranscriptionEnabled) {
@@ -115,6 +123,48 @@ async function refreshHeader() {
     asrNotice.hidden = true;
     asrNotice.textContent = "";
   }
+}
+
+async function refreshLabPlan() {
+  if (!labPlanList) {
+    return;
+  }
+  const response = await fetch("/api/lab-plan");
+  const payload = await parseJsonResponse(response);
+  labPlanList.replaceChildren();
+
+  const current = document.createElement("article");
+  current.className = "lab-plan-item lab-plan-current";
+  current.innerHTML = `
+    <span>Perfil activo</span>
+    <strong>${payload.current?.deployment_profile || "SIMULATION"}</strong>
+    <small>${payload.physical_area?.name || "zona_micro_pruebas"} | ${payload.physical_area?.geofence_rule || ""}</small>
+  `;
+  labPlanList.appendChild(current);
+
+  (payload.phases || []).forEach((phase) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const enabled = phase.enabled_by_default ? "activo por defecto" : "pendiente";
+    item.innerHTML = `
+      <span>${phase.id} | ${enabled}</span>
+      <strong>${phase.label}</strong>
+      <small>${Array.isArray(phase.allowed) ? `Permitido: ${phase.allowed.join(", ")}` : phase.blocked || "Ver condiciones de entrada"}</small>
+    `;
+    labPlanList.appendChild(item);
+  });
+
+  const markerRow = document.createElement("article");
+  markerRow.className = "lab-plan-item";
+  const markerLabels = (payload.markers || [])
+    .map((marker) => `${marker.id}: ${marker.physical_label}`)
+    .join(" | ");
+  markerRow.innerHTML = `
+    <span>Marcadores fisicos</span>
+    <strong>${markerLabels || "pendientes"}</strong>
+    <small>Imprimir grandes, verticales y sin pedir aproximacion autonoma hasta calibrar TF/camara.</small>
+  `;
+  labPlanList.appendChild(markerRow);
 }
 
 async function refreshEnvironment() {
@@ -469,6 +519,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshHeader();
   await refreshActivity();
   await refreshEnvironment();
+  await refreshLabPlan();
 });
 
 exampleButtons.forEach((button) => {
@@ -497,3 +548,4 @@ refreshHeader().catch((error) => {
 });
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
+refreshLabPlan().catch(() => {});

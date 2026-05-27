@@ -137,6 +137,34 @@ class SafetySupervisor:
                 reason="Lectura de camara permitida en modo hardware seguro.",
             )
 
+        if command.action in {CommandAction.MOVE_FORWARD, CommandAction.MOVE_BACKWARD}:
+            distance = float(command.parameters.get("distance_m", 0.0))
+            if 0 < distance <= 0.2:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=(
+                        "Micro-movimiento reconocido para la fase de laboratorio "
+                        "(<=0.20 m), pero bloqueado hasta validar parada real, "
+                        "adaptador Unitree y zona fisica despejada."
+                    ),
+                )
+
+        if command.action in {CommandAction.TURN_LEFT, CommandAction.TURN_RIGHT}:
+            degrees = float(command.parameters.get("degrees", 0.0))
+            if 0 < degrees <= 15:
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=(
+                        "Giro pequeno reconocido para la fase de laboratorio "
+                        "(<=15 grados), pero bloqueado hasta validar parada real "
+                        "y espacio fisico."
+                    ),
+                )
+
         if self.real_motion_enabled:
             return SafetyDecision(
                 allowed=False,

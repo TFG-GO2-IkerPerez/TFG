@@ -212,6 +212,258 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
     },
 )
 
+LAB_MARKERS: tuple[dict[str, object], ...] = (
+    {
+        "id": 23,
+        "label": "Estacion de inspeccion critica",
+        "physical_label": "TFG-23 INSPECCION",
+        "initial_use": "deteccion visual, snapshot y registro de evidencia",
+        "future_use": "aproximacion corta cuando exista pose ArUco -> map validada",
+    },
+    {
+        "id": 32,
+        "label": "Checkpoint conocido",
+        "physical_label": "TFG-32 CHECKPOINT",
+        "initial_use": "etiqueta manual de referencia dentro del area de pruebas",
+        "future_use": "destino local con mapa real y geofence medido",
+    },
+    {
+        "id": 40,
+        "label": "Zona de material peligroso",
+        "physical_label": "TFG-40 RIESGO",
+        "initial_use": "inspeccion visual de zona etiquetada sin aproximacion autonoma",
+        "future_use": "inspeccion con standoff tras validar camara, TF y Nav2 real",
+    },
+)
+
+LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
+    "stop": {
+        "simulation": "ejecutable",
+        "lab_safe": "permitido como flujo logico de parada",
+        "lab_micro": "primer comando a validar con canal real de parada",
+    },
+    "report_status": {
+        "simulation": "ejecutable",
+        "lab_safe": "permitido",
+        "lab_micro": "permitido",
+    },
+    "take_snapshot": {
+        "simulation": "camara mock sensor_msgs/Image",
+        "lab_safe": "permitido si existe topico de camara real o bridge host",
+        "lab_micro": "permitido",
+    },
+    "move_forward": {
+        "simulation": "ejecutable por /cmd_vel y /odom",
+        "lab_safe": "bloqueado aunque se reconozca la intencion",
+        "lab_micro": "preparado para <=0.20 m tras validar parada, zona y adaptador",
+    },
+    "move_backward": {
+        "simulation": "ejecutable por /cmd_vel y /odom",
+        "lab_safe": "bloqueado aunque se reconozca la intencion",
+        "lab_micro": "preparado para <=0.10 m tras validar parada, zona y adaptador",
+    },
+    "turn_left": {
+        "simulation": "ejecutable por /cmd_vel angular",
+        "lab_safe": "bloqueado",
+        "lab_micro": "preparado para <=15 grados tras validar parada y espacio",
+    },
+    "turn_right": {
+        "simulation": "ejecutable por /cmd_vel angular",
+        "lab_safe": "bloqueado",
+        "lab_micro": "preparado para <=15 grados tras validar parada y espacio",
+    },
+    "go_to_pose": {
+        "simulation": "ejecutable por Nav2 sobre mapa semantico",
+        "lab_safe": "bloqueado sin mapa real ni TF estable",
+        "lab_micro": "bloqueado hasta mapa local medido y geofence real",
+    },
+    "return_home": {
+        "simulation": "Nav2 a zona segura",
+        "lab_safe": "bloqueado como navegacion",
+        "lab_micro": "pendiente de zona home real y mapa",
+    },
+    "go_to_charging_station": {
+        "simulation": "Nav2 a estacion semantica",
+        "lab_safe": "bloqueado",
+        "lab_micro": "no usar hasta mapa real",
+    },
+    "patrol_route": {
+        "simulation": "secuencia Nav2",
+        "lab_safe": "bloqueado",
+        "lab_micro": "fuera de la primera prueba fisica",
+    },
+    "patrol_hazardous_zones": {
+        "simulation": "secuencia Nav2 de riesgo",
+        "lab_safe": "bloqueado",
+        "lab_micro": "fuera de la primera prueba fisica",
+    },
+    "explore_environment": {
+        "simulation": "ruta semantica mock o nodo frontier opcional",
+        "lab_safe": "bloqueado; primero solo observabilidad y rosbag",
+        "lab_micro": "pendiente de SLAM/mapa y supervision",
+    },
+    "approach_marker": {
+        "simulation": "ArUco mock -> Nav2",
+        "lab_safe": "bloqueado; se permite detectar/registrar marcador",
+        "lab_micro": "pendiente de pose ArUco calibrada y standoff",
+    },
+    "inspect_marker": {
+        "simulation": "Nav2 + inspeccion mock",
+        "lab_safe": "bloqueado como movimiento; usar snapshot del marcador",
+        "lab_micro": "pendiente de aproximacion validada",
+    },
+    "find_visual_target": {
+        "simulation": "objetivo amarillo mock -> Nav2",
+        "lab_safe": "bloqueado; sin YOLO se usan ArUco/carteles",
+        "lab_micro": "pendiente de detector real",
+    },
+    "inspect_hazard_zone": {
+        "simulation": "Nav2 + camara mock",
+        "lab_safe": "bloqueado; solo etiquetar y fotografiar",
+        "lab_micro": "pendiente de mapa y standoff",
+    },
+    "pick_marker_object": {
+        "simulation": "Nav2 + agarre D1 mock",
+        "lab_safe": "bloqueado",
+        "lab_micro": "pendiente de D1/MoveIt real",
+    },
+    "arm_ready": {
+        "simulation": "D1 mock visible en RViz",
+        "lab_safe": "bloqueado hasta interfaz D1 validada",
+        "lab_micro": "preparado conceptualmente para micro elevacion supervisada",
+    },
+    "arm_stow": {
+        "simulation": "D1 mock visible en RViz",
+        "lab_safe": "bloqueado hasta interfaz D1 validada",
+        "lab_micro": "preparado conceptualmente para recoger brazo",
+    },
+    "gripper_open": {
+        "simulation": "pinza mock",
+        "lab_safe": "bloqueado hasta D1 real",
+        "lab_micro": "pendiente de interfaz D1",
+    },
+    "gripper_close": {
+        "simulation": "pinza mock",
+        "lab_safe": "bloqueado hasta D1 real",
+        "lab_micro": "pendiente de interfaz D1",
+    },
+    "emergency_abort_to_safe_zone": {
+        "simulation": "preempcion y Nav2 a zona segura",
+        "lab_safe": "permitido como abort/parada logica sin navegar",
+        "lab_micro": "parada primero; navegacion segura solo con mapa real",
+    },
+}
+
+LAB_REAL_PLAN: dict[str, object] = {
+    "version": "2026.05.go2-lab-real-plan-v1",
+    "purpose": "Separar la demo grande de simulacion de la primera sesion fisica con Go2 compartido.",
+    "config_path": "config/lab/go2_lab_micro_area.yaml",
+    "physical_area": {
+        "name": "zona_micro_pruebas",
+        "size_m": {"x": 1.0, "y": 1.0},
+        "start_pose": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+        "geofence_rule": "no salir de la zona marcada con cinta hasta mapear y validar parada real",
+    },
+    "phases": [
+        {
+            "id": "lab_readonly",
+            "label": "Lectura y observabilidad",
+            "enabled_by_default": True,
+            "allowed": ["report_status", "take_snapshot", "stop", "emergency_abort_to_safe_zone"],
+            "blocked": "movimiento base, Nav2, brazo y aproximacion a marcadores",
+        },
+        {
+            "id": "lab_micro_motion",
+            "label": "Micro-movimiento supervisado",
+            "enabled_by_default": False,
+            "entry_conditions": [
+                "profesor presente",
+                "canal real de parada validado",
+                "zona fisica despejada y marcada",
+                "adaptador Unitree revisado",
+                "rosbag grabando /tf /odom /cmd_vel y estado",
+            ],
+            "limits": {
+                "forward_m": 0.20,
+                "backward_m": 0.10,
+                "turn_deg": 15.0,
+                "autonomous_nav": "disabled",
+            },
+        },
+        {
+            "id": "lab_mapped_nav",
+            "label": "Navegacion local con mapa",
+            "enabled_by_default": False,
+            "entry_conditions": [
+                "mapa real pequeno guardado",
+                "TF map->odom->base_link estable",
+                "geofence real medido",
+                "costmaps revisados",
+            ],
+        },
+    ],
+    "markers": LAB_MARKERS,
+    "voice_examples": {
+        "safe_tomorrow": [
+            "robot, estado",
+            "robot, saca una foto",
+            "robot, captura camara externa",
+            "robot para",
+            "robot, aborta emergencia a zona segura",
+        ],
+        "recognized_but_blocked": [
+            "robot, avanza 20 centimetros",
+            "robot, gira izquierda 15 grados",
+            "robot, ve al punto 32",
+            "robot, busca el punto amarillo",
+            "robot, prepara brazo",
+        ],
+        "simulation_only": [
+            "robot, patrulla las zonas peligrosas",
+            "robot, explora el laboratorio",
+            "robot, recoge la muestra del marcador aruco 23",
+        ],
+    },
+}
+
+
+def _current_target_mode() -> str:
+    return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+
+
+def _real_motion_enabled() -> bool:
+    return os.getenv("TFG_GO2_REAL_MOTION_ENABLE", "0").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def _current_deployment_profile() -> str:
+    if _current_target_mode() != "HARDWARE":
+        return "SIMULATION"
+    return "HARDWARE_MICRO_LAB_PENDING" if _real_motion_enabled() else "HARDWARE_SAFE_LAB"
+
+
+def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
+    enriched: list[dict[str, object]] = []
+    for item in ACTION_CONTRACT:
+        action = str(item["action"])
+        enriched.append(
+            {
+                **item,
+                "profiles": LAB_ACTION_PROFILES.get(
+                    action,
+                    {
+                        "simulation": "no documentado",
+                        "lab_safe": "bloqueado",
+                        "lab_micro": "pendiente",
+                    },
+                ),
+            }
+        )
+    return tuple(enriched)
+
 
 def _dump_model(model: BaseModel) -> dict[str, object]:
     if hasattr(model, "model_dump"):
@@ -352,17 +604,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
             "run_id": run_id,
             "mode": mode_name,
-            "target_mode": os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper(),
-            "real_motion_enabled": os.getenv("TFG_GO2_REAL_MOTION_ENABLE", "0").lower()
-            in {"1", "true", "yes"},
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "real_motion_enabled": _real_motion_enabled(),
         }
 
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.sim-real-contract-v6",
+            "version": "2026.05.sim-real-lab-contract-v7",
             "default_mode": mode_name,
-            "actions": ACTION_CONTRACT,
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "actions": _action_contract_with_profiles(),
             "deployment_modes": {
                 "SIMULATION": {
                     "base_motion": "enabled: Gazebo/TurtleBot3 via /cmd_vel and Nav2",
@@ -382,7 +636,21 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                         "emergency_abort_to_safe_zone_as_stop_only",
                     ],
                 },
+                "HARDWARE_MICRO_LAB_PENDING": {
+                    "base_motion": "planned but not enabled by default: forward <=0.20 m, backward <=0.10 m, turn <=15 deg",
+                    "navigation": "blocked until real map/geofence/TF are validated",
+                    "vision": "read-only plus ArUco detection if image/camera_info are available",
+                    "arm": "blocked until D1/MoveIt real contract is validated",
+                    "note": "This profile documents the next lab step; current UnitreeRealRuntime still refuses motion until reviewed.",
+                },
+                "HARDWARE_MAPPED_LAB_FUTURE": {
+                    "base_motion": "limited by lab geofence and velocity clamp",
+                    "navigation": "Nav2 only over a measured small lab map",
+                    "vision": "ArUco/OpenCV first; YOLO or advanced perception later",
+                    "arm": "MoveIt/D1 only after the other TFG exposes a stable interface",
+                },
             },
+            "lab_plan_endpoint": "/api/lab-plan",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -401,6 +669,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "vision_read_only": "allowed",
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
             },
+        }
+
+    @app.get("/api/lab-plan")
+    async def lab_plan() -> dict[str, object]:
+        return {
+            **LAB_REAL_PLAN,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "action_profiles": LAB_ACTION_PROFILES,
         }
 
     @app.get("/api/environment")

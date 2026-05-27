@@ -3,23 +3,24 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Panel HRI Voz + Nav2</title>
+    <title>Consola HRI Go2-D1</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/demo.css">
+    <link rel="stylesheet" href="/static/demo.css?v=20260528-lab">
   </head>
   <body>
     <main class="app-shell">
       <header class="topbar">
         <div class="title-block">
           <p class="eyebrow">TFG Go2-D1</p>
-          <h1>Voz, confirmacion y simulacion ROS</h1>
-          <p class="topbar-copy">Habla, revisa la interpretacion y ejecuta sobre TurtleBot3/Nav2 en Gazebo y RViz2.</p>
+          <h1>Consola HRI de voz para simulacion y laboratorio</h1>
+          <p class="topbar-copy">La misma logica ROS se usa en dos perfiles separados: simulacion amplia en Gazebo/Nav2 y laboratorio real seguro sin movimiento por defecto.</p>
         </div>
         <div class="system-status" aria-live="polite">
           <span id="demo-health">Gateway...</span>
           <span id="demo-asr">ASR...</span>
           <span id="demo-mode">Modo...</span>
           <span id="mic-value">Micro...</span>
+          <span id="profile-value">Perfil...</span>
         </div>
       </header>
 
@@ -37,7 +38,7 @@
           <div class="section-heading">
             <div>
               <p class="eyebrow">Control principal</p>
-              <h2 id="voice-title">Orden preparada antes de ejecutar</h2>
+              <h2 id="voice-title">Orden interpretada antes de tocar ROS</h2>
             </div>
             <div class="toolbar">
               <button id="hard-stop-button" class="hard-stop-button" type="button">PARADA EXTREMA</button>
@@ -50,7 +51,7 @@
           <div class="control-grid">
             <button id="record-button" class="record-button" type="button">
               Mantener pulsado y hablar
-              <span>El sistema solo previsualiza. La ejecucion requiere confirmar.</span>
+              <span>Primero transcribe y previsualiza. La ejecucion requiere confirmacion.</span>
             </button>
 
             <form id="text-form" class="text-form">
@@ -85,26 +86,33 @@
           </div>
 
           <div class="execution-row">
-            <button id="execute-button" class="execute-button" type="button" disabled>Confirmar y ejecutar en simulador</button>
-            <p id="execution-status" class="status-line">Al ejecutar, mira Gazebo/RViz2. El adaptador publica en Nav2 o en <code>/cmd_vel</code>.</p>
+            <button id="execute-button" class="execute-button" type="button" disabled>Confirmar y ejecutar en simulacion</button>
+            <p id="execution-status" class="status-line">En simulacion veras movimiento en Gazebo/RViz2. En laboratorio seguro solo se permiten lectura, estado y parada logica.</p>
           </div>
         </section>
 
         <aside class="side-panel" aria-labelledby="side-title">
           <div class="side-header">
             <div>
-              <p class="eyebrow">Sesion visual</p>
-              <h2 id="side-title">Estado de la demo</h2>
+              <p class="eyebrow">Perfiles operativos</p>
+              <h2 id="side-title">Que se puede ejecutar ahora</h2>
             </div>
             <span id="outcome-badge" class="outcome-badge">esperando</span>
           </div>
 
           <div class="run-state">
-            <div><strong>Base ejecutable</strong><span>TurtleBot3 se mueve realmente en Gazebo y Nav2.</span></div>
-            <div><strong>Percepcion mock</strong><span>ArUco y dos camaras en topics ROS sustituibles.</span></div>
-            <div><strong>Brazo mock</strong><span>D1 visible en RViz; MoveIt/hardware se conectara despues.</span></div>
-            <div><strong>Seguridad logica</strong><span>Geofence, velocity clamp y abort prioritario activos en simulacion.</span></div>
+            <div><strong>SIMULATION</strong><span>Movimiento real en Gazebo/Nav2, vision y D1 como mocks ROS sustituibles.</span></div>
+            <div><strong>HARDWARE_SAFE_LAB</strong><span>Go2 real sin mapa: voz, estado, camara, rosbag y parada logica; movimiento bloqueado.</span></div>
+            <div><strong>LAB_MICRO futuro</strong><span>20 cm, 15 grados y brazo minimo solo tras validar parada real y zona fisica.</span></div>
+            <div><strong>Regla base</strong><span>No se mezclan rutas grandes de simulacion con pruebas reales del laboratorio.</span></div>
           </div>
+
+          <details class="foldout" open>
+            <summary>Plan de laboratorio real</summary>
+            <div id="lab-plan-list" class="lab-plan-list">
+              <p class="status-line">Cargando perfil de laboratorio...</p>
+            </div>
+          </details>
 
           <details class="foldout" open>
             <summary>Entorno conocido por HRI</summary>
@@ -114,7 +122,7 @@
           </details>
 
           <details class="foldout" open>
-            <summary>Herramientas de reunion</summary>
+            <summary>Herramientas de reunion y laboratorio</summary>
             <div class="tool-list">
               <article>
                 <strong>Iconos V2 del escritorio</strong>
@@ -136,13 +144,31 @@
                 <strong>V2 14 Regenerar mundo/mapa</strong>
                 <span>Ejecuta el generador determinista SDF + mapa semantico.</span>
               </article>
+              <article>
+                <strong>TFG Go2 Lab Voz Segura</strong>
+                <span>Usalo manana con el Go2: mismo panel, movimiento real bloqueado.</span>
+              </article>
+              <article>
+                <strong>V2 19 Go2 Assets laboratorio</strong>
+                <span>Genera marcadores fisicos 23/32/40 y checklist de pruebas seguras.</span>
+              </article>
             </div>
           </details>
 
           <details class="foldout" open>
             <summary>Comandos de demostracion</summary>
             <div class="example-list">
-              <p class="example-category">Movimiento real / Nav2</p>
+              <p class="example-category">Laboratorio seguro manana</p>
+              <button data-command="robot, estado">estado</button>
+              <button data-command="robot, saca una foto">saca foto</button>
+              <button data-command="robot, captura camara externa">captura camara externa</button>
+              <button data-command="robot para">parada</button>
+              <button data-command="robot, aborta emergencia a zona segura">abort seguro</button>
+              <p class="example-category">Micro-movimiento reconocido pero bloqueado</p>
+              <button data-command="robot, avanza 20 centimetros">avanza 20 cm</button>
+              <button data-command="robot, gira izquierda 15 grados">gira 15 grados</button>
+              <button data-command="robot, prepara brazo">prepara brazo</button>
+              <p class="example-category">Simulacion Gazebo/Nav2</p>
               <button data-command="robot, avanza medio metro">avanza medio metro</button>
               <button data-command="robot, ve a la zona de inspeccion">ve a zona inspeccion</button>
               <button data-command="robot, patrulla la ruta de inspeccion">patrulla inspeccion</button>
@@ -156,15 +182,11 @@
               <button data-command="robot, ve a la zona de vertido">ve a vertido</button>
               <button data-command="robot, navega a x 3.5 y 0">test geofence bloqueado</button>
               <p class="example-category">Percepcion y brazo mock</p>
-              <button data-command="robot, captura camara externa">captura camara externa</button>
               <button data-command="robot, busca el punto amarillo">busca punto amarillo</button>
               <button data-command="robot, acercate al marcador aruco 23">acercate a ArUco 23</button>
               <button data-command="robot, inspecciona el marcador aruco 23">inspecciona marcador</button>
               <button data-command="robot, recoge la muestra del marcador aruco 23">recoge muestra</button>
               <p class="example-category">Control seguro</p>
-              <button data-command="robot, estado">estado</button>
-              <button data-command="robot, aborta emergencia a zona segura">abort seguro</button>
-              <button data-command="robot para">parada</button>
               <button id="hard-stop-example" class="hard-stop-inline" type="button">parada extrema directa</button>
             </div>
           </details>
@@ -208,6 +230,6 @@
       </section>
     </main>
 
-    <script src="/static/demo.js" defer></script>
+    <script src="/static/demo.js?v=20260528-lab" defer></script>
   </body>
 </html>

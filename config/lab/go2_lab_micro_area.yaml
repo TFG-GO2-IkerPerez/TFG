@@ -1,0 +1,99 @@
+version: "2026.05.go2-lab-micro-area-v1"
+target_mode: "HARDWARE"
+default_profile: "HARDWARE_SAFE_LAB"
+description: "Zona fisica minima para primera sesion Go2 sin mapa real."
+
+physical_area:
+  name: "zona_micro_pruebas"
+  frame: "lab_manual"
+  size_m:
+    x: 1.0
+    y: 1.0
+  origin:
+    description: "Centro de la zona marcada con cinta; no equivale todavia a map."
+    x_m: 0.0
+    y_m: 0.0
+    yaw_deg: 0.0
+  geofence:
+    polygon_m:
+      - [-0.50, -0.50]
+      - [0.50, -0.50]
+      - [0.50, 0.50]
+      - [-0.50, 0.50]
+    rule: "El robot no debe salir de esta zona durante las primeras pruebas."
+
+phases:
+  - id: "lab_readonly"
+    enabled_by_default: true
+    allowed_actions:
+      - "report_status"
+      - "take_snapshot"
+      - "stop"
+      - "emergency_abort_to_safe_zone_as_stop_only"
+    blocked_actions:
+      - "move_forward"
+      - "move_backward"
+      - "turn_left"
+      - "turn_right"
+      - "go_to_pose"
+      - "patrol_route"
+      - "patrol_hazardous_zones"
+      - "explore_environment"
+      - "approach_marker"
+      - "inspect_marker"
+      - "pick_marker_object"
+      - "arm_ready"
+      - "arm_stow"
+      - "gripper_open"
+      - "gripper_close"
+
+  - id: "lab_micro_motion_pending"
+    enabled_by_default: false
+    max_forward_m: 0.20
+    max_backward_m: 0.10
+    max_turn_deg: 15.0
+    required_before_enable:
+      - "profesor presente"
+      - "parada real validada"
+      - "zona fisica despejada"
+      - "adaptador Unitree revisado"
+      - "rosbag grabando"
+
+markers:
+  - id: 23
+    label: "Estacion de inspeccion critica"
+    print_label: "TFG-23 INSPECCION"
+    initial_use: "deteccion visual y snapshot"
+    future_use: "aproximacion con standoff tras calibrar camara y TF"
+    suggested_position: "pared o soporte vertical, fuera del camino inmediato"
+  - id: 32
+    label: "Checkpoint conocido"
+    print_label: "TFG-32 CHECKPOINT"
+    initial_use: "referencia manual de zona"
+    future_use: "destino de mapa local cuando exista map->odom->base_link"
+    suggested_position: "lateral visible desde zona segura"
+  - id: 40
+    label: "Zona de material peligroso"
+    print_label: "TFG-40 RIESGO"
+    initial_use: "inspeccion visual etiquetada"
+    future_use: "inspeccion con distancia de seguridad"
+    suggested_position: "zona frontal visible, sin pedir acercamiento autonomo"
+
+voice_tests:
+  safe_readonly:
+    - "robot, estado"
+    - "robot, saca una foto"
+    - "robot, captura camara externa"
+    - "robot para"
+    - "robot, aborta emergencia a zona segura"
+  recognized_but_blocked:
+    - "robot, avanza 20 centimetros"
+    - "robot, retrocede diez centimetros"
+    - "robot, gira izquierda 15 grados"
+    - "robot, ve al punto 32"
+    - "robot, busca el punto amarillo"
+    - "robot, prepara brazo"
+  simulation_only:
+    - "robot, patrulla las zonas peligrosas"
+    - "robot, explora el laboratorio"
+    - "robot, recoge la muestra del marcador aruco 23"

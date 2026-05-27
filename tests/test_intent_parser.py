@@ -20,6 +20,24 @@ def test_parse_half_meter() -> None:
     assert command.parameters["distance_m"] == 0.5
 
 
+def test_parse_lab_micro_distance_in_centimeters() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, avanza 20 centimetros")
+
+    assert command.action == CommandAction.MOVE_FORWARD
+    assert command.parameters["distance_m"] == 0.2
+
+
+def test_parse_lab_micro_distance_with_number_word() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, retrocede diez centimetros")
+
+    assert command.action == CommandAction.MOVE_BACKWARD
+    assert command.parameters["distance_m"] == 0.1
+
+
 def test_parse_inspection_target() -> None:
     parser = RuleIntentParser()
 

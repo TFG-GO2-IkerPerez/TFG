@@ -7,6 +7,22 @@ from .models import CommandAction, CommandTarget, HighLevelCommand
 
 
 class RuleIntentParser:
+    _NUMBER_WORDS: dict[str, float] = {
+        "un": 1.0,
+        "uno": 1.0,
+        "una": 1.0,
+        "dos": 2.0,
+        "tres": 3.0,
+        "cuatro": 4.0,
+        "cinco": 5.0,
+        "diez": 10.0,
+        "quince": 15.0,
+        "veinte": 20.0,
+        "treinta": 30.0,
+        "cuarenta": 40.0,
+        "cincuenta": 50.0,
+    }
+
     def parse(self, text: str, source: str = "text") -> HighLevelCommand:
         normalized = self._normalize(text)
 
@@ -547,8 +563,21 @@ class RuleIntentParser:
     def _extract_distance(self, normalized: str) -> float:
         if "medio metro" in normalized:
             return 0.5
+        cm_match = re.search(
+            r"(\d+(?:[.,]\d+)?)\s*(?:centimetros?|centimetro|cm)\b", normalized
+        )
+        if cm_match:
+            return float(cm_match.group(1).replace(",", ".")) / 100.0
+        for word, value in self._NUMBER_WORDS.items():
+            if re.search(rf"\b{word}\s+(?:centimetros?|centimetro|cm)\b", normalized):
+                return value / 100.0
         match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:metros?|m)\b", normalized)
-        return float(match.group(1).replace(",", ".")) if match else 1.0
+        if match:
+            return float(match.group(1).replace(",", "."))
+        for word, value in self._NUMBER_WORDS.items():
+            if re.search(rf"\b{word}\s+metros?\b", normalized):
+                return value
+        return 1.0
 
     def _extract_degrees(self, normalized: str) -> float:
         match = re.search(r"(\d+(?:[.,]\d+)?)\s*grados?\b", normalized)

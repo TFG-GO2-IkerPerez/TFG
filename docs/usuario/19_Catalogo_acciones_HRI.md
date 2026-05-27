@@ -14,6 +14,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - El abort a zona segura esta permitido siempre como accion prioritaria.
 - La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
 - El modo real `HARDWARE` queda bloqueado para movimiento por defecto mientras no exista mapa/adaptador Unitree validado.
+- El contrato HTTP separa perfiles por accion: `SIMULATION`, `HARDWARE_SAFE_LAB` y `LAB_MICRO_MOTION` pendiente.
 
 ## Movimiento directo
 
@@ -26,6 +27,16 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 | `stop` | `robot para` | publica cero en `/cmd_vel` | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
 
 En Go2 real sin mapa, `move_forward`, `move_backward`, `turn_left` y `turn_right` se reconocen pero quedan bloqueadas por `SafetySupervisor(target_mode=HARDWARE)`. No se habilitan por voz hasta validar parada real, canal Unitree y limites fisicos.
+
+Subconjunto preparado para la siguiente fase fisica, todavia bloqueado por defecto:
+
+| Voz | Parseo | Limite previsto | Estado manana |
+|---|---|---|---|
+| `robot, avanza 20 centimetros` | `move_forward`, `distance_m=0.2` | 0.20 m | reconocido y bloqueado |
+| `robot, retrocede diez centimetros` | `move_backward`, `distance_m=0.1` | 0.10 m | reconocido y bloqueado |
+| `robot, gira izquierda 15 grados` | `turn_left`, `degrees=15` | 15 grados | reconocido y bloqueado |
+
+Estos comandos no pertenecen a la demo grande de Gazebo; son la bateria de laboratorio real para cuando se valide parada hardware y zona fisica despejada.
 
 ## Navegacion conocida por mapa
 
@@ -96,7 +107,17 @@ En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada
 |---|---|---|---|---|
 | `SIMULATION` | real en Gazebo/Nav2 | mock ROS sustituible | mock ROS sustituible | presentacion y smokes |
 | `HARDWARE` seguro | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
+| `HARDWARE` micro | preparado, no activado | ArUco/snapshot primero | bloqueado | 20 cm / 15 grados tras parada validada |
 | `HARDWARE` operativo | pendiente | pendiente | pendiente | solo tras validar Unitree/D1 reales |
+
+## Endpoints de auditoria
+
+```bash
+curl http://127.0.0.1:8000/api/action-contract
+curl http://127.0.0.1:8000/api/lab-plan
+```
+
+`/api/action-contract` lista todas las acciones y su estado por perfil. `/api/lab-plan` lista la zona fisica inicial, fases de laboratorio, marcadores ArUco 23/32/40 y frases recomendadas para manana.
 
 ## Validacion
 

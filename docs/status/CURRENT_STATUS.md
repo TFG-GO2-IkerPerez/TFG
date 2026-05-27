@@ -49,6 +49,10 @@ Estado revisado el **2026-05-27**.
 - nodos opcionales no lanzados por defecto: `active_exploration_node` y `circuit_analyzer_node`,
 - estrategia sim-to-real inyectable con `TFG_TARGET_MODE=SIMULATION|HARDWARE`; el modo `HARDWARE` queda bloqueado de forma segura hasta validar contratos Go2/D1 reales,
 - modo `Go2 laboratorio seguro` preparado: `run_go2_lab_safe_voice.sh` arranca voz/observabilidad con `TFG_TARGET_MODE=HARDWARE` y `TFG_GO2_REAL_MOTION_ENABLE=0`, bloqueando movimiento real sin mapa,
+- contrato sim-to-real separado en perfiles: `SIMULATION`, `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB_PENDING` y `HARDWARE_MAPPED_LAB_FUTURE`, expuesto en `/api/action-contract` y `/api/lab-plan`,
+- comandos de laboratorio real pequenos ya se parsean (`avanza 20 centimetros`, `retrocede diez centimetros`, `gira izquierda 15 grados`) pero se bloquean de forma explicita hasta validar parada real, zona fisica y adaptador Unitree,
+- generador de marcadores/checklist `scripts/prepare_go2_lab_safe_assets.sh` preparado para ArUco 23, 32 y 40,
+- especificacion fisica inicial versionada en `config/lab/go2_lab_micro_area.yaml`,
 - nuevos iconos de escritorio de laboratorio: `TFG Go2 Lab Voz Segura` y `TFG Go2 Lab STOP`,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
@@ -98,7 +102,7 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 - `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
 - `run_voice_nav2_demo.sh --backend whisper --headless --no-browser`: `PASS`; Gazebo, TurtleBot, Nav2, escenario/mapa semanticos alineados, topics visuales y gateway HTTP arrancados con ASR local. Ultimo log validado: `var/voice_nav2_demo/20260527-005336`.
 - `/api/audio-preview` con audio WAV real: `PASS`; backend `faster_whisper` transcribio `Front. Center.`. La frase por microfono se valida visualmente desde el escritorio.
-- `/api/action-contract`: `PASS`; contrato HTTP `2026.05.simulation-contract-v5` expone 23 acciones auditadas, politica de seguridad y endpoint de parada extrema.
+- `/api/action-contract`: `PASS`; contrato HTTP expone 23 acciones auditadas, politica de seguridad, perfiles sim/lab y endpoint de parada extrema.
 - `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.521 m` medidos por `/odom`.
 - `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, preempcion con retorno a zona segura y recogida ArUco mock completadas. Navegacion nominal medida: `1.616 m`.
 - `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS, con reset fisico a zona segura antes de percepcion mock y objetivo visual amarillo completado.

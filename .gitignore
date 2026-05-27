@@ -51,6 +51,8 @@ var/moveit_logs/*
 !var/moveit_logs/.gitkeep
 var/aruco_examples/*
 !var/aruco_examples/.gitkeep
+var/lab_markers/*
+!var/lab_markers/.gitkeep
 var/workstation_logs/*
 !var/workstation_logs/.gitkeep
 var/go2_ethernet_logs/*
