@@ -86,6 +86,7 @@ Fecha: $(date '+%Y-%m-%d %H:%M:%S')
 
 \`\`\`bash
 cd ~/TFG/TFG
+./scripts/go2_lab_static_readiness.sh --interface enp2s0
 ./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
 \`\`\`
 
@@ -93,6 +94,7 @@ cd ~/TFG/TFG
 
 - config/lab/go2_lab_micro_area.yaml
 - docs/usuario/20_Go2_laboratorio_seguro_sin_mapa.md
+- docs/usuario/21_Contratos_mocks_y_robot_real.md
 - http://127.0.0.1:8000/api/lab-plan
 EOF
 

@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-27**.
+Estado revisado el **2026-05-28**.
 
 ## Resumen ejecutivo
 
@@ -52,8 +52,11 @@ Estado revisado el **2026-05-27**.
 - contrato sim-to-real separado en perfiles: `SIMULATION`, `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB_PENDING` y `HARDWARE_MAPPED_LAB_FUTURE`, expuesto en `/api/action-contract` y `/api/lab-plan`,
 - comandos de laboratorio real pequenos ya se parsean (`avanza 20 centimetros`, `retrocede diez centimetros`, `gira izquierda 15 grados`) pero se bloquean de forma explicita hasta validar parada real, zona fisica y adaptador Unitree,
 - generador de marcadores/checklist `scripts/prepare_go2_lab_safe_assets.sh` preparado para ArUco 23, 32 y 40,
+- auditor estatico `scripts/go2_lab_static_readiness.sh` preparado para la primera conexion real: red, CycloneDDS, topicos, nodos, TF, camara, lidar, estado y canales candidatos, sin publicar movimiento,
 - especificacion fisica inicial versionada en `config/lab/go2_lab_micro_area.yaml`,
+- documento de frontera sim-to-real `docs/usuario/21_Contratos_mocks_y_robot_real.md`: contratos de voz, mocks ROS, interfaces observadas del Go2, opciones manuales/graficas y criterios para micro-movimiento real,
 - nuevos iconos de escritorio de laboratorio: `TFG Go2 Lab Voz Segura` y `TFG Go2 Lab STOP`,
+- icono V2 adicional `V2 21 Go2 Static Readiness` para ejecutar la auditoria estatica sin movimiento desde el escritorio Ubuntu,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
 - backend ASR local `faster-whisper` mediante `--backend whisper`; el backend `mock` queda para texto/smokes y la interfaz indica que no transcribe el microfono,
@@ -113,3 +116,5 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo y el uso del microfono deben hacerse en el escritorio Ubuntu mediante `V2 00 Lanzar demo Voz real`.
 
 Para la sesion con robot real sin mapa, la ruta preparada es `TFG Go2 Lab Voz Segura`: valida voz, contrato, camara y observabilidad, pero bloquea cualquier movimiento real hasta que exista contrato Unitree/parada/mapa.
+
+Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_readiness.sh --interface enp2s0`. Su aceptacion no exige que todos los topicos existan: exige que el host use CycloneDDS, no tenga `ROS_LOCALHOST_ONLY=1`, deje evidencia de lo exportado por el Go2 y no publique movimiento real.

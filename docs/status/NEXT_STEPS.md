@@ -12,10 +12,12 @@
 8. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
 9. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
 10. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
-11. abrir `TFG Go2 Lab Voz Segura` o `./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface <iface>` para probar voz/contrato sin movimiento real,
-12. generar e imprimir marcadores/checklist con `./scripts/prepare_go2_lab_safe_assets.sh --open`,
-13. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
-14. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+11. ejecutar `./scripts/go2_lab_static_readiness.sh --interface <iface>` o el icono `V2 21 Go2 Static Readiness` antes de abrir voz contra hardware,
+12. abrir `TFG Go2 Lab Voz Segura` o `./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface <iface>` para probar voz/contrato sin movimiento real,
+13. generar e imprimir marcadores/checklist con `./scripts/prepare_go2_lab_safe_assets.sh --open`,
+14. explicar contratos/mocks con `docs/usuario/21_Contratos_mocks_y_robot_real.md`,
+15. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
+16. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
@@ -40,6 +42,7 @@
 - usar `preflight_go2_ethernet.sh` como evidencia de interfaz Ethernet, CycloneDDS y descubrimiento ROS2 del Go2,
 - usar `run_go2_lab_safe_voice.sh` como interfaz de voz en modo hardware bloqueado durante la primera sesion sin mapa,
 - usar `stop_go2_lab_safe_voice.sh` como parada del gateway seguro y bridges de camara de esa sesion,
+- usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
 - usar `prepare_go2_lab_safe_assets.sh` para imprimir ArUco 23, 32 y 40 y abrir el checklist de laboratorio seguro,
 - usar `doctor_go2_camera_host.sh` como evidencia de que el host Ubuntu tiene la pila Python y RViz para la camara frontal,
 - usar `probe_go2_observability.sh` como evidencia de si el host recibe o no TF, odometria, IMU, estado y video reales del Go2,
@@ -57,6 +60,7 @@
 - primera validacion real del camino nativo.
 - no activar movimiento desde voz hasta validar canal de parada real, adaptador Unitree y zona fisica despejada.
 - preparar una zona fisica marcada de maximo 1 m x 1 m; al principio solo camara, estado, snapshot, rosbag y bloqueo de micro-movimientos reconocidos.
+- mantener separadas las rutas: `SIMULATION` para Gazebo/Nav2 amplio, `HARDWARE_SAFE_LAB` para lectura real, `HARDWARE_MICRO_LAB_PENDING` para 20 cm / 15 grados cuando se valide el contrato de parada.
 
 ## Siguiente frontera tecnica tras esta simulacion
 

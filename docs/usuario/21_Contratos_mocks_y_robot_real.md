@@ -1,0 +1,274 @@
+# Contratos, mocks y frontera con robot real
+
+Estado: preparacion de laboratorio del **2026-05-28**.
+
+## Objetivo
+
+Este documento separa las capas del proyecto para no confundir la demo de simulacion con el Go2 real. La logica de alto nivel es comun, pero cada modo tiene un runtime distinto:
+
+```text
+Voz / texto
+  -> FastAPI Voice Gateway
+  -> RuleIntentParser
+  -> SafetySupervisor
+  -> TaskManager
+  -> Runtime seleccionado por TFG_TARGET_MODE
+       SIMULATION: Gazebo + TurtleBot3 + Nav2 + mocks ROS
+       HARDWARE: UnitreeRealRuntime bloqueado por seguridad
+```
+
+La regla actual es simple: **el robot real no recibe movimiento desde voz hasta validar parada real, adaptador Unitree y zona fisica**. Manana se empieza por observabilidad, camara, rosbag, contrato de voz y bloqueo de micro-movimientos reconocidos.
+
+## Modos de despliegue
+
+| Perfil | Donde se usa | Movimiento | Vision | Brazo | Estado |
+|---|---|---|---|---|---|
+| `SIMULATION` | Ubuntu, Gazebo, RViz, Nav2 | real en simulacion | mock ROS | mock ROS | operativo |
+| `HARDWARE_SAFE_LAB` | Go2 real sin mapa | bloqueado | lectura real si hay topicos | bloqueado | operativo por defecto |
+| `HARDWARE_MICRO_LAB_PENDING` | Go2 real en zona < 1 m x 1 m | planificado, no activado | lectura + ArUco primero | bloqueado | pendiente de parada real |
+| `HARDWARE_MAPPED_LAB_FUTURE` | Go2 real con mapa | Nav2 real futuro | ArUco/camara real | D1/MoveIt futuro | pendiente |
+
+La separacion se expone en:
+
+```bash
+curl http://127.0.0.1:8000/api/action-contract
+curl http://127.0.0.1:8000/api/lab-plan
+```
+
+## Contrato de voz
+
+El gateway acepta una orden humana y devuelve una intencion estructurada antes de ejecutarla. Esta es la frontera que hay que conservar para sim-to-real.
+
+| Capa | Interfaz | Uso |
+|---|---|---|
+| Preview | `POST /api/preview-command` | transcripcion -> accion, parametros, seguridad, requiere confirmacion |
+| Ejecucion | `POST /api/text-command` o audio desde `/demo` | envia la orden al `TaskManager` si la politica la permite |
+| Contrato publico | `GET /api/action-contract` | lista acciones, perfiles y ejemplos |
+| Plan real | `GET /api/lab-plan` | fases de laboratorio, marcadores y micro-movimientos bloqueados |
+| Parada logica | `POST /api/emergency-stop` | detiene la demo y resetea flujo; en hardware aun no es parada fisica homologada |
+
+En `HARDWARE_SAFE_LAB`, comandos como `avanza 20 centimetros` no deben salir como `unknown`: se reconocen, se muestran como micro-movimiento pendiente y se bloquean por seguridad.
+
+## Contratos de movimiento
+
+### Simulacion
+
+En simulacion el movimiento base es real dentro de Gazebo:
+
+| Accion HRI | Contrato ROS usado | Que ocurre |
+|---|---|---|
+| `move_forward`, `move_backward` | `/cmd_vel` (`geometry_msgs/msg/Twist`) + `/odom` | el adaptador publica velocidades acotadas y mide distancia |
+| `turn_left`, `turn_right` | `/cmd_vel` + `/odom` | giro acotado por yaw/odometria |
+| `go_to_pose`, `return_home` | Nav2 `NavigateToPose` | se envia objetivo al action server de Nav2 |
+| `patrol_route`, `patrol_hazardous_zones` | secuencia Nav2 | waypoints con cancelacion/preempcion |
+| `stop` | `/cmd_vel` cero | parada directa de simulacion |
+
+Estos contratos viven en Gazebo/Nav2 y no se deben trasladar automaticamente al Go2 real. Sirven para probar parser, TaskManager, seguridad, RViz, rosbag y flujo HRI.
+
+### Go2 real
+
+En el Go2 real la interfaz de movimiento todavia no esta homologada. Lo observado en laboratorio fue un grafo con canales de alto nivel de Unitree, por ejemplo:
+
+```text
+/api/sport/request
+/api/sport/response
+/api/motion_switcher/request
+/api/motion_switcher/response
+/sportmodestate
+/lf/sportmodestate
+/lowstate
+/lf/lowstate
+/wirelesscontroller
+```
+
+Interpretacion correcta:
+
+- `sport/request` y `motion_switcher/request` son **candidatos de control**, no contratos validados por este TFG.
+- `sportmodestate`, `lowstate` y equivalentes `lf/*` son **lectura/estado**.
+- El mando fisico/vendor controller sigue siendo la forma manual segura para primera prueba de movimiento.
+- RViz no mueve el robot por si mismo; solo visualiza. El boton "2D Nav Goal" solo seria movimiento real si existe Nav2 real, mapa, TF, costmaps y adaptador activo.
+- `rqt` sirve para inspeccionar grafo/topicos/servicios. No se debe usar para publicar movimiento real salvo prueba guiada por profesor.
+
+La clase `UnitreeRealRuntime` existe para fijar el punto de inyeccion, pero ahora bloquea movimiento y brazo. Ese bloqueo es intencionado.
+
+## Contratos de vision
+
+### Simulacion
+
+Los mocks usan tipos ROS estandar para que luego se puedan sustituir:
+
+| Mock | Topic/tipo | Futuro real |
+|---|---|---|
+| Camara frontal mock | `sensor_msgs/msg/Image` | camara Go2 o bridge a `/go2/front_camera/image_raw` |
+| Camara externa mock | `sensor_msgs/msg/Image` | RealSense/external camera si publica ROS |
+| ArUco mock | marcador semantico + estado HRI | OpenCV ArUco con imagen real y TF |
+| Estado semantico | `/api/environment` | actualizacion desde analizador visual real |
+
+La diferencia operativa es importante:
+
+- `ve al punto 32`: destino ya conocido en mapa.
+- `busca el punto amarillo`: tarea perceptiva; primero hay que detectar objetivo y convertirlo en destino.
+- `acercate al ArUco 23`: requiere detectar marcador, estimar pose, transformar a `map` y validar geofence.
+
+### Go2 real sin vision inteligente
+
+Sin YOLO ni percepcion avanzada del otro TFG, lo realista para manana es:
+
+| Operacion | Estado | Condicion |
+|---|---|---|
+| Ver camara frontal | permitido | bridge/RViz funcionando |
+| Guardar snapshot | permitido | topic o SDK de video accesible |
+| Ver lidar/cloud/estado | permitido | topicos exportados por DDS/ROS |
+| Grabar rosbag | permitido | solo topicos existentes |
+| Detectar ArUco | preparado | imagen `sensor_msgs/Image`, calibracion y `camera_info` suficientes |
+| Ir hacia marcador | bloqueado | falta pose visual validada, geofence y movimiento real |
+| Buscar objeto por color/texto | mock | falta detector real |
+
+Los marcadores fisicos preparados son:
+
+| ID | Etiqueta | Uso inicial | Uso futuro |
+|---|---|---|---|
+| 23 | `TFG-23 INSPECCION` | detectar/ver/snapshot | inspeccion con distancia de seguridad |
+| 32 | `TFG-32 CHECKPOINT` | referencia manual | destino con mapa real |
+| 40 | `TFG-40 RIESGO` | etiqueta de riesgo | inspeccion de zona peligrosa |
+
+## Contratos de brazo D1
+
+### Simulacion
+
+El brazo D1 se representa como mock visible en RViz:
+
+| Accion | Topic/tipo mock | Uso |
+|---|---|---|
+| `arm_ready`, `arm_stow` | estado visual + `sensor_msgs/msg/JointState` | ensenar contrato de postura |
+| `gripper_open`, `gripper_close` | estado mock | contrato de pinza |
+| `pick_marker_object` | Nav2 + estado mock de agarre | flujo compuesto de navegacion/manipulacion |
+
+### Robot real
+
+El Go2 expuso canales relacionados con brazo:
+
+```text
+/arm_Command
+/arm_Feedback
+/api/programming_actuator/request
+/api/programming_actuator/response
+```
+
+Estos canales son candidatos, no quedan autorizados para publicar comandos todavia. La via profesional para el D1 debe ser:
+
+1. recibir del otro TFG el contrato real del brazo;
+2. validar si se usa MoveIt, ROS2 Control, `/arm_Command` o API propia;
+3. probar primero sin carga y sin movimiento base;
+4. mapear `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close` a acciones reales;
+5. mantener `pick_marker_object` bloqueada hasta que locomocion + brazo + vision compartan geofence y parada.
+
+## Operacion manual y grafica
+
+| Herramienta | Sirve para | No debe usarse para |
+|---|---|---|
+| Panel `/demo` | voz, preview, confirmacion, contrato, parada logica | saltarse safety |
+| RViz2 | ver TF, odom, lidar, camaras, marcadores, estado | mover Go2 sin Nav2/adaptador validado |
+| Gazebo | simulacion de movimiento y mapa grande | representar garantias fisicas del Go2 real |
+| rqt | inspeccionar topics/nodes/services | publicar comandos reales a mano sin validacion |
+| CLI `ros2 topic echo/info` | auditoria y evidencia | publicar `/cmd_vel` en hardware |
+| rosbag2 | registrar evidencia | controlar robot |
+| mando/vendor controller | movimiento real manual inicial | integracion HRI automatizada |
+
+Si se quiere probar movimiento manual real desde software, el camino correcto no es publicar topic a mano, sino crear un adaptador controlado que:
+
+- compruebe `TFG_GO2_REAL_MOTION_ENABLE=1`;
+- limite distancia/giro;
+- publique solo durante una ventana temporal corta;
+- pulse STOP varias veces al terminar;
+- grabe rosbag;
+- exija confirmacion explicita.
+
+Ese adaptador aun no esta habilitado.
+
+## Checklist de manana
+
+### 1. Antes de mover nada
+
+```bash
+cd ~/TFG/TFG
+./scripts/update_host_repos.sh
+./scripts/prepare_go2_lab_safe_assets.sh --open
+./scripts/go2_lab_static_readiness.sh --interface enp2s0
+```
+
+El nuevo script genera logs en:
+
+```text
+var/go2_lab_safe/static_readiness_YYYYMMDD-HHMMSS/
+```
+
+No publica movimiento. Comprueba red, CycloneDDS, topics, nodos, TF/camara/estado visibles y deja una lista de canales candidatos que **no** se usan.
+
+### 2. Voz segura
+
+```bash
+./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+```
+
+Frases para demostrar:
+
+```text
+robot, estado
+robot, saca una foto
+robot para
+robot, avanza 20 centimetros
+robot, gira izquierda 15 grados
+robot, ve al punto 32
+robot, busca el punto amarillo
+robot, prepara brazo
+```
+
+Resultado esperado:
+
+- estado/foto/parada logica: permitidos como lectura o flujo seguro;
+- micro-movimientos: reconocidos y bloqueados;
+- rutas grandes, busqueda visual y brazo: bloqueados hasta fase futura.
+
+### 3. Evidencia
+
+```bash
+source ./scripts/source_unitree_go2_env.sh
+ros2 topic list | tee var/go2_lab_safe/topics-confirmed.txt
+ros2 node list | tee var/go2_lab_safe/nodes-confirmed.txt
+```
+
+Graba solo topicos que existan:
+
+```bash
+./scripts/rosbag_record.sh --label go2-readonly /tf /tf_static /sportmodestate /lf/sportmodestate /lowstate /lf/lowstate /utlidar/robot_odom /frontvideostream /go2/front_camera/image_raw
+```
+
+## Como explicarlo a profesores
+
+Frase corta:
+
+```text
+La demo de simulacion ya ejecuta movimiento real en Gazebo/Nav2. Para el Go2 fisico he separado otro perfil: primero lectura, camara, rosbag, TF y contrato de voz bloqueado; despues micro-movimientos de 20 cm solo cuando validemos parada real y adaptador Unitree. Asi no mezclo las rutas grandes de Gazebo con pruebas fisicas peligrosas.
+```
+
+Puntos tecnicos:
+
+- La logica HRI es la misma, cambia el runtime por `TFG_TARGET_MODE`.
+- Los mocks usan mensajes ROS estandar para sustitucion gradual.
+- El Go2 tiene APIs de alto nivel observables, pero publicar en ellas requiere contrato validado.
+- El brazo D1 no se mueve hasta que exista interfaz real entregada y probada.
+- Vision avanzada queda fuera hasta disponer de detector; por ahora se usa camara, snapshot, lidar, rosbag y ArUco simple.
+- Los micro-movimientos estan preparados como contrato, no activados.
+
+## Frontera de responsabilidad
+
+No se debe prometer que manana el robot navega por el laboratorio. Lo que si se puede prometer de forma realista es:
+
+- host Ubuntu preparado;
+- CycloneDDS y red Go2 auditables;
+- camara/estado/TF/topicos inspeccionables si el robot los exporta;
+- voz funcionando con contrato comun;
+- movimiento real bloqueado por seguridad;
+- micro-movimiento listo para ser implementado en la siguiente fase con el profesor presente;
+- migracion sim-to-real estructurada, no improvisada.

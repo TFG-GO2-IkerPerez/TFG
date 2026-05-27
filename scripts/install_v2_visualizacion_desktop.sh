@@ -173,6 +173,10 @@ write_script "20-go2-lab-stop.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/stop_go2_lab_safe_voice.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
+write_script "21-go2-static-readiness.sh" '#!/usr/bin/env bash
+'"${terminal_launcher}"'
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "No se ha enviado movimiento real. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
+
 write_entry "V2 00 Lanzar demo Voz real.desktop" "V2 00 Lanzar demo Voz real" "Arranca panel, Gazebo, RViz2, Nav2 y ASR Whisper local" "$bin_dir/00-lanzar-demo-voz-nav2.sh" audio-input-microphone
 write_entry "V2 01 Abrir panel voz.desktop" "V2 01 Abrir panel voz" "Abre http://127.0.0.1:8000/demo" "$bin_dir/01-abrir-panel-voz.sh" web-browser
 write_entry "V2 02 Abrir RViz demo.desktop" "V2 02 Abrir RViz demo" "Abre RViz con mapa, Nav2, estaciones, camaras y brazo mock" "$bin_dir/02-abrir-rviz-demo.sh" applications-graphics
@@ -194,6 +198,7 @@ write_entry "V2 17 Lanzar demo tecnica sin micro.desktop" "V2 17 Lanzar demo tec
 write_entry "V2 18 Go2 Lab Voz Segura.desktop" "V2 18 Go2 Lab Voz Segura" "Panel de voz contra Go2 real con movimiento bloqueado" "$bin_dir/18-go2-lab-voz-segura.sh" audio-input-microphone
 write_entry "V2 19 Go2 Assets laboratorio.desktop" "V2 19 Go2 Assets laboratorio" "Genera ArUco fisicos y checklist de laboratorio seguro" "$bin_dir/19-go2-lab-marcadores.sh" image-x-generic
 write_entry "V2 20 Go2 Lab STOP.desktop" "V2 20 Go2 Lab STOP" "Para gateway seguro y bridges de camara Go2" "$bin_dir/20-go2-lab-stop.sh" process-stop
+write_entry "V2 21 Go2 Static Readiness.desktop" "V2 21 Go2 Static Readiness" "Audita red, DDS, topicos, TF y camaras sin mandar movimiento" "$bin_dir/21-go2-static-readiness.sh" utilities-system-monitor
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 

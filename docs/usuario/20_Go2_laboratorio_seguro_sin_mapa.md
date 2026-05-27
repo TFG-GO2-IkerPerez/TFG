@@ -102,6 +102,18 @@ cd ~/TFG/TFG
 ./scripts/install_ubuntu_desktop_launchers.sh
 ```
 
+Tambien puedes reinstalar los iconos V2 de presentacion:
+
+```bash
+./scripts/install_v2_visualizacion_desktop.sh
+```
+
+Icono nuevo para la auditoria estatica:
+
+```text
+V2 21 Go2 Static Readiness
+```
+
 ### 2. Conectar Ethernet
 
 El Go2 usa IPs fijas. No uses las IPs del robot en tu PC.
@@ -121,7 +133,28 @@ Preflight:
 TFG_SUDO_PASSWORD=0000 ./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw
 ```
 
-### 3. Abrir observabilidad sin mover
+### 3. Auditoria estatica sin mover
+
+Antes de abrir la voz contra hardware, ejecuta el doctor de solo lectura:
+
+```bash
+./scripts/go2_lab_static_readiness.sh --interface enp2s0
+```
+
+Este script:
+
+- prepara o verifica Ethernet/DDS;
+- fuerza CycloneDDS;
+- comprueba que `ROS_LOCALHOST_ONLY` no bloquee la red;
+- lista topics/nodos;
+- revisa camara, TF, odometria, lidar, estado y canales candidatos;
+- ejecuta `probe_go2_observability.sh`;
+- deja logs en `var/go2_lab_safe/static_readiness_YYYYMMDD-HHMMSS/`;
+- no publica movimiento, brazo ni comandos Unitree.
+
+Si un topic no aparece, se documenta como capacidad no exportada en esa sesion. No se debe compensar publicando manualmente en canales de control.
+
+### 4. Abrir observabilidad sin mover
 
 ```bash
 ./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
@@ -137,7 +170,7 @@ Validacion minima:
 - imagen de camara en RViz o snapshot guardado;
 - si hay `/tf`, `/odom`, `/utlidar/*`, grabarlos con rosbag.
 
-### 4. Arrancar voz segura
+### 5. Arrancar voz segura
 
 ```bash
 ./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
@@ -159,6 +192,12 @@ robot, prepara brazo
 ```
 
 Las ordenes de micro-movimiento (`20 centimetros`, `15 grados`) tambien deben quedar bloqueadas en `HARDWARE_SAFE_LAB`. La diferencia es que el panel indicara que son comandos reconocidos para una fase posterior, no comandos desconocidos. Eso permite ensenar a los profesores que la bateria real esta preparada pero no se ejecuta sin parada/adaptador/zona validada.
+
+La frontera tecnica completa entre mocks, contratos de voz y robot real esta en:
+
+```text
+docs/usuario/21_Contratos_mocks_y_robot_real.md
+```
 
 ## Zona fisica minima para manana
 

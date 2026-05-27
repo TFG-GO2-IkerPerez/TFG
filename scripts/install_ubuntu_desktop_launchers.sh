@@ -109,6 +109,10 @@ write_wrapper tfg-go2-probe '#!/usr/bin/env bash
 '"$terminal_cmd"'
 exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/probe_go2_observability.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_OBSERVABILITY_TIMEOUT:-4}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
+write_wrapper tfg-go2-static-readiness '#!/usr/bin/env bash
+'"$terminal_cmd"'
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+
 write_wrapper tfg-go2-rviz-observability '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
 source ./scripts/source_unitree_go2_ros_graph_env.sh
@@ -181,6 +185,7 @@ make_desktop tfg-lab-dds.desktop "TFG Lab DDS" "Configura CycloneDDS para labora
 make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y DDS para Go2" "$bin_dir/tfg-go2-ethernet" network-wired
 make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
 make_desktop tfg-go2-probe.desktop "TFG Go2 Probe" "Sonda de observabilidad ROS y DDS para el Go2" "$bin_dir/tfg-go2-probe" utilities-system-monitor
+make_desktop tfg-go2-static-readiness.desktop "TFG Go2 Static Readiness" "Auditoria estatica Go2 sin movimiento real" "$bin_dir/tfg-go2-static-readiness" utilities-system-monitor
 make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz preparado para TF, odom, cloud e imagen del Go2" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
 make_desktop tfg-go2-rqt-observability.desktop "TFG Go2 rqt" "rqt preparado para la grafica ROS del Go2" "$bin_dir/tfg-go2-rqt-observability" applications-system
 make_desktop rviz-bueno-camara.desktop "RViz Bueno Camara" "Abre RViz de camara del Go2 con la sesion correcta" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
