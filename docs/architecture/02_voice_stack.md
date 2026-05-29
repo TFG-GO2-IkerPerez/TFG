@@ -53,6 +53,10 @@ Smartphone o navegador
 - `VOICE_GATEWAY_FASTER_WHISPER_*`
 - `VOICE_GATEWAY_VOSK_*`
 - `VOICE_GATEWAY_ACTIVITY_ROOT`
+- `VOICE_GATEWAY_TTS_BACKEND`
+- `VOICE_GATEWAY_PIPER_COMMAND`
+- `VOICE_GATEWAY_PIPER_MODEL`
+- `VOICE_GATEWAY_PIPER_CONFIG`
 
 ## Estrategia de modelos revisada
 
@@ -74,6 +78,7 @@ El listado de modelos cambia por fecha, cuenta y region. En mayo de 2026 hay que
 OpenAI:
 
 - transcripcion HTTP estable/configurable: `VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL`;
+- salida hablada local: `VOICE_GATEWAY_TTS_BACKEND=browser` como fallback cero instalacion y `VOICE_GATEWAY_TTS_BACKEND=piper` como backend offline recomendado;
 - modelos a vigilar segun disponibilidad real de cuenta/API: `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, familias `gpt-realtime*` y familias `gpt-audio*`;
 - uso recomendado en este TFG: ASR o normalizacion a JSON validado, no actuacion directa.
 

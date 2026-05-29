@@ -119,6 +119,13 @@ export TFG_REPO_ROOT="$repo_root"
 export TFG_RELEASE_IMAGE="tfg/robot-release:local"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=1
 export VOICE_GATEWAY_ROS_SERVICE_NAME="/hri/submit_high_level_command"
+if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
+  if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
+    export VOICE_GATEWAY_TTS_BACKEND="piper"
+  else
+    export VOICE_GATEWAY_TTS_BACKEND="browser"
+  fi
+fi
 
 robot_name="turtlebot3_${TURTLEBOT3_MODEL}"
 robot_sdf="/opt/ros/humble/share/nav2_bringup/worlds/waffle.model"
@@ -348,6 +355,7 @@ echo "[TFG] Logs: $log_dir"
 echo "[TFG] ROS_DOMAIN_ID: $ROS_DOMAIN_ID (simulacion aislada)"
 echo "[TFG] ROS_LOCALHOST_ONLY: $ROS_LOCALHOST_ONLY"
 echo "[TFG] CYCLONEDDS_URI: ${CYCLONEDDS_URI:-<CycloneDDS por defecto>}"
+echo "[TFG] TTS: $VOICE_GATEWAY_TTS_BACKEND"
 echo "[TFG] GAZEBO_MODEL_PATH: $GAZEBO_MODEL_PATH"
 echo
 

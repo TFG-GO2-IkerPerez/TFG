@@ -42,6 +42,8 @@ let microphoneTranscriptionEnabled = true;
 const dialogueSessionId = `demo-${Date.now().toString(36)}`;
 let lastSpokenResponse = "";
 let assistantSpeechEnabled = localStorage.getItem("tfgAssistantSpeechEnabled") !== "false";
+let serverTtsStatus = null;
+let currentServerAudio = null;
 
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -105,23 +107,42 @@ function updateSpeechStatus(message) {
   }
 }
 
-function speakAssistantResponse(text, options = {}) {
-  const clean = String(text || "").trim();
-  const force = Boolean(options.force);
-  lastSpokenResponse = clean || lastSpokenResponse;
-  if (!clean) {
-    updateSpeechStatus("Sin respuesta para reproducir.");
-    return;
+async function refreshTtsStatus() {
+  try {
+    const response = await fetch("/api/tts/status");
+    serverTtsStatus = await parseJsonResponse(response);
+    if (serverTtsStatus.backend === "piper" && serverTtsStatus.available) {
+      updateSpeechStatus("Piper local preparado.");
+    } else if (serverTtsStatus.backend === "piper") {
+      updateSpeechStatus("Piper pendiente; se usara TTS del navegador.");
+    } else if (serverTtsStatus.backend === "disabled") {
+      updateSpeechStatus("TTS desactivado por configuracion.");
+    } else {
+      updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+    }
+  } catch (error) {
+    serverTtsStatus = null;
+    updateSpeechStatus(`Estado TTS no disponible: ${error.message}`);
   }
+}
+
+function stopCurrentAudio() {
+  if (currentServerAudio) {
+    currentServerAudio.pause();
+    currentServerAudio.currentTime = 0;
+    currentServerAudio = null;
+  }
+  if (speechSynthesisAvailable()) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function speakWithBrowserTts(clean) {
   if (!speechSynthesisAvailable()) {
     updateSpeechStatus("TTS navegador no disponible en este navegador.");
     return;
   }
-  if (!assistantSpeechEnabled && !force) {
-    updateSpeechStatus("Voz del asistente desactivada.");
-    return;
-  }
-  window.speechSynthesis.cancel();
+  stopCurrentAudio();
   const utterance = new SpeechSynthesisUtterance(clean);
   utterance.lang = "es-ES";
   utterance.rate = 0.96;
@@ -132,6 +153,49 @@ function speakAssistantResponse(text, options = {}) {
   window.speechSynthesis.speak(utterance);
 }
 
+async function speakAssistantResponse(text, options = {}) {
+  const clean = String(text || "").trim();
+  const force = Boolean(options.force);
+  lastSpokenResponse = clean || lastSpokenResponse;
+  if (!clean) {
+    updateSpeechStatus("Sin respuesta para reproducir.");
+    return;
+  }
+  if (!assistantSpeechEnabled && !force) {
+    updateSpeechStatus("Voz del asistente desactivada.");
+    return;
+  }
+  if (!serverTtsStatus) {
+    await refreshTtsStatus();
+  }
+  if (serverTtsStatus?.backend === "piper" && serverTtsStatus.available) {
+    try {
+      updateSpeechStatus("Sintetizando con Piper local...");
+      const response = await fetch("/api/tts/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean }),
+      });
+      const payload = await parseJsonResponse(response);
+      if (payload.audio_url) {
+        stopCurrentAudio();
+        currentServerAudio = new Audio(payload.audio_url);
+        currentServerAudio.onplay = () => updateSpeechStatus("Hablando con Piper local...");
+        currentServerAudio.onended = () => updateSpeechStatus("Respuesta Piper finalizada.");
+        currentServerAudio.onerror = () => {
+          updateSpeechStatus("Fallo reproduciendo Piper; usando navegador.");
+          speakWithBrowserTts(clean);
+        };
+        await currentServerAudio.play();
+        return;
+      }
+    } catch (error) {
+      updateSpeechStatus(`Piper no disponible: ${error.message}. Usando navegador.`);
+    }
+  }
+  speakWithBrowserTts(clean);
+}
+
 function initializeSpeechControls() {
   if (assistantSpeechToggle) {
     assistantSpeechToggle.checked = assistantSpeechEnabled;
@@ -139,7 +203,7 @@ function initializeSpeechControls() {
       assistantSpeechEnabled = assistantSpeechToggle.checked;
       localStorage.setItem("tfgAssistantSpeechEnabled", String(assistantSpeechEnabled));
       if (!assistantSpeechEnabled && speechSynthesisAvailable()) {
-        window.speechSynthesis.cancel();
+        stopCurrentAudio();
       }
       updateSpeechStatus(
         assistantSpeechEnabled ? "Voz del asistente activada." : "Voz del asistente desactivada."
@@ -158,9 +222,11 @@ function initializeSpeechControls() {
     if (assistantSpeechButton) {
       assistantSpeechButton.disabled = true;
     }
-    updateSpeechStatus("TTS navegador no disponible.");
+    updateSpeechStatus("TTS navegador no disponible. Revisa Piper local o navegador compatible.");
   } else {
-    updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+    refreshTtsStatus().catch(() => {
+      updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+    });
   }
 }
 

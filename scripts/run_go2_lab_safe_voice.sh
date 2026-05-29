@@ -160,6 +160,13 @@ export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0
 export VOICE_GATEWAY_ACTIVITY_ROOT="$repo_root/var/go2_lab_safe/activity"
 export VOICE_GATEWAY_DIAGNOSTICS_ROOT="$repo_root/var/diagnostics"
 export TFG_REPO_ROOT="$repo_root"
+if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
+  if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
+    export VOICE_GATEWAY_TTS_BACKEND="piper"
+  else
+    export VOICE_GATEWAY_TTS_BACKEND="browser"
+  fi
+fi
 
 if [[ "$run_probe" == "yes" ]]; then
   echo "[TFG] Probe Go2 observabilidad (solo lectura)..."
@@ -188,6 +195,7 @@ if ! docker image inspect tfg/robot-app-dev:local >/dev/null 2>&1; then
 fi
 
 echo "[TFG] Arrancando gateway en modo HARDWARE seguro sin orquestador ROS..."
+echo "[TFG] TTS: $VOICE_GATEWAY_TTS_BACKEND"
 docker compose -f "$repo_root/compose/compose.yaml" --profile "$profile" up -d "$service" \
   >"$log_dir/voice_gateway_docker.log" 2>&1
 

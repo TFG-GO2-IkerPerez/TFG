@@ -400,6 +400,23 @@ Parametros utiles de `faster_whisper`:
 - `OPENAI_API_KEY=<clave>`
 - `VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL=gpt-4o-mini-transcribe`
 
+## Salida hablada del asistente
+
+La voz de respuesta no es una demo separada: forma parte del flujo HRI. La configuracion recomendada es:
+
+- `VOICE_GATEWAY_TTS_BACKEND=piper`: Piper local offline en Ubuntu.
+- `VOICE_GATEWAY_TTS_BACKEND=browser`: fallback del navegador si Piper no esta instalado.
+
+Instalacion y validacion:
+
+```bash
+./scripts/bootstrap_ubuntu_tts_piper.sh
+./scripts/doctor_ubuntu_tts.sh
+./scripts/smoke_tts_gateway.sh
+```
+
+En la interfaz `/demo`, la opcion `Voz del asistente por altavoz local` intenta usar Piper si esta disponible y cae al TTS del navegador si no lo esta. El altavoz interno del Go2 no se usa en esta fase.
+
 Este backend usa la API de transcripcion de OpenAI. No es obligatorio para la reunion. Si falla por red, cuota o credenciales, la demo vuelve a `mock` o `faster_whisper`.
 
 ### Cuenta y API key

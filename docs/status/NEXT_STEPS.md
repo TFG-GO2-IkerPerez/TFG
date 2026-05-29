@@ -18,7 +18,7 @@
 14. explicar contratos/mocks con `docs/usuario/21_Contratos_mocks_y_robot_real.md`,
 15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` y `http://127.0.0.1:8000/api/assistant-graph`,
 16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
-17. activar en `/demo` la opcion `Voz del asistente por altavoz local` para que las respuestas proactivas se escuchen durante la demo,
+17. activar en `/demo` la opcion `Voz del asistente por altavoz local`; si Piper esta instalado, la respuesta sale por TTS local offline, y si no, por fallback del navegador,
 18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `saca foto a la persona`, `inspecciona el obstaculo`, `prepara brazo`,
 19. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
 20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
@@ -50,7 +50,8 @@
 - usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
 - usar `/api/assistant-graph` y `/api/assistant-suggestions` para conectar la futura capa LLM cerrada sin darle control directo sobre ROS;
 - usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como primera capa operativa del asistente proactivo antes de conectar cualquier LLM;
-- usar el TTS local del navegador en `/demo` como salida hablada segura; el altavoz del Go2 queda para una fase posterior validada;
+- usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
+- validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
 - usar `prepare_go2_lab_safe_assets.sh` para imprimir ArUco 23, 32 y 40 y abrir el checklist de laboratorio seguro,
 - usar `doctor_go2_camera_host.sh` como evidencia de que el host Ubuntu tiene la pila Python y RViz para la camara frontal,
 - usar `probe_go2_observability.sh` como evidencia de si el host recibe o no TF, odometria, IMU, estado y video reales del Go2,

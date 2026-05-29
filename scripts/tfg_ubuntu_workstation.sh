@@ -135,6 +135,7 @@ setup_workstation() {
   run_step "bootstrap_ubuntu_tailscale" "$repo_root/scripts/bootstrap_ubuntu_tailscale.sh" --login-timeout "$tailscale_login_timeout"
   run_step "bootstrap_ubuntu_nvidia" "$repo_root/scripts/bootstrap_ubuntu_nvidia.sh" --mode "$nvidia_mode"
   run_step "bootstrap_ubuntu_robotics_tools" "$repo_root/scripts/bootstrap_ubuntu_robotics_tools.sh"
+  run_step "bootstrap_ubuntu_tts_piper" "$repo_root/scripts/bootstrap_ubuntu_tts_piper.sh"
   run_step "configure_ros_sim_network" "$repo_root/scripts/configure_ros_sim_network.sh" --auto
   run_step "bootstrap_go2_camera_host" "$repo_root/scripts/bootstrap_go2_camera_host.sh"
   run_step "install_ubuntu_desktop_launchers" "$repo_root/scripts/install_ubuntu_desktop_launchers.sh"
@@ -147,6 +148,7 @@ validate_workstation() {
   require_ubuntu_native
   run_step "doctor_bootstrap_ready" "$repo_root/scripts/doctor_bootstrap_ready.sh"
   run_step "doctor_ubuntu_robotics_tools" "$repo_root/scripts/doctor_ubuntu_robotics_tools.sh"
+  run_step "doctor_ubuntu_tts" "$repo_root/scripts/doctor_ubuntu_tts.sh"
   run_step "doctor_gazebo_factory_service" "$repo_root/scripts/doctor_gazebo_factory_service.sh" --timeout 20
   run_step "doctor_go2_camera_host" "$repo_root/scripts/doctor_go2_camera_host.sh"
   run_step "doctor_ros_lab_network" "$repo_root/scripts/doctor_ros_lab_network.sh"
@@ -223,6 +225,7 @@ smoke_voice_nav2_bank() (
   "$repo_root/scripts/smoke_voice_nav2_motion.sh"
   "$repo_root/scripts/smoke_voice_nav2_contract.sh"
   "$repo_root/scripts/smoke_voice_nav2_action_catalog.sh"
+  "$repo_root/scripts/smoke_tts_gateway.sh"
   "$repo_root/scripts/smoke_voice_nav2_stress.sh"
   "$repo_root/scripts/stop_voice_nav2_demo.sh"
   demo_started="false"

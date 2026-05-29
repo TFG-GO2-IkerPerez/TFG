@@ -27,6 +27,7 @@ from .observability import (
     diagnostics_bundle_path,
 )
 from .ros_client import RosOrchestratorClient
+from .tts import TTSService
 
 
 class TextCommandRequest(BaseModel):
@@ -59,6 +60,10 @@ class DialogueTurnRequest(BaseModel):
     text: str
     session_id: str = "default"
     source: str = "dialogue"
+
+
+class TextToSpeechRequest(BaseModel):
+    text: str
 
 
 ACTION_CONTRACT: tuple[dict[str, object], ...] = (
@@ -382,7 +387,12 @@ LAB_REAL_PLAN: dict[str, object] = {
             "id": "lab_readonly",
             "label": "Lectura y observabilidad",
             "enabled_by_default": True,
-            "allowed": ["report_status", "take_snapshot", "stop", "emergency_abort_to_safe_zone"],
+            "allowed": [
+                "report_status",
+                "take_snapshot",
+                "stop",
+                "emergency_abort_to_safe_zone",
+            ],
             "blocked": "movimiento base, Nav2, brazo y aproximacion a marcadores",
         },
         {
@@ -455,7 +465,9 @@ def _real_motion_enabled() -> bool:
 def _current_deployment_profile() -> str:
     if _current_target_mode() != "HARDWARE":
         return "SIMULATION"
-    return "HARDWARE_MICRO_LAB_PENDING" if _real_motion_enabled() else "HARDWARE_SAFE_LAB"
+    return (
+        "HARDWARE_MICRO_LAB_PENDING" if _real_motion_enabled() else "HARDWARE_SAFE_LAB"
+    )
 
 
 def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
@@ -514,13 +526,19 @@ def _assistant_suggestions(
 ) -> dict[str, object]:
     contexts = graph.get("contexts") if isinstance(graph.get("contexts"), dict) else {}
     object_classes = (
-        graph.get("object_classes") if isinstance(graph.get("object_classes"), dict) else {}
+        graph.get("object_classes")
+        if isinstance(graph.get("object_classes"), dict)
+        else {}
     )
     context_key = request.context if request.context in contexts else "idle"
     context = contexts.get(context_key, {})
-    object_key = request.object_class if request.object_class in object_classes else None
+    object_key = (
+        request.object_class if request.object_class in object_classes else None
+    )
     object_profile = object_classes.get(object_key) if object_key else None
-    context_suggestions = list(context.get("suggestions", [])) if isinstance(context, dict) else []
+    context_suggestions = (
+        list(context.get("suggestions", [])) if isinstance(context, dict) else []
+    )
     object_allowed = (
         list(object_profile.get("allowed_actions", []))
         if isinstance(object_profile, dict)
@@ -540,7 +558,9 @@ def _assistant_suggestions(
         "next": list(context.get("next", [])) if isinstance(context, dict) else [],
         "object_class": object_key,
         "object_prompt": (
-            object_profile.get("default_question") if isinstance(object_profile, dict) else None
+            object_profile.get("default_question")
+            if isinstance(object_profile, dict)
+            else None
         ),
         "object_allowed_actions": object_allowed,
         "object_blocked_actions": object_blocked,
@@ -614,6 +634,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     activity_store = ActivityStore(resolved_settings.activity_root)
     run_id = build_run_id()
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
+    tts_service = TTSService(resolved_settings)
     environment_state: dict[str, dict[str, object]] = {
         "safe_zone": {
             "name": "safe_zone",
@@ -663,6 +684,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.ros_client = ros_client
     app.state.activity_store = activity_store
     app.state.metrics_store = metrics_store
+    app.state.tts_service = tts_service
     app.state.run_id = run_id
     app.state.mode_name = mode_name
     app.state.environment_state = environment_state
@@ -700,6 +722,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "target_mode": _current_target_mode(),
             "deployment_profile": _current_deployment_profile(),
             "real_motion_enabled": _real_motion_enabled(),
+            "tts": tts_service.status().__dict__,
         }
 
     @app.get("/api/action-contract")
@@ -730,11 +753,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     ],
                 },
                 "HARDWARE_MICRO_LAB_PENDING": {
-                    "base_motion": "planned but not enabled by default: forward <=0.20 m, backward <=0.10 m, turn <=15 deg",
+                    "base_motion": (
+                        "planned but not enabled by default: forward <=0.20 m, "
+                        "backward <=0.10 m, turn <=15 deg"
+                    ),
                     "navigation": "blocked until real map/geofence/TF are validated",
                     "vision": "read-only plus ArUco detection if image/camera_info are available",
                     "arm": "blocked until D1/MoveIt real contract is validated",
-                    "note": "This profile documents the next lab step; current UnitreeRealRuntime still refuses motion until reviewed.",
+                    "note": (
+                        "This profile documents the next lab step; current "
+                        "UnitreeRealRuntime still refuses motion until reviewed."
+                    ),
                 },
                 "HARDWARE_MAPPED_LAB_FUTURE": {
                     "base_motion": "limited by lab geofence and velocity clamp",
@@ -748,7 +777,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
                 "update_endpoint": "/api/update-environment",
-                "note": "Los destinos descubiertos son visibles para HRI; el bloqueo estricto de destinos no validados se hara al activar percepcion real.",
+                "note": (
+                    "Los destinos descubiertos son visibles para HRI; el bloqueo "
+                    "estricto de destinos no validados se hara al activar percepcion real."
+                ),
             },
             "safety": {
                 "unknown": "blocked",
@@ -765,6 +797,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "assistant_graph_endpoint": "/api/assistant-graph",
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
+            "tts_status_endpoint": "/api/tts/status",
+            "tts_speak_endpoint": "/api/tts/speak",
         }
 
     @app.get("/api/assistant-graph")
@@ -781,13 +815,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         }
 
     @app.post("/api/assistant-suggestions")
-    async def assistant_suggestions(request: AssistantSuggestionRequest) -> dict[str, object]:
+    async def assistant_suggestions(
+        request: AssistantSuggestionRequest,
+    ) -> dict[str, object]:
         return _assistant_suggestions(app.state.assistant_graph, request)
 
     @app.post("/api/dialogue-turn")
     async def dialogue_turn(request: DialogueTurnRequest) -> dict[str, object]:
         if not request.text.strip():
-            raise HTTPException(status_code=400, detail="El texto de dialogo no puede estar vacio.")
+            raise HTTPException(
+                status_code=400, detail="El texto de dialogo no puede estar vacio."
+            )
         try:
             turn = app.state.dialogue_manager.process_turn(
                 request.text,
@@ -844,9 +882,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.post("/api/update-environment")
     async def update_environment(update: EnvironmentUpdateRequest) -> dict[str, object]:
         if not update.name.strip():
-            raise HTTPException(status_code=400, detail="El nombre de zona no puede estar vacio.")
+            raise HTTPException(
+                status_code=400, detail="El nombre de zona no puede estar vacio."
+            )
         if not 0.0 <= update.confidence <= 1.0:
-            raise HTTPException(status_code=400, detail="confidence debe estar entre 0 y 1.")
+            raise HTTPException(
+                status_code=400, detail="confidence debe estar entre 0 y 1."
+            )
         key = update.name.strip().lower().replace(" ", "_")
         record = {
             "name": key,
@@ -871,6 +913,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "activity_root": str(resolved_settings.activity_root),
                 "command_log_path": str(resolved_settings.command_log_path),
                 "diagnostics_root": str(resolved_settings.diagnostics_root),
+                "tts": tts_service.status().__dict__,
             }
         snapshot = task_manager.snapshot()
         snapshot["activity_root"] = str(resolved_settings.activity_root)
@@ -878,7 +921,32 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         snapshot["diagnostics_root"] = str(resolved_settings.diagnostics_root)
         snapshot["run_id"] = run_id
         snapshot["mode"] = mode_name
+        snapshot["tts"] = tts_service.status().__dict__
         return snapshot
+
+    @app.get("/api/tts/status")
+    async def tts_status() -> dict[str, object]:
+        return tts_service.status().__dict__
+
+    @app.post("/api/tts/speak")
+    async def tts_speak(request: TextToSpeechRequest) -> dict[str, object]:
+        try:
+            result = tts_service.speak(request.text)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return result.__dict__
+
+    @app.get("/api/tts/audio/{filename}")
+    async def tts_audio(filename: str) -> FileResponse:
+        try:
+            audio_path = tts_service.resolve_audio_path(filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not audio_path.exists():
+            raise HTTPException(status_code=404, detail="Audio TTS no encontrado.")
+        return FileResponse(audio_path, media_type="audio/wav")
 
     @app.get("/api/metrics")
     async def metrics() -> dict[str, object]:
@@ -1220,7 +1288,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "command": _dump_model(command),
             "safety": _dump_model(safety),
             "preview": {
-                "would_execute": bool(safety.allowed and not safety.requires_confirmation),
+                "would_execute": bool(
+                    safety.allowed and not safety.requires_confirmation
+                ),
                 "requires_confirmation": bool(safety.requires_confirmation),
                 "mode": mode_name,
             },
@@ -1440,7 +1510,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "command": _dump_model(command),
             "safety": _dump_model(safety),
             "preview": {
-                "would_execute": bool(safety.allowed and not safety.requires_confirmation),
+                "would_execute": bool(
+                    safety.allowed and not safety.requires_confirmation
+                ),
                 "requires_confirmation": bool(safety.requires_confirmation),
                 "mode": mode_name,
             },

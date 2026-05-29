@@ -227,24 +227,28 @@ Objetivo: que el robot responda por voz.
 
 Capas:
 
-- TTS del navegador para demo;
-- TTS local ligero en Ubuntu si hace falta;
+- Piper local en Ubuntu como backend recomendado del producto;
+- TTS del navegador como fallback cero instalacion;
+- TTS cloud solo como opcion futura, nunca como dependencia base;
 - altavoz Go2 solo si el canal real se valida;
 - fallback textual.
 
 Entregables:
 
 - servicio `TTSService`;
+- endpoints `/api/tts/status`, `/api/tts/speak` y `/api/tts/audio/{filename}`;
+- bootstrap y doctor de Piper local;
 - boton "hablar respuesta";
 - auto-voz configurable;
 - logs de respuesta hablada.
 
-Estado inicial:
+Estado actual:
 
 - TTS local de navegador iniciado en `/demo`;
+- Piper incorporado como backend local configurable mediante `VOICE_GATEWAY_TTS_BACKEND=piper`;
 - no consume API externa;
 - no toca altavoz ni CPU del Go2;
-- es sustituible por Piper/eSpeak/altavoz Go2 cuando exista canal real validado.
+- es sustituible por altavoz Go2 cuando exista canal real validado.
 
 Criterio de exito:
 

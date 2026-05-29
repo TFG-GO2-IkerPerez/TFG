@@ -68,6 +68,7 @@ Estado revisado el **2026-05-29**.
 - icono V2 adicional `V2 21 Go2 Static Readiness` para ejecutar la auditoria estatica sin movimiento desde el escritorio Ubuntu,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
 - backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
+- salida hablada del asistente preparada con fallback de navegador y backend local Piper (`VOICE_GATEWAY_TTS_BACKEND=piper`) como opcion recomendada offline,
 - backend ASR local `faster-whisper` mediante `--backend whisper`; el backend `mock` queda para texto/smokes y la interfaz indica que no transcribe el microfono,
 - campanas mock versionadas,
 - campania `professor_voice_demo` para reunion sin robot,

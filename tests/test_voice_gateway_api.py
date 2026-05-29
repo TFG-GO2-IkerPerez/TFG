@@ -81,6 +81,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "PARADA EXTREMA" in html
     assert "Voz del asistente por altavoz local" in html
     assert "Repetir respuesta" in html
+    assert "Comprobando Piper local / navegador" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
     assert "asr-notice" in html
@@ -269,6 +270,8 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
+    assert payload["tts_status_endpoint"] == "/api/tts/status"
+    assert payload["tts_speak_endpoint"] == "/api/tts/speak"
     assert all("profiles" in item for item in payload["actions"])
 
 
@@ -531,6 +534,60 @@ def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -
         "robot, avanza 20 centimetros"
         in payload["voice_examples"]["recognized_but_blocked"]
     )
+
+
+def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/tts/status")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "browser"
+    assert payload["available"] is True
+    assert payload["provider"] == "browser_web_speech_api"
+
+
+def test_tts_speak_browser_backend_returns_client_fallback(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/tts/speak", json={"text": "Hola laboratorio"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "browser"
+    assert payload["spoken"] is False
+    assert payload["audio_url"] is None
+    assert payload["reason"] == "client_browser_fallback"
+
+
+def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        tts_backend="piper",
+        piper_command=str(tmp_path / "missing-piper"),
+        piper_model_path=tmp_path / "missing-model.onnx",
+    )
+    client = TestClient(create_app(settings))
+
+    status = client.get("/api/tts/status")
+    assert status.status_code == 200
+    assert status.json()["backend"] == "piper"
+    assert status.json()["available"] is False
+
+    response = client.post("/api/tts/speak", json={"text": "Hola"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "piper"
+    assert payload["spoken"] is False
+    assert payload["audio_url"] is None
+    assert "piper" in payload["reason"].lower()
 
 
 def test_hardware_safe_preview_blocks_micro_motion_but_not_as_unknown(
