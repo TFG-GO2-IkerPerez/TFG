@@ -108,6 +108,8 @@ Frases conversacionales ya cerradas:
 - `cancela`;
 - `confirmo`.
 
+La recomendacion es dependiente del perfil activo. En `SIMULATION` puede sugerir navegacion en Gazebo/Nav2; en `HARDWARE_SAFE_LAB` solo recomienda estado, camara, snapshot, rosbag y parada, dejando los micro-movimientos como intenciones reconocidas pero bloqueadas.
+
 Ejemplo esperado:
 
 ```text

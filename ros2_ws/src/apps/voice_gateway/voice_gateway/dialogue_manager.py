@@ -170,23 +170,7 @@ class DialogueManager:
             )
 
         if self._is_recommendation_request(normalized):
-            return self._build_conversation_turn(
-                session,
-                previous_graph_node,
-                graph_node="goal_selection",
-                spoken_response=(
-                    "Te recomiendo empezar por una tarea segura: sacar una foto, "
-                    "pedir mi estado, inspeccionar una etiqueta ArUco o, en "
-                    "simulacion, navegar a una estacion conocida. Si estamos en "
-                    "laboratorio real sin mapa, no propondré movimiento autonomo."
-                ),
-                suggestions=[
-                    "robot, estado",
-                    "robot, saca una foto",
-                    "robot, inspecciona el marcador 23",
-                    "robot, ve a la zona de inspeccion",
-                ],
-            )
+            return self._build_recommendation_turn(session, previous_graph_node)
 
         if object_class:
             return self._build_object_turn(
@@ -393,6 +377,48 @@ class DialogueManager:
             requires_confirmation=False,
             blocked=False,
             suggested_replies=suggestions,
+        )
+
+    def _build_recommendation_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        profile = self._deployment_profile()
+        if profile == "SIMULATION":
+            return self._build_conversation_turn(
+                session,
+                previous_graph_node,
+                graph_node="goal_selection",
+                spoken_response=(
+                    "Te recomiendo empezar por una tarea visible en simulacion: "
+                    "sacar una foto, pedir mi estado, inspeccionar una etiqueta ArUco, "
+                    "navegar a una estacion conocida o explorar el laboratorio simulado."
+                ),
+                suggestions=[
+                    "robot, estado",
+                    "robot, saca una foto",
+                    "robot, inspecciona el marcador 23",
+                    "robot, ve a la zona de inspeccion",
+                    "robot, explora el laboratorio",
+                ],
+            )
+
+        return self._build_conversation_turn(
+            session,
+            previous_graph_node,
+            graph_node="goal_selection",
+            spoken_response=(
+                "Estamos en laboratorio real seguro. Te recomiendo empezar sin movimiento: "
+                "pedir mi estado, sacar una foto, comprobar camara, grabar rosbag o probar "
+                "la parada. Los micro-movimientos se reconocen, pero siguen bloqueados hasta "
+                "validar parada real, zona fisica y adaptador Unitree."
+            ),
+            suggestions=[
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, captura camara externa",
+                "robot para",
+                "robot, avanza 20 centimetros",
+            ],
         )
 
     def _build_confirmation_turn(
@@ -639,6 +665,13 @@ class DialogueManager:
             return {}
         context = contexts.get(name) or contexts.get("idle") or {}
         return context if isinstance(context, dict) else {}
+
+    def _deployment_profile(self) -> str:
+        if self.safety_supervisor.target_mode != "HARDWARE":
+            return "SIMULATION"
+        if self.safety_supervisor.real_motion_enabled:
+            return "HARDWARE_MICRO_LAB_PENDING"
+        return "HARDWARE_SAFE_LAB"
 
     def _detect_object_class(self, normalized: str) -> str | None:
         for object_class, aliases in self._OBJECT_ALIASES.items():

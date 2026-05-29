@@ -395,6 +395,27 @@ def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
     assert "robot, estado" in payload["suggested_replies"]
 
 
+def test_dialogue_turn_recommends_hardware_safe_read_only_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "recomiendame una tarea", "session_id": "hardware-recommend"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "goal_selection"
+    assert payload["command"] is None
+    assert "laboratorio real seguro" in payload["spoken_response"].lower()
+    assert "robot, captura camara externa" in payload["suggested_replies"]
+    assert "robot, ve a la zona de inspeccion" not in payload["suggested_replies"]
+
+
 def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
