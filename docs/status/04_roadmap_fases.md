@@ -171,6 +171,30 @@ Esto significa:
 - `run_hw_release.sh`
 - adaptadores reales `Go2W` y `D1`
 - evidencia fisica de robot
+- TTS bidireccional completo
+- LLM router opcional con JSON schema y fallback local
+- navegacion real en mapa pequeno de laboratorio
+
+## F10. Asistente general de laboratorio
+
+- Estado: **iniciado con grafo cerrado y DialogueManager**
+- Cambio de enfoque: el TFG pasa de robot para tareas de seguridad a asistente HRI generalista para personas no expertas.
+- Ya implementado:
+  - `config/hri/proactive_assistant_graph.json`
+  - `/api/assistant-graph`
+  - `/api/assistant-suggestions`
+  - `/api/dialogue-turn`
+  - `/api/dialogue-state`
+  - `/api/dialogue-reset`
+  - reglas iniciales para botella, pelota, marcador, boton y desconocido
+  - tests HTTP para bloqueos y candidatos de dialogo
+- Sigue pendiente:
+  - TTS
+  - confirmaciones multi-turno
+  - mas objetos y contratiempos
+  - LLM router opcional y limitado
+  - integracion visual completa de objetos generales en Gazebo/RViz
+  - evaluacion con usuarios no expertos
 
 ## Orden de trabajo recomendado
 

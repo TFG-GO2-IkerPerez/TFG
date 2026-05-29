@@ -256,6 +256,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["deployment_modes"]["HARDWARE_MICRO_LAB_PENDING"]["base_motion"].startswith("planned")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
+    assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
     assert all("profiles" in item for item in payload["actions"])
 
 
@@ -289,6 +290,110 @@ def test_assistant_suggestions_respect_object_affordances(tmp_path: Path) -> Non
     assert "take_snapshot" in payload["object_allowed_actions"]
     assert "push" in payload["object_blocked_actions"]
     assert "botella" in payload["object_prompt"].lower()
+
+
+def test_dialogue_turn_blocks_fragile_bottle_push(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la botella verde", "session_id": "bottle-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "blocked_or_unknown"
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "bottle"
+    assert payload["object_descriptor"] == "botella verde"
+    assert "push" in payload["object_blocked_actions"]
+    assert "romperse" in payload["reason"]
+    assert payload["command"] is None
+    assert "foto" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "ball-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "manipulation_confirm"
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "ball"
+    assert payload["object_descriptor"] == "pelota naranja"
+    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["command"]["parameters"]["distance_m"] == 0.2
+    assert payload["safety"]["allowed"] is True
+    assert payload["execution_ready"] is True
+
+
+def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, toca la etiqueta 32", "session_id": "marker-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["object_class"] == "marker"
+    assert payload["candidate_action"] == "press"
+    assert "touch_marker_until_d1_validated" in payload["object_blocked_actions"]
+    assert {"take_snapshot", "inspect_marker", "approach_marker"}.issubset(
+        set(payload["object_allowed_actions"])
+    )
+    assert "contacto" in payload["spoken_response"].lower() or "foto" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_does_not_treat_prepara_brazo_as_stop(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, prepara brazo", "session_id": "arm-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidate_action"] == "arm_ready"
+    assert payload["command"]["target"] == "arm"
+    assert payload["graph_node"] == "manipulation_confirm"
+    assert payload["requires_confirmation"] is True
+    assert "stop" not in payload["candidate_action"]
+
+
+def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, busca la botella verde", "session_id": "session-a"},
+    )
+    assert response.status_code == 200
+
+    state = client.get("/api/dialogue-state?session_id=session-a")
+    assert state.status_code == 200
+    state_payload = state.json()
+    assert state_payload["target_object"] == "bottle"
+    assert state_payload["target_descriptor"] == "botella verde"
+    assert state_payload["turns"] == 1
+
+    reset = client.post("/api/dialogue-reset?session_id=session-a")
+    assert reset.status_code == 200
+    reset_payload = reset.json()
+    assert reset_payload["graph_node"] == "idle"
+    assert reset_payload["target_object"] is None
+    assert reset_payload["target_descriptor"] is None
 
 
 def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -> None:

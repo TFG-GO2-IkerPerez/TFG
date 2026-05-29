@@ -2,12 +2,14 @@
 
 Estado: nuevo enfoque acordado tras reunion del **2026-05-29**.
 
+Roadmap completo asociado: [23_Roadmap_final_asistente_laboratorio.md](23_Roadmap_final_asistente_laboratorio.md).
+
 ## Cambio de enfoque
 
 El proyecto deja de presentarse como un robot centrado en tareas de seguridad. El objetivo principal pasa a ser:
 
 ```text
-Permitir que una persona sin conocimientos de robotica interactue con el Go2-D1 de forma natural, guiada y segura, usando voz y un LLM como capa de dialogo sobre un conjunto cerrado de capacidades robóticas.
+Permitir que una persona sin conocimientos de robotica interactue con el Go2-D1 de forma natural, guiada y segura, usando voz y un LLM como capa de dialogo sobre un conjunto cerrado de capacidades roboticas.
 ```
 
 La parte importante no es que el robot espere comandos sueltos, sino que parezca un asistente con iniciativa:
@@ -77,6 +79,16 @@ curl -X POST http://127.0.0.1:8000/api/assistant-suggestions \
   -H "Content-Type: application/json" \
   -d '{"context":"object_detected","object_class":"bottle"}'
 ```
+
+Para procesar una frase completa contra el motor proactivo:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/dialogue-turn \
+  -H "Content-Type: application/json" \
+  -d '{"text":"robot, empuja la botella verde","session_id":"demo"}'
+```
+
+La respuesta no ejecuta ROS. Devuelve el estado de dialogo, la respuesta que puede decir el robot, la accion candidata si existe y la decision de seguridad.
 
 Ejemplo esperado:
 

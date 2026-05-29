@@ -1,0 +1,527 @@
+# Roadmap final: asistente general de laboratorio
+
+Estado: plan maestro de desarrollo tras el cambio de enfoque del **2026-05-29**.
+
+## Objetivo final
+
+El objetivo final del TFG es construir una capa HRI para que una persona sin conocimientos de robotica pueda interactuar con el sistema Go2-D1 de forma natural, guiada y segura.
+
+El robot no se presenta como un robot de seguridad ni como un ejecutor pasivo de comandos. Se presenta como un asistente general de laboratorio:
+
+- pregunta que tarea se quiere realizar;
+- entiende lenguaje natural;
+- propone opciones realistas;
+- diferencia objetos y riesgos;
+- explica por que bloquea acciones;
+- mantiene contexto de tarea;
+- ejecuta solo acciones cerradas y auditables;
+- adapta lo permitido al perfil `SIMULATION` o `HARDWARE`.
+
+## Decision tecnica principal
+
+No se construye un LLM que controle el robot.
+
+La arquitectura objetivo es:
+
+```text
+Usuario
+  -> voz/texto
+  -> ASR
+  -> DialogueManager proactivo
+  -> grafo HRI cerrado
+  -> parser/contrato de acciones
+  -> SafetySupervisor
+  -> TaskManager
+  -> runtime SIMULATION o HARDWARE
+```
+
+El LLM, si se usa, queda limitado a clasificar intenciones y devolver JSON estructurado. No publica ROS, no inventa acciones, no desbloquea seguridad y no decide movimiento fisico.
+
+## Fase 0. Reencuadre formal del proyecto
+
+Objetivo: cambiar el discurso del TFG.
+
+Entregables:
+
+- resumen tecnico actualizado;
+- argumentario para profesores;
+- diagrama de arquitectura HRI;
+- tabla de frontera entre inteligencia aparente y control cerrado;
+- documentos `22_Asistente_proactivo_y_grafo_HRI.md` y este roadmap.
+
+Criterio de exito:
+
+- se puede explicar que el valor no es solo mandar ordenes por voz, sino permitir interaccion natural, proactiva y segura con un robot complejo.
+
+## Fase 1. Congelar base estable
+
+Objetivo: conservar la demo que ya funciono.
+
+Elementos a preservar:
+
+- Ubuntu 22.04;
+- ROS2 Humble;
+- CycloneDDS;
+- Gazebo;
+- RViz2;
+- Nav2;
+- FastAPI;
+- panel web `/demo`;
+- TurtleBot3 simulado;
+- mocks de vision y brazo;
+- parada extrema;
+- perfiles `SIMULATION` y `HARDWARE`;
+- scripts e iconos `V2`;
+- smokes de voz, Nav2, contrato y stress.
+
+Entregables:
+
+- documentacion de relanzamiento;
+- tests de regresion;
+- tag o commit de base estable;
+- separacion clara entre demo estable y desarrollo experimental.
+
+Criterio de exito:
+
+- siempre se puede volver a una version presentable aunque una fase nueva este a medio camino.
+
+## Fase 2. Supergrafo HRI de interaccion
+
+Objetivo: dar estado y continuidad al asistente.
+
+Estados principales:
+
+- `idle`;
+- `goal_selection`;
+- `object_requested`;
+- `object_detected`;
+- `object_affordance_menu`;
+- `navigation_confirm`;
+- `navigating`;
+- `manipulation_confirm`;
+- `blocked_or_unknown`;
+- `task_complete`;
+- `free_conversation`.
+
+Entregables:
+
+- `config/hri/proactive_assistant_graph.json`;
+- `DialogueManager`;
+- `/api/dialogue-turn`;
+- `/api/dialogue-state`;
+- `/api/dialogue-reset`;
+- tests de transicion.
+
+Criterio de exito:
+
+- frases como "ve a la botella verde" no se quedan en una accion aislada; generan respuesta, opciones posteriores y bloqueos coherentes.
+
+## Fase 3. Ontologia de objetos y sentido comun
+
+Objetivo: que el robot reaccione distinto segun el objeto.
+
+Objetos iniciales:
+
+- botella;
+- pelota;
+- marcador ArUco;
+- boton;
+- caja;
+- persona;
+- obstaculo;
+- objeto desconocido.
+
+Reglas base:
+
+| Objeto | Permitido | Bloqueado |
+| --- | --- | --- |
+| Botella | foto, inspeccion, agarre si D1 validado | empujar, patear, arrastrar |
+| Pelota | foto, acercarse, empuje suave si area despejada | agarrar sin herramienta validada |
+| Marcador | leer ID, foto, referencia visual | contacto fisico hasta validar D1 |
+| Boton | foto, inspeccion | pulsar sin permiso y D1 validado |
+| Persona | conversacion, descripcion, distancia de seguridad | contacto fisico o invasion de distancia |
+| Desconocido | foto, pedir etiqueta, inspeccion sin contacto | empujar, agarrar, patear, pulsar |
+
+Entregables:
+
+- catalogo de affordances;
+- tests por objeto;
+- respuestas explicativas;
+- exposicion en `/api/assistant-graph`.
+
+Criterio de exito:
+
+- "empuja la botella" queda bloqueado con motivo;
+- "empuja la pelota" se convierte en candidata limitada y confirmable;
+- "toca la etiqueta" ofrece lectura/foto y bloquea contacto fisico.
+
+## Fase 4. Contrato completo de acciones
+
+Objetivo: que cada capacidad este documentada, parseada, validada y testeada.
+
+Grupos:
+
+- conversacion: preguntar tarea, explicar capacidades, explicar bloqueo;
+- lectura: estado, camara, snapshot, rosbag, entorno conocido;
+- base manual: avanzar, retroceder, girar, parar;
+- navegacion simulada: ir a punto, volver, patrullar, explorar;
+- percepcion: buscar objeto, leer marcador, inspeccionar;
+- brazo mock/futuro: preparar, replegar, pinza, agarre mock;
+- seguridad: stop, parada extrema, abort, geofence, velocity clamp.
+
+Entregables:
+
+- `/api/action-contract`;
+- `docs/usuario/19_Catalogo_acciones_HRI.md`;
+- smoke de catalogo completo;
+- matriz accion/perfil.
+
+Criterio de exito:
+
+- ninguna orden ejecutable existe solo en codigo; todas estan en contrato y tests.
+
+## Fase 5. LLM limitado como router
+
+Objetivo: mejorar comprension sin ceder control.
+
+Backends:
+
+- reglas locales siempre disponibles;
+- OpenAI API opcional;
+- Gemini API opcional;
+- mock para tests;
+- fallback si falla red o credenciales.
+
+Salida esperada del LLM:
+
+```json
+{
+  "intent": "object_interaction",
+  "object_class": "bottle",
+  "object_color": "green",
+  "requested_action": "push",
+  "confidence": 0.82
+}
+```
+
+Reglas:
+
+- JSON schema obligatorio;
+- acciones fuera del contrato se bloquean;
+- no se aceptan coordenadas libres sin validacion;
+- SafetySupervisor sigue siendo la autoridad.
+
+Criterio de exito:
+
+- con o sin API key, la demo sigue funcionando;
+- el LLM nunca controla ROS directamente.
+
+## Fase 6. Voz bidireccional
+
+Objetivo: que el robot responda por voz.
+
+Capas:
+
+- TTS del navegador para demo;
+- TTS local ligero en Ubuntu si hace falta;
+- altavoz Go2 solo si el canal real se valida;
+- fallback textual.
+
+Entregables:
+
+- servicio `TTSService`;
+- boton "hablar respuesta";
+- auto-voz configurable;
+- logs de respuesta hablada.
+
+Criterio de exito:
+
+- el usuario habla, el sistema transcribe, interpreta y responde oralmente con una opcion o bloqueo.
+
+## Fase 7. Interfaz HRI profesional
+
+Objetivo: hacer el sistema usable por una persona no tecnica.
+
+La vista principal debe mostrar:
+
+- modo activo;
+- estado del robot;
+- texto reconocido;
+- intencion;
+- respuesta proactiva;
+- opciones sugeridas;
+- seguridad;
+- confirmacion;
+- tarea activa;
+- historial;
+- entorno conocido;
+- parada extrema.
+
+Regla:
+
+- JSON solo en panel tecnico plegable.
+
+Criterio de exito:
+
+- en una reunion se entiende el sistema sin terminal.
+
+## Fase 8. Simulacion V3 rica y semantica
+
+Objetivo: que Gazebo/RViz representen tareas de laboratorio realistas.
+
+Elementos:
+
+- zona segura;
+- estacion de carga;
+- zona de inspeccion;
+- botella verde;
+- pelota naranja;
+- boton;
+- caja;
+- marcadores ArUco;
+- pasillos;
+- obstaculos;
+- zona bloqueada;
+- punto de recuperacion.
+
+Criterio de exito:
+
+- las ordenes de alto nivel producen cambios visibles en Gazebo/RViz y en el panel HRI.
+
+## Fase 9. Mocks realistas sustituibles
+
+Objetivo: simular sin mentir.
+
+Mocks:
+
+- camara `sensor_msgs/msg/Image`;
+- ArUco;
+- objeto detectado;
+- D1 con `JointState`;
+- gripper;
+- snapshot;
+- marcador semantico RViz.
+
+Criterio de exito:
+
+- sustituir mock por hardware real no requiere cambiar el dialogo ni el contrato.
+
+## Fase 10. Seguridad y stress
+
+Objetivo: fallar de forma controlada.
+
+Pruebas:
+
+- destino fuera de geofence;
+- obstaculo inalcanzable;
+- cinco ordenes contradictorias;
+- parada durante patrulla;
+- intento de empujar botella;
+- intento de brazo en hardware seguro;
+- navegacion real sin mapa.
+
+Criterio de exito:
+
+- el sistema no se queda colgado, no mezcla perfiles y siempre deja evidencia.
+
+## Fase 11. Laboratorio real sin movimiento
+
+Objetivo: primera sesion segura con Go2.
+
+Permitido:
+
+- Ethernet;
+- CycloneDDS;
+- topics;
+- camara;
+- snapshot;
+- rosbag;
+- estado;
+- parada logica.
+
+Bloqueado:
+
+- movimiento;
+- navegacion;
+- brazo;
+- contacto fisico.
+
+Criterio de exito:
+
+- el robot real se observa y documenta sin riesgo fisico.
+
+## Fase 12. Micro-movimiento real
+
+Objetivo: primeros movimientos controlados.
+
+Condiciones:
+
+- profesor presente;
+- mando fisico disponible;
+- parada real validada;
+- zona despejada;
+- adaptador Unitree revisado;
+- logs activos.
+
+Acciones:
+
+- avanzar 10-20 cm;
+- retroceder 10 cm;
+- girar 10-15 grados;
+- stop.
+
+Criterio de exito:
+
+- el robot se mueve poco, lento, medible y se detiene siempre.
+
+## Fase 13. Percepcion real basica
+
+Objetivo: usar vision disponible sin esperar YOLO avanzado.
+
+Primero:
+
+- camara interna;
+- camara externa si existe;
+- snapshots;
+- ArUco;
+- colores simples;
+- etiquetas fisicas;
+- actualizacion de entorno conocido.
+
+Criterio de exito:
+
+- el robot reconoce referencias simples y el dialogo las usa como objetivos validados.
+
+## Fase 14. Navegacion real con mapa pequeno
+
+Objetivo: pasar de micro-movimiento a navegacion acotada.
+
+Necesario:
+
+- mapa pequeno;
+- TF estable;
+- odom estable;
+- geofence real;
+- costmaps revisados;
+- parada validada.
+
+Criterio de exito:
+
+- el robot navega entre dos o tres puntos cercanos sin rutas grandes ni autonomia peligrosa.
+
+## Fase 15. Brazo D1 real
+
+Objetivo: conectar la capa HRI con el TFG del brazo cuando exista contrato.
+
+Pasos:
+
+- mantener `MockArmRuntime`;
+- definir `D1MoveItRuntime`;
+- poses nombradas;
+- abrir/cerrar pinza;
+- preparar/replegar;
+- agarre basico;
+- bloqueo por defecto en hardware.
+
+Criterio de exito:
+
+- el brazo se integra cambiando runtime, no reescribiendo el dialogo.
+
+## Fase 16. Sim-to-real definitivo
+
+Objetivo: cambiar de simulacion a hardware por configuracion.
+
+Modos:
+
+- `SIMULATION`;
+- `HARDWARE_SAFE_LAB`;
+- `HARDWARE_MICRO_LAB_PENDING`;
+- `HARDWARE_MAPPED_LAB_FUTURE`.
+
+Criterio de exito:
+
+- misma interfaz y mismo contrato; permisos distintos por perfil.
+
+## Fase 17. Evidencia y evaluacion
+
+Objetivo: convertir el proyecto en memoria defendible.
+
+Registrar:
+
+- audio;
+- transcripcion;
+- intencion;
+- respuesta;
+- decision de seguridad;
+- accion;
+- runtime;
+- resultado;
+- rosbag;
+- snapshots;
+- errores.
+
+Metricas:
+
+- comandos entendidos;
+- bloqueos correctos;
+- latencia ASR;
+- latencia de dialogo;
+- acciones ejecutadas;
+- paradas correctas.
+
+Criterio de exito:
+
+- hay resultados medibles, no solo una demo.
+
+## Fase 18. Experimentos finales
+
+Experimentos:
+
+- usuario experto frente a usuario no experto;
+- comandos directos frente a dialogo proactivo;
+- objeto fragil frente a objeto empujable;
+- simulacion frente a robot real read-only;
+- stress de seguridad;
+- micro-movimiento real.
+
+Criterio de exito:
+
+- la memoria puede defender mejoras en usabilidad y seguridad.
+
+## Fase 19. Presentacion final
+
+Guion ideal:
+
+1. el asistente saluda;
+2. el usuario pide una tarea abierta;
+3. el sistema interpreta;
+4. pregunta o propone opciones;
+5. ejecuta una tarea en simulacion;
+6. bloquea una accion peligrosa;
+7. muestra camara/snapshot;
+8. cambia a perfil real seguro;
+9. muestra observabilidad del Go2;
+10. ejecuta micro-movimiento solo si esta homologado;
+11. demuestra parada extrema.
+
+## Resultado final esperado
+
+El TFG queda completo cuando existen:
+
+- asistente conversacional proactivo;
+- voz de entrada y salida;
+- grafo HRI cerrado;
+- catalogo de acciones auditado;
+- sentido comun por objeto;
+- UI profesional;
+- simulacion rica;
+- mocks sustituibles;
+- Go2 real read-only;
+- micro-movimiento seguro validado;
+- ArUco real basico;
+- integracion D1 preparada;
+- smokes;
+- rosbag;
+- documentacion;
+- metricas;
+- guion de defensa.

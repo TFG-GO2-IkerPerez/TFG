@@ -20,6 +20,9 @@ const transcriptValue = document.getElementById("transcript-value");
 const intentValue = document.getElementById("intent-value");
 const paramsValue = document.getElementById("params-value");
 const safetyValue = document.getElementById("safety-value");
+const dialogueResponseValue = document.getElementById("dialogue-response-value");
+const dialogueStateValue = document.getElementById("dialogue-state-value");
+const dialogueOptionsValue = document.getElementById("dialogue-options-value");
 const executionStatus = document.getElementById("execution-status");
 const payloadValue = document.getElementById("payload-value");
 const outcomeBadge = document.getElementById("outcome-badge");
@@ -33,6 +36,7 @@ let audioChunks = [];
 let busy = false;
 let previewPayload = null;
 let microphoneTranscriptionEnabled = true;
+const dialogueSessionId = `demo-${Date.now().toString(36)}`;
 
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -242,6 +246,37 @@ function updatePreview(payload) {
   }
 }
 
+function updateDialogue(payload) {
+  if (!dialogueResponseValue || !dialogueStateValue || !dialogueOptionsValue) {
+    return;
+  }
+  dialogueResponseValue.textContent = payload.spoken_response || "Sin respuesta proactiva.";
+  dialogueStateValue.textContent = payload.graph_node || "idle";
+  const objectName = payload.object_descriptor || payload.object_label;
+  const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
+  const options = payload.suggested_replies || payload.object_allowed_actions || [];
+  dialogueOptionsValue.textContent = `${objectLabel}${options.length ? options.join(", ") : "sin sugerencias"}`;
+}
+
+async function previewDialogue(text) {
+  const clean = text.trim();
+  if (!clean) {
+    return null;
+  }
+  const response = await fetch("/api/dialogue-turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: clean,
+      session_id: dialogueSessionId,
+      source: "demo_dialogue",
+    }),
+  });
+  const payload = await parseJsonResponse(response);
+  updateDialogue(payload);
+  return payload;
+}
+
 function updateExecution(payload) {
   const outcome = payload.outcome || {};
   payloadValue.textContent = JSON.stringify(payload, null, 2);
@@ -273,6 +308,10 @@ async function previewText(text) {
     });
     const payload = await parseJsonResponse(response);
     updatePreview(payload);
+    const dialogue = await previewDialogue(clean).catch((error) => ({ error: error.message }));
+    if (dialogue) {
+      payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
+    }
     await refreshActivity();
     recordingStatus.textContent = "Revisa la intencion y pulsa ejecutar si es correcto.";
   } catch (error) {
@@ -301,6 +340,11 @@ async function previewAudio(blob) {
     });
     const payload = await parseJsonResponse(response);
     updatePreview(payload);
+    const transcript = payload.transcription?.transcript || "";
+    const dialogue = await previewDialogue(transcript).catch((error) => ({ error: error.message }));
+    if (dialogue) {
+      payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
+    }
     await refreshActivity();
     recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
   } catch (error) {
@@ -495,6 +539,15 @@ function clearPreview() {
   intentValue.textContent = "-";
   paramsValue.textContent = "-";
   safetyValue.textContent = "-";
+  if (dialogueResponseValue) {
+    dialogueResponseValue.textContent = "Esperando tarea.";
+  }
+  if (dialogueStateValue) {
+    dialogueStateValue.textContent = "idle";
+  }
+  if (dialogueOptionsValue) {
+    dialogueOptionsValue.textContent = "-";
+  }
   payloadValue.textContent = "Sin datos todavia.";
   executionStatus.textContent = "Cuando ejecutes, mira RViz/Gazebo: el adaptador HRI publica en Nav2 o /cmd_vel.";
   updateOutcomeBadge("", "esperando");

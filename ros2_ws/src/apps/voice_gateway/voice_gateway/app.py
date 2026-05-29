@@ -19,6 +19,7 @@ from task_manager import TaskManager
 from .activity_store import ActivityStore
 from .asr import build_transcriber
 from .config import GatewaySettings, get_settings
+from .dialogue_manager import DialogueManager
 from .observability import (
     MetricsStore,
     build_command_id,
@@ -52,6 +53,12 @@ class EnvironmentUpdateRequest(BaseModel):
 class AssistantSuggestionRequest(BaseModel):
     context: str = "idle"
     object_class: str | None = None
+
+
+class DialogueTurnRequest(BaseModel):
+    text: str
+    session_id: str = "default"
+    source: str = "dialogue"
 
 
 ACTION_CONTRACT: tuple[dict[str, object], ...] = (
@@ -660,6 +667,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.mode_name = mode_name
     app.state.environment_state = environment_state
     app.state.assistant_graph = _load_proactive_assistant_graph()
+    app.state.dialogue_manager = DialogueManager(
+        app.state.assistant_graph,
+        parser=parser,
+        safety_supervisor=safety_supervisor,
+    )
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -752,6 +764,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             },
             "assistant_graph_endpoint": "/api/assistant-graph",
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
+            "dialogue_turn_endpoint": "/api/dialogue-turn",
         }
 
     @app.get("/api/assistant-graph")
@@ -770,6 +783,41 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.post("/api/assistant-suggestions")
     async def assistant_suggestions(request: AssistantSuggestionRequest) -> dict[str, object]:
         return _assistant_suggestions(app.state.assistant_graph, request)
+
+    @app.post("/api/dialogue-turn")
+    async def dialogue_turn(request: DialogueTurnRequest) -> dict[str, object]:
+        if not request.text.strip():
+            raise HTTPException(status_code=400, detail="El texto de dialogo no puede estar vacio.")
+        try:
+            turn = app.state.dialogue_manager.process_turn(
+                request.text,
+                session_id=request.session_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        payload = turn.to_dict()
+        payload["source"] = request.source
+        payload["current"] = {
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "real_motion_enabled": _real_motion_enabled(),
+            "gateway_mode": mode_name,
+        }
+        return payload
+
+    @app.get("/api/dialogue-state")
+    async def dialogue_state(session_id: str = "default") -> dict[str, object]:
+        return {
+            **app.state.dialogue_manager.snapshot(session_id),
+            "deployment_profile": _current_deployment_profile(),
+        }
+
+    @app.post("/api/dialogue-reset")
+    async def dialogue_reset(session_id: str = "default") -> dict[str, object]:
+        return {
+            **app.state.dialogue_manager.reset(session_id),
+            "deployment_profile": _current_deployment_profile(),
+        }
 
     @app.get("/api/lab-plan")
     async def lab_plan() -> dict[str, object]:

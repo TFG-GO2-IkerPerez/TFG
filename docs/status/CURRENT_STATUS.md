@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-28**.
+Estado revisado el **2026-05-29**.
 
 ## Resumen ejecutivo
 
@@ -55,8 +55,11 @@ Estado revisado el **2026-05-28**.
 - auditor estatico `scripts/go2_lab_static_readiness.sh` preparado para la primera conexion real: red, CycloneDDS, topicos, nodos, TF, camara, lidar, estado y canales candidatos, sin publicar movimiento,
 - especificacion fisica inicial versionada en `config/lab/go2_lab_micro_area.yaml`,
 - documento de frontera sim-to-real `docs/usuario/21_Contratos_mocks_y_robot_real.md`: contratos de voz, mocks ROS, interfaces observadas del Go2, opciones manuales/graficas y criterios para micro-movimiento real,
-- nuevo enfoque de producto definido: asistente robótico generalista de laboratorio, no robot centrado en seguridad; el LLM actuara como capa conversacional sobre un grafo cerrado de acciones y no como controlador directo,
+- nuevo enfoque de producto definido: asistente robotico generalista de laboratorio, no robot centrado en seguridad; el LLM actuara como capa conversacional sobre un grafo cerrado de acciones y no como controlador directo,
 - grafo HRI proactivo versionado en `config/hri/proactive_assistant_graph.json`, expuesto por `GET /api/assistant-graph` y consultable con `POST /api/assistant-suggestions`,
+- `DialogueManager` inicial implementado: `POST /api/dialogue-turn`, `GET /api/dialogue-state` y `POST /api/dialogue-reset` mantienen contexto de sesion, distinguen objetos y proponen o bloquean acciones sin ejecutar ROS directamente,
+- el dialogo ya diferencia affordances basicas: empujar botella queda bloqueado, empujar pelota se convierte en candidato acotado, tocar marcador queda bloqueado hasta validar D1 y `prepara brazo` ya no se confunde con `stop`,
+- roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,
 - nuevos iconos de escritorio de laboratorio: `TFG Go2 Lab Voz Segura` y `TFG Go2 Lab STOP`,
 - icono V2 adicional `V2 21 Go2 Static Readiness` para ejecutar la auditoria estatica sin movimiento desde el escritorio Ubuntu,

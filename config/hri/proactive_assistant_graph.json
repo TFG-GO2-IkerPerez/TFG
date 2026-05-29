@@ -222,7 +222,7 @@
     "bottle": {
       "label": "botella",
       "risk": "fragile_or_spillable",
-      "default_question": "He llegado a la botella. Quieres que la fotografíe, intente sujetarla cuando el brazo este validado o simplemente la inspeccione sin tocar?",
+      "default_question": "He llegado a la botella. Quieres que haga una foto, intente sujetarla cuando el brazo este validado o simplemente la inspeccione sin tocar?",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",

@@ -1,0 +1,526 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from intent_parser import CommandAction, HighLevelCommand, RuleIntentParser
+from safety_supervisor import SafetySupervisor
+
+
+@dataclass
+class DialogueSession:
+    session_id: str
+    graph_node: str = "idle"
+    target_object: str | None = None
+    target_descriptor: str | None = None
+    last_candidate_action: str | None = None
+    turns: int = 0
+
+
+@dataclass
+class DialogueTurn:
+    session_id: str
+    graph_node: str
+    previous_graph_node: str
+    spoken_response: str
+    candidate_action: str | None = None
+    candidate_command_text: str | None = None
+    execution_ready: bool = False
+    requires_confirmation: bool = False
+    blocked: bool = False
+    reason: str | None = None
+    object_class: str | None = None
+    object_label: str | None = None
+    object_descriptor: str | None = None
+    object_allowed_actions: list[str] = field(default_factory=list)
+    object_blocked_actions: list[str] = field(default_factory=list)
+    suggested_replies: list[str] = field(default_factory=list)
+    safety: dict[str, Any] | None = None
+    command: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "graph_node": self.graph_node,
+            "previous_graph_node": self.previous_graph_node,
+            "spoken_response": self.spoken_response,
+            "candidate_action": self.candidate_action,
+            "candidate_command_text": self.candidate_command_text,
+            "execution_ready": self.execution_ready,
+            "requires_confirmation": self.requires_confirmation,
+            "blocked": self.blocked,
+            "reason": self.reason,
+            "object_class": self.object_class,
+            "object_label": self.object_label,
+            "object_descriptor": self.object_descriptor,
+            "object_allowed_actions": self.object_allowed_actions,
+            "object_blocked_actions": self.object_blocked_actions,
+            "suggested_replies": self.suggested_replies,
+            "safety": self.safety,
+            "command": self.command,
+        }
+
+
+class DialogueManager:
+    """Closed-world dialogue layer over the existing parser and safety policy.
+
+    The manager gives the robot proactive responses and object-aware options,
+    but it never executes ROS directly. It only proposes a candidate command
+    that still has to pass SafetySupervisor and TaskManager.
+    """
+
+    _OBJECT_ALIASES: dict[str, tuple[str, ...]] = {
+        "bottle": ("botella", "botellin", "bote", "frasco", "bottle"),
+        "ball": ("pelota", "bola", "balon", "ball"),
+        "marker": ("marcador", "aruco", "etiqueta", "tag", "marker"),
+        "button": ("boton", "pulsador", "interruptor", "button"),
+    }
+
+    _COLOR_WORDS = (
+        "verde",
+        "naranja",
+        "amarillo",
+        "amarilla",
+        "rojo",
+        "roja",
+        "azul",
+        "negro",
+        "negra",
+        "blanco",
+        "blanca",
+    )
+
+    def __init__(
+        self,
+        graph: dict[str, Any],
+        *,
+        parser: RuleIntentParser | None = None,
+        safety_supervisor: SafetySupervisor | None = None,
+    ) -> None:
+        self.graph = graph
+        self.parser = parser or RuleIntentParser()
+        self.safety_supervisor = safety_supervisor or SafetySupervisor()
+        self.sessions: dict[str, DialogueSession] = {}
+
+    def process_turn(self, text: str, *, session_id: str | None = None) -> DialogueTurn:
+        clean_text = text.strip()
+        if not clean_text:
+            raise ValueError("Dialogue input cannot be empty.")
+
+        resolved_session_id = session_id or "default"
+        session = self.sessions.setdefault(
+            resolved_session_id, DialogueSession(session_id=resolved_session_id)
+        )
+        previous_graph_node = session.graph_node
+        normalized = self._normalize(clean_text)
+        object_class = self._detect_object_class(normalized)
+        action_intent = self._detect_action_intent(normalized)
+
+        if self._is_new_session_request(normalized):
+            session = DialogueSession(session_id=resolved_session_id)
+            self.sessions[resolved_session_id] = session
+            return self._build_idle_turn(session, previous_graph_node)
+
+        if self._is_stop_request(normalized):
+            return self._build_existing_command_turn(
+                session,
+                previous_graph_node,
+                clean_text,
+                spoken_response="Me detengo y dejo la tarea actual en estado seguro.",
+                graph_node="task_complete",
+            )
+
+        if object_class:
+            return self._build_object_turn(
+                session,
+                previous_graph_node,
+                clean_text,
+                normalized,
+                object_class,
+                action_intent,
+            )
+
+        return self._build_general_turn(session, previous_graph_node, clean_text)
+
+    def snapshot(self, session_id: str = "default") -> dict[str, Any]:
+        session = self.sessions.get(session_id)
+        if session is None:
+            return {
+                "session_id": session_id,
+                "graph_node": "idle",
+                "target_object": None,
+                "target_descriptor": None,
+                "turns": 0,
+            }
+        return {
+            "session_id": session.session_id,
+            "graph_node": session.graph_node,
+            "target_object": session.target_object,
+            "target_descriptor": session.target_descriptor,
+            "last_candidate_action": session.last_candidate_action,
+            "turns": session.turns,
+        }
+
+    def reset(self, session_id: str = "default") -> dict[str, Any]:
+        session = DialogueSession(session_id=session_id)
+        self.sessions[session_id] = session
+        return self.snapshot(session_id)
+
+    def _build_idle_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        context = self._context("idle")
+        session.graph_node = "idle"
+        session.target_object = None
+        session.target_descriptor = None
+        session.last_candidate_action = None
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node="idle",
+            previous_graph_node=previous_graph_node,
+            spoken_response=str(context.get("prompt", "")),
+            suggested_replies=list(context.get("suggestions", [])),
+        )
+
+    def _build_object_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        raw_text: str,
+        normalized: str,
+        object_class: str,
+        action_intent: str | None,
+    ) -> DialogueTurn:
+        object_profile = self._object_profile(object_class)
+        allowed_actions = list(object_profile.get("allowed_actions", []))
+        blocked_actions = list(object_profile.get("blocked_actions", []))
+        object_label = str(object_profile.get("label", object_class))
+        object_descriptor = self._describe_object(object_label, normalized)
+        session.target_object = object_class
+        session.target_descriptor = object_descriptor
+
+        if action_intent and self._is_action_blocked_for_object(action_intent, blocked_actions):
+            session.graph_node = "blocked_or_unknown"
+            session.last_candidate_action = action_intent
+            session.turns += 1
+            return DialogueTurn(
+                session_id=session.session_id,
+                graph_node=session.graph_node,
+                previous_graph_node=previous_graph_node,
+                spoken_response=(
+                    f"No voy a ejecutar '{action_intent}' sobre {object_descriptor}. "
+                    f"{object_profile.get('reason', 'La accion no es segura para este objeto.')} "
+                    "Puedo ofrecer una foto, inspeccion sin contacto o una alternativa segura."
+                ),
+                candidate_action=action_intent,
+                blocked=True,
+                reason=str(object_profile.get("reason", "accion bloqueada por affordance")),
+                object_class=object_class,
+                object_label=object_label,
+                object_descriptor=object_descriptor,
+                object_allowed_actions=allowed_actions,
+                object_blocked_actions=blocked_actions,
+                suggested_replies=self._safe_object_suggestions(object_class),
+            )
+
+        candidate_command_text = self._candidate_command_for_object(
+            object_class, action_intent, normalized
+        )
+        candidate_action = action_intent or "object_affordance_menu"
+        graph_node = "object_affordance_menu"
+        spoken_response = str(object_profile.get("default_question", "Que quieres que haga?"))
+
+        if action_intent in {"photo", "inspect"}:
+            graph_node = "manipulation_confirm" if action_intent == "inspect" else "task_complete"
+            spoken_response = (
+                f"De acuerdo. Para {object_descriptor}, la opcion segura es "
+                "registrar evidencia visual o inspeccionar sin contacto."
+            )
+        elif action_intent in {"find", "approach", "go"}:
+            graph_node = "object_detected"
+            spoken_response = (
+                f"Intentare tratar {object_descriptor} como objetivo de laboratorio. "
+                f"{object_profile.get('default_question', '')}"
+            ).strip()
+        elif action_intent in {"push", "kick"} and object_class == "ball":
+            graph_node = "manipulation_confirm"
+            spoken_response = (
+                "La pelota permite empuje suave si el area esta despejada. "
+                "Primero necesito confirmacion y mantener la parada disponible."
+            )
+
+        command_payload, safety_payload, execution_ready, requires_confirmation = (
+            self._evaluate_candidate_command(candidate_command_text)
+        )
+
+        session.graph_node = graph_node
+        session.last_candidate_action = candidate_action
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=spoken_response,
+            candidate_action=candidate_action,
+            candidate_command_text=candidate_command_text,
+            execution_ready=execution_ready,
+            requires_confirmation=requires_confirmation,
+            blocked=False,
+            reason=None if execution_ready or not candidate_command_text else "No hay primitiva ejecutable validada para esta opcion.",
+            object_class=object_class,
+            object_label=object_label,
+            object_descriptor=object_descriptor,
+            object_allowed_actions=allowed_actions,
+            object_blocked_actions=blocked_actions,
+            suggested_replies=self._safe_object_suggestions(object_class),
+            safety=safety_payload,
+            command=command_payload,
+        )
+
+    def _build_general_turn(
+        self, session: DialogueSession, previous_graph_node: str, raw_text: str
+    ) -> DialogueTurn:
+        command = self.parser.parse(raw_text, source="dialogue")
+        if command.action == CommandAction.UNKNOWN:
+            context = self._context("blocked_or_unknown")
+            session.graph_node = "blocked_or_unknown"
+            session.last_candidate_action = None
+            session.turns += 1
+            return DialogueTurn(
+                session_id=session.session_id,
+                graph_node=session.graph_node,
+                previous_graph_node=previous_graph_node,
+                spoken_response=(
+                    "No he podido convertir eso en una tarea segura del catalogo. "
+                    "Puedo hacer una foto, dar estado, ir a un punto conocido en simulacion "
+                    "o pedirte que marques el objeto."
+                ),
+                blocked=True,
+                reason="accion fuera del grafo HRI cerrado",
+                suggested_replies=list(context.get("suggestions", [])),
+            )
+        return self._build_existing_command_turn(
+            session,
+            previous_graph_node,
+            raw_text,
+            spoken_response=self._response_for_command(command),
+            graph_node=self._graph_node_for_command(command),
+        )
+
+    def _build_existing_command_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        raw_text: str,
+        *,
+        spoken_response: str,
+        graph_node: str,
+    ) -> DialogueTurn:
+        command_payload, safety_payload, execution_ready, requires_confirmation = (
+            self._evaluate_candidate_command(raw_text)
+        )
+        candidate_action = self._value(command_payload.get("action")) if command_payload else None
+        blocked = bool(safety_payload and safety_payload.get("allowed") is False)
+        session.graph_node = "blocked_or_unknown" if blocked else graph_node
+        session.last_candidate_action = str(candidate_action) if candidate_action else None
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=spoken_response if not blocked else self._blocked_response(safety_payload),
+            candidate_action=candidate_action,
+            candidate_command_text=raw_text,
+            execution_ready=execution_ready,
+            requires_confirmation=requires_confirmation,
+            blocked=blocked,
+            reason=str(safety_payload.get("reason")) if safety_payload and safety_payload.get("reason") else None,
+            suggested_replies=list(self._context(session.graph_node).get("suggestions", [])),
+            safety=safety_payload,
+            command=command_payload,
+        )
+
+    def _evaluate_candidate_command(
+        self, candidate_command_text: str | None
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, bool, bool]:
+        if not candidate_command_text:
+            return None, None, False, False
+        command = self.parser.parse(candidate_command_text, source="dialogue_candidate")
+        decision = self.safety_supervisor.evaluate(command)
+        command_payload = self._dump_model(command)
+        safety_payload = self._dump_model(decision)
+        execution_ready = bool(decision.allowed)
+        requires_confirmation = bool(decision.requires_confirmation)
+        return command_payload, safety_payload, execution_ready, requires_confirmation
+
+    def _candidate_command_for_object(
+        self, object_class: str, action_intent: str | None, normalized: str
+    ) -> str | None:
+        if action_intent == "photo":
+            return "robot, saca una foto"
+        if object_class == "marker":
+            marker_id = self._extract_marker_id(normalized) or 32
+            if action_intent == "approach":
+                return f"robot, acercate al marcador aruco {marker_id}"
+            return f"robot, inspecciona el marcador aruco {marker_id}"
+        if object_class == "ball" and action_intent in {"push", "kick"}:
+            return "robot, avanza 20 centimetros"
+        if action_intent == "inspect":
+            return "robot, saca una foto"
+        return None
+
+    def _response_for_command(self, command: HighLevelCommand) -> str:
+        if command.action in {CommandAction.REPORT_STATUS, CommandAction.STATUS}:
+            return "Voy a revisar mi estado y las capacidades disponibles."
+        if command.action == CommandAction.TAKE_SNAPSHOT:
+            return "Voy a capturar una imagen sin mover el robot."
+        if command.action == CommandAction.STOP:
+            return "Parada recibida. Detengo cualquier accion pendiente."
+        if command.target.value == "base":
+            return "Esta tarea implica movimiento. La preparo como accion candidata y pedire confirmacion si procede."
+        if command.target.value == "arm":
+            return "Esta tarea implica brazo. La preparo, pero solo se ejecutara si el perfil y la seguridad lo permiten."
+        return "He interpretado la tarea y la paso por la capa de seguridad."
+
+    def _graph_node_for_command(self, command: HighLevelCommand) -> str:
+        if command.action in {CommandAction.STOP, CommandAction.REPORT_STATUS, CommandAction.STATUS}:
+            return "task_complete"
+        if command.action == CommandAction.TAKE_SNAPSHOT:
+            return "task_complete"
+        if command.target.value == "base":
+            return "navigation_confirm"
+        if command.target.value == "arm":
+            return "manipulation_confirm"
+        return "goal_selection"
+
+    def _blocked_response(self, safety_payload: dict[str, Any] | None) -> str:
+        reason = safety_payload.get("reason") if safety_payload else None
+        return (
+            "No puedo ejecutar esa accion en el estado actual. "
+            f"{reason or 'La politica de seguridad la ha bloqueado.'} "
+            "Puedo proponerte una alternativa de solo lectura o pedir una confirmacion valida."
+        )
+
+    def _safe_object_suggestions(self, object_class: str) -> list[str]:
+        profile = self._object_profile(object_class)
+        allowed = list(profile.get("allowed_actions", []))
+        return allowed[:4] + ["cancel"]
+
+    def _object_profile(self, object_class: str) -> dict[str, Any]:
+        objects = self.graph.get("object_classes")
+        if not isinstance(objects, dict):
+            return {}
+        profile = objects.get(object_class) or objects.get("unknown") or {}
+        return profile if isinstance(profile, dict) else {}
+
+    def _context(self, name: str) -> dict[str, Any]:
+        contexts = self.graph.get("contexts")
+        if not isinstance(contexts, dict):
+            return {}
+        context = contexts.get(name) or contexts.get("idle") or {}
+        return context if isinstance(context, dict) else {}
+
+    def _detect_object_class(self, normalized: str) -> str | None:
+        for object_class, aliases in self._OBJECT_ALIASES.items():
+            if any(re.search(rf"\b{re.escape(alias)}s?\b", normalized) for alias in aliases):
+                return object_class
+        if any(word in normalized for word in ("objeto", "cosa", "elemento")):
+            return "unknown"
+        return None
+
+    def _detect_action_intent(self, normalized: str) -> str | None:
+        if any(word in normalized for word in ("empuja", "empujar", "desplaza")):
+            return "push"
+        if any(word in normalized for word in ("patea", "patear", "chuta", "golpea")):
+            return "kick"
+        if any(word in normalized for word in ("sujeta", "sujetar", "agarra", "coge", "recoge")):
+            return "hold"
+        if any(word in normalized for word in ("foto", "fotografia", "captura", "imagen")):
+            return "photo"
+        if any(word in normalized for word in ("inspecciona", "inspeccionar", "mira", "revisa", "examina")):
+            return "inspect"
+        if any(word in normalized for word in ("acercate", "aproximate", "aproxima")):
+            return "approach"
+        if any(word in normalized for word in ("busca", "encuentra", "localiza")):
+            return "find"
+        if any(word in normalized for word in ("ve a", "vete a", "ir a", "navega")):
+            return "go"
+        if any(word in normalized for word in ("pulsa", "pulsar", "toca", "presiona")):
+            return "press"
+        return None
+
+    def _is_action_blocked_for_object(self, action_intent: str, blocked_actions: list[str]) -> bool:
+        aliases = {
+            "push": {"push", "kick", "drag"},
+            "kick": {"kick", "push", "drag"},
+            "hold": {"grasp", "grasp_unless_tool_validated"},
+            "press": {"press_until_d1_validated", "press_unknown_system", "touch_marker_until_d1_validated"},
+        }
+        candidates = aliases.get(action_intent, {action_intent})
+        return bool(candidates.intersection(set(blocked_actions)))
+
+    def _is_stop_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in ("stop", "para", "parar", "detente", "quieto", "aborta")
+        )
+
+    def _is_new_session_request(self, normalized: str) -> bool:
+        return any(
+            phrase in normalized
+            for phrase in (
+                "que puedes hacer",
+                "que tareas",
+                "nueva tarea",
+                "empezar de nuevo",
+                "reinicia conversacion",
+            )
+        )
+
+    def _extract_marker_id(self, normalized: str) -> int | None:
+        match = re.search(r"(?:aruco|marcador|etiqueta)\s*(?:id)?\s*(\d+)", normalized)
+        return int(match.group(1)) if match else None
+
+    def _describe_object(self, object_label: str, normalized: str) -> str:
+        color = self._extract_color(normalized)
+        return f"{object_label} {color}" if color else object_label
+
+    def _extract_color(self, normalized: str) -> str | None:
+        for color in self._COLOR_WORDS:
+            if self._contains_phrase(normalized, color):
+                return color
+        return None
+
+    def _contains_phrase(self, normalized: str, phrase: str) -> bool:
+        return bool(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", normalized))
+
+    def _normalize(self, text: str) -> str:
+        lowered = text.strip().lower()
+        without_accents = "".join(
+            char
+            for char in unicodedata.normalize("NFD", lowered)
+            if unicodedata.category(char) != "Mn"
+        )
+        return re.sub(r"\s+", " ", without_accents)
+
+    def _dump_model(self, model: Any) -> dict[str, Any]:
+        if hasattr(model, "model_dump"):
+            return model.model_dump()
+        if hasattr(model, "dict"):
+            return model.dict()
+        return dict(model)
+
+    def _value(self, value: Any) -> str | None:
+        if value is None:
+            return None
+        if hasattr(value, "value"):
+            return str(value.value)
+        return str(value)
+
+
+def new_session_id() -> str:
+    return f"dlg-{uuid.uuid4().hex[:12]}"
