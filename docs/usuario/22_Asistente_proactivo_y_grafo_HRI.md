@@ -90,7 +90,15 @@ curl -X POST http://127.0.0.1:8000/api/dialogue-turn \
 
 La respuesta no ejecuta ROS. Devuelve el estado de dialogo, la respuesta que puede decir el robot, la accion candidata si existe y la decision de seguridad.
 
-En la consola `/demo`, esa respuesta se muestra como **Respuesta proactiva** y puede reproducirse por el altavoz local del navegador con el control **Voz del asistente por altavoz local**. Esta primera salida TTS no depende de tokens ni del Go2; sirve para la demo y como fachada segura hasta validar un canal de audio real del robot.
+En la consola `/demo`, esa respuesta se muestra como **Respuesta proactiva** y puede reproducirse por altavoz local. El backend recomendado es Piper local offline; si no esta disponible, la interfaz cae al TTS del navegador. Ninguna de las dos rutas toca la CPU ni el altavoz del Go2.
+
+Frases conversacionales ya cerradas:
+
+- `hola robot, quien eres`;
+- `que puedes hacer`;
+- `recomiendame una tarea`;
+- `cancela`;
+- `confirmo`.
 
 Ejemplo esperado:
 

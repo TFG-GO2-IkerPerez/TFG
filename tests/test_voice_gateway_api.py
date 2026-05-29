@@ -328,6 +328,40 @@ def test_dialogue_turn_blocks_fragile_bottle_push(tmp_path: Path) -> None:
     assert "foto" in payload["spoken_response"].lower()
 
 
+def test_dialogue_turn_greeting_is_conversational_not_blocked(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "hola robot, quien eres", "session_id": "hello-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "free_conversation"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "asistente de laboratorio" in payload["spoken_response"].lower()
+    assert "recomiendame una tarea" in payload["suggested_replies"]
+
+
+def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "recomiendame una tarea", "session_id": "recommend-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "goal_selection"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "sacar una foto" in payload["spoken_response"].lower()
+    assert "robot, estado" in payload["suggested_replies"]
+
+
 def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 

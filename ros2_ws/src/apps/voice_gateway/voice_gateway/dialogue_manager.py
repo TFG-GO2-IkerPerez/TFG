@@ -150,6 +150,44 @@ class DialogueManager:
         if self._is_confirmation_request(normalized):
             return self._build_confirmation_turn(session, previous_graph_node)
 
+        if self._is_greeting_request(normalized):
+            return self._build_conversation_turn(
+                session,
+                previous_graph_node,
+                graph_node="free_conversation",
+                spoken_response=(
+                    "Hola. Soy el asistente de laboratorio del Go2 con D1. "
+                    "Puedo proponerte tareas seguras, explicar mis limites, "
+                    "tomar fotos, inspeccionar objetos marcados o preparar "
+                    "movimientos solo cuando el modo activo lo permita."
+                ),
+                suggestions=[
+                    "que puedes hacer",
+                    "recomiendame una tarea",
+                    "saca una foto",
+                    "estado",
+                ],
+            )
+
+        if self._is_recommendation_request(normalized):
+            return self._build_conversation_turn(
+                session,
+                previous_graph_node,
+                graph_node="goal_selection",
+                spoken_response=(
+                    "Te recomiendo empezar por una tarea segura: sacar una foto, "
+                    "pedir mi estado, inspeccionar una etiqueta ArUco o, en "
+                    "simulacion, navegar a una estacion conocida. Si estamos en "
+                    "laboratorio real sin mapa, no propondré movimiento autonomo."
+                ),
+                suggestions=[
+                    "robot, estado",
+                    "robot, saca una foto",
+                    "robot, inspecciona el marcador 23",
+                    "robot, ve a la zona de inspeccion",
+                ],
+            )
+
         if object_class:
             return self._build_object_turn(
                 session,
@@ -331,6 +369,30 @@ class DialogueManager:
             previous_graph_node=previous_graph_node,
             spoken_response="Cancelo la tarea candidata. Vuelvo al modo seguro de espera.",
             suggested_replies=list(context.get("suggestions", [])),
+        )
+
+    def _build_conversation_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        *,
+        graph_node: str,
+        spoken_response: str,
+        suggestions: list[str],
+    ) -> DialogueTurn:
+        session.graph_node = graph_node
+        session.last_candidate_action = None
+        session.last_candidate_command_text = None
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=spoken_response,
+            execution_ready=False,
+            requires_confirmation=False,
+            blocked=False,
+            suggested_replies=suggestions,
         )
 
     def _build_confirmation_turn(
@@ -675,6 +737,32 @@ class DialogueManager:
         return any(
             self._contains_phrase(normalized, phrase)
             for phrase in ("stop", "para", "parar", "detente", "quieto", "aborta")
+        )
+
+    def _is_greeting_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "hola",
+                "buenas",
+                "buenos dias",
+                "buenas tardes",
+                "quien eres",
+                "presentate",
+            )
+        )
+
+    def _is_recommendation_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "recomiendame",
+                "recomienda",
+                "que hago",
+                "que tarea hago",
+                "dame una tarea",
+                "sugiere una tarea",
+            )
         )
 
     def _is_new_session_request(self, normalized: str) -> bool:
