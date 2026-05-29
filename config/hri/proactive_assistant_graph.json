@@ -1,0 +1,370 @@
+{
+  "version": "2026.05.proactive-assistant-graph-v1",
+  "name": "TFG Go2-D1 proactive closed-world assistant",
+  "purpose": "Turn the robot from a passive command executor into a proactive laboratory assistant while keeping every real action inside a closed, auditable contract.",
+  "llm_policy": {
+    "role": "dialogue_planner_and_intent_router",
+    "allowed": [
+      "ask clarifying questions",
+      "select one of the graph actions",
+      "explain why an action is blocked",
+      "offer safe alternatives",
+      "summarize observations from validated perception"
+    ],
+    "forbidden": [
+      "invent new robot actions",
+      "publish ROS commands directly",
+      "override SafetySupervisor decisions",
+      "treat unvalidated perception as a physical target",
+      "execute hardware movement without explicit profile enablement"
+    ],
+    "execution_rule": "The LLM can propose a graph node and parameters; SafetySupervisor and TaskManager remain the only execution gate."
+  },
+  "global_safety_rules": [
+    "Always keep STOP and emergency stop available.",
+    "Ask for confirmation before navigation, manipulation or object contact.",
+    "Never push fragile, sharp, liquid or unknown objects.",
+    "Never grasp objects unless the D1/MoveIt real contract is validated.",
+    "Prefer snapshot or inspection over motion when perception confidence is low.",
+    "In HARDWARE_SAFE_LAB, allow only read-only actions and logical stop.",
+    "In SIMULATION, use mocks only when the UI labels them as mock."
+  ],
+  "contexts": {
+    "idle": {
+      "prompt": "Que quieres hacer? Puedo ayudarte a inspeccionar una zona, buscar un objeto marcado, sacar una foto, navegar a un punto conocido o seguir hablando contigo.",
+      "suggestions": [
+        "report_status",
+        "take_snapshot",
+        "go_to_known_place",
+        "find_object",
+        "inspect_area",
+        "conversation"
+      ],
+      "next": [
+        "goal_selection",
+        "free_conversation"
+      ]
+    },
+    "goal_selection": {
+      "prompt": "Dime la tarea de forma natural. Si es ambigua, te pedire objeto, destino o accion final.",
+      "suggestions": [
+        "go_to_known_place",
+        "find_object",
+        "inspect_area",
+        "bring_or_hold_object",
+        "demo_capabilities"
+      ],
+      "next": [
+        "known_place_selected",
+        "object_requested",
+        "area_requested",
+        "blocked_or_unknown"
+      ]
+    },
+    "known_place_selected": {
+      "prompt": "Tengo un destino conocido. Puedo ir alli, sacar foto al llegar o solo mostrarte donde esta en el mapa.",
+      "suggestions": [
+        "go_to_pose",
+        "take_snapshot_after_arrival",
+        "describe_place",
+        "cancel"
+      ],
+      "next": [
+        "navigation_confirm",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "object_requested": {
+      "prompt": "Necesito identificar el objeto. Puedo buscarlo visualmente si esta en mis categorias cerradas o pedirte que lo marques con ArUco.",
+      "suggestions": [
+        "find_visual_target",
+        "approach_marker",
+        "take_snapshot",
+        "ask_for_marker"
+      ],
+      "next": [
+        "object_detected",
+        "object_not_found",
+        "blocked_or_unknown"
+      ]
+    },
+    "object_detected": {
+      "prompt": "He localizado el objeto. Segun su tipo puedo fotografiarlo, acercarme, sujetarlo, empujarlo suavemente o dejarlo sin tocar.",
+      "suggestions": [
+        "inspect_object",
+        "take_snapshot",
+        "approach_object",
+        "object_affordance_menu",
+        "return_home"
+      ],
+      "next": [
+        "object_affordance_menu",
+        "manipulation_confirm",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "object_affordance_menu": {
+      "prompt": "Que quieres que haga con el objeto? Solo te ofrecere acciones compatibles con su tipo y con el modo actual.",
+      "suggestions": [
+        "photo",
+        "inspect",
+        "hold_if_safe",
+        "push_if_safe",
+        "touch_marker_if_safe",
+        "do_not_touch"
+      ],
+      "next": [
+        "manipulation_confirm",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "area_requested": {
+      "prompt": "Puedo inspeccionar una zona conocida, registrar evidencia y volver a zona segura.",
+      "suggestions": [
+        "inspect_area",
+        "patrol_route",
+        "take_snapshot",
+        "return_home"
+      ],
+      "next": [
+        "navigation_confirm",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "navigation_confirm": {
+      "prompt": "Esta accion implica movimiento. Confirmame si quieres ejecutarla o prefieres una accion de solo lectura.",
+      "suggestions": [
+        "confirm_execute",
+        "take_snapshot",
+        "describe_plan",
+        "cancel"
+      ],
+      "next": [
+        "navigating",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "navigating": {
+      "prompt": "Estoy ejecutando la ruta. Puedes pedirme parar, volver a zona segura o explicar el plan.",
+      "suggestions": [
+        "stop",
+        "emergency_abort_to_safe_zone",
+        "report_status",
+        "describe_plan"
+      ],
+      "next": [
+        "object_detected",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "manipulation_confirm": {
+      "prompt": "Esta accion implica contacto fisico o brazo. Confirmame la accion o elige fotografia/inspeccion sin tocar.",
+      "suggestions": [
+        "confirm_execute",
+        "take_snapshot",
+        "inspect_object",
+        "cancel"
+      ],
+      "next": [
+        "manipulating",
+        "task_complete",
+        "blocked_or_unknown"
+      ]
+    },
+    "blocked_or_unknown": {
+      "prompt": "No puedo ejecutar eso de forma segura ahora. Puedo explicarte el bloqueo y proponerte alternativas dentro del contrato.",
+      "suggestions": [
+        "explain_block",
+        "safe_alternatives",
+        "take_snapshot",
+        "report_status",
+        "cancel"
+      ],
+      "next": [
+        "goal_selection",
+        "idle"
+      ]
+    },
+    "task_complete": {
+      "prompt": "Tarea completada o registrada. Quieres que haga otra cosa con este objeto o volvemos a zona segura?",
+      "suggestions": [
+        "return_home",
+        "take_snapshot",
+        "new_task",
+        "conversation"
+      ],
+      "next": [
+        "idle",
+        "goal_selection"
+      ]
+    },
+    "free_conversation": {
+      "prompt": "Puedo conversar, explicar mi estado y recomendar tareas, pero no ejecutare acciones fuera del grafo.",
+      "suggestions": [
+        "report_status",
+        "demo_capabilities",
+        "new_task",
+        "idle"
+      ],
+      "next": [
+        "idle",
+        "goal_selection"
+      ]
+    }
+  },
+  "object_classes": {
+    "bottle": {
+      "label": "botella",
+      "risk": "fragile_or_spillable",
+      "default_question": "He llegado a la botella. Quieres que la fotografíe, intente sujetarla cuando el brazo este validado o simplemente la inspeccione sin tocar?",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "drag"
+      ],
+      "reason": "Una botella puede romperse, caer o derramar liquido."
+    },
+    "ball": {
+      "label": "pelota",
+      "risk": "low_if_area_clear",
+      "default_question": "He encontrado la pelota. Quieres que saque una foto, me acerque o la empuje suavemente si la zona esta despejada?",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "approach_object",
+        "push_if_clear"
+      ],
+      "blocked_actions": [
+        "grasp_unless_tool_validated"
+      ],
+      "reason": "Una pelota se puede empujar de forma controlada mejor que agarrar."
+    },
+    "marker": {
+      "label": "etiqueta o marcador",
+      "risk": "low",
+      "default_question": "Veo el marcador. Puedo leer su ID, sacar foto, usarlo como referencia o tocarlo con el brazo cuando este validado.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_marker",
+        "approach_marker"
+      ],
+      "blocked_actions": [
+        "touch_marker_until_d1_validated"
+      ],
+      "reason": "El marcador sirve primero como referencia visual, no como objeto de contacto."
+    },
+    "button": {
+      "label": "boton",
+      "risk": "medium",
+      "default_question": "He localizado el boton. Puedo fotografiarlo o preparar una accion de pulsado cuando el brazo y el entorno esten validados.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object"
+      ],
+      "blocked_actions": [
+        "press_until_d1_validated",
+        "press_unknown_system"
+      ],
+      "reason": "Pulsar un boton puede activar sistemas externos; requiere permiso y brazo validado."
+    },
+    "unknown": {
+      "label": "objeto desconocido",
+      "risk": "unknown",
+      "default_question": "No reconozco el objeto con confianza. Puedo sacar una foto o pedir que lo marques con una etiqueta.",
+      "allowed_actions": [
+        "take_snapshot",
+        "ask_for_marker",
+        "inspect_without_contact"
+      ],
+      "blocked_actions": [
+        "push",
+        "grasp",
+        "kick",
+        "press"
+      ],
+      "reason": "Sin clasificacion fiable, el contacto fisico queda bloqueado."
+    }
+  },
+  "closed_action_groups": {
+    "conversation": [
+      "ask_goal",
+      "explain_capabilities",
+      "explain_block",
+      "safe_alternatives",
+      "report_status"
+    ],
+    "read_only": [
+      "report_status",
+      "take_snapshot",
+      "describe_place",
+      "describe_plan"
+    ],
+    "base_motion": [
+      "move_forward",
+      "move_backward",
+      "turn_left",
+      "turn_right",
+      "go_to_pose",
+      "return_home",
+      "patrol_route"
+    ],
+    "perception": [
+      "find_visual_target",
+      "approach_marker",
+      "inspect_marker",
+      "inspect_object"
+    ],
+    "manipulation": [
+      "arm_ready",
+      "arm_stow",
+      "gripper_open",
+      "gripper_close",
+      "pick_marker_object"
+    ],
+    "safety": [
+      "stop",
+      "emergency_abort_to_safe_zone"
+    ]
+  },
+  "demo_scenarios": [
+    {
+      "id": "bottle_interaction",
+      "start_phrase": "robot, busca la botella verde",
+      "expected_dialogue": [
+        "localize object",
+        "approach only if map/profile allows",
+        "ask whether to photograph, hold or inspect",
+        "block push because bottle is fragile"
+      ]
+    },
+    {
+      "id": "ball_interaction",
+      "start_phrase": "robot, ve a la pelota naranja",
+      "expected_dialogue": [
+        "localize object",
+        "ask whether to photograph, approach or push",
+        "require area clear before push"
+      ]
+    },
+    {
+      "id": "marker_interaction",
+      "start_phrase": "robot, toca la etiqueta 32",
+      "expected_dialogue": [
+        "detect marker",
+        "offer photograph and marker inspection",
+        "block physical touch until D1 real contract is validated"
+      ]
+    }
+  ]
+}

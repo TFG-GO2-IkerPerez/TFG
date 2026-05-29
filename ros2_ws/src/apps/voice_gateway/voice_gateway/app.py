@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from time import perf_counter
 from typing import Annotated
+import json
 import os
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -46,6 +47,11 @@ class EnvironmentUpdateRequest(BaseModel):
     kind: str = "semantic_zone"
     confidence: float = 1.0
     validated: bool = True
+
+
+class AssistantSuggestionRequest(BaseModel):
+    context: str = "idle"
+    object_class: str | None = None
 
 
 ACTION_CONTRACT: tuple[dict[str, object], ...] = (
@@ -465,6 +471,80 @@ def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
     return tuple(enriched)
 
 
+def _find_repo_root() -> Path:
+    current = Path(__file__).resolve()
+    for parent in current.parents:
+        if (parent / "config" / "hri" / "proactive_assistant_graph.json").exists():
+            return parent
+    return Path(os.getenv("TFG_REPO_ROOT", Path.cwd())).resolve()
+
+
+def _load_proactive_assistant_graph() -> dict[str, object]:
+    graph_path = (
+        Path(os.getenv("TFG_ASSISTANT_GRAPH_PATH", ""))
+        if os.getenv("TFG_ASSISTANT_GRAPH_PATH")
+        else _find_repo_root() / "config" / "hri" / "proactive_assistant_graph.json"
+    )
+    try:
+        with graph_path.open("r", encoding="utf-8") as handle:
+            graph = json.load(handle)
+    except FileNotFoundError:
+        return {
+            "version": "missing",
+            "name": "proactive assistant graph missing",
+            "path": str(graph_path),
+            "contexts": {},
+            "object_classes": {},
+            "closed_action_groups": {},
+            "demo_scenarios": [],
+        }
+    graph["path"] = str(graph_path)
+    return graph
+
+
+def _assistant_suggestions(
+    graph: dict[str, object], request: AssistantSuggestionRequest
+) -> dict[str, object]:
+    contexts = graph.get("contexts") if isinstance(graph.get("contexts"), dict) else {}
+    object_classes = (
+        graph.get("object_classes") if isinstance(graph.get("object_classes"), dict) else {}
+    )
+    context_key = request.context if request.context in contexts else "idle"
+    context = contexts.get(context_key, {})
+    object_key = request.object_class if request.object_class in object_classes else None
+    object_profile = object_classes.get(object_key) if object_key else None
+    context_suggestions = list(context.get("suggestions", [])) if isinstance(context, dict) else []
+    object_allowed = (
+        list(object_profile.get("allowed_actions", []))
+        if isinstance(object_profile, dict)
+        else []
+    )
+    object_blocked = (
+        list(object_profile.get("blocked_actions", []))
+        if isinstance(object_profile, dict)
+        else []
+    )
+    return {
+        "graph_version": graph.get("version"),
+        "deployment_profile": _current_deployment_profile(),
+        "context": context_key,
+        "prompt": context.get("prompt") if isinstance(context, dict) else None,
+        "suggestions": context_suggestions,
+        "next": list(context.get("next", [])) if isinstance(context, dict) else [],
+        "object_class": object_key,
+        "object_prompt": (
+            object_profile.get("default_question") if isinstance(object_profile, dict) else None
+        ),
+        "object_allowed_actions": object_allowed,
+        "object_blocked_actions": object_blocked,
+        "safety_note": (
+            object_profile.get("reason")
+            if isinstance(object_profile, dict)
+            else "No object class selected."
+        ),
+    }
+
+
 def _dump_model(model: BaseModel) -> dict[str, object]:
     if hasattr(model, "model_dump"):
         return model.model_dump()
@@ -579,6 +659,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.run_id = run_id
     app.state.mode_name = mode_name
     app.state.environment_state = environment_state
+    app.state.assistant_graph = _load_proactive_assistant_graph()
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -669,7 +750,26 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "vision_read_only": "allowed",
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
             },
+            "assistant_graph_endpoint": "/api/assistant-graph",
+            "assistant_suggestions_endpoint": "/api/assistant-suggestions",
         }
+
+    @app.get("/api/assistant-graph")
+    async def assistant_graph() -> dict[str, object]:
+        graph = app.state.assistant_graph
+        return {
+            **graph,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+        }
+
+    @app.post("/api/assistant-suggestions")
+    async def assistant_suggestions(request: AssistantSuggestionRequest) -> dict[str, object]:
+        return _assistant_suggestions(app.state.assistant_graph, request)
 
     @app.get("/api/lab-plan")
     async def lab_plan() -> dict[str, object]:

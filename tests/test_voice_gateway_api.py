@@ -255,7 +255,40 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith("blocked")
     assert payload["deployment_modes"]["HARDWARE_MICRO_LAB_PENDING"]["base_motion"].startswith("planned")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
+    assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert all("profiles" in item for item in payload["actions"])
+
+
+def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.proactive-assistant-graph-v1"
+    assert "idle" in payload["contexts"]
+    assert "bottle" in payload["object_classes"]
+    assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
+    assert "safety" in payload["closed_action_groups"]
+    assert payload["llm_policy"]["role"] == "dialogue_planner_and_intent_router"
+
+
+def test_assistant_suggestions_respect_object_affordances(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/assistant-suggestions",
+        json={"context": "object_detected", "object_class": "bottle"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["context"] == "object_detected"
+    assert payload["object_class"] == "bottle"
+    assert "take_snapshot" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+    assert "botella" in payload["object_prompt"].lower()
 
 
 def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -> None:

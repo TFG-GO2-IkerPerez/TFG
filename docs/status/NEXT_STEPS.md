@@ -16,8 +16,9 @@
 12. abrir `TFG Go2 Lab Voz Segura` o `./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface <iface>` para probar voz/contrato sin movimiento real,
 13. generar e imprimir marcadores/checklist con `./scripts/prepare_go2_lab_safe_assets.sh --open`,
 14. explicar contratos/mocks con `docs/usuario/21_Contratos_mocks_y_robot_real.md`,
-15. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
-16. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` y `http://127.0.0.1:8000/api/assistant-graph`,
+16. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
+17. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
@@ -43,6 +44,8 @@
 - usar `run_go2_lab_safe_voice.sh` como interfaz de voz en modo hardware bloqueado durante la primera sesion sin mapa,
 - usar `stop_go2_lab_safe_voice.sh` como parada del gateway seguro y bridges de camara de esa sesion,
 - usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
+- usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
+- usar `/api/assistant-graph` y `/api/assistant-suggestions` para conectar la futura capa LLM cerrada sin darle control directo sobre ROS;
 - usar `prepare_go2_lab_safe_assets.sh` para imprimir ArUco 23, 32 y 40 y abrir el checklist de laboratorio seguro,
 - usar `doctor_go2_camera_host.sh` como evidencia de que el host Ubuntu tiene la pila Python y RViz para la camara frontal,
 - usar `probe_go2_observability.sh` como evidencia de si el host recibe o no TF, odometria, IMU, estado y video reales del Go2,
@@ -71,6 +74,8 @@
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
 - sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
+- implementar el `DialogueManager`/LLM router para que el robot pregunte, proponga alternativas y mantenga contexto de tarea usando el grafo cerrado;
+- ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
 - mapear la parada extrema a un canal de seguridad real del Go2/D1 antes de permitir cualquier movimiento hardware;
 - mover el geofence de demostracion a limites reales del laboratorio;
 - validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;

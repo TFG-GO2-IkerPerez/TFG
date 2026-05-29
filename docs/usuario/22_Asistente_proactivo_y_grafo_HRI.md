@@ -1,0 +1,270 @@
+# Asistente proactivo y grafo HRI cerrado
+
+Estado: nuevo enfoque acordado tras reunion del **2026-05-29**.
+
+## Cambio de enfoque
+
+El proyecto deja de presentarse como un robot centrado en tareas de seguridad. El objetivo principal pasa a ser:
+
+```text
+Permitir que una persona sin conocimientos de robotica interactue con el Go2-D1 de forma natural, guiada y segura, usando voz y un LLM como capa de dialogo sobre un conjunto cerrado de capacidades robóticas.
+```
+
+La parte importante no es que el robot espere comandos sueltos, sino que parezca un asistente con iniciativa:
+
+- saluda o pregunta que tarea se quiere realizar;
+- propone acciones posibles segun el estado;
+- pide aclaraciones si la orden es ambigua;
+- adapta las opciones al objeto detectado;
+- explica bloqueos de seguridad;
+- ofrece alternativas seguras;
+- mantiene el humano dentro de un flujo guiado.
+
+La inteligencia aparente debe estar apoyada por un grafo cerrado. El LLM no puede inventar acciones ni mover el robot directamente.
+
+## Regla de arquitectura
+
+```text
+Usuario
+  -> voz/texto
+  -> ASR
+  -> LLM/dialogo proactivo
+  -> grafo HRI cerrado
+  -> parser/contrato de accion
+  -> SafetySupervisor
+  -> TaskManager
+  -> runtime SIMULATION o HARDWARE
+```
+
+El LLM se usa como **planificador conversacional y selector de intenciones**, no como controlador de robot.
+
+Permitido al LLM:
+
+- interpretar lenguaje natural;
+- elegir una accion existente del grafo;
+- preguntar: "quieres que haga una foto, lo sujete o lo inspeccione?";
+- explicar: "no puedo empujar una botella porque podria romperse";
+- recomendar tareas disponibles;
+- convertir conversacion en un payload HRI.
+
+Prohibido al LLM:
+
+- publicar ROS directamente;
+- inventar una accion no documentada;
+- saltarse confirmaciones;
+- desbloquear hardware real;
+- convertir una percepcion no validada en destino fisico;
+- mover brazo o base real sin pasar por `SafetySupervisor`.
+
+## Artefacto versionado
+
+El grafo inicial esta en:
+
+```text
+config/hri/proactive_assistant_graph.json
+```
+
+Se consulta por HTTP en:
+
+```bash
+curl http://127.0.0.1:8000/api/assistant-graph
+```
+
+Para obtener sugerencias segun contexto y objeto:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/assistant-suggestions \
+  -H "Content-Type: application/json" \
+  -d '{"context":"object_detected","object_class":"bottle"}'
+```
+
+Ejemplo esperado:
+
+```text
+Objeto: botella
+Permitido: foto, inspeccion, sujetar si D1 esta validado
+Bloqueado: empujar, patear, arrastrar
+Motivo: puede romperse o derramar liquido
+```
+
+## Estados principales del grafo
+
+| Estado | Funcion |
+|---|---|
+| `idle` | el robot pregunta que se quiere hacer y ofrece capacidades |
+| `goal_selection` | el usuario expresa una tarea libre |
+| `known_place_selected` | destino conocido por mapa o configuracion |
+| `object_requested` | se necesita localizar o validar un objeto |
+| `object_detected` | el robot ofrece acciones compatibles con el objeto |
+| `object_affordance_menu` | menu de acciones segun tipo de objeto |
+| `area_requested` | inspeccion o visita a una zona |
+| `navigation_confirm` | confirmacion antes de movimiento |
+| `navigating` | ejecucion de ruta con stop siempre disponible |
+| `manipulation_confirm` | confirmacion antes de contacto/brazo |
+| `blocked_or_unknown` | explicacion de bloqueo y alternativas |
+| `task_complete` | cierre de tarea y pregunta siguiente |
+| `free_conversation` | conversacion sin ejecutar robot fuera del grafo |
+
+## Objetos y sentido comun
+
+El robot no debe reaccionar igual ante todos los objetos.
+
+| Objeto | Acciones razonables | Acciones bloqueadas | Motivo |
+|---|---|---|---|
+| Botella | fotografiar, inspeccionar, sujetar con D1 validado | empujar, patear, arrastrar | puede romperse o derramar |
+| Pelota | fotografiar, acercarse, empujar suave si area despejada | agarrar si no hay herramienta validada | se puede desplazar sin romperse |
+| Etiqueta/ArUco | leer ID, fotografiar, usar como referencia | tocar hasta validar D1 | primero es referencia visual |
+| Boton | fotografiar, inspeccionar | pulsar sin permiso/D1 validado | puede activar sistemas externos |
+| Desconocido | foto, pedir marcador, inspeccion sin contacto | empujar, agarrar, patear, pulsar | riesgo desconocido |
+
+Esta capa convierte "vida" en comportamiento controlado:
+
+```text
+Usuario: ve a la botella verde.
+Robot: localizo la botella. Cuando llegue puedo fotografiarla, inspeccionarla sin tocar o sujetarla si el brazo esta validado. No la empujare porque podria caer o romperse.
+```
+
+```text
+Usuario: ve a la pelota naranja.
+Robot: puedo acercarme, hacer una foto o empujarla suavemente si la zona esta despejada. Quieres que lo haga?
+```
+
+```text
+Usuario: toca la etiqueta 32.
+Robot: puedo leer el marcador 32 y sacar una foto. Tocar fisicamente queda bloqueado hasta validar el brazo D1.
+```
+
+## Relacion con simulacion
+
+En `SIMULATION`, el grafo puede demostrar muchos flujos:
+
+- buscar objeto mock;
+- navegar a destino conocido;
+- llegar a una zona;
+- preguntar accion posterior;
+- ejecutar foto mock;
+- ejecutar brazo D1 mock;
+- bloquear acciones incoherentes;
+- mostrar explicacion en la web.
+
+Lo que se mueva en Gazebo/Nav2 sigue siendo real dentro de la simulacion. Lo que sea vision, objeto o brazo se etiqueta como mock sustituible.
+
+## Relacion con robot real
+
+En `HARDWARE_SAFE_LAB`, el grafo debe comportarse como asistente, pero con menos permisos:
+
+- puede conversar;
+- puede explicar capacidades;
+- puede consultar estado;
+- puede mostrar camara;
+- puede sacar snapshot si existe el bridge;
+- puede reconocer "avanza 20 cm" como intencion futura;
+- debe bloquear movimiento, navegacion y brazo real.
+
+El valor para profesores es claro: el mismo sistema entiende tareas generales, pero adapta lo ejecutable al perfil real.
+
+## Nuevo guion de demostracion
+
+### 1. Encendido conversacional
+
+```text
+Robot: Que quieres hacer? Puedo ayudarte a inspeccionar una zona, buscar un objeto marcado, sacar una foto, navegar a un punto conocido o seguir hablando contigo.
+```
+
+### 2. Tarea con objeto fragil
+
+```text
+Usuario: ve a la botella verde.
+Robot: Puedo buscarla y acercarme si el entorno esta validado. Cuando la localice, te preguntare si quieres foto, inspeccion o sujecion. No la empujare porque podria romperse.
+```
+
+### 3. Tarea con objeto empujable
+
+```text
+Usuario: empuja la pelota naranja.
+Robot: La pelota permite empuje suave si el area esta despejada. Necesito confirmar que quieres ejecutar movimiento.
+```
+
+### 4. Tarea con etiqueta
+
+```text
+Usuario: toca la etiqueta 32.
+Robot: Puedo leer el marcador y sacar foto. El contacto fisico queda bloqueado hasta validar el brazo D1.
+```
+
+### 5. Bloqueo inteligente
+
+```text
+Usuario: empuja la botella.
+Robot: No voy a empujar una botella. Puede romperse o derramar liquido. Puedo fotografiarla, inspeccionarla o sujetarla cuando el brazo este validado.
+```
+
+## Implicaciones para desarrollo
+
+Prioridad tecnica nueva:
+
+1. hacer que `/demo` muestre el estado conversacional del grafo;
+2. convertir el LLM cerrado en selector de nodos del grafo;
+3. ampliar parser para objetos generales: botella, pelota, etiqueta, boton, zona, persona;
+4. crear mocks visuales de botella/pelota/boton en Gazebo/RViz;
+5. asociar cada objeto a affordances y bloqueos;
+6. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
+7. portar al Go2 real solo lectura primero.
+
+## Contrato con el LLM
+
+El prompt del LLM debe incluir:
+
+- lista cerrada de acciones;
+- lista cerrada de objetos y affordances;
+- perfil actual (`SIMULATION`, `HARDWARE_SAFE_LAB`, etc.);
+- estado de seguridad;
+- estado de percepcion;
+- ultima accion;
+- instrucciones de salida JSON.
+
+Salida esperada:
+
+```json
+{
+  "graph_node": "object_affordance_menu",
+  "spoken_response": "He encontrado la pelota. Puedo fotografiarla, acercarme o empujarla suavemente si confirmas.",
+  "candidate_action": "push_if_clear",
+  "requires_confirmation": true,
+  "blocked": false,
+  "reason": null
+}
+```
+
+Si el usuario pide algo fuera del contrato:
+
+```json
+{
+  "graph_node": "blocked_or_unknown",
+  "spoken_response": "No puedo hacer eso de forma segura. Puedo sacar una foto, inspeccionar o pedirte que marques el objeto.",
+  "candidate_action": null,
+  "requires_confirmation": false,
+  "blocked": true,
+  "reason": "accion fuera del grafo HRI cerrado"
+}
+```
+
+## Criterio de exito
+
+El robot debe parecer inteligente porque:
+
+- entiende intenciones generales;
+- toma iniciativa conversacional;
+- ofrece opciones coherentes;
+- diferencia objetos;
+- explica por que algo no se puede hacer;
+- mantiene continuidad de tarea;
+- reacciona a contratiempos.
+
+Pero tecnicamente sigue siendo seguro porque:
+
+- todo acaba en acciones cerradas;
+- toda accion pasa por `SafetySupervisor`;
+- todo modo real empieza capado;
+- los mocks estan etiquetados;
+- el LLM no controla ROS directamente.
