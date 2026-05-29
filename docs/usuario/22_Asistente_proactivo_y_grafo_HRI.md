@@ -72,6 +72,14 @@ Se consulta por HTTP en:
 curl http://127.0.0.1:8000/api/assistant-graph
 ```
 
+El cruce operativo entre grupos de capacidades, acciones ROS, perfiles y affordances se consulta en:
+
+```bash
+curl http://127.0.0.1:8000/api/assistant-capabilities
+```
+
+Ese endpoint es el indice de producto para explicar que puede hacer el asistente ahora, que queda bloqueado en hardware seguro y que sigue como mock sustituible.
+
 Para obtener sugerencias segun contexto y objeto:
 
 ```bash

@@ -32,6 +32,7 @@ const outcomeBadge = document.getElementById("outcome-badge");
 const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
 const labPlanList = document.getElementById("lab-plan-list");
+const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -266,6 +267,50 @@ async function refreshHeader() {
   } else {
     asrNotice.hidden = true;
     asrNotice.textContent = "";
+  }
+}
+
+
+async function refreshAssistantCapabilities() {
+  if (!assistantCapabilitiesList) {
+    return;
+  }
+  const response = await fetch("/api/assistant-capabilities");
+  const payload = await parseJsonResponse(response);
+  assistantCapabilitiesList.replaceChildren();
+
+  const header = document.createElement("article");
+  header.className = "capability-item capability-current";
+  header.innerHTML = `
+    <span>${payload.deployment_profile || "SIMULATION"}</span>
+    <strong>Grafo cerrado: ${payload.operation_model?.ros_execution_gate || "SafetySupervisor"}</strong>
+    <small>${payload.operation_model?.execution_rule || "El LLM solo propone; ROS ejecuta tras seguridad."}</small>
+  `;
+  assistantCapabilitiesList.appendChild(header);
+
+  (payload.groups || []).forEach((group) => {
+    const actions = (group.actions || []).map((item) => item.action).join(", ");
+    const item = document.createElement("article");
+    item.className = "capability-item";
+    item.innerHTML = `
+      <span>${group.id || "grupo"}</span>
+      <strong>${group.label || "Capacidad"}</strong>
+      <small>${group.purpose || ""}</small>
+      <small>Acciones: ${actions || "sin acciones"}</small>
+    `;
+    assistantCapabilitiesList.appendChild(item);
+  });
+
+  const objects = Object.entries(payload.objects || {}).slice(0, 8);
+  if (objects.length) {
+    const objectItem = document.createElement("article");
+    objectItem.className = "capability-item";
+    objectItem.innerHTML = `
+      <span>objetos</span>
+      <strong>${objects.map(([, item]) => item.label || "objeto").join(" | ")}</strong>
+      <small>Cada clase tiene acciones permitidas y bloqueadas por affordance.</small>
+    `;
+    assistantCapabilitiesList.appendChild(objectItem);
   }
 }
 
@@ -716,6 +761,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshActivity();
   await refreshEnvironment();
   await refreshLabPlan();
+  await refreshAssistantCapabilities();
 });
 
 exampleButtons.forEach((button) => {
@@ -745,4 +791,5 @@ refreshHeader().catch((error) => {
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
+refreshAssistantCapabilities().catch(() => {});
 initializeSpeechControls();

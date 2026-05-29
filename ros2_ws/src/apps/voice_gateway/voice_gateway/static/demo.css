@@ -495,7 +495,8 @@ textarea {
   color: var(--muted);
 }
 
-.environment-list {
+.environment-list,
+.capability-list {
   display: grid;
   gap: 8px;
   padding: 10px;
@@ -523,6 +524,33 @@ textarea {
   color: var(--muted);
   font-size: 0.84rem;
   line-height: 1.35;
+}
+
+.capability-item {
+  min-height: 64px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 4px;
+}
+
+.capability-current {
+  border-color: rgba(217, 155, 43, 0.58);
+  background: linear-gradient(135deg, rgba(217, 155, 43, 0.16), rgba(217, 155, 43, 0.03));
+}
+
+.capability-item span,
+.capability-item small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.capability-item strong {
+  font-size: 0.92rem;
+  line-height: 1.25;
 }
 
 .environment-item {

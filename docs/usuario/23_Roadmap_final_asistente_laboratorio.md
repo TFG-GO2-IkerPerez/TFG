@@ -110,6 +110,7 @@ Entregables:
 - `/api/dialogue-turn`;
 - `/api/dialogue-state`;
 - `/api/dialogue-reset`;
+- `/api/assistant-capabilities` como matriz viva de capacidades, perfiles y objetos;
 - tests de transicion;
 - confirmacion y cancelacion de accion candidata sin ejecutar ROS directamente.
 
@@ -150,7 +151,7 @@ Entregables:
 - catalogo de affordances;
 - tests por objeto;
 - respuestas explicativas;
-- exposicion en `/api/assistant-graph`.
+- exposicion en `/api/assistant-graph` y `/api/assistant-capabilities`.
 
 Criterio de exito:
 

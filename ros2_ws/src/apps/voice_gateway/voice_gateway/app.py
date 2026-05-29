@@ -372,6 +372,64 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     },
 }
 
+
+CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
+    {
+        "id": "conversation",
+        "label": "Dialogo proactivo",
+        "purpose": "Guiar a usuarios no expertos, pedir aclaraciones y explicar limites.",
+        "actions": ["report_status"],
+        "profile_note": "Siempre disponible; no publica comandos ROS fisicos.",
+    },
+    {
+        "id": "safety",
+        "label": "Seguridad y parada",
+        "purpose": "Mantener abort, stop y bloqueo de acciones fuera de contrato.",
+        "actions": ["stop", "emergency_abort_to_safe_zone"],
+        "profile_note": "La parada directa no debe iniciar navegacion posterior.",
+    },
+    {
+        "id": "vision",
+        "label": "Vision y observabilidad",
+        "purpose": "Leer camaras, registrar evidencia y preparar deteccion visual sustituible.",
+        "actions": ["take_snapshot", "find_visual_target", "inspect_marker"],
+        "profile_note": "En hardware seguro se empieza por lectura y snapshot, sin aproximacion autonoma.",
+    },
+    {
+        "id": "navigation",
+        "label": "Locomocion y navegacion",
+        "purpose": "Mover base, navegar a zonas conocidas y patrullar dentro del mapa validado.",
+        "actions": [
+            "move_forward",
+            "move_backward",
+            "turn_left",
+            "turn_right",
+            "go_to_pose",
+            "return_home",
+            "go_to_charging_station",
+            "patrol_route",
+            "patrol_hazardous_zones",
+            "explore_environment",
+            "inspect_hazard_zone",
+            "approach_marker",
+        ],
+        "profile_note": "Completo en simulacion; bloqueado o pendiente en laboratorio real sin mapa.",
+    },
+    {
+        "id": "manipulation",
+        "label": "Brazo D1 y manipulacion",
+        "purpose": "Preparar agarres basicos y estados de pinza sin fingir integracion real.",
+        "actions": [
+            "arm_ready",
+            "arm_stow",
+            "gripper_open",
+            "gripper_close",
+            "pick_marker_object",
+        ],
+        "profile_note": "Mock en simulacion; bloqueado en Go2 real hasta validar MoveIt/D1.",
+    },
+)
+
 LAB_REAL_PLAN: dict[str, object] = {
     "version": "2026.05.go2-lab-real-plan-v1",
     "purpose": "Separar la demo grande de simulacion de la primera sesion fisica con Go2 compartido.",
@@ -569,6 +627,64 @@ def _assistant_suggestions(
             if isinstance(object_profile, dict)
             else "No object class selected."
         ),
+    }
+
+
+def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
+    objects = (
+        graph.get("object_classes")
+        if isinstance(graph.get("object_classes"), dict)
+        else {}
+    )
+    action_by_name = {
+        str(item["action"]): item for item in _action_contract_with_profiles()
+    }
+    groups: list[dict[str, object]] = []
+    for group in CAPABILITY_GROUPS:
+        action_names = [str(action) for action in group.get("actions", [])]
+        actions: list[dict[str, object]] = []
+        for action_name in action_names:
+            contract = action_by_name.get(action_name)
+            if not contract:
+                continue
+            actions.append(
+                {
+                    "action": action_name,
+                    "target": contract.get("target"),
+                    "safety": contract.get("safety"),
+                    "adapter": contract.get("adapter"),
+                    "examples": contract.get("examples", []),
+                    "profiles": contract.get("profiles", {}),
+                }
+            )
+        groups.append(
+            {
+                "id": group.get("id"),
+                "label": group.get("label"),
+                "purpose": group.get("purpose"),
+                "profile_note": group.get("profile_note"),
+                "actions": actions,
+            }
+        )
+
+    llm_policy = (
+        graph.get("llm_policy") if isinstance(graph.get("llm_policy"), dict) else {}
+    )
+    return {
+        "version": "2026.05.lab-assistant-capabilities-v1",
+        "target_mode": _current_target_mode(),
+        "deployment_profile": _current_deployment_profile(),
+        "real_motion_enabled": _real_motion_enabled(),
+        "operation_model": {
+            "llm_role": llm_policy.get("role"),
+            "execution_rule": llm_policy.get("execution_rule"),
+            "closed_world": True,
+            "ros_execution_gate": "SafetySupervisor + TaskManager",
+        },
+        "groups": groups,
+        "objects": objects,
+        "global_safety_rules": graph.get("global_safety_rules", []),
+        "demo_scenarios": graph.get("demo_scenarios", []),
     }
 
 
@@ -795,6 +911,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
             },
             "assistant_graph_endpoint": "/api/assistant-graph",
+            "assistant_capabilities_endpoint": "/api/assistant-capabilities",
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
             "tts_status_endpoint": "/api/tts/status",
@@ -813,6 +930,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "gateway_mode": mode_name,
             },
         }
+
+    @app.get("/api/assistant-capabilities")
+    async def assistant_capabilities() -> dict[str, object]:
+        return _assistant_capabilities(app.state.assistant_graph)
 
     @app.post("/api/assistant-suggestions")
     async def assistant_suggestions(

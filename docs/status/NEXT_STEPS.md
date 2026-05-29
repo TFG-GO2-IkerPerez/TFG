@@ -48,7 +48,7 @@
 - usar `stop_go2_lab_safe_voice.sh` como parada del gateway seguro y bridges de camara de esa sesion,
 - usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
 - usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
-- usar `/api/assistant-graph` y `/api/assistant-suggestions` para conectar la futura capa LLM cerrada sin darle control directo sobre ROS;
+- usar `/api/assistant-graph`, `/api/assistant-capabilities` y `/api/assistant-suggestions` para conectar la futura capa LLM cerrada sin darle control directo sobre ROS;
 - usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como primera capa operativa del asistente proactivo antes de conectar cualquier LLM;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,

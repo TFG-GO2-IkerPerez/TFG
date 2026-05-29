@@ -84,6 +84,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Comprobando Piper local / navegador" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
+    assert "Capacidades del asistente" in html
     assert "asr-notice" in html
     assert "data-command" in html
 
@@ -269,6 +270,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     ].startswith("planned")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
+    assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
@@ -288,6 +290,37 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
     assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
     assert "safety" in payload["closed_action_groups"]
     assert payload["llm_policy"]["role"] == "dialogue_planner_and_intent_router"
+
+
+def test_assistant_capabilities_endpoint_crosses_objects_actions_and_profiles(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-capabilities")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.lab-assistant-capabilities-v1"
+    groups = {item["id"]: item for item in payload["groups"]}
+    assert {"conversation", "safety", "vision", "navigation", "manipulation"}.issubset(
+        groups
+    )
+    assert payload["operation_model"]["closed_world"] is True
+    assert (
+        payload["operation_model"]["ros_execution_gate"]
+        == "SafetySupervisor + TaskManager"
+    )
+    assert "bottle" in payload["objects"]
+    assert "push" in payload["objects"]["bottle"]["blocked_actions"]
+    navigation_actions = {item["action"] for item in groups["navigation"]["actions"]}
+    assert {"move_forward", "go_to_pose", "explore_environment"}.issubset(
+        navigation_actions
+    )
+    stop_action = next(
+        item for item in groups["safety"]["actions"] if item["action"] == "stop"
+    )
+    assert stop_action["profiles"]["lab_safe"].startswith("permitido")
 
 
 def test_assistant_suggestions_respect_object_affordances(tmp_path: Path) -> None:
