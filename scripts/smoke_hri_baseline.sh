@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+export TFG_REPO_ROOT="$repo_root"
+export VOICE_GATEWAY_TRANSCRIBER="${VOICE_GATEWAY_TRANSCRIBER:-mock}"
+export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
+export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+
+python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
+
+"$python_bin" - <<'PY'
+from __future__ import annotations
+
+import os
+from dataclasses import replace
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from voice_gateway.app import create_app
+from voice_gateway.config import get_settings
+
+
+def build_client(tmp_name: str, *, hardware: bool = False) -> TestClient:
+    if hardware:
+        os.environ["TFG_TARGET_MODE"] = "HARDWARE"
+        os.environ["TFG_GO2_REAL_MOTION_ENABLE"] = "0"
+    else:
+        os.environ["TFG_TARGET_MODE"] = "SIMULATION"
+        os.environ["TFG_GO2_REAL_MOTION_ENABLE"] = "0"
+
+    root = Path(os.environ["TFG_REPO_ROOT"])
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=root / "var" / "baseline_smoke" / tmp_name / "command_log.jsonl",
+        activity_root=root / "var" / "baseline_smoke" / tmp_name / "activity",
+        diagnostics_root=root / "var" / "baseline_smoke" / tmp_name / "diagnostics",
+        activity_recent_limit=5,
+    )
+    return TestClient(create_app(settings))
+
+
+def expect(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"[FAIL] {message}")
+
+
+sim = build_client("simulation", hardware=False)
+health = sim.get("/api/health").json()
+expect(health["deployment_profile"] == "SIMULATION", "perfil SIMULATION no activo")
+
+contract = sim.get("/api/action-contract").json()
+actions = {item["action"] for item in contract["actions"]}
+required = {
+    "stop",
+    "report_status",
+    "take_snapshot",
+    "move_forward",
+    "go_to_pose",
+    "explore_environment",
+    "pick_marker_object",
+    "emergency_abort_to_safe_zone",
+}
+expect(required.issubset(actions), f"faltan acciones del contrato: {sorted(required - actions)}")
+expect(contract["assistant_capabilities_endpoint"] == "/api/assistant-capabilities", "falta endpoint capacidades")
+
+capabilities = sim.get("/api/assistant-capabilities").json()
+groups = {item["id"] for item in capabilities["groups"]}
+expect({"conversation", "safety", "vision", "navigation", "manipulation"}.issubset(groups), "grupos HRI incompletos")
+expect(capabilities["operation_model"]["closed_world"] is True, "modelo no cerrado")
+expect("bottle" in capabilities["objects"], "ontologia sin botella")
+
+hello = sim.post("/api/dialogue-turn", json={"text": "hola robot, quien eres", "session_id": "baseline-hello"}).json()
+expect(hello["graph_node"] == "free_conversation", "saludo no entra en conversacion")
+expect(hello["command"] is None, "saludo no debe producir comando ROS")
+
+bottle = sim.post("/api/dialogue-turn", json={"text": "robot, empuja la botella verde", "session_id": "baseline-bottle"}).json()
+expect(bottle["blocked"] is True, "empujar botella debe bloquearse")
+expect(bottle["command"] is None, "botella bloqueada no debe generar comando")
+
+ball = sim.post("/api/dialogue-turn", json={"text": "robot, empuja la pelota naranja", "session_id": "baseline-ball"}).json()
+expect(ball["candidate_command_text"] == "robot, avanza 20 centimetros", "pelota no genera micro-candidato esperado")
+expect(ball["execution_ready"] is True, "micro-candidato simulado deberia estar listo")
+
+recommend_sim = sim.post("/api/dialogue-turn", json={"text": "recomiendame una tarea", "session_id": "baseline-rec-sim"}).json()
+expect("robot, explora el laboratorio" in recommend_sim["suggested_replies"], "simulacion no recomienda exploracion")
+
+hw = build_client("hardware", hardware=True)
+recommend_hw = hw.post("/api/dialogue-turn", json={"text": "recomiendame una tarea", "session_id": "baseline-rec-hw"}).json()
+expect("laboratorio real seguro" in recommend_hw["spoken_response"].lower(), "hardware no explica modo seguro")
+expect("robot, captura camara externa" in recommend_hw["suggested_replies"], "hardware no recomienda camara")
+expect("robot, explora el laboratorio" not in recommend_hw["suggested_replies"], "hardware no debe recomendar exploracion")
+
+micro = hw.post("/api/preview-command", json={"text": "robot, avanza 20 centimetros", "source": "baseline"}).json()
+expect(micro["command"]["action"] == "move_forward", "micro-movimiento no se reconoce")
+expect(micro["safety"]["allowed"] is False, "micro-movimiento hardware seguro debe bloquearse")
+
+print("[PASS] baseline HRI estable: contratos, capacidades, dialogo y perfil hardware seguro validados")
+PY

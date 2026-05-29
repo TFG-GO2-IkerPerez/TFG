@@ -19,6 +19,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [22 Asistente proactivo y grafo HRI](22_Asistente_proactivo_y_grafo_HRI.md): nuevo enfoque generalista, grafo cerrado de dialogo, affordances por objeto y papel del LLM.
 - [23 Roadmap final asistente laboratorio](23_Roadmap_final_asistente_laboratorio.md): plan completo por fases hasta el sistema HRI profesional, usable y portable a robot real.
 - [24 TTS asistente laboratorio](24_TTS_asistente_laboratorio.md): Piper local, fallback de navegador, endpoints y validacion de salida hablada.
+- [25 Reencuadre formal TFG HRI](25_Reencuadre_formal_TFG_HRI.md): resumen tecnico, argumentario y arquitectura del nuevo enfoque generalista.
 
 ## Referencias de trabajo
 

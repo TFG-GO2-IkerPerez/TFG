@@ -52,6 +52,7 @@
 - usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como primera capa operativa del asistente proactivo antes de conectar cualquier LLM;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
+- ejecutar `scripts/smoke_hri_baseline.sh` antes de cambios grandes del asistente para asegurar que contrato/dialogo/perfiles siguen estables,
 - usar `prepare_go2_lab_safe_assets.sh` para imprimir ArUco 23, 32 y 40 y abrir el checklist de laboratorio seguro,
 - usar `doctor_go2_camera_host.sh` como evidencia de que el host Ubuntu tiene la pila Python y RViz para la camara frontal,
 - usar `probe_go2_observability.sh` como evidencia de si el host recibe o no TF, odometria, IMU, estado y video reales del Go2,

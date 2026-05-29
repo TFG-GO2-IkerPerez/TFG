@@ -62,6 +62,7 @@ Estado revisado el **2026-05-29**.
 - el dialogo ya conserva candidato multi-turno: `confirmo` reevaluara la accion pendiente y `cancela` limpia estado sin ejecutar ROS,
 - el grafo HRI ya cubre objetos generales de laboratorio: caja, persona y obstaculo, con bloqueos explicitos para transporte sin D1, foto/seguimiento sin consentimiento y empuje de obstaculos,
 - endpoint `/api/assistant-capabilities` anadido como matriz viva de capacidades: cruza grupos HRI, acciones ROS, perfiles `SIMULATION/HARDWARE` y affordances por objeto,
+- smoke rapido `scripts/smoke_hri_baseline.sh` anadido para congelar la base HRI sin arrancar Gazebo/Docker: valida contrato, capacidades, dialogo y bloqueo de hardware seguro,
 - `recomiendame una tarea` ya responde segun perfil activo: en simulacion propone tareas visuales/Nav2 y en `HARDWARE_SAFE_LAB` recomienda solo observabilidad, snapshot, rosbag y parada,
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
