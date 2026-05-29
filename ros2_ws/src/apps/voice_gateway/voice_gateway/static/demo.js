@@ -23,6 +23,9 @@ const safetyValue = document.getElementById("safety-value");
 const dialogueResponseValue = document.getElementById("dialogue-response-value");
 const dialogueStateValue = document.getElementById("dialogue-state-value");
 const dialogueOptionsValue = document.getElementById("dialogue-options-value");
+const assistantSpeechToggle = document.getElementById("assistant-speech-toggle");
+const assistantSpeechButton = document.getElementById("assistant-speech-button");
+const assistantSpeechStatus = document.getElementById("assistant-speech-status");
 const executionStatus = document.getElementById("execution-status");
 const payloadValue = document.getElementById("payload-value");
 const outcomeBadge = document.getElementById("outcome-badge");
@@ -37,6 +40,8 @@ let busy = false;
 let previewPayload = null;
 let microphoneTranscriptionEnabled = true;
 const dialogueSessionId = `demo-${Date.now().toString(36)}`;
+let lastSpokenResponse = "";
+let assistantSpeechEnabled = localStorage.getItem("tfgAssistantSpeechEnabled") !== "false";
 
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -88,6 +93,75 @@ function setStage(stage) {
   pipelineSteps.forEach((step) => {
     step.classList.toggle("is-active", step.dataset.stage === stage);
   });
+}
+
+function speechSynthesisAvailable() {
+  return "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+}
+
+function updateSpeechStatus(message) {
+  if (assistantSpeechStatus) {
+    assistantSpeechStatus.textContent = message;
+  }
+}
+
+function speakAssistantResponse(text, options = {}) {
+  const clean = String(text || "").trim();
+  const force = Boolean(options.force);
+  lastSpokenResponse = clean || lastSpokenResponse;
+  if (!clean) {
+    updateSpeechStatus("Sin respuesta para reproducir.");
+    return;
+  }
+  if (!speechSynthesisAvailable()) {
+    updateSpeechStatus("TTS navegador no disponible en este navegador.");
+    return;
+  }
+  if (!assistantSpeechEnabled && !force) {
+    updateSpeechStatus("Voz del asistente desactivada.");
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(clean);
+  utterance.lang = "es-ES";
+  utterance.rate = 0.96;
+  utterance.pitch = 1;
+  utterance.onstart = () => updateSpeechStatus("Hablando respuesta del asistente...");
+  utterance.onend = () => updateSpeechStatus("Respuesta hablada finalizada.");
+  utterance.onerror = () => updateSpeechStatus("No se pudo reproducir la respuesta hablada.");
+  window.speechSynthesis.speak(utterance);
+}
+
+function initializeSpeechControls() {
+  if (assistantSpeechToggle) {
+    assistantSpeechToggle.checked = assistantSpeechEnabled;
+    assistantSpeechToggle.addEventListener("change", () => {
+      assistantSpeechEnabled = assistantSpeechToggle.checked;
+      localStorage.setItem("tfgAssistantSpeechEnabled", String(assistantSpeechEnabled));
+      if (!assistantSpeechEnabled && speechSynthesisAvailable()) {
+        window.speechSynthesis.cancel();
+      }
+      updateSpeechStatus(
+        assistantSpeechEnabled ? "Voz del asistente activada." : "Voz del asistente desactivada."
+      );
+    });
+  }
+  if (assistantSpeechButton) {
+    assistantSpeechButton.addEventListener("click", () => {
+      speakAssistantResponse(lastSpokenResponse || dialogueResponseValue?.textContent, { force: true });
+    });
+  }
+  if (!speechSynthesisAvailable()) {
+    if (assistantSpeechToggle) {
+      assistantSpeechToggle.disabled = true;
+    }
+    if (assistantSpeechButton) {
+      assistantSpeechButton.disabled = true;
+    }
+    updateSpeechStatus("TTS navegador no disponible.");
+  } else {
+    updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+  }
 }
 
 async function animatePipeline(untilStage = "confirm") {
@@ -251,11 +325,13 @@ function updateDialogue(payload) {
     return;
   }
   dialogueResponseValue.textContent = payload.spoken_response || "Sin respuesta proactiva.";
+  lastSpokenResponse = dialogueResponseValue.textContent;
   dialogueStateValue.textContent = payload.graph_node || "idle";
   const objectName = payload.object_descriptor || payload.object_label;
   const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
   const options = payload.suggested_replies || payload.object_allowed_actions || [];
   dialogueOptionsValue.textContent = `${objectLabel}${options.length ? options.join(", ") : "sin sugerencias"}`;
+  speakAssistantResponse(lastSpokenResponse);
 }
 
 async function previewDialogue(text) {
@@ -542,6 +618,7 @@ function clearPreview() {
   if (dialogueResponseValue) {
     dialogueResponseValue.textContent = "Esperando tarea.";
   }
+  lastSpokenResponse = "";
   if (dialogueStateValue) {
     dialogueStateValue.textContent = "idle";
   }
@@ -602,3 +679,4 @@ refreshHeader().catch((error) => {
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
+initializeSpeechControls();

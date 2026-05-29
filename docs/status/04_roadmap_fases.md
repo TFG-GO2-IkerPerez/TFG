@@ -186,10 +186,11 @@ Esto significa:
   - `/api/dialogue-turn`
   - `/api/dialogue-state`
   - `/api/dialogue-reset`
+  - TTS local de navegador en `/demo`
   - reglas iniciales para botella, pelota, marcador, boton y desconocido
   - tests HTTP para bloqueos y candidatos de dialogo
 - Sigue pendiente:
-  - TTS
+  - adaptador TTS fuera del navegador si se decide usar Piper/eSpeak/altavoz Go2
   - confirmaciones multi-turno
   - mas objetos y contratiempos
   - LLM router opcional y limitado

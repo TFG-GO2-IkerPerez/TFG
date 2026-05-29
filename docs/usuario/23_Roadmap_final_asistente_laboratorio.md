@@ -234,6 +234,13 @@ Entregables:
 - auto-voz configurable;
 - logs de respuesta hablada.
 
+Estado inicial:
+
+- TTS local de navegador iniciado en `/demo`;
+- no consume API externa;
+- no toca altavoz ni CPU del Go2;
+- es sustituible por Piper/eSpeak/altavoz Go2 cuando exista canal real validado.
+
 Criterio de exito:
 
 - el usuario habla, el sistema transcribe, interpreta y responde oralmente con una opcion o bloqueo.

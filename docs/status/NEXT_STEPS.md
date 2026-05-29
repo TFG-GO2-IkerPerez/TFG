@@ -18,9 +18,10 @@
 14. explicar contratos/mocks con `docs/usuario/21_Contratos_mocks_y_robot_real.md`,
 15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` y `http://127.0.0.1:8000/api/assistant-graph`,
 16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
-17. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `toca la etiqueta 32`, `prepara brazo`,
-18. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
-19. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+17. activar en `/demo` la opcion `Voz del asistente por altavoz local` para que las respuestas proactivas se escuchen durante la demo,
+18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `toca la etiqueta 32`, `prepara brazo`,
+19. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
+20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 
@@ -49,6 +50,7 @@
 - usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
 - usar `/api/assistant-graph` y `/api/assistant-suggestions` para conectar la futura capa LLM cerrada sin darle control directo sobre ROS;
 - usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como primera capa operativa del asistente proactivo antes de conectar cualquier LLM;
+- usar el TTS local del navegador en `/demo` como salida hablada segura; el altavoz del Go2 queda para una fase posterior validada;
 - usar `prepare_go2_lab_safe_assets.sh` para imprimir ArUco 23, 32 y 40 y abrir el checklist de laboratorio seguro,
 - usar `doctor_go2_camera_host.sh` como evidencia de que el host Ubuntu tiene la pila Python y RViz para la camara frontal,
 - usar `probe_go2_observability.sh` como evidencia de si el host recibe o no TF, odometria, IMU, estado y video reales del Go2,
@@ -77,7 +79,8 @@
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
 - sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
-- ampliar el `DialogueManager` con confirmaciones multi-turno, TTS y mas objetos generales: caja, persona, obstaculo y objeto desconocido;
+- ampliar el `DialogueManager` con confirmaciones multi-turno y mas objetos generales: caja, persona, obstaculo y objeto desconocido;
+- definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;
 - ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
 - conectar un LLM router opcional con salida JSON validada, manteniendo reglas locales como fallback obligatorio;
 - mapear la parada extrema a un canal de seguridad real del Go2/D1 antes de permitir cualquier movimiento hardware;

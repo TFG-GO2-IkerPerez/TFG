@@ -90,6 +90,8 @@ curl -X POST http://127.0.0.1:8000/api/dialogue-turn \
 
 La respuesta no ejecuta ROS. Devuelve el estado de dialogo, la respuesta que puede decir el robot, la accion candidata si existe y la decision de seguridad.
 
+En la consola `/demo`, esa respuesta se muestra como **Respuesta proactiva** y puede reproducirse por el altavoz local del navegador con el control **Voz del asistente por altavoz local**. Esta primera salida TTS no depende de tokens ni del Go2; sirve para la demo y como fachada segura hasta validar un canal de audio real del robot.
+
 Ejemplo esperado:
 
 ```text
@@ -216,12 +218,13 @@ Robot: No voy a empujar una botella. Puede romperse o derramar liquido. Puedo fo
 Prioridad tecnica nueva:
 
 1. hacer que `/demo` muestre el estado conversacional del grafo;
-2. convertir el LLM cerrado en selector de nodos del grafo;
-3. ampliar parser para objetos generales: botella, pelota, etiqueta, boton, zona, persona;
-4. crear mocks visuales de botella/pelota/boton en Gazebo/RViz;
-5. asociar cada objeto a affordances y bloqueos;
-6. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
-7. portar al Go2 real solo lectura primero.
+2. dar salida hablada local a la respuesta proactiva;
+3. convertir el LLM cerrado en selector de nodos del grafo;
+4. ampliar parser para objetos generales: botella, pelota, etiqueta, boton, zona, persona;
+5. crear mocks visuales de botella/pelota/boton en Gazebo/RViz;
+6. asociar cada objeto a affordances y bloqueos;
+7. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
+8. portar al Go2 real solo lectura primero.
 
 ## Contrato con el LLM
 

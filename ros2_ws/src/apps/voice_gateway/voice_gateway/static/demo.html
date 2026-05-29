@@ -97,6 +97,15 @@
             </article>
           </div>
 
+          <div class="speech-controls" aria-label="Salida hablada del asistente">
+            <label class="speech-toggle">
+              <input id="assistant-speech-toggle" type="checkbox" checked>
+              <span>Voz del asistente por altavoz local</span>
+            </label>
+            <button id="assistant-speech-button" class="ghost-button" type="button">Repetir respuesta</button>
+            <span id="assistant-speech-status">TTS navegador preparado.</span>
+          </div>
+
           <div class="execution-row">
             <button id="execute-button" class="execute-button" type="button" disabled>Confirmar y ejecutar en simulacion</button>
             <p id="execution-status" class="status-line">En simulacion veras movimiento en Gazebo/RViz2. En laboratorio seguro solo se permiten lectura, estado y parada logica.</p>

@@ -35,7 +35,11 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert payload["transcriber"] == "mock"
     assert payload["mode"] == "mock_runtime"
     assert payload["target_mode"] in {"SIMULATION", "HARDWARE"}
-    assert payload["deployment_profile"] in {"SIMULATION", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB_PENDING"}
+    assert payload["deployment_profile"] in {
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB_PENDING",
+    }
     assert payload["run_id"].startswith("run-")
 
 
@@ -75,6 +79,8 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Herramientas de reunion y laboratorio" in html
     assert "Confirmar y ejecutar en simulacion" in html
     assert "PARADA EXTREMA" in html
+    assert "Voz del asistente por altavoz local" in html
+    assert "Repetir respuesta" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
     assert "asr-notice" in html
@@ -251,9 +257,15 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["version"] == "2026.05.sim-real-lab-contract-v7"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
-    assert payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
-    assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith("blocked")
-    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB_PENDING"]["base_motion"].startswith("planned")
+    assert (
+        payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
+    )
+    assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith(
+        "blocked"
+    )
+    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB_PENDING"][
+        "base_motion"
+    ].startswith("planned")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
@@ -335,7 +347,9 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["execution_ready"] is True
 
 
-def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(tmp_path: Path) -> None:
+def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(
+    tmp_path: Path,
+) -> None:
     client = build_test_client(tmp_path)
 
     response = client.post(
@@ -352,7 +366,10 @@ def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(tmp_path: Pat
     assert {"take_snapshot", "inspect_marker", "approach_marker"}.issubset(
         set(payload["object_allowed_actions"])
     )
-    assert "contacto" in payload["spoken_response"].lower() or "foto" in payload["spoken_response"].lower()
+    assert (
+        "contacto" in payload["spoken_response"].lower()
+        or "foto" in payload["spoken_response"].lower()
+    )
 
 
 def test_dialogue_turn_does_not_treat_prepara_brazo_as_stop(tmp_path: Path) -> None:
@@ -410,7 +427,10 @@ def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -
     assert phases["lab_micro_motion"]["enabled_by_default"] is False
     assert payload["physical_area"]["size_m"]["x"] <= 1.0
     assert {item["id"] for item in payload["markers"]} >= {23, 32, 40}
-    assert "robot, avanza 20 centimetros" in payload["voice_examples"]["recognized_but_blocked"]
+    assert (
+        "robot, avanza 20 centimetros"
+        in payload["voice_examples"]["recognized_but_blocked"]
+    )
 
 
 def test_hardware_safe_preview_blocks_micro_motion_but_not_as_unknown(
