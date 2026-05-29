@@ -29,6 +29,51 @@
     "In HARDWARE_SAFE_LAB, allow only read-only actions and logical stop.",
     "In SIMULATION, use mocks only when the UI labels them as mock."
   ],
+  "formal_state_model": {
+    "version": "2026.05.formal-hri-state-model-v1",
+    "initial": "asking_goal",
+    "states": [
+      "asking_goal",
+      "understanding_task",
+      "clarifying_object",
+      "confirming_action",
+      "navigating",
+      "observing",
+      "object_reached",
+      "suggesting_affordances",
+      "manipulating_mock",
+      "blocked_by_safety",
+      "task_completed",
+      "recovering",
+      "emergency_stopped"
+    ],
+    "terminal_states": [
+      "task_completed",
+      "emergency_stopped"
+    ],
+    "safety_states": [
+      "blocked_by_safety",
+      "recovering",
+      "emergency_stopped"
+    ],
+    "physical_execution_states": [
+      "navigating",
+      "manipulating_mock"
+    ],
+    "read_only_or_dialogue_states": [
+      "asking_goal",
+      "understanding_task",
+      "clarifying_object",
+      "observing",
+      "object_reached",
+      "suggesting_affordances",
+      "blocked_by_safety",
+      "task_completed",
+      "recovering",
+      "emergency_stopped"
+    ],
+    "transition_contract": "Every formal state must exist under contexts, every next target must resolve to an existing context, and every physical execution state still passes through SafetySupervisor and TaskManager."
+  },
   "contexts": {
     "idle": {
       "prompt": "Que quieres hacer? Puedo ayudarte a inspeccionar una zona, buscar un objeto marcado, sacar una foto, navegar a un punto conocido o seguir hablando contigo.",
@@ -215,6 +260,213 @@
       "next": [
         "idle",
         "goal_selection"
+      ]
+    },
+    "asking_goal": {
+      "prompt": "Estoy listo. Que tarea quieres realizar en el laboratorio?",
+      "suggestions": [
+        "report_status",
+        "take_snapshot",
+        "inspect_area",
+        "find_object",
+        "conversation"
+      ],
+      "next": [
+        "understanding_task",
+        "free_conversation"
+      ],
+      "operational_alias": "idle"
+    },
+    "understanding_task": {
+      "prompt": "Estoy interpretando la tarea y verificando si pertenece al contrato cerrado.",
+      "suggestions": [
+        "clarify_object",
+        "clarify_destination",
+        "describe_capabilities",
+        "cancel"
+      ],
+      "next": [
+        "clarifying_object",
+        "confirming_action",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "goal_selection"
+    },
+    "clarifying_object": {
+      "prompt": "Necesito concretar objeto, marcador, color o zona antes de proponer una accion.",
+      "suggestions": [
+        "ask_for_marker",
+        "take_snapshot",
+        "find_visual_target",
+        "cancel"
+      ],
+      "next": [
+        "object_reached",
+        "suggesting_affordances",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "object_requested"
+    },
+    "confirming_action": {
+      "prompt": "Tengo una accion candidata. Confirmala solo si coincide con tu intencion.",
+      "suggestions": [
+        "confirm_execute",
+        "describe_plan",
+        "take_snapshot",
+        "cancel"
+      ],
+      "next": [
+        "navigating",
+        "observing",
+        "manipulating_mock",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "navigation_confirm"
+    },
+    "observing": {
+      "prompt": "Estoy observando o registrando evidencia sin contacto fisico.",
+      "suggestions": [
+        "take_snapshot",
+        "report_status",
+        "inspect_without_contact",
+        "new_task"
+      ],
+      "next": [
+        "object_reached",
+        "task_completed",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "area_requested"
+    },
+    "object_reached": {
+      "prompt": "He llegado al objeto o a su referencia. Ahora solo ofrecere acciones compatibles con su tipo.",
+      "suggestions": [
+        "take_snapshot",
+        "inspect_object",
+        "suggesting_affordances",
+        "return_home"
+      ],
+      "next": [
+        "suggesting_affordances",
+        "task_completed",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "object_detected"
+    },
+    "suggesting_affordances": {
+      "prompt": "Estas son las acciones permitidas para el objeto y el perfil activo.",
+      "suggestions": [
+        "photo",
+        "inspect",
+        "hold_if_safe",
+        "push_if_safe",
+        "do_not_touch"
+      ],
+      "next": [
+        "confirming_action",
+        "manipulating_mock",
+        "task_completed",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "object_affordance_menu"
+    },
+    "manipulating_mock": {
+      "prompt": "La manipulacion se ejecuta solo como mock salvo que el contrato D1/MoveIt real este validado.",
+      "suggestions": [
+        "take_snapshot",
+        "arm_stow",
+        "report_status",
+        "cancel"
+      ],
+      "next": [
+        "task_completed",
+        "recovering",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "manipulation_confirm"
+    },
+    "blocked_by_safety": {
+      "prompt": "La accion esta bloqueada por seguridad. Explico el motivo y propongo alternativas seguras.",
+      "suggestions": [
+        "explain_block",
+        "safe_alternatives",
+        "take_snapshot",
+        "report_status",
+        "cancel"
+      ],
+      "next": [
+        "asking_goal",
+        "free_conversation"
+      ],
+      "operational_alias": "blocked_or_unknown"
+    },
+    "task_completed": {
+      "prompt": "Tarea completada o registrada. Puedo continuar, volver a zona segura o esperar otra orden.",
+      "suggestions": [
+        "new_task",
+        "return_home",
+        "take_snapshot",
+        "conversation"
+      ],
+      "next": [
+        "asking_goal",
+        "free_conversation"
+      ],
+      "operational_alias": "task_complete"
+    },
+    "recovering": {
+      "prompt": "Estoy recuperando un fallo o una ruta bloqueada. La prioridad es detenerme y volver a un estado seguro.",
+      "suggestions": [
+        "stop",
+        "emergency_abort_to_safe_zone",
+        "report_status",
+        "safe_alternatives"
+      ],
+      "next": [
+        "emergency_stopped",
+        "asking_goal",
+        "blocked_by_safety"
+      ],
+      "operational_alias": "blocked_or_unknown"
+    },
+    "emergency_stopped": {
+      "prompt": "Parada de emergencia activa o enviada. No se ejecutan nuevas acciones fisicas hasta reiniciar el flujo.",
+      "suggestions": [
+        "report_status",
+        "dialogue_reset",
+        "safe_alternatives"
+      ],
+      "next": [
+        "asking_goal"
+      ],
+      "operational_alias": "task_complete"
+    },
+    "object_not_found": {
+      "prompt": "No he podido validar ese objeto con percepcion disponible. Puedo pedir un marcador, tomar una foto o volver a una tarea segura.",
+      "suggestions": [
+        "ask_for_marker",
+        "take_snapshot",
+        "describe_capabilities",
+        "cancel"
+      ],
+      "next": [
+        "clarifying_object",
+        "asking_goal",
+        "blocked_or_unknown"
+      ]
+    },
+    "manipulating": {
+      "prompt": "Estoy ejecutando una accion de contacto solo si el perfil la permite; en simulacion puede ser mock y en laboratorio real requiere contrato D1 validado.",
+      "suggestions": [
+        "report_status",
+        "take_snapshot",
+        "arm_stow",
+        "stop"
+      ],
+      "next": [
+        "task_complete",
+        "recovering",
+        "blocked_or_unknown"
       ]
     }
   },
@@ -438,5 +690,19 @@
         "avoid pushing or crossing the obstacle"
       ]
     }
-  ]
+  ],
+  "state_aliases": {
+    "asking_goal": "idle",
+    "understanding_task": "goal_selection",
+    "clarifying_object": "object_requested",
+    "confirming_action": "navigation_confirm|manipulation_confirm",
+    "observing": "area_requested",
+    "object_reached": "object_detected",
+    "suggesting_affordances": "object_affordance_menu",
+    "manipulating_mock": "manipulation_confirm",
+    "blocked_by_safety": "blocked_or_unknown",
+    "task_completed": "task_complete",
+    "recovering": "blocked_or_unknown",
+    "emergency_stopped": "task_complete"
+  }
 }

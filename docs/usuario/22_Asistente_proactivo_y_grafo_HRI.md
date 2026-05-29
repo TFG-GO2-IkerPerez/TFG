@@ -136,6 +136,18 @@ Motivo: puede romperse o derramar liquido
 | `blocked_or_unknown` | explicacion de bloqueo y alternativas |
 | `task_complete` | cierre de tarea y pregunta siguiente |
 | `free_conversation` | conversacion sin ejecutar robot fuera del grafo |
+| `asking_goal` | estado formal equivalente a espera proactiva inicial |
+| `understanding_task` | interpretacion de tarea antes de parser/seguridad |
+| `clarifying_object` | pregunta por objeto, color, marcador o zona |
+| `confirming_action` | confirmacion humana de accion candidata |
+| `observing` | observacion/captura sin contacto fisico |
+| `object_reached` | llegada a objeto o referencia visual |
+| `suggesting_affordances` | menu de acciones permitidas por objeto |
+| `manipulating_mock` | manipulacion mock o futura D1 validada |
+| `blocked_by_safety` | bloqueo explicito por SafetySupervisor/affordance |
+| `task_completed` | cierre formal de tarea |
+| `recovering` | recuperacion ante ruta bloqueada o fallo |
+| `emergency_stopped` | parada de emergencia activa o enviada |
 
 ## Objetos y sentido comun
 
@@ -305,3 +317,7 @@ Pero tecnicamente sigue siendo seguro porque:
 - todo modo real empieza capado;
 - los mocks estan etiquetados;
 - el LLM no controla ROS directamente.
+
+Los estados formales anteriores conviven con nombres operativos ya usados por la implementacion. El campo `state_aliases` del grafo documenta esa correspondencia para no romper la demo estable mientras se amplian los flujos.
+
+El campo `formal_state_model` fija el contrato que debe respetar cualquier ampliacion: estado inicial `asking_goal`, terminales `task_completed` y `emergency_stopped`, estados de seguridad `blocked_by_safety/recovering/emergency_stopped`, y transiciones que siempre deben resolver a nodos existentes. Esto permite ensenar a los profesores un flujo de dialogo vivo sin abrir la puerta a acciones inventadas.

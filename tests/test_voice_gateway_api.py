@@ -292,6 +292,70 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
     assert payload["llm_policy"]["role"] == "dialogue_planner_and_intent_router"
 
 
+def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    payload = response.json()
+    contexts = payload["contexts"]
+    model = payload["formal_state_model"]
+    formal_states = [
+        "asking_goal",
+        "understanding_task",
+        "clarifying_object",
+        "confirming_action",
+        "navigating",
+        "observing",
+        "object_reached",
+        "suggesting_affordances",
+        "manipulating_mock",
+        "blocked_by_safety",
+        "task_completed",
+        "recovering",
+        "emergency_stopped",
+    ]
+    assert model["version"] == "2026.05.formal-hri-state-model-v1"
+    assert model["initial"] == "asking_goal"
+    assert model["states"] == formal_states
+    assert set(model["terminal_states"]) == {"task_completed", "emergency_stopped"}
+    assert set(model["safety_states"]) == {
+        "blocked_by_safety",
+        "recovering",
+        "emergency_stopped",
+    }
+    assert set(formal_states).issubset(contexts)
+    assert payload["state_aliases"]["asking_goal"] == "idle"
+    assert "navigation_confirm" in payload["state_aliases"]["confirming_action"]
+
+    for state in formal_states:
+        node = contexts[state]
+        assert node["prompt"]
+        assert node["suggestions"]
+        assert node["next"]
+
+
+def test_assistant_graph_transitions_and_aliases_resolve(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    payload = response.json()
+    contexts = payload["contexts"]
+    for context_id, node in contexts.items():
+        for target in node.get("next", []):
+            assert (
+                target in contexts
+            ), f"{context_id} points to missing context {target}"
+
+    for state, aliases in payload["state_aliases"].items():
+        assert state in contexts
+        for alias in aliases.split("|"):
+            assert alias in contexts, f"{state} aliases missing context {alias}"
+
+
 def test_assistant_capabilities_endpoint_crosses_objects_actions_and_profiles(
     tmp_path: Path,
 ) -> None:

@@ -77,6 +77,19 @@ expect({"conversation", "safety", "vision", "navigation", "manipulation"}.issubs
 expect(capabilities["operation_model"]["closed_world"] is True, "modelo no cerrado")
 expect("bottle" in capabilities["objects"], "ontologia sin botella")
 
+graph = sim.get("/api/assistant-graph").json()
+formal_states = graph["formal_state_model"]["states"]
+expect(graph["formal_state_model"]["initial"] == "asking_goal", "estado inicial formal incorrecto")
+expect("emergency_stopped" in graph["formal_state_model"]["terminal_states"], "grafo sin terminal de emergencia")
+expect(set(formal_states).issubset(graph["contexts"]), "faltan estados formales en contexts")
+for context_id, node in graph["contexts"].items():
+    for target in node.get("next", []):
+        expect(target in graph["contexts"], f"transicion colgante: {context_id} -> {target}")
+for state, aliases in graph["state_aliases"].items():
+    expect(state in graph["contexts"], f"alias desde estado inexistente: {state}")
+    for alias in aliases.split("|"):
+        expect(alias in graph["contexts"], f"alias colgante: {state} -> {alias}")
+
 hello = sim.post("/api/dialogue-turn", json={"text": "hola robot, quien eres", "session_id": "baseline-hello"}).json()
 expect(hello["graph_node"] == "free_conversation", "saludo no entra en conversacion")
 expect(hello["command"] is None, "saludo no debe producir comando ROS")
@@ -102,5 +115,5 @@ micro = hw.post("/api/preview-command", json={"text": "robot, avanza 20 centimet
 expect(micro["command"]["action"] == "move_forward", "micro-movimiento no se reconoce")
 expect(micro["safety"]["allowed"] is False, "micro-movimiento hardware seguro debe bloquearse")
 
-print("[PASS] baseline HRI estable: contratos, capacidades, dialogo y perfil hardware seguro validados")
+print("[PASS] baseline HRI estable: contratos, grafo formal, capacidades, dialogo y perfil hardware seguro validados")
 PY
