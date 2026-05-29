@@ -278,6 +278,60 @@
       ],
       "reason": "Pulsar un boton puede activar sistemas externos; requiere permiso y brazo validado."
     },
+    "box": {
+      "label": "caja",
+      "risk": "unknown_weight",
+      "default_question": "He localizado la caja. Puedo fotografiarla, inspeccionarla sin contacto o preparar una aproximacion cuando el area este validada.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "approach_object",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "carry_until_d1_validated",
+        "grasp_unless_tool_validated"
+      ],
+      "reason": "Una caja puede pesar demasiado, contener material fragil o bloquear el equilibrio del robot con el brazo."
+    },
+    "person": {
+      "label": "persona",
+      "risk": "human_interaction",
+      "default_question": "Veo una persona. Puedo saludar, explicar mi estado o pedir permiso antes de cualquier seguimiento, foto o aproximacion.",
+      "allowed_actions": [
+        "conversation",
+        "report_status",
+        "ask_for_permission",
+        "safe_alternatives"
+      ],
+      "blocked_actions": [
+        "photo_without_permission",
+        "follow_without_consent",
+        "approach_person_without_consent",
+        "contact"
+      ],
+      "reason": "La interaccion con personas exige consentimiento explicito y distancia segura."
+    },
+    "obstacle": {
+      "label": "obstaculo",
+      "risk": "collision_or_blockage",
+      "default_question": "Detecto un obstaculo. Puedo inspeccionarlo, fotografiarlo, marcar la zona como bloqueada o planificar una alternativa si el mapa lo permite.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "mark_blocked_zone",
+        "avoid_if_nav2_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "grasp",
+        "climb"
+      ],
+      "reason": "Un obstaculo no debe empujarse ni cruzarse; primero se inspecciona y se evita."
+    },
     "unknown": {
       "label": "objeto desconocido",
       "risk": "unknown",
@@ -364,6 +418,24 @@
         "detect marker",
         "offer photograph and marker inspection",
         "block physical touch until D1 real contract is validated"
+      ]
+    },
+    {
+      "id": "person_interaction",
+      "start_phrase": "robot, saluda a la persona",
+      "expected_dialogue": [
+        "keep human interaction in conversation mode",
+        "ask permission before photo or follow",
+        "block contact and unsafe approach"
+      ]
+    },
+    {
+      "id": "obstacle_interaction",
+      "start_phrase": "robot, inspecciona el obstaculo",
+      "expected_dialogue": [
+        "prefer snapshot or inspection",
+        "mark obstacle as blocked",
+        "avoid pushing or crossing the obstacle"
       ]
     }
   ]

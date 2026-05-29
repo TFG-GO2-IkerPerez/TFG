@@ -19,7 +19,7 @@
 15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` y `http://127.0.0.1:8000/api/assistant-graph`,
 16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 17. activar en `/demo` la opcion `Voz del asistente por altavoz local` para que las respuestas proactivas se escuchen durante la demo,
-18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `toca la etiqueta 32`, `prepara brazo`,
+18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `saca foto a la persona`, `inspecciona el obstaculo`, `prepara brazo`,
 19. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
 20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
@@ -79,7 +79,7 @@
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
 - sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
-- ampliar el `DialogueManager` con confirmaciones multi-turno y mas objetos generales: caja, persona, obstaculo y objeto desconocido;
+- ampliar el `DialogueManager` con mas objetos generales y contratiempos: objeto caido, zona ocupada, usuario sin permiso y marcador no visible;
 - definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;
 - ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
 - conectar un LLM router opcional con salida JSON validada, manteniendo reglas locales como fallback obligatorio;

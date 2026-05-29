@@ -129,6 +129,9 @@ El robot no debe reaccionar igual ante todos los objetos.
 | Pelota | fotografiar, acercarse, empujar suave si area despejada | agarrar si no hay herramienta validada | se puede desplazar sin romperse |
 | Etiqueta/ArUco | leer ID, fotografiar, usar como referencia | tocar hasta validar D1 | primero es referencia visual |
 | Boton | fotografiar, inspeccionar | pulsar sin permiso/D1 validado | puede activar sistemas externos |
+| Caja | fotografiar, inspeccionar, aproximar si zona validada | empujar, patear, transportar sin D1 validado | puede pesar, romperse o comprometer estabilidad |
+| Persona | saludar, explicar estado, pedir permiso | foto, seguimiento, aproximacion o contacto sin consentimiento | interaccion humana requiere consentimiento y distancia |
+| Obstaculo | fotografiar, inspeccionar, marcar zona bloqueada, evitar si Nav2 esta validado | empujar, patear, agarrar, trepar | primero se evita o se replanifica |
 | Desconocido | foto, pedir marcador, inspeccion sin contacto | empujar, agarrar, patear, pulsar | riesgo desconocido |
 
 Esta capa convierte "vida" en comportamiento controlado:
@@ -219,12 +222,13 @@ Prioridad tecnica nueva:
 
 1. hacer que `/demo` muestre el estado conversacional del grafo;
 2. dar salida hablada local a la respuesta proactiva;
-3. convertir el LLM cerrado en selector de nodos del grafo;
-4. ampliar parser para objetos generales: botella, pelota, etiqueta, boton, zona, persona;
-5. crear mocks visuales de botella/pelota/boton en Gazebo/RViz;
-6. asociar cada objeto a affordances y bloqueos;
-7. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
-8. portar al Go2 real solo lectura primero.
+3. mantener confirmacion/cancelacion multi-turno antes de ejecutar cualquier candidata;
+4. convertir el LLM cerrado en selector de nodos del grafo;
+5. ampliar parser para nuevos objetos generales cuando aparezcan en laboratorio;
+6. crear mocks visuales de botella/pelota/boton/caja/persona/obstaculo en Gazebo/RViz;
+7. asociar cada objeto a affordances y bloqueos;
+8. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
+9. portar al Go2 real solo lectura primero.
 
 ## Contrato con el LLM
 

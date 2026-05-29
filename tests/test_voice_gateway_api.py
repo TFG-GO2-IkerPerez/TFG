@@ -347,6 +347,54 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["execution_ready"] is True
 
 
+def test_dialogue_turn_confirms_previous_candidate_without_executing(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "confirm-test"},
+    )
+    assert first.status_code == 200
+
+    confirm = client.post(
+        "/api/dialogue-turn",
+        json={"text": "confirmo", "session_id": "confirm-test"},
+    )
+
+    assert confirm.status_code == 200
+    payload = confirm.json()
+    assert payload["candidate_action"] == "push"
+    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["execution_ready"] is True
+    assert "boton de ejecucion" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "cancel-test"},
+    )
+    assert first.status_code == 200
+
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": "cancela", "session_id": "cancel-test"},
+    )
+
+    assert cancel.status_code == 200
+    payload = cancel.json()
+    assert payload["graph_node"] == "idle"
+    assert payload["candidate_action"] is None
+    state = client.get("/api/dialogue-state?session_id=cancel-test").json()
+    assert state["last_candidate_action"] is None
+    assert state["last_candidate_command_text"] is None
+
+
 def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(
     tmp_path: Path,
 ) -> None:
@@ -387,6 +435,58 @@ def test_dialogue_turn_does_not_treat_prepara_brazo_as_stop(tmp_path: Path) -> N
     assert payload["graph_node"] == "manipulation_confirm"
     assert payload["requires_confirmation"] is True
     assert "stop" not in payload["candidate_action"]
+
+
+def test_dialogue_turn_blocks_box_carry_until_d1_validated(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, recoge la caja azul", "session_id": "box-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "hold"
+    assert payload["object_class"] == "box"
+    assert "grasp_unless_tool_validated" in payload["object_blocked_actions"]
+    assert payload["object_descriptor"] == "caja azul"
+
+
+def test_dialogue_turn_blocks_person_photo_without_permission(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, saca foto a la persona", "session_id": "person-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "photo"
+    assert payload["object_class"] == "person"
+    assert "consentimiento" in payload["reason"].lower()
+
+
+def test_dialogue_turn_obstacle_inspection_uses_read_only_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, inspecciona el obstaculo", "session_id": "obstacle-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] == "inspect"
+    assert payload["object_class"] == "obstacle"
+    assert payload["candidate_command_text"] == "robot, saca una foto"
+    assert payload["command"]["action"] == "take_snapshot"
 
 
 def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:

@@ -110,7 +110,8 @@ Entregables:
 - `/api/dialogue-turn`;
 - `/api/dialogue-state`;
 - `/api/dialogue-reset`;
-- tests de transicion.
+- tests de transicion;
+- confirmacion y cancelacion de accion candidata sin ejecutar ROS directamente.
 
 Criterio de exito:
 
@@ -139,7 +140,9 @@ Reglas base:
 | Pelota | foto, acercarse, empuje suave si area despejada | agarrar sin herramienta validada |
 | Marcador | leer ID, foto, referencia visual | contacto fisico hasta validar D1 |
 | Boton | foto, inspeccion | pulsar sin permiso y D1 validado |
-| Persona | conversacion, descripcion, distancia de seguridad | contacto fisico o invasion de distancia |
+| Caja | foto, inspeccion, aproximacion si zona validada | empujar, patear, transportar sin D1 validado |
+| Persona | conversacion, descripcion, pedir permiso, distancia de seguridad | foto, seguimiento, contacto o aproximacion sin consentimiento |
+| Obstaculo | foto, inspeccion, marcar zona bloqueada, evitar si Nav2 esta validado | empujar, patear, trepar o cruzar |
 | Desconocido | foto, pedir etiqueta, inspeccion sin contacto | empujar, agarrar, patear, pulsar |
 
 Entregables:
@@ -153,7 +156,9 @@ Criterio de exito:
 
 - "empuja la botella" queda bloqueado con motivo;
 - "empuja la pelota" se convierte en candidata limitada y confirmable;
-- "toca la etiqueta" ofrece lectura/foto y bloquea contacto fisico.
+- "toca la etiqueta" ofrece lectura/foto y bloquea contacto fisico;
+- "saca foto a la persona" queda bloqueado hasta tener consentimiento;
+- "inspecciona el obstaculo" produce una candidata de solo lectura.
 
 ## Fase 4. Contrato completo de acciones
 

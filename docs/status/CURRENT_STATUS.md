@@ -59,6 +59,8 @@ Estado revisado el **2026-05-29**.
 - grafo HRI proactivo versionado en `config/hri/proactive_assistant_graph.json`, expuesto por `GET /api/assistant-graph` y consultable con `POST /api/assistant-suggestions`,
 - `DialogueManager` inicial implementado: `POST /api/dialogue-turn`, `GET /api/dialogue-state` y `POST /api/dialogue-reset` mantienen contexto de sesion, distinguen objetos y proponen o bloquean acciones sin ejecutar ROS directamente,
 - el dialogo ya diferencia affordances basicas: empujar botella queda bloqueado, empujar pelota se convierte en candidato acotado, tocar marcador queda bloqueado hasta validar D1 y `prepara brazo` ya no se confunde con `stop`,
+- el dialogo ya conserva candidato multi-turno: `confirmo` reevaluara la accion pendiente y `cancela` limpia estado sin ejecutar ROS,
+- el grafo HRI ya cubre objetos generales de laboratorio: caja, persona y obstaculo, con bloqueos explicitos para transporte sin D1, foto/seguimiento sin consentimiento y empuje de obstaculos,
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,
