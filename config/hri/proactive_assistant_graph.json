@@ -2,8 +2,10 @@
   "version": "2026.05.proactive-assistant-graph-v1",
   "name": "TFG Go2-D1 proactive closed-world assistant",
   "purpose": "Turn the robot from a passive command executor into a proactive laboratory assistant while keeping every real action inside a closed, auditable contract.",
-  "llm_policy": {
-    "role": "dialogue_planner_and_intent_router",
+  "dialogue_policy": {
+    "controller": "closed_graph_orchestrator",
+    "external_model_status": "disabled_current_phase",
+    "role": "stateful_dialogue_orchestrator_and_intent_normalizer",
     "allowed": [
       "ask clarifying questions",
       "select one of the graph actions",
@@ -18,7 +20,8 @@
       "treat unvalidated perception as a physical target",
       "execute hardware movement without explicit profile enablement"
     ],
-    "execution_rule": "The LLM can propose a graph node and parameters; SafetySupervisor and TaskManager remain the only execution gate."
+    "execution_rule": "The closed graph orchestrator can propose a graph node and parameters; SafetySupervisor and TaskManager remain the only execution gate.",
+    "external_model_rule": "No real LLM is part of the active runtime. If a future external model is evaluated, it must only emit schema-validated intent candidates and must not become a robot controller."
   },
   "global_safety_rules": [
     "Always keep STOP and emergency stop available.",

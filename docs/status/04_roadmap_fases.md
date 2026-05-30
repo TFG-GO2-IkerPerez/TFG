@@ -172,7 +172,7 @@ Esto significa:
 - adaptadores reales `Go2W` y `D1`
 - evidencia fisica de robot
 - TTS bidireccional completo
-- LLM router opcional con JSON schema y fallback local
+- router semantico determinista con JSON schema interno y fallback local
 - navegacion real en mapa pequeno de laboratorio
 
 ## F10. Asistente general de laboratorio
@@ -193,7 +193,7 @@ Esto significa:
   - adaptador TTS fuera del navegador si se decide usar Piper/eSpeak/altavoz Go2
   - confirmaciones multi-turno
   - mas objetos y contratiempos
-  - LLM router opcional y limitado
+  - orquestador/router determinista cerrado
   - integracion visual completa de objetos generales en Gazebo/RViz
   - evaluacion con usuarios no expertos
 

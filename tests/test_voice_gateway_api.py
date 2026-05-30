@@ -289,7 +289,10 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
     assert "bottle" in payload["object_classes"]
     assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
     assert "safety" in payload["closed_action_groups"]
-    assert payload["llm_policy"]["role"] == "dialogue_planner_and_intent_router"
+    assert payload["dialogue_policy"]["controller"] == "closed_graph_orchestrator"
+    assert (
+        payload["dialogue_policy"]["external_model_status"] == "disabled_current_phase"
+    )
 
 
 def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:

@@ -284,7 +284,7 @@ async function refreshAssistantCapabilities() {
   header.innerHTML = `
     <span>${payload.deployment_profile || "SIMULATION"}</span>
     <strong>Grafo cerrado: ${payload.operation_model?.ros_execution_gate || "SafetySupervisor"}</strong>
-    <small>${payload.operation_model?.execution_rule || "El LLM solo propone; ROS ejecuta tras seguridad."}</small>
+    <small>${payload.operation_model?.execution_rule || "El orquestador cerrado propone; ROS ejecuta tras seguridad."}</small>
   `;
   assistantCapabilitiesList.appendChild(header);
 

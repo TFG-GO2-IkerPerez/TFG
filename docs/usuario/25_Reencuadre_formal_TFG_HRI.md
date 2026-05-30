@@ -16,7 +16,7 @@ El sistema combina:
 - un `TaskManager` desacoplado;
 - runtimes separados para `SIMULATION` y laboratorio real.
 
-El LLM, cuando se active, no controla ROS ni el hardware. Solo ayuda a entender lenguaje natural y a seleccionar una intencion ya existente dentro del contrato.
+El runtime activo no usa un modelo real como controlador. La comprension se resuelve con orquestador cerrado, parser, memoria corta y grafo de affordances; cualquier modelo externo futuro, si se evaluase, solo podria proponer una intencion validada por esquema y nunca controlar ROS ni el hardware.
 
 ## Antes y ahora
 
@@ -25,13 +25,13 @@ El LLM, cuando se active, no controla ROS ni el hardware. Solo ayuda a entender 
 | Narrativa | Robot para seguridad, inspeccion y manipulacion peligrosa | Asistente general de laboratorio para usuarios no expertos |
 | Valor principal | Ejecutar tareas programadas | Guiar interacciones naturales y seguras humano-robot |
 | Voz | Entrada de comandos | Dialogo proactivo, aclaraciones, recomendaciones y feedback |
-| Inteligencia | LLM como posible interprete | Grafo cerrado + LLM limitado como router opcional |
+| Inteligencia | Orquestador cerrado y parser semantico | Grafo cerrado + router determinista auditable |
 | Robot real | Objetivo final de ejecucion | Perfil separado, conservador y activado por fases |
 | Seguridad | Reglas por comando | Supervisor obligatorio antes de cualquier accion fisica |
 
 ## Argumentario para profesores
 
-1. El proyecto no intenta hacer que el LLM gobierne el robot.
+1. El proyecto no intenta hacer que un modelo gobierne el robot.
 2. El proyecto crea una capa HRI para que una persona comun pueda hablar con el robot sin conocer ROS, Nav2, MoveIt ni comandos internos.
 3. El robot parece inteligente porque pregunta, recomienda, explica bloqueos y ofrece opciones coherentes segun objeto y perfil.
 4. La inteligencia aparente esta limitada por un contrato cerrado: si una accion no esta definida, no se ejecuta.
@@ -43,7 +43,7 @@ El LLM, cuando se active, no controla ROS ni el hardware. Solo ayuda a entender 
 | Capa | Tipo | Funcion | Puede mover robot |
 |---|---|---|---|
 | ASR | Percepcion linguistica | Convierte audio a texto | No |
-| LLM/router opcional | Interpretacion flexible | Mapea lenguaje natural a intencion cerrada | No |
+| Router semantico | Interpretacion flexible dentro del contrato | Mapea lenguaje natural a intencion cerrada | No |
 | DialogueManager | Control conversacional | Mantiene estado, pregunta, sugiere, bloquea | No |
 | Grafo HRI | Contrato cerrado | Define estados, objetos, affordances y salidas | No |
 | IntentParser | Determinista | Produce `HighLevelCommand` | No |

@@ -667,8 +667,10 @@ def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
             }
         )
 
-    llm_policy = (
-        graph.get("llm_policy") if isinstance(graph.get("llm_policy"), dict) else {}
+    dialogue_policy = (
+        graph.get("dialogue_policy")
+        if isinstance(graph.get("dialogue_policy"), dict)
+        else {}
     )
     return {
         "version": "2026.05.lab-assistant-capabilities-v1",
@@ -676,8 +678,10 @@ def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
         "deployment_profile": _current_deployment_profile(),
         "real_motion_enabled": _real_motion_enabled(),
         "operation_model": {
-            "llm_role": llm_policy.get("role"),
-            "execution_rule": llm_policy.get("execution_rule"),
+            "controller": dialogue_policy.get("controller"),
+            "external_model_status": dialogue_policy.get("external_model_status"),
+            "role": dialogue_policy.get("role"),
+            "execution_rule": dialogue_policy.get("execution_rule"),
             "closed_world": True,
             "ros_execution_gate": "SafetySupervisor + TaskManager",
         },

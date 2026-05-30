@@ -9,7 +9,7 @@ Roadmap completo asociado: [23_Roadmap_final_asistente_laboratorio.md](23_Roadma
 El proyecto deja de presentarse como un robot centrado en tareas de seguridad. El objetivo principal pasa a ser:
 
 ```text
-Permitir que una persona sin conocimientos de robotica interactue con el Go2-D1 de forma natural, guiada y segura, usando voz y un LLM como capa de dialogo sobre un conjunto cerrado de capacidades roboticas.
+Permitir que una persona sin conocimientos de robotica interactue con el Go2-D1 de forma natural, guiada y segura, usando voz y un orquestador cerrado de dialogo sobre un conjunto cerrado de capacidades roboticas.
 ```
 
 La parte importante no es que el robot espere comandos sueltos, sino que parezca un asistente con iniciativa:
@@ -22,7 +22,7 @@ La parte importante no es que el robot espere comandos sueltos, sino que parezca
 - ofrece alternativas seguras;
 - mantiene el humano dentro de un flujo guiado.
 
-La inteligencia aparente debe estar apoyada por un grafo cerrado. El LLM no puede inventar acciones ni mover el robot directamente.
+La inteligencia aparente debe estar apoyada por un grafo cerrado. No se activa ningun modelo real como controlador; el sistema guia al usuario con estado, memoria corta, affordances y reglas auditables.
 
 ## Regla de arquitectura
 
@@ -30,7 +30,7 @@ La inteligencia aparente debe estar apoyada por un grafo cerrado. El LLM no pued
 Usuario
   -> voz/texto
   -> ASR
-  -> LLM/dialogo proactivo
+  -> DialogueManager proactivo
   -> grafo HRI cerrado
   -> parser/contrato de accion
   -> SafetySupervisor
@@ -38,9 +38,9 @@ Usuario
   -> runtime SIMULATION o HARDWARE
 ```
 
-El LLM se usa como **planificador conversacional y selector de intenciones**, no como controlador de robot.
+El DialogueManager se usa como **planificador conversacional y selector de intenciones**, no como controlador directo de robot.
 
-Permitido al LLM:
+Permitido al orquestador:
 
 - interpretar lenguaje natural;
 - elegir una accion existente del grafo;
@@ -49,7 +49,7 @@ Permitido al LLM:
 - recomendar tareas disponibles;
 - convertir conversacion en un payload HRI.
 
-Prohibido al LLM:
+Prohibido al orquestador:
 
 - publicar ROS directamente;
 - inventar una accion no documentada;
@@ -253,16 +253,16 @@ Prioridad tecnica nueva:
 1. hacer que `/demo` muestre el estado conversacional del grafo;
 2. dar salida hablada local a la respuesta proactiva;
 3. mantener confirmacion/cancelacion multi-turno antes de ejecutar cualquier candidata;
-4. convertir el LLM cerrado en selector de nodos del grafo;
+4. ampliar el router semantico determinista como selector de nodos del grafo;
 5. ampliar parser para nuevos objetos generales cuando aparezcan en laboratorio;
 6. crear mocks visuales de botella/pelota/boton/caja/persona/obstaculo en Gazebo/RViz;
 7. asociar cada objeto a affordances y bloqueos;
 8. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
 9. portar al Go2 real solo lectura primero.
 
-## Contrato con el LLM
+## Contrato del orquestador cerrado
 
-El prompt del LLM debe incluir:
+La configuracion del orquestador debe incluir:
 
 - lista cerrada de acciones;
 - lista cerrada de objetos y affordances;
@@ -316,7 +316,7 @@ Pero tecnicamente sigue siendo seguro porque:
 - toda accion pasa por `SafetySupervisor`;
 - todo modo real empieza capado;
 - los mocks estan etiquetados;
-- el LLM no controla ROS directamente.
+- ningun modelo real controla ROS directamente.
 
 Los estados formales anteriores conviven con nombres operativos ya usados por la implementacion. El campo `state_aliases` del grafo documenta esa correspondencia para no romper la demo estable mientras se amplian los flujos.
 

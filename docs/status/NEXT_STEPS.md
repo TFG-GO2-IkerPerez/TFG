@@ -48,8 +48,8 @@
 - usar `stop_go2_lab_safe_voice.sh` como parada del gateway seguro y bridges de camara de esa sesion,
 - usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
 - usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
-- usar `/api/assistant-graph`, `/api/assistant-capabilities` y `/api/assistant-suggestions` para conectar la futura capa LLM cerrada sin darle control directo sobre ROS;
-- usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como primera capa operativa del asistente proactivo antes de conectar cualquier LLM;
+- usar `/api/assistant-graph`, `/api/assistant-capabilities` y `/api/assistant-suggestions` como contrato vivo del orquestador cerrado, sin modelo real en runtime;
+- usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como capa operativa principal del asistente proactivo;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
 - ejecutar `scripts/smoke_hri_baseline.sh` antes de cambios grandes del asistente para asegurar que contrato/dialogo/perfiles siguen estables,
@@ -84,7 +84,7 @@
 - ampliar el `DialogueManager` con mas objetos generales y contratiempos: objeto caido, zona ocupada, usuario sin permiso y marcador no visible;
 - definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;
 - ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
-- conectar un LLM router opcional con salida JSON validada, manteniendo reglas locales como fallback obligatorio;
+- ampliar el router semantico determinista con mas sinonimos, objetos y escenarios multi-turno, manteniendo el grafo como unica fuente de verdad;
 - mapear la parada extrema a un canal de seguridad real del Go2/D1 antes de permitir cualquier movimiento hardware;
 - mover el geofence de demostracion a limites reales del laboratorio;
 - validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;

@@ -55,7 +55,7 @@ Estado revisado el **2026-05-29**.
 - auditor estatico `scripts/go2_lab_static_readiness.sh` preparado para la primera conexion real: red, CycloneDDS, topicos, nodos, TF, camara, lidar, estado y canales candidatos, sin publicar movimiento,
 - especificacion fisica inicial versionada en `config/lab/go2_lab_micro_area.yaml`,
 - documento de frontera sim-to-real `docs/usuario/21_Contratos_mocks_y_robot_real.md`: contratos de voz, mocks ROS, interfaces observadas del Go2, opciones manuales/graficas y criterios para micro-movimiento real,
-- nuevo enfoque de producto definido: asistente robotico generalista de laboratorio, no robot centrado en seguridad; el LLM actuara como capa conversacional sobre un grafo cerrado de acciones y no como controlador directo,
+- nuevo enfoque de producto definido: asistente robotico generalista de laboratorio, no robot centrado en seguridad; el runtime activo usa orquestador conversacional cerrado por grafo, sin modelo real controlando el robot,
 - grafo HRI proactivo versionado en `config/hri/proactive_assistant_graph.json`, expuesto por `GET /api/assistant-graph` y consultable con `POST /api/assistant-suggestions`,
 - `DialogueManager` inicial implementado: `POST /api/dialogue-turn`, `GET /api/dialogue-state` y `POST /api/dialogue-reset` mantienen contexto de sesion, distinguen objetos y proponen o bloquean acciones sin ejecutar ROS directamente,
 - el dialogo ya diferencia affordances basicas: empujar botella queda bloqueado, empujar pelota se convierte en candidato acotado, tocar marcador queda bloqueado hasta validar D1 y `prepara brazo` ya no se confunde con `stop`,

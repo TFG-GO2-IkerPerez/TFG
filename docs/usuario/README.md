@@ -16,7 +16,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [19 Catalogo acciones HRI](19_Catalogo_acciones_HRI.md): lista auditada de acciones de voz permitidas, seguridad, ejemplos y smokes.
 - [20 Go2 laboratorio seguro sin mapa](20_Go2_laboratorio_seguro_sin_mapa.md): uso del Go2 real sin mapa, con voz bloqueada para movimiento y observabilidad/camara.
 - [21 Contratos, mocks y robot real](21_Contratos_mocks_y_robot_real.md): frontera sim-to-real, contratos ROS, mocks, interfaces reales observadas y plan de micro-movimientos.
-- [22 Asistente proactivo y grafo HRI](22_Asistente_proactivo_y_grafo_HRI.md): nuevo enfoque generalista, grafo cerrado de dialogo, affordances por objeto y papel del LLM.
+- [22 Asistente proactivo y grafo HRI](22_Asistente_proactivo_y_grafo_HRI.md): nuevo enfoque generalista, grafo cerrado de dialogo, affordances por objeto y orquestador sin modelo real.
 - [23 Roadmap final asistente laboratorio](23_Roadmap_final_asistente_laboratorio.md): plan completo por fases hasta el sistema HRI profesional, usable y portable a robot real.
 - [24 TTS asistente laboratorio](24_TTS_asistente_laboratorio.md): Piper local, fallback de navegador, endpoints y validacion de salida hablada.
 - [25 Reencuadre formal TFG HRI](25_Reencuadre_formal_TFG_HRI.md): resumen tecnico, argumentario y arquitectura del nuevo enfoque generalista.

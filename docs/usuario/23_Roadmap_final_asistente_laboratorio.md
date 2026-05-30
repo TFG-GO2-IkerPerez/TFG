@@ -35,7 +35,7 @@ Usuario
   -> runtime SIMULATION o HARDWARE
 ```
 
-El LLM, si se usa, queda limitado a clasificar intenciones y devolver JSON estructurado. No publica ROS, no inventa acciones, no desbloquea seguridad y no decide movimiento fisico.
+No se activa ningun modelo real como parte del runtime actual. La inteligencia aparente se consigue con un orquestador cerrado, memoria corta, ontologia de objetos, grafo de estados y reglas auditables. Si en una fase futura se evalua un modelo externo, solo podra devolver candidatos de intencion con esquema estricto; nunca controlara ROS ni desbloqueara seguridad.
 
 ## Fase 0. Reencuadre formal del proyecto
 
@@ -186,19 +186,22 @@ Criterio de exito:
 
 - ninguna orden ejecutable existe solo en codigo; todas estan en contrato y tests.
 
-## Fase 5. LLM limitado como router
+## Fase 5. Router semantico determinista
 
-Objetivo: mejorar comprension sin ceder control.
+Objetivo: mejorar la comprension sin depender de un modelo real.
 
-Backends:
+Capas:
 
 - reglas locales siempre disponibles;
-- OpenAI API opcional;
-- Gemini API opcional;
-- mock para tests;
-- fallback si falla red o credenciales.
+- normalizador de texto;
+- sinonimos y aliases por objeto;
+- gramatica cerrada de acciones;
+- memoria corta de sesion;
+- catalogo de ejemplos por accion;
+- tests de cobertura de frases;
+- fallback seguro si la frase queda fuera del grafo.
 
-Salida esperada del LLM:
+Salida esperada del router:
 
 ```json
 {
@@ -216,11 +219,13 @@ Reglas:
 - acciones fuera del contrato se bloquean;
 - no se aceptan coordenadas libres sin validacion;
 - SafetySupervisor sigue siendo la autoridad.
+- no hay llamadas a OpenAI/Gemini ni dependencia de API externa en esta fase.
 
 Criterio de exito:
 
-- con o sin API key, la demo sigue funcionando;
-- el LLM nunca controla ROS directamente.
+- la demo funciona offline con reglas locales;
+- el orquestador mantiene conversacion contextual;
+- cualquier extension futura sigue sin controlar ROS directamente.
 
 ## Fase 6. Voz bidireccional
 

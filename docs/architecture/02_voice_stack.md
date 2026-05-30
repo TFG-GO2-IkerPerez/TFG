@@ -69,7 +69,7 @@ La estrategia recomendada es hibrida:
 3. `openai` con modelo configurable para demo cloud opcional si hay clave y conectividad.
 4. Realtime speech-to-speech y Gemini Live quedan como investigacion futura, no como dependencia de la demo.
 
-Motivo: la parte critica del TFG no es hablar con un chatbot generalista, sino convertir voz en acciones roboticas validadas. Por eso el LLM o ASR cloud nunca debe mandar comandos directos al robot; siempre debe producir texto o JSON que pase por `intent_parser`, `safety_supervisor` y `task_manager`.
+Motivo: la parte critica del TFG no es hablar con un chatbot generalista, sino convertir voz en acciones roboticas validadas. Por eso cualquier ASR cloud o normalizador externo futuro nunca debe mandar comandos directos al robot; siempre debe producir texto o JSON que pase por `intent_parser`, `safety_supervisor` y `task_manager`.
 
 ### Snapshot de proveedores a vigilar
 

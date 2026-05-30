@@ -141,3 +141,13 @@ def test_demo_scenarios_are_dialogue_reachable() -> None:
     for scenario in graph["demo_scenarios"]:
         assert scenario["start_phrase"]
         assert scenario["expected_dialogue"]
+
+
+def test_dialogue_policy_uses_closed_orchestrator_without_runtime_llm() -> None:
+    graph = load_graph()
+    assert "llm_policy" not in graph
+    policy = graph["dialogue_policy"]
+    assert policy["controller"] == "closed_graph_orchestrator"
+    assert policy["external_model_status"] == "disabled_current_phase"
+    assert "SafetySupervisor" in policy["execution_rule"]
+    assert "publish ROS commands directly" in policy["forbidden"]

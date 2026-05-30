@@ -446,7 +446,7 @@ Decision actual:
 - demo grafica: `mock`, siempre reproducible;
 - micro real local: `faster_whisper`;
 - cloud HTTP opcional: OpenAI transcribe configurable con `VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL`;
-- streaming futuro: OpenAI Realtime o Gemini Live, siempre como proveedor de transcripcion/intencion, nunca como actuador directo;
+- streaming futuro: OpenAI Realtime o Gemini Live solo como proveedor de transcripcion o normalizacion validada, nunca como actuador directo;
 - salida hacia robot: siempre pasa por `intent_parser`, `safety_supervisor` y `task_manager`.
 
 Snapshot de modelos a vigilar segun disponibilidad de cuenta en mayo de 2026:
@@ -455,7 +455,7 @@ Snapshot de modelos a vigilar segun disponibilidad de cuenta en mayo de 2026:
 - Gemini: Gemini Live de baja latencia, Gemini Flash Live y nuevas generaciones Flash/Live disponibles por cuenta.
 - Local/offline: `faster-whisper` sigue siendo la ruta de contingencia mas controlable para demo y laboratorio.
 
-Si se actualiza el proveedor, el cambio correcto es anadir un backend nuevo de ASR/LLM que devuelva texto o JSON validado. No se debe conectar un modelo realtime directamente a comandos de movimiento.
+Si se actualiza el proveedor, el cambio correcto es anadir un backend nuevo de ASR o normalizacion que devuelva texto o JSON validado. No se debe conectar un modelo realtime directamente a comandos de movimiento.
 
 Referencias publicas a revisar antes de cambiar proveedor:
 
