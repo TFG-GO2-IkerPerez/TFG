@@ -153,6 +153,15 @@ def test_marker_and_person_are_conservative_by_default(
     assert person["blocked"] is True
     assert "consentimiento" in person["reason"].lower()
 
+    consent = dialogue(client, "la persona ha dado permiso", "person-flow")
+    assert consent["object_class"] == "person"
+    assert consent["formal_state"] == "task_completed"
+    assert consent["candidate_action"] == "take_snapshot"
+    assert consent["command"]["action"] == "take_snapshot"
+    assert consent["semantic_frame"]["intent_type"] == "object_interaction"
+    assert consent["semantic_frame"]["perception_required"] is True
+    assert consent["semantic_frame"]["contact_required"] is False
+
 
 def test_semantic_zones_are_destinations_not_manipulable_objects(
     tmp_path: Path,

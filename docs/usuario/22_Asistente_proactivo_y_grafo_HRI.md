@@ -413,6 +413,12 @@ que alternativas seguras tengo -> misma tarea, opciones=foto/inspeccion/estado
 cancela -> tarea cerrada como cancelled y vuelta a idle
 ```
 
+Para personas se aplica una regla especifica: `saca foto a la persona` queda
+bloqueado por defecto; si en el siguiente turno se registra consentimiento
+explicito (`la persona ha dado permiso`, `con permiso`, etc.), el grafo solo
+habilita `take_snapshot` de lectura. No habilita seguimiento, aproximacion ni
+contacto.
+
 El `semantic_frame` es la pieza que permite explicar que el robot no esta siendo
 controlado por un LLM libre. Cada frase queda reducida a un frame auditable:
 

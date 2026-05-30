@@ -289,6 +289,11 @@ class DialogueManager:
                 )
             )
 
+        if self._is_permission_grant(normalized) and session.target_object == "person":
+            return finish(
+                self._build_person_permission_turn(session, previous_graph_node)
+            )
+
         if object_class:
             return finish(
                 self._build_object_turn(
@@ -1247,6 +1252,60 @@ class DialogueManager:
             ),
         )
 
+    def _build_person_permission_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        object_profile = self._object_profile("person")
+        command_text = "robot, saca una foto"
+        command_payload, safety_payload, execution_ready, requires_confirmation = (
+            self._evaluate_candidate_command(command_text)
+        )
+        blocked = bool(safety_payload and safety_payload.get("allowed") is False)
+        session.graph_node = "blocked_or_unknown" if blocked else "task_complete"
+        session.target_object = "person"
+        session.target_descriptor = session.target_descriptor or "persona con permiso"
+        session.last_candidate_action = "take_snapshot"
+        session.last_candidate_command_text = command_text if command_payload else None
+        session.last_outcome = "blocked" if blocked else "candidate_ready"
+        session.last_reason = (
+            str(safety_payload.get("reason"))
+            if safety_payload and safety_payload.get("reason")
+            else "consentimiento registrado"
+        )
+        session.turns += 1
+        allowed_actions = list(object_profile.get("allowed_actions", []))
+        if "take_snapshot" not in allowed_actions:
+            allowed_actions.append("take_snapshot")
+        suggestions = ["take_snapshot", "report_status", "cancel"]
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=(
+                "Registro consentimiento explicito. Preparo solo una captura de "
+                "imagen; no activo seguimiento, aproximacion ni contacto."
+                if not blocked
+                else self._blocked_response(safety_payload)
+            ),
+            candidate_action="take_snapshot",
+            candidate_command_text=command_text,
+            execution_ready=execution_ready,
+            requires_confirmation=requires_confirmation,
+            blocked=blocked,
+            reason=session.last_reason,
+            object_class="person",
+            object_label=str(object_profile.get("label", "persona")),
+            object_descriptor=session.target_descriptor,
+            object_allowed_actions=allowed_actions,
+            object_blocked_actions=list(object_profile.get("blocked_actions", [])),
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
+            safety=safety_payload,
+            command=command_payload,
+        )
+
     def _build_contingency_turn(
         self,
         session: DialogueSession,
@@ -1745,6 +1804,22 @@ class DialogueManager:
                 "que opciones tengo",
                 "dame alternativas",
                 "safe alternatives",
+            )
+        )
+
+    def _is_permission_grant(self, normalized: str) -> bool:
+        return any(
+            phrase in normalized
+            for phrase in (
+                "tiene permiso",
+                "con permiso",
+                "da permiso",
+                "ha dado permiso",
+                "persona acepta",
+                "persona ha aceptado",
+                "puedes sacar foto",
+                "puedes hacer la foto",
+                "autoriza la foto",
             )
         )
 
