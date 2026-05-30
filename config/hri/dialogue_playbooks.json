@@ -338,6 +338,16 @@
       "profile": "SIMULATION",
       "turns": [
         {
+          "text": "robot, haz algo con eso",
+          "expect": {
+            "object_class": "unknown",
+            "formal_state": "clarifying_object",
+            "blocked": true,
+            "object_allowed_contains": "ask_for_marker",
+            "suggested_contains": "robot, saca una foto"
+          }
+        },
+        {
           "text": "no sabes que objeto es",
           "expect": {
             "contingency": "low_perception_confidence",

@@ -203,6 +203,32 @@ def test_unknown_object_contact_stays_blocked(
     assert payload["command"] is None
 
 
+def test_ambiguous_reference_requests_clarification_before_action(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    payload = dialogue(client, "robot, haz algo con eso", "ambiguous-flow")
+
+    assert payload["object_class"] == "unknown"
+    assert payload["formal_state"] == "clarifying_object"
+    assert payload["blocked"] is True
+    assert payload["active_task"]["status"] == "blocked"
+    assert payload["active_task"]["object_descriptor"] == "referencia ambigua"
+    assert payload["semantic_frame"]["intent_type"] == "object_interaction"
+    assert (
+        payload["semantic_frame"]["execution_contract"] == "blocked_by_graph_or_safety"
+    )
+    assert "take_snapshot" in payload["object_allowed_actions"]
+    assert "ask_for_marker" in payload["object_allowed_actions"]
+    assert {item["id"] for item in payload["next_step_options"]} >= {
+        "take_snapshot",
+        "ask_for_marker",
+        "cancel",
+    }
+
+
 def test_hardware_safe_profile_recommends_observability_not_navigation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -419,6 +419,12 @@ explicito (`la persona ha dado permiso`, `con permiso`, etc.), el grafo solo
 habilita `take_snapshot` de lectura. No habilita seguimiento, aproximacion ni
 contacto.
 
+Las referencias ambiguas tampoco se convierten en accion fisica. Frases como
+`haz algo con eso`, `cogelo`, `mueve eso` o `ve alli` pasan a
+`clarifying_object`: el asistente pide objeto, color, marcador o zona y ofrece
+foto/etiqueta como siguiente paso seguro. Esto evita que un usuario no experto
+arrastre al robot hacia objetivos no validados.
+
 El `semantic_frame` es la pieza que permite explicar que el robot no esta siendo
 controlado por un LLM libre. Cada frase queda reducida a un frame auditable:
 

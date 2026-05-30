@@ -319,6 +319,16 @@ class DialogueManager:
                 )
             )
 
+        if self._is_ambiguous_reference_request(normalized, action_intent):
+            return finish(
+                self._build_ambiguous_reference_turn(
+                    session,
+                    previous_graph_node,
+                    action_intent,
+                    clean_text,
+                )
+            )
+
         if self._is_recommendation_request(normalized):
             return finish(self._build_recommendation_turn(session, previous_graph_node))
 
@@ -1252,6 +1262,55 @@ class DialogueManager:
             ),
         )
 
+    def _build_ambiguous_reference_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        action_intent: str | None,
+        raw_text: str,
+    ) -> DialogueTurn:
+        session.graph_node = "object_not_found"
+        session.target_object = "unknown"
+        session.target_descriptor = "referencia ambigua"
+        session.last_candidate_action = action_intent
+        session.last_candidate_command_text = None
+        session.last_outcome = "needs_clarification"
+        session.last_reason = "referencia ambigua sin objeto, zona o marcador validado"
+        session.turns += 1
+        suggestions = [
+            "robot, saca una foto",
+            "marca el objeto con una etiqueta",
+            "robot, busca la botella verde",
+            "robot, ve a la zona segura",
+            "cancela",
+        ]
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=(
+                "Necesito que concretes a que te refieres antes de actuar. "
+                "Puedes decir el objeto, color, marcador ArUco o zona. Si no "
+                "estas seguro, puedo sacar una foto primero."
+            ),
+            candidate_action=action_intent,
+            blocked=True,
+            reason=f"{session.last_reason}; texto='{raw_text[:80]}'",
+            object_class="unknown",
+            object_label="objeto desconocido",
+            object_descriptor=session.target_descriptor,
+            object_allowed_actions=[
+                "take_snapshot",
+                "ask_for_marker",
+                "inspect_without_contact",
+            ],
+            object_blocked_actions=["push", "grasp", "kick", "press"],
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
+        )
+
     def _build_person_permission_turn(
         self, session: DialogueSession, previous_graph_node: str
     ) -> DialogueTurn:
@@ -1366,6 +1425,7 @@ class DialogueManager:
         elif session.target_object and graph_node in {
             "object_detected",
             "object_affordance_menu",
+            "object_not_found",
             "blocked_or_unknown",
             "manipulation_confirm",
         }:
@@ -1656,6 +1716,44 @@ class DialogueManager:
             "press",
         }
         return action_intent in contextual_actions
+
+    def _is_ambiguous_reference_request(
+        self, normalized: str, action_intent: str | None
+    ) -> bool:
+        reference_words = (
+            "eso",
+            "ese",
+            "esa",
+            "alli",
+            "ahi",
+            "aquello",
+            "lo de ahi",
+            "ese objeto",
+            "esa cosa",
+            "el de ahi",
+            "la de ahi",
+        )
+        generic_task_words = (
+            "haz algo",
+            "encargate",
+            "resuelvelo",
+            "cogelo",
+            "agarralo",
+            "muevelo",
+            "llevalo",
+            "tocalo",
+            "miralo",
+            "revisalo",
+        )
+        has_reference = any(
+            self._contains_phrase(normalized, word) for word in reference_words
+        )
+        has_generic_task = any(phrase in normalized for phrase in generic_task_words)
+        has_action_without_target = bool(action_intent) and any(
+            self._contains_phrase(normalized, word)
+            for word in ("lo", "la", "eso", "ahi", "alli")
+        )
+        return has_reference or has_generic_task or has_action_without_target
 
     def _detect_object_class(self, normalized: str) -> str | None:
         for object_class, aliases in self._OBJECT_ALIASES.items():
