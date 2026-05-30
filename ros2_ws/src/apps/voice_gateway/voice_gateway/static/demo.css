@@ -423,6 +423,18 @@ textarea {
   font-size: 1.08rem;
 }
 
+.safety-lock-card[data-lock="active"] {
+  background: var(--danger-soft);
+}
+
+.safety-lock-card[data-lock="active"] strong {
+  color: var(--danger);
+}
+
+.safety-lock-card[data-lock="clear"] strong {
+  color: var(--accent-strong);
+}
+
 .speech-controls {
   margin-top: 12px;
   padding: 10px 12px;

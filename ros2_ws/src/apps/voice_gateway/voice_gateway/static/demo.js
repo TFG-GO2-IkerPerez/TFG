@@ -22,6 +22,7 @@ const paramsValue = document.getElementById("params-value");
 const safetyValue = document.getElementById("safety-value");
 const dialogueResponseValue = document.getElementById("dialogue-response-value");
 const dialogueStateValue = document.getElementById("dialogue-state-value");
+const dialogueSafetyLockValue = document.getElementById("dialogue-safety-lock-value");
 const dialogueOptionsValue = document.getElementById("dialogue-options-value");
 const assistantSpeechToggle = document.getElementById("assistant-speech-toggle");
 const assistantSpeechButton = document.getElementById("assistant-speech-button");
@@ -484,6 +485,11 @@ function updateDialogue(payload) {
   const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
   const options = payload.suggested_replies || payload.object_allowed_actions || [];
   dialogueOptionsValue.textContent = `${objectLabel}${options.length ? options.join(", ") : "sin sugerencias"}`;
+  if (dialogueSafetyLockValue) {
+    const lock = payload.safety_lock || "";
+    dialogueSafetyLockValue.textContent = lock ? `activo: ${formatToken(lock)}` : "sin bloqueo activo";
+    dialogueSafetyLockValue.parentElement.dataset.lock = lock ? "active" : "clear";
+  }
   speakAssistantResponse(lastSpokenResponse);
 }
 
@@ -540,6 +546,11 @@ async function previewText(text) {
     const dialogue = await previewDialogue(clean).catch((error) => ({ error: error.message }));
     if (dialogue) {
       payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
+      if (dialogue.safety_lock && dialogue.blocked) {
+        updateOutcomeBadge("blocked", "bloqueo HRI");
+        safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
+        executeButton.disabled = true;
+      }
     }
     await refreshActivity();
     recordingStatus.textContent = "Revisa la intencion y pulsa ejecutar si es correcto.";
@@ -573,6 +584,11 @@ async function previewAudio(blob) {
     const dialogue = await previewDialogue(transcript).catch((error) => ({ error: error.message }));
     if (dialogue) {
       payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
+      if (dialogue.safety_lock && dialogue.blocked) {
+        updateOutcomeBadge("blocked", "bloqueo HRI");
+        safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
+        executeButton.disabled = true;
+      }
     }
     await refreshActivity();
     recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";

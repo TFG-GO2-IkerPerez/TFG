@@ -78,6 +78,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Comandos de demostracion" in html
     assert "Herramientas de reunion y laboratorio" in html
     assert "Confirmar y ejecutar en simulacion" in html
+    assert "Bloqueo sesion" in html
     assert "PARADA EXTREMA" in html
     assert "Voz del asistente por altavoz local" in html
     assert "Repetir respuesta" in html
