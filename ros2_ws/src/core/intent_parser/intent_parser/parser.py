@@ -224,7 +224,9 @@ class RuleIntentParser:
     ) -> HighLevelCommand | None:
         if "patrulla" not in normalized and "ronda" not in normalized:
             return None
-        if not any(word in normalized for word in ("riesgo", "peligro", "peligrosas", "hazard")):
+        if not any(
+            word in normalized for word in ("riesgo", "peligro", "peligrosas", "hazard")
+        ):
             return None
 
         return HighLevelCommand(
@@ -242,7 +244,14 @@ class RuleIntentParser:
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
         inspect_words = ("inspecciona", "inspeccionar", "revisa", "examina", "mira")
-        hazard_words = ("riesgo", "peligro", "peligrosa", "vertedero", "vertido", "hazard")
+        hazard_words = (
+            "riesgo",
+            "peligro",
+            "peligrosa",
+            "vertedero",
+            "vertido",
+            "hazard",
+        )
         if not any(word in normalized for word in inspect_words):
             return None
         if not any(word in normalized for word in hazard_words):
@@ -267,9 +276,14 @@ class RuleIntentParser:
     def _parse_exploration(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        if not any(word in normalized for word in ("explora", "explorar", "descubre", "mapea")):
+        if not any(
+            word in normalized for word in ("explora", "explorar", "descubre", "mapea")
+        ):
             return None
-        if not any(word in normalized for word in ("laboratorio", "entorno", "mapa", "circuito")):
+        if not any(
+            word in normalized
+            for word in ("laboratorio", "entorno", "mapa", "circuito")
+        ):
             return None
 
         return HighLevelCommand(
@@ -286,12 +300,59 @@ class RuleIntentParser:
     def _parse_visual_target(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        visual_words = ("amarillo", "amarilla", "yellow")
-        task_words = ("busca", "encuentra", "localiza", "ve a", "vete a", "acercate", "inspecciona")
-        if not any(word in normalized for word in visual_words):
-            return None
+        color_aliases = {
+            "amarillo": "yellow",
+            "amarilla": "yellow",
+            "yellow": "yellow",
+            "naranja": "orange",
+            "orange": "orange",
+            "verde": "green",
+            "green": "green",
+            "azul": "blue",
+            "blue": "blue",
+            "rojo": "red",
+            "roja": "red",
+            "red": "red",
+        }
+        object_aliases = {
+            "punto": "target",
+            "objetivo": "target",
+            "pelota": "ball",
+            "balon": "ball",
+            "cubo": "soft_object",
+            "bloque": "soft_object",
+            "cono": "cone",
+            "botella": "bottle",
+            "vaso": "cup",
+            "taza": "cup",
+            "caja": "box",
+        }
+        task_words = (
+            "busca",
+            "encuentra",
+            "localiza",
+            "ve a",
+            "vete a",
+            "acercate",
+            "inspecciona",
+        )
         if not any(word in normalized for word in task_words):
             return None
+        color = next(
+            (value for word, value in color_aliases.items() if word in normalized),
+            None,
+        )
+        object_class = next(
+            (value for word, value in object_aliases.items() if word in normalized),
+            None,
+        )
+        if color is None and object_class is None:
+            return None
+        if color is None and object_class == "target":
+            return None
+        target_name = "_".join(
+            item for item in (color, object_class or "target") if item
+        )
 
         return HighLevelCommand(
             raw_text=raw_text,
@@ -299,8 +360,9 @@ class RuleIntentParser:
             action=CommandAction.FIND_VISUAL_TARGET,
             target=CommandTarget.TASK,
             parameters={
-                "target_name": "yellow_target",
-                "color": "yellow",
+                "target_name": target_name,
+                "color": color,
+                "object_class": object_class,
                 "x_m": 1.55,
                 "y_m": 0.95,
                 "yaw_deg": 90.0,
@@ -367,7 +429,9 @@ class RuleIntentParser:
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
         marker_id = self._extract_marker_id(normalized)
-        mentions_marker = marker_id is not None or "marcador" in normalized or "aruco" in normalized
+        mentions_marker = (
+            marker_id is not None or "marcador" in normalized or "aruco" in normalized
+        )
         if not mentions_marker:
             return None
 
@@ -375,9 +439,15 @@ class RuleIntentParser:
         if marker_id is not None:
             parameters["marker_id"] = marker_id
         else:
-            parameters["target_name"] = self._extract_target_name(normalized) or "marker"
+            parameters["target_name"] = (
+                self._extract_target_name(normalized) or "marker"
+            )
 
-        if "acerc" in normalized or "aproxima" in normalized or "approach" in normalized:
+        if (
+            "acerc" in normalized
+            or "aproxima" in normalized
+            or "approach" in normalized
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -389,7 +459,9 @@ class RuleIntentParser:
                 matched_rule="approach_marker",
             )
 
-        if any(word in normalized for word in ("recoge", "agarra", "coge", "toma muestra")):
+        if any(
+            word in normalized for word in ("recoge", "agarra", "coge", "toma muestra")
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -401,7 +473,9 @@ class RuleIntentParser:
                 matched_rule="pick_marker_object",
             )
 
-        if any(word in normalized for word in ("inspecciona", "revisa", "examina", "mira")):
+        if any(
+            word in normalized for word in ("inspecciona", "revisa", "examina", "mira")
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -615,11 +689,41 @@ class RuleIntentParser:
 
     def _extract_named_location(self, normalized: str) -> dict[str, float | str] | None:
         locations: tuple[tuple[tuple[str, ...], str, float, float, float], ...] = (
-            (("zona de inspeccion", "estacion de inspeccion"), "inspection_station", 1.0, 2.0, 0.0),
-            (("punto de recogida", "zona de recogida"), "pickup_station", -0.4, 1.2, 90.0),
-            (("estacion de carga", "zona de carga", "cargador"), "charging_station", -1.5, -1.2, 180.0),
-            (("zona de vertido", "vertido peligroso", "material peligroso"), "hazard_dump", 1.85, -1.35, 180.0),
-            (("laberinto", "obstaculos estaticos"), "obstacle_labyrinth", 0.25, -1.55, 90.0),
+            (
+                ("zona de inspeccion", "estacion de inspeccion"),
+                "inspection_station",
+                1.0,
+                2.0,
+                0.0,
+            ),
+            (
+                ("punto de recogida", "zona de recogida"),
+                "pickup_station",
+                -0.4,
+                1.2,
+                90.0,
+            ),
+            (
+                ("estacion de carga", "zona de carga", "cargador"),
+                "charging_station",
+                -1.5,
+                -1.2,
+                180.0,
+            ),
+            (
+                ("zona de vertido", "vertido peligroso", "material peligroso"),
+                "hazard_dump",
+                1.85,
+                -1.35,
+                180.0,
+            ),
+            (
+                ("laberinto", "obstaculos estaticos"),
+                "obstacle_labyrinth",
+                0.25,
+                -1.55,
+                90.0,
+            ),
             (("punto 32", "checkpoint 32"), "checkpoint_32", -1.05, 2.15, 45.0),
             (("zona segura", "punto seguro"), "safe_zone", -2.0, -0.5, 0.0),
         )

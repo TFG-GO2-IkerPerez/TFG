@@ -206,6 +206,7 @@ Comandos principales:
 ./scripts/smoke_hri_contract_integrity.sh
 ./scripts/smoke_hri_dialogue_scenarios.sh
 ./scripts/smoke_hri_dialogue_playbooks.sh
+./scripts/smoke_lab_voice_cheatsheet.sh
 ./scripts/smoke_tfg_semantic_world.sh
 ./scripts/smoke_voice_nav2_motion.sh
 ./scripts/smoke_voice_nav2_contract.sh

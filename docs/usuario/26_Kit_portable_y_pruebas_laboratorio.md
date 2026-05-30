@@ -138,6 +138,7 @@ Para defender el avance:
 - abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
 - abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;
 - ejecutar `./scripts/go2_lab_day.sh prepare` para demostrar que el modo real seguro esta ensayado sin robot y que los assets fisicos estan listos;
+- ejecutar `./scripts/smoke_lab_voice_cheatsheet.sh` para verificar que las frases del cheatsheet siguen reconocidas y bloqueadas segun perfil;
 - ejecutar playbooks en simulacion antes de tocar robot real;
 - grabar rosbag de la sesion real aunque solo sea observabilidad.
 

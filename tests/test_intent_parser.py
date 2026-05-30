@@ -145,6 +145,18 @@ def test_parse_visual_yellow_target_requires_search() -> None:
     assert command.parameters["color"] == "yellow"
 
 
+def test_parse_visual_portable_object_search() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, busca la pelota naranja")
+
+    assert command.action == CommandAction.FIND_VISUAL_TARGET
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["target_name"] == "orange_ball"
+    assert command.parameters["color"] == "orange"
+    assert command.parameters["object_class"] == "ball"
+
+
 def test_parse_explore_environment() -> None:
     parser = RuleIntentParser()
 
