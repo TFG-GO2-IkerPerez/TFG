@@ -97,6 +97,14 @@ class DialogueManager:
         "marker": ("marcador", "aruco", "etiqueta", "tag", "marker"),
         "button": ("boton", "pulsador", "interruptor", "button"),
         "box": ("caja", "paquete", "contenedor", "box"),
+        "tool": (
+            "herramienta",
+            "destornillador",
+            "alicate",
+            "llave inglesa",
+            "llave",
+            "tool",
+        ),
         "person": ("persona", "usuario", "humano", "profesor", "visitante", "person"),
         "obstacle": (
             "obstaculo",

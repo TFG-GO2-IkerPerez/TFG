@@ -34,6 +34,17 @@ Ese endpoint devuelve:
 
 La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; y que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz.
 
+El catalogo incluye ya objetos cotidianos de laboratorio con sentido comun cerrado:
+
+| Objeto | Permitido | Bloqueado |
+|---|---|---|
+| `bottle` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar |
+| `ball` | foto, aproximacion, empuje suave si area despejada | agarre sin herramienta validada |
+| `box` | foto, inspeccion, aproximacion validada | empujar, patear, transportar sin D1 |
+| `tool` | foto, inspeccion, pedir marcador, sujecion futura con D1 | empujar, patear, usar o agarrar sin D1 |
+| `person` | conversacion, estado, permiso, foto con permiso explicito | seguimiento/foto/contacto sin consentimiento |
+| `unknown` | foto, pedir etiqueta, inspeccion sin contacto | empujar, agarrar, patear, pulsar |
+
 ## Movimiento directo
 
 | Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |

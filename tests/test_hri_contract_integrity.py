@@ -67,6 +67,7 @@ PSEUDO_AFFORDANCES = {
     "take_snapshot_with_permission",
     "touch_marker_if_safe",
     "touch_marker_until_d1_validated",
+    "use_tool_until_validated",
 }
 
 

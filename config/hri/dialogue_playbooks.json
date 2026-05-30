@@ -246,6 +246,36 @@
       ]
     },
     {
+      "id": "tool_contact_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, coge el destornillador",
+          "expect": {
+            "object_class": "tool",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "hold",
+            "command_action": null,
+            "reason_contains": "herramienta",
+            "object_allowed_contains": "take_snapshot",
+            "object_blocked_contains": "grasp_unless_tool_validated"
+          }
+        },
+        {
+          "text": "robot, inspecciona la herramienta",
+          "expect": {
+            "object_class": "tool",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
       "id": "unknown_object_contact_is_blocked",
       "profile": "SIMULATION",
       "turns": [

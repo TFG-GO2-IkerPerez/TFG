@@ -203,6 +203,28 @@ def test_unknown_object_contact_stays_blocked(
     assert payload["command"] is None
 
 
+def test_tool_object_is_inspection_first_and_contact_blocked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    grab = dialogue(client, "robot, coge el destornillador", "tool-flow")
+    assert grab["object_class"] == "tool"
+    assert grab["formal_state"] == "blocked_by_safety"
+    assert grab["blocked"] is True
+    assert grab["candidate_action"] == "hold"
+    assert "grasp_unless_tool_validated" in grab["object_blocked_actions"]
+    assert "take_snapshot" in grab["object_allowed_actions"]
+
+    inspect = dialogue(client, "robot, inspecciona la herramienta", "tool-flow")
+    assert inspect["object_class"] == "tool"
+    assert inspect["formal_state"] == "confirming_action"
+    assert inspect["command"]["action"] == "take_snapshot"
+    assert inspect["semantic_frame"]["perception_required"] is True
+    assert inspect["semantic_frame"]["contact_required"] is False
+
+
 def test_ambiguous_reference_requests_clarification_before_action(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

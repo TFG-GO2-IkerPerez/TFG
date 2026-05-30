@@ -551,6 +551,24 @@
       ],
       "reason": "Una caja puede pesar demasiado, contener material fragil o bloquear el equilibrio del robot con el brazo."
     },
+    "tool": {
+      "label": "herramienta",
+      "risk": "sharp_or_hard_object",
+      "default_question": "He localizado una herramienta. Puedo fotografiarla, inspeccionarla sin contacto o preparar una sujecion solo cuando D1/MoveIt este validado.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "ask_for_marker",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "use_tool_until_validated",
+        "grasp_unless_tool_validated"
+      ],
+      "reason": "Una herramienta puede ser dura, cortante o engancharse; no se empuja ni se usa sin interfaz D1 validada."
+    },
     "person": {
       "label": "persona",
       "risk": "human_interaction",
