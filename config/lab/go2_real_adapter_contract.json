@@ -1,0 +1,111 @@
+{
+  "version": "2026.05.go2-real-adapter-contract-v1",
+  "status": "GUARDED_PLACEHOLDER",
+  "purpose": "Static activation contract for replacing UnitreeRealRuntime only after supervised laboratory validation.",
+  "default_policy": {
+    "publish_control": false,
+    "movement": "blocked",
+    "navigation": "blocked",
+    "arm": "blocked",
+    "read_only_observability": true,
+    "reason": "A shared Go2 must remain read-only until the physical stop path and vendor control contract are reviewed."
+  },
+  "profiles": {
+    "HARDWARE_SAFE_LAB": {
+      "enabled": true,
+      "allowed": [
+        "report_status",
+        "take_snapshot",
+        "stop_as_logical_runtime_abort",
+        "rosbag_read_only",
+        "topic_list_info_echo"
+      ],
+      "control_publish": false
+    },
+    "HARDWARE_MICRO_LAB_PENDING": {
+      "enabled": false,
+      "control_publish": false,
+      "limits": {
+        "forward_m_max": 0.2,
+        "backward_m_max": 0.1,
+        "turn_deg_max": 15,
+        "linear_m_s_max": 0.12,
+        "angular_rad_s_max": 0.25,
+        "physical_area": "clear supervised area smaller than 1 m x 1 m"
+      }
+    },
+    "HARDWARE_MAPPED_LAB_FUTURE": {
+      "enabled": false,
+      "control_publish": false,
+      "reason": "Requires measured map, stable TF, odometry, costmaps, geofence and validated stop."
+    }
+  },
+  "observed_read_only_topics": [
+    "/frontvideostream",
+    "/sportmodestate",
+    "/lf/sportmodestate",
+    "/lowstate",
+    "/lf/lowstate",
+    "/utlidar/robot_odom",
+    "/uslam/localization/odom",
+    "/utlidar/cloud",
+    "/utlidar/imu",
+    "/tf",
+    "/tf_static",
+    "/arm_Feedback"
+  ],
+  "control_candidates_pending_validation": [
+    "/api/sport/request",
+    "/api/motion_switcher/request",
+    "/api/programming_actuator/request",
+    "/arm_Command"
+  ],
+  "forbidden_before_supervised_activation": [
+    "publish /cmd_vel",
+    "send NavigateToPose goal",
+    "publish /api/sport/request",
+    "publish /api/motion_switcher/request",
+    "publish /api/programming_actuator/request",
+    "publish /arm_Command",
+    "write files or install software on Go2 CPUs"
+  ],
+  "activation_gates": [
+    {
+      "id": "vendor_control_contract_reviewed",
+      "required": true,
+      "validated": false,
+      "evidence": "Reviewed Unitree message or SDK contract with professors."
+    },
+    {
+      "id": "physical_stop_path_validated",
+      "required": true,
+      "validated": false,
+      "evidence": "Physical controller and runtime stop verified in supervised clear area."
+    },
+    {
+      "id": "rosbag_observability_active",
+      "required": true,
+      "validated": false,
+      "evidence": "Bag captures state, odometry, TF and command audit topics."
+    },
+    {
+      "id": "clear_micro_area_marked",
+      "required": true,
+      "validated": false,
+      "evidence": "Clear supervised physical area smaller than 1 m x 1 m."
+    },
+    {
+      "id": "professor_present",
+      "required": true,
+      "validated": false,
+      "evidence": "Supervised physical activation session."
+    }
+  ],
+  "implementation_boundary": {
+    "current_runtime": "UnitreeRealRuntime guarded placeholder",
+    "replacement_runtime": "UnitreeValidatedMicroRuntime future adapter",
+    "dialogue_changes_required": false,
+    "safety_supervisor_changes_required": false,
+    "external_llm_may_publish_ros": false
+  }
+}

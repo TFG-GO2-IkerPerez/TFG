@@ -299,3 +299,27 @@ No se debe prometer que manana el robot navega por el laboratorio. Lo que si se 
 - movimiento real bloqueado por seguridad;
 - micro-movimiento listo para ser implementado en la siguiente fase con el profesor presente;
 - migracion sim-to-real estructurada, no improvisada.
+## Manifiesto de activacion Go2 real
+
+El runtime físico no se completa inventando tópicos. El contrato estático:
+
+```text
+config/lab/go2_real_adapter_contract.json
+```
+
+mantiene `publish_control=false`, enumera tópicos observados de solo lectura,
+canales candidatos pendientes de revisión, límites máximos futuros y cinco
+gates físicos obligatorios. Ninguno se marca como validado desde desarrollo
+offline.
+
+Validar:
+
+```bash
+./scripts/validate_go2_real_adapter_contract.sh
+```
+
+El manifiesto también se consulta en:
+
+```text
+GET /api/go2-real-adapter-contract
+```

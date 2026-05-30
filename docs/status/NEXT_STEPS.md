@@ -98,3 +98,4 @@
 - mover el geofence de demostracion a limites reales del laboratorio;
 - validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;
 - grabar bags reales con `/tf`, `/odom`, video, estado del robot y comandos HRI.
+- revisar `config/lab/go2_real_adapter_contract.json` con profesores antes de implementar cualquier publisher real; completar gates solo con evidencia fisica supervisada,

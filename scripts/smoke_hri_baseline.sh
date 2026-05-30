@@ -22,6 +22,7 @@ fi
 "$repo_root/scripts/smoke_hri_coverage_matrix.sh" >/tmp/tfg_hri_coverage_matrix.log
 "$repo_root/scripts/smoke_hri_session_lifecycle.sh" >/tmp/tfg_hri_session_lifecycle.log
 "$repo_root/scripts/smoke_hri_utterance_eval.sh" >/tmp/tfg_hri_utterance_eval.log
+"$repo_root/scripts/validate_go2_real_adapter_contract.sh" >/tmp/tfg_go2_real_adapter_contract.log
 
 "$python_bin" - <<'PY'
 from __future__ import annotations

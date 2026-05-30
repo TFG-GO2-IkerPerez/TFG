@@ -267,7 +267,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.sim-real-lab-contract-v9"
+    assert payload["version"] == "2026.05.sim-real-lab-contract-v10"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert (
@@ -286,6 +286,10 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_voice_cheatsheet_endpoint"] == "/api/lab-voice-cheatsheet"
     assert payload["project_framing_endpoint"] == "/api/project-framing"
     assert payload["runtime_contract_endpoint"] == "/api/runtime-contract"
+    assert (
+        payload["go2_real_adapter_contract_endpoint"]
+        == "/api/go2-real-adapter-contract"
+    )
     assert payload["semantic_frame_schema_endpoint"] == "/api/semantic-frame-schema"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
@@ -364,6 +368,27 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
         payload["linked_endpoints"]["semantic_frame_schema"]
         == "/api/semantic-frame-schema"
     )
+    assert (
+        payload["linked_endpoints"]["go2_real_adapter_contract"]
+        == "/api/go2-real-adapter-contract"
+    )
+
+
+def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/go2-real-adapter-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.go2-real-adapter-contract-v1"
+    assert payload["status"] == "GUARDED_PLACEHOLDER"
+    assert payload["default_policy"]["publish_control"] is False
+    assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
+    assert payload["profiles"]["HARDWARE_MICRO_LAB_PENDING"]["enabled"] is False
+    assert not any(item["validated"] for item in payload["activation_gates"])
 
 
 def test_hri_contract_audit_reports_complete_playbook_coverage(tmp_path: Path) -> None:
