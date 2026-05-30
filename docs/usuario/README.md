@@ -21,6 +21,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [24 TTS asistente laboratorio](24_TTS_asistente_laboratorio.md): Piper local, fallback de navegador, endpoints y validacion de salida hablada.
 - [25 Reencuadre formal TFG HRI](25_Reencuadre_formal_TFG_HRI.md): resumen tecnico, argumentario y arquitectura del nuevo enfoque generalista.
 - [26 Kit portable y pruebas laboratorio](26_Kit_portable_y_pruebas_laboratorio.md): objetos fisicos simples, secuencia de pruebas reales y frontera segura antes de micro-movimiento.
+- [27 Evaluacion lenguaje no experto](27_Evaluacion_lenguaje_no_experto.md): corpus offline de parafrasis, metricas y gate del router cerrado sin LLM.
 
 ## Referencias de trabajo
 

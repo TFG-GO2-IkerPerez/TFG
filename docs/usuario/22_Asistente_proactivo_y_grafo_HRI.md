@@ -565,3 +565,16 @@ Validación:
 ```bash
 ./scripts/smoke_hri_session_lifecycle.sh
 ```
+
+## Evaluacion de frases no expertas
+
+Los playbooks validan flujos canónicos. El corpus
+`config/hri/non_expert_utterance_corpus.json` valida parafrasis coloquiales y
+genera métricas repetibles sin API externa:
+
+```bash
+./scripts/smoke_hri_utterance_eval.sh
+```
+
+La guía de interpretación está en
+`docs/usuario/27_Evaluacion_lenguaje_no_experto.md`.
