@@ -87,6 +87,11 @@ flowchart TD
 - `docs/usuario/19_Catalogo_acciones_HRI.md`
 - `docs/usuario/21_Contratos_mocks_y_robot_real.md`
 - `config/hri/proactive_assistant_graph.json`
+- `GET /api/project-framing`
 - `GET /api/assistant-graph`
 - `GET /api/assistant-capabilities`
+- `GET /api/lab-day-brief`
+- `GET /api/lab-voice-cheatsheet`
 - `POST /api/dialogue-turn`
+
+La consola `/demo` muestra el panel **Enfoque del TFG** para que este reencuadre tambien sea visible durante una presentacion, no solo en documentacion Markdown.

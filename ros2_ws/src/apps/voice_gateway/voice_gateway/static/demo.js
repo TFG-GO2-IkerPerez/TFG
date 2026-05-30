@@ -39,6 +39,7 @@ const labVoiceCheatsheetList = document.getElementById("lab-voice-cheatsheet-lis
 const labKitList = document.getElementById("lab-kit-list");
 const labSessionList = document.getElementById("lab-session-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
+const projectFramingList = document.getElementById("project-framing-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
@@ -319,6 +320,42 @@ async function refreshAssistantCapabilities() {
     `;
     assistantCapabilitiesList.appendChild(objectItem);
   }
+}
+
+async function refreshProjectFraming() {
+  if (!projectFramingList) {
+    return;
+  }
+  const response = await fetch("/api/project-framing");
+  const payload = await parseJsonResponse(response);
+  projectFramingList.replaceChildren();
+
+  const header = document.createElement("article");
+  header.className = "lab-plan-item lab-plan-current";
+  header.innerHTML = `
+    <span>${payload.version || "project-framing"}</span>
+    <strong>${payload.title || "Asistente HRI"}</strong>
+    <small>${payload.current_focus || ""}</small>
+  `;
+  projectFramingList.appendChild(header);
+
+  const thesis = document.createElement("article");
+  thesis.className = "lab-plan-item";
+  thesis.innerHTML = `
+    <span>Frontera tecnica</span>
+    <strong>Ningun LLM controla ROS</strong>
+    <small>${payload.technical_thesis || ""}</small>
+  `;
+  projectFramingList.appendChild(thesis);
+
+  const argument = document.createElement("article");
+  argument.className = "lab-plan-item";
+  argument.innerHTML = `
+    <span>Argumentario</span>
+    <strong>${(payload.professor_argument || []).slice(0, 2).join(" | ")}</strong>
+    <small>Arquitectura: ${(payload.architecture || []).join(" -> ")}</small>
+  `;
+  projectFramingList.appendChild(argument);
 }
 
 async function refreshLabPlan() {
@@ -985,6 +1022,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshActivity();
   await refreshEnvironment();
   await refreshLabPlan();
+  await refreshProjectFraming();
   await refreshLabDayBrief();
   await refreshLabVoiceCheatsheet();
   await refreshLabInteractionKit();
@@ -1020,6 +1058,7 @@ refreshHeader().catch((error) => {
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
+refreshProjectFraming().catch(() => {});
 refreshLabDayBrief().catch(() => {});
 refreshLabVoiceCheatsheet().catch(() => {});
 refreshLabInteractionKit().catch(() => {});

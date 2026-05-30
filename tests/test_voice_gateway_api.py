@@ -84,6 +84,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Repetir respuesta" in html
     assert "Comprobando Piper local / navegador" in html
     assert "V2 00 Lanzar demo Voz real" in html
+    assert "Enfoque del TFG" in html
     assert "Plan de laboratorio real" in html
     assert "Resumen sesion laboratorio" in html
     assert "Frases por perfil" in html
@@ -96,6 +97,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "/api/lab-session-checklist" in html
     assert "/api/lab-day-brief" in html
     assert "/api/lab-voice-cheatsheet" in html
+    assert "/api/project-framing" in html
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
@@ -282,6 +284,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"
     assert payload["lab_day_brief_endpoint"] == "/api/lab-day-brief"
     assert payload["lab_voice_cheatsheet_endpoint"] == "/api/lab-voice-cheatsheet"
+    assert payload["project_framing_endpoint"] == "/api/project-framing"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -1096,6 +1099,31 @@ def test_lab_voice_cheatsheet_separates_profiles(tmp_path: Path) -> None:
     assert "robot, avanza 20 centimetros" in blocked_phrases
     assert "robot, explora el laboratorio" in sim_phrases
     assert payload["linked_endpoints"]["lab_day_brief"] == "/api/lab-day-brief"
+
+
+def test_project_framing_endpoint_exposes_reframed_hri_focus(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/project-framing")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.project-framing-hri-v1"
+    assert payload["title"] == "Asistente HRI general de laboratorio"
+    assert "persona no experta" in payload["current_focus"]
+    assert "ningun LLM controla ROS" in payload["technical_thesis"]
+    assert "DialogueManager" in payload["architecture"]
+    runtime = next(
+        item for item in payload["control_boundary"] if item["layer"] == "Runtime"
+    )
+    assert runtime["can_move_robot"] is True
+    dialogue = next(
+        item
+        for item in payload["control_boundary"]
+        if item["layer"] == "DialogueManager"
+    )
+    assert dialogue["can_move_robot"] is False
+    assert payload["linked_endpoints"]["assistant_graph"] == "/api/assistant-graph"
 
 
 def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:

@@ -865,6 +865,59 @@ LAB_VOICE_CHEATSHEET: dict[str, object] = {
     ],
 }
 
+PROJECT_FRAMING: dict[str, object] = {
+    "version": "2026.05.project-framing-hri-v1",
+    "title": "Asistente HRI general de laboratorio",
+    "former_focus": "robot cuadrupedo para tareas de seguridad e inspeccion programada",
+    "current_focus": (
+        "capa HRI para que una persona no experta interactue con un robot "
+        "movil-manipulador de forma natural, guiada y segura"
+    ),
+    "technical_thesis": (
+        "la inteligencia aparente se consigue con un grafo cerrado, memoria corta, "
+        "ontologia de objetos, affordances y SafetySupervisor; ningun LLM controla ROS"
+    ),
+    "architecture": [
+        "voz/texto",
+        "ASR",
+        "DialogueManager",
+        "grafo HRI cerrado",
+        "IntentParser",
+        "SafetySupervisor",
+        "TaskManager",
+        "runtime SIMULATION/HARDWARE",
+    ],
+    "professor_argument": [
+        "el valor no es reconocer voz, sino mediar interacciones humano-robot no expertas",
+        "el usuario recibe propuestas, aclaraciones y bloqueos explicados",
+        "las acciones estan cerradas, testeadas y separadas por perfil",
+        "la simulacion permite validar comportamiento antes de tocar el Go2 real",
+        "el hardware empieza por observabilidad y micro-movimiento futuro bloqueado",
+    ],
+    "control_boundary": [
+        {
+            "layer": "DialogueManager",
+            "can_move_robot": False,
+            "role": "mantiene contexto, pregunta, sugiere y prepara accion candidata",
+        },
+        {
+            "layer": "SafetySupervisor",
+            "can_move_robot": False,
+            "role": "permite, bloquea o exige confirmacion antes de ejecucion",
+        },
+        {
+            "layer": "TaskManager",
+            "can_move_robot": True,
+            "role": "solo ejecuta comandos aprobados por seguridad",
+        },
+        {
+            "layer": "Runtime",
+            "can_move_robot": True,
+            "role": "publica en Gazebo/Nav2 o adaptador Go2 segun perfil",
+        },
+    ],
+}
+
 
 def _current_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
@@ -1388,6 +1441,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "lab_session_checklist_endpoint": "/api/lab-session-checklist",
             "lab_day_brief_endpoint": "/api/lab-day-brief",
             "lab_voice_cheatsheet_endpoint": "/api/lab-voice-cheatsheet",
+            "project_framing_endpoint": "/api/project-framing",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1600,6 +1654,28 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "linked_endpoints": {
                 "action_contract": "/api/action-contract",
                 "dialogue": "/api/dialogue-turn",
+                "lab_day_brief": "/api/lab-day-brief",
+            },
+        }
+
+    @app.get("/api/project-framing")
+    async def project_framing() -> dict[str, object]:
+        return {
+            **PROJECT_FRAMING,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+            },
+            "linked_docs": [
+                "docs/usuario/25_Reencuadre_formal_TFG_HRI.md",
+                "docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md",
+                "docs/usuario/23_Roadmap_final_asistente_laboratorio.md",
+            ],
+            "linked_endpoints": {
+                "assistant_graph": "/api/assistant-graph",
+                "assistant_capabilities": "/api/assistant-capabilities",
+                "action_contract": "/api/action-contract",
                 "lab_day_brief": "/api/lab-day-brief",
             },
         }

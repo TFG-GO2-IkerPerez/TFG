@@ -82,6 +82,7 @@ Estado revisado el **2026-05-30**.
 - `/api/lab-session-checklist` expone la sesion Go2 real guiada por fases: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado,
 - `/api/lab-day-brief` expone el guion compacto de sesion: comandos de lanzamiento, discurso para profesores, limites duros y primera bateria de frases de voz,
 - `/api/lab-voice-cheatsheet` separa frases seguras de laboratorio, frases reconocidas pero bloqueadas y frases solo de simulacion para no mezclar perfiles durante la sesion real,
+- `/api/project-framing` expone el reencuadre formal del TFG: asistente HRI generalista, tesis tecnica, argumento para profesores y frontera entre dialogo/control/ejecucion,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
 - `scripts/go2_lab_day.sh` unifica la jornada real en subcomandos seguros: `prepare`, `rehearsal`, `assets`, `preflight`, `static-readiness`, `voice`, `session`, `status` y `stop`,
 - las recomendaciones proactivas (`que puedes hacer`, `recomiendame una tarea`) ya priorizan objetos simples del kit portable (`cubo blando`, `pelota`, `cono`) frente a tareas amplias de simulacion,
