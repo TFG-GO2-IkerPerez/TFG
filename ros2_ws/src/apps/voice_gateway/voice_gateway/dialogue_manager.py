@@ -93,10 +93,22 @@ class DialogueManager:
 
     _OBJECT_ALIASES: dict[str, tuple[str, ...]] = {
         "bottle": ("botella", "botellin", "bote", "frasco", "bottle"),
+        "cup": ("vaso", "taza", "copa", "recipiente", "cup", "mug"),
         "ball": ("pelota", "bola", "balon", "ball"),
+        "soft_object": (
+            "peluche",
+            "cubo blando",
+            "bloque blando",
+            "espuma",
+            "objeto blando",
+            "soft object",
+            "foam block",
+        ),
         "marker": ("marcador", "aruco", "etiqueta", "tag", "marker"),
         "button": ("boton", "pulsador", "interruptor", "button"),
         "box": ("caja", "paquete", "contenedor", "box"),
+        "cone": ("cono", "baliza", "pilon", "cono naranja", "cone", "beacon"),
+        "tray": ("bandeja", "charola", "tray"),
         "tool": (
             "herramienta",
             "destornillador",
@@ -822,10 +834,13 @@ class DialogueManager:
                 f"Intentare tratar {object_descriptor} como objetivo de laboratorio. "
                 f"{object_profile.get('default_question', '')}"
             ).strip()
-        elif action_intent in {"push", "kick"} and object_class == "ball":
+        elif action_intent in {"push", "kick"} and object_class in {
+            "ball",
+            "soft_object",
+        }:
             graph_node = "manipulation_confirm"
             spoken_response = (
-                "La pelota permite empuje suave si el area esta despejada. "
+                f"{object_label.capitalize()} permite empuje suave si el area esta despejada. "
                 "Primero necesito confirmacion y mantener la parada disponible."
             )
 
@@ -1584,7 +1599,10 @@ class DialogueManager:
             if action_intent == "approach":
                 return f"robot, acercate al marcador aruco {marker_id}"
             return f"robot, inspecciona el marcador aruco {marker_id}"
-        if object_class == "ball" and action_intent in {"push", "kick"}:
+        if object_class in {"ball", "soft_object"} and action_intent in {
+            "push",
+            "kick",
+        }:
             return "robot, avanza 20 centimetros"
         if object_class == "charging_station" and action_intent in {
             "go",
@@ -1836,7 +1854,7 @@ class DialogueManager:
         self, action_intent: str, blocked_actions: list[str]
     ) -> bool:
         aliases = {
-            "push": {"push", "kick", "drag"},
+            "push": {"push", "drag"},
             "kick": {"kick", "push", "drag"},
             "hold": {"grasp", "grasp_unless_tool_validated", "hold_until_d1_validated"},
             "carry": {"carry_until_d1_validated", "grasp_unless_tool_validated"},

@@ -34,13 +34,17 @@ Ese endpoint devuelve:
 
 La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; y que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz.
 
-El catalogo incluye ya objetos cotidianos de laboratorio con sentido comun cerrado:
+El catalogo no presupone que el laboratorio tenga objetos especiales. La fase real se plantea como un **kit portable de interaccion** que se puede llevar al laboratorio de robotica: pelota, cubo blando/espuma, cono o baliza, botella vacia, caja ligera, vaso/taza vacio, herramienta visible y marcadores ArUco. Cada objeto entra en una clase cerrada con affordances conocidas antes de permitir movimiento o contacto.
 
 | Objeto | Permitido | Bloqueado |
 |---|---|---|
 | `bottle` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar |
+| `cup` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar, transportar sin D1 |
 | `ball` | foto, aproximacion, empuje suave si area despejada | agarre sin herramienta validada |
+| `soft_object` | foto, inspeccion, aproximacion, empuje suave si area despejada | patear o transportar sin D1 |
 | `box` | foto, inspeccion, aproximacion validada | empujar, patear, transportar sin D1 |
+| `cone` | foto, inspeccion, pedir marcador, referencia visual | empujar, patear, agarrar |
+| `tray` | foto, inspeccion, aproximacion, sujecion futura con D1 | empujar, patear, transportar o agarrar sin validar carga |
 | `tool` | foto, inspeccion, pedir marcador, sujecion futura con D1 | empujar, patear, usar o agarrar sin D1 |
 | `person` | conversacion, estado, permiso, foto con permiso explicito | seguimiento/foto/contacto sin consentimiento |
 | `unknown` | foto, pedir etiqueta, inspeccion sin contacto | empujar, agarrar, patear, pulsar |
@@ -116,6 +120,23 @@ La diferencia entre `ve al punto 32` y `busca el punto amarillo` es intencionada
 El gateway expone tambien `/api/environment` y `/api/update-environment`. El nodo opcional `circuit_analyzer_node` puede alimentar ese estado vivo desde imagenes ROS; en la demo actual se mantiene como infraestructura preparada, no como percepcion real calibrada.
 
 En laboratorio sin YOLO, la vision util pasa por imagen real y ArUco/etiquetas simples. `take_snapshot` es lectura y se permite en modo hardware seguro; aproximarse a un marcador o buscar un color sigue bloqueado hasta disponer de pose visual fiable y mapa.
+
+## Kit fisico recomendado para laboratorio
+
+Para que cualquier persona pueda interactuar con el robot sin conocer robotica, el entorno real inicial debe prepararse con objetos simples y repetibles:
+
+| Elemento fisico | Clase HRI | Uso recomendado | Regla de seguridad |
+|---|---|---|---|
+| Botella vacia o cerrada | `bottle` | localizar, fotografiar, explicar por que no se empuja | no contacto hasta D1 validado |
+| Pelota blanda | `ball` | aproximacion y futuro empuje suave acotado | solo si zona despejada y parada real validada |
+| Cubo de espuma / peluche | `soft_object` | objeto seguro para empuje controlado | mejor candidato para micro-interaccion real futura |
+| Cono pequeno / baliza | `cone` | referencia visual, zona, llegada o inspeccion | no se empuja; delimita el espacio |
+| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | no empujar ni transportar |
+| Caja pequena vacia | `box` | inspeccion y aproximacion | no levantar por peso/desconocimiento |
+| Herramienta visible | `tool` | inspeccion sin contacto | no usar ni agarrar |
+| ArUco 23/32/40 | `marker` | referencia visual y destino seguro | no tocar fisicamente |
+
+Este kit permite ensenar inteligencia aparente sin inventar capacidades: el robot diferencia que una pelota o un cubo blando pueden aceptar un empuje futuro, que un vaso no, que un cono sirve como referencia, que una herramienta no se usa sola y que un marcador sirve como objetivo visual.
 
 ## Brazo D1 mock
 

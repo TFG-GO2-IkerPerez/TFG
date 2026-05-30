@@ -330,6 +330,17 @@ La memoria corta de sesion conserva `target_object` y `target_descriptor`. Asi, 
 
 La misma ontologia incluye zonas semanticas (`safe_zone`, `charging_station`, `inspection_zone`). Son entidades del grafo con affordances propias: se puede navegar a ellas en simulacion o usarlas como referencias de recuperacion, pero no se tratan como objetos manipulables.
 
+Para laboratorio real, la ontologia debe entenderse como un kit portable de objetos traidos por el proyecto, no como un laboratorio con equipamiento especial. Las clases actuales cubren objetos cotidianos:
+
+- `bottle` y `cup`: fragiles o con riesgo de derrame; inspeccion/foto si, empuje no.
+- `ball` y `soft_object`: objetos de baja energia para futuro empuje suave acotado.
+- `cone`: referencia visual portable para delimitar zona o punto de llegada, no objeto de empuje.
+- `box`: volumen de peso desconocido; transporte bloqueado hasta D1 validado.
+- `tray`: clase conservadora disponible si aparece, pero no recomendada como primer objeto fisico por su carga inestable.
+- `tool`: objeto duro o cortante; uso/agarrado bloqueado.
+- `marker`: referencia visual ArUco, no objeto de contacto.
+- `person`: conversacion/permiso; contacto, foto o seguimiento quedan bloqueados sin consentimiento.
+
 La bateria `scripts/smoke_hri_dialogue_scenarios.sh` valida flujos completos de usuario no experto: capacidades, botella con bloqueo contextual, pelota con empuje limitado, marcador/persona conservadores, zonas semanticas, objeto desconocido y perfil `HARDWARE_SAFE_LAB`.
 
 ## Contratiempos cerrados
@@ -341,6 +352,8 @@ El asistente no solo reacciona a ordenes ideales. El grafo declara contratiempos
 | `marker_not_visible` | no usa el marcador como objetivo fisico; pide recolocar, hace foto o vuelve a tarea segura |
 | `zone_occupied` | bloquea movimiento/contacto y propone snapshot, estado o alternativa |
 | `object_unreachable` | no fuerza alcance; pide etiqueta cercana o evidencia visual |
+| `object_fallen` | trata la caida como bloqueo; registra evidencia y no fuerza empuje/agarre |
+| `spill_risk` | trata liquido/derrame como zona no cruzable; bloquea navegacion y contacto |
 | `low_perception_confidence` | exige foto, etiqueta o confirmacion humana antes de moverse/tocar |
 | `emergency_or_user_discomfort` | prioridad humana: parada logica, limpieza de tarea candidata y no reanudar sin nueva orden |
 

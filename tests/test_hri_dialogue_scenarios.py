@@ -135,6 +135,28 @@ def test_ball_flow_converts_followup_push_to_bounded_candidate(
     }
 
 
+def test_soft_object_is_portable_demo_object_with_bounded_push_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    first = dialogue(client, "robot, busca el cubo blando", "soft-object-flow")
+    assert first["object_class"] == "soft_object"
+    assert first["blocked"] is False
+    assert "push_if_clear" in first["object_allowed_actions"]
+
+    followup = dialogue(client, "empujalo", "soft-object-flow")
+    assert followup["object_class"] == "soft_object"
+    assert followup["formal_state"] == "confirming_action"
+    assert followup["candidate_action"] == "push"
+    assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert followup["command"]["action"] == "move_forward"
+    assert followup["safety"]["allowed"] is True
+    assert followup["semantic_frame"]["motion_required"] is True
+    assert followup["semantic_frame"]["contact_required"] is True
+
+
 def test_marker_and_person_are_conservative_by_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -225,6 +247,70 @@ def test_tool_object_is_inspection_first_and_contact_blocked(
     assert inspect["semantic_frame"]["contact_required"] is False
 
 
+def test_spillable_cup_blocks_push_but_allows_snapshot_inspection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    push = dialogue(client, "robot, empuja el vaso rojo", "cup-flow")
+    assert push["object_class"] == "cup"
+    assert push["formal_state"] == "blocked_by_safety"
+    assert push["blocked"] is True
+    assert push["candidate_action"] == "push"
+    assert push["command"] is None
+    assert "push" in push["object_blocked_actions"]
+    assert "take_snapshot" in push["object_allowed_actions"]
+
+    inspect = dialogue(client, "robot, inspecciona el vaso rojo", "cup-flow")
+    assert inspect["object_class"] == "cup"
+    assert inspect["formal_state"] == "confirming_action"
+    assert inspect["command"]["action"] == "take_snapshot"
+    assert inspect["semantic_frame"]["perception_required"] is True
+    assert inspect["semantic_frame"]["contact_required"] is False
+
+
+def test_tray_is_unstable_load_until_d1_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    carry = dialogue(client, "robot, lleva la bandeja", "tray-flow")
+    assert carry["object_class"] == "tray"
+    assert carry["formal_state"] == "blocked_by_safety"
+    assert carry["blocked"] is True
+    assert carry["candidate_action"] == "carry"
+    assert carry["command"] is None
+    assert "carry_until_d1_validated" in carry["object_blocked_actions"]
+    assert "hold_if_d1_validated" in carry["object_allowed_actions"]
+
+    inspect = dialogue(client, "robot, inspecciona la bandeja", "tray-flow")
+    assert inspect["object_class"] == "tray"
+    assert inspect["formal_state"] == "confirming_action"
+    assert inspect["command"]["action"] == "take_snapshot"
+
+
+def test_cone_is_simple_reference_object_not_pushable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    inspect = dialogue(client, "robot, inspecciona el cono naranja", "cone-flow")
+    assert inspect["object_class"] == "cone"
+    assert inspect["formal_state"] == "confirming_action"
+    assert inspect["command"]["action"] == "take_snapshot"
+    assert "ask_for_marker" in inspect["object_allowed_actions"]
+
+    push = dialogue(client, "robot, empuja el cono", "cone-flow")
+    assert push["object_class"] == "cone"
+    assert push["formal_state"] == "blocked_by_safety"
+    assert push["blocked"] is True
+    assert push["command"] is None
+    assert "push" in push["object_blocked_actions"]
+
+
 def test_ambiguous_reference_requests_clarification_before_action(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -287,6 +373,20 @@ def test_closed_contingencies_keep_dialogue_safe(
     assert occupied["blocked"] is True
     assert "stop" in occupied["suggested_replies"]
     assert "go_to_pose" in occupied["object_blocked_actions"]
+
+    fallen = dialogue(client, "la botella se ha caido", "contingency-flow")
+    assert fallen["contingency"] == "object_fallen"
+    assert fallen["formal_state"] == "blocked_by_safety"
+    assert fallen["blocked"] is True
+    assert "take_snapshot" in fallen["suggested_replies"]
+    assert "move_forward" in fallen["object_blocked_actions"]
+
+    spill = dialogue(client, "hay liquido en la ruta", "contingency-flow")
+    assert spill["contingency"] == "spill_risk"
+    assert spill["formal_state"] == "blocked_by_safety"
+    assert spill["blocked"] is True
+    assert "stop" in spill["suggested_replies"]
+    assert "go_to_pose" in spill["object_blocked_actions"]
 
     discomfort = dialogue(client, "demasiado cerca", "contingency-flow")
     assert discomfort["contingency"] == "emergency_or_user_discomfort"

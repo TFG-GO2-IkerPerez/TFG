@@ -82,7 +82,8 @@
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
 - sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
-- ampliar el `DialogueManager` con mas objetos generales y contratiempos: objeto caido, bandeja/vaso, zona ocupada persistente, usuario sin permiso y marcador no visible;
+- ampliar el `DialogueManager` con mas objetos generales solo si aportan valor practico al kit portable; priorizar objetos simples y robustos (`pelota`, `cubo blando`, `cono`, `caja ligera`) frente a objetos sensibles como bandejas cargadas;
+- convertir `soft_object` y `cone` en objetivos fisicos recomendados para la primera bateria real: el primero para empuje suave futuro y el segundo como referencia visual/zona, siempre despues de validar parada real;
 - definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;
 - ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
 - ampliar el router semantico determinista con mas sinonimos, objetos y escenarios multi-turno, manteniendo el grafo como unica fuente de verdad;

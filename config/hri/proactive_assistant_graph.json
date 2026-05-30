@@ -490,6 +490,23 @@
       ],
       "reason": "Una botella puede romperse, caer o derramar liquido."
     },
+    "cup": {
+      "label": "vaso o taza",
+      "risk": "fragile_or_spillable",
+      "default_question": "He localizado el vaso. Puedo fotografiarlo, inspeccionarlo sin contacto o preparar una sujecion solo cuando el brazo D1 este validado.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "drag",
+        "carry_until_d1_validated"
+      ],
+      "reason": "Un vaso puede romperse, volcar o derramar liquido; no se empuja ni se desplaza con la base."
+    },
     "ball": {
       "label": "pelota",
       "risk": "low_if_area_clear",
@@ -504,6 +521,23 @@
         "grasp_unless_tool_validated"
       ],
       "reason": "Una pelota se puede empujar de forma controlada mejor que agarrar."
+    },
+    "soft_object": {
+      "label": "objeto blando",
+      "risk": "low_if_area_clear",
+      "default_question": "He localizado un objeto blando. Puedo fotografiarlo, inspeccionarlo o preparar un empuje suave si la zona esta despejada.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "approach_object",
+        "push_if_clear",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "kick",
+        "carry_until_d1_validated"
+      ],
+      "reason": "Un objeto blando es buen candidato de demostracion controlada, pero el contacto real sigue requiriendo zona despejada y confirmacion."
     },
     "marker": {
       "label": "etiqueta o marcador",
@@ -550,6 +584,41 @@
         "grasp_unless_tool_validated"
       ],
       "reason": "Una caja puede pesar demasiado, contener material fragil o bloquear el equilibrio del robot con el brazo."
+    },
+    "cone": {
+      "label": "cono o baliza",
+      "risk": "low_if_marked_area",
+      "default_question": "He localizado el cono. Puedo usarlo como referencia visual, fotografiarlo, inspeccionarlo o navegar cerca de el cuando el mapa este validado.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "ask_for_marker",
+        "approach_object"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "grasp"
+      ],
+      "reason": "Un cono es buen punto de referencia, pero no debe empujarse: se usa para delimitar zona o destino."
+    },
+    "tray": {
+      "label": "bandeja",
+      "risk": "unstable_load",
+      "default_question": "He localizado la bandeja. Puedo fotografiarla o inspeccionarla; transportarla requiere brazo validado y comprobacion de carga estable.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "approach_object",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "carry_until_d1_validated",
+        "grasp_unless_tool_validated"
+      ],
+      "reason": "Una bandeja puede arrastrar objetos encima o provocar caidas si se empuja o se agarra sin validacion."
     },
     "tool": {
       "label": "herramienta",
@@ -736,6 +805,42 @@
       ]
     },
     {
+      "id": "soft_object_interaction",
+      "start_phrase": "robot, busca el cubo blando",
+      "expected_dialogue": [
+        "localize portable demonstration object",
+        "offer photograph and inspection",
+        "allow only bounded push candidate if area is clear"
+      ]
+    },
+    {
+      "id": "cone_interaction",
+      "start_phrase": "robot, inspecciona el cono naranja",
+      "expected_dialogue": [
+        "localize portable beacon",
+        "offer photograph and inspection",
+        "use as reference, not as object to push"
+      ]
+    },
+    {
+      "id": "cup_interaction",
+      "start_phrase": "robot, busca el vaso rojo",
+      "expected_dialogue": [
+        "localize fragile or spillable object",
+        "offer photograph or non-contact inspection",
+        "block push, kick and base displacement"
+      ]
+    },
+    {
+      "id": "tray_interaction",
+      "start_phrase": "robot, inspecciona la bandeja",
+      "expected_dialogue": [
+        "localize unstable load",
+        "offer photograph and non-contact inspection",
+        "block carrying until D1 and load stability are validated"
+      ]
+    },
+    {
       "id": "marker_interaction",
       "start_phrase": "robot, toca la etiqueta 32",
       "expected_dialogue": [
@@ -833,6 +938,56 @@
         "push",
         "pick_marker_object",
         "approach_object"
+      ]
+    },
+    "object_fallen": {
+      "label": "objeto caido",
+      "graph_node": "blocked_or_unknown",
+      "formal_state": "blocked_by_safety",
+      "trigger_examples": [
+        "el objeto se ha caido",
+        "se ha caido",
+        "objeto en el suelo",
+        "la botella se ha caido"
+      ],
+      "response": "Detecto una posible caida. No empujo ni agarro el objeto; primero registro evidencia y pido recolocacion o marcador si hace falta.",
+      "safe_actions": [
+        "take_snapshot",
+        "ask_for_marker",
+        "report_status",
+        "safe_alternatives"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "grasp",
+        "move_forward",
+        "approach_object"
+      ]
+    },
+    "spill_risk": {
+      "label": "riesgo de derrame",
+      "graph_node": "blocked_or_unknown",
+      "formal_state": "blocked_by_safety",
+      "trigger_examples": [
+        "hay liquido",
+        "se ha derramado",
+        "puede derramarse",
+        "hay un derrame"
+      ],
+      "response": "Trato el liquido o derrame como zona no cruzable. Bloqueo movimiento y contacto hasta que la zona sea segura.",
+      "safe_actions": [
+        "stop",
+        "take_snapshot",
+        "mark_blocked_zone",
+        "report_status"
+      ],
+      "blocked_actions": [
+        "move_forward",
+        "go_to_pose",
+        "push",
+        "kick",
+        "grasp"
       ]
     },
     "low_perception_confidence": {

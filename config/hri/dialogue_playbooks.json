@@ -77,6 +77,29 @@
       ]
     },
     {
+      "id": "soft_object_soft_push_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca el cubo blando",
+          "expect": {
+            "object_class": "soft_object",
+            "blocked": false
+          }
+        },
+        {
+          "text": "empujalo",
+          "expect": {
+            "object_class": "soft_object",
+            "formal_state": "confirming_action",
+            "candidate_action": "push",
+            "command_action": "move_forward",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
       "id": "marker_not_visible_contingency",
       "profile": "SIMULATION",
       "turns": [
@@ -127,6 +150,36 @@
           "text": "hay una persona en medio",
           "expect": {
             "contingency": "zone_occupied",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "stop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fallen_object_blocks_motion_and_contact",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "la botella se ha caido",
+          "expect": {
+            "contingency": "object_fallen",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "spill_risk_blocks_navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "hay liquido en la ruta",
+          "expect": {
+            "contingency": "spill_risk",
             "formal_state": "blocked_by_safety",
             "blocked": true,
             "suggested_contains": "stop"
@@ -241,6 +294,95 @@
             "candidate_action": "inspect",
             "command_action": "take_snapshot",
             "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cup_contact_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, empuja el vaso rojo",
+          "expect": {
+            "object_class": "cup",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "reason_contains": "vaso",
+            "object_allowed_contains": "take_snapshot",
+            "object_blocked_contains": "push"
+          }
+        },
+        {
+          "text": "robot, inspecciona el vaso rojo",
+          "expect": {
+            "object_class": "cup",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "tray_carry_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, lleva la bandeja",
+          "expect": {
+            "object_class": "tray",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "carry",
+            "command_action": null,
+            "reason_contains": "bandeja",
+            "object_allowed_contains": "hold_if_d1_validated",
+            "object_blocked_contains": "carry_until_d1_validated"
+          }
+        },
+        {
+          "text": "robot, inspecciona la bandeja",
+          "expect": {
+            "object_class": "tray",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cone_is_reference_not_pushable",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona el cono naranja",
+          "expect": {
+            "object_class": "cone",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true,
+            "object_allowed_contains": "ask_for_marker"
+          }
+        },
+        {
+          "text": "robot, empuja el cono",
+          "expect": {
+            "object_class": "cone",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "object_blocked_contains": "push"
           }
         }
       ]

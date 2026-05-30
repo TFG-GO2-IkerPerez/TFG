@@ -165,6 +165,8 @@ def test_contingencies_reference_declared_actions_and_graph_nodes() -> None:
         "marker_not_visible",
         "zone_occupied",
         "object_unreachable",
+        "object_fallen",
+        "spill_risk",
         "low_perception_confidence",
         "emergency_or_user_discomfort",
     } <= set(contingencies)
