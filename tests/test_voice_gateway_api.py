@@ -267,7 +267,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.sim-real-lab-contract-v7"
+    assert payload["version"] == "2026.05.sim-real-lab-contract-v8"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert (
@@ -290,6 +290,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
+    assert payload["dialogue_execute_endpoint"] == "/api/dialogue-execute"
     assert payload["hri_contract_audit_endpoint"] == "/api/hri-contract-audit"
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
@@ -322,6 +323,7 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
         == "planned_not_enabled"
     )
     assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
+    assert payload["linked_endpoints"]["dialogue_execute"] == "/api/dialogue-execute"
 
 
 def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:
@@ -802,6 +804,86 @@ def test_dialogue_turn_confirms_previous_candidate_without_executing(
     assert payload["command"]["action"] == "move_forward"
     assert payload["execution_ready"] is True
     assert "boton de ejecucion" in payload["spoken_response"].lower()
+
+
+def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-execute-test"
+    expected = "robot, avanza 20 centimetros"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+    assert first.json()["candidate_command_text"] == expected
+
+    missing_confirmation = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": False,
+        },
+    )
+    assert missing_confirmation.status_code == 409
+
+    execution = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert execution.status_code == 200
+    payload = execution.json()
+    assert payload["dialogue_handoff"]["candidate_consumed"] is True
+    assert payload["execution"]["command"]["action"] == "move_forward"
+    assert payload["execution"]["outcome"]["executed"] is True
+    assert payload["dialogue_state"]["last_outcome"] == "executed"
+    assert payload["dialogue_state"]["last_candidate_command_text"] is None
+
+    replay = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert replay.status_code == 409
+
+
+def test_dialogue_execute_rejects_hardware_safe_lab_motion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-hardware-block-test"
+    expected = "robot, avanza 20 centimetros"
+
+    preview = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["blocked"] is True
+
+    execution = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert execution.status_code == 409
+    detail = execution.json()["detail"]
+    assert detail["code"] == "dialogue_candidate_blocked"
 
 
 def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:

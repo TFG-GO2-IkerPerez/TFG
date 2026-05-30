@@ -62,6 +62,13 @@ class DialogueTurnRequest(BaseModel):
     source: str = "dialogue"
 
 
+class DialogueExecuteRequest(BaseModel):
+    session_id: str = "default"
+    expected_command_text: str
+    explicit_confirm: bool = False
+    source: str = "dialogue_handoff"
+
+
 class TextToSpeechRequest(BaseModel):
     text: str
 
@@ -1072,6 +1079,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
         },
         "linked_endpoints": {
             "action_contract": "/api/action-contract",
+            "dialogue_execute": "/api/dialogue-execute",
             "lab_plan": "/api/lab-plan",
             "lab_session_checklist": "/api/lab-session-checklist",
             "lab_voice_cheatsheet": "/api/lab-voice-cheatsheet",
@@ -1556,7 +1564,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.sim-real-lab-contract-v7",
+            "version": "2026.05.sim-real-lab-contract-v8",
             "default_mode": mode_name,
             "target_mode": _current_target_mode(),
             "deployment_profile": _current_deployment_profile(),
@@ -1633,6 +1641,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
             "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
+            "dialogue_execute_endpoint": "/api/dialogue-execute",
             "hri_contract_audit_endpoint": "/api/hri-contract-audit",
             "tts_status_endpoint": "/api/tts/status",
             "tts_speak_endpoint": "/api/tts/speak",
@@ -1720,6 +1729,76 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         return {
             **app.state.dialogue_manager.reset(session_id),
             "deployment_profile": _current_deployment_profile(),
+        }
+
+    @app.post("/api/dialogue-execute")
+    async def dialogue_execute(request: DialogueExecuteRequest) -> dict[str, object]:
+        snapshot = app.state.dialogue_manager.snapshot(request.session_id)
+        pending = snapshot.get("last_candidate_command_text")
+        expected = request.expected_command_text.strip()
+        if not pending:
+            raise HTTPException(
+                status_code=409,
+                detail="No hay una accion candidata pendiente en esa sesion.",
+            )
+        if str(pending).strip() != expected:
+            raise HTTPException(
+                status_code=409,
+                detail="La accion candidata ha cambiado; vuelve a previsualizar.",
+            )
+        if snapshot.get("safety_lock"):
+            raise HTTPException(
+                status_code=409,
+                detail="La sesion mantiene un bloqueo de seguridad activo.",
+            )
+        if not request.explicit_confirm:
+            raise HTTPException(
+                status_code=409,
+                detail="La ejecucion conversacional requiere confirmacion explicita.",
+            )
+
+        command = parser.parse(expected, source=request.source)
+        decision = safety_supervisor.evaluate(command)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "dialogue_candidate_blocked",
+                    "reason": decision.reason,
+                    "safety_level": decision.safety_level,
+                },
+            )
+
+        execution_payload = await text_command(
+            TextCommandRequest(
+                text=expected,
+                auto_confirm=True,
+                source=request.source,
+            )
+        )
+        outcome = execution_payload.get("outcome")
+        if not isinstance(outcome, dict):
+            raise HTTPException(
+                status_code=502,
+                detail="El runtime no devolvio un outcome estructurado.",
+            )
+        try:
+            dialogue_snapshot = app.state.dialogue_manager.record_execution(
+                session_id=request.session_id,
+                expected_command_text=expected,
+                outcome=outcome,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            "dialogue_handoff": {
+                "session_id": request.session_id,
+                "candidate_consumed": True,
+                "explicit_confirm": True,
+                "source": request.source,
+            },
+            "execution": execution_payload,
+            "dialogue_state": dialogue_snapshot,
         }
 
     @app.get("/api/lab-plan")

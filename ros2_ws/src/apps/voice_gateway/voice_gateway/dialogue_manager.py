@@ -397,6 +397,67 @@ class DialogueManager:
         self.sessions[session_id] = session
         return self.snapshot(session_id)
 
+    def record_execution(
+        self,
+        *,
+        session_id: str,
+        expected_command_text: str,
+        outcome: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Consume one dialogue candidate after the gateway executes it.
+
+        DialogueManager never publishes ROS. The gateway owns execution and
+        calls this method only after the normal parser/safety/runtime path.
+        Consuming the candidate prevents accidental replay from the UI.
+        """
+
+        session = self.sessions.get(session_id)
+        if session is None:
+            raise ValueError("No existe esa sesion de dialogo.")
+
+        candidate = session.last_candidate_command_text
+        if not candidate:
+            raise ValueError("No hay una accion candidata pendiente.")
+        if candidate.strip() != expected_command_text.strip():
+            raise ValueError("La accion candidata ha cambiado; vuelve a previsualizar.")
+        if session.safety_lock:
+            raise ValueError("La sesion mantiene un bloqueo de seguridad activo.")
+
+        executed = bool(outcome.get("executed"))
+        accepted = bool(outcome.get("accepted"))
+        safety = outcome.get("safety")
+        safety_reason = safety.get("reason") if isinstance(safety, dict) else None
+        execution = outcome.get("execution")
+        execution_error = (
+            execution.get("error") if isinstance(execution, dict) else None
+        )
+        reason = str(safety_reason or execution_error or "") or None
+        session.graph_node = "task_complete" if executed else "blocked_or_unknown"
+        session.last_outcome = "executed" if executed else "blocked"
+        session.last_reason = reason
+        session.last_candidate_action = None
+        session.last_candidate_command_text = None
+        session.turns += 1
+
+        if session.active_task:
+            closed_task = dict(session.active_task)
+            closed_task.update(
+                {
+                    "status": "completed" if executed else "blocked",
+                    "graph_node": session.graph_node,
+                    "formal_state": self.formal_state_for(session.graph_node),
+                    "reason": reason,
+                    "turn": session.turns,
+                    "runtime_accepted": accepted,
+                    "runtime_executed": executed,
+                }
+            )
+            session.task_history.append(closed_task)
+            session.task_history = session.task_history[-10:]
+            session.active_task = None if executed else closed_task
+
+        return self.snapshot(session_id)
+
     def formal_state_for(self, graph_node: str) -> str:
         model = self.graph.get("formal_state_model")
         formal_states = (

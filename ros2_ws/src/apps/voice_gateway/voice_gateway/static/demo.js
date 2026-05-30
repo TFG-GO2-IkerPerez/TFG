@@ -47,6 +47,7 @@ let mediaRecorder = null;
 let audioChunks = [];
 let busy = false;
 let previewPayload = null;
+let dialoguePreviewPayload = null;
 let microphoneTranscriptionEnabled = true;
 const dialogueSessionId = `demo-${Date.now().toString(36)}`;
 let lastSpokenResponse = "";
@@ -97,7 +98,12 @@ function setBusy(nextBusy) {
   if (hardStopButton) {
     hardStopButton.disabled = false;
   }
-  executeButton.disabled = nextBusy || !previewPayload;
+  const dialogueReady = Boolean(
+    dialoguePreviewPayload?.execution_ready
+    && dialoguePreviewPayload?.candidate_command_text
+    && !dialoguePreviewPayload?.blocked
+  );
+  executeButton.disabled = nextBusy || !previewPayload || !dialogueReady;
 }
 
 function setStage(stage) {
@@ -708,8 +714,29 @@ async function previewDialogue(text) {
     }),
   });
   const payload = await parseJsonResponse(response);
+  dialoguePreviewPayload = payload;
   updateDialogue(payload);
   return payload;
+}
+
+function applyDialogueExecutionGate(dialogue) {
+  if (!dialogue || dialogue.error) {
+    executeButton.disabled = true;
+    updateOutcomeBadge("blocked", "sin candidato HRI");
+    return;
+  }
+  if (dialogue.blocked) {
+    executeButton.disabled = true;
+    updateOutcomeBadge("blocked", "bloqueo HRI");
+    if (dialogue.safety_lock) {
+      safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
+    }
+    return;
+  }
+  if (!dialogue.execution_ready || !dialogue.candidate_command_text) {
+    executeButton.disabled = true;
+    updateOutcomeBadge("confirm", "solo dialogo");
+  }
 }
 
 function updateExecution(payload) {
@@ -746,11 +773,7 @@ async function previewText(text) {
     const dialogue = await previewDialogue(clean).catch((error) => ({ error: error.message }));
     if (dialogue) {
       payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
-      if (dialogue.safety_lock && dialogue.blocked) {
-        updateOutcomeBadge("blocked", "bloqueo HRI");
-        safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
-        executeButton.disabled = true;
-      }
+      applyDialogueExecutionGate(dialogue);
     }
     await refreshActivity();
     recordingStatus.textContent = "Revisa la intencion y pulsa ejecutar si es correcto.";
@@ -784,11 +807,7 @@ async function previewAudio(blob) {
     const dialogue = await previewDialogue(transcript).catch((error) => ({ error: error.message }));
     if (dialogue) {
       payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
-      if (dialogue.safety_lock && dialogue.blocked) {
-        updateOutcomeBadge("blocked", "bloqueo HRI");
-        safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
-        executeButton.disabled = true;
-      }
+      applyDialogueExecutionGate(dialogue);
     }
     await refreshActivity();
     recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
@@ -801,25 +820,30 @@ async function previewAudio(blob) {
 }
 
 async function executePreview() {
-  if (!previewPayload || busy) {
+  if (!previewPayload || !dialoguePreviewPayload?.candidate_command_text || busy) {
     return;
   }
-  const transcript = previewPayload.transcription?.transcript || textField.value;
+  const candidateCommandText = dialoguePreviewPayload.candidate_command_text;
   setBusy(true);
-  executionStatus.textContent = "Enviando orden confirmada a ROS...";
+  executionStatus.textContent = "Confirmando candidato HRI y enviando orden acotada a ROS...";
   try {
     await animatePipeline("runtime");
-    const response = await fetch("/api/text-command", {
+    const response = await fetch("/api/dialogue-execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        text: transcript,
-        auto_confirm: true,
-        source: "demo_confirmed",
+        session_id: dialogueSessionId,
+        expected_command_text: candidateCommandText,
+        explicit_confirm: true,
+        source: "demo_dialogue_confirmed",
       }),
     });
     const payload = await parseJsonResponse(response);
-    updateExecution(payload);
+    updateExecution(payload.execution || payload);
+    payloadValue.textContent = JSON.stringify(payload, null, 2);
+    dialoguePreviewPayload = null;
+    previewPayload = null;
+    executeButton.disabled = true;
     await refreshHeader();
     await refreshActivity();
     await refreshEnvironment();
@@ -980,6 +1004,7 @@ function stopRecording() {
 
 function clearPreview() {
   previewPayload = null;
+  dialoguePreviewPayload = null;
   transcriptValue.textContent = "Sin entrada.";
   intentValue.textContent = "-";
   paramsValue.textContent = "-";

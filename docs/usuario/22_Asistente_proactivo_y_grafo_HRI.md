@@ -98,6 +98,30 @@ curl -X POST http://127.0.0.1:8000/api/dialogue-turn \
 
 La respuesta no ejecuta ROS. Devuelve el estado de dialogo, la respuesta que puede decir el robot, la accion candidata si existe y la decision de seguridad.
 
+Cuando el humano revisa el candidato y pulsa ejecutar, la consola usa:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/dialogue-execute \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id":"demo",
+    "expected_command_text":"robot, avanza 20 centimetros",
+    "explicit_confirm":true
+  }'
+```
+
+Ese endpoint no publica ROS directamente. Reutiliza el mismo flujo de `/api/text-command`, por lo que conserva parser, `SafetySupervisor`, `TaskManager`, proxy ROS, metricas y logs. Ademas consume el candidato despues de ejecutarlo para impedir replay accidental desde la interfaz.
+
+Ejemplo:
+
+```text
+Usuario: empuja la pelota naranja
+DialogueManager: candidato seguro = "robot, avanza 20 centimetros"
+Humano: revisa y pulsa ejecutar
+Gateway: POST /api/dialogue-execute
+Runtime: ejecuta el micro-avance simulado o lo bloquea en HARDWARE_SAFE_LAB
+```
+
 En la consola `/demo`, esa respuesta se muestra como **Respuesta proactiva** y puede reproducirse por altavoz local. El backend recomendado es Piper local offline; si no esta disponible, la interfaz cae al TTS del navegador. Ninguna de las dos rutas toca la CPU ni el altavoz del Go2.
 
 Frases conversacionales ya cerradas:
