@@ -32,6 +32,25 @@ var/hri_user_study/latest/summary.json
 ./scripts/smoke_hri_user_study_protocol.sh
 ```
 
+## Analizar resultados
+
+Cuando tengas sesiones anonimas, guarda un JSON `results.json` con codigos de
+sesion, tareas y metricas. No guardes nombres.
+
+```bash
+./scripts/analyze_hri_user_study_results.sh var/hri_user_study/latest/results.json
+```
+
+Genera:
+
+```text
+var/hri_user_study/analysis_latest/analysis.json
+var/hri_user_study/analysis_latest/analysis.txt
+```
+
+El analisis comprueba tasas de exito, explicacion de seguridad, confianza,
+naturalidad y rescates del operador frente a los umbrales del protocolo.
+
 ## Tareas cubiertas
 
 - preguntar capacidades;

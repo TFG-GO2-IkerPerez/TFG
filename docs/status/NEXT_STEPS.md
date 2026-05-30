@@ -106,3 +106,4 @@
 - ejecutar `go2_lab_day.sh review` antes de cada sesion real para confirmar `physical_motion_allowed=false`, estado de gates y siguiente paso presencial,
 - usar `audit_hri_project_phases.sh` para explicar que fases estan cerradas offline y que fases reales siguen bloqueadas por validacion fisica,
 - preparar el estudio con `prepare_hri_user_study_pack.sh` y ejecutar sesiones anonimas con 3-5 usuarios no expertos cuando la demo estable este disponible,
+- analizar resultados anonimos con `analyze_hri_user_study_results.sh` y usar `analysis.json` como evidencia cuantitativa de usabilidad HRI,
