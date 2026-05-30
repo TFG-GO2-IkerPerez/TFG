@@ -179,6 +179,7 @@ Grupos:
 Entregables:
 
 - `/api/action-contract`;
+- `/api/hri-contract-audit` como matriz viva de acciones, perfiles y affordances;
 - `docs/usuario/19_Catalogo_acciones_HRI.md`;
 - smoke de catalogo completo;
 - matriz accion/perfil.

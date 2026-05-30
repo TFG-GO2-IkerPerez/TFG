@@ -15,6 +15,24 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
 - El modo real `HARDWARE` queda bloqueado para movimiento por defecto mientras no exista mapa/adaptador Unitree validado.
 - El contrato HTTP separa perfiles por accion: `SIMULATION`, `HARDWARE_SAFE_LAB` y `LAB_MICRO_MOTION` pendiente.
+- La auditoria viva del contrato esta en `GET /api/hri-contract-audit`: resume acciones por perfil, matriz de affordances por objeto y cobertura de ejemplos/perfiles.
+
+## Auditoria viva del contrato
+
+La interfaz y los tests no dependen de leer este documento a mano. El gateway expone:
+
+```text
+GET http://127.0.0.1:8000/api/hri-contract-audit
+```
+
+Ese endpoint devuelve:
+
+- `profile_summary`: cuantas acciones estan disponibles, pendientes o bloqueadas en `SIMULATION`, `lab_safe` y `lab_micro`;
+- `actions`: accion, target, safety, adapter, ejemplos y bucket por perfil;
+- `object_affordance_matrix`: acciones permitidas/bloqueadas por `bottle`, `ball`, `marker`, `person`, `unknown`, zonas, etc.;
+- `safety_coverage`: acciones con ejemplos, acciones con perfiles y objetos con bloqueos de contacto.
+
+La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; y que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz.
 
 ## Movimiento directo
 

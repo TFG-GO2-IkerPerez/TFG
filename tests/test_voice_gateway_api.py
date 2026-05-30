@@ -274,6 +274,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
+    assert payload["hri_contract_audit_endpoint"] == "/api/hri-contract-audit"
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
     assert all("profiles" in item for item in payload["actions"])
@@ -398,6 +399,35 @@ def test_assistant_capabilities_endpoint_crosses_objects_actions_and_profiles(
         item for item in groups["safety"]["actions"] if item["action"] == "stop"
     )
     assert stop_action["profiles"]["lab_safe"].startswith("permitido")
+
+
+def test_hri_contract_audit_exposes_profile_and_affordance_matrix(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/hri-contract-audit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["closed_world"] is True
+    assert payload["external_model"] == "disabled"
+    assert payload["total_actions"] >= 20
+    assert payload["profile_summary"]["simulation"]["available"] >= 15
+    assert payload["profile_summary"]["lab_safe"]["blocked"] >= 10
+    assert (
+        payload["safety_coverage"]["actions_with_examples"] == payload["total_actions"]
+    )
+    assert (
+        payload["safety_coverage"]["actions_with_profiles"] == payload["total_actions"]
+    )
+    bottle = next(
+        item
+        for item in payload["object_affordance_matrix"]
+        if item["object_class"] == "bottle"
+    )
+    assert "push" in bottle["blocked_actions"]
+    assert "take_snapshot" in bottle["allowed_actions"]
 
 
 def test_dialogue_playbooks_endpoint_exposes_executable_conversations(

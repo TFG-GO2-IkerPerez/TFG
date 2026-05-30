@@ -714,6 +714,116 @@ def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
     }
 
 
+def _profile_bucket(value: object) -> str:
+    text = str(value).lower()
+    if any(word in text for word in ("bloqueado", "no usar", "fuera de")):
+        return "blocked"
+    if any(word in text for word in ("pendiente", "preparado", "planned")):
+        return "pending"
+    if any(
+        word in text
+        for word in (
+            "ejecutable",
+            "permitido",
+            "camara",
+            "mock",
+            "secuencia",
+            "nav2",
+            "d1 mock",
+        )
+    ):
+        return "available"
+    return "documented"
+
+
+def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
+    actions = _action_contract_with_profiles()
+    objects = (
+        graph.get("object_classes")
+        if isinstance(graph.get("object_classes"), dict)
+        else {}
+    )
+    profile_summary: dict[str, dict[str, int]] = {
+        "simulation": {"available": 0, "pending": 0, "blocked": 0, "documented": 0},
+        "lab_safe": {"available": 0, "pending": 0, "blocked": 0, "documented": 0},
+        "lab_micro": {"available": 0, "pending": 0, "blocked": 0, "documented": 0},
+    }
+    audited_actions: list[dict[str, object]] = []
+    for action in actions:
+        profiles = action.get("profiles", {})
+        if not isinstance(profiles, dict):
+            profiles = {}
+        buckets: dict[str, str] = {}
+        for profile_name in profile_summary:
+            bucket = _profile_bucket(profiles.get(profile_name, "no documentado"))
+            buckets[profile_name] = bucket
+            profile_summary[profile_name][bucket] += 1
+        audited_actions.append(
+            {
+                "action": action.get("action"),
+                "target": action.get("target"),
+                "safety": action.get("safety"),
+                "adapter": action.get("adapter"),
+                "profile_buckets": buckets,
+                "examples": action.get("examples", []),
+            }
+        )
+
+    object_matrix: list[dict[str, object]] = []
+    contact_blocked_count = 0
+    for object_id, raw_profile in objects.items():
+        if not isinstance(raw_profile, dict):
+            continue
+        blocked = [str(item) for item in raw_profile.get("blocked_actions", [])]
+        if any(
+            item
+            in {
+                "push",
+                "kick",
+                "grasp",
+                "contact",
+                "press",
+                "touch_marker_until_d1_validated",
+                "press_until_d1_validated",
+                "follow_without_consent",
+            }
+            for item in blocked
+        ):
+            contact_blocked_count += 1
+        object_matrix.append(
+            {
+                "object_class": object_id,
+                "label": raw_profile.get("label", object_id),
+                "risk": raw_profile.get("risk", "unknown"),
+                "allowed_actions": raw_profile.get("allowed_actions", []),
+                "blocked_actions": blocked,
+                "reason": raw_profile.get("reason"),
+            }
+        )
+
+    return {
+        "version": "2026.05.hri-contract-audit-v1",
+        "closed_world": True,
+        "external_model": "disabled",
+        "total_actions": len(actions),
+        "total_object_classes": len(object_matrix),
+        "profile_summary": profile_summary,
+        "actions": audited_actions,
+        "object_affordance_matrix": object_matrix,
+        "safety_coverage": {
+            "actions_with_examples": sum(1 for item in actions if item.get("examples")),
+            "actions_with_profiles": sum(
+                1
+                for item in actions
+                if isinstance(item.get("profiles"), dict)
+                and {"simulation", "lab_safe", "lab_micro"} <= set(item["profiles"])
+            ),
+            "objects_with_contact_blocks": contact_blocked_count,
+            "session_safety_lock": "emergency_stopped blocks physical followups until reset/cancel",
+        },
+    }
+
+
 def _dump_model(model: BaseModel) -> dict[str, object]:
     if hasattr(model, "model_dump"):
         return model.model_dump()
@@ -942,6 +1052,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
             "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
+            "hri_contract_audit_endpoint": "/api/hri-contract-audit",
             "tts_status_endpoint": "/api/tts/status",
             "tts_speak_endpoint": "/api/tts/speak",
         }
@@ -962,6 +1073,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/assistant-capabilities")
     async def assistant_capabilities() -> dict[str, object]:
         return _assistant_capabilities(app.state.assistant_graph)
+
+    @app.get("/api/hri-contract-audit")
+    async def hri_contract_audit() -> dict[str, object]:
+        return _hri_contract_audit(app.state.assistant_graph)
 
     @app.post("/api/assistant-suggestions")
     async def assistant_suggestions(
