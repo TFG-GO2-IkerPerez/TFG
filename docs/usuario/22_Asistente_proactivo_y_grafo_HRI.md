@@ -398,6 +398,8 @@ Ejemplo despues de una emergencia:
 
 Esto permite que la UI guie a una persona no experta sin inventar botones ni depender de un LLM.
 
+El usuario tambien puede pedirlo en lenguaje natural con frases como `que alternativas seguras tengo`, `que opciones tengo` o `que puedo hacer ahora`. El gestor responde usando el contexto activo: si habia una botella, ofrece acciones seguras para botella; si habia una emergencia, solo ofrece estado, parada, cancelacion o reinicio.
+
 ## Playbooks ejecutables
 
 El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas que deben seguir funcionando:

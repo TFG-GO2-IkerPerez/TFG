@@ -189,6 +189,11 @@ class DialogueManager:
                     ),
                     graph_node="emergency_stopped",
                 )
+            if self._is_safe_alternative_request(normalized):
+                return self._build_safe_alternatives_turn(
+                    session,
+                    previous_graph_node,
+                )
             return self._build_safety_lock_turn(
                 session,
                 previous_graph_node,
@@ -197,6 +202,9 @@ class DialogueManager:
 
         if self._is_capability_request(normalized):
             return self._build_capability_turn(session, previous_graph_node)
+
+        if self._is_safe_alternative_request(normalized):
+            return self._build_safe_alternatives_turn(session, previous_graph_node)
 
         contingency = self._detect_contingency(normalized)
         if contingency == "emergency_or_user_discomfort":
@@ -822,6 +830,52 @@ class DialogueManager:
             ),
         )
 
+    def _build_safe_alternatives_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        if session.safety_lock:
+            graph_node = "emergency_stopped"
+            response = (
+                "La sesion sigue en bloqueo de seguridad. Ahora solo son seguras "
+                "las opciones de estado, parada mantenida, cancelacion o reinicio "
+                "de conversacion."
+            )
+            suggestions = ["report_status", "stop", "dialogue_reset", "cancel"]
+        elif session.target_object:
+            graph_node = "object_affordance_menu"
+            response = (
+                f"Para {session.target_descriptor or session.target_object}, "
+                "estas son las alternativas compatibles con el contrato cerrado."
+            )
+            suggestions = self._safe_object_suggestions(session.target_object)
+        else:
+            graph_node = "goal_selection"
+            response = (
+                "Estas son las alternativas seguras disponibles ahora. "
+                "Si quieres una accion fisica, primero la convertire en candidata "
+                "y seguira pasando por seguridad."
+            )
+            suggestions = list(self._context(graph_node).get("suggestions", []))
+
+        session.graph_node = graph_node
+        session.last_outcome = "informative"
+        session.last_reason = None
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=response,
+            blocked=False,
+            object_class=session.target_object,
+            object_descriptor=session.target_descriptor,
+            safety_lock=session.safety_lock,
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, graph_node, suggested_replies=suggestions
+            ),
+        )
+
     def _build_contingency_turn(
         self,
         session: DialogueSession,
@@ -1306,6 +1360,20 @@ class DialogueManager:
                 "que tarea hago",
                 "dame una tarea",
                 "sugiere una tarea",
+            )
+        )
+
+    def _is_safe_alternative_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "alternativas seguras",
+                "opciones seguras",
+                "que alternativas",
+                "que puedo hacer ahora",
+                "que opciones tengo",
+                "dame alternativas",
+                "safe alternatives",
             )
         )
 

@@ -40,6 +40,16 @@
             "candidate_action": "push",
             "command_action": null
           }
+        },
+        {
+          "text": "que alternativas seguras tengo",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "suggesting_affordances",
+            "blocked": false,
+            "command_action": null,
+            "next_option_contains": "take_snapshot"
+          }
         }
       ]
     },

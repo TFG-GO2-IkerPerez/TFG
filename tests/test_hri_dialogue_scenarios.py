@@ -82,6 +82,16 @@ def test_bottle_flow_keeps_context_and_blocks_followup_push(
     assert followup["candidate_action"] == "push"
     assert followup["command"] is None
 
+    alternatives = dialogue(client, "que alternativas seguras tengo", "bottle-flow")
+    assert alternatives["object_class"] == "bottle"
+    assert alternatives["object_descriptor"] == "botella verde"
+    assert alternatives["formal_state"] == "suggesting_affordances"
+    assert alternatives["blocked"] is False
+    assert {item["id"] for item in alternatives["next_step_options"]} >= {
+        "take_snapshot",
+        "report_status",
+    }
+
 
 def test_ball_flow_converts_followup_push_to_bounded_candidate(
     tmp_path: Path,
@@ -211,6 +221,19 @@ def test_closed_contingencies_keep_dialogue_safe(
     assert blocked_motion["safety_lock"] == "emergency_or_user_discomfort"
     assert "reinicia conversacion" in blocked_motion["suggested_replies"]
     assert {item["id"] for item in blocked_motion["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
+
+    alternatives = dialogue(
+        client, "que alternativas seguras tengo", "contingency-flow"
+    )
+    assert alternatives["formal_state"] == "emergency_stopped"
+    assert alternatives["blocked"] is False
+    assert alternatives["safety_lock"] == "emergency_or_user_discomfort"
+    assert {item["id"] for item in alternatives["next_step_options"]} == {
         "report_status",
         "stop",
         "dialogue_reset",
