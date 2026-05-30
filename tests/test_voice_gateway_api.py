@@ -86,6 +86,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
     assert "Resumen sesion laboratorio" in html
+    assert "Frases por perfil" in html
     assert "Checklist sesion Go2 real" in html
     assert "Kit portable de interaccion" in html
     assert "Capacidades del asistente" in html
@@ -94,6 +95,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "/api/lab-interaction-kit" in html
     assert "/api/lab-session-checklist" in html
     assert "/api/lab-day-brief" in html
+    assert "/api/lab-voice-cheatsheet" in html
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
@@ -279,6 +281,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
     assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"
     assert payload["lab_day_brief_endpoint"] == "/api/lab-day-brief"
+    assert payload["lab_voice_cheatsheet_endpoint"] == "/api/lab-voice-cheatsheet"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -1073,6 +1076,26 @@ def test_lab_day_brief_endpoint_exposes_presentation_flow(tmp_path: Path) -> Non
     flow_ids = {item["id"] for item in payload["presentation_flow"]}
     assert {"framing", "safe_real_profile", "portable_objects", "evidence"} <= flow_ids
     assert payload["linked_endpoints"]["checklist"] == "/api/lab-session-checklist"
+
+
+def test_lab_voice_cheatsheet_separates_profiles(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-voice-cheatsheet")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.lab-voice-cheatsheet-v1"
+    safe_phrases = {item["phrase"] for item in payload["hardware_safe_now"]}
+    blocked_phrases = {
+        item["phrase"] for item in payload["hardware_recognized_but_blocked"]
+    }
+    sim_phrases = {item["phrase"] for item in payload["simulation_only"]}
+    assert "robot, estado" in safe_phrases
+    assert "robot para" in safe_phrases
+    assert "robot, avanza 20 centimetros" in blocked_phrases
+    assert "robot, explora el laboratorio" in sim_phrases
+    assert payload["linked_endpoints"]["lab_day_brief"] == "/api/lab-day-brief"
 
 
 def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:

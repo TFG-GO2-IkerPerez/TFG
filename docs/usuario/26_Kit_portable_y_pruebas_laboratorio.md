@@ -21,9 +21,10 @@ El kit portable no vive solo en este documento. El gateway lo expone en:
 GET http://127.0.0.1:8000/api/lab-interaction-kit
 GET http://127.0.0.1:8000/api/lab-session-checklist
 GET http://127.0.0.1:8000/api/lab-day-brief
+GET http://127.0.0.1:8000/api/lab-voice-cheatsheet
 ```
 
-La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el guion para profesores; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado.
+La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Frases por perfil**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el guion para profesores; el cheatsheet separa frases seguras, frases reconocidas pero bloqueadas y frases solo de simulacion; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado.
 
 ## Kit recomendado
 
@@ -133,6 +134,7 @@ Para defender el avance:
 
 - abrir `/demo` y mostrar `Kit portable de interaccion`;
 - abrir `/api/lab-day-brief` para explicar el guion de sesion y el cambio de enfoque a asistente general de laboratorio;
+- abrir `/api/lab-voice-cheatsheet` para separar frases seguras de laboratorio, frases bloqueadas y frases solo de simulacion;
 - abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
 - abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;
 - ejecutar `./scripts/go2_lab_day.sh prepare` para demostrar que el modo real seguro esta ensayado sin robot y que los assets fisicos estan listos;

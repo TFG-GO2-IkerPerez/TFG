@@ -107,6 +107,7 @@ Atajo si el robot ya esta conectado y quieres una sesion guiada completa:
 - http://127.0.0.1:8000/api/lab-plan
 - http://127.0.0.1:8000/api/lab-session-checklist
 - http://127.0.0.1:8000/api/lab-day-brief
+- http://127.0.0.1:8000/api/lab-voice-cheatsheet
 EOF
 
 echo "[PASS] Assets de laboratorio preparados."

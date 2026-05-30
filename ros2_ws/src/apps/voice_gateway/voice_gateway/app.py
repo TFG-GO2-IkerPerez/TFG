@@ -780,6 +780,91 @@ LAB_DAY_BRIEF: dict[str, object] = {
     ],
 }
 
+LAB_VOICE_CHEATSHEET: dict[str, object] = {
+    "version": "2026.05.lab-voice-cheatsheet-v1",
+    "purpose": "Frases separadas por perfil para usuarios no expertos.",
+    "hardware_safe_now": [
+        {
+            "phrase": "robot, estado",
+            "intent": "report_status",
+            "effect": "lectura de estado del asistente y runtime",
+        },
+        {
+            "phrase": "robot, saca una foto",
+            "intent": "take_snapshot",
+            "effect": "observabilidad sin movimiento",
+        },
+        {
+            "phrase": "robot, captura camara externa",
+            "intent": "take_snapshot",
+            "effect": "captura o inspeccion de camara disponible",
+        },
+        {
+            "phrase": "robot, inspecciona el marcador 23",
+            "intent": "inspect_marker",
+            "effect": "dialogo/percepcion de referencia; sin aproximacion autonoma real",
+        },
+        {
+            "phrase": "robot para",
+            "intent": "stop",
+            "effect": "parada logica inmediata y limpieza de flujo",
+        },
+    ],
+    "hardware_recognized_but_blocked": [
+        {
+            "phrase": "robot, avanza 20 centimetros",
+            "intent": "move_forward",
+            "reason": "micro-movimiento pendiente de parada real y zona validada",
+        },
+        {
+            "phrase": "robot, gira izquierda 15 grados",
+            "intent": "turn_left",
+            "reason": "micro-giro pendiente de validacion hardware",
+        },
+        {
+            "phrase": "robot, prepara brazo",
+            "intent": "arm_ready",
+            "reason": "D1 real pendiente de interfaz MoveIt/D1 validada",
+        },
+        {
+            "phrase": "robot, busca la pelota naranja",
+            "intent": "find_visual_target",
+            "reason": "vision real inteligente aun no validada; usar como dialogo/observabilidad",
+        },
+    ],
+    "simulation_only": [
+        {
+            "phrase": "robot, patrulla las zonas peligrosas",
+            "intent": "patrol_hazardous_zones",
+            "reason": "requiere mapa Nav2 simulado y zonas semanticas amplias",
+        },
+        {
+            "phrase": "robot, explora el laboratorio",
+            "intent": "explore_environment",
+            "reason": "requiere SLAM/Nav2 validado; no usar en Go2 real inicial",
+        },
+        {
+            "phrase": "robot, recoge la muestra del marcador aruco 23",
+            "intent": "pick_marker_object",
+            "reason": "mock de brazo D1 en simulacion",
+        },
+    ],
+    "object_dialogue": [
+        {
+            "phrase": "robot, empuja la pelota",
+            "expected": "candidato futuro de empuje suave; no ejecutar en hardware safe",
+        },
+        {
+            "phrase": "robot, empuja la botella",
+            "expected": "bloqueado por fragilidad/sentido comun",
+        },
+        {
+            "phrase": "robot, inspecciona el cono naranja",
+            "expected": "observacion de referencia visual portable",
+        },
+    ],
+}
+
 
 def _current_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
@@ -1302,6 +1387,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "lab_interaction_kit_endpoint": "/api/lab-interaction-kit",
             "lab_session_checklist_endpoint": "/api/lab-session-checklist",
             "lab_day_brief_endpoint": "/api/lab-day-brief",
+            "lab_voice_cheatsheet_endpoint": "/api/lab-voice-cheatsheet",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1499,6 +1585,22 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "interaction_kit": "/api/lab-interaction-kit",
                 "contract_audit": "/api/hri-contract-audit",
                 "activity": "/api/activity/recent",
+            },
+        }
+
+    @app.get("/api/lab-voice-cheatsheet")
+    async def lab_voice_cheatsheet() -> dict[str, object]:
+        return {
+            **LAB_VOICE_CHEATSHEET,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+            },
+            "linked_endpoints": {
+                "action_contract": "/api/action-contract",
+                "dialogue": "/api/dialogue-turn",
+                "lab_day_brief": "/api/lab-day-brief",
             },
         }
 

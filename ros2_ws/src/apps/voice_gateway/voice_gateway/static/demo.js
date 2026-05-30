@@ -35,6 +35,7 @@ const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
 const labPlanList = document.getElementById("lab-plan-list");
 const labDayBriefList = document.getElementById("lab-day-brief-list");
+const labVoiceCheatsheetList = document.getElementById("lab-voice-cheatsheet-list");
 const labKitList = document.getElementById("lab-kit-list");
 const labSessionList = document.getElementById("lab-session-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
@@ -400,6 +401,37 @@ async function refreshLabDayBrief() {
       <small>Exito: ${step.success || "fase comprendida"}</small>
     `;
     labDayBriefList.appendChild(item);
+  });
+}
+
+async function refreshLabVoiceCheatsheet() {
+  if (!labVoiceCheatsheetList) {
+    return;
+  }
+  const response = await fetch("/api/lab-voice-cheatsheet");
+  const payload = await parseJsonResponse(response);
+  labVoiceCheatsheetList.replaceChildren();
+
+  const groups = [
+    ["Seguro ahora", payload.hardware_safe_now || []],
+    ["Reconocido pero bloqueado", payload.hardware_recognized_but_blocked || []],
+    ["Solo simulacion", payload.simulation_only || []],
+    ["Dialogo objetos", payload.object_dialogue || []],
+  ];
+
+  groups.forEach(([label, phrases]) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const preview = phrases
+      .slice(0, 4)
+      .map((entry) => entry.phrase || entry.intent || entry.expected)
+      .join(" | ");
+    item.innerHTML = `
+      <span>${payload.current?.deployment_profile || "SIMULATION"}</span>
+      <strong>${label}</strong>
+      <small>${preview || "sin frases"}</small>
+    `;
+    labVoiceCheatsheetList.appendChild(item);
   });
 }
 
@@ -954,6 +986,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshEnvironment();
   await refreshLabPlan();
   await refreshLabDayBrief();
+  await refreshLabVoiceCheatsheet();
   await refreshLabInteractionKit();
   await refreshLabSessionChecklist();
   await refreshAssistantCapabilities();
@@ -988,6 +1021,7 @@ refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
 refreshLabDayBrief().catch(() => {});
+refreshLabVoiceCheatsheet().catch(() => {});
 refreshLabInteractionKit().catch(() => {});
 refreshLabSessionChecklist().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
