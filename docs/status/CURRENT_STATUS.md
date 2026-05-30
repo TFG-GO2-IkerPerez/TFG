@@ -81,6 +81,7 @@ Estado revisado el **2026-05-30**.
 - `/api/lab-interaction-kit` expone el kit fisico portable recomendado para laboratorio real: objetos, clase HRI, fase de uso, comandos de voz, acciones iniciales y acciones futuras tras validacion,
 - `/api/lab-session-checklist` expone la sesion Go2 real guiada por fases: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
+- `scripts/go2_lab_day.sh` unifica la jornada real en subcomandos seguros: `prepare`, `rehearsal`, `assets`, `preflight`, `static-readiness`, `voice`, `session`, `status` y `stop`,
 - las recomendaciones proactivas (`que puedes hacer`, `recomiendame una tarea`) ya priorizan objetos simples del kit portable (`cubo blando`, `pelota`, `cono`) frente a tareas amplias de simulacion,
 - las referencias ambiguas (`eso`, `alli`, `cogelo`, `haz algo con eso`) ya pasan a clarificacion segura antes de cualquier accion fisica: el asistente pide objeto/color/marcador/zona y ofrece foto o etiqueta,
 - la ontologia HRI incluye `tool/herramienta` para objetos duros o cortantes: inspeccion/foto si, uso/agarre/empuje no hasta validar D1/MoveIt,

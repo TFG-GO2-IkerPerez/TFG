@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+command_name="${1:-help}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+interface="${TFG_GO2_INTERFACE:-enp2s0}"
+backend="${VOICE_GATEWAY_DEMO_BACKEND:-whisper}"
+timeout_seconds="${TFG_GO2_STATIC_TIMEOUT:-6}"
+domain_id="${ROS_DOMAIN_ID:-0}"
+open_ufw="yes"
+headless="no"
+open_browser="yes"
+run_probe="yes"
+
+usage() {
+  cat <<EOF
+Uso:
+  ./scripts/go2_lab_day.sh COMANDO [opciones]
+
+Comandos:
+  prepare             Ensayo sin robot + marcadores/checklist locales.
+  rehearsal           Valida HARDWARE_SAFE_LAB sin robot conectado.
+  assets              Genera ArUco/checklist locales.
+  preflight           Configura Ethernet/DDS y comprueba discovery basico.
+  static-readiness    Auditoria real de solo lectura contra Go2 conectado.
+  voice               Abre panel de voz seguro sin movimiento real.
+  session             preflight + static-readiness + voice --no-preflight.
+  stop                Para gateway/visualizadores de laboratorio.
+  status              Muestra ultimos logs conocidos.
+  help                Muestra esta ayuda.
+
+Opciones:
+  --interface IFACE      Interfaz Ethernet Go2. Default: $interface
+  --backend BACKEND      mock|whisper|openai para voice/session. Default: $backend
+  --timeout SEGUNDOS     Timeout corto de probes ROS2. Default: $timeout_seconds
+  --domain ID            ROS_DOMAIN_ID. Default: $domain_id
+  --no-open-ufw          No intenta abrir multicast UFW.
+  --headless             No abre navegador/RViz en voice/session.
+  --no-browser           No abre navegador en voice/session.
+  --no-probe             No ejecuta probe de observabilidad en voice/session.
+
+Garantia:
+  Este lanzador no habilita movimiento real. Para micro-movimientos futuros
+  sigue siendo obligatorio activar otra fase y validar parada real.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --interface)
+      interface="${2:?Falta interfaz}"
+      shift 2
+      ;;
+    --backend)
+      backend="${2:?Falta backend}"
+      shift 2
+      ;;
+    --timeout)
+      timeout_seconds="${2:?Falta timeout}"
+      shift 2
+      ;;
+    --domain)
+      domain_id="${2:?Falta dominio}"
+      shift 2
+      ;;
+    --no-open-ufw)
+      open_ufw="no"
+      shift
+      ;;
+    --headless)
+      headless="yes"
+      open_browser="no"
+      shift
+      ;;
+    --no-browser)
+      open_browser="no"
+      shift
+      ;;
+    --no-probe)
+      run_probe="no"
+      shift
+      ;;
+    -h|--help)
+      command_name="help"
+      shift
+      ;;
+    *)
+      echo "Argumento no reconocido: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+phase() {
+  printf '\n[TFG] %s\n' "$*"
+}
+
+run_assets() {
+  phase "Preparando assets portables"
+  "$repo_root/scripts/prepare_go2_lab_safe_assets.sh"
+}
+
+run_rehearsal() {
+  phase "Ensayo seguro sin robot"
+  "$repo_root/scripts/smoke_go2_lab_safe_rehearsal.sh"
+}
+
+run_preflight() {
+  phase "Preflight Ethernet/DDS"
+  local args=(--interface "$interface" --domain "$domain_id" --timeout "$timeout_seconds")
+  if [[ "$open_ufw" == "yes" ]]; then
+    args=(--open-ufw "${args[@]}")
+  fi
+  "$repo_root/scripts/preflight_go2_ethernet.sh" "${args[@]}"
+}
+
+run_static_readiness() {
+  phase "Auditoria Go2 real solo lectura"
+  local args=(--interface "$interface" --domain "$domain_id" --timeout "$timeout_seconds")
+  if [[ "$open_ufw" == "no" ]]; then
+    args+=(--no-open-ufw)
+  fi
+  "$repo_root/scripts/go2_lab_static_readiness.sh" "${args[@]}"
+}
+
+run_voice() {
+  phase "Panel Go2 laboratorio seguro"
+  local args=(--interface "$interface" --backend "$backend")
+  if [[ "$headless" == "yes" ]]; then
+    args+=(--headless)
+  elif [[ "$open_browser" == "no" ]]; then
+    args+=(--no-browser)
+  fi
+  if [[ "$run_probe" == "no" ]]; then
+    args+=(--no-probe)
+  fi
+  if [[ "$open_ufw" == "no" ]]; then
+    args+=(--no-open-ufw)
+  fi
+  "$repo_root/scripts/run_go2_lab_safe_voice.sh" "${args[@]}"
+}
+
+run_status() {
+  phase "Estado de logs Go2 lab"
+  for file in \
+    "$repo_root/var/go2_lab_safe/rehearsal_latest.txt" \
+    "$repo_root/var/go2_lab_safe/latest_path.txt" \
+    "$repo_root/var/go2_lab_safe/static_readiness_latest.txt"; do
+    if [[ -f "$file" ]]; then
+      printf '%s -> %s\n' "$file" "$(cat "$file")"
+    else
+      printf '%s -> pendiente\n' "$file"
+    fi
+  done
+  if command -v curl >/dev/null 2>&1 && curl -fsS http://127.0.0.1:8000/api/health >/tmp/tfg_go2_lab_health.json 2>/dev/null; then
+    printf '\nGateway local activo:\n'
+    cat /tmp/tfg_go2_lab_health.json
+    printf '\n'
+  else
+    printf '\nGateway local no detectado en http://127.0.0.1:8000.\n'
+  fi
+}
+
+case "$command_name" in
+  prepare)
+    run_rehearsal
+    run_assets
+    ;;
+  rehearsal)
+    run_rehearsal
+    ;;
+  assets)
+    run_assets
+    ;;
+  preflight)
+    run_preflight
+    ;;
+  static-readiness)
+    run_static_readiness
+    ;;
+  voice)
+    run_voice
+    ;;
+  session)
+    run_preflight
+    run_static_readiness
+    phase "Arrancando voz segura sin repetir preflight"
+    session_voice_args=(--interface "$interface" --backend "$backend" --no-preflight)
+    if [[ "$headless" == "yes" ]]; then
+      session_voice_args+=(--headless)
+    elif [[ "$open_browser" == "no" ]]; then
+      session_voice_args+=(--no-browser)
+    fi
+    if [[ "$run_probe" == "no" ]]; then
+      session_voice_args+=(--no-probe)
+    fi
+    if [[ "$open_ufw" == "no" ]]; then
+      session_voice_args+=(--no-open-ufw)
+    fi
+    "$repo_root/scripts/run_go2_lab_safe_voice.sh" "${session_voice_args[@]}"
+    ;;
+  stop)
+    "$repo_root/scripts/stop_go2_lab_safe_voice.sh"
+    ;;
+  status)
+    run_status
+    ;;
+  help|"")
+    usage
+    ;;
+  *)
+    echo "Comando no reconocido: $command_name" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

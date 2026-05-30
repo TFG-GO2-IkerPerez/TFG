@@ -55,10 +55,25 @@ Ejecutar en este orden:
 Antes de ir al robot, ensayar sin hardware:
 
 ```bash
-./scripts/smoke_go2_lab_safe_rehearsal.sh
+./scripts/go2_lab_day.sh prepare
 ```
 
-Ese smoke no requiere Go2 conectado, no publica movimiento y comprueba que `HARDWARE_SAFE_LAB` sigue bloqueando micro-movimientos reales mientras permite dialogo, snapshot, kit portable y checklist.
+Ese comando ejecuta el rehearsal sin robot y genera los marcadores/checklist portables. No publica movimiento y comprueba que `HARDWARE_SAFE_LAB` sigue bloqueando micro-movimientos reales mientras permite dialogo, snapshot, kit portable y checklist.
+
+Con el robot conectado por Ethernet, usar el lanzador unico:
+
+```bash
+./scripts/go2_lab_day.sh preflight --interface enp2s0
+./scripts/go2_lab_day.sh static-readiness --interface enp2s0
+./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper
+./scripts/go2_lab_day.sh stop
+```
+
+Atajo equivalente para una sesion guiada completa:
+
+```bash
+./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper
+```
 
 ```text
 robot, estado
@@ -118,7 +133,7 @@ Para defender el avance:
 - abrir `/demo` y mostrar `Kit portable de interaccion`;
 - abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
 - abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;
-- ejecutar `./scripts/smoke_go2_lab_safe_rehearsal.sh` para demostrar que el modo real seguro esta ensayado sin robot;
+- ejecutar `./scripts/go2_lab_day.sh prepare` para demostrar que el modo real seguro esta ensayado sin robot y que los assets fisicos estan listos;
 - ejecutar playbooks en simulacion antes de tocar robot real;
 - grabar rosbag de la sesion real aunque solo sea observabilidad.
 
