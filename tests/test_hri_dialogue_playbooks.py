@@ -16,6 +16,7 @@ from voice_gateway.config import get_settings  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLAYBOOK_PATH = REPO_ROOT / "config/hri/dialogue_playbooks.json"
+GRAPH_PATH = REPO_ROOT / "config/hri/proactive_assistant_graph.json"
 
 
 def build_client(
@@ -44,6 +45,10 @@ def build_client(
 
 def load_playbooks() -> dict[str, Any]:
     return json.loads(PLAYBOOK_PATH.read_text(encoding="utf-8"))
+
+
+def load_graph() -> dict[str, Any]:
+    return json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
 
 
 def dialogue(client: TestClient, text: str, session_id: str) -> dict[str, Any]:
@@ -120,8 +125,11 @@ def test_dialogue_playbooks_are_well_formed() -> None:
         "capabilities_intro",
         "bottle_safe_context",
         "ball_soft_push_candidate",
+        "marker_reference_safe",
         "marker_not_visible_contingency",
         "occupied_path_blocks_motion",
+        "obstacle_inspection_readonly",
+        "inspection_zone_navigation_candidate",
         "person_photo_requires_consent",
         "button_press_is_blocked",
         "box_pick_is_blocked",
@@ -138,6 +146,20 @@ def test_dialogue_playbooks_are_well_formed() -> None:
         for turn in scenario["turns"]:
             assert turn["text"]
             assert turn["expect"]
+
+
+def test_dialogue_playbooks_cover_all_declared_object_classes() -> None:
+    playbooks = load_playbooks()
+    graph = load_graph()
+    declared_objects = set(graph["object_classes"])
+    covered_objects = {
+        str(turn["expect"]["object_class"])
+        for scenario in playbooks["scenarios"]
+        for turn in scenario["turns"]
+        if "object_class" in turn["expect"]
+    }
+
+    assert declared_objects <= covered_objects
 
 
 @pytest.mark.parametrize(

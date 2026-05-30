@@ -82,6 +82,34 @@
       ]
     },
     {
+      "id": "marker_reference_safe",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona el marcador 23",
+          "expect": {
+            "object_class": "marker",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "inspect_marker",
+            "safety_allowed": true
+          }
+        },
+        {
+          "text": "robot, toca el marcador 23",
+          "expect": {
+            "object_class": "marker",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "press",
+            "command_action": null,
+            "object_blocked_contains": "touch_marker_until_d1_validated"
+          }
+        }
+      ]
+    },
+    {
       "id": "occupied_path_blocks_motion",
       "profile": "SIMULATION",
       "turns": [
@@ -92,6 +120,42 @@
             "formal_state": "blocked_by_safety",
             "blocked": true,
             "suggested_contains": "stop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "obstacle_inspection_readonly",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona el obstaculo",
+          "expect": {
+            "object_class": "obstacle",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true,
+            "object_blocked_contains": "push"
+          }
+        }
+      ]
+    },
+    {
+      "id": "inspection_zone_navigation_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, ve a la zona de inspeccion",
+          "expect": {
+            "object_class": "inspection_zone",
+            "formal_state": "object_reached",
+            "blocked": false,
+            "candidate_action": "go",
+            "command_action": "go_to_pose",
+            "safety_allowed": true,
+            "safety_requires_confirmation": true
           }
         }
       ]

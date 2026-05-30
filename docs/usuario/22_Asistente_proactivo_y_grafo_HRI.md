@@ -374,8 +374,11 @@ El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas 
 - capacidades iniciales;
 - botella fragil con bloqueo contextual;
 - pelota con empuje suave candidato;
+- marcador ArUco como referencia visual segura y contacto bloqueado;
 - boton que se puede inspeccionar pero no pulsar sin permiso;
 - caja que se puede inspeccionar pero no recoger sin D1 validado;
+- obstaculo como inspeccion de solo lectura;
+- zona de inspeccion como destino semantico confirmable;
 - objeto desconocido con contacto bloqueado;
 - zonas semanticas que exigen confirmacion antes de navegar;
 - cancelacion de una candidata pendiente;
