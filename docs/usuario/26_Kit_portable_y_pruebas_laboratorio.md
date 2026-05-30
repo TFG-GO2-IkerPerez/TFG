@@ -52,6 +52,14 @@ No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni 
 
 Ejecutar en este orden:
 
+Antes de ir al robot, ensayar sin hardware:
+
+```bash
+./scripts/smoke_go2_lab_safe_rehearsal.sh
+```
+
+Ese smoke no requiere Go2 conectado, no publica movimiento y comprueba que `HARDWARE_SAFE_LAB` sigue bloqueando micro-movimientos reales mientras permite dialogo, snapshot, kit portable y checklist.
+
 ```text
 robot, estado
 robot, saca una foto
@@ -110,6 +118,7 @@ Para defender el avance:
 - abrir `/demo` y mostrar `Kit portable de interaccion`;
 - abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
 - abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;
+- ejecutar `./scripts/smoke_go2_lab_safe_rehearsal.sh` para demostrar que el modo real seguro esta ensayado sin robot;
 - ejecutar playbooks en simulacion antes de tocar robot real;
 - grabar rosbag de la sesion real aunque solo sea observabilidad.
 
