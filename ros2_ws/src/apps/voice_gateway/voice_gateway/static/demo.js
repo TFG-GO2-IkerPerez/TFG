@@ -22,6 +22,7 @@ const paramsValue = document.getElementById("params-value");
 const safetyValue = document.getElementById("safety-value");
 const dialogueResponseValue = document.getElementById("dialogue-response-value");
 const dialogueStateValue = document.getElementById("dialogue-state-value");
+const semanticFrameValue = document.getElementById("semantic-frame-value");
 const dialogueSafetyLockValue = document.getElementById("dialogue-safety-lock-value");
 const dialogueOptionsValue = document.getElementById("dialogue-options-value");
 const assistantSpeechToggle = document.getElementById("assistant-speech-toggle");
@@ -481,6 +482,19 @@ function updateDialogue(payload) {
   const formalState = payload.formal_state || payload.graph_node || "idle";
   const graphNode = payload.graph_node && payload.graph_node !== formalState ? ` / ${payload.graph_node}` : "";
   dialogueStateValue.textContent = `${formalState}${graphNode}`;
+  if (semanticFrameValue) {
+    const frame = payload.semantic_frame || {};
+    const bits = [
+      frame.intent_type ? `intencion=${formatToken(frame.intent_type)}` : null,
+      frame.object_descriptor || frame.object_label
+        ? `objetivo=${frame.object_descriptor || frame.object_label}` : null,
+      frame.requested_action ? `accion=${formatToken(frame.requested_action)}` : null,
+      frame.execution_contract ? `contrato=${formatToken(frame.execution_contract)}` : null,
+      frame.motion_required ? "movimiento=si" : "movimiento=no",
+      frame.contact_required ? "contacto=si" : "contacto=no",
+    ].filter(Boolean);
+    semanticFrameValue.textContent = bits.length ? bits.join(" | ") : "sin interpretacion";
+  }
   const objectName = payload.object_descriptor || payload.object_label;
   const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
   const structuredOptions = payload.next_step_options || [];
@@ -797,6 +811,9 @@ function clearPreview() {
   lastSpokenResponse = "";
   if (dialogueStateValue) {
     dialogueStateValue.textContent = "idle";
+  }
+  if (semanticFrameValue) {
+    semanticFrameValue.textContent = "sin interpretacion";
   }
   if (dialogueOptionsValue) {
     dialogueOptionsValue.textContent = "-";

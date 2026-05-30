@@ -73,6 +73,10 @@ def test_bottle_flow_keeps_context_and_blocks_followup_push(
     assert first["object_class"] == "bottle"
     assert first["formal_state"] == "object_reached"
     assert first["blocked"] is False
+    assert first["semantic_frame"]["router"] == "closed_graph_orchestrator"
+    assert first["semantic_frame"]["intent_type"] == "object_interaction"
+    assert first["semantic_frame"]["object_color"] == "verde"
+    assert first["semantic_frame"]["external_model"] == "disabled"
     assert first["active_task"]["object_class"] == "bottle"
     assert first["active_task"]["object_descriptor"] == "botella verde"
 
@@ -85,6 +89,11 @@ def test_bottle_flow_keeps_context_and_blocks_followup_push(
     assert followup["command"] is None
     assert followup["active_task"]["status"] == "blocked"
     assert followup["active_task"]["id"] == first["active_task"]["id"]
+    assert followup["semantic_frame"]["requested_action"] == "push"
+    assert followup["semantic_frame"]["contact_required"] is True
+    assert (
+        followup["semantic_frame"]["execution_contract"] == "blocked_by_graph_or_safety"
+    )
 
     alternatives = dialogue(client, "que alternativas seguras tengo", "bottle-flow")
     assert alternatives["object_class"] == "bottle"
@@ -114,6 +123,11 @@ def test_ball_flow_converts_followup_push_to_bounded_candidate(
     assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
     assert followup["command"]["action"] == "move_forward"
     assert followup["safety"]["allowed"] is True
+    assert followup["semantic_frame"]["motion_required"] is True
+    assert (
+        followup["semantic_frame"]["execution_contract"]
+        == "confirmation_required_before_execution"
+    )
     assert followup["active_task"]["status"] in {"ready", "awaiting_confirmation"}
     assert {item["id"] for item in followup["next_step_options"]} >= {
         "confirm_execute",

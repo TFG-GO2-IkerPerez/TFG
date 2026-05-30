@@ -48,6 +48,7 @@ class DialogueTurn:
     safety_lock: str | None = None
     suggested_replies: list[str] = field(default_factory=list)
     next_step_options: list[dict[str, Any]] = field(default_factory=list)
+    semantic_frame: dict[str, Any] = field(default_factory=dict)
     active_task: dict[str, Any] | None = None
     recent_tasks: list[dict[str, Any]] = field(default_factory=list)
     safety: dict[str, Any] | None = None
@@ -74,6 +75,7 @@ class DialogueTurn:
             "safety_lock": self.safety_lock,
             "suggested_replies": self.suggested_replies,
             "next_step_options": self.next_step_options,
+            "semantic_frame": self.semantic_frame,
             "active_task": self.active_task,
             "recent_tasks": self.recent_tasks,
             "safety": self.safety,
@@ -166,6 +168,13 @@ class DialogueManager:
         action_intent = self._detect_action_intent(normalized)
 
         def finish(turn: DialogueTurn) -> DialogueTurn:
+            turn.semantic_frame = self._semantic_frame_for_turn(
+                session=session,
+                turn=turn,
+                normalized=normalized,
+                detected_object_class=object_class,
+                detected_action_intent=action_intent,
+            )
             return self._attach_task_memory(session, turn)
 
         if self._is_new_session_request(normalized):
@@ -459,6 +468,230 @@ class DialogueManager:
         if turn.graph_node == "task_complete":
             return "completed"
         return None
+
+    def _semantic_frame_for_turn(
+        self,
+        *,
+        session: DialogueSession,
+        turn: DialogueTurn,
+        normalized: str,
+        detected_object_class: str | None,
+        detected_action_intent: str | None,
+    ) -> dict[str, Any]:
+        command = turn.command or {}
+        command_action = self._value(command.get("action"))
+        command_target = self._value(command.get("target"))
+        object_class = (
+            turn.object_class or detected_object_class or session.target_object
+        )
+        object_profile = self._object_profile(object_class) if object_class else {}
+        requested_action = (
+            turn.candidate_action or detected_action_intent or command_action
+        )
+        color = self._extract_color(normalized)
+        marker_id = self._extract_marker_id(normalized)
+        target_kind = self._target_kind(object_class, command_target)
+        contact_required = self._action_requires_contact(
+            requested_action, command_target
+        )
+        motion_required = self._action_requires_motion(
+            requested_action, command_action, command_target
+        )
+        perception_required = self._action_uses_perception(
+            requested_action, command_action, object_class, command_target
+        )
+
+        return {
+            "version": "2026.05.semantic-frame-v1",
+            "router": "closed_graph_orchestrator",
+            "external_model": "disabled",
+            "intent_type": self._semantic_intent_type(
+                turn, command_action, command_target, object_class
+            ),
+            "target_kind": target_kind,
+            "object_class": object_class,
+            "object_label": turn.object_label or object_profile.get("label"),
+            "object_descriptor": turn.object_descriptor or session.target_descriptor,
+            "object_color": color,
+            "marker_id": marker_id,
+            "requested_action": requested_action,
+            "command_action": command_action,
+            "command_target": command_target,
+            "matched_rule": command.get("matched_rule"),
+            "confidence": self._semantic_confidence(turn, command, object_class),
+            "contact_required": contact_required,
+            "motion_required": motion_required,
+            "perception_required": perception_required,
+            "risk": object_profile.get("risk"),
+            "execution_contract": self._semantic_execution_contract(
+                turn,
+                motion_required=motion_required,
+                contact_required=contact_required,
+            ),
+            "safety_reason": turn.reason,
+            "profile": self._deployment_profile(),
+            "graph_node": turn.graph_node,
+            "formal_state": self.formal_state_for(turn.graph_node),
+        }
+
+    def _semantic_intent_type(
+        self,
+        turn: DialogueTurn,
+        command_action: str | None,
+        command_target: str | None,
+        object_class: str | None,
+    ) -> str:
+        if turn.contingency:
+            return "contingency"
+        if turn.safety_lock:
+            return "safety_lock"
+        if object_class:
+            return "object_interaction"
+        if command_target == "base":
+            return "base_motion"
+        if command_target == "vision":
+            return "vision_read_only"
+        if command_target == "arm":
+            return "arm_or_manipulation"
+        if command_target == "system":
+            return "system_control"
+        if command_action:
+            return "closed_action"
+        if turn.graph_node in {"idle", "free_conversation", "goal_selection"}:
+            return "conversation"
+        if turn.blocked:
+            return "blocked_unknown"
+        return "dialogue"
+
+    def _target_kind(self, object_class: str | None, command_target: str | None) -> str:
+        if object_class in {"charging_station", "safe_zone", "inspection_zone"}:
+            return "semantic_zone"
+        if object_class == "marker":
+            return "marker"
+        if object_class == "person":
+            return "person"
+        if object_class:
+            return "object"
+        if command_target in {"base", "task"}:
+            return "map_or_task"
+        if command_target == "vision":
+            return "camera"
+        if command_target == "system":
+            return "system"
+        return "none"
+
+    def _action_requires_contact(
+        self, requested_action: str | None, command_target: str | None
+    ) -> bool:
+        if command_target == "arm":
+            return True
+        contact_actions = {
+            "push",
+            "kick",
+            "hold",
+            "carry",
+            "press",
+            "grasp",
+            "pick_marker_object",
+            "gripper_open",
+            "gripper_close",
+            "arm_ready",
+        }
+        return bool(requested_action in contact_actions)
+
+    def _action_requires_motion(
+        self,
+        requested_action: str | None,
+        command_action: str | None,
+        command_target: str | None,
+    ) -> bool:
+        if command_target == "base":
+            return True
+        motion_actions = {
+            "move_forward",
+            "move_backward",
+            "turn_left",
+            "turn_right",
+            "go_to_pose",
+            "return_home",
+            "patrol_route",
+            "approach_marker",
+            "find",
+            "go",
+            "approach",
+            "push",
+            "kick",
+        }
+        return bool(
+            requested_action in motion_actions or command_action in motion_actions
+        )
+
+    def _action_uses_perception(
+        self,
+        requested_action: str | None,
+        command_action: str | None,
+        object_class: str | None,
+        command_target: str | None,
+    ) -> bool:
+        if command_target == "vision" or object_class in {"marker", "unknown"}:
+            return True
+        perception_actions = {
+            "take_snapshot",
+            "photo",
+            "inspect",
+            "inspect_object",
+            "inspect_marker",
+            "find_visual_target",
+            "find",
+            "approach_marker",
+            "ask_for_marker",
+        }
+        return bool(
+            requested_action in perception_actions
+            or command_action in perception_actions
+        )
+
+    def _semantic_confidence(
+        self,
+        turn: DialogueTurn,
+        command: dict[str, Any],
+        object_class: str | None,
+    ) -> float:
+        raw_confidence = command.get("confidence")
+        if isinstance(raw_confidence, (float, int)):
+            return round(float(raw_confidence), 3)
+        if turn.contingency:
+            return 0.93
+        if object_class and turn.candidate_action:
+            return 0.86
+        if object_class:
+            return 0.78
+        if turn.graph_node in {"free_conversation", "idle", "goal_selection"}:
+            return 0.72
+        return 0.0 if turn.blocked else 0.5
+
+    def _semantic_execution_contract(
+        self,
+        turn: DialogueTurn,
+        *,
+        motion_required: bool,
+        contact_required: bool,
+    ) -> str:
+        if turn.safety_lock and turn.blocked:
+            return "blocked_by_session_safety_lock"
+        if turn.safety_lock:
+            return "safety_lock_review_only"
+        if turn.blocked:
+            return "blocked_by_graph_or_safety"
+        if turn.execution_ready and (
+            turn.requires_confirmation or motion_required or contact_required
+        ):
+            return "confirmation_required_before_execution"
+        if turn.execution_ready:
+            return "ready_for_execute_button"
+        if turn.candidate_action:
+            return "dialogue_candidate_without_runtime_command"
+        return "dialogue_only"
 
     def _build_idle_turn(
         self, session: DialogueSession, previous_graph_node: str

@@ -377,6 +377,8 @@ Cada turno mantiene memoria corta de sesion:
 - bloqueo persistente si existe (`safety_lock`).
 - tarea activa (`active_task`) con estado, objeto, accion candidata, motivo y turno;
 - historial reciente (`recent_tasks`) para auditar bloqueos, cancelaciones y confirmaciones.
+- frame semantico (`semantic_frame`) con intencion, objetivo, accion solicitada,
+  riesgo y contrato de ejecucion del turno.
 
 Ademas, `/api/dialogue-turn` y `/api/dialogue-state` devuelven `next_step_options`. Este campo es una lista estructurada de opciones permitidas para el siguiente turno, no solo texto libre. Cada opcion incluye:
 
@@ -409,6 +411,22 @@ busca la botella verde -> active_task objeto=bottle
 empujala -> misma tarea, status=blocked, motivo=botella fragil
 que alternativas seguras tengo -> misma tarea, opciones=foto/inspeccion/estado
 cancela -> tarea cerrada como cancelled y vuelta a idle
+```
+
+El `semantic_frame` es la pieza que permite explicar que el robot no esta siendo
+controlado por un LLM libre. Cada frase queda reducida a un frame auditable:
+
+```json
+{
+  "router": "closed_graph_orchestrator",
+  "external_model": "disabled",
+  "intent_type": "object_interaction",
+  "object_class": "bottle",
+  "requested_action": "push",
+  "motion_required": true,
+  "contact_required": true,
+  "execution_contract": "blocked_by_graph_or_safety"
+}
 ```
 
 ## Playbooks ejecutables

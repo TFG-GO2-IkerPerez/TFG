@@ -839,6 +839,11 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
         json={"text": "robot, busca la botella verde", "session_id": "session-a"},
     )
     assert response.status_code == 200
+    payload = response.json()
+    assert payload["semantic_frame"]["intent_type"] == "object_interaction"
+    assert payload["semantic_frame"]["object_class"] == "bottle"
+    assert payload["semantic_frame"]["object_color"] == "verde"
+    assert payload["semantic_frame"]["profile"] == "SIMULATION"
 
     state = client.get("/api/dialogue-state?session_id=session-a")
     assert state.status_code == 200
@@ -883,6 +888,11 @@ def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
     assert emergency_payload["safety_lock"] == "emergency_or_user_discomfort"
     assert emergency_payload["command"] is None
     assert emergency_payload["active_task"]["status"] == "emergency_locked"
+    assert emergency_payload["semantic_frame"]["intent_type"] == "contingency"
+    assert (
+        emergency_payload["semantic_frame"]["execution_contract"]
+        == "blocked_by_session_safety_lock"
+    )
     assert {item["id"] for item in emergency_payload["next_step_options"]} == {
         "report_status",
         "stop",
