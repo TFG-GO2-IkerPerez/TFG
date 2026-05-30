@@ -85,9 +85,11 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Comprobando Piper local / navegador" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
+    assert "Kit portable de interaccion" in html
     assert "Capacidades del asistente" in html
     assert "asr-notice" in html
     assert "data-command" in html
+    assert "/api/lab-interaction-kit" in html
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:

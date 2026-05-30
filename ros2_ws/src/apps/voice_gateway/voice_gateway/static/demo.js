@@ -34,6 +34,7 @@ const outcomeBadge = document.getElementById("outcome-badge");
 const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
 const labPlanList = document.getElementById("lab-plan-list");
+const labKitList = document.getElementById("lab-kit-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
@@ -357,6 +358,39 @@ async function refreshLabPlan() {
     <small>Imprimir grandes, verticales y sin pedir aproximacion autonoma hasta calibrar TF/camara.</small>
   `;
   labPlanList.appendChild(markerRow);
+}
+
+async function refreshLabInteractionKit() {
+  if (!labKitList) {
+    return;
+  }
+  const response = await fetch("/api/lab-interaction-kit");
+  const payload = await parseJsonResponse(response);
+  labKitList.replaceChildren();
+
+  const current = document.createElement("article");
+  current.className = "lab-plan-item lab-plan-current";
+  current.innerHTML = `
+    <span>${payload.current?.deployment_profile || "SIMULATION"}</span>
+    <strong>Objetos portables para HRI real</strong>
+    <small>${payload.purpose || "Kit fisico controlado para laboratorio de robotica."}</small>
+  `;
+  labKitList.appendChild(current);
+
+  (payload.items || []).slice(0, 7).forEach((kitItem) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const examples = (kitItem.voice_examples || []).slice(0, 2).join(" | ");
+    const blocked = (kitItem.blocked || []).slice(0, 3).join(", ");
+    item.innerHTML = `
+      <span>${kitItem.recommended_phase || "lab_readonly"} | ${kitItem.hri_class}</span>
+      <strong>${kitItem.physical_item || kitItem.id}</strong>
+      <small>${kitItem.why || ""}</small>
+      <small>Voz: ${examples || "sin ejemplos"}</small>
+      <small>Bloqueado: ${blocked || "segun SafetySupervisor"}</small>
+    `;
+    labKitList.appendChild(item);
+  });
 }
 
 async function refreshEnvironment() {
@@ -843,6 +877,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshActivity();
   await refreshEnvironment();
   await refreshLabPlan();
+  await refreshLabInteractionKit();
   await refreshAssistantCapabilities();
   await refreshDialoguePlaybooks();
 });
@@ -874,6 +909,7 @@ refreshHeader().catch((error) => {
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
+refreshLabInteractionKit().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
 initializeSpeechControls();
