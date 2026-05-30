@@ -169,3 +169,30 @@ def test_hardware_safe_profile_recommends_observability_not_navigation(
     micro = preview(client, "robot, avanza 20 centimetros")
     assert micro["command"]["action"] == "move_forward"
     assert micro["safety"]["allowed"] is False
+
+
+def test_closed_contingencies_keep_dialogue_safe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    missing_marker = dialogue(client, "no veo el marcador", "contingency-flow")
+    assert missing_marker["contingency"] == "marker_not_visible"
+    assert missing_marker["formal_state"] == "clarifying_object"
+    assert missing_marker["blocked"] is True
+    assert "take_snapshot" in missing_marker["object_allowed_actions"]
+    assert "approach_marker" in missing_marker["object_blocked_actions"]
+
+    occupied = dialogue(client, "hay una persona en medio", "contingency-flow")
+    assert occupied["contingency"] == "zone_occupied"
+    assert occupied["formal_state"] == "blocked_by_safety"
+    assert occupied["blocked"] is True
+    assert "stop" in occupied["suggested_replies"]
+    assert "go_to_pose" in occupied["object_blocked_actions"]
+
+    discomfort = dialogue(client, "demasiado cerca", "contingency-flow")
+    assert discomfort["contingency"] == "emergency_or_user_discomfort"
+    assert discomfort["formal_state"] == "emergency_stopped"
+    assert discomfort["blocked"] is True
+    assert discomfort["command"] is None

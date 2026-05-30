@@ -636,6 +636,11 @@ def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
         if isinstance(graph.get("object_classes"), dict)
         else {}
     )
+    contingencies = (
+        graph.get("contingencies")
+        if isinstance(graph.get("contingencies"), dict)
+        else {}
+    )
     action_by_name = {
         str(item["action"]): item for item in _action_contract_with_profiles()
     }
@@ -687,6 +692,7 @@ def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
         },
         "groups": groups,
         "objects": objects,
+        "contingencies": contingencies,
         "global_safety_rules": graph.get("global_safety_rules", []),
         "demo_scenarios": graph.get("demo_scenarios", []),
     }

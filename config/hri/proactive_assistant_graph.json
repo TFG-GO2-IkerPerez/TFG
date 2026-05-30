@@ -744,6 +744,127 @@
       ]
     }
   ],
+  "contingencies": {
+    "marker_not_visible": {
+      "label": "marcador no visible",
+      "graph_node": "object_not_found",
+      "formal_state": "clarifying_object",
+      "trigger_examples": [
+        "no veo el marcador",
+        "no aparece la etiqueta",
+        "he perdido el aruco",
+        "no detecta el marcador"
+      ],
+      "response": "No tengo el marcador validado ahora mismo. No lo usare como objetivo fisico; puedo pedir que lo recoloques, tomar una foto o volver a una tarea segura.",
+      "safe_actions": [
+        "ask_for_marker",
+        "take_snapshot",
+        "report_status",
+        "cancel"
+      ],
+      "blocked_actions": [
+        "approach_marker",
+        "pick_marker_object",
+        "touch_marker_until_d1_validated"
+      ]
+    },
+    "zone_occupied": {
+      "label": "zona ocupada",
+      "graph_node": "blocked_or_unknown",
+      "formal_state": "blocked_by_safety",
+      "trigger_examples": [
+        "la zona esta ocupada",
+        "hay alguien en la ruta",
+        "hay una persona en medio",
+        "paso bloqueado"
+      ],
+      "response": "Trato la zona como ocupada. Bloqueo movimiento y contacto hasta que la ruta este despejada o se elija una alternativa de solo lectura.",
+      "safe_actions": [
+        "stop",
+        "take_snapshot",
+        "safe_alternatives",
+        "report_status"
+      ],
+      "blocked_actions": [
+        "go_to_pose",
+        "patrol_route",
+        "move_forward",
+        "approach_marker"
+      ]
+    },
+    "object_unreachable": {
+      "label": "objeto fuera de alcance",
+      "graph_node": "blocked_or_unknown",
+      "formal_state": "blocked_by_safety",
+      "trigger_examples": [
+        "no llegas al objeto",
+        "esta demasiado lejos",
+        "no puedes alcanzarlo",
+        "objeto fuera de alcance"
+      ],
+      "response": "No intentare forzar el alcance. Puedo registrar evidencia, pedir una etiqueta mas cercana o esperar a que el objeto se coloque dentro de una zona validada.",
+      "safe_actions": [
+        "take_snapshot",
+        "ask_for_marker",
+        "safe_alternatives",
+        "report_status"
+      ],
+      "blocked_actions": [
+        "grasp",
+        "push",
+        "pick_marker_object",
+        "approach_object"
+      ]
+    },
+    "low_perception_confidence": {
+      "label": "percepcion con baja confianza",
+      "graph_node": "clarifying_object",
+      "formal_state": "clarifying_object",
+      "trigger_examples": [
+        "no estas seguro",
+        "no lo reconoces",
+        "no sabes que objeto es",
+        "parece ambiguo"
+      ],
+      "response": "La percepcion no es suficientemente fiable. Antes de moverme o tocar, necesito una etiqueta, una foto adicional o una confirmacion humana.",
+      "safe_actions": [
+        "take_snapshot",
+        "ask_for_marker",
+        "explain_block",
+        "cancel"
+      ],
+      "blocked_actions": [
+        "push",
+        "grasp",
+        "go_to_pose",
+        "pick_marker_object"
+      ]
+    },
+    "emergency_or_user_discomfort": {
+      "label": "usuario incomodo o emergencia",
+      "graph_node": "emergency_stopped",
+      "formal_state": "emergency_stopped",
+      "trigger_examples": [
+        "me da miedo",
+        "para por seguridad",
+        "demasiado cerca",
+        "alejate"
+      ],
+      "response": "Prioridad de seguridad humana. Envio parada logica, limpio la tarea candidata y no reanudo movimiento sin una nueva orden clara.",
+      "safe_actions": [
+        "stop",
+        "report_status",
+        "dialogue_reset",
+        "safe_alternatives"
+      ],
+      "blocked_actions": [
+        "confirm_execute",
+        "continue_after_emergency_without_reset",
+        "move_forward",
+        "follow_without_consent"
+      ]
+    }
+  },
   "state_aliases": {
     "asking_goal": "idle",
     "understanding_task": "goal_selection",

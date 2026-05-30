@@ -71,6 +71,7 @@ Estado revisado el **2026-05-29**.
 - la ontologia HRI ahora incluye zonas semanticas (`safe_zone`, `charging_station`, `inspection_zone`) con affordances propias y tests,
 - anadido `scripts/smoke_hri_contract_integrity.sh` para auditar ejemplos de voz, perfiles por modo, grupos cerrados y affordances del grafo HRI,
 - anadido `scripts/smoke_hri_dialogue_scenarios.sh` para validar flujos multi-turno del orquestador por grafo sin usar LLM real,
+- el grafo HRI ya declara contratiempos cerrados (`marker_not_visible`, `zone_occupied`, `object_unreachable`, `low_perception_confidence`, `emergency_or_user_discomfort`) y el dialogo los transforma en bloqueos explicados con alternativas seguras,
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,

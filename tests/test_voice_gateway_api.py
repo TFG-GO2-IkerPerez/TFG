@@ -374,12 +374,20 @@ def test_assistant_capabilities_endpoint_crosses_objects_actions_and_profiles(
         groups
     )
     assert payload["operation_model"]["closed_world"] is True
+    assert payload["operation_model"]["controller"] == "closed_graph_orchestrator"
+    assert (
+        payload["operation_model"]["external_model_status"] == "disabled_current_phase"
+    )
     assert (
         payload["operation_model"]["ros_execution_gate"]
         == "SafetySupervisor + TaskManager"
     )
     assert "bottle" in payload["objects"]
     assert "push" in payload["objects"]["bottle"]["blocked_actions"]
+    assert "zone_occupied" in payload["contingencies"]
+    assert (
+        "move_forward" in payload["contingencies"]["zone_occupied"]["blocked_actions"]
+    )
     navigation_actions = {item["action"] for item in groups["navigation"]["actions"]}
     assert {"move_forward", "go_to_pose", "explore_environment"}.issubset(
         navigation_actions

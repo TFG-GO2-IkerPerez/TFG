@@ -38,6 +38,7 @@ class DialogueTurn:
     object_descriptor: str | None = None
     object_allowed_actions: list[str] = field(default_factory=list)
     object_blocked_actions: list[str] = field(default_factory=list)
+    contingency: str | None = None
     suggested_replies: list[str] = field(default_factory=list)
     safety: dict[str, Any] | None = None
     command: dict[str, Any] | None = None
@@ -59,6 +60,7 @@ class DialogueTurn:
             "object_descriptor": self.object_descriptor,
             "object_allowed_actions": self.object_allowed_actions,
             "object_blocked_actions": self.object_blocked_actions,
+            "contingency": self.contingency,
             "suggested_replies": self.suggested_replies,
             "safety": self.safety,
             "command": self.command,
@@ -189,6 +191,14 @@ class DialogueManager:
                     "saca una foto",
                     "estado",
                 ],
+            )
+
+        contingency = self._detect_contingency(normalized)
+        if contingency:
+            return self._build_contingency_turn(
+                session,
+                previous_graph_node,
+                contingency,
             )
 
         if object_class:
@@ -654,6 +664,41 @@ class DialogueManager:
             command=command_payload,
         )
 
+    def _build_contingency_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        contingency_id: str,
+    ) -> DialogueTurn:
+        contingency = self._contingency_profile(contingency_id)
+        graph_node = str(contingency.get("graph_node", "blocked_or_unknown"))
+        blocked_actions = [str(item) for item in contingency.get("blocked_actions", [])]
+        safe_actions = [str(item) for item in contingency.get("safe_actions", [])]
+        if graph_node == "emergency_stopped":
+            session.target_object = None
+            session.target_descriptor = None
+            session.last_candidate_action = None
+            session.last_candidate_command_text = None
+        session.graph_node = graph_node
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=str(
+                contingency.get(
+                    "response",
+                    "Detecto un contratiempo. Mantengo el sistema en estado seguro.",
+                )
+            ),
+            blocked=True,
+            reason=str(contingency.get("label", contingency_id)),
+            contingency=contingency_id,
+            object_allowed_actions=safe_actions,
+            object_blocked_actions=blocked_actions,
+            suggested_replies=safe_actions[:4] or ["report_status", "cancel"],
+        )
+
     def _evaluate_candidate_command(
         self, candidate_command_text: str | None
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, bool, bool]:
@@ -785,6 +830,13 @@ class DialogueManager:
         context = contexts.get(name) or contexts.get("idle") or {}
         return context if isinstance(context, dict) else {}
 
+    def _contingency_profile(self, contingency_id: str) -> dict[str, Any]:
+        contingencies = self.graph.get("contingencies")
+        if not isinstance(contingencies, dict):
+            return {}
+        profile = contingencies.get(contingency_id) or {}
+        return profile if isinstance(profile, dict) else {}
+
     def _deployment_profile(self) -> str:
         if self.safety_supervisor.target_mode != "HARDWARE":
             return "SIMULATION"
@@ -819,6 +871,21 @@ class DialogueManager:
                 return object_class
         if any(word in normalized for word in ("objeto", "cosa", "elemento")):
             return "unknown"
+        return None
+
+    def _detect_contingency(self, normalized: str) -> str | None:
+        contingencies = self.graph.get("contingencies")
+        if not isinstance(contingencies, dict):
+            return None
+        for contingency_id, profile in contingencies.items():
+            if not isinstance(profile, dict):
+                continue
+            triggers = profile.get("trigger_examples", [])
+            if not isinstance(triggers, list):
+                continue
+            for trigger in triggers:
+                if self._contains_phrase(normalized, self._normalize(str(trigger))):
+                    return str(contingency_id)
         return None
 
     def _detect_action_intent(self, normalized: str) -> str | None:

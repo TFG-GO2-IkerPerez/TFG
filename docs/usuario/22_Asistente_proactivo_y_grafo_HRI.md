@@ -331,3 +331,17 @@ La memoria corta de sesion conserva `target_object` y `target_descriptor`. Asi, 
 La misma ontologia incluye zonas semanticas (`safe_zone`, `charging_station`, `inspection_zone`). Son entidades del grafo con affordances propias: se puede navegar a ellas en simulacion o usarlas como referencias de recuperacion, pero no se tratan como objetos manipulables.
 
 La bateria `scripts/smoke_hri_dialogue_scenarios.sh` valida flujos completos de usuario no experto: capacidades, botella con bloqueo contextual, pelota con empuje limitado, marcador/persona conservadores, zonas semanticas, objeto desconocido y perfil `HARDWARE_SAFE_LAB`.
+
+## Contratiempos cerrados
+
+El asistente no solo reacciona a ordenes ideales. El grafo declara contratiempos esperables para que el robot parezca proactivo sin improvisar:
+
+| Contratiempo | Respuesta segura |
+|---|---|
+| `marker_not_visible` | no usa el marcador como objetivo fisico; pide recolocar, hace foto o vuelve a tarea segura |
+| `zone_occupied` | bloquea movimiento/contacto y propone snapshot, estado o alternativa |
+| `object_unreachable` | no fuerza alcance; pide etiqueta cercana o evidencia visual |
+| `low_perception_confidence` | exige foto, etiqueta o confirmacion humana antes de moverse/tocar |
+| `emergency_or_user_discomfort` | prioridad humana: parada logica, limpieza de tarea candidata y no reanudar sin nueva orden |
+
+Estos contratiempos se exponen en `/api/assistant-capabilities` y se validan con `scripts/smoke_hri_dialogue_scenarios.sh`. No ejecutan ROS directamente; solo actualizan estado, explican el bloqueo y devuelven alternativas dentro del contrato.

@@ -151,3 +151,28 @@ def test_dialogue_policy_uses_closed_orchestrator_without_runtime_llm() -> None:
     assert policy["external_model_status"] == "disabled_current_phase"
     assert "SafetySupervisor" in policy["execution_rule"]
     assert "publish ROS commands directly" in policy["forbidden"]
+
+
+def test_contingencies_reference_declared_actions_and_graph_nodes() -> None:
+    graph = load_graph()
+    known_actions = action_names() | PSEUDO_AFFORDANCES
+    known_graph_nodes = set(graph["contexts"])
+    formal_states = set(graph["formal_state_model"]["states"])
+    contingencies = graph["contingencies"]
+    assert {
+        "marker_not_visible",
+        "zone_occupied",
+        "object_unreachable",
+        "low_perception_confidence",
+        "emergency_or_user_discomfort",
+    } <= set(contingencies)
+    for contingency_id, profile in contingencies.items():
+        assert profile["label"], contingency_id
+        assert profile["trigger_examples"], contingency_id
+        assert profile["response"], contingency_id
+        assert profile["graph_node"] in known_graph_nodes, contingency_id
+        assert profile["formal_state"] in formal_states, contingency_id
+        for action in profile["safe_actions"]:
+            assert action in known_actions, f"{contingency_id} safe {action}"
+        for action in profile["blocked_actions"]:
+            assert action in known_actions, f"{contingency_id} blocked {action}"
