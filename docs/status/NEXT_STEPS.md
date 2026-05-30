@@ -107,3 +107,4 @@
 - usar `audit_hri_project_phases.sh` para explicar que fases estan cerradas offline y que fases reales siguen bloqueadas por validacion fisica,
 - preparar el estudio con `prepare_hri_user_study_pack.sh` y ejecutar sesiones anonimas con 3-5 usuarios no expertos cuando la demo estable este disponible,
 - analizar resultados anonimos con `analyze_hri_user_study_results.sh` y usar `analysis.json` como evidencia cuantitativa de usabilidad HRI,
+- usar `docs/entrega/01_Contribuciones_y_evidencias.md` como checklist de defensa y mantenerlo sincronizado con `validate_hri_offline_release.sh`,
