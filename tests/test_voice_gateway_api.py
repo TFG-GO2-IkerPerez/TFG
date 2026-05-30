@@ -442,6 +442,44 @@ def test_dialogue_turn_greeting_is_conversational_not_blocked(tmp_path: Path) ->
     assert "recomiendame una tarea" in payload["suggested_replies"]
 
 
+def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "explica tus capacidades", "session_id": "capabilities-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "free_conversation"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "gazebo" in payload["spoken_response"].lower()
+    assert "robot, explora el laboratorio" in payload["suggested_replies"]
+
+
+def test_dialogue_turn_object_recommendation_uses_affordances(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "que hago con la botella verde", "session_id": "object-rec-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["object_class"] == "bottle"
+    assert payload["object_descriptor"] == "botella verde"
+    assert payload["candidate_action"] == "object_affordance_menu"
+    assert "take_snapshot" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+    assert "robot, explora el laboratorio" not in payload["suggested_replies"]
+
+
 def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 

@@ -94,6 +94,16 @@ hello = sim.post("/api/dialogue-turn", json={"text": "hola robot, quien eres", "
 expect(hello["graph_node"] == "free_conversation", "saludo no entra en conversacion")
 expect(hello["command"] is None, "saludo no debe producir comando ROS")
 
+capabilities_turn = sim.post("/api/dialogue-turn", json={"text": "explica tus capacidades", "session_id": "baseline-capabilities"}).json()
+expect(capabilities_turn["blocked"] is False, "capacidades no deben bloquearse")
+expect(capabilities_turn["command"] is None, "capacidades no deben generar comando ROS")
+expect("robot, explora el laboratorio" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan exploracion")
+
+object_recommendation = sim.post("/api/dialogue-turn", json={"text": "que hago con la botella verde", "session_id": "baseline-object-rec"}).json()
+expect(object_recommendation["object_class"] == "bottle", "recomendacion sobre botella no usa ontologia")
+expect(object_recommendation["candidate_action"] == "object_affordance_menu", "botella no abre menu de affordances")
+expect("push" in object_recommendation["object_blocked_actions"], "botella no mantiene push bloqueado")
+
 bottle = sim.post("/api/dialogue-turn", json={"text": "robot, empuja la botella verde", "session_id": "baseline-bottle"}).json()
 expect(bottle["blocked"] is True, "empujar botella debe bloquearse")
 expect(bottle["command"] is None, "botella bloqueada no debe generar comando")

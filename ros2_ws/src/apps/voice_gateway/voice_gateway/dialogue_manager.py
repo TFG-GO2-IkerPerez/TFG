@@ -130,6 +130,9 @@ class DialogueManager:
         object_class = self._detect_object_class(normalized)
         action_intent = self._detect_action_intent(normalized)
 
+        if self._is_capability_request(normalized):
+            return self._build_capability_turn(session, previous_graph_node)
+
         if self._is_new_session_request(normalized):
             session = DialogueSession(session_id=resolved_session_id)
             self.sessions[resolved_session_id] = session
@@ -169,9 +172,6 @@ class DialogueManager:
                 ],
             )
 
-        if self._is_recommendation_request(normalized):
-            return self._build_recommendation_turn(session, previous_graph_node)
-
         if object_class:
             return self._build_object_turn(
                 session,
@@ -181,6 +181,9 @@ class DialogueManager:
                 object_class,
                 action_intent,
             )
+
+        if self._is_recommendation_request(normalized):
+            return self._build_recommendation_turn(session, previous_graph_node)
 
         return self._build_general_turn(session, previous_graph_node, clean_text)
 
@@ -377,6 +380,44 @@ class DialogueManager:
             requires_confirmation=False,
             blocked=False,
             suggested_replies=suggestions,
+        )
+
+    def _build_capability_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        profile = self._deployment_profile()
+        if profile == "SIMULATION":
+            response = (
+                "Puedo conversar contigo, explicar mis limites, dar estado, sacar fotos, "
+                "inspeccionar marcadores, navegar en Gazebo/Nav2 por puntos conocidos, "
+                "explorar el laboratorio simulado y ensayar brazo o vision como mocks etiquetados."
+            )
+            suggestions = [
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, busca la botella verde",
+                "robot, empuja la pelota naranja",
+                "robot, explora el laboratorio",
+            ]
+        else:
+            response = (
+                "En laboratorio real seguro puedo explicar mi estado, capturar camara, "
+                "grabar evidencia y mantener parada disponible. Los movimientos reales "
+                "siguen capados hasta validar zona fisica, parada, DDS y adaptador Unitree."
+            )
+            suggestions = [
+                "robot, estado",
+                "robot, captura camara externa",
+                "robot, saca una foto",
+                "robot para",
+                "recomiendame una tarea",
+            ]
+        return self._build_conversation_turn(
+            session,
+            previous_graph_node,
+            graph_node="free_conversation",
+            spoken_response=response,
+            suggestions=suggestions,
         )
 
     def _build_recommendation_turn(
@@ -798,12 +839,25 @@ class DialogueManager:
             )
         )
 
+    def _is_capability_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "que puedes hacer",
+                "que tareas",
+                "capacidades",
+                "tus capacidades",
+                "opciones tienes",
+                "acciones permitidas",
+                "catalogo",
+                "que sabes hacer",
+            )
+        )
+
     def _is_new_session_request(self, normalized: str) -> bool:
         return any(
             phrase in normalized
             for phrase in (
-                "que puedes hacer",
-                "que tareas",
                 "nueva tarea",
                 "empezar de nuevo",
                 "reinicia conversacion",

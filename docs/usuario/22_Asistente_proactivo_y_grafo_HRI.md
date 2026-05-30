@@ -321,3 +321,5 @@ Pero tecnicamente sigue siendo seguro porque:
 Los estados formales anteriores conviven con nombres operativos ya usados por la implementacion. El campo `state_aliases` del grafo documenta esa correspondencia para no romper la demo estable mientras se amplian los flujos.
 
 El campo `formal_state_model` fija el contrato que debe respetar cualquier ampliacion: estado inicial `asking_goal`, terminales `task_completed` y `emergency_stopped`, estados de seguridad `blocked_by_safety/recovering/emergency_stopped`, y transiciones que siempre deben resolver a nodos existentes. Esto permite ensenar a los profesores un flujo de dialogo vivo sin abrir la puerta a acciones inventadas.
+
+Tambien se tratan como conversacion segura las preguntas de capacidades (`que puedes hacer`, `explica tus capacidades`) y las recomendaciones sobre un objeto concreto (`que hago con la botella`). En ese caso el asistente no devuelve una recomendacion generica: abre el menu de affordances del objeto y conserva sus bloqueos de seguridad.
