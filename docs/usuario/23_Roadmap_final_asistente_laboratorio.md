@@ -229,6 +229,14 @@ Criterio de exito:
 - el orquestador mantiene conversacion contextual;
 - cualquier extension futura sigue sin controlar ROS directamente.
 
+Estado implementado:
+
+- frame cerrado publicado por `/api/dialogue-turn`;
+- JSON Schema estricto versionado en `config/hri/semantic_frame.schema.json`;
+- descubrimiento del contrato por `/api/semantic-frame-schema`;
+- validacion offline con `scripts/smoke_hri_semantic_schema.sh`;
+- handoff confirmado y anti-replay por `/api/dialogue-execute`.
+
 ## Fase 6. Voz bidireccional
 
 Objetivo: que el robot responda por voz.

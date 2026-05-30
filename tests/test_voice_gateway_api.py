@@ -267,7 +267,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.sim-real-lab-contract-v8"
+    assert payload["version"] == "2026.05.sim-real-lab-contract-v9"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert (
@@ -286,6 +286,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_voice_cheatsheet_endpoint"] == "/api/lab-voice-cheatsheet"
     assert payload["project_framing_endpoint"] == "/api/project-framing"
     assert payload["runtime_contract_endpoint"] == "/api/runtime-contract"
+    assert payload["semantic_frame_schema_endpoint"] == "/api/semantic-frame-schema"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -295,6 +296,41 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
     assert all("profiles" in item for item in payload["actions"])
+
+
+def test_semantic_frame_schema_endpoint_exposes_strict_closed_router_contract(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/semantic-frame-schema")
+
+    assert response.status_code == 200
+    payload = response.json()
+    schema = payload["schema"]
+    assert payload["version"] == "2026.05.semantic-frame-schema-endpoint-v1"
+    assert schema["$id"] == "https://tfg.local/schemas/semantic-frame-v1.json"
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["router"]["const"] == "closed_graph_orchestrator"
+    assert schema["properties"]["external_model"]["const"] == "disabled"
+    assert "execution_contract" in schema["required"]
+    assert "profile" in schema["required"]
+
+    turn = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "schema-test"},
+    )
+    assert turn.status_code == 200
+    frame = turn.json()["semantic_frame"]
+    assert set(frame) == set(schema["required"])
+    assert frame["version"] == schema["properties"]["version"]["const"]
+    assert frame["router"] == schema["properties"]["router"]["const"]
+    assert frame["external_model"] == schema["properties"]["external_model"]["const"]
+    assert frame["intent_type"] in schema["properties"]["intent_type"]["enum"]
+    assert (
+        frame["execution_contract"]
+        in schema["properties"]["execution_contract"]["enum"]
+    )
 
 
 def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
@@ -324,6 +360,10 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     )
     assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
     assert payload["linked_endpoints"]["dialogue_execute"] == "/api/dialogue-execute"
+    assert (
+        payload["linked_endpoints"]["semantic_frame_schema"]
+        == "/api/semantic-frame-schema"
+    )
 
 
 def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:

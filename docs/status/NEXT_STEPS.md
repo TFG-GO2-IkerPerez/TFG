@@ -49,7 +49,9 @@
 - usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
 - usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
 - usar `/api/assistant-graph`, `/api/assistant-capabilities` y `/api/assistant-suggestions` como contrato vivo del orquestador cerrado, sin modelo real en runtime;
-- usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como capa operativa principal del asistente proactivo; `active_task`, `recent_tasks` y `semantic_frame` son la evidencia de memoria corta y router cerrado sin LLM controlador;
+- usar `/api/dialogue-turn`, `/api/dialogue-state`, `/api/dialogue-reset` y `/api/dialogue-execute` como capa operativa principal del asistente proactivo; `active_task`, `recent_tasks` y `semantic_frame` son la evidencia de memoria corta, handoff confirmado y router cerrado sin LLM controlador;
+- usar `/api/semantic-frame-schema` y `smoke_hri_semantic_schema.sh` como contrato versionado estricto del frame semantico offline;
+- usar `/api/runtime-contract` y `smoke_runtime_contract.sh` para demostrar la frontera sim-to-real y el bloqueo fisico por defecto;
 - usar `/api/hri-contract-audit` como auditoria de acciones, perfiles y affordances antes de ampliar nuevas capacidades;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,

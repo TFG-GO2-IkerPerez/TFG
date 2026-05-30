@@ -88,6 +88,7 @@ Estado revisado el **2026-05-30**.
 - `/api/lab-voice-cheatsheet` separa frases seguras de laboratorio, frases reconocidas pero bloqueadas y frases solo de simulacion para no mezclar perfiles durante la sesion real,
 - `/api/project-framing` expone el reencuadre formal del TFG: asistente HRI generalista, tesis tecnica, argumento para profesores y frontera entre dialogo/control/ejecucion,
 - `/api/runtime-contract` expone la inyeccion sim-to-real activa: runtime seleccionado, frontera de seguridad, interfaces ROS mock/Go2 y requisitos pendientes antes de habilitar micro-movimientos reales,
+- `/api/semantic-frame-schema` expone el JSON Schema estricto y versionado del router offline; `smoke_hri_semantic_schema.sh` valida frames de conversacion, objetos, contingencia, micro-movimiento simulado y bloqueo hardware seguro sin dependencia externa,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
 - `scripts/smoke_lab_voice_cheatsheet.sh` valida que las frases de laboratorio seguro, bloqueadas y solo-simulacion siguen alineadas con el parser y `SafetySupervisor`,
 - `scripts/smoke_runtime_contract.sh` valida sin robot los perfiles `SIMULATION`, `HARDWARE_SAFE_LAB` y `HARDWARE_MICRO_LAB_PENDING`; incluso con `TFG_GO2_REAL_MOTION_ENABLE=1`, el runtime real sigue bloqueando movimiento hasta homologar el adaptador Unitree,

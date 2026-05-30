@@ -1080,6 +1080,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
         "linked_endpoints": {
             "action_contract": "/api/action-contract",
             "dialogue_execute": "/api/dialogue-execute",
+            "semantic_frame_schema": "/api/semantic-frame-schema",
             "lab_plan": "/api/lab-plan",
             "lab_session_checklist": "/api/lab-session-checklist",
             "lab_voice_cheatsheet": "/api/lab-voice-cheatsheet",
@@ -1134,6 +1135,26 @@ def _load_dialogue_playbooks() -> dict[str, object]:
         }
     playbooks["path"] = str(playbook_path)
     return playbooks
+
+
+def _load_semantic_frame_schema() -> tuple[dict[str, object], str]:
+    schema_path = _find_repo_root() / "config" / "hri" / "semantic_frame.schema.json"
+    try:
+        with schema_path.open("r", encoding="utf-8") as handle:
+            schema = json.load(handle)
+    except FileNotFoundError:
+        return (
+            {
+                "$id": "missing",
+                "title": "semantic frame schema missing",
+                "type": "object",
+                "additionalProperties": False,
+                "required": [],
+                "properties": {},
+            },
+            str(schema_path),
+        )
+    return schema, str(schema_path)
 
 
 def _assistant_suggestions(
@@ -1525,6 +1546,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.environment_state = environment_state
     app.state.assistant_graph = _load_proactive_assistant_graph()
     app.state.dialogue_playbooks = _load_dialogue_playbooks()
+    (
+        app.state.semantic_frame_schema,
+        app.state.semantic_frame_schema_path,
+    ) = _load_semantic_frame_schema()
     app.state.dialogue_manager = DialogueManager(
         app.state.assistant_graph,
         parser=parser,
@@ -1564,7 +1589,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.sim-real-lab-contract-v8",
+            "version": "2026.05.sim-real-lab-contract-v9",
             "default_mode": mode_name,
             "target_mode": _current_target_mode(),
             "deployment_profile": _current_deployment_profile(),
@@ -1615,6 +1640,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "lab_voice_cheatsheet_endpoint": "/api/lab-voice-cheatsheet",
             "project_framing_endpoint": "/api/project-framing",
             "runtime_contract_endpoint": "/api/runtime-contract",
+            "semantic_frame_schema_endpoint": "/api/semantic-frame-schema",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1650,6 +1676,18 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/runtime-contract")
     async def runtime_contract() -> dict[str, object]:
         return _runtime_contract_snapshot()
+
+    @app.get("/api/semantic-frame-schema")
+    async def semantic_frame_schema() -> dict[str, object]:
+        return {
+            "version": "2026.05.semantic-frame-schema-endpoint-v1",
+            "path": app.state.semantic_frame_schema_path,
+            "purpose": (
+                "Contrato versionado del router cerrado. Describe la salida "
+                "semantica; no autoriza ejecucion ROS."
+            ),
+            "schema": app.state.semantic_frame_schema,
+        }
 
     @app.get("/api/assistant-graph")
     async def assistant_graph() -> dict[str, object]:

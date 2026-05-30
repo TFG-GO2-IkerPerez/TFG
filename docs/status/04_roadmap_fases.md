@@ -172,7 +172,7 @@ Esto significa:
 - adaptadores reales `Go2W` y `D1`
 - evidencia fisica de robot
 - TTS bidireccional completo
-- router semantico determinista con JSON schema interno y fallback local
+- adaptador real Go2/D1 validado fisicamente, mapa pequeno de laboratorio y evidencia de parada real
 - navegacion real en mapa pequeno de laboratorio
 
 ## F10. Asistente general de laboratorio
@@ -186,14 +186,16 @@ Esto significa:
   - `/api/dialogue-turn`
   - `/api/dialogue-state`
   - `/api/dialogue-reset`
+  - `/api/dialogue-execute`
+  - `/api/runtime-contract`
+  - `/api/semantic-frame-schema`
   - TTS local de navegador en `/demo`
   - reglas iniciales para botella, pelota, marcador, boton y desconocido
   - tests HTTP para bloqueos y candidatos de dialogo
 - Sigue pendiente:
   - adaptador TTS fuera del navegador si se decide usar Piper/eSpeak/altavoz Go2
-  - confirmaciones multi-turno
   - mas objetos y contratiempos
-  - orquestador/router determinista cerrado
+  - evaluacion de frases y sesiones con usuarios no expertos
   - integracion visual completa de objetos generales en Gazebo/RViz
   - evaluacion con usuarios no expertos
 

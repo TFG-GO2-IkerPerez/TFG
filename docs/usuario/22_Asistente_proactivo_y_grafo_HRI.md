@@ -511,3 +511,21 @@ curl http://127.0.0.1:8000/api/dialogue-playbooks
 Ese endpoint permite que la interfaz, una presentacion o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
 
 La consola `/demo` consume ese endpoint en el bloque **Conversaciones probadas**. Cada playbook muestra perfil, numero de turnos y primera frase, con un boton para cargarla en el flujo normal de previsualizacion.
+## Contrato versionado del router semantico
+
+El router cerrado publica un `semantic_frame` por turno. Su forma no queda
+implícita en el código: se valida con
+`config/hri/semantic_frame.schema.json` y se expone en
+`GET /api/semantic-frame-schema`.
+
+El schema bloquea propiedades adicionales, fija
+`router=closed_graph_orchestrator` y `external_model=disabled`, y enumera los
+contratos de ejecución posibles. Describir una intención nunca autoriza ROS:
+el handoff físico sigue pasando por `/api/dialogue-execute`,
+`SafetySupervisor` y el runtime inyectado.
+
+Validación:
+
+```bash
+./scripts/smoke_hri_semantic_schema.sh
+```
