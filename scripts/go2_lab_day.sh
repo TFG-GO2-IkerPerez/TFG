@@ -29,6 +29,7 @@ Comandos:
   gates-init          Inicia registro presencial append-only sin activar control.
   gates-report        Resume evidencias presenciales; nunca activa publishers.
   stop-protocol       Genera checklist para homologar parada fisica.
+  review              Informe integrado de readiness Go2.
   assets              Genera ArUco/checklist locales.
   preflight           Configura Ethernet/DDS y comprueba discovery basico.
   static-readiness    Auditoria real de solo lectura contra Go2 conectado.
@@ -146,6 +147,15 @@ run_stop_protocol() {
   "$repo_root/scripts/prepare_go2_physical_stop_protocol.sh"
 }
 
+run_review() {
+  phase "Informe integrado readiness Go2"
+  if [[ -n "${TFG_GO2_GATE_SESSION:-}" ]]; then
+    "$repo_root/scripts/go2_lab_readiness_report.sh" --session "$TFG_GO2_GATE_SESSION"
+  else
+    "$repo_root/scripts/go2_lab_readiness_report.sh"
+  fi
+}
+
 run_preflight() {
   phase "Preflight Ethernet/DDS"
   local args=(--interface "$interface" --domain "$domain_id" --timeout "$timeout_seconds")
@@ -224,6 +234,9 @@ case "$command_name" in
     ;;
   stop-protocol)
     run_stop_protocol
+    ;;
+  review)
+    run_review
     ;;
   offline-release)
     run_offline_release

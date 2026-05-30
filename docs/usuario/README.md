@@ -25,6 +25,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [28 Release HRI offline](28_Release_HRI_offline.md): un unico gate sin robot ni GUI con logs y evidencia JSON/TXT antes de lanzar ROS.
 - [29 Evidencia presencial gates Go2](29_Evidencia_gates_Go2.md): registro append-only de pruebas fisicas sin habilitar publishers ni movimiento.
 - [30 Protocolo parada fisica Go2](30_Protocolo_parada_fisica_Go2.md): checklist de tres capas antes de implementar micro-movimientos reales.
+- [31 Informe readiness Go2](31_Informe_readiness_Go2.md): resumen integrado de contratos, gates, parada, sesiones y bloqueo de movimiento.
 
 ## Referencias de trabajo
 

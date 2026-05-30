@@ -26,6 +26,7 @@ fi
 "$repo_root/scripts/smoke_go2_lab_gate_evidence.sh" >/tmp/tfg_go2_lab_gate_evidence.log
 "$repo_root/scripts/smoke_go2_lab_observability_record.sh" >/tmp/tfg_go2_lab_observability_record.log
 "$repo_root/scripts/smoke_go2_physical_stop_protocol.sh" >/tmp/tfg_go2_physical_stop_protocol.log
+"$repo_root/scripts/smoke_go2_lab_readiness_report.sh" >/tmp/tfg_go2_lab_readiness_report.log
 
 "$python_bin" - <<'PY'
 from __future__ import annotations

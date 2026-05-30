@@ -364,3 +364,12 @@ Antes de probar movimiento prepara tambien el checklist de parada:
 El script `go2_lab_day.sh stop` detiene procesos del host. No sustituye la
 parada fisica/vendor del Go2. Consulta
 `docs/usuario/30_Protocolo_parada_fisica_Go2.md`.
+
+Para una vista global antes de empezar:
+
+```bash
+./scripts/go2_lab_day.sh review
+```
+
+Ese informe confirma si la sesion esta lista para lectura real y mantiene
+`physical_motion_allowed=false` mientras no exista adaptador validado.
