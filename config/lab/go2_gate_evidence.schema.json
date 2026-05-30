@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfg.local/schemas/go2_gate_evidence.schema.json",
+  "title": "Go2 supervised gate evidence record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "session_id",
+    "recorded_at",
+    "gate_id",
+    "status",
+    "operator",
+    "witness",
+    "evidence_path",
+    "note",
+    "activation_effect"
+  ],
+  "properties": {
+    "version": {
+      "const": "2026.05.go2-gate-evidence-v1"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "gate_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "PENDING",
+        "PASS",
+        "FAIL"
+      ]
+    },
+    "operator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "witness": {
+      "type": "string"
+    },
+    "evidence_path": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "activation_effect": {
+      "const": "none"
+    }
+  }
+}

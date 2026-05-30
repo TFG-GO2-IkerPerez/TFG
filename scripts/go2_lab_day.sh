@@ -26,6 +26,8 @@ Comandos:
   prepare             Ensayo sin robot + marcadores/checklist locales.
   offline-release     Valida toda la capa HRI sin robot ni GUI.
   rehearsal           Valida HARDWARE_SAFE_LAB sin robot conectado.
+  gates-init          Inicia registro presencial append-only sin activar control.
+  gates-report        Resume evidencias presenciales; nunca activa publishers.
   assets              Genera ArUco/checklist locales.
   preflight           Configura Ethernet/DDS y comprueba discovery basico.
   static-readiness    Auditoria real de solo lectura contra Go2 conectado.
@@ -117,6 +119,26 @@ run_rehearsal() {
   "$repo_root/scripts/smoke_go2_lab_safe_rehearsal.sh"
 }
 
+run_gates_init() {
+  phase "Registro presencial de gates Go2"
+  local session_id="${TFG_GO2_GATE_SESSION:-go2-lab-$(date '+%Y%m%d-%H%M%S')}"
+  local operator="${TFG_GO2_GATE_OPERATOR:-${USER:-operator}}"
+  "$repo_root/scripts/go2_lab_gate_evidence.sh" init \
+    --session "$session_id" \
+    --operator "$operator" \
+    --note "Sesion presencial iniciada desde go2_lab_day.sh"
+  printf '[INFO] Usa TFG_GO2_GATE_SESSION=%s para registrar y consultar evidencia.\n' "$session_id"
+}
+
+run_gates_report() {
+  phase "Resumen de gates Go2"
+  if [[ -n "${TFG_GO2_GATE_SESSION:-}" ]]; then
+    "$repo_root/scripts/go2_lab_gate_evidence.sh" report --session "$TFG_GO2_GATE_SESSION"
+  else
+    "$repo_root/scripts/go2_lab_gate_evidence.sh" report
+  fi
+}
+
 run_preflight() {
   phase "Preflight Ethernet/DDS"
   local args=(--interface "$interface" --domain "$domain_id" --timeout "$timeout_seconds")
@@ -181,6 +203,12 @@ case "$command_name" in
     ;;
   rehearsal)
     run_rehearsal
+    ;;
+  gates-init)
+    run_gates_init
+    ;;
+  gates-report)
+    run_gates_report
     ;;
   offline-release)
     run_offline_release

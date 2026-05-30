@@ -330,3 +330,24 @@ cd ~/TFG/TFG
 El wrapper directo `run_go2_lab_safe_voice.sh` tambien ejecuta el gate por
 defecto. La opcion `--skip-offline-release` existe solo para wrappers que ya lo
 hayan completado en esa misma secuencia.
+
+## Evidencia presencial append-only
+
+Antes de implementar cualquier publisher fisico, inicia una sesion de gates:
+
+```bash
+export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"
+export TFG_GO2_GATE_OPERATOR="$USER"
+./scripts/go2_lab_day.sh gates-init
+```
+
+Registra cada comprobacion con `scripts/go2_lab_gate_evidence.sh record` y
+consulta el resumen con:
+
+```bash
+./scripts/go2_lab_day.sh gates-report
+```
+
+Este flujo no modifica `publish_control=false`, no publica ROS y no activa
+movimiento. La guia completa esta en
+`docs/usuario/29_Evidencia_gates_Go2.md`.
