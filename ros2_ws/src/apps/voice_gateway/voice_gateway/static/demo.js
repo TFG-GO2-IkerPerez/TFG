@@ -437,7 +437,9 @@ function updateDialogue(payload) {
   }
   dialogueResponseValue.textContent = payload.spoken_response || "Sin respuesta proactiva.";
   lastSpokenResponse = dialogueResponseValue.textContent;
-  dialogueStateValue.textContent = payload.graph_node || "idle";
+  const formalState = payload.formal_state || payload.graph_node || "idle";
+  const graphNode = payload.graph_node && payload.graph_node !== formalState ? ` / ${payload.graph_node}` : "";
+  dialogueStateValue.textContent = `${formalState}${graphNode}`;
   const objectName = payload.object_descriptor || payload.object_label;
   const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
   const options = payload.suggested_replies || payload.object_allowed_actions || [];

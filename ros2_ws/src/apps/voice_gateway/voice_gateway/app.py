@@ -955,6 +955,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         payload = turn.to_dict()
+        payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
+            turn.graph_node
+        )
         payload["source"] = request.source
         payload["current"] = {
             "target_mode": _current_target_mode(),

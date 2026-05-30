@@ -193,6 +193,7 @@ class DialogueManager:
             return {
                 "session_id": session_id,
                 "graph_node": "idle",
+                "formal_state": self.formal_state_for("idle"),
                 "target_object": None,
                 "target_descriptor": None,
                 "turns": 0,
@@ -200,6 +201,7 @@ class DialogueManager:
         return {
             "session_id": session.session_id,
             "graph_node": session.graph_node,
+            "formal_state": self.formal_state_for(session.graph_node),
             "target_object": session.target_object,
             "target_descriptor": session.target_descriptor,
             "last_candidate_action": session.last_candidate_action,
@@ -211,6 +213,27 @@ class DialogueManager:
         session = DialogueSession(session_id=session_id)
         self.sessions[session_id] = session
         return self.snapshot(session_id)
+
+    def formal_state_for(self, graph_node: str) -> str:
+        model = self.graph.get("formal_state_model")
+        formal_states = (
+            set(model.get("states", [])) if isinstance(model, dict) else set()
+        )
+        if graph_node in formal_states:
+            return graph_node
+
+        aliases = self.graph.get("state_aliases")
+        if isinstance(aliases, dict):
+            for formal_state, alias_value in aliases.items():
+                if graph_node in str(alias_value).split("|"):
+                    return str(formal_state)
+
+        fallback = {
+            "free_conversation": "asking_goal",
+            "object_not_found": "clarifying_object",
+            "manipulating": "manipulating_mock",
+        }
+        return fallback.get(graph_node, graph_node)
 
     def _build_idle_turn(
         self, session: DialogueSession, previous_graph_node: str

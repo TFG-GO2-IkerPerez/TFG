@@ -436,6 +436,7 @@ def test_dialogue_turn_greeting_is_conversational_not_blocked(tmp_path: Path) ->
     assert response.status_code == 200
     payload = response.json()
     assert payload["graph_node"] == "free_conversation"
+    assert payload["formal_state"] == "asking_goal"
     assert payload["blocked"] is False
     assert payload["command"] is None
     assert "asistente de laboratorio" in payload["spoken_response"].lower()
@@ -470,6 +471,7 @@ def test_dialogue_turn_object_recommendation_uses_affordances(tmp_path: Path) ->
     assert response.status_code == 200
     payload = response.json()
     assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["formal_state"] == "suggesting_affordances"
     assert payload["blocked"] is False
     assert payload["command"] is None
     assert payload["object_class"] == "bottle"
@@ -694,6 +696,7 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     state = client.get("/api/dialogue-state?session_id=session-a")
     assert state.status_code == 200
     state_payload = state.json()
+    assert state_payload["formal_state"] == "object_reached"
     assert state_payload["target_object"] == "bottle"
     assert state_payload["target_descriptor"] == "botella verde"
     assert state_payload["turns"] == 1
@@ -702,6 +705,7 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert reset.status_code == 200
     reset_payload = reset.json()
     assert reset_payload["graph_node"] == "idle"
+    assert reset_payload["formal_state"] == "asking_goal"
     assert reset_payload["target_object"] is None
     assert reset_payload["target_descriptor"] is None
 
