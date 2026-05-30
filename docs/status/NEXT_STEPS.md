@@ -56,6 +56,7 @@
 - usar `smoke_hri_coverage_matrix.sh` como gate: ninguna clase de objeto, contingencia o accion entra en contrato si queda sin cobertura ejecutable;
 - usar `/api/dialogue-session-health` y `smoke_hri_session_lifecycle.sh` para vigilar TTL, capacidad y conservacion de locks durante sesiones largas;
 - usar `smoke_hri_utterance_eval.sh` como gate linguistico offline antes de declarar nuevas frases soportadas para usuarios no expertos;
+- ejecutar `validate_hri_offline_release.sh` antes de cada sesion ROS o laboratorio; es el gate agregado sin robot ni GUI y deja evidencia bajo `var/hri_offline_release/`;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
 - ejecutar `scripts/smoke_hri_baseline.sh` antes de cambios grandes del asistente para asegurar que contrato/dialogo/perfiles siguen estables,

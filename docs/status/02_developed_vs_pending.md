@@ -15,11 +15,17 @@
 - bundle de diagnóstico e inventario del stack,
 - publicación y consumo de imágenes GHCR,
 - runbook DDS y tooling de CycloneDDS para Ubuntu.
+- Ubuntu 22.04 nativo validado para ROS2 Humble, Gazebo, Nav2, MoveIt, ArUco y `rosbag2`,
+- asistente HRI generalista con grafo cerrado, ontologia, affordances, contingencias y perfiles sim-to-real,
+- handoff dialogo a runtime con confirmacion y anti-replay,
+- JSON Schema del frame semantico, lifecycle acotado de sesiones y corpus offline de lenguaje no experto,
+- Piper local opcional con fallback de navegador,
+- gate agregado `validate_hri_offline_release.sh` con logs y evidencia JSON/TXT.
 
 ## Pendiente
 
-- validación Ubuntu 22.04 nativo,
 - `run_hw_release` con robot real,
 - bridges reales de `Go2W` y `D1`,
 - contratos finales con visión y sistemas externos,
-- simulación avanzada priorizada en `Gazebo/MoveIt`.
+- validacion fisica de parada real, micro-movimientos y mapa pequeno de laboratorio,
+- evaluacion supervisada con usuarios no expertos.

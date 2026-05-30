@@ -22,6 +22,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [25 Reencuadre formal TFG HRI](25_Reencuadre_formal_TFG_HRI.md): resumen tecnico, argumentario y arquitectura del nuevo enfoque generalista.
 - [26 Kit portable y pruebas laboratorio](26_Kit_portable_y_pruebas_laboratorio.md): objetos fisicos simples, secuencia de pruebas reales y frontera segura antes de micro-movimiento.
 - [27 Evaluacion lenguaje no experto](27_Evaluacion_lenguaje_no_experto.md): corpus offline de parafrasis, metricas y gate del router cerrado sin LLM.
+- [28 Release HRI offline](28_Release_HRI_offline.md): un unico gate sin robot ni GUI con logs y evidencia JSON/TXT antes de lanzar ROS.
 
 ## Referencias de trabajo
 

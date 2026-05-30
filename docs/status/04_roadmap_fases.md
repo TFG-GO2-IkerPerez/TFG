@@ -171,13 +171,13 @@ Esto significa:
 - `run_hw_release.sh`
 - adaptadores reales `Go2W` y `D1`
 - evidencia fisica de robot
-- TTS bidireccional completo
+- salida por altavoz interno del Go2 si se decide integrar y validar ese canal
 - adaptador real Go2/D1 validado fisicamente, mapa pequeno de laboratorio y evidencia de parada real
 - navegacion real en mapa pequeno de laboratorio
 
 ## F10. Asistente general de laboratorio
 
-- Estado: **iniciado con grafo cerrado y DialogueManager**
+- Estado: **cerrado offline; pendiente validacion fisica y con usuarios**
 - Cambio de enfoque: el TFG pasa de robot para tareas de seguridad a asistente HRI generalista para personas no expertas.
 - Ya implementado:
   - `config/hri/proactive_assistant_graph.json`
@@ -194,11 +194,12 @@ Esto significa:
   - reglas iniciales para botella, pelota, marcador, boton y desconocido
   - tests HTTP para bloqueos y candidatos de dialogo
   - smoke `smoke_hri_coverage_matrix.sh` para impedir objetos o contingencias sin escenario ejecutable
+  - lifecycle acotado de sesiones y `smoke_hri_session_lifecycle.sh`
+  - corpus de lenguaje no experto y `smoke_hri_utterance_eval.sh`
+  - gate agregado `validate_hri_offline_release.sh`
 - Sigue pendiente:
-  - adaptador TTS fuera del navegador si se decide usar Piper/eSpeak/altavoz Go2
-  - mas objetos y contratiempos
-  - evaluacion de frases y sesiones con usuarios no expertos
-  - integracion visual completa de objetos generales en Gazebo/RViz
+  - altavoz Go2 solo si se valida un canal real seguro
+  - ampliar objetos o contratiempos solo ante casos de uso nuevos
   - evaluacion con usuarios no expertos
 
 ## Orden de trabajo recomendado

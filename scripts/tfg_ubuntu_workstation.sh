@@ -234,10 +234,7 @@ smoke_voice_nav2_bank() (
 
 smoke_workstation() {
   require_ubuntu_native
-  run_step "smoke_hri_contract_integrity" "$repo_root/scripts/smoke_hri_contract_integrity.sh"
-  run_step "smoke_hri_dialogue_scenarios" "$repo_root/scripts/smoke_hri_dialogue_scenarios.sh"
-  run_step "smoke_hri_dialogue_playbooks" "$repo_root/scripts/smoke_hri_dialogue_playbooks.sh"
-  run_step "smoke_hri_baseline" "$repo_root/scripts/smoke_hri_baseline.sh"
+  run_step "validate_hri_offline_release" "$repo_root/scripts/validate_hri_offline_release.sh"
   run_step "smoke_rosbag_chatter" smoke_rosbag_chatter
   run_step "smoke_aruco_basic" "$repo_root/scripts/smoke_aruco_basic.sh" --show-marker
   run_step "smoke_moveit_basic_headless" "$repo_root/scripts/smoke_moveit_basic.sh" --timeout "$smoke_timeout"
