@@ -383,6 +383,23 @@ def test_hri_contract_audit_reports_complete_playbook_coverage(tmp_path: Path) -
     assert all(payload["readiness_checks"].values())
 
 
+def test_dialogue_session_health_exposes_bounded_lifecycle_policy(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/dialogue-session-health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.dialogue-session-lifecycle-v1"
+    assert payload["active_sessions"] == 0
+    assert payload["max_sessions"] == 64
+    assert payload["idle_timeout_s"] == 900.0
+    assert payload["policy"]["pending_candidates"] == "expire_with_idle_session"
+    assert payload["policy"]["safety_locked_sessions"] == "never_expire_automatically"
+
+
 def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 

@@ -1080,6 +1080,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
         "linked_endpoints": {
             "action_contract": "/api/action-contract",
             "dialogue_execute": "/api/dialogue-execute",
+            "dialogue_session_health": "/api/dialogue-session-health",
             "semantic_frame_schema": "/api/semantic-frame-schema",
             "lab_plan": "/api/lab-plan",
             "lab_session_checklist": "/api/lab-session-checklist",
@@ -1724,6 +1725,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
             "dialogue_execute_endpoint": "/api/dialogue-execute",
+            "dialogue_session_health_endpoint": "/api/dialogue-session-health",
             "hri_contract_audit_endpoint": "/api/hri-contract-audit",
             "tts_status_endpoint": "/api/tts/status",
             "tts_speak_endpoint": "/api/tts/speak",
@@ -1801,6 +1803,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         payload = turn.to_dict()
         payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
             turn.graph_node
@@ -1827,6 +1831,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             **app.state.dialogue_manager.reset(session_id),
             "deployment_profile": _current_deployment_profile(),
         }
+
+    @app.get("/api/dialogue-session-health")
+    async def dialogue_session_health() -> dict[str, object]:
+        return app.state.dialogue_manager.lifecycle_snapshot()
 
     @app.post("/api/dialogue-execute")
     async def dialogue_execute(request: DialogueExecuteRequest) -> dict[str, object]:

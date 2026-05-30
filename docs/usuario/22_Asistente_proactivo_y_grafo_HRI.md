@@ -546,3 +546,22 @@ La evidencia rápida se genera con:
 ```bash
 ./scripts/smoke_hri_coverage_matrix.sh
 ```
+
+## Ciclo de vida de sesion
+
+La memoria corta no es ilimitada. `DialogueManager` aplica:
+
+- TTL de inactividad de 15 minutos;
+- maximo de 64 sesiones activas;
+- expiracion de candidatos pendientes junto con su sesion;
+- expulsion LRU solo para sesiones sin lock;
+- conservacion indefinida de locks de seguridad hasta reset explicito.
+
+La telemetria agregada, sin texto ni identificadores de conversacion, queda en
+`GET /api/dialogue-session-health`.
+
+Validación:
+
+```bash
+./scripts/smoke_hri_session_lifecycle.sh
+```

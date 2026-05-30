@@ -4,7 +4,8 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from time import monotonic
+from typing import Any, Callable
 
 from intent_parser import CommandAction, HighLevelCommand, RuleIntentParser
 from safety_supervisor import SafetySupervisor
@@ -25,6 +26,7 @@ class DialogueSession:
     task_history: list[dict[str, Any]] = field(default_factory=list)
     task_sequence: int = 0
     turns: int = 0
+    last_activity_monotonic: float = 0.0
 
 
 @dataclass
@@ -167,11 +169,23 @@ class DialogueManager:
         *,
         parser: RuleIntentParser | None = None,
         safety_supervisor: SafetySupervisor | None = None,
+        session_idle_timeout_s: float = 900.0,
+        max_sessions: int = 64,
+        clock: Callable[[], float] | None = None,
     ) -> None:
+        if session_idle_timeout_s <= 0:
+            raise ValueError("session_idle_timeout_s must be positive.")
+        if max_sessions <= 0:
+            raise ValueError("max_sessions must be positive.")
         self.graph = graph
         self.parser = parser or RuleIntentParser()
         self.safety_supervisor = safety_supervisor or SafetySupervisor()
+        self.session_idle_timeout_s = float(session_idle_timeout_s)
+        self.max_sessions = int(max_sessions)
+        self._clock = clock or monotonic
         self.sessions: dict[str, DialogueSession] = {}
+        self.expired_sessions_total = 0
+        self.evicted_sessions_total = 0
 
     def process_turn(self, text: str, *, session_id: str | None = None) -> DialogueTurn:
         clean_text = text.strip()
@@ -179,9 +193,7 @@ class DialogueManager:
             raise ValueError("Dialogue input cannot be empty.")
 
         resolved_session_id = session_id or "default"
-        session = self.sessions.setdefault(
-            resolved_session_id, DialogueSession(session_id=resolved_session_id)
-        )
+        session = self._get_or_create_session(resolved_session_id)
         previous_graph_node = session.graph_node
         normalized = self._normalize(clean_text)
         object_class = self._detect_object_class(normalized)
@@ -195,10 +207,12 @@ class DialogueManager:
                 detected_object_class=object_class,
                 detected_action_intent=action_intent,
             )
-            return self._attach_task_memory(session, turn)
+            result = self._attach_task_memory(session, turn)
+            self._touch_session(session)
+            return result
 
         if self._is_new_session_request(normalized):
-            session = DialogueSession(session_id=resolved_session_id)
+            session = self._new_session(resolved_session_id)
             self.sessions[resolved_session_id] = session
             return finish(self._build_idle_turn(session, previous_graph_node))
 
@@ -357,6 +371,7 @@ class DialogueManager:
         )
 
     def snapshot(self, session_id: str = "default") -> dict[str, Any]:
+        self._purge_expired_sessions()
         session = self.sessions.get(session_id)
         if session is None:
             return {
@@ -374,6 +389,7 @@ class DialogueManager:
                     DialogueSession(session_id=session_id), "idle"
                 ),
                 "turns": 0,
+                "lifecycle": self._session_lifecycle_for(None),
             }
         return {
             "session_id": session.session_id,
@@ -390,12 +406,35 @@ class DialogueManager:
             "recent_tasks": list(session.task_history[-6:]),
             "next_step_options": self._next_step_options(session, session.graph_node),
             "turns": session.turns,
+            "lifecycle": self._session_lifecycle_for(session),
         }
 
     def reset(self, session_id: str = "default") -> dict[str, Any]:
-        session = DialogueSession(session_id=session_id)
+        self._purge_expired_sessions()
+        self._make_room_for_session(session_id)
+        session = self._new_session(session_id)
         self.sessions[session_id] = session
         return self.snapshot(session_id)
+
+    def lifecycle_snapshot(self) -> dict[str, Any]:
+        self._purge_expired_sessions()
+        return {
+            "version": "2026.05.dialogue-session-lifecycle-v1",
+            "active_sessions": len(self.sessions),
+            "locked_sessions": sum(
+                1 for session in self.sessions.values() if session.safety_lock
+            ),
+            "max_sessions": self.max_sessions,
+            "idle_timeout_s": self.session_idle_timeout_s,
+            "expired_sessions_total": self.expired_sessions_total,
+            "evicted_sessions_total": self.evicted_sessions_total,
+            "policy": {
+                "idle_sessions": "expire_after_timeout",
+                "pending_candidates": "expire_with_idle_session",
+                "safety_locked_sessions": "never_expire_automatically",
+                "capacity": "evict_least_recently_used_unlocked_session_only",
+            },
+        }
 
     def record_execution(
         self,
@@ -411,6 +450,7 @@ class DialogueManager:
         Consuming the candidate prevents accidental replay from the UI.
         """
 
+        self._purge_expired_sessions()
         session = self.sessions.get(session_id)
         if session is None:
             raise ValueError("No existe esa sesion de dialogo.")
@@ -456,7 +496,69 @@ class DialogueManager:
             session.task_history = session.task_history[-10:]
             session.active_task = None if executed else closed_task
 
+        self._touch_session(session)
         return self.snapshot(session_id)
+
+    def _new_session(self, session_id: str) -> DialogueSession:
+        return DialogueSession(
+            session_id=session_id,
+            last_activity_monotonic=float(self._clock()),
+        )
+
+    def _touch_session(self, session: DialogueSession) -> None:
+        session.last_activity_monotonic = float(self._clock())
+
+    def _get_or_create_session(self, session_id: str) -> DialogueSession:
+        self._purge_expired_sessions()
+        session = self.sessions.get(session_id)
+        if session is not None:
+            return session
+        self._make_room_for_session(session_id)
+        session = self._new_session(session_id)
+        self.sessions[session_id] = session
+        return session
+
+    def _make_room_for_session(self, session_id: str) -> None:
+        if session_id in self.sessions or len(self.sessions) < self.max_sessions:
+            return
+        candidates = [
+            session for session in self.sessions.values() if not session.safety_lock
+        ]
+        if not candidates:
+            raise RuntimeError(
+                "No hay capacidad para otra sesion: todas conservan un lock de seguridad."
+            )
+        oldest = min(candidates, key=lambda session: session.last_activity_monotonic)
+        del self.sessions[oldest.session_id]
+        self.evicted_sessions_total += 1
+
+    def _purge_expired_sessions(self) -> None:
+        now = float(self._clock())
+        expired = [
+            session_id
+            for session_id, session in self.sessions.items()
+            if not session.safety_lock
+            and now - session.last_activity_monotonic >= self.session_idle_timeout_s
+        ]
+        for session_id in expired:
+            del self.sessions[session_id]
+        self.expired_sessions_total += len(expired)
+
+    def _session_lifecycle_for(self, session: DialogueSession | None) -> dict[str, Any]:
+        return {
+            "active_sessions": len(self.sessions),
+            "max_sessions": self.max_sessions,
+            "idle_timeout_s": self.session_idle_timeout_s,
+            "last_activity_age_s": (
+                None
+                if session is None
+                else max(
+                    0.0,
+                    round(float(self._clock()) - session.last_activity_monotonic, 3),
+                )
+            ),
+            "safety_lock_prevents_expiry": bool(session and session.safety_lock),
+        }
 
     def formal_state_for(self, graph_node: str) -> str:
         model = self.graph.get("formal_state_model")

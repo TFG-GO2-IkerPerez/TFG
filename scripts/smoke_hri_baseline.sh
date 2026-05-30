@@ -20,6 +20,7 @@ fi
 "$repo_root/scripts/smoke_hri_dialogue_handoff.sh" >/tmp/tfg_hri_dialogue_handoff.log
 "$repo_root/scripts/smoke_hri_semantic_schema.sh" >/tmp/tfg_hri_semantic_schema.log
 "$repo_root/scripts/smoke_hri_coverage_matrix.sh" >/tmp/tfg_hri_coverage_matrix.log
+"$repo_root/scripts/smoke_hri_session_lifecycle.sh" >/tmp/tfg_hri_session_lifecycle.log
 
 "$python_bin" - <<'PY'
 from __future__ import annotations
