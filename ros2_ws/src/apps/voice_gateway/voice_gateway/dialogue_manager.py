@@ -182,6 +182,17 @@ class DialogueManager:
                 action_intent,
             )
 
+        if self._can_apply_previous_object_context(session, action_intent):
+            return self._build_object_turn(
+                session,
+                previous_graph_node,
+                clean_text,
+                normalized,
+                str(session.target_object),
+                action_intent,
+                object_descriptor_override=session.target_descriptor,
+            )
+
         if self._is_recommendation_request(normalized):
             return self._build_recommendation_turn(session, previous_graph_node)
 
@@ -261,12 +272,16 @@ class DialogueManager:
         normalized: str,
         object_class: str,
         action_intent: str | None,
+        *,
+        object_descriptor_override: str | None = None,
     ) -> DialogueTurn:
         object_profile = self._object_profile(object_class)
         allowed_actions = list(object_profile.get("allowed_actions", []))
         blocked_actions = list(object_profile.get("blocked_actions", []))
         object_label = str(object_profile.get("label", object_class))
-        object_descriptor = self._describe_object(object_label, normalized)
+        object_descriptor = object_descriptor_override or self._describe_object(
+            object_label, normalized
+        )
         session.target_object = object_class
         session.target_descriptor = object_descriptor
 
@@ -736,6 +751,25 @@ class DialogueManager:
         if self.safety_supervisor.real_motion_enabled:
             return "HARDWARE_MICRO_LAB_PENDING"
         return "HARDWARE_SAFE_LAB"
+
+    def _can_apply_previous_object_context(
+        self, session: DialogueSession, action_intent: str | None
+    ) -> bool:
+        if not session.target_object or not action_intent:
+            return False
+        contextual_actions = {
+            "push",
+            "kick",
+            "hold",
+            "carry",
+            "photo",
+            "inspect",
+            "avoid",
+            "approach",
+            "find",
+            "press",
+        }
+        return action_intent in contextual_actions
 
     def _detect_object_class(self, normalized: str) -> str | None:
         for object_class, aliases in self._OBJECT_ALIASES.items():

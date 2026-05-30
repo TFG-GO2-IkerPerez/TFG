@@ -325,3 +325,5 @@ El campo `formal_state_model` fija el contrato que debe respetar cualquier ampli
 Tambien se tratan como conversacion segura las preguntas de capacidades (`que puedes hacer`, `explica tus capacidades`) y las recomendaciones sobre un objeto concreto (`que hago con la botella`). En ese caso el asistente no devuelve una recomendacion generica: abre el menu de affordances del objeto y conserva sus bloqueos de seguridad.
 
 Cada respuesta de `/api/dialogue-turn` expone ahora dos niveles: `graph_node` para compatibilidad operativa y `formal_state` para el estado HRI defendible en memoria, logs e interfaz. Por ejemplo, `object_affordance_menu` se presenta como `suggesting_affordances`.
+
+La memoria corta de sesion conserva `target_object` y `target_descriptor`. Asi, si el usuario dice primero `busca la botella verde` y luego `empujala`, el segundo turno hereda la botella verde y mantiene el bloqueo de empuje por fragilidad. Si el contexto era `pelota naranja`, la misma frase genera una candidata de empuje suave y confirmable.

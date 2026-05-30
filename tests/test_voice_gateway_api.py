@@ -542,6 +542,60 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["execution_ready"] is True
 
 
+def test_dialogue_turn_uses_previous_bottle_context_for_followup_push(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, busca la botella verde", "session_id": "context-bottle"},
+    )
+    assert first.status_code == 200
+
+    followup = client.post(
+        "/api/dialogue-turn",
+        json={"text": "ahora empujala", "session_id": "context-bottle"},
+    )
+
+    assert followup.status_code == 200
+    payload = followup.json()
+    assert payload["graph_node"] == "blocked_or_unknown"
+    assert payload["formal_state"] == "blocked_by_safety"
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "bottle"
+    assert payload["object_descriptor"] == "botella verde"
+    assert "push" in payload["object_blocked_actions"]
+
+
+def test_dialogue_turn_uses_previous_ball_context_for_followup_push(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, busca la pelota naranja", "session_id": "context-ball"},
+    )
+    assert first.status_code == 200
+
+    followup = client.post(
+        "/api/dialogue-turn",
+        json={"text": "ahora empujala", "session_id": "context-ball"},
+    )
+
+    assert followup.status_code == 200
+    payload = followup.json()
+    assert payload["graph_node"] == "manipulation_confirm"
+    assert payload["formal_state"] == "confirming_action"
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "ball"
+    assert payload["object_descriptor"] == "pelota naranja"
+    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+
+
 def test_dialogue_turn_confirms_previous_candidate_without_executing(
     tmp_path: Path,
 ) -> None:

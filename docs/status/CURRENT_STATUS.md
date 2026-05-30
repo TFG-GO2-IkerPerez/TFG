@@ -67,6 +67,7 @@ Estado revisado el **2026-05-29**.
 - `config/hri/proactive_assistant_graph.json` ya expone los estados formales del supergrafo HRI (`asking_goal`, `understanding_task`, `object_reached`, `recovering`, `emergency_stopped`, etc.) con alias a los estados operativos estables y un `formal_state_model` validado por tests,
 - el dialogo ya distingue preguntas de capacidades y recomendaciones sobre objetos concretos: `que hago con la botella` usa affordances de botella y no cae en recomendacion generica,
 - `/api/dialogue-turn`, `/api/dialogue-state` y la UI muestran `formal_state` ademas de `graph_node`, separando estado HRI defendible de nodo operativo interno,
+- la memoria corta de sesion ya permite seguimientos pronominales seguros: `busca la botella verde` + `empujala` conserva objeto y bloquea por affordance,
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,

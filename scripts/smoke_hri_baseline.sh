@@ -105,6 +105,9 @@ expect(object_recommendation["object_class"] == "bottle", "recomendacion sobre b
 expect(object_recommendation["formal_state"] == "suggesting_affordances", "botella no expone estado formal de affordances")
 expect(object_recommendation["candidate_action"] == "object_affordance_menu", "botella no abre menu de affordances")
 expect("push" in object_recommendation["object_blocked_actions"], "botella no mantiene push bloqueado")
+object_followup = sim.post("/api/dialogue-turn", json={"text": "ahora empujala", "session_id": "baseline-object-rec"}).json()
+expect(object_followup["object_class"] == "bottle", "seguimiento contextual no conserva botella")
+expect(object_followup["blocked"] is True, "seguimiento contextual de botella no bloquea push")
 
 bottle = sim.post("/api/dialogue-turn", json={"text": "robot, empuja la botella verde", "session_id": "baseline-bottle"}).json()
 expect(bottle["blocked"] is True, "empujar botella debe bloquearse")
