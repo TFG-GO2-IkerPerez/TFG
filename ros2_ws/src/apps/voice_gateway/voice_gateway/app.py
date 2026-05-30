@@ -579,6 +579,22 @@ def _load_proactive_assistant_graph() -> dict[str, object]:
     return graph
 
 
+def _load_dialogue_playbooks() -> dict[str, object]:
+    playbook_path = _find_repo_root() / "config" / "hri" / "dialogue_playbooks.json"
+    try:
+        with playbook_path.open("r", encoding="utf-8") as handle:
+            playbooks = json.load(handle)
+    except FileNotFoundError:
+        return {
+            "version": "missing",
+            "purpose": "dialogue playbooks missing",
+            "path": str(playbook_path),
+            "scenarios": [],
+        }
+    playbooks["path"] = str(playbook_path)
+    return playbooks
+
+
 def _assistant_suggestions(
     graph: dict[str, object], request: AssistantSuggestionRequest
 ) -> dict[str, object]:
@@ -815,6 +831,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.mode_name = mode_name
     app.state.environment_state = environment_state
     app.state.assistant_graph = _load_proactive_assistant_graph()
+    app.state.dialogue_playbooks = _load_dialogue_playbooks()
     app.state.dialogue_manager = DialogueManager(
         app.state.assistant_graph,
         parser=parser,
@@ -923,6 +940,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "assistant_graph_endpoint": "/api/assistant-graph",
             "assistant_capabilities_endpoint": "/api/assistant-capabilities",
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
+            "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
             "tts_status_endpoint": "/api/tts/status",
             "tts_speak_endpoint": "/api/tts/speak",
@@ -950,6 +968,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         request: AssistantSuggestionRequest,
     ) -> dict[str, object]:
         return _assistant_suggestions(app.state.assistant_graph, request)
+
+    @app.get("/api/dialogue-playbooks")
+    async def dialogue_playbooks() -> dict[str, object]:
+        playbooks = app.state.dialogue_playbooks
+        return {
+            **playbooks,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+        }
 
     @app.post("/api/dialogue-turn")
     async def dialogue_turn(request: DialogueTurnRequest) -> dict[str, object]:

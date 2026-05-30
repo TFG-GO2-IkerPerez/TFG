@@ -271,6 +271,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
+    assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
@@ -396,6 +397,31 @@ def test_assistant_capabilities_endpoint_crosses_objects_actions_and_profiles(
         item for item in groups["safety"]["actions"] if item["action"] == "stop"
     )
     assert stop_action["profiles"]["lab_safe"].startswith("permitido")
+
+
+def test_dialogue_playbooks_endpoint_exposes_executable_conversations(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/dialogue-playbooks")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.hri-dialogue-playbooks-v1"
+    assert payload["current"]["deployment_profile"] == "SIMULATION"
+    scenario_ids = {item["id"] for item in payload["scenarios"]}
+    assert {
+        "button_press_is_blocked",
+        "box_pick_is_blocked",
+        "charging_station_requires_confirmation",
+        "hardware_safe_lab_keeps_motion_blocked",
+    } <= scenario_ids
+    for scenario in payload["scenarios"]:
+        assert scenario["turns"]
+        for turn in scenario["turns"]:
+            assert turn["text"]
+            assert turn["expect"]
 
 
 def test_assistant_suggestions_respect_object_affordances(tmp_path: Path) -> None:

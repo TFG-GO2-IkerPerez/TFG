@@ -365,3 +365,11 @@ El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas 
 - perfil `HARDWARE_SAFE_LAB` con movimiento reconocido pero bloqueado.
 
 Estos playbooks se ejecutan con `scripts/smoke_hri_dialogue_playbooks.sh`. Sirven como contrato de producto para ampliar el asistente sin depender de un modelo real ni de prompts no verificables.
+
+Tambien estan disponibles desde el gateway:
+
+```bash
+curl http://127.0.0.1:8000/api/dialogue-playbooks
+```
+
+Ese endpoint permite que la interfaz, una presentacion o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
