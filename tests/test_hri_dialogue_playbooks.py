@@ -62,6 +62,7 @@ def assert_expectations(payload: dict[str, Any], expect: dict[str, Any]) -> None
         "blocked",
         "object_class",
         "candidate_action",
+        "candidate_command_text",
         "contingency",
     }
     for field in direct_fields:
@@ -80,11 +81,34 @@ def assert_expectations(payload: dict[str, Any], expect: dict[str, Any]) -> None
         safety = payload.get("safety")
         assert safety and safety.get("allowed") is expect["safety_allowed"], payload
 
+    if "safety_requires_confirmation" in expect:
+        safety = payload.get("safety")
+        assert (
+            safety
+            and safety.get("requires_confirmation")
+            is expect["safety_requires_confirmation"]
+        ), payload
+
     if "suggested_contains" in expect:
         assert expect["suggested_contains"] in payload.get("suggested_replies", [])
 
     if "reason_contains" in expect:
         assert expect["reason_contains"] in str(payload.get("reason", "")).lower()
+
+    if "spoken_contains" in expect:
+        assert (
+            expect["spoken_contains"] in str(payload.get("spoken_response", "")).lower()
+        )
+
+    if "object_allowed_contains" in expect:
+        assert expect["object_allowed_contains"] in payload.get(
+            "object_allowed_actions", []
+        )
+
+    if "object_blocked_contains" in expect:
+        assert expect["object_blocked_contains"] in payload.get(
+            "object_blocked_actions", []
+        )
 
 
 def test_dialogue_playbooks_are_well_formed() -> None:
@@ -98,6 +122,12 @@ def test_dialogue_playbooks_are_well_formed() -> None:
         "marker_not_visible_contingency",
         "occupied_path_blocks_motion",
         "person_photo_requires_consent",
+        "button_press_is_blocked",
+        "box_pick_is_blocked",
+        "charging_station_requires_confirmation",
+        "candidate_can_be_cancelled",
+        "stop_command_is_always_available",
+        "ambiguous_perception_requests_clarification",
         "hardware_safe_lab_keeps_motion_blocked",
     } <= scenario_ids
     for scenario in playbooks["scenarios"]:
