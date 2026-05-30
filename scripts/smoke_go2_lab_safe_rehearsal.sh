@@ -75,6 +75,31 @@ expect(
     contract["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith("blocked"),
     "HARDWARE_SAFE_LAB no bloquea movimiento base",
 )
+expect(
+    contract["semantic_frame_schema_endpoint"] == "/api/semantic-frame-schema",
+    "contrato sin semantic-frame-schema",
+)
+
+runtime_contract = client.get("/api/runtime-contract").json()
+expect(
+    runtime_contract["safety_boundary"]["hardware_motion_default"] == "blocked",
+    "runtime-contract no bloquea hardware por defecto",
+)
+
+hri_audit = client.get("/api/hri-contract-audit").json()
+expect(hri_audit["ready"] is True, "matriz HRI no esta lista")
+expect(
+    hri_audit["playbook_coverage"]["missing_object_classes"] == [],
+    "hay objetos HRI sin playbook",
+)
+
+session_health = client.get("/api/dialogue-session-health").json()
+expect(session_health["max_sessions"] == 64, "lifecycle de dialogo sin limite esperado")
+expect(
+    session_health["policy"]["safety_locked_sessions"]
+    == "never_expire_automatically",
+    "los locks de seguridad podrian caducar automaticamente",
+)
 
 checklist = client.get("/api/lab-session-checklist").json()
 stage_ids = {item["id"] for item in checklist["stages"]}

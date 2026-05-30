@@ -159,3 +159,13 @@ Robot real inicial:
 - si todo esta validado, pasa a micro-movimientos acotados.
 
 Esta frontera evita que una conversacion convincente se confunda con permisos reales de hardware.
+Antes de sacar el kit o conectar el Go2, ejecutar:
+
+```bash
+cd ~/TFG/TFG
+./scripts/go2_lab_day.sh prepare
+```
+
+Este comando valida la release HRI offline, ensaya `HARDWARE_SAFE_LAB` sin
+robot y genera los assets locales. La sesion presencial completa empieza con
+`./scripts/go2_lab_day.sh session --interface enp2s0`.

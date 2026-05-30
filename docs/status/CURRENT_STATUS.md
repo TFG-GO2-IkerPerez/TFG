@@ -93,6 +93,7 @@ Estado revisado el **2026-05-30**.
 - `DialogueManager` limita sesiones activas, caduca contexto inactivo y candidatos antiguos, conserva locks de seguridad hasta reset explicito y expone telemetria agregada en `/api/dialogue-session-health`; `smoke_hri_session_lifecycle.sh` valida la politica sin robot,
 - `config/hri/non_expert_utterance_corpus.json` separa evaluacion linguistica de playbooks funcionales; `smoke_hri_utterance_eval.sh` exige tasa `1.0` y genera un informe JSON fuera del repo,
 - `validate_hri_offline_release.sh` agrupa contratos JSON, `git diff --check`, suite Python, baseline HRI y TTS en un unico gate sin robot ni GUI; deja logs y resumen JSON/TXT bajo `var/hri_offline_release/`,
+- `go2_lab_day.sh session` exige el gate HRI offline antes de preflight Ethernet/CycloneDDS, readiness real read-only y panel seguro; `run_go2_lab_safe_voice.sh` tambien lo ejecuta por defecto si se invoca directamente,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
 - `scripts/smoke_lab_voice_cheatsheet.sh` valida que las frases de laboratorio seguro, bloqueadas y solo-simulacion siguen alineadas con el parser y `SafetySupervisor`,
 - `scripts/smoke_runtime_contract.sh` valida sin robot los perfiles `SIMULATION`, `HARDWARE_SAFE_LAB` y `HARDWARE_MICRO_LAB_PENDING`; incluso con `TFG_GO2_REAL_MOTION_ENABLE=1`, el runtime real sigue bloqueando movimiento hasta homologar el adaptador Unitree,

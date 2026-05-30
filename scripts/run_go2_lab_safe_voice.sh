@@ -8,6 +8,7 @@ open_browser="yes"
 gui="yes"
 run_preflight="yes"
 run_probe="yes"
+run_offline_release="yes"
 open_ufw="yes"
 port="8000"
 
@@ -24,6 +25,7 @@ Opciones:
   --no-preflight                  No reconfigura IP/DDS; usa entorno actual.
   --no-probe                      No ejecuta probe_go2_observability.
   --no-open-ufw                   No intenta abrir multicast UFW.
+  --skip-offline-release          Omite gate HRI offline solo si un wrapper ya lo ejecuto.
 
 Modo:
   LABORATORIO SEGURO. La interfaz de voz queda en TFG_TARGET_MODE=HARDWARE,
@@ -62,6 +64,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-open-ufw)
       open_ufw="no"
+      shift
+      ;;
+    --skip-offline-release)
+      run_offline_release="no"
       shift
       ;;
     -h|--help)
@@ -140,6 +146,15 @@ echo
 
 "$repo_root/scripts/stop_go2_lab_safe_voice.sh" >/dev/null 2>&1 || true
 "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+
+if [[ "$run_offline_release" == "yes" ]]; then
+  echo "[TFG] Gate HRI offline previo..."
+  "$repo_root/scripts/validate_hri_offline_release.sh" \
+    >"$log_dir/hri_offline_release.log" 2>&1
+  echo "[PASS] Gate HRI offline validado."
+else
+  echo "[TFG] Gate HRI offline ya ejecutado por wrapper superior."
+fi
 
 if [[ "$run_preflight" == "yes" ]]; then
   preflight_args=(--interface "$interface")

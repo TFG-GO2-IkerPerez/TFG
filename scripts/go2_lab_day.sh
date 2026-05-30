@@ -24,6 +24,7 @@ Uso:
 
 Comandos:
   prepare             Ensayo sin robot + marcadores/checklist locales.
+  offline-release     Valida toda la capa HRI sin robot ni GUI.
   rehearsal           Valida HARDWARE_SAFE_LAB sin robot conectado.
   assets              Genera ArUco/checklist locales.
   preflight           Configura Ethernet/DDS y comprueba discovery basico.
@@ -106,6 +107,11 @@ run_assets() {
   "$repo_root/scripts/prepare_go2_lab_safe_assets.sh"
 }
 
+run_offline_release() {
+  phase "Gate HRI offline"
+  "$repo_root/scripts/validate_hri_offline_release.sh"
+}
+
 run_rehearsal() {
   phase "Ensayo seguro sin robot"
   "$repo_root/scripts/smoke_go2_lab_safe_rehearsal.sh"
@@ -169,11 +175,15 @@ run_status() {
 
 case "$command_name" in
   prepare)
+    run_offline_release
     run_rehearsal
     run_assets
     ;;
   rehearsal)
     run_rehearsal
+    ;;
+  offline-release)
+    run_offline_release
     ;;
   assets)
     run_assets
@@ -188,10 +198,11 @@ case "$command_name" in
     run_voice
     ;;
   session)
+    run_offline_release
     run_preflight
     run_static_readiness
     phase "Arrancando voz segura sin repetir preflight"
-    session_voice_args=(--interface "$interface" --backend "$backend" --no-preflight)
+    session_voice_args=(--interface "$interface" --backend "$backend" --no-preflight --skip-offline-release)
     if [[ "$headless" == "yes" ]]; then
       session_voice_args+=(--headless)
     elif [[ "$open_browser" == "no" ]]; then

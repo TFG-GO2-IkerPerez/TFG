@@ -311,3 +311,22 @@ ros2 node list | tee var/go2_ethernet_logs/nodes-confirmed.txt
 ```
 
 Si alguno de esos topicos no existe, no pasa nada: graba solo los que existan y deja el log de `probe_go2_observability.sh`.
+## Gate obligatorio antes de la sesion
+
+La entrada recomendada ejecuta primero toda la validacion HRI offline:
+
+```bash
+cd ~/TFG/TFG
+./scripts/go2_lab_day.sh session --interface enp2s0
+```
+
+`go2_lab_day.sh session` encadena:
+
+1. `validate_hri_offline_release.sh`;
+2. preflight Ethernet/CycloneDDS;
+3. auditoria real de solo lectura;
+4. panel de voz `HARDWARE_SAFE_LAB`.
+
+El wrapper directo `run_go2_lab_safe_voice.sh` tambien ejecuta el gate por
+defecto. La opcion `--skip-offline-release` existe solo para wrappers que ya lo
+hayan completado en esa misma secuencia.
