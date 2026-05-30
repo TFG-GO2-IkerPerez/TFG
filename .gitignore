@@ -64,6 +64,8 @@ var/go2_lab_safe/*
 !var/go2_lab_safe/.gitkeep
 var/hri_offline_release/*
 !var/hri_offline_release/.gitkeep
+var/hri_phase_audit/*
+!var/hri_phase_audit/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*
