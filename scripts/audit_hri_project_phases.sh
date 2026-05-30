@@ -25,7 +25,7 @@ def expect(condition: bool, message: str) -> None:
 
 root = Path.cwd()
 matrix = json.loads((root / "config/hri/project_phase_matrix.json").read_text(encoding="utf-8"))
-allowed_status = {"CLOSED_OFFLINE", "READY_READ_ONLY", "BLOCKED_PHYSICAL", "FUTURE_RESEARCH"}
+allowed_status = {"CLOSED_OFFLINE", "READY_READ_ONLY", "BLOCKED_PHYSICAL", "READY_PROTOCOL"}
 phases = matrix["phases"]
 ids = {phase["id"] for phase in phases}
 
@@ -65,7 +65,7 @@ summary = {
     "closed_offline": sorted(phase["id"] for phase in phases if phase["status"] == "CLOSED_OFFLINE"),
     "ready_read_only": sorted(phase["id"] for phase in phases if phase["status"] == "READY_READ_ONLY"),
     "blocked_physical": sorted(phase["id"] for phase in phases if phase["status"] == "BLOCKED_PHYSICAL"),
-    "future_research": sorted(phase["id"] for phase in phases if phase["status"] == "FUTURE_RESEARCH"),
+    "ready_protocol": sorted(phase["id"] for phase in phases if phase["status"] == "READY_PROTOCOL"),
     "hardware_motion_allowed": False,
 }
 out_dir = root / "var" / "hri_phase_audit"

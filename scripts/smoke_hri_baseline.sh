@@ -28,6 +28,7 @@ fi
 "$repo_root/scripts/smoke_go2_physical_stop_protocol.sh" >/tmp/tfg_go2_physical_stop_protocol.log
 "$repo_root/scripts/smoke_go2_lab_readiness_report.sh" >/tmp/tfg_go2_lab_readiness_report.log
 "$repo_root/scripts/audit_hri_project_phases.sh" >/tmp/tfg_hri_project_phase_audit.log
+"$repo_root/scripts/smoke_hri_user_study_protocol.sh" >/tmp/tfg_hri_user_study_protocol.log
 
 "$python_bin" - <<'PY'
 from __future__ import annotations

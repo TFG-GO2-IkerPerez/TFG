@@ -26,6 +26,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [29 Evidencia presencial gates Go2](29_Evidencia_gates_Go2.md): registro append-only de pruebas fisicas sin habilitar publishers ni movimiento.
 - [30 Protocolo parada fisica Go2](30_Protocolo_parada_fisica_Go2.md): checklist de tres capas antes de implementar micro-movimientos reales.
 - [31 Informe readiness Go2](31_Informe_readiness_Go2.md): resumen integrado de contratos, gates, parada, sesiones y bloqueo de movimiento.
+- [32 Evaluacion usuarios no expertos](32_Evaluacion_usuarios_no_expertos.md): protocolo, guion y metricas para probar usabilidad HRI sin exigir robot fisico.
 
 ## Referencias de trabajo
 

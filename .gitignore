@@ -66,6 +66,8 @@ var/hri_offline_release/*
 !var/hri_offline_release/.gitkeep
 var/hri_phase_audit/*
 !var/hri_phase_audit/.gitkeep
+var/hri_user_study/*
+!var/hri_user_study/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/wheels/*

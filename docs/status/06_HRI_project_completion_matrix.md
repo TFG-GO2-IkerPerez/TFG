@@ -23,7 +23,7 @@ Validacion:
 - `CLOSED_OFFLINE`: reencuadre, baseline, grafo HRI, ontologia, router cerrado y simulacion Nav2.
 - `READY_READ_ONLY`: Go2 real en laboratorio seguro, solo observabilidad y voz bloqueada para movimiento.
 - `BLOCKED_PHYSICAL`: micro-movimiento real, vision real, D1/MoveIt y navegacion con mapa real.
-- `FUTURE_RESEARCH`: evaluacion con usuarios no expertos y memoria final.
+- `READY_PROTOCOL`: evaluacion con usuarios no expertos preparada; falta ejecutar con participantes.
 
 La matriz fuerza `hardware_motion_allowed=false` mientras no existan evidencias
 presenciales y adaptador validado.

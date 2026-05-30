@@ -105,3 +105,4 @@
 - generar `go2_lab_day.sh stop-protocol`, identificar la parada fisica/vendor con profesores y no confundir `go2_lab_day.sh stop` con un E-stop fisico homologado,
 - ejecutar `go2_lab_day.sh review` antes de cada sesion real para confirmar `physical_motion_allowed=false`, estado de gates y siguiente paso presencial,
 - usar `audit_hri_project_phases.sh` para explicar que fases estan cerradas offline y que fases reales siguen bloqueadas por validacion fisica,
+- preparar el estudio con `prepare_hri_user_study_pack.sh` y ejecutar sesiones anonimas con 3-5 usuarios no expertos cuando la demo estable este disponible,

@@ -159,13 +159,15 @@
     {
       "id": "F11_user_study_and_final_report",
       "title": "Evaluacion con usuarios no expertos y memoria final",
-      "status": "FUTURE_RESEARCH",
-      "blocking_condition": "requires stable lab workflow and participants",
+      "status": "READY_PROTOCOL",
+      "blocking_condition": "requires participants and final report execution",
       "evidence": [
-        "docs/usuario/23_Roadmap_final_asistente_laboratorio.md"
+        "config/hri/non_expert_user_study_protocol.json",
+        "docs/usuario/32_Evaluacion_usuarios_no_expertos.md",
+        "./scripts/prepare_hri_user_study_pack.sh"
       ],
       "validation": [
-        "future user study protocol"
+        "./scripts/smoke_hri_user_study_protocol.sh"
       ]
     }
   ]
