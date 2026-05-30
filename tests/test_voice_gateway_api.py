@@ -85,6 +85,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Comprobando Piper local / navegador" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
+    assert "Resumen sesion laboratorio" in html
     assert "Checklist sesion Go2 real" in html
     assert "Kit portable de interaccion" in html
     assert "Capacidades del asistente" in html
@@ -92,6 +93,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "data-command" in html
     assert "/api/lab-interaction-kit" in html
     assert "/api/lab-session-checklist" in html
+    assert "/api/lab-day-brief" in html
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
@@ -276,6 +278,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
     assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"
+    assert payload["lab_day_brief_endpoint"] == "/api/lab-day-brief"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -1050,6 +1053,26 @@ def test_lab_session_checklist_endpoint_guides_real_go2_session(
     assert "robot para" in observability_stage["voice"]
     assert payload["linked_endpoints"]["interaction_kit"] == "/api/lab-interaction-kit"
     assert "rosbag de observabilidad" in payload["evidence"]
+
+
+def test_lab_day_brief_endpoint_exposes_presentation_flow(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-day-brief")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.go2-lab-day-brief-v1"
+    assert (
+        payload["launch_commands"]["before_robot"] == "./scripts/go2_lab_day.sh prepare"
+    )
+    assert payload["launch_commands"]["stop"] == "./scripts/go2_lab_day.sh stop"
+    assert payload["current"]["deployment_profile"] == "SIMULATION"
+    assert "no Nav2 real sin mapa y geofence medidos" in payload["hard_limits"]
+    assert "robot para" in payload["first_voice_script"]
+    flow_ids = {item["id"] for item in payload["presentation_flow"]}
+    assert {"framing", "safe_real_profile", "portable_objects", "evidence"} <= flow_ids
+    assert payload["linked_endpoints"]["checklist"] == "/api/lab-session-checklist"
 
 
 def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:

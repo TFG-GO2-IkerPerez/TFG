@@ -722,6 +722,64 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
     ],
 }
 
+LAB_DAY_BRIEF: dict[str, object] = {
+    "version": "2026.05.go2-lab-day-brief-v1",
+    "title": "Sesion Go2 real: asistente HRI general de laboratorio",
+    "principle": "mismo grafo HRI que simulacion, pero perfil real seguro y sin rutas grandes hasta validar hardware",
+    "launch_commands": {
+        "before_robot": "./scripts/go2_lab_day.sh prepare",
+        "with_robot_preflight": "./scripts/go2_lab_day.sh preflight --interface enp2s0",
+        "with_robot_readonly": "./scripts/go2_lab_day.sh static-readiness --interface enp2s0",
+        "safe_voice": "./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper",
+        "full_safe_session": "./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper",
+        "stop": "./scripts/go2_lab_day.sh stop",
+    },
+    "presentation_flow": [
+        {
+            "id": "framing",
+            "say": (
+                "El proyecto ya no es un robot de seguridad; es una capa HRI "
+                "para que una persona no experta use un robot de laboratorio."
+            ),
+            "show": "panel /demo, contrato de acciones y grafo HRI",
+            "success": "el usuario entiende que el LLM no controla el robot; controla el grafo cerrado",
+        },
+        {
+            "id": "safe_real_profile",
+            "say": "En robot real empezamos en HARDWARE_SAFE_LAB: observabilidad y dialogo, movimiento bloqueado.",
+            "show": "Checklist sesion Go2 real y boton PARADA EXTREMA",
+            "success": "micro-movimientos reconocidos pero bloqueados",
+        },
+        {
+            "id": "portable_objects",
+            "say": "El robot diferencia objetos simples: pelota, cubo blando, cono, botella, vaso y marcador.",
+            "show": "Kit portable de interaccion y auditoria HRI",
+            "success": "bloquea empujar botella/vaso y propone opciones seguras con pelota o cubo blando",
+        },
+        {
+            "id": "evidence",
+            "say": "Cada sesion deja logs, rosbag o capturas para revisar con trazabilidad.",
+            "show": "var/go2_lab_safe, /api/hri-contract-audit y /api/activity/recent",
+            "success": "existe evidencia sin tocar memoria interna del robot",
+        },
+    ],
+    "first_voice_script": [
+        "robot, estado",
+        "robot, saca una foto",
+        "robot, inspecciona el marcador 23",
+        "robot, busca la pelota naranja",
+        "robot, empuja la botella",
+        "robot, avanza 20 centimetros",
+        "robot para",
+    ],
+    "hard_limits": [
+        "no Nav2 real sin mapa y geofence medidos",
+        "no brazo D1 real sin MoveIt/D1 validado",
+        "no empujar objetos fragiles",
+        "no activar TFG_GO2_REAL_MOTION_ENABLE en primera bateria",
+    ],
+}
+
 
 def _current_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
@@ -1243,6 +1301,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "lab_plan_endpoint": "/api/lab-plan",
             "lab_interaction_kit_endpoint": "/api/lab-interaction-kit",
             "lab_session_checklist_endpoint": "/api/lab-session-checklist",
+            "lab_day_brief_endpoint": "/api/lab-day-brief",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1421,6 +1480,25 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "interaction_kit": "/api/lab-interaction-kit",
                 "contract_audit": "/api/hri-contract-audit",
                 "dialogue": "/api/dialogue-turn",
+            },
+        }
+
+    @app.get("/api/lab-day-brief")
+    async def lab_day_brief() -> dict[str, object]:
+        return {
+            **LAB_DAY_BRIEF,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "linked_endpoints": {
+                "checklist": "/api/lab-session-checklist",
+                "lab_plan": "/api/lab-plan",
+                "interaction_kit": "/api/lab-interaction-kit",
+                "contract_audit": "/api/hri-contract-audit",
+                "activity": "/api/activity/recent",
             },
         }
 

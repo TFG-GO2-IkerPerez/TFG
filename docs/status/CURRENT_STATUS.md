@@ -80,6 +80,7 @@ Estado revisado el **2026-05-30**.
 - `/api/hri-contract-audit` expone una auditoria viva de acciones por perfil (`SIMULATION`, `lab_safe`, `lab_micro`), matriz de affordances por objeto y cobertura de ejemplos/perfiles,
 - `/api/lab-interaction-kit` expone el kit fisico portable recomendado para laboratorio real: objetos, clase HRI, fase de uso, comandos de voz, acciones iniciales y acciones futuras tras validacion,
 - `/api/lab-session-checklist` expone la sesion Go2 real guiada por fases: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado,
+- `/api/lab-day-brief` expone el guion compacto de sesion: comandos de lanzamiento, discurso para profesores, limites duros y primera bateria de frases de voz,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
 - `scripts/go2_lab_day.sh` unifica la jornada real en subcomandos seguros: `prepare`, `rehearsal`, `assets`, `preflight`, `static-readiness`, `voice`, `session`, `status` y `stop`,
 - las recomendaciones proactivas (`que puedes hacer`, `recomiendame una tarea`) ya priorizan objetos simples del kit portable (`cubo blando`, `pelota`, `cono`) frente a tareas amplias de simulacion,

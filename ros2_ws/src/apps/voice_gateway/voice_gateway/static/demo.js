@@ -34,6 +34,7 @@ const outcomeBadge = document.getElementById("outcome-badge");
 const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
 const labPlanList = document.getElementById("lab-plan-list");
+const labDayBriefList = document.getElementById("lab-day-brief-list");
 const labKitList = document.getElementById("lab-kit-list");
 const labSessionList = document.getElementById("lab-session-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
@@ -359,6 +360,47 @@ async function refreshLabPlan() {
     <small>Imprimir grandes, verticales y sin pedir aproximacion autonoma hasta calibrar TF/camara.</small>
   `;
   labPlanList.appendChild(markerRow);
+}
+
+async function refreshLabDayBrief() {
+  if (!labDayBriefList) {
+    return;
+  }
+  const response = await fetch("/api/lab-day-brief");
+  const payload = await parseJsonResponse(response);
+  labDayBriefList.replaceChildren();
+
+  const header = document.createElement("article");
+  header.className = "lab-plan-item lab-plan-current";
+  header.innerHTML = `
+    <span>${payload.current?.deployment_profile || "SIMULATION"} | ${payload.version || "brief"}</span>
+    <strong>${payload.title || "Sesion laboratorio"}</strong>
+    <small>${payload.principle || ""}</small>
+  `;
+  labDayBriefList.appendChild(header);
+
+  const commands = payload.launch_commands || {};
+  const commandItem = document.createElement("article");
+  commandItem.className = "lab-plan-item";
+  commandItem.innerHTML = `
+    <span>Lanzamiento recomendado</span>
+    <strong>${commands.before_robot || "./scripts/go2_lab_day.sh prepare"}</strong>
+    <small>Con robot: ${commands.full_safe_session || "./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper"}</small>
+    <small>Parada: ${commands.stop || "./scripts/go2_lab_day.sh stop"}</small>
+  `;
+  labDayBriefList.appendChild(commandItem);
+
+  (payload.presentation_flow || []).slice(0, 4).forEach((step) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    item.innerHTML = `
+      <span>${step.id || "paso"}</span>
+      <strong>${step.say || "Explicar fase"}</strong>
+      <small>Mostrar: ${step.show || "panel /demo"}</small>
+      <small>Exito: ${step.success || "fase comprendida"}</small>
+    `;
+    labDayBriefList.appendChild(item);
+  });
 }
 
 async function refreshLabInteractionKit() {
@@ -911,6 +953,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshActivity();
   await refreshEnvironment();
   await refreshLabPlan();
+  await refreshLabDayBrief();
   await refreshLabInteractionKit();
   await refreshLabSessionChecklist();
   await refreshAssistantCapabilities();
@@ -944,6 +987,7 @@ refreshHeader().catch((error) => {
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
+refreshLabDayBrief().catch(() => {});
 refreshLabInteractionKit().catch(() => {});
 refreshLabSessionChecklist().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
