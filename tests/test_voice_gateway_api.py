@@ -527,8 +527,8 @@ def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) ->
     assert payload["graph_node"] == "free_conversation"
     assert payload["blocked"] is False
     assert payload["command"] is None
-    assert "gazebo" in payload["spoken_response"].lower()
-    assert "robot, explora el laboratorio" in payload["suggested_replies"]
+    assert "cubo blando" in payload["spoken_response"].lower()
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
 
 
 def test_assistant_graph_exposes_zone_affordances(tmp_path: Path) -> None:
@@ -582,6 +582,8 @@ def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
     assert payload["command"] is None
     assert "sacar una foto" in payload["spoken_response"].lower()
     assert "robot, estado" in payload["suggested_replies"]
+    assert "robot, busca el cubo blando" in payload["suggested_replies"]
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
 
 
 def test_dialogue_turn_recommends_hardware_safe_read_only_tasks(
@@ -602,6 +604,7 @@ def test_dialogue_turn_recommends_hardware_safe_read_only_tasks(
     assert payload["command"] is None
     assert "laboratorio real seguro" in payload["spoken_response"].lower()
     assert "robot, captura camara externa" in payload["suggested_replies"]
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
     assert "robot, ve a la zona de inspeccion" not in payload["suggested_replies"]
 
 

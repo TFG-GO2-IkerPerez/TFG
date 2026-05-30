@@ -59,8 +59,8 @@ def test_non_expert_user_can_ask_capabilities_and_get_safe_options(
     assert payload["graph_node"] == "free_conversation"
     assert payload["blocked"] is False
     assert payload["command"] is None
-    assert "robot, busca la botella verde" in payload["suggested_replies"]
-    assert "robot, explora el laboratorio" in payload["suggested_replies"]
+    assert "robot, busca el cubo blando" in payload["suggested_replies"]
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
 
 
 def test_bottle_flow_keeps_context_and_blocks_followup_push(
@@ -347,6 +347,7 @@ def test_hardware_safe_profile_recommends_observability_not_navigation(
     assert recommendation["command"] is None
     assert "laboratorio real seguro" in recommendation["spoken_response"].lower()
     assert "robot, captura camara externa" in recommendation["suggested_replies"]
+    assert "robot, inspecciona el cono naranja" in recommendation["suggested_replies"]
     assert "robot, explora el laboratorio" not in recommendation["suggested_replies"]
 
     micro = preview(client, "robot, avanza 20 centimetros")

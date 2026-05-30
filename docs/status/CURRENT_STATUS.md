@@ -79,6 +79,7 @@ Estado revisado el **2026-05-30**.
 - cada turno expone `semantic_frame`: frame cerrado con intencion, objeto, accion solicitada, si requiere movimiento/contacto/percepcion, riesgo y contrato de ejecucion; esto permite explicar que el runtime no depende de un LLM controlador,
 - `/api/hri-contract-audit` expone una auditoria viva de acciones por perfil (`SIMULATION`, `lab_safe`, `lab_micro`), matriz de affordances por objeto y cobertura de ejemplos/perfiles,
 - `/api/lab-interaction-kit` expone el kit fisico portable recomendado para laboratorio real: objetos, clase HRI, fase de uso, comandos de voz, acciones iniciales y acciones futuras tras validacion,
+- las recomendaciones proactivas (`que puedes hacer`, `recomiendame una tarea`) ya priorizan objetos simples del kit portable (`cubo blando`, `pelota`, `cono`) frente a tareas amplias de simulacion,
 - las referencias ambiguas (`eso`, `alli`, `cogelo`, `haz algo con eso`) ya pasan a clarificacion segura antes de cualquier accion fisica: el asistente pide objeto/color/marcador/zona y ofrece foto o etiqueta,
 - la ontologia HRI incluye `tool/herramienta` para objetos duros o cortantes: inspeccion/foto si, uso/agarre/empuje no hasta validar D1/MoveIt,
 - la ontologia HRI ya cubre un kit portable para laboratorio de robotica, sin asumir equipamiento especial del aula: `ball`, `soft_object`, `cone`, `bottle`, `cup`, `box`, `tool`, `marker`, `person` y `unknown`,

@@ -102,7 +102,8 @@ capabilities_turn = sim.post("/api/dialogue-turn", json={"text": "explica tus ca
 expect(capabilities_turn["formal_state"] == "asking_goal", "capacidades no exponen estado formal esperado")
 expect(capabilities_turn["blocked"] is False, "capacidades no deben bloquearse")
 expect(capabilities_turn["command"] is None, "capacidades no deben generar comando ROS")
-expect("robot, explora el laboratorio" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan exploracion")
+expect("robot, busca el cubo blando" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan kit portable")
+expect("robot, inspecciona el cono naranja" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan cono portable")
 
 object_recommendation = sim.post("/api/dialogue-turn", json={"text": "que hago con la botella verde", "session_id": "baseline-object-rec"}).json()
 expect(object_recommendation["object_class"] == "bottle", "recomendacion sobre botella no usa ontologia")
@@ -125,7 +126,8 @@ expect(ball["candidate_command_text"] == "robot, avanza 20 centimetros", "pelota
 expect(ball["execution_ready"] is True, "micro-candidato simulado deberia estar listo")
 
 recommend_sim = sim.post("/api/dialogue-turn", json={"text": "recomiendame una tarea", "session_id": "baseline-rec-sim"}).json()
-expect("robot, explora el laboratorio" in recommend_sim["suggested_replies"], "simulacion no recomienda exploracion")
+expect("robot, busca el cubo blando" in recommend_sim["suggested_replies"], "simulacion no recomienda cubo blando")
+expect("robot, inspecciona el cono naranja" in recommend_sim["suggested_replies"], "simulacion no recomienda cono portable")
 
 hw = build_client("hardware", hardware=True)
 recommend_hw = hw.post("/api/dialogue-turn", json={"text": "recomiendame una tarea", "session_id": "baseline-rec-hw"}).json()

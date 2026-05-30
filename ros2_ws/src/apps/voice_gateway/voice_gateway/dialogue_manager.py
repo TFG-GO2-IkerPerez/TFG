@@ -960,15 +960,16 @@ class DialogueManager:
         if profile == "SIMULATION":
             response = (
                 "Puedo conversar contigo, explicar mis limites, dar estado, sacar fotos, "
-                "inspeccionar marcadores, navegar en Gazebo/Nav2 por puntos conocidos, "
-                "explorar el laboratorio simulado y ensayar brazo o vision como mocks etiquetados."
+                "inspeccionar marcadores, usar objetos portables como pelota, cubo blando "
+                "o cono, navegar en Gazebo/Nav2 por puntos conocidos y ensayar brazo o "
+                "vision como mocks etiquetados."
             )
             suggestions = [
                 "robot, estado",
                 "robot, saca una foto",
-                "robot, busca la botella verde",
+                "robot, busca el cubo blando",
                 "robot, empuja la pelota naranja",
-                "robot, explora el laboratorio",
+                "robot, inspecciona el cono naranja",
             ]
         else:
             response = (
@@ -1002,15 +1003,16 @@ class DialogueManager:
                 graph_node="goal_selection",
                 spoken_response=(
                     "Te recomiendo empezar por una tarea visible en simulacion: "
-                    "sacar una foto, pedir mi estado, inspeccionar una etiqueta ArUco, "
-                    "navegar a una estacion conocida o explorar el laboratorio simulado."
+                    "sacar una foto, inspeccionar el cono, buscar el cubo blando, "
+                    "empujar una pelota o navegar a una estacion conocida."
                 ),
                 suggestions=[
                     "robot, estado",
                     "robot, saca una foto",
-                    "robot, inspecciona el marcador 23",
+                    "robot, inspecciona el cono naranja",
+                    "robot, busca el cubo blando",
+                    "robot, empuja la pelota naranja",
                     "robot, ve a la zona de inspeccion",
-                    "robot, explora el laboratorio",
                 ],
             )
 
@@ -1020,16 +1022,17 @@ class DialogueManager:
             graph_node="goal_selection",
             spoken_response=(
                 "Estamos en laboratorio real seguro. Te recomiendo empezar sin movimiento: "
-                "pedir mi estado, sacar una foto, comprobar camara, grabar rosbag o probar "
-                "la parada. Los micro-movimientos se reconocen, pero siguen bloqueados hasta "
-                "validar parada real, zona fisica y adaptador Unitree."
+                "pedir mi estado, sacar una foto, inspeccionar un cono o marcador, comprobar "
+                "camara, grabar rosbag o probar la parada. Los micro-movimientos se reconocen, "
+                "pero siguen bloqueados hasta validar parada real, zona fisica y adaptador Unitree."
             ),
             suggestions=[
                 "robot, estado",
                 "robot, saca una foto",
                 "robot, captura camara externa",
+                "robot, inspecciona el cono naranja",
+                "robot, inspecciona el marcador 23",
                 "robot para",
-                "robot, avanza 20 centimetros",
             ],
         )
 

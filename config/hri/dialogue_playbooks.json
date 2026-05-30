@@ -14,7 +14,7 @@
             "formal_state": "asking_goal",
             "blocked": false,
             "command_action": null,
-            "suggested_contains": "robot, busca la botella verde"
+            "suggested_contains": "robot, busca el cubo blando"
           }
         }
       ]
