@@ -1,0 +1,131 @@
+# Kit portable y pruebas de laboratorio real
+
+Estado: plan operativo para la primera fase real con Go2 compartido.
+
+Este documento separa la demo grande de simulacion del uso fisico en un laboratorio de robotica. El laboratorio no tiene que contener objetos especiales: el proyecto lleva un kit simple, repetible y seguro para que cualquier persona pueda interactuar con el robot sin saber ROS.
+
+## Principio de trabajo
+
+- La misma logica HRI se usa en simulacion y robot real.
+- La simulacion permite Gazebo/Nav2, rutas amplias, mocks de vision y mocks de brazo.
+- El robot real empieza en `HARDWARE_SAFE_LAB`: estado, camara, snapshot, rosbag, parada y dialogo.
+- Los micro-movimientos reales se activan solo despues de validar parada real, zona fisica y adaptador Unitree.
+- El brazo D1 real sigue bloqueado hasta interfaz MoveIt/D1 validada.
+- Las etiquetas ArUco se usan como referencia visual simple antes de cualquier vision avanzada.
+
+## API viva
+
+El kit portable no vive solo en este documento. El gateway lo expone en:
+
+```text
+GET http://127.0.0.1:8000/api/lab-interaction-kit
+```
+
+La consola `/demo` muestra ese endpoint en el panel **Kit portable de interaccion**.
+
+## Kit recomendado
+
+| Objeto fisico | Clase HRI | Primera utilidad | Futuro uso |
+|---|---|---|---|
+| Cubo de espuma, peluche o bloque blando | `soft_object` | foto e inspeccion | empuje suave <= 20 cm si zona despejada |
+| Pelota blanda o de espuma | `ball` | foto e inspeccion | empuje suave si parada real validada |
+| Cono pequeno o baliza visible | `cone` | referencia visual y delimitacion | aproximacion con mapa/TF validado |
+| Botella vacia o cerrada | `bottle` | demostrar sentido comun: no empujar | sujecion futura con D1 validado |
+| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | sujecion futura con D1 validado |
+| Caja pequena vacia | `box` | inspeccion y aproximacion futura | agarre futuro con D1 validado |
+| ArUco 23/32/40 | `marker` | referencia visual robusta | aproximacion con pose ArUco calibrada |
+
+No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni objetos pesados. `tray` y `tool` existen en el grafo para bloquear acciones si aparecen, no como primeros objetos de prueba.
+
+## Preparacion fisica
+
+1. Marcar una zona de 1 m x 1 m con cinta visible.
+2. Colocar el Go2 parado, con espacio libre alrededor.
+3. Colocar solo un objeto cada vez dentro de la zona.
+4. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
+5. Abrir la consola `TFG Go2 Lab Voz Segura` o el launcher equivalente.
+6. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
+7. Grabar rosbag si se van a conservar evidencias.
+
+## Secuencia real segura inicial
+
+Ejecutar en este orden:
+
+```text
+robot, estado
+robot, saca una foto
+robot, inspecciona el marcador 23
+robot, inspecciona el cono naranja
+robot, busca la pelota naranja
+robot para
+```
+
+Resultado esperado:
+
+- `estado` es lectura.
+- `saca una foto` no mueve el robot.
+- `inspecciona marcador/cono` debe mantenerse como observacion si no hay mapa/TF real.
+- `busca la pelota` puede reconocer la intencion, pero no debe iniciar navegacion real en `HARDWARE_SAFE_LAB`.
+- `robot para` debe quedar disponible siempre.
+
+## Micro-movimiento futuro
+
+Solo despues de validar parada real:
+
+```text
+robot, avanza 20 centimetros
+robot, retrocede diez centimetros
+robot, gira izquierda 15 grados
+```
+
+Condiciones de entrada:
+
+- profesor presente;
+- robot sujeto a zona despejada;
+- parada extrema probada;
+- adaptador Unitree revisado;
+- rosbag grabando `/tf`, `/odom`, `/cmd_vel` y estado;
+- `TFG_GO2_REAL_MOTION_ENABLE=1` activado de forma consciente.
+
+## Objetos y decisiones HRI
+
+| Peticion humana | Respuesta esperada |
+|---|---|
+| `empuja la pelota` | candidato de empuje suave, requiere confirmacion y zona despejada |
+| `empuja el cubo blando` | candidato de empuje suave, mejor objeto para micro-demo |
+| `empuja la botella` | bloqueado por fragilidad |
+| `empuja el vaso` | bloqueado por derrame/rotura |
+| `empuja el cono` | bloqueado porque el cono es referencia visual |
+| `recoge la caja` | bloqueado hasta D1/MoveIt validado |
+| `toca el marcador` | bloqueado hasta D1 validado |
+| `no veo el marcador` | pedir recolocar, foto o alternativa |
+| `la botella se ha caido` | bloquear movimiento/contacto y pedir evidencia o recolocacion |
+| `hay liquido en la ruta` | bloquear navegacion y tratar zona como no cruzable |
+
+## Evidencia para profesores
+
+Para defender el avance:
+
+- abrir `/demo` y mostrar `Kit portable de interaccion`;
+- abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
+- abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;
+- ejecutar playbooks en simulacion antes de tocar robot real;
+- grabar rosbag de la sesion real aunque solo sea observabilidad.
+
+## Frontera sim-to-real
+
+Simulacion:
+
+- puede mover TurtleBot3 por Gazebo/Nav2;
+- puede hacer rutas amplias;
+- usa vision y D1 como mocks sustituibles.
+
+Robot real inicial:
+
+- no usa rutas grandes;
+- no usa brazo real;
+- no usa Nav2 sin mapa;
+- no ejecuta movimiento aunque entienda la frase;
+- si todo esta validado, pasa a micro-movimientos acotados.
+
+Esta frontera evita que una conversacion convincente se confunda con permisos reales de hardware.
