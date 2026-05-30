@@ -73,6 +73,8 @@ def test_bottle_flow_keeps_context_and_blocks_followup_push(
     assert first["object_class"] == "bottle"
     assert first["formal_state"] == "object_reached"
     assert first["blocked"] is False
+    assert first["active_task"]["object_class"] == "bottle"
+    assert first["active_task"]["object_descriptor"] == "botella verde"
 
     followup = dialogue(client, "empujala", "bottle-flow")
     assert followup["object_class"] == "bottle"
@@ -81,12 +83,15 @@ def test_bottle_flow_keeps_context_and_blocks_followup_push(
     assert followup["blocked"] is True
     assert followup["candidate_action"] == "push"
     assert followup["command"] is None
+    assert followup["active_task"]["status"] == "blocked"
+    assert followup["active_task"]["id"] == first["active_task"]["id"]
 
     alternatives = dialogue(client, "que alternativas seguras tengo", "bottle-flow")
     assert alternatives["object_class"] == "bottle"
     assert alternatives["object_descriptor"] == "botella verde"
     assert alternatives["formal_state"] == "suggesting_affordances"
     assert alternatives["blocked"] is False
+    assert alternatives["active_task"]["id"] == first["active_task"]["id"]
     assert {item["id"] for item in alternatives["next_step_options"]} >= {
         "take_snapshot",
         "report_status",
@@ -109,6 +114,7 @@ def test_ball_flow_converts_followup_push_to_bounded_candidate(
     assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
     assert followup["command"]["action"] == "move_forward"
     assert followup["safety"]["allowed"] is True
+    assert followup["active_task"]["status"] in {"ready", "awaiting_confirmation"}
     assert {item["id"] for item in followup["next_step_options"]} >= {
         "confirm_execute",
         "cancel",
@@ -219,6 +225,7 @@ def test_closed_contingencies_keep_dialogue_safe(
     assert blocked_motion["blocked"] is True
     assert blocked_motion["command"] is None
     assert blocked_motion["safety_lock"] == "emergency_or_user_discomfort"
+    assert blocked_motion["active_task"]["status"] == "emergency_locked"
     assert "reinicia conversacion" in blocked_motion["suggested_replies"]
     assert {item["id"] for item in blocked_motion["next_step_options"]} == {
         "report_status",

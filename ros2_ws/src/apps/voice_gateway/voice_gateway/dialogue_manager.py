@@ -21,6 +21,9 @@ class DialogueSession:
     safety_lock: str | None = None
     last_outcome: str | None = None
     last_reason: str | None = None
+    active_task: dict[str, Any] | None = None
+    task_history: list[dict[str, Any]] = field(default_factory=list)
+    task_sequence: int = 0
     turns: int = 0
 
 
@@ -45,6 +48,8 @@ class DialogueTurn:
     safety_lock: str | None = None
     suggested_replies: list[str] = field(default_factory=list)
     next_step_options: list[dict[str, Any]] = field(default_factory=list)
+    active_task: dict[str, Any] | None = None
+    recent_tasks: list[dict[str, Any]] = field(default_factory=list)
     safety: dict[str, Any] | None = None
     command: dict[str, Any] | None = None
 
@@ -69,6 +74,8 @@ class DialogueTurn:
             "safety_lock": self.safety_lock,
             "suggested_replies": self.suggested_replies,
             "next_step_options": self.next_step_options,
+            "active_task": self.active_task,
+            "recent_tasks": self.recent_tasks,
             "safety": self.safety,
             "command": self.command,
         }
@@ -158,125 +165,152 @@ class DialogueManager:
         object_class = self._detect_object_class(normalized)
         action_intent = self._detect_action_intent(normalized)
 
+        def finish(turn: DialogueTurn) -> DialogueTurn:
+            return self._attach_task_memory(session, turn)
+
         if self._is_new_session_request(normalized):
             session = DialogueSession(session_id=resolved_session_id)
             self.sessions[resolved_session_id] = session
-            return self._build_idle_turn(session, previous_graph_node)
+            return finish(self._build_idle_turn(session, previous_graph_node))
 
         if self._is_cancel_request(normalized):
-            return self._build_cancel_turn(session, previous_graph_node)
+            return finish(self._build_cancel_turn(session, previous_graph_node))
 
         if session.safety_lock:
             if self._is_status_request(normalized):
-                return self._build_existing_command_turn(
-                    session,
-                    previous_graph_node,
-                    "robot, estado",
-                    spoken_response=(
-                        "La parada de seguridad sigue activa. Informo estado, "
-                        "pero no reanudo ninguna accion fisica hasta reiniciar la tarea."
-                    ),
-                    graph_node="emergency_stopped",
+                return finish(
+                    self._build_existing_command_turn(
+                        session,
+                        previous_graph_node,
+                        "robot, estado",
+                        spoken_response=(
+                            "La parada de seguridad sigue activa. Informo estado, "
+                            "pero no reanudo ninguna accion fisica hasta reiniciar la tarea."
+                        ),
+                        graph_node="emergency_stopped",
+                    )
                 )
             if self._is_stop_request(normalized):
-                return self._build_existing_command_turn(
-                    session,
-                    previous_graph_node,
-                    "robot para",
-                    spoken_response=(
-                        "Parada mantenida. Las colas de accion siguen limpias y "
-                        "el asistente permanece en modo seguro."
-                    ),
-                    graph_node="emergency_stopped",
+                return finish(
+                    self._build_existing_command_turn(
+                        session,
+                        previous_graph_node,
+                        "robot para",
+                        spoken_response=(
+                            "Parada mantenida. Las colas de accion siguen limpias y "
+                            "el asistente permanece en modo seguro."
+                        ),
+                        graph_node="emergency_stopped",
+                    )
                 )
             if self._is_safe_alternative_request(normalized):
-                return self._build_safe_alternatives_turn(
+                return finish(
+                    self._build_safe_alternatives_turn(
+                        session,
+                        previous_graph_node,
+                    )
+                )
+            return finish(
+                self._build_safety_lock_turn(
                     session,
                     previous_graph_node,
+                    requested_text=clean_text,
                 )
-            return self._build_safety_lock_turn(
-                session,
-                previous_graph_node,
-                requested_text=clean_text,
             )
 
         if self._is_capability_request(normalized):
-            return self._build_capability_turn(session, previous_graph_node)
+            return finish(self._build_capability_turn(session, previous_graph_node))
 
         if self._is_safe_alternative_request(normalized):
-            return self._build_safe_alternatives_turn(session, previous_graph_node)
+            return finish(
+                self._build_safe_alternatives_turn(session, previous_graph_node)
+            )
 
         contingency = self._detect_contingency(normalized)
         if contingency == "emergency_or_user_discomfort":
-            return self._build_contingency_turn(
-                session,
-                previous_graph_node,
-                contingency,
+            return finish(
+                self._build_contingency_turn(
+                    session,
+                    previous_graph_node,
+                    contingency,
+                )
             )
 
         if self._is_stop_request(normalized):
-            return self._build_existing_command_turn(
-                session,
-                previous_graph_node,
-                clean_text,
-                spoken_response="Me detengo y dejo la tarea actual en estado seguro.",
-                graph_node="task_complete",
+            return finish(
+                self._build_existing_command_turn(
+                    session,
+                    previous_graph_node,
+                    clean_text,
+                    spoken_response="Me detengo y dejo la tarea actual en estado seguro.",
+                    graph_node="task_complete",
+                )
             )
 
         if self._is_confirmation_request(normalized):
-            return self._build_confirmation_turn(session, previous_graph_node)
+            return finish(self._build_confirmation_turn(session, previous_graph_node))
 
         if self._is_greeting_request(normalized):
-            return self._build_conversation_turn(
-                session,
-                previous_graph_node,
-                graph_node="free_conversation",
-                spoken_response=(
-                    "Hola. Soy el asistente de laboratorio del Go2 con D1. "
-                    "Puedo proponerte tareas seguras, explicar mis limites, "
-                    "tomar fotos, inspeccionar objetos marcados o preparar "
-                    "movimientos solo cuando el modo activo lo permita."
-                ),
-                suggestions=[
-                    "que puedes hacer",
-                    "recomiendame una tarea",
-                    "saca una foto",
-                    "estado",
-                ],
+            return finish(
+                self._build_conversation_turn(
+                    session,
+                    previous_graph_node,
+                    graph_node="free_conversation",
+                    spoken_response=(
+                        "Hola. Soy el asistente de laboratorio del Go2 con D1. "
+                        "Puedo proponerte tareas seguras, explicar mis limites, "
+                        "tomar fotos, inspeccionar objetos marcados o preparar "
+                        "movimientos solo cuando el modo activo lo permita."
+                    ),
+                    suggestions=[
+                        "que puedes hacer",
+                        "recomiendame una tarea",
+                        "saca una foto",
+                        "estado",
+                    ],
+                )
             )
 
         if contingency:
-            return self._build_contingency_turn(
-                session,
-                previous_graph_node,
-                contingency,
+            return finish(
+                self._build_contingency_turn(
+                    session,
+                    previous_graph_node,
+                    contingency,
+                )
             )
 
         if object_class:
-            return self._build_object_turn(
-                session,
-                previous_graph_node,
-                clean_text,
-                normalized,
-                object_class,
-                action_intent,
+            return finish(
+                self._build_object_turn(
+                    session,
+                    previous_graph_node,
+                    clean_text,
+                    normalized,
+                    object_class,
+                    action_intent,
+                )
             )
 
         if self._can_apply_previous_object_context(session, action_intent):
-            return self._build_object_turn(
-                session,
-                previous_graph_node,
-                clean_text,
-                normalized,
-                str(session.target_object),
-                action_intent,
-                object_descriptor_override=session.target_descriptor,
+            return finish(
+                self._build_object_turn(
+                    session,
+                    previous_graph_node,
+                    clean_text,
+                    normalized,
+                    str(session.target_object),
+                    action_intent,
+                    object_descriptor_override=session.target_descriptor,
+                )
             )
 
         if self._is_recommendation_request(normalized):
-            return self._build_recommendation_turn(session, previous_graph_node)
+            return finish(self._build_recommendation_turn(session, previous_graph_node))
 
-        return self._build_general_turn(session, previous_graph_node, clean_text)
+        return finish(
+            self._build_general_turn(session, previous_graph_node, clean_text)
+        )
 
     def snapshot(self, session_id: str = "default") -> dict[str, Any]:
         session = self.sessions.get(session_id)
@@ -290,6 +324,8 @@ class DialogueManager:
                 "safety_lock": None,
                 "last_outcome": None,
                 "last_reason": None,
+                "active_task": None,
+                "recent_tasks": [],
                 "next_step_options": self._next_step_options(
                     DialogueSession(session_id=session_id), "idle"
                 ),
@@ -306,6 +342,8 @@ class DialogueManager:
             "safety_lock": session.safety_lock,
             "last_outcome": session.last_outcome,
             "last_reason": session.last_reason,
+            "active_task": session.active_task,
+            "recent_tasks": list(session.task_history[-6:]),
             "next_step_options": self._next_step_options(session, session.graph_node),
             "turns": session.turns,
         }
@@ -335,6 +373,92 @@ class DialogueManager:
             "manipulating": "manipulating_mock",
         }
         return fallback.get(graph_node, graph_node)
+
+    def _attach_task_memory(
+        self, session: DialogueSession, turn: DialogueTurn
+    ) -> DialogueTurn:
+        self._remember_task_from_turn(session, turn)
+        turn.active_task = session.active_task
+        turn.recent_tasks = list(session.task_history[-6:])
+        return turn
+
+    def _remember_task_from_turn(
+        self, session: DialogueSession, turn: DialogueTurn
+    ) -> None:
+        status = self._task_status_for_turn(turn)
+        if status is None:
+            return
+
+        object_class = turn.object_class or session.target_object
+        object_descriptor = turn.object_descriptor or session.target_descriptor
+        same_context = bool(
+            session.active_task
+            and object_class
+            and session.active_task.get("object_class") == object_class
+        )
+        reusable_status = status in {
+            "context",
+            "candidate",
+            "awaiting_confirmation",
+            "ready",
+            "blocked",
+            "confirmed",
+            "emergency_locked",
+            "emergency_review",
+        }
+        if session.active_task and (same_context or reusable_status):
+            task_id = str(session.active_task["id"])
+            created_turn = int(session.active_task.get("created_turn", session.turns))
+        else:
+            session.task_sequence += 1
+            task_id = f"{session.session_id}-task-{session.task_sequence}"
+            created_turn = session.turns
+
+        record = {
+            "id": task_id,
+            "status": status,
+            "graph_node": turn.graph_node,
+            "formal_state": self.formal_state_for(turn.graph_node),
+            "object_class": object_class,
+            "object_descriptor": object_descriptor,
+            "candidate_action": turn.candidate_action or session.last_candidate_action,
+            "command_text": (
+                turn.candidate_command_text or session.last_candidate_command_text
+            ),
+            "reason": turn.reason or session.last_reason,
+            "safety_lock": turn.safety_lock or session.safety_lock,
+            "turn": session.turns,
+            "created_turn": created_turn,
+            "next_step_ids": [
+                str(item.get("id"))
+                for item in turn.next_step_options
+                if item.get("id") is not None
+            ],
+        }
+        session.active_task = record
+        session.task_history.append(dict(record))
+        session.task_history = session.task_history[-10:]
+
+    def _task_status_for_turn(self, turn: DialogueTurn) -> str | None:
+        if turn.safety_lock and turn.blocked:
+            return "emergency_locked"
+        if turn.safety_lock:
+            return "emergency_review"
+        if turn.contingency:
+            return "blocked"
+        if turn.blocked:
+            return "blocked"
+        if turn.requires_confirmation and turn.execution_ready:
+            return "awaiting_confirmation"
+        if turn.execution_ready:
+            return "ready"
+        if turn.candidate_action:
+            return "candidate"
+        if turn.object_class:
+            return "context"
+        if turn.graph_node == "task_complete":
+            return "completed"
+        return None
 
     def _build_idle_turn(
         self, session: DialogueSession, previous_graph_node: str
@@ -493,6 +617,20 @@ class DialogueManager:
     def _build_cancel_turn(
         self, session: DialogueSession, previous_graph_node: str
     ) -> DialogueTurn:
+        if session.active_task:
+            closed_task = dict(session.active_task)
+            closed_task.update(
+                {
+                    "status": "cancelled",
+                    "graph_node": "idle",
+                    "formal_state": self.formal_state_for("idle"),
+                    "reason": "cancelled_by_user",
+                    "turn": session.turns + 1,
+                }
+            )
+            session.task_history.append(closed_task)
+            session.task_history = session.task_history[-10:]
+            session.active_task = None
         session.graph_node = "idle"
         session.target_object = None
         session.target_descriptor = None

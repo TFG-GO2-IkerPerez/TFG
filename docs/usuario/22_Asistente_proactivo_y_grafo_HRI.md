@@ -375,6 +375,8 @@ Cada turno mantiene memoria corta de sesion:
 - ultima accion candidata;
 - ultimo resultado logico (`last_outcome`, `last_reason`);
 - bloqueo persistente si existe (`safety_lock`).
+- tarea activa (`active_task`) con estado, objeto, accion candidata, motivo y turno;
+- historial reciente (`recent_tasks`) para auditar bloqueos, cancelaciones y confirmaciones.
 
 Ademas, `/api/dialogue-turn` y `/api/dialogue-state` devuelven `next_step_options`. Este campo es una lista estructurada de opciones permitidas para el siguiente turno, no solo texto libre. Cada opcion incluye:
 
@@ -399,6 +401,15 @@ Ejemplo despues de una emergencia:
 Esto permite que la UI guie a una persona no experta sin inventar botones ni depender de un LLM.
 
 El usuario tambien puede pedirlo en lenguaje natural con frases como `que alternativas seguras tengo`, `que opciones tengo` o `que puedo hacer ahora`. El gestor responde usando el contexto activo: si habia una botella, ofrece acciones seguras para botella; si habia una emergencia, solo ofrece estado, parada, cancelacion o reinicio.
+
+La memoria de tarea no ejecuta el robot. Sirve para que la capa HRI pueda encadenar dialogos de forma defendible:
+
+```text
+busca la botella verde -> active_task objeto=bottle
+empujala -> misma tarea, status=blocked, motivo=botella fragil
+que alternativas seguras tengo -> misma tarea, opciones=foto/inspeccion/estado
+cancela -> tarea cerrada como cancelled y vuelta a idle
+```
 
 ## Playbooks ejecutables
 

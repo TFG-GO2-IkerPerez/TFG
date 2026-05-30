@@ -733,6 +733,8 @@ def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:
     state = client.get("/api/dialogue-state?session_id=cancel-test").json()
     assert state["last_candidate_action"] is None
     assert state["last_candidate_command_text"] is None
+    assert state["active_task"] is None
+    assert state["recent_tasks"][-1]["status"] == "cancelled"
 
 
 def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(
@@ -845,6 +847,8 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert state_payload["target_object"] == "bottle"
     assert state_payload["target_descriptor"] == "botella verde"
     assert state_payload["safety_lock"] is None
+    assert state_payload["active_task"]["object_class"] == "bottle"
+    assert state_payload["recent_tasks"]
     assert isinstance(state_payload["next_step_options"], list)
     assert state_payload["turns"] == 1
 
@@ -856,6 +860,8 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert reset_payload["target_object"] is None
     assert reset_payload["target_descriptor"] is None
     assert reset_payload["safety_lock"] is None
+    assert reset_payload["active_task"] is None
+    assert reset_payload["recent_tasks"] == []
     assert {item["id"] for item in reset_payload["next_step_options"]} >= {
         "report_status",
         "take_snapshot",
@@ -876,6 +882,7 @@ def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
     assert emergency_payload["formal_state"] == "emergency_stopped"
     assert emergency_payload["safety_lock"] == "emergency_or_user_discomfort"
     assert emergency_payload["command"] is None
+    assert emergency_payload["active_task"]["status"] == "emergency_locked"
     assert {item["id"] for item in emergency_payload["next_step_options"]} == {
         "report_status",
         "stop",
@@ -903,6 +910,7 @@ def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
     state = client.get("/api/dialogue-state?session_id=lock-test")
     assert state.status_code == 200
     assert state.json()["safety_lock"] == "emergency_or_user_discomfort"
+    assert state.json()["active_task"]["status"] == "emergency_locked"
     assert {item["id"] for item in state.json()["next_step_options"]} == {
         "report_status",
         "stop",
