@@ -104,3 +104,4 @@
 - grabar la evidencia DDS real con `go2_lab_day.sh record-readonly`; selecciona solo observabilidad visible declarada en el manifiesto y excluye `/arm_Command` y APIs de control,
 - generar `go2_lab_day.sh stop-protocol`, identificar la parada fisica/vendor con profesores y no confundir `go2_lab_day.sh stop` con un E-stop fisico homologado,
 - ejecutar `go2_lab_day.sh review` antes de cada sesion real para confirmar `physical_motion_allowed=false`, estado de gates y siguiente paso presencial,
+- usar `audit_hri_project_phases.sh` para explicar que fases estan cerradas offline y que fases reales siguen bloqueadas por validacion fisica,

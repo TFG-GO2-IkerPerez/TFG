@@ -181,3 +181,4 @@ Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_r
 - `record_go2_lab_observability.sh` construye la bag real desde los topicos visibles de solo lectura del manifiesto; excluye candidatos de control por construccion y ofrece `--dry-run`,
 - `go2_physical_stop_protocol.json` formaliza tres capas de parada y deja claro que aborto UI/script host no equivale a E-stop fisico; su checklist no publica ROS ni activa control,
 - `go2_lab_readiness_report.sh` genera un informe unico de readiness Go2 que combina contrato protegido, protocolo de parada, gates, sesiones y bloqueo explicito de movimiento fisico,
+- `config/hri/project_phase_matrix.json` deja auditado el cierre offline del HRI y mantiene las fases fisicas como `BLOCKED_PHYSICAL` hasta evidencia presencial,
