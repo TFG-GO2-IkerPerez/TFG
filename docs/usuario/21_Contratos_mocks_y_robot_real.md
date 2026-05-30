@@ -32,8 +32,35 @@ La separacion se expone en:
 
 ```bash
 curl http://127.0.0.1:8000/api/action-contract
+curl http://127.0.0.1:8000/api/runtime-contract
 curl http://127.0.0.1:8000/api/lab-plan
 ```
+
+## Contrato runtime auditable
+
+El endpoint `GET /api/runtime-contract` es la fuente rapida para revisar que el modo actual no mezcla simulacion y hardware:
+
+| Campo | Significado |
+|---|---|
+| `target_mode` | `SIMULATION` o `HARDWARE`, tomado de `TFG_TARGET_MODE` |
+| `deployment_profile` | perfil operativo: simulacion, laboratorio seguro o micro-lab pendiente |
+| `runtime_strategy` | runtime inyectado por el `TaskManager` |
+| `safety_boundary` | limites que no puede saltarse el parser ni un LLM externo |
+| `interfaces.simulation` | contratos ROS usados por Gazebo/Nav2/mocks |
+| `interfaces.hardware_safe_lab` | acciones permitidas sin movimiento y topicos candidatos observados |
+| `interfaces.hardware_micro_lab_pending` | limites previstos para la fase de micro-movimientos, aun no habilitada |
+
+Validacion sin robot:
+
+```bash
+./scripts/smoke_runtime_contract.sh
+```
+
+Ese smoke comprueba tres cosas:
+
+1. `SIMULATION` permite micro-movimiento simulado.
+2. `HARDWARE_SAFE_LAB` permite estado/snapshot/parada logica y bloquea movimiento.
+3. `HARDWARE_MICRO_LAB_PENDING` aparece como planificado, pero sigue sin mandar movimiento hasta homologar adaptador Unitree, parada real y zona fisica.
 
 ## Contrato de voz
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
@@ -121,9 +123,14 @@ def test_default_runtime_tracks_hazard_and_emergency_workflows(tmp_path: Path) -
     abort = manager.handle_command(parser.parse("aborta emergencia a zona segura"))
 
     assert patrol.executed is True
-    assert patrol.execution["adapter_hint"] == "nav2/sequential_NavigateToPose(hazardous_zones)"
+    assert (
+        patrol.execution["adapter_hint"]
+        == "nav2/sequential_NavigateToPose(hazardous_zones)"
+    )
     assert abort.executed is True
-    assert abort.execution["base_state"]["last_nav_goal"]["location_name"] == "safe_zone"
+    assert (
+        abort.execution["base_state"]["last_nav_goal"]["location_name"] == "safe_zone"
+    )
 
 
 def test_default_runtime_tracks_visual_search_and_exploration(tmp_path: Path) -> None:
@@ -142,12 +149,20 @@ def test_default_runtime_tracks_visual_search_and_exploration(tmp_path: Path) ->
     )
 
     assert visual.executed is True
-    assert visual.execution["adapter_hint"] == "camera/color_target_mock -> nav2/NavigateToPose"
+    assert (
+        visual.execution["adapter_hint"]
+        == "camera/color_target_mock -> nav2/NavigateToPose"
+    )
     assert exploration.executed is True
-    assert exploration.execution["adapter_hint"] == "nav2/sequential_NavigateToPose(scripted_exploration)"
+    assert (
+        exploration.execution["adapter_hint"]
+        == "nav2/sequential_NavigateToPose(scripted_exploration)"
+    )
 
 
-def test_hardware_mode_blocks_unvalidated_unitree_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hardware_mode_blocks_unvalidated_unitree_commands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from intent_parser import RuleIntentParser
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
@@ -167,7 +182,9 @@ def test_hardware_mode_blocks_unvalidated_unitree_commands(monkeypatch: pytest.M
     assert "hardware seguro" in outcome.safety.reason
 
 
-def test_hardware_mode_allows_status_without_sending_motion(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hardware_mode_allows_status_without_sending_motion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from intent_parser import RuleIntentParser
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
@@ -181,3 +198,26 @@ def test_hardware_mode_allows_status_without_sending_motion(monkeypatch: pytest.
     assert outcome.execution is not None
     assert outcome.execution["mode"] == "hardware"
     assert outcome.execution["hardware_command_sent"] is False
+
+
+def test_hardware_mode_refuses_motion_even_if_micro_flag_is_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from intent_parser import RuleIntentParser
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
+    parser = RuleIntentParser()
+    manager = TaskManager()
+
+    outcome = manager.handle_command(
+        parser.parse("robot, avanza 20 centimetros"),
+        auto_confirm=True,
+    )
+
+    assert outcome.accepted is False
+    assert outcome.executed is False
+    assert outcome.state_after == "idle"
+    assert outcome.execution is None
+    assert outcome.safety.safety_level == "blocked"
+    assert "Micro-movimiento reconocido" in str(outcome.safety.reason)

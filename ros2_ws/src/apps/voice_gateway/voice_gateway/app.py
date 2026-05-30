@@ -974,6 +974,113 @@ def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
     return tuple(enriched)
 
 
+def _runtime_contract_snapshot() -> dict[str, object]:
+    target_mode = _current_target_mode()
+    deployment_profile = _current_deployment_profile()
+    real_motion_enabled = _real_motion_enabled()
+    runtime_strategy = (
+        "UnitreeRealRuntime"
+        if target_mode == "HARDWARE"
+        else "MockHardwareRuntime/GazeboNav2Runtime"
+    )
+    return {
+        "version": "2026.05.runtime-contract-v1",
+        "target_mode": target_mode,
+        "deployment_profile": deployment_profile,
+        "real_motion_enabled": real_motion_enabled,
+        "runtime_strategy": runtime_strategy,
+        "selection": {
+            "env": {
+                "TFG_TARGET_MODE": target_mode,
+                "TFG_GO2_REAL_MOTION_ENABLE": "1" if real_motion_enabled else "0",
+            },
+            "rule": (
+                "TFG_TARGET_MODE=HARDWARE selecciona UnitreeRealRuntime; "
+                "cualquier otro valor usa simulacion/mock."
+            ),
+        },
+        "safety_boundary": {
+            "external_llm_may_publish_ros": False,
+            "voice_gateway_may_publish_ros": False,
+            "execution_gate": "SafetySupervisor -> TaskManager -> IPlatformRuntime",
+            "hardware_default": "read_only_stop_snapshot_status",
+            "hardware_motion_default": "blocked",
+            "micro_motion_status": (
+                "recognized_but_blocked_until_real_stop_adapter_and_zone_validation"
+            ),
+            "nav2_real_status": "blocked_until_real_map_tf_costmaps_and_geofence",
+            "arm_real_status": "blocked_until_D1_MoveIt_or_Unitree_contract_validated",
+        },
+        "interfaces": {
+            "simulation": {
+                "runtime": "MockHardwareRuntime plus ROS adapter smokes",
+                "base_motion": "/cmd_vel + /odom in Gazebo/Nav2",
+                "navigation": "Nav2 NavigateToPose/NavigateThroughPoses",
+                "vision": "sensor_msgs/msg/Image mocks",
+                "arm": "sensor_msgs/msg/JointState and RViz markers mock",
+            },
+            "hardware_safe_lab": {
+                "runtime": "UnitreeRealRuntime guarded placeholder",
+                "allowed_actions": [
+                    "report_status",
+                    "take_snapshot",
+                    "stop",
+                    "emergency_abort_to_safe_zone_as_stop_only",
+                ],
+                "blocked_actions": [
+                    "move_forward",
+                    "move_backward",
+                    "turn_left",
+                    "turn_right",
+                    "go_to_pose",
+                    "patrol_route",
+                    "approach_marker",
+                    "pick_marker_object",
+                    "arm_ready",
+                    "gripper_open",
+                ],
+                "observed_candidate_topics": [
+                    "/api/sport/request",
+                    "/api/motion_switcher/request",
+                    "/arm_Command",
+                    "/arm_Feedback",
+                    "/lowstate",
+                    "/sportmodestate",
+                    "/frontvideostream",
+                ],
+                "policy": (
+                    "Los topicos candidatos no se publican desde HRI hasta tener "
+                    "contrato real, parada homologada y prueba con profesor."
+                ),
+            },
+            "hardware_micro_lab_pending": {
+                "status": "planned_not_enabled",
+                "limits": {
+                    "forward_m": 0.20,
+                    "backward_m": 0.10,
+                    "turn_deg": 15,
+                    "area": "zona fisica despejada menor de 1 m x 1 m",
+                },
+                "required_before_enable": [
+                    "parada real probada",
+                    "adaptador Unitree revisado",
+                    "rosbag activo",
+                    "zona despejada",
+                    "profesor presente",
+                ],
+            },
+        },
+        "linked_endpoints": {
+            "action_contract": "/api/action-contract",
+            "lab_plan": "/api/lab-plan",
+            "lab_session_checklist": "/api/lab-session-checklist",
+            "lab_voice_cheatsheet": "/api/lab-voice-cheatsheet",
+            "hri_contract_audit": "/api/hri-contract-audit",
+            "health": "/api/health",
+        },
+    }
+
+
 def _find_repo_root() -> Path:
     current = Path(__file__).resolve()
     for parent in current.parents:
@@ -1499,6 +1606,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "lab_day_brief_endpoint": "/api/lab-day-brief",
             "lab_voice_cheatsheet_endpoint": "/api/lab-voice-cheatsheet",
             "project_framing_endpoint": "/api/project-framing",
+            "runtime_contract_endpoint": "/api/runtime-contract",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1529,6 +1637,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "tts_status_endpoint": "/api/tts/status",
             "tts_speak_endpoint": "/api/tts/speak",
         }
+
+    @app.get("/api/runtime-contract")
+    async def runtime_contract() -> dict[str, object]:
+        return _runtime_contract_snapshot()
 
     @app.get("/api/assistant-graph")
     async def assistant_graph() -> dict[str, object]:

@@ -285,6 +285,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["lab_day_brief_endpoint"] == "/api/lab-day-brief"
     assert payload["lab_voice_cheatsheet_endpoint"] == "/api/lab-voice-cheatsheet"
     assert payload["project_framing_endpoint"] == "/api/project-framing"
+    assert payload["runtime_contract_endpoint"] == "/api/runtime-contract"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -293,6 +294,34 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
     assert all("profiles" in item for item in payload["actions"])
+
+
+def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.runtime-contract-v1"
+    assert payload["target_mode"] == "SIMULATION"
+    assert payload["deployment_profile"] == "SIMULATION"
+    assert payload["safety_boundary"]["external_llm_may_publish_ros"] is False
+    assert payload["safety_boundary"]["hardware_motion_default"] == "blocked"
+    assert (
+        payload["interfaces"]["hardware_safe_lab"]["runtime"]
+        == "UnitreeRealRuntime guarded placeholder"
+    )
+    assert (
+        "move_forward" in payload["interfaces"]["hardware_safe_lab"]["blocked_actions"]
+    )
+    assert (
+        payload["interfaces"]["hardware_micro_lab_pending"]["status"]
+        == "planned_not_enabled"
+    )
+    assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
 
 
 def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:

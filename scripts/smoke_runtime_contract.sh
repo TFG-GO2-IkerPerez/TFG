@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+export TFG_REPO_ROOT="$repo_root"
+export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
+
+"$python_bin" - <<'PY'
+from __future__ import annotations
+
+import os
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi.testclient import TestClient
+from intent_parser import RuleIntentParser
+from task_manager import TaskManager
+from voice_gateway.app import create_app
+from voice_gateway.config import get_settings
+
+
+def build_client(tmp: Path) -> TestClient:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp / "commands.jsonl",
+        activity_root=tmp / "activity",
+        diagnostics_root=tmp / "diagnostics",
+    )
+    return TestClient(create_app(settings))
+
+
+def post_text(client: TestClient, text: str) -> dict[str, object]:
+    response = client.post(
+        "/api/text-command",
+        json={"text": text, "auto_confirm": True, "source": "smoke_runtime_contract"},
+    )
+    if response.status_code != 200:
+        raise SystemExit(f"[FAIL] HTTP {response.status_code}: {response.text}")
+    return response.json()
+
+
+with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
+    tmp = Path(raw_tmp)
+    os.environ.pop("TFG_TARGET_MODE", None)
+    os.environ.pop("TFG_GO2_REAL_MOTION_ENABLE", None)
+    sim = build_client(tmp / "sim")
+    payload = sim.get("/api/runtime-contract").json()
+    assert payload["target_mode"] == "SIMULATION", payload
+    assert payload["deployment_profile"] == "SIMULATION", payload
+    assert payload["safety_boundary"]["external_llm_may_publish_ros"] is False
+    assert payload["interfaces"]["simulation"]["navigation"].startswith("Nav2")
+    sim_move = post_text(sim, "robot, avanza 20 centimetros")
+    assert sim_move["outcome"]["executed"] is True, sim_move
+    print("[PASS] SIMULATION usa runtime mock/Gazebo y permite micro-movimiento simulado.")
+
+    os.environ["TFG_TARGET_MODE"] = "HARDWARE"
+    os.environ.pop("TFG_GO2_REAL_MOTION_ENABLE", None)
+    hardware = build_client(tmp / "hardware")
+    contract = hardware.get("/api/runtime-contract").json()
+    assert contract["target_mode"] == "HARDWARE", contract
+    assert contract["deployment_profile"] == "HARDWARE_SAFE_LAB", contract
+    assert contract["runtime_strategy"] == "UnitreeRealRuntime", contract
+    assert "take_snapshot" in contract["interfaces"]["hardware_safe_lab"]["allowed_actions"]
+    assert "move_forward" in contract["interfaces"]["hardware_safe_lab"]["blocked_actions"]
+    status = post_text(hardware, "robot, estado")
+    assert status["outcome"]["executed"] is True, status
+    assert status["outcome"]["execution"]["hardware_command_sent"] is False, status
+    move = post_text(hardware, "robot, avanza 20 centimetros")
+    assert move["outcome"]["executed"] is False, move
+    assert move["outcome"]["safety"]["safety_level"] == "blocked", move
+    print("[PASS] HARDWARE_SAFE_LAB permite lectura/estado y bloquea movimiento.")
+
+    os.environ["TFG_GO2_REAL_MOTION_ENABLE"] = "1"
+    pending = build_client(tmp / "hardware_micro")
+    pending_contract = pending.get("/api/runtime-contract").json()
+    assert pending_contract["deployment_profile"] == "HARDWARE_MICRO_LAB_PENDING"
+    assert pending_contract["interfaces"]["hardware_micro_lab_pending"]["status"] == "planned_not_enabled"
+    parser = RuleIntentParser()
+    manager = TaskManager()
+    outcome = manager.handle_command(
+        parser.parse("robot, avanza 20 centimetros"),
+        auto_confirm=True,
+    )
+    assert outcome.executed is False, outcome
+    assert outcome.safety.safety_level == "blocked", outcome
+    print("[PASS] HARDWARE_MICRO_LAB_PENDING sigue bloqueado hasta homologar adaptador real.")
+
+print("[PASS] contrato runtime sim-to-real verificado sin robot real.")
+PY
