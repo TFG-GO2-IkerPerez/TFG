@@ -86,8 +86,17 @@ Fecha: $(date '+%Y-%m-%d %H:%M:%S')
 
 \`\`\`bash
 cd ~/TFG/TFG
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/go2_lab_day.sh prepare
+./scripts/go2_lab_day.sh preflight --interface enp2s0
+./scripts/go2_lab_day.sh static-readiness --interface enp2s0
+./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper
+./scripts/go2_lab_day.sh stop
+\`\`\`
+
+Atajo si el robot ya esta conectado y quieres una sesion guiada completa:
+
+\`\`\`bash
+./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper
 \`\`\`
 
 ## Referencias
@@ -96,6 +105,8 @@ cd ~/TFG/TFG
 - docs/usuario/20_Go2_laboratorio_seguro_sin_mapa.md
 - docs/usuario/21_Contratos_mocks_y_robot_real.md
 - http://127.0.0.1:8000/api/lab-plan
+- http://127.0.0.1:8000/api/lab-session-checklist
+- http://127.0.0.1:8000/api/lab-day-brief
 EOF
 
 echo "[PASS] Assets de laboratorio preparados."
