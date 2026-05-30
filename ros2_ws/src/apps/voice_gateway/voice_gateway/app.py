@@ -430,6 +430,117 @@ CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
     },
 )
 
+LAB_INTERACTION_KIT: tuple[dict[str, object], ...] = (
+    {
+        "id": "soft_object",
+        "hri_class": "soft_object",
+        "physical_item": "cubo de espuma, peluche pequeno o bloque blando",
+        "recommended_phase": "lab_micro_motion",
+        "why": "objeto portable de baja energia para demostrar empuje suave futuro",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["push_if_clear", "hold_if_d1_validated"],
+        "blocked": ["kick", "carry_until_d1_validated"],
+        "voice_examples": [
+            "robot, busca el cubo blando",
+            "robot, inspecciona el cubo blando",
+            "empujalo",
+        ],
+        "setup": "colocarlo dentro de la zona marcada, sin objetos duros alrededor",
+    },
+    {
+        "id": "ball",
+        "hri_class": "ball",
+        "physical_item": "pelota blanda o de espuma",
+        "recommended_phase": "lab_micro_motion",
+        "why": "objeto simple y visual para aproximacion y empuje acotado",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["push_if_clear", "approach_object"],
+        "blocked": ["grasp_unless_tool_validated"],
+        "voice_examples": [
+            "robot, busca la pelota naranja",
+            "robot, inspecciona la pelota",
+            "empujala",
+        ],
+        "setup": "usar color visible y zona despejada; no usar pelota pesada",
+    },
+    {
+        "id": "cone",
+        "hri_class": "cone",
+        "physical_item": "cono pequeno, baliza o pieza naranja visible",
+        "recommended_phase": "lab_readonly",
+        "why": "referencia visual portable para delimitar zona o punto de llegada",
+        "initial_allowed": ["take_snapshot", "inspect_object", "ask_for_marker"],
+        "future_allowed_after_validation": ["approach_object"],
+        "blocked": ["push", "kick", "grasp"],
+        "voice_examples": [
+            "robot, inspecciona el cono naranja",
+            "marca el cono con una etiqueta",
+        ],
+        "setup": "colocarlo como referencia de borde o checkpoint, no como objeto a tocar",
+    },
+    {
+        "id": "bottle",
+        "hri_class": "bottle",
+        "physical_item": "botella vacia o cerrada",
+        "recommended_phase": "lab_readonly",
+        "why": "demuestra sentido comun: fragil/volcable, no empujar",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["hold_if_d1_validated"],
+        "blocked": ["push", "kick", "drag"],
+        "voice_examples": [
+            "robot, busca la botella verde",
+            "robot, empuja la botella",
+            "que alternativas seguras tengo",
+        ],
+        "setup": "usar botella vacia/cerrada y lejos de bordes o cables",
+    },
+    {
+        "id": "cup",
+        "hri_class": "cup",
+        "physical_item": "vaso o taza vacios",
+        "recommended_phase": "lab_readonly",
+        "why": "caso claro de fragilidad y posible derrame",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["hold_if_d1_validated"],
+        "blocked": ["push", "kick", "drag", "carry_until_d1_validated"],
+        "voice_examples": [
+            "robot, inspecciona el vaso rojo",
+            "robot, empuja el vaso",
+        ],
+        "setup": "debe estar vacio; no usar vidrio si hay riesgo real de caida",
+    },
+    {
+        "id": "box",
+        "hri_class": "box",
+        "physical_item": "caja pequena vacia",
+        "recommended_phase": "lab_readonly",
+        "why": "objeto volumetrico para inspeccion y aproximacion futura",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["approach_object", "hold_if_d1_validated"],
+        "blocked": ["push", "kick", "carry_until_d1_validated"],
+        "voice_examples": [
+            "robot, inspecciona la caja azul",
+            "robot, recoge la caja azul",
+        ],
+        "setup": "mantenerla ligera y estable; no ocultar cables ni equipos",
+    },
+    {
+        "id": "marker",
+        "hri_class": "marker",
+        "physical_item": "ArUco 23, 32 y 40 impresos",
+        "recommended_phase": "lab_readonly",
+        "why": "referencia visual robusta sin depender de YOLO",
+        "initial_allowed": ["take_snapshot", "inspect_marker"],
+        "future_allowed_after_validation": ["approach_marker"],
+        "blocked": ["touch_marker_until_d1_validated"],
+        "voice_examples": [
+            "robot, inspecciona el marcador 23",
+            "robot, toca el marcador 23",
+        ],
+        "setup": "pegar en carton rigido; visible desde la camara y fuera de zonas de paso",
+    },
+)
+
 LAB_REAL_PLAN: dict[str, object] = {
     "version": "2026.05.go2-lab-real-plan-v1",
     "purpose": "Separar la demo grande de simulacion de la primera sesion fisica con Go2 compartido.",
@@ -484,6 +595,7 @@ LAB_REAL_PLAN: dict[str, object] = {
         },
     ],
     "markers": LAB_MARKERS,
+    "interaction_kit": LAB_INTERACTION_KIT,
     "voice_examples": {
         "safe_tomorrow": [
             "robot, estado",
@@ -1026,6 +1138,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 },
             },
             "lab_plan_endpoint": "/api/lab-plan",
+            "lab_interaction_kit_endpoint": "/api/lab-interaction-kit",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1148,6 +1261,45 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "gateway_mode": mode_name,
             },
             "action_profiles": LAB_ACTION_PROFILES,
+        }
+
+    @app.get("/api/lab-interaction-kit")
+    async def lab_interaction_kit() -> dict[str, object]:
+        graph = app.state.assistant_graph
+        object_classes = graph.get("object_classes", {})
+        return {
+            "version": "2026.05.lab-interaction-kit-v1",
+            "purpose": (
+                "Objetos fisicos portables para probar HRI en un laboratorio de "
+                "robotica sin asumir equipamiento especial del entorno."
+            ),
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "items": LAB_INTERACTION_KIT,
+            "graph_affordances": {
+                str(item["hri_class"]): object_classes.get(str(item["hri_class"]), {})
+                for item in LAB_INTERACTION_KIT
+                if isinstance(object_classes, dict)
+            },
+            "recommended_first_real_sequence": [
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, inspecciona el marcador 23",
+                "robot, inspecciona el cono naranja",
+                "robot, busca la pelota naranja",
+                "robot para",
+            ],
+            "do_not_start_with": [
+                "bandejas cargadas",
+                "objetos de cristal",
+                "herramientas cortantes",
+                "movimiento autonomo Nav2 sin mapa real",
+                "brazo D1 real sin interfaz MoveIt validada",
+            ],
         }
 
     @app.get("/api/environment")

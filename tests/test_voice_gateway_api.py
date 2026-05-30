@@ -270,6 +270,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
         "base_motion"
     ].startswith("planned")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
+    assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -977,10 +978,43 @@ def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -
     assert phases["lab_micro_motion"]["enabled_by_default"] is False
     assert payload["physical_area"]["size_m"]["x"] <= 1.0
     assert {item["id"] for item in payload["markers"]} >= {23, 32, 40}
+    assert {item["id"] for item in payload["interaction_kit"]} >= {
+        "soft_object",
+        "ball",
+        "cone",
+        "marker",
+    }
     assert (
         "robot, avanza 20 centimetros"
         in payload["voice_examples"]["recognized_but_blocked"]
     )
+
+
+def test_lab_interaction_kit_endpoint_exposes_portable_objects(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-interaction-kit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.lab-interaction-kit-v1"
+    items = {item["id"]: item for item in payload["items"]}
+    assert {"soft_object", "ball", "cone", "bottle", "cup", "box", "marker"} <= set(
+        items
+    )
+    assert items["soft_object"]["recommended_phase"] == "lab_micro_motion"
+    assert "push_if_clear" in items["soft_object"]["future_allowed_after_validation"]
+    assert items["cone"]["recommended_phase"] == "lab_readonly"
+    assert "push" in items["cone"]["blocked"]
+    assert "soft_object" in payload["graph_affordances"]
+    assert (
+        "push_if_clear"
+        in payload["graph_affordances"]["soft_object"]["allowed_actions"]
+    )
+    assert "robot, estado" in payload["recommended_first_real_sequence"]
+    assert "objetos de cristal" in payload["do_not_start_with"]
 
 
 def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:

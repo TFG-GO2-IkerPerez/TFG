@@ -123,6 +123,14 @@ En laboratorio sin YOLO, la vision util pasa por imagen real y ArUco/etiquetas s
 
 ## Kit fisico recomendado para laboratorio
 
+El contrato vivo del kit esta disponible en:
+
+```text
+GET http://127.0.0.1:8000/api/lab-interaction-kit
+```
+
+Ese endpoint devuelve los objetos recomendados, clase HRI, fase recomendada, comandos de voz, acciones iniciales permitidas, acciones futuras tras validacion y elementos que no deben usarse al principio.
+
 Para que cualquier persona pueda interactuar con el robot sin conocer robotica, el entorno real inicial debe prepararse con objetos simples y repetibles:
 
 | Elemento fisico | Clase HRI | Uso recomendado | Regla de seguridad |
