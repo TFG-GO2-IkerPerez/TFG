@@ -918,6 +918,21 @@ PROJECT_FRAMING: dict[str, object] = {
     ],
 }
 
+PSEUDO_AFFORDANCES: frozenset[str] = frozenset(
+    {
+        "ask_goal",
+        "describe_capabilities",
+        "describe_place",
+        "describe_plan",
+        "explain_block",
+        "explain_capabilities",
+        "inspect",
+        "inspect_area",
+        "inspect_object",
+        "safe_alternatives",
+    }
+)
+
 
 def _current_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
@@ -1149,9 +1164,15 @@ def _profile_bucket(value: object) -> str:
 
 def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
     actions = _action_contract_with_profiles()
+    action_names = {str(item.get("action")) for item in actions}
     objects = (
         graph.get("object_classes")
         if isinstance(graph.get("object_classes"), dict)
+        else {}
+    )
+    closed_groups = (
+        graph.get("closed_action_groups")
+        if isinstance(graph.get("closed_action_groups"), dict)
         else {}
     )
     profile_summary: dict[str, dict[str, int]] = {
@@ -1177,6 +1198,37 @@ def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
                 "adapter": action.get("adapter"),
                 "profile_buckets": buckets,
                 "examples": action.get("examples", []),
+            }
+        )
+
+    required_groups = {
+        "conversation",
+        "read_only",
+        "base_motion",
+        "perception",
+        "manipulation",
+        "safety",
+    }
+    action_group_coverage: list[dict[str, object]] = []
+    missing_group_references: list[str] = []
+    for group_id, raw_group_actions in closed_groups.items():
+        group_actions = [str(item) for item in raw_group_actions or []]
+        executable = [item for item in group_actions if item in action_names]
+        pseudo = [item for item in group_actions if item in PSEUDO_AFFORDANCES]
+        missing = [
+            item
+            for item in group_actions
+            if item not in action_names and item not in PSEUDO_AFFORDANCES
+        ]
+        missing_group_references.extend(f"{group_id}:{item}" for item in missing)
+        action_group_coverage.append(
+            {
+                "group": group_id,
+                "total": len(group_actions),
+                "executable_actions": executable,
+                "dialogue_or_pseudo_actions": pseudo,
+                "missing_references": missing,
+                "covered": not missing,
             }
         )
 
@@ -1218,6 +1270,8 @@ def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
         "external_model": "disabled",
         "total_actions": len(actions),
         "total_object_classes": len(object_matrix),
+        "required_action_groups": sorted(required_groups),
+        "action_group_coverage": action_group_coverage,
         "profile_summary": profile_summary,
         "actions": audited_actions,
         "object_affordance_matrix": object_matrix,
@@ -1230,6 +1284,9 @@ def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
                 and {"simulation", "lab_safe", "lab_micro"} <= set(item["profiles"])
             ),
             "objects_with_contact_blocks": contact_blocked_count,
+            "action_groups_present": sorted(set(closed_groups)),
+            "action_groups_missing": sorted(required_groups - set(closed_groups)),
+            "action_group_missing_references": sorted(missing_group_references),
             "session_safety_lock": "emergency_stopped blocks physical followups until reset/cancel",
         },
     }

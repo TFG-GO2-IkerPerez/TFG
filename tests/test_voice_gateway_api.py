@@ -436,6 +436,21 @@ def test_hri_contract_audit_exposes_profile_and_affordance_matrix(
     assert (
         payload["safety_coverage"]["actions_with_profiles"] == payload["total_actions"]
     )
+    assert payload["safety_coverage"]["action_groups_missing"] == []
+    assert payload["safety_coverage"]["action_group_missing_references"] == []
+    groups = {item["group"]: item for item in payload["action_group_coverage"]}
+    assert {
+        "conversation",
+        "read_only",
+        "base_motion",
+        "perception",
+        "manipulation",
+        "safety",
+    } <= set(groups)
+    assert "move_forward" in groups["base_motion"]["executable_actions"]
+    assert "take_snapshot" in groups["read_only"]["executable_actions"]
+    assert "ask_goal" in groups["conversation"]["dialogue_or_pseudo_actions"]
+    assert all(item["covered"] for item in payload["action_group_coverage"])
     bottle = next(
         item
         for item in payload["object_affordance_matrix"]

@@ -78,6 +78,7 @@ Estado revisado el **2026-05-30**.
 - la sesion HRI ya mantiene `active_task` y `recent_tasks`: una tarea como `busca la botella verde` queda viva, un seguimiento como `empujala` reutiliza el contexto y un `cancela` cierra la tarea como `cancelled`,
 - cada turno expone `semantic_frame`: frame cerrado con intencion, objeto, accion solicitada, si requiere movimiento/contacto/percepcion, riesgo y contrato de ejecucion; esto permite explicar que el runtime no depende de un LLM controlador,
 - `/api/hri-contract-audit` expone una auditoria viva de acciones por perfil (`SIMULATION`, `lab_safe`, `lab_micro`), matriz de affordances por objeto y cobertura de ejemplos/perfiles,
+- la auditoria HRI ya cubre tambien los grupos cerrados del grafo (`conversation`, `read_only`, `base_motion`, `perception`, `manipulation`, `safety`) y detecta referencias fantasma,
 - `/api/lab-interaction-kit` expone el kit fisico portable recomendado para laboratorio real: objetos, clase HRI, fase de uso, comandos de voz, acciones iniciales y acciones futuras tras validacion,
 - `/api/lab-session-checklist` expone la sesion Go2 real guiada por fases: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado,
 - `/api/lab-day-brief` expone el guion compacto de sesion: comandos de lanzamiento, discurso para profesores, limites duros y primera bateria de frases de voz,

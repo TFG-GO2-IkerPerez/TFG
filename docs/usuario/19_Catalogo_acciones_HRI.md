@@ -30,9 +30,10 @@ Ese endpoint devuelve:
 - `profile_summary`: cuantas acciones estan disponibles, pendientes o bloqueadas en `SIMULATION`, `lab_safe` y `lab_micro`;
 - `actions`: accion, target, safety, adapter, ejemplos y bucket por perfil;
 - `object_affordance_matrix`: acciones permitidas/bloqueadas por `bottle`, `ball`, `marker`, `person`, `unknown`, zonas, etc.;
-- `safety_coverage`: acciones con ejemplos, acciones con perfiles y objetos con bloqueos de contacto.
+- `action_group_coverage`: cobertura de grupos cerrados (`conversation`, `read_only`, `base_motion`, `perception`, `manipulation`, `safety`) separando acciones ejecutables y pseudoacciones de dialogo;
+- `safety_coverage`: acciones con ejemplos, acciones con perfiles, objetos con bloqueos de contacto y referencias colgantes del grafo.
 
-La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; y que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz.
+La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz; y que ningun grupo cerrado del grafo apunte a una accion fantasma.
 
 El catalogo no presupone que el laboratorio tenga objetos especiales. La fase real se plantea como un **kit portable de interaccion** que se puede llevar al laboratorio de robotica: pelota, cubo blando/espuma, cono o baliza, botella vacia, caja ligera, vaso/taza vacio, herramienta visible y marcadores ArUco. Cada objeto entra en una clase cerrada con affordances conocidas antes de permitir movimiento o contacto.
 
