@@ -19,9 +19,10 @@ El kit portable no vive solo en este documento. El gateway lo expone en:
 
 ```text
 GET http://127.0.0.1:8000/api/lab-interaction-kit
+GET http://127.0.0.1:8000/api/lab-session-checklist
 ```
 
-La consola `/demo` muestra ese endpoint en el panel **Kit portable de interaccion**.
+La consola `/demo` muestra esos endpoints en los paneles **Kit portable de interaccion** y **Checklist sesion Go2 real**. El checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado.
 
 ## Kit recomendado
 

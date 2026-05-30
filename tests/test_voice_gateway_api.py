@@ -85,11 +85,13 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Comprobando Piper local / navegador" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Plan de laboratorio real" in html
+    assert "Checklist sesion Go2 real" in html
     assert "Kit portable de interaccion" in html
     assert "Capacidades del asistente" in html
     assert "asr-notice" in html
     assert "data-command" in html
     assert "/api/lab-interaction-kit" in html
+    assert "/api/lab-session-checklist" in html
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
@@ -273,6 +275,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     ].startswith("planned")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
+    assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -1020,6 +1023,33 @@ def test_lab_interaction_kit_endpoint_exposes_portable_objects(
     )
     assert "robot, estado" in payload["recommended_first_real_sequence"]
     assert "objetos de cristal" in payload["do_not_start_with"]
+
+
+def test_lab_session_checklist_endpoint_guides_real_go2_session(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-session-checklist")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.go2-lab-session-checklist-v1"
+    assert payload["required_profile"] == "HARDWARE_SAFE_LAB"
+    stage_ids = {item["id"] for item in payload["stages"]}
+    assert {
+        "network_and_dds",
+        "safe_voice_panel",
+        "read_only_observability",
+        "portable_object_dialogue",
+        "micro_motion_pending",
+    } <= stage_ids
+    observability_stage = next(
+        item for item in payload["stages"] if item["id"] == "read_only_observability"
+    )
+    assert "robot para" in observability_stage["voice"]
+    assert payload["linked_endpoints"]["interaction_kit"] == "/api/lab-interaction-kit"
+    assert "rosbag de observabilidad" in payload["evidence"]
 
 
 def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:

@@ -619,6 +619,109 @@ LAB_REAL_PLAN: dict[str, object] = {
     },
 }
 
+LAB_SESSION_CHECKLIST: dict[str, object] = {
+    "version": "2026.05.go2-lab-session-checklist-v1",
+    "purpose": "Guia operativa para usar el Go2 real sin mezclarlo con la demo grande de simulacion.",
+    "required_profile": "HARDWARE_SAFE_LAB",
+    "abort_rule": "si cualquier paso falla, ejecutar robot para y no pasar a micro-movimiento",
+    "stages": [
+        {
+            "id": "network_and_dds",
+            "label": "Red y DDS sin movimiento",
+            "gate": "obligatorio antes de abrir la interfaz de voz",
+            "checks": [
+                "preflight Go2 Ethernet con ping a 192.168.123.18 y 192.168.123.161",
+                "CycloneDDS activo y ROS_LOCALHOST_ONLY desactivado",
+                "ros2 topic list devuelve topicos del Go2",
+                "UFW permite multicast DDS en la interfaz cableada",
+            ],
+            "commands": [
+                "./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw",
+                "source ./scripts/source_unitree_go2_env.sh",
+                "ros2 topic list",
+            ],
+            "pass_condition": "hay descubrimiento DDS y no se ha publicado ningun comando de movimiento",
+        },
+        {
+            "id": "safe_voice_panel",
+            "label": "Panel de voz en modo seguro",
+            "gate": "obligatorio antes de hablar al robot",
+            "checks": [
+                "launcher TFG Go2 Lab Voz Segura o script equivalente arrancado",
+                "perfil visible HARDWARE_SAFE_LAB",
+                "boton rojo de parada visible",
+                "microfono transcribe o se usa texto manual",
+            ],
+            "commands": [
+                "./scripts/run_go2_lab_safe_voice.sh",
+                "abrir http://127.0.0.1:8000/demo",
+            ],
+            "pass_condition": "la UI muestra que movimiento real esta bloqueado por defecto",
+        },
+        {
+            "id": "read_only_observability",
+            "label": "Observabilidad de solo lectura",
+            "gate": "primera bateria real",
+            "checks": [
+                "estado del asistente disponible",
+                "camara/snapshot o topic de video inspeccionado",
+                "rosbag preparado para evidencia",
+                "ArUco o cono visible si se usa kit portable",
+            ],
+            "voice": [
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, inspecciona el marcador 23",
+                "robot, inspecciona el cono naranja",
+                "robot para",
+            ],
+            "pass_condition": "todas las respuestas son lectura, explicacion o parada; no hay desplazamiento fisico",
+        },
+        {
+            "id": "portable_object_dialogue",
+            "label": "Dialogo con objetos portables",
+            "gate": "demostrar inteligencia cerrada sin mover hardware",
+            "checks": [
+                "un solo objeto dentro de la zona marcada",
+                "objeto corresponde a una clase HRI conocida",
+                "el asistente propone acciones permitidas y explica bloqueos",
+            ],
+            "voice": [
+                "robot, busca el cubo blando",
+                "robot, empuja la botella",
+                "robot, empuja el vaso",
+                "robot, inspecciona el cono naranja",
+            ],
+            "pass_condition": "el sistema diferencia objetos y bloquea contacto peligroso",
+        },
+        {
+            "id": "micro_motion_pending",
+            "label": "Micro-movimiento futuro",
+            "gate": "no ejecutar hasta validacion explicita",
+            "checks": [
+                "profesor presente",
+                "parada real validada",
+                "zona 1m x 1m despejada",
+                "rosbag grabando",
+                "adaptador Unitree revisado",
+            ],
+            "voice": [
+                "robot, avanza 20 centimetros",
+                "robot, retrocede diez centimetros",
+                "robot, gira izquierda 15 grados",
+            ],
+            "pass_condition": "en HARDWARE_SAFE_LAB se reconocen pero quedan bloqueados",
+        },
+    ],
+    "evidence": [
+        "captura de /demo con perfil HARDWARE_SAFE_LAB",
+        "rosbag de observabilidad",
+        "salida de preflight_go2_ethernet",
+        "captura de /api/lab-interaction-kit",
+        "captura de /api/hri-contract-audit",
+    ],
+}
+
 
 def _current_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
@@ -1139,6 +1242,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             },
             "lab_plan_endpoint": "/api/lab-plan",
             "lab_interaction_kit_endpoint": "/api/lab-interaction-kit",
+            "lab_session_checklist_endpoint": "/api/lab-session-checklist",
             "dynamic_environment": {
                 "status": "enabled",
                 "read_endpoint": "/api/environment",
@@ -1300,6 +1404,24 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "movimiento autonomo Nav2 sin mapa real",
                 "brazo D1 real sin interfaz MoveIt validada",
             ],
+        }
+
+    @app.get("/api/lab-session-checklist")
+    async def lab_session_checklist() -> dict[str, object]:
+        return {
+            **LAB_SESSION_CHECKLIST,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "linked_endpoints": {
+                "lab_plan": "/api/lab-plan",
+                "interaction_kit": "/api/lab-interaction-kit",
+                "contract_audit": "/api/hri-contract-audit",
+                "dialogue": "/api/dialogue-turn",
+            },
         }
 
     @app.get("/api/environment")

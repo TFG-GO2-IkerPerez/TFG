@@ -35,6 +35,7 @@ const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
 const labPlanList = document.getElementById("lab-plan-list");
 const labKitList = document.getElementById("lab-kit-list");
+const labSessionList = document.getElementById("lab-session-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
@@ -390,6 +391,39 @@ async function refreshLabInteractionKit() {
       <small>Bloqueado: ${blocked || "segun SafetySupervisor"}</small>
     `;
     labKitList.appendChild(item);
+  });
+}
+
+async function refreshLabSessionChecklist() {
+  if (!labSessionList) {
+    return;
+  }
+  const response = await fetch("/api/lab-session-checklist");
+  const payload = await parseJsonResponse(response);
+  labSessionList.replaceChildren();
+
+  const current = document.createElement("article");
+  current.className = "lab-plan-item lab-plan-current";
+  current.innerHTML = `
+    <span>${payload.current?.deployment_profile || "SIMULATION"} | ${payload.required_profile || "HARDWARE_SAFE_LAB"}</span>
+    <strong>Regla de abort</strong>
+    <small>${payload.abort_rule || "si algo falla, parar y no avanzar de fase"}</small>
+  `;
+  labSessionList.appendChild(current);
+
+  (payload.stages || []).forEach((stage) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const checks = (stage.checks || []).slice(0, 3).join(" | ");
+    const voice = (stage.voice || stage.commands || []).slice(0, 3).join(" | ");
+    item.innerHTML = `
+      <span>${stage.id} | ${stage.gate || "fase guiada"}</span>
+      <strong>${stage.label || stage.id}</strong>
+      <small>Checks: ${checks || "ver documento"}</small>
+      <small>Uso: ${voice || "sin comandos de voz"}</small>
+      <small>Salida: ${stage.pass_condition || "no avanzar si falla"}</small>
+    `;
+    labSessionList.appendChild(item);
   });
 }
 
@@ -878,6 +912,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshEnvironment();
   await refreshLabPlan();
   await refreshLabInteractionKit();
+  await refreshLabSessionChecklist();
   await refreshAssistantCapabilities();
   await refreshDialoguePlaybooks();
 });
@@ -910,6 +945,7 @@ refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
 refreshLabInteractionKit().catch(() => {});
+refreshLabSessionChecklist().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
 initializeSpeechControls();
