@@ -24,6 +24,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [27 Evaluacion lenguaje no experto](27_Evaluacion_lenguaje_no_experto.md): corpus offline de parafrasis, metricas y gate del router cerrado sin LLM.
 - [28 Release HRI offline](28_Release_HRI_offline.md): un unico gate sin robot ni GUI con logs y evidencia JSON/TXT antes de lanzar ROS.
 - [29 Evidencia presencial gates Go2](29_Evidencia_gates_Go2.md): registro append-only de pruebas fisicas sin habilitar publishers ni movimiento.
+- [30 Protocolo parada fisica Go2](30_Protocolo_parada_fisica_Go2.md): checklist de tres capas antes de implementar micro-movimientos reales.
 
 ## Referencias de trabajo
 

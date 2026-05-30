@@ -28,6 +28,7 @@ Comandos:
   rehearsal           Valida HARDWARE_SAFE_LAB sin robot conectado.
   gates-init          Inicia registro presencial append-only sin activar control.
   gates-report        Resume evidencias presenciales; nunca activa publishers.
+  stop-protocol       Genera checklist para homologar parada fisica.
   assets              Genera ArUco/checklist locales.
   preflight           Configura Ethernet/DDS y comprueba discovery basico.
   static-readiness    Auditoria real de solo lectura contra Go2 conectado.
@@ -140,6 +141,11 @@ run_gates_report() {
   fi
 }
 
+run_stop_protocol() {
+  phase "Checklist parada fisica Go2"
+  "$repo_root/scripts/prepare_go2_physical_stop_protocol.sh"
+}
+
 run_preflight() {
   phase "Preflight Ethernet/DDS"
   local args=(--interface "$interface" --domain "$domain_id" --timeout "$timeout_seconds")
@@ -215,6 +221,9 @@ case "$command_name" in
     ;;
   gates-report)
     run_gates_report
+    ;;
+  stop-protocol)
+    run_stop_protocol
     ;;
   offline-release)
     run_offline_release

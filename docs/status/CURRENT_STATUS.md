@@ -179,3 +179,4 @@ Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_r
 - `go2_lab_static_readiness.sh` consume ese manifiesto como fuente unica para inspeccionar observabilidad y candidatos de control; no conserva listas Bash paralelas ni publica en el Go2,
 - `go2_lab_gate_evidence.sh` registra sesiones presenciales append-only y exige testigo + ruta existente para cualquier `PASS`; sus informes nunca habilitan publishers ni movimiento,
 - `record_go2_lab_observability.sh` construye la bag real desde los topicos visibles de solo lectura del manifiesto; excluye candidatos de control por construccion y ofrece `--dry-run`,
+- `go2_physical_stop_protocol.json` formaliza tres capas de parada y deja claro que aborto UI/script host no equivale a E-stop fisico; su checklist no publica ROS ni activa control,

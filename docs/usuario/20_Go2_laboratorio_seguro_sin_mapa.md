@@ -354,3 +354,13 @@ consulta el resumen con:
 Este flujo no modifica `publish_control=false`, no publica ROS y no activa
 movimiento. La guia completa esta en
 `docs/usuario/29_Evidencia_gates_Go2.md`.
+
+Antes de probar movimiento prepara tambien el checklist de parada:
+
+```bash
+./scripts/go2_lab_day.sh stop-protocol
+```
+
+El script `go2_lab_day.sh stop` detiene procesos del host. No sustituye la
+parada fisica/vendor del Go2. Consulta
+`docs/usuario/30_Protocolo_parada_fisica_Go2.md`.
