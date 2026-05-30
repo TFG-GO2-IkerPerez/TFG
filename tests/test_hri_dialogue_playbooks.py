@@ -64,6 +64,7 @@ def assert_expectations(payload: dict[str, Any], expect: dict[str, Any]) -> None
         "candidate_action",
         "candidate_command_text",
         "contingency",
+        "safety_lock",
     }
     for field in direct_fields:
         if field in expect:
@@ -129,6 +130,7 @@ def test_dialogue_playbooks_are_well_formed() -> None:
         "stop_command_is_always_available",
         "ambiguous_perception_requests_clarification",
         "hardware_safe_lab_keeps_motion_blocked",
+        "emergency_lock_requires_reset",
     } <= scenario_ids
     for scenario in playbooks["scenarios"]:
         assert scenario["profile"] in {"SIMULATION", "HARDWARE_SAFE_LAB"}

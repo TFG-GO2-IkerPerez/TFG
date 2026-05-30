@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-29**.
+Estado revisado el **2026-05-30**.
 
 ## Resumen ejecutivo
 
@@ -72,6 +72,7 @@ Estado revisado el **2026-05-29**.
 - anadido `scripts/smoke_hri_contract_integrity.sh` para auditar ejemplos de voz, perfiles por modo, grupos cerrados y affordances del grafo HRI,
 - anadido `scripts/smoke_hri_dialogue_scenarios.sh` para validar flujos multi-turno del orquestador por grafo sin usar LLM real,
 - el grafo HRI ya declara contratiempos cerrados (`marker_not_visible`, `zone_occupied`, `object_unreachable`, `low_perception_confidence`, `emergency_or_user_discomfort`) y el dialogo los transforma en bloqueos explicados con alternativas seguras,
+- `emergency_or_user_discomfort` activa `safety_lock` persistente en la sesion: nuevas ordenes fisicas quedan rechazadas hasta `cancela`, `reinicia conversacion` o consulta de estado/parada de solo lectura,
 - anadido `config/hri/dialogue_playbooks.json` como banco ejecutable de conversaciones esperadas para usuarios no expertos; cubre capacidades, botella, pelota, boton, caja, objeto desconocido, zonas, confirmacion/cancelacion, parada, contratiempos y perfil hardware seguro,
 - `/api/dialogue-playbooks` expone ese banco para que la interfaz o herramientas de presentacion puedan listar conversaciones soportadas sin leer archivos internos,
 - la consola `/demo` muestra las conversaciones probadas y permite cargar la primera frase de cada playbook en el flujo de previsualizacion,

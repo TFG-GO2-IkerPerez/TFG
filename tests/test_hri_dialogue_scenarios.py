@@ -196,3 +196,27 @@ def test_closed_contingencies_keep_dialogue_safe(
     assert discomfort["formal_state"] == "emergency_stopped"
     assert discomfort["blocked"] is True
     assert discomfort["command"] is None
+    assert discomfort["safety_lock"] == "emergency_or_user_discomfort"
+
+    blocked_motion = dialogue(
+        client, "robot, avanza 20 centimetros", "contingency-flow"
+    )
+    assert blocked_motion["formal_state"] == "emergency_stopped"
+    assert blocked_motion["blocked"] is True
+    assert blocked_motion["command"] is None
+    assert blocked_motion["safety_lock"] == "emergency_or_user_discomfort"
+    assert "reinicia conversacion" in blocked_motion["suggested_replies"]
+
+    status = dialogue(client, "robot, estado", "contingency-flow")
+    assert status["formal_state"] == "emergency_stopped"
+    assert status["blocked"] is False
+    assert status["candidate_action"] == "report_status"
+    assert status["command"]["action"] == "report_status"
+    assert status["safety_lock"] == "emergency_or_user_discomfort"
+
+    reset = client.post(
+        "/api/dialogue-reset", params={"session_id": "contingency-flow"}
+    )
+    assert reset.status_code == 200
+    assert reset.json()["formal_state"] == "asking_goal"
+    assert reset.json()["safety_lock"] is None

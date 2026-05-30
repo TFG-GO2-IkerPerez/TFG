@@ -18,6 +18,7 @@ class DialogueSession:
     target_descriptor: str | None = None
     last_candidate_action: str | None = None
     last_candidate_command_text: str | None = None
+    safety_lock: str | None = None
     turns: int = 0
 
 
@@ -39,6 +40,7 @@ class DialogueTurn:
     object_allowed_actions: list[str] = field(default_factory=list)
     object_blocked_actions: list[str] = field(default_factory=list)
     contingency: str | None = None
+    safety_lock: str | None = None
     suggested_replies: list[str] = field(default_factory=list)
     safety: dict[str, Any] | None = None
     command: dict[str, Any] | None = None
@@ -61,6 +63,7 @@ class DialogueTurn:
             "object_allowed_actions": self.object_allowed_actions,
             "object_blocked_actions": self.object_blocked_actions,
             "contingency": self.contingency,
+            "safety_lock": self.safety_lock,
             "suggested_replies": self.suggested_replies,
             "safety": self.safety,
             "command": self.command,
@@ -151,9 +154,6 @@ class DialogueManager:
         object_class = self._detect_object_class(normalized)
         action_intent = self._detect_action_intent(normalized)
 
-        if self._is_capability_request(normalized):
-            return self._build_capability_turn(session, previous_graph_node)
-
         if self._is_new_session_request(normalized):
             session = DialogueSession(session_id=resolved_session_id)
             self.sessions[resolved_session_id] = session
@@ -161,6 +161,46 @@ class DialogueManager:
 
         if self._is_cancel_request(normalized):
             return self._build_cancel_turn(session, previous_graph_node)
+
+        if session.safety_lock:
+            if self._is_status_request(normalized):
+                return self._build_existing_command_turn(
+                    session,
+                    previous_graph_node,
+                    "robot, estado",
+                    spoken_response=(
+                        "La parada de seguridad sigue activa. Informo estado, "
+                        "pero no reanudo ninguna accion fisica hasta reiniciar la tarea."
+                    ),
+                    graph_node="emergency_stopped",
+                )
+            if self._is_stop_request(normalized):
+                return self._build_existing_command_turn(
+                    session,
+                    previous_graph_node,
+                    "robot para",
+                    spoken_response=(
+                        "Parada mantenida. Las colas de accion siguen limpias y "
+                        "el asistente permanece en modo seguro."
+                    ),
+                    graph_node="emergency_stopped",
+                )
+            return self._build_safety_lock_turn(
+                session,
+                previous_graph_node,
+                requested_text=clean_text,
+            )
+
+        if self._is_capability_request(normalized):
+            return self._build_capability_turn(session, previous_graph_node)
+
+        contingency = self._detect_contingency(normalized)
+        if contingency == "emergency_or_user_discomfort":
+            return self._build_contingency_turn(
+                session,
+                previous_graph_node,
+                contingency,
+            )
 
         if self._is_stop_request(normalized):
             return self._build_existing_command_turn(
@@ -193,7 +233,6 @@ class DialogueManager:
                 ],
             )
 
-        contingency = self._detect_contingency(normalized)
         if contingency:
             return self._build_contingency_turn(
                 session,
@@ -236,6 +275,7 @@ class DialogueManager:
                 "formal_state": self.formal_state_for("idle"),
                 "target_object": None,
                 "target_descriptor": None,
+                "safety_lock": None,
                 "turns": 0,
             }
         return {
@@ -246,6 +286,7 @@ class DialogueManager:
             "target_descriptor": session.target_descriptor,
             "last_candidate_action": session.last_candidate_action,
             "last_candidate_command_text": session.last_candidate_command_text,
+            "safety_lock": session.safety_lock,
             "turns": session.turns,
         }
 
@@ -284,6 +325,7 @@ class DialogueManager:
         session.target_descriptor = None
         session.last_candidate_action = None
         session.last_candidate_command_text = None
+        session.safety_lock = None
         session.turns += 1
         return DialogueTurn(
             session_id=session.session_id,
@@ -415,6 +457,7 @@ class DialogueManager:
         session.target_descriptor = None
         session.last_candidate_action = None
         session.last_candidate_command_text = None
+        session.safety_lock = None
         session.turns += 1
         context = self._context("idle")
         return DialogueTurn(
@@ -582,6 +625,7 @@ class DialogueManager:
             suggested_replies=list(
                 self._context(session.graph_node).get("suggestions", [])
             ),
+            safety_lock=session.safety_lock,
             safety=safety_payload,
             command=command_payload,
         )
@@ -660,8 +704,51 @@ class DialogueManager:
             suggested_replies=list(
                 self._context(session.graph_node).get("suggestions", [])
             ),
+            safety_lock=session.safety_lock,
             safety=safety_payload,
             command=command_payload,
+        )
+
+    def _build_safety_lock_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        *,
+        requested_text: str,
+    ) -> DialogueTurn:
+        session.graph_node = "emergency_stopped"
+        session.last_candidate_action = None
+        session.last_candidate_command_text = None
+        session.turns += 1
+        lock_reason = session.safety_lock or "emergency_or_user_discomfort"
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=(
+                "No acepto nuevas acciones fisicas porque la parada de seguridad "
+                "sigue activa. Pide estado, cancela o di 'reinicia conversacion' "
+                "para abrir una tarea nueva desde cero."
+            ),
+            blocked=True,
+            reason=(
+                f"safety_lock:{lock_reason}; blocked_request:{requested_text[:80]}"
+            ),
+            contingency=lock_reason,
+            safety_lock=lock_reason,
+            object_allowed_actions=["stop", "report_status", "dialogue_reset"],
+            object_blocked_actions=[
+                "confirm_execute",
+                "move_forward",
+                "go_to_pose",
+                "pick_marker_object",
+            ],
+            suggested_replies=[
+                "robot, estado",
+                "robot para",
+                "reinicia conversacion",
+                "cancela",
+            ],
         )
 
     def _build_contingency_turn(
@@ -679,6 +766,7 @@ class DialogueManager:
             session.target_descriptor = None
             session.last_candidate_action = None
             session.last_candidate_command_text = None
+            session.safety_lock = contingency_id
         session.graph_node = graph_node
         session.turns += 1
         return DialogueTurn(
@@ -694,6 +782,7 @@ class DialogueManager:
             blocked=True,
             reason=str(contingency.get("label", contingency_id)),
             contingency=contingency_id,
+            safety_lock=session.safety_lock,
             object_allowed_actions=safe_actions,
             object_blocked_actions=blocked_actions,
             suggested_replies=safe_actions[:4] or ["report_status", "cancel"],
@@ -1015,6 +1104,19 @@ class DialogueManager:
                 "acciones permitidas",
                 "catalogo",
                 "que sabes hacer",
+            )
+        )
+
+    def _is_status_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "estado",
+                "status",
+                "diagnostico",
+                "que esta pasando",
+                "como estas",
+                "informe",
             )
         )
 

@@ -346,6 +346,27 @@ El asistente no solo reacciona a ordenes ideales. El grafo declara contratiempos
 
 Estos contratiempos se exponen en `/api/assistant-capabilities` y se validan con `scripts/smoke_hri_dialogue_scenarios.sh`. No ejecutan ROS directamente; solo actualizan estado, explican el bloqueo y devuelven alternativas dentro del contrato.
 
+### Bloqueo persistente tras emergencia
+
+Cuando el turno cae en `emergency_stopped`, la sesion activa queda marcada con `safety_lock`. Ese bloqueo no es un simple mensaje: mientras siga activo, el asistente rechaza nuevas ordenes fisicas aunque sean validas en otro contexto. Solo permite:
+
+- `robot, estado` para obtener diagnostico de solo lectura;
+- `robot para` para mantener parada;
+- `cancela` o `reinicia conversacion` para limpiar la sesion y volver a empezar desde estado seguro.
+
+Ejemplo:
+
+```text
+Usuario: demasiado cerca.
+Robot: Prioridad de seguridad humana. Envio parada logica...
+Usuario: avanza 20 centimetros.
+Robot: No acepto nuevas acciones fisicas porque la parada de seguridad sigue activa.
+Usuario: reinicia conversacion.
+Robot: vuelve a preguntar que tarea se quiere realizar.
+```
+
+El campo `safety_lock` aparece en `/api/dialogue-turn` y `/api/dialogue-state`, por lo que la interfaz puede mostrar de forma explicita que el sistema no esta listo para reanudar movimiento.
+
 ## Playbooks ejecutables
 
 El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas que deben seguir funcionando:
@@ -362,6 +383,7 @@ El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas 
 - marcador no visible;
 - ruta ocupada por persona;
 - foto a persona bloqueada por consentimiento;
+- bloqueo persistente tras emergencia hasta reset o cancelacion;
 - perfil `HARDWARE_SAFE_LAB` con movimiento reconocido pero bloqueado.
 
 Estos playbooks se ejecutan con `scripts/smoke_hri_dialogue_playbooks.sh`. Sirven como contrato de producto para ampliar el asistente sin depender de un modelo real ni de prompts no verificables.

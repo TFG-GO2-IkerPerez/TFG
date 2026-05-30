@@ -286,6 +286,55 @@
       ]
     },
     {
+      "id": "emergency_lock_requires_reset",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "demasiado cerca",
+          "expect": {
+            "contingency": "emergency_or_user_discomfort",
+            "formal_state": "emergency_stopped",
+            "blocked": true,
+            "command_action": null,
+            "safety_lock": "emergency_or_user_discomfort"
+          }
+        },
+        {
+          "text": "robot, avanza 20 centimetros",
+          "expect": {
+            "contingency": "emergency_or_user_discomfort",
+            "formal_state": "emergency_stopped",
+            "blocked": true,
+            "command_action": null,
+            "safety_lock": "emergency_or_user_discomfort",
+            "suggested_contains": "reinicia conversacion"
+          }
+        },
+        {
+          "text": "robot, estado",
+          "expect": {
+            "formal_state": "emergency_stopped",
+            "blocked": false,
+            "candidate_action": "report_status",
+            "command_action": "report_status",
+            "safety_allowed": true,
+            "safety_lock": "emergency_or_user_discomfort"
+          }
+        },
+        {
+          "text": "reinicia conversacion",
+          "expect": {
+            "graph_node": "idle",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "safety_lock": null,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
       "id": "hardware_safe_lab_keeps_motion_blocked",
       "profile": "HARDWARE_SAFE_LAB",
       "turns": [

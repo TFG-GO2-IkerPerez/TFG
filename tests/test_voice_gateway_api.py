@@ -843,6 +843,7 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert state_payload["formal_state"] == "object_reached"
     assert state_payload["target_object"] == "bottle"
     assert state_payload["target_descriptor"] == "botella verde"
+    assert state_payload["safety_lock"] is None
     assert state_payload["turns"] == 1
 
     reset = client.post("/api/dialogue-reset?session_id=session-a")
@@ -852,6 +853,42 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert reset_payload["formal_state"] == "asking_goal"
     assert reset_payload["target_object"] is None
     assert reset_payload["target_descriptor"] is None
+    assert reset_payload["safety_lock"] is None
+
+
+def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    emergency = client.post(
+        "/api/dialogue-turn",
+        json={"text": "para por seguridad", "session_id": "lock-test"},
+    )
+    assert emergency.status_code == 200
+    emergency_payload = emergency.json()
+    assert emergency_payload["formal_state"] == "emergency_stopped"
+    assert emergency_payload["safety_lock"] == "emergency_or_user_discomfort"
+    assert emergency_payload["command"] is None
+
+    blocked = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, avanza 20 centimetros", "session_id": "lock-test"},
+    )
+    assert blocked.status_code == 200
+    blocked_payload = blocked.json()
+    assert blocked_payload["formal_state"] == "emergency_stopped"
+    assert blocked_payload["blocked"] is True
+    assert blocked_payload["command"] is None
+    assert blocked_payload["safety_lock"] == "emergency_or_user_discomfort"
+
+    state = client.get("/api/dialogue-state?session_id=lock-test")
+    assert state.status_code == 200
+    assert state.json()["safety_lock"] == "emergency_or_user_discomfort"
+
+    reset = client.post("/api/dialogue-reset?session_id=lock-test")
+    assert reset.status_code == 200
+    assert reset.json()["safety_lock"] is None
 
 
 def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -> None:
