@@ -496,7 +496,8 @@ textarea {
 }
 
 .environment-list,
-.capability-list {
+.capability-list,
+.playbook-list {
   display: grid;
   gap: 8px;
   padding: 10px;
@@ -572,6 +573,37 @@ textarea {
 .environment-item strong {
   font-size: 0.91rem;
   line-height: 1.2;
+}
+
+.playbook-item {
+  min-height: 86px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 6px;
+}
+
+.playbook-item span,
+.playbook-item small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.playbook-item strong {
+  font-size: 0.92rem;
+  line-height: 1.25;
+}
+
+.playbook-item button {
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 850;
 }
 
 .foldout {

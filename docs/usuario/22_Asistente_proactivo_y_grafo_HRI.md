@@ -373,3 +373,5 @@ curl http://127.0.0.1:8000/api/dialogue-playbooks
 ```
 
 Ese endpoint permite que la interfaz, una presentacion o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
+
+La consola `/demo` consume ese endpoint en el bloque **Conversaciones probadas**. Cada playbook muestra perfil, numero de turnos y primera frase, con un boton para cargarla en el flujo normal de previsualizacion.

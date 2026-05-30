@@ -74,6 +74,7 @@ Estado revisado el **2026-05-29**.
 - el grafo HRI ya declara contratiempos cerrados (`marker_not_visible`, `zone_occupied`, `object_unreachable`, `low_perception_confidence`, `emergency_or_user_discomfort`) y el dialogo los transforma en bloqueos explicados con alternativas seguras,
 - anadido `config/hri/dialogue_playbooks.json` como banco ejecutable de conversaciones esperadas para usuarios no expertos; cubre capacidades, botella, pelota, boton, caja, objeto desconocido, zonas, confirmacion/cancelacion, parada, contratiempos y perfil hardware seguro,
 - `/api/dialogue-playbooks` expone ese banco para que la interfaz o herramientas de presentacion puedan listar conversaciones soportadas sin leer archivos internos,
+- la consola `/demo` muestra las conversaciones probadas y permite cargar la primera frase de cada playbook en el flujo de previsualizacion,
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,

@@ -33,6 +33,7 @@ const activityList = document.getElementById("activity-list");
 const environmentList = document.getElementById("environment-list");
 const labPlanList = document.getElementById("lab-plan-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
+const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -382,6 +383,45 @@ async function refreshEnvironment() {
     article.appendChild(meta);
     article.appendChild(title);
     environmentList.appendChild(article);
+  });
+}
+
+async function refreshDialoguePlaybooks() {
+  if (!dialoguePlaybooksList) {
+    return;
+  }
+  const response = await fetch("/api/dialogue-playbooks");
+  const payload = await parseJsonResponse(response);
+  const scenarios = payload.scenarios || [];
+  dialoguePlaybooksList.replaceChildren();
+  if (!scenarios.length) {
+    const empty = document.createElement("p");
+    empty.className = "status-line";
+    empty.textContent = "Sin playbooks HRI cargados.";
+    dialoguePlaybooksList.appendChild(empty);
+    return;
+  }
+
+  scenarios.slice(0, 10).forEach((scenario) => {
+    const firstTurn = scenario.turns?.[0]?.text || "";
+    const article = document.createElement("article");
+    article.className = "playbook-item";
+    article.innerHTML = `
+      <span>${scenario.profile || "SIMULATION"} | ${scenario.turns?.length || 0} turno(s)</span>
+      <strong>${formatToken(scenario.id || "playbook")}</strong>
+      <small>${firstTurn || "Sin frase inicial"}</small>
+    `;
+    if (firstTurn) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Probar primera frase";
+      button.addEventListener("click", async () => {
+        textField.value = firstTurn;
+        await previewText(firstTurn);
+      });
+      article.appendChild(button);
+    }
+    dialoguePlaybooksList.appendChild(article);
   });
 }
 
@@ -764,6 +804,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshEnvironment();
   await refreshLabPlan();
   await refreshAssistantCapabilities();
+  await refreshDialoguePlaybooks();
 });
 
 exampleButtons.forEach((button) => {
@@ -794,4 +835,5 @@ refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
 refreshLabPlan().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
+refreshDialoguePlaybooks().catch(() => {});
 initializeSpeechControls();
