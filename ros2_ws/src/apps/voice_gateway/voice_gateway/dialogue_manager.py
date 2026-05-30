@@ -1415,6 +1415,8 @@ class DialogueManager:
             "push_if_clear": "Empuje suave si esta despejado",
             "hold_if_d1_validated": "Preparar sujecion cuando D1 este validado",
             "ask_for_marker": "Pedir marcador",
+            "ask_for_permission": "Pedir permiso",
+            "take_snapshot_with_permission": "Foto con permiso explicito",
         }
         command_text = self._command_text_for_option(session, action)
         enabled = command_text is not None or action in {
@@ -1482,6 +1484,8 @@ class DialogueManager:
             "inspect_area": "robot, ve a la zona de inspeccion",
             "push_if_clear": "empujala",
             "ask_for_marker": "marca el objeto con una etiqueta",
+            "ask_for_permission": "pide permiso a la persona",
+            "take_snapshot_with_permission": "la persona ha dado permiso",
             "robot, estado": "robot, estado",
             "robot para": "robot para",
             "reinicia conversacion": "reinicia conversacion",

@@ -152,6 +152,12 @@ def test_marker_and_person_are_conservative_by_default(
     assert person["formal_state"] == "blocked_by_safety"
     assert person["blocked"] is True
     assert "consentimiento" in person["reason"].lower()
+    option_commands = {
+        item["id"]: item["command_text"] for item in person["next_step_options"]
+    }
+    assert option_commands["take_snapshot_with_permission"] == (
+        "la persona ha dado permiso"
+    )
 
     consent = dialogue(client, "la persona ha dado permiso", "person-flow")
     assert consent["object_class"] == "person"
