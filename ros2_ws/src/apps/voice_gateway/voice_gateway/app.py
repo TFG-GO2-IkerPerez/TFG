@@ -1298,7 +1298,10 @@ def _profile_bucket(value: object) -> str:
     return "documented"
 
 
-def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
+def _hri_contract_audit(
+    graph: dict[str, object],
+    playbooks: dict[str, object] | None = None,
+) -> dict[str, object]:
     actions = _action_contract_with_profiles()
     action_names = {str(item.get("action")) for item in actions}
     objects = (
@@ -1309,6 +1312,11 @@ def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
     closed_groups = (
         graph.get("closed_action_groups")
         if isinstance(graph.get("closed_action_groups"), dict)
+        else {}
+    )
+    contingencies = (
+        graph.get("contingencies")
+        if isinstance(graph.get("contingencies"), dict)
         else {}
     )
     profile_summary: dict[str, dict[str, int]] = {
@@ -1400,10 +1408,50 @@ def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
             }
         )
 
+    scenarios = (
+        playbooks.get("scenarios", [])
+        if isinstance(playbooks, dict) and isinstance(playbooks.get("scenarios"), list)
+        else []
+    )
+    covered_objects: set[str] = set()
+    covered_contingencies: set[str] = set()
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            continue
+        turns = scenario.get("turns", [])
+        if not isinstance(turns, list):
+            continue
+        for turn in turns:
+            if not isinstance(turn, dict):
+                continue
+            expected = turn.get("expect", {})
+            if not isinstance(expected, dict):
+                continue
+            if expected.get("object_class"):
+                covered_objects.add(str(expected["object_class"]))
+            if expected.get("contingency"):
+                covered_contingencies.add(str(expected["contingency"]))
+
+    missing_objects = sorted(set(objects) - covered_objects)
+    missing_contingencies = sorted(set(contingencies) - covered_contingencies)
+    readiness_checks = {
+        "every_action_has_profile": all(
+            isinstance(item.get("profiles"), dict)
+            and {"simulation", "lab_safe", "lab_micro"} <= set(item["profiles"])
+            for item in actions
+        ),
+        "every_action_has_example": all(item.get("examples") for item in actions),
+        "every_required_group_present": not (required_groups - set(closed_groups)),
+        "no_missing_group_references": not missing_group_references,
+        "every_object_has_playbook": not missing_objects,
+        "every_contingency_has_playbook": not missing_contingencies,
+    }
+
     return {
-        "version": "2026.05.hri-contract-audit-v1",
+        "version": "2026.05.hri-contract-audit-v2",
         "closed_world": True,
         "external_model": "disabled",
+        "ready": all(readiness_checks.values()),
         "total_actions": len(actions),
         "total_object_classes": len(object_matrix),
         "required_action_groups": sorted(required_groups),
@@ -1411,6 +1459,14 @@ def _hri_contract_audit(graph: dict[str, object]) -> dict[str, object]:
         "profile_summary": profile_summary,
         "actions": audited_actions,
         "object_affordance_matrix": object_matrix,
+        "playbook_coverage": {
+            "scenario_count": len(scenarios),
+            "covered_object_classes": sorted(covered_objects),
+            "missing_object_classes": missing_objects,
+            "covered_contingencies": sorted(covered_contingencies),
+            "missing_contingencies": missing_contingencies,
+        },
+        "readiness_checks": readiness_checks,
         "safety_coverage": {
             "actions_with_examples": sum(1 for item in actions if item.get("examples")),
             "actions_with_profiles": sum(
@@ -1708,7 +1764,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/hri-contract-audit")
     async def hri_contract_audit() -> dict[str, object]:
-        return _hri_contract_audit(app.state.assistant_graph)
+        return _hri_contract_audit(
+            app.state.assistant_graph,
+            app.state.dialogue_playbooks,
+        )
 
     @app.post("/api/assistant-suggestions")
     async def assistant_suggestions(

@@ -529,3 +529,20 @@ Validación:
 ```bash
 ./scripts/smoke_hri_semantic_schema.sh
 ```
+
+## Matriz de cobertura cerrada
+
+`GET /api/hri-contract-audit` no es solo un listado informativo. Calcula un
+estado `ready` a partir de condiciones verificables:
+
+- cada acción ejecutable tiene perfiles `simulation`, `lab_safe` y `lab_micro`;
+- cada acción tiene al menos un ejemplo de voz parseable;
+- no hay referencias colgantes en los grupos HRI;
+- cada clase de objeto tiene un playbook ejecutable;
+- cada contingencia tiene un playbook ejecutable.
+
+La evidencia rápida se genera con:
+
+```bash
+./scripts/smoke_hri_coverage_matrix.sh
+```

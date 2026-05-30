@@ -166,6 +166,20 @@ def test_dialogue_playbooks_cover_all_declared_object_classes() -> None:
     assert declared_objects <= covered_objects
 
 
+def test_dialogue_playbooks_cover_all_declared_contingencies() -> None:
+    playbooks = load_playbooks()
+    graph = load_graph()
+    declared_contingencies = set(graph["contingencies"])
+    covered_contingencies = {
+        str(turn["expect"]["contingency"])
+        for scenario in playbooks["scenarios"]
+        for turn in scenario["turns"]
+        if "contingency" in turn["expect"]
+    }
+
+    assert declared_contingencies <= covered_contingencies
+
+
 @pytest.mark.parametrize(
     "scenario", load_playbooks()["scenarios"], ids=lambda s: s["id"]
 )

@@ -53,6 +53,7 @@
 - usar `/api/semantic-frame-schema` y `smoke_hri_semantic_schema.sh` como contrato versionado estricto del frame semantico offline;
 - usar `/api/runtime-contract` y `smoke_runtime_contract.sh` para demostrar la frontera sim-to-real y el bloqueo fisico por defecto;
 - usar `/api/hri-contract-audit` como auditoria de acciones, perfiles y affordances antes de ampliar nuevas capacidades;
+- usar `smoke_hri_coverage_matrix.sh` como gate: ninguna clase de objeto, contingencia o accion entra en contrato si queda sin cobertura ejecutable;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
 - ejecutar `scripts/smoke_hri_baseline.sh` antes de cambios grandes del asistente para asegurar que contrato/dialogo/perfiles siguen estables,

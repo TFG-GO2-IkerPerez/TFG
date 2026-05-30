@@ -366,6 +366,23 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     )
 
 
+def test_hri_contract_audit_reports_complete_playbook_coverage(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/hri-contract-audit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    coverage = payload["playbook_coverage"]
+    assert payload["version"] == "2026.05.hri-contract-audit-v2"
+    assert payload["ready"] is True
+    assert payload["total_object_classes"] == 16
+    assert coverage["scenario_count"] >= 25
+    assert coverage["missing_object_classes"] == []
+    assert coverage["missing_contingencies"] == []
+    assert all(payload["readiness_checks"].values())
+
+
 def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 

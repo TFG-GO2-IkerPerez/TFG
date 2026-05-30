@@ -189,9 +189,11 @@ Esto significa:
   - `/api/dialogue-execute`
   - `/api/runtime-contract`
   - `/api/semantic-frame-schema`
+  - `/api/hri-contract-audit` con readiness y cobertura de playbooks
   - TTS local de navegador en `/demo`
   - reglas iniciales para botella, pelota, marcador, boton y desconocido
   - tests HTTP para bloqueos y candidatos de dialogo
+  - smoke `smoke_hri_coverage_matrix.sh` para impedir objetos o contingencias sin escenario ejecutable
 - Sigue pendiente:
   - adaptador TTS fuera del navegador si se decide usar Piper/eSpeak/altavoz Go2
   - mas objetos y contratiempos
