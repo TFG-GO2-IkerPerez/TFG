@@ -101,3 +101,4 @@
 - revisar `config/lab/go2_real_adapter_contract.json` con profesores antes de implementar cualquier publisher real; completar gates solo con evidencia fisica supervisada,
 - declarar nuevos topicos Go2 primero en `config/lab/go2_real_adapter_contract.json`; `go2_lab_static_readiness.sh` los carga desde ese contrato y nunca mantiene una lista paralela ni publica control,
 - iniciar cada jornada fisica con `go2_lab_day.sh gates-init`, registrar evidencia mediante `go2_lab_gate_evidence.sh record` y revisar `gates-report`; incluso con todos los gates en `PASS`, el informe solo permite revisar la implementacion del adaptador y no activa publishers,
+- grabar la evidencia DDS real con `go2_lab_day.sh record-readonly`; selecciona solo observabilidad visible declarada en el manifiesto y excluye `/arm_Command` y APIs de control,

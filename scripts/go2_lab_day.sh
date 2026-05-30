@@ -31,6 +31,7 @@ Comandos:
   assets              Genera ArUco/checklist locales.
   preflight           Configura Ethernet/DDS y comprueba discovery basico.
   static-readiness    Auditoria real de solo lectura contra Go2 conectado.
+  record-readonly     Graba solo topicos Go2 de observabilidad visibles.
   voice               Abre panel de voz seguro sin movimiento real.
   session             preflight + static-readiness + voice --no-preflight.
   stop                Para gateway/visualizadores de laboratorio.
@@ -157,6 +158,11 @@ run_static_readiness() {
   "$repo_root/scripts/go2_lab_static_readiness.sh" "${args[@]}"
 }
 
+run_record_readonly() {
+  phase "Rosbag Go2 de observabilidad read-only"
+  "$repo_root/scripts/record_go2_lab_observability.sh"
+}
+
 run_voice() {
   phase "Panel Go2 laboratorio seguro"
   local args=(--interface "$interface" --backend "$backend")
@@ -221,6 +227,9 @@ case "$command_name" in
     ;;
   static-readiness)
     run_static_readiness
+    ;;
+  record-readonly)
+    run_record_readonly
     ;;
   voice)
     run_voice

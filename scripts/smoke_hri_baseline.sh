@@ -24,6 +24,7 @@ fi
 "$repo_root/scripts/smoke_hri_utterance_eval.sh" >/tmp/tfg_hri_utterance_eval.log
 "$repo_root/scripts/validate_go2_real_adapter_contract.sh" >/tmp/tfg_go2_real_adapter_contract.log
 "$repo_root/scripts/smoke_go2_lab_gate_evidence.sh" >/tmp/tfg_go2_lab_gate_evidence.log
+"$repo_root/scripts/smoke_go2_lab_observability_record.sh" >/tmp/tfg_go2_lab_observability_record.log
 
 "$python_bin" - <<'PY'
 from __future__ import annotations

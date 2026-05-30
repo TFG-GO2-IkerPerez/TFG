@@ -307,10 +307,13 @@ Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento.
 source ./scripts/source_unitree_go2_env.sh
 ros2 topic list | tee var/go2_ethernet_logs/topics-confirmed.txt
 ros2 node list | tee var/go2_ethernet_logs/nodes-confirmed.txt
-./scripts/rosbag_record.sh --label go2-observability /tf /tf_static /odom /sportmodestate /lf/sportmodestate /go2/front_camera/image_raw
+./scripts/go2_lab_day.sh record-readonly
 ```
 
-Si alguno de esos topicos no existe, no pasa nada: graba solo los que existan y deja el log de `probe_go2_observability.sh`.
+El grabador selecciona automaticamente solo los topicos visibles declarados en
+`config/lab/go2_real_adapter_contract.json`. Nunca incluye candidatos de
+control como `/arm_Command` o `/api/sport/request`. Deten la captura con
+`Ctrl+C` y deja tambien el log de `probe_go2_observability.sh`.
 ## Gate obligatorio antes de la sesion
 
 La entrada recomendada ejecuta primero toda la validacion HRI offline:

@@ -178,3 +178,4 @@ Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_r
 - `config/lab/go2_real_adapter_contract.json` formaliza la frontera fisica: solo lectura por defecto, canales candidatos sin publicar, limites micro futuros y gates presenciales obligatorios; `validate_go2_real_adapter_contract.sh` impide promover el placeholder por accidente,
 - `go2_lab_static_readiness.sh` consume ese manifiesto como fuente unica para inspeccionar observabilidad y candidatos de control; no conserva listas Bash paralelas ni publica en el Go2,
 - `go2_lab_gate_evidence.sh` registra sesiones presenciales append-only y exige testigo + ruta existente para cualquier `PASS`; sus informes nunca habilitan publishers ni movimiento,
+- `record_go2_lab_observability.sh` construye la bag real desde los topicos visibles de solo lectura del manifiesto; excluye candidatos de control por construccion y ofrece `--dry-run`,

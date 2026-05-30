@@ -39,6 +39,15 @@ Consultar:
 ./scripts/go2_lab_day.sh gates-report
 ```
 
+Para generar la bag de observabilidad sin escribir topicos a mano:
+
+```bash
+./scripts/go2_lab_day.sh record-readonly
+```
+
+Ese comando solo graba topicos visibles de lectura declarados en el manifiesto
+Go2 protegido. No incluye candidatos de control.
+
 ## Gates obligatorios
 
 - `vendor_control_contract_reviewed`
