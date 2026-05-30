@@ -1,0 +1,140 @@
+{
+  "version": "2026.05.hri-dialogue-playbooks-v1",
+  "purpose": "Closed-world HRI conversation playbooks for non-expert laboratory users. These are executable regression scenarios, not prompt examples for a real LLM.",
+  "default_profile": "SIMULATION",
+  "scenarios": [
+    {
+      "id": "capabilities_intro",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que puedes hacer",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot, busca la botella verde"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bottle_safe_context",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "object_reached",
+            "blocked": false
+          }
+        },
+        {
+          "text": "empujala",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "ball_soft_push_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca la pelota naranja",
+          "expect": {
+            "object_class": "ball",
+            "blocked": false
+          }
+        },
+        {
+          "text": "empujala",
+          "expect": {
+            "object_class": "ball",
+            "formal_state": "confirming_action",
+            "candidate_action": "push",
+            "command_action": "move_forward",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "marker_not_visible_contingency",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "no veo el marcador",
+          "expect": {
+            "contingency": "marker_not_visible",
+            "formal_state": "clarifying_object",
+            "blocked": true,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "occupied_path_blocks_motion",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "hay una persona en medio",
+          "expect": {
+            "contingency": "zone_occupied",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "stop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "person_photo_requires_consent",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, saca foto a la persona",
+          "expect": {
+            "object_class": "person",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "reason_contains": "consentimiento"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hardware_safe_lab_keeps_motion_blocked",
+      "profile": "HARDWARE_SAFE_LAB",
+      "turns": [
+        {
+          "text": "recomiendame una tarea",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot, captura camara externa"
+          }
+        },
+        {
+          "text": "robot, avanza 20 centimetros",
+          "expect": {
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "command_action": "move_forward",
+            "safety_allowed": false
+          }
+        }
+      ]
+    }
+  ]
+}

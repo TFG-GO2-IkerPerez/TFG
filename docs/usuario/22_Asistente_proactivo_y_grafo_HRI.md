@@ -345,3 +345,17 @@ El asistente no solo reacciona a ordenes ideales. El grafo declara contratiempos
 | `emergency_or_user_discomfort` | prioridad humana: parada logica, limpieza de tarea candidata y no reanudar sin nueva orden |
 
 Estos contratiempos se exponen en `/api/assistant-capabilities` y se validan con `scripts/smoke_hri_dialogue_scenarios.sh`. No ejecutan ROS directamente; solo actualizan estado, explican el bloqueo y devuelven alternativas dentro del contrato.
+
+## Playbooks ejecutables
+
+El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas que deben seguir funcionando:
+
+- capacidades iniciales;
+- botella fragil con bloqueo contextual;
+- pelota con empuje suave candidato;
+- marcador no visible;
+- ruta ocupada por persona;
+- foto a persona bloqueada por consentimiento;
+- perfil `HARDWARE_SAFE_LAB` con movimiento reconocido pero bloqueado.
+
+Estos playbooks se ejecutan con `scripts/smoke_hri_dialogue_playbooks.sh`. Sirven como contrato de producto para ampliar el asistente sin depender de un modelo real ni de prompts no verificables.
