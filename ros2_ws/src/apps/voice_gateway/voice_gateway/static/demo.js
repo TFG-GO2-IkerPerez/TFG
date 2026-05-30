@@ -483,8 +483,15 @@ function updateDialogue(payload) {
   dialogueStateValue.textContent = `${formalState}${graphNode}`;
   const objectName = payload.object_descriptor || payload.object_label;
   const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
-  const options = payload.suggested_replies || payload.object_allowed_actions || [];
-  dialogueOptionsValue.textContent = `${objectLabel}${options.length ? options.join(", ") : "sin sugerencias"}`;
+  const structuredOptions = payload.next_step_options || [];
+  const options = structuredOptions.length
+    ? structuredOptions.map((option) => {
+      const command = option.command_text ? ` -> ${option.command_text}` : "";
+      const disabled = option.enabled === false ? " [pendiente]" : "";
+      return `${option.label || formatToken(option.id)}${command}${disabled}`;
+    })
+    : payload.suggested_replies || payload.object_allowed_actions || [];
+  dialogueOptionsValue.textContent = `${objectLabel}${options.length ? options.join(" | ") : "sin sugerencias"}`;
   if (dialogueSafetyLockValue) {
     const lock = payload.safety_lock || "";
     dialogueSafetyLockValue.textContent = lock ? `activo: ${formatToken(lock)}` : "sin bloqueo activo";

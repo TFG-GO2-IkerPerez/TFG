@@ -371,7 +371,8 @@
             "blocked": true,
             "command_action": null,
             "safety_lock": "emergency_or_user_discomfort",
-            "suggested_contains": "reinicia conversacion"
+            "suggested_contains": "reinicia conversacion",
+            "next_option_contains": "dialogue_reset"
           }
         },
         {
@@ -382,7 +383,8 @@
             "candidate_action": "report_status",
             "command_action": "report_status",
             "safety_allowed": true,
-            "safety_lock": "emergency_or_user_discomfort"
+            "safety_lock": "emergency_or_user_discomfort",
+            "next_option_contains": "dialogue_reset"
           }
         },
         {

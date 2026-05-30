@@ -73,6 +73,7 @@ Estado revisado el **2026-05-30**.
 - anadido `scripts/smoke_hri_dialogue_scenarios.sh` para validar flujos multi-turno del orquestador por grafo sin usar LLM real,
 - el grafo HRI ya declara contratiempos cerrados (`marker_not_visible`, `zone_occupied`, `object_unreachable`, `low_perception_confidence`, `emergency_or_user_discomfort`) y el dialogo los transforma en bloqueos explicados con alternativas seguras,
 - `emergency_or_user_discomfort` activa `safety_lock` persistente en la sesion: nuevas ordenes fisicas quedan rechazadas hasta `cancela`, `reinicia conversacion` o consulta de estado/parada de solo lectura,
+- `/api/dialogue-turn` y `/api/dialogue-state` exponen `next_step_options`: opciones estructuradas de siguiente paso con `id`, tipo, frase cargable, estado habilitado y motivo, para que la UI guie sin interpretar texto libre,
 - anadido `config/hri/dialogue_playbooks.json` como banco ejecutable de conversaciones esperadas para usuarios no expertos; cubre capacidades, botella, pelota, boton, caja, objeto desconocido, zonas, confirmacion/cancelacion, parada, contratiempos y perfil hardware seguro,
 - los playbooks HRI cubren todas las clases de objeto declaradas en el grafo (`bottle`, `ball`, `marker`, `button`, `box`, `person`, `obstacle`, `unknown`, `charging_station`, `safe_zone`, `inspection_zone`) con al menos un turno ejecutable,
 - `/api/dialogue-playbooks` expone ese banco para que la interfaz o herramientas de presentacion puedan listar conversaciones soportadas sin leer archivos internos,

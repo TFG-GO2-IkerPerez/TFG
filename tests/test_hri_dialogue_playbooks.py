@@ -98,6 +98,10 @@ def assert_expectations(payload: dict[str, Any], expect: dict[str, Any]) -> None
     if "suggested_contains" in expect:
         assert expect["suggested_contains"] in payload.get("suggested_replies", [])
 
+    if "next_option_contains" in expect:
+        option_ids = {item.get("id") for item in payload.get("next_step_options", [])}
+        assert expect["next_option_contains"] in option_ids, payload
+
     if "reason_contains" in expect:
         assert expect["reason_contains"] in str(payload.get("reason", "")).lower()
 
@@ -174,4 +178,5 @@ def test_dialogue_playbooks_execute_against_gateway(
     session_id = f"playbook-{scenario['id']}"
     for turn in scenario["turns"]:
         payload = dialogue(client, str(turn["text"]), session_id)
+        assert isinstance(payload.get("next_step_options"), list)
         assert_expectations(payload, turn["expect"])

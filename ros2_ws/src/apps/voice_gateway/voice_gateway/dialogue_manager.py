@@ -19,6 +19,8 @@ class DialogueSession:
     last_candidate_action: str | None = None
     last_candidate_command_text: str | None = None
     safety_lock: str | None = None
+    last_outcome: str | None = None
+    last_reason: str | None = None
     turns: int = 0
 
 
@@ -42,6 +44,7 @@ class DialogueTurn:
     contingency: str | None = None
     safety_lock: str | None = None
     suggested_replies: list[str] = field(default_factory=list)
+    next_step_options: list[dict[str, Any]] = field(default_factory=list)
     safety: dict[str, Any] | None = None
     command: dict[str, Any] | None = None
 
@@ -65,6 +68,7 @@ class DialogueTurn:
             "contingency": self.contingency,
             "safety_lock": self.safety_lock,
             "suggested_replies": self.suggested_replies,
+            "next_step_options": self.next_step_options,
             "safety": self.safety,
             "command": self.command,
         }
@@ -276,6 +280,11 @@ class DialogueManager:
                 "target_object": None,
                 "target_descriptor": None,
                 "safety_lock": None,
+                "last_outcome": None,
+                "last_reason": None,
+                "next_step_options": self._next_step_options(
+                    DialogueSession(session_id=session_id), "idle"
+                ),
                 "turns": 0,
             }
         return {
@@ -287,6 +296,9 @@ class DialogueManager:
             "last_candidate_action": session.last_candidate_action,
             "last_candidate_command_text": session.last_candidate_command_text,
             "safety_lock": session.safety_lock,
+            "last_outcome": session.last_outcome,
+            "last_reason": session.last_reason,
+            "next_step_options": self._next_step_options(session, session.graph_node),
             "turns": session.turns,
         }
 
@@ -326,13 +338,19 @@ class DialogueManager:
         session.last_candidate_action = None
         session.last_candidate_command_text = None
         session.safety_lock = None
+        session.last_outcome = "idle"
+        session.last_reason = None
         session.turns += 1
+        suggestions = list(context.get("suggestions", []))
         return DialogueTurn(
             session_id=session.session_id,
             graph_node="idle",
             previous_graph_node=previous_graph_node,
             spoken_response=str(context.get("prompt", "")),
-            suggested_replies=list(context.get("suggestions", [])),
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, "idle", suggested_replies=suggestions
+            ),
         )
 
     def _build_object_turn(
@@ -361,7 +379,13 @@ class DialogueManager:
         ):
             session.graph_node = "blocked_or_unknown"
             session.last_candidate_action = action_intent
+            session.last_candidate_command_text = None
+            session.last_outcome = "blocked"
+            session.last_reason = str(
+                object_profile.get("reason", "accion bloqueada por affordance")
+            )
             session.turns += 1
+            suggestions = self._safe_object_suggestions(object_class)
             return DialogueTurn(
                 session_id=session.session_id,
                 graph_node=session.graph_node,
@@ -373,15 +397,16 @@ class DialogueManager:
                 ),
                 candidate_action=action_intent,
                 blocked=True,
-                reason=str(
-                    object_profile.get("reason", "accion bloqueada por affordance")
-                ),
+                reason=session.last_reason,
                 object_class=object_class,
                 object_label=object_label,
                 object_descriptor=object_descriptor,
                 object_allowed_actions=allowed_actions,
                 object_blocked_actions=blocked_actions,
-                suggested_replies=self._safe_object_suggestions(object_class),
+                suggested_replies=suggestions,
+                next_step_options=self._next_step_options(
+                    session, session.graph_node, suggested_replies=suggestions
+                ),
             )
 
         candidate_command_text = self._candidate_command_for_object(
@@ -423,7 +448,12 @@ class DialogueManager:
         session.graph_node = graph_node
         session.last_candidate_action = candidate_action
         session.last_candidate_command_text = candidate_command_text
+        session.last_outcome = (
+            "candidate_ready" if candidate_command_text else "informative"
+        )
+        session.last_reason = None
         session.turns += 1
+        suggestions = self._safe_object_suggestions(object_class)
         return DialogueTurn(
             session_id=session.session_id,
             graph_node=graph_node,
@@ -444,7 +474,10 @@ class DialogueManager:
             object_descriptor=object_descriptor,
             object_allowed_actions=allowed_actions,
             object_blocked_actions=blocked_actions,
-            suggested_replies=self._safe_object_suggestions(object_class),
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, graph_node, suggested_replies=suggestions
+            ),
             safety=safety_payload,
             command=command_payload,
         )
@@ -458,14 +491,20 @@ class DialogueManager:
         session.last_candidate_action = None
         session.last_candidate_command_text = None
         session.safety_lock = None
+        session.last_outcome = "cancelled"
+        session.last_reason = None
         session.turns += 1
         context = self._context("idle")
+        suggestions = list(context.get("suggestions", []))
         return DialogueTurn(
             session_id=session.session_id,
             graph_node=session.graph_node,
             previous_graph_node=previous_graph_node,
             spoken_response="Cancelo la tarea candidata. Vuelvo al modo seguro de espera.",
-            suggested_replies=list(context.get("suggestions", [])),
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
         )
 
     def _build_conversation_turn(
@@ -480,6 +519,8 @@ class DialogueManager:
         session.graph_node = graph_node
         session.last_candidate_action = None
         session.last_candidate_command_text = None
+        session.last_outcome = "informative"
+        session.last_reason = None
         session.turns += 1
         return DialogueTurn(
             session_id=session.session_id,
@@ -490,6 +531,9 @@ class DialogueManager:
             requires_confirmation=False,
             blocked=False,
             suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, graph_node, suggested_replies=suggestions
+            ),
         )
 
     def _build_capability_turn(
@@ -577,8 +621,11 @@ class DialogueManager:
     ) -> DialogueTurn:
         if not session.last_candidate_command_text:
             session.graph_node = "goal_selection"
+            session.last_outcome = "needs_task"
+            session.last_reason = "no pending candidate"
             session.turns += 1
             context = self._context("goal_selection")
+            suggestions = list(context.get("suggestions", []))
             return DialogueTurn(
                 session_id=session.session_id,
                 graph_node=session.graph_node,
@@ -587,7 +634,10 @@ class DialogueManager:
                     "No tengo una accion pendiente que confirmar. "
                     "Dime primero que tarea quieres realizar."
                 ),
-                suggested_replies=list(context.get("suggestions", [])),
+                suggested_replies=suggestions,
+                next_step_options=self._next_step_options(
+                    session, session.graph_node, suggested_replies=suggestions
+                ),
             )
 
         command_payload, safety_payload, execution_ready, requires_confirmation = (
@@ -599,7 +649,14 @@ class DialogueManager:
             if blocked
             else self._graph_node_for_command_payload(command_payload)
         )
+        session.last_outcome = "blocked" if blocked else "candidate_confirmed"
+        session.last_reason = (
+            str(safety_payload.get("reason"))
+            if safety_payload and safety_payload.get("reason")
+            else None
+        )
         session.turns += 1
+        suggestions = list(self._context(session.graph_node).get("suggestions", []))
         return DialogueTurn(
             session_id=session.session_id,
             graph_node=session.graph_node,
@@ -615,15 +672,12 @@ class DialogueManager:
             execution_ready=execution_ready,
             requires_confirmation=requires_confirmation,
             blocked=blocked,
-            reason=(
-                str(safety_payload.get("reason"))
-                if safety_payload and safety_payload.get("reason")
-                else None
-            ),
+            reason=session.last_reason,
             object_class=session.target_object,
             object_descriptor=session.target_descriptor,
-            suggested_replies=list(
-                self._context(session.graph_node).get("suggestions", [])
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
             ),
             safety_lock=session.safety_lock,
             safety=safety_payload,
@@ -638,7 +692,11 @@ class DialogueManager:
             context = self._context("blocked_or_unknown")
             session.graph_node = "blocked_or_unknown"
             session.last_candidate_action = None
+            session.last_candidate_command_text = None
+            session.last_outcome = "blocked"
+            session.last_reason = "accion fuera del grafo HRI cerrado"
             session.turns += 1
+            suggestions = list(context.get("suggestions", []))
             return DialogueTurn(
                 session_id=session.session_id,
                 graph_node=session.graph_node,
@@ -649,8 +707,11 @@ class DialogueManager:
                     "o pedirte que marques el objeto."
                 ),
                 blocked=True,
-                reason="accion fuera del grafo HRI cerrado",
-                suggested_replies=list(context.get("suggestions", [])),
+                reason=session.last_reason,
+                suggested_replies=suggestions,
+                next_step_options=self._next_step_options(
+                    session, session.graph_node, suggested_replies=suggestions
+                ),
             )
         return self._build_existing_command_turn(
             session,
@@ -681,7 +742,14 @@ class DialogueManager:
             str(candidate_action) if candidate_action else None
         )
         session.last_candidate_command_text = raw_text if command_payload else None
+        session.last_outcome = "blocked" if blocked else "candidate_ready"
+        session.last_reason = (
+            str(safety_payload.get("reason"))
+            if safety_payload and safety_payload.get("reason")
+            else None
+        )
         session.turns += 1
+        suggestions = list(self._context(session.graph_node).get("suggestions", []))
         return DialogueTurn(
             session_id=session.session_id,
             graph_node=session.graph_node,
@@ -696,13 +764,10 @@ class DialogueManager:
             execution_ready=execution_ready,
             requires_confirmation=requires_confirmation,
             blocked=blocked,
-            reason=(
-                str(safety_payload.get("reason"))
-                if safety_payload and safety_payload.get("reason")
-                else None
-            ),
-            suggested_replies=list(
-                self._context(session.graph_node).get("suggestions", [])
+            reason=session.last_reason,
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
             ),
             safety_lock=session.safety_lock,
             safety=safety_payload,
@@ -716,11 +781,19 @@ class DialogueManager:
         *,
         requested_text: str,
     ) -> DialogueTurn:
+        lock_reason = session.safety_lock or "emergency_or_user_discomfort"
         session.graph_node = "emergency_stopped"
         session.last_candidate_action = None
         session.last_candidate_command_text = None
+        session.last_outcome = "blocked"
+        session.last_reason = f"safety_lock:{lock_reason}"
         session.turns += 1
-        lock_reason = session.safety_lock or "emergency_or_user_discomfort"
+        suggestions = [
+            "robot, estado",
+            "robot para",
+            "reinicia conversacion",
+            "cancela",
+        ]
         return DialogueTurn(
             session_id=session.session_id,
             graph_node=session.graph_node,
@@ -743,12 +816,10 @@ class DialogueManager:
                 "go_to_pose",
                 "pick_marker_object",
             ],
-            suggested_replies=[
-                "robot, estado",
-                "robot para",
-                "reinicia conversacion",
-                "cancela",
-            ],
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
         )
 
     def _build_contingency_turn(
@@ -768,7 +839,10 @@ class DialogueManager:
             session.last_candidate_command_text = None
             session.safety_lock = contingency_id
         session.graph_node = graph_node
+        session.last_outcome = "blocked"
+        session.last_reason = str(contingency.get("label", contingency_id))
         session.turns += 1
+        suggestions = safe_actions[:4] or ["report_status", "cancel"]
         return DialogueTurn(
             session_id=session.session_id,
             graph_node=graph_node,
@@ -780,13 +854,156 @@ class DialogueManager:
                 )
             ),
             blocked=True,
-            reason=str(contingency.get("label", contingency_id)),
+            reason=session.last_reason,
             contingency=contingency_id,
             safety_lock=session.safety_lock,
             object_allowed_actions=safe_actions,
             object_blocked_actions=blocked_actions,
-            suggested_replies=safe_actions[:4] or ["report_status", "cancel"],
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, graph_node, suggested_replies=suggestions
+            ),
         )
+
+    def _next_step_options(
+        self,
+        session: DialogueSession,
+        graph_node: str,
+        *,
+        suggested_replies: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        if session.safety_lock:
+            actions = ["report_status", "stop", "dialogue_reset", "cancel"]
+        elif session.last_candidate_command_text and graph_node in {
+            "navigation_confirm",
+            "manipulation_confirm",
+        }:
+            actions = ["confirm_execute", "cancel", "report_status", "stop"]
+        elif session.target_object and graph_node in {
+            "object_detected",
+            "object_affordance_menu",
+            "blocked_or_unknown",
+            "manipulation_confirm",
+        }:
+            actions = self._safe_object_suggestions(session.target_object)
+            if "report_status" not in actions:
+                actions.append("report_status")
+        else:
+            actions = list(
+                suggested_replies or self._context(graph_node).get("suggestions", [])
+            )
+
+        result: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for action in actions:
+            option = self._next_step_option(session, str(action))
+            option_id = str(option.get("id", action))
+            if option_id in seen:
+                continue
+            seen.add(option_id)
+            result.append(option)
+        return result[:6]
+
+    def _next_step_option(
+        self, session: DialogueSession, action: str
+    ) -> dict[str, Any]:
+        labels = {
+            "report_status": "Pedir estado",
+            "status": "Pedir estado",
+            "stop": "Mantener parada",
+            "dialogue_reset": "Reiniciar conversacion",
+            "cancel": "Cancelar tarea",
+            "confirm_execute": "Confirmar accion candidata",
+            "take_snapshot": "Sacar foto",
+            "photo": "Sacar foto",
+            "inspect": "Inspeccionar sin contacto",
+            "inspect_object": "Inspeccionar objeto",
+            "inspect_marker": "Inspeccionar marcador",
+            "approach_marker": "Acercarse a marcador",
+            "go_to_pose": "Ir a punto conocido",
+            "return_home": "Volver a zona segura",
+            "go_to_charging_station": "Ir a zona de carga",
+            "safe_alternatives": "Mostrar alternativas seguras",
+            "new_task": "Nueva tarea",
+            "conversation": "Seguir conversando",
+            "find_object": "Buscar objeto",
+            "inspect_area": "Inspeccionar zona",
+            "push_if_clear": "Empuje suave si esta despejado",
+            "hold_if_d1_validated": "Preparar sujecion cuando D1 este validado",
+            "ask_for_marker": "Pedir marcador",
+        }
+        command_text = self._command_text_for_option(session, action)
+        enabled = command_text is not None or action in {
+            "safe_alternatives",
+            "describe_plan",
+            "describe_capabilities",
+        }
+        kind = "recovery" if action in {"dialogue_reset", "cancel"} else "suggestion"
+        if action in {"report_status", "status", "take_snapshot", "photo"}:
+            kind = "read_only"
+        if action in {"stop", "emergency_abort_to_safe_zone"}:
+            kind = "safety"
+        if action == "confirm_execute":
+            kind = "confirmation"
+            enabled = bool(session.last_candidate_command_text)
+        reason = None
+        if not enabled:
+            reason = (
+                "No hay primitiva ejecutable actual; se mantiene como opcion guiada."
+            )
+        if session.safety_lock and action not in {
+            "report_status",
+            "status",
+            "stop",
+            "dialogue_reset",
+            "cancel",
+        }:
+            enabled = False
+            reason = f"Bloqueado por safety_lock:{session.safety_lock}."
+
+        return {
+            "id": action,
+            "label": labels.get(action, action.replace("_", " ")),
+            "kind": kind,
+            "command_text": command_text,
+            "enabled": enabled,
+            "requires_confirmation": action == "confirm_execute",
+            "reason": reason,
+        }
+
+    def _command_text_for_option(
+        self, session: DialogueSession, action: str
+    ) -> str | None:
+        target = session.target_descriptor or "el objeto"
+        marker_id = self._extract_marker_id(target) or 23
+        mapping = {
+            "report_status": "robot, estado",
+            "status": "robot, estado",
+            "stop": "robot para",
+            "dialogue_reset": "reinicia conversacion",
+            "cancel": "cancela",
+            "confirm_execute": "confirmo",
+            "take_snapshot": "robot, saca una foto",
+            "photo": "robot, saca una foto",
+            "inspect": f"robot, inspecciona {target}",
+            "inspect_object": f"robot, inspecciona {target}",
+            "inspect_marker": f"robot, inspecciona el marcador {marker_id}",
+            "approach_marker": f"robot, acercate al marcador {marker_id}",
+            "go_to_pose": "robot, ve a la zona segura",
+            "return_home": "robot, ve a la zona segura",
+            "go_to_charging_station": "robot, ve a la zona de carga",
+            "new_task": "nueva tarea",
+            "conversation": "hola robot",
+            "find_object": "robot, busca la botella verde",
+            "inspect_area": "robot, ve a la zona de inspeccion",
+            "push_if_clear": "empujala",
+            "ask_for_marker": "marca el objeto con una etiqueta",
+            "robot, estado": "robot, estado",
+            "robot para": "robot para",
+            "reinicia conversacion": "reinicia conversacion",
+            "cancela": "cancela",
+        }
+        return mapping.get(action)
 
     def _evaluate_candidate_command(
         self, candidate_command_text: str | None

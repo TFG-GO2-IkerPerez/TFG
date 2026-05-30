@@ -367,6 +367,37 @@ Robot: vuelve a preguntar que tarea se quiere realizar.
 
 El campo `safety_lock` aparece en `/api/dialogue-turn` y `/api/dialogue-state`, por lo que la interfaz puede mostrar de forma explicita que el sistema no esta listo para reanudar movimiento.
 
+## Memoria corta y siguientes pasos
+
+Cada turno mantiene memoria corta de sesion:
+
+- objeto y descriptor activo (`target_object`, `target_descriptor`);
+- ultima accion candidata;
+- ultimo resultado logico (`last_outcome`, `last_reason`);
+- bloqueo persistente si existe (`safety_lock`).
+
+Ademas, `/api/dialogue-turn` y `/api/dialogue-state` devuelven `next_step_options`. Este campo es una lista estructurada de opciones permitidas para el siguiente turno, no solo texto libre. Cada opcion incluye:
+
+- `id`: accion del grafo o recuperacion;
+- `label`: texto legible para la interfaz;
+- `kind`: `read_only`, `safety`, `confirmation`, `recovery` o `suggestion`;
+- `command_text`: frase que puede cargarse en la consola si existe;
+- `enabled`: si la opcion esta operativa ahora;
+- `reason`: motivo cuando queda pendiente o bloqueada.
+
+Ejemplo despues de una emergencia:
+
+```json
+[
+  {"id": "report_status", "kind": "read_only", "command_text": "robot, estado", "enabled": true},
+  {"id": "stop", "kind": "safety", "command_text": "robot para", "enabled": true},
+  {"id": "dialogue_reset", "kind": "recovery", "command_text": "reinicia conversacion", "enabled": true},
+  {"id": "cancel", "kind": "recovery", "command_text": "cancela", "enabled": true}
+]
+```
+
+Esto permite que la UI guie a una persona no experta sin inventar botones ni depender de un LLM.
+
 ## Playbooks ejecutables
 
 El archivo `config/hri/dialogue_playbooks.json` recoge conversaciones completas que deben seguir funcionando:

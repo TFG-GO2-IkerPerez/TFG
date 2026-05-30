@@ -845,6 +845,7 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert state_payload["target_object"] == "bottle"
     assert state_payload["target_descriptor"] == "botella verde"
     assert state_payload["safety_lock"] is None
+    assert isinstance(state_payload["next_step_options"], list)
     assert state_payload["turns"] == 1
 
     reset = client.post("/api/dialogue-reset?session_id=session-a")
@@ -855,6 +856,10 @@ def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
     assert reset_payload["target_object"] is None
     assert reset_payload["target_descriptor"] is None
     assert reset_payload["safety_lock"] is None
+    assert {item["id"] for item in reset_payload["next_step_options"]} >= {
+        "report_status",
+        "take_snapshot",
+    }
 
 
 def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
@@ -871,6 +876,12 @@ def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
     assert emergency_payload["formal_state"] == "emergency_stopped"
     assert emergency_payload["safety_lock"] == "emergency_or_user_discomfort"
     assert emergency_payload["command"] is None
+    assert {item["id"] for item in emergency_payload["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
 
     blocked = client.post(
         "/api/dialogue-turn",
@@ -882,10 +893,22 @@ def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
     assert blocked_payload["blocked"] is True
     assert blocked_payload["command"] is None
     assert blocked_payload["safety_lock"] == "emergency_or_user_discomfort"
+    assert {item["id"] for item in blocked_payload["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
 
     state = client.get("/api/dialogue-state?session_id=lock-test")
     assert state.status_code == 200
     assert state.json()["safety_lock"] == "emergency_or_user_discomfort"
+    assert {item["id"] for item in state.json()["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
 
     reset = client.post("/api/dialogue-reset?session_id=lock-test")
     assert reset.status_code == 200

@@ -99,6 +99,10 @@ def test_ball_flow_converts_followup_push_to_bounded_candidate(
     assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
     assert followup["command"]["action"] == "move_forward"
     assert followup["safety"]["allowed"] is True
+    assert {item["id"] for item in followup["next_step_options"]} >= {
+        "confirm_execute",
+        "cancel",
+    }
 
 
 def test_marker_and_person_are_conservative_by_default(
@@ -206,6 +210,12 @@ def test_closed_contingencies_keep_dialogue_safe(
     assert blocked_motion["command"] is None
     assert blocked_motion["safety_lock"] == "emergency_or_user_discomfort"
     assert "reinicia conversacion" in blocked_motion["suggested_replies"]
+    assert {item["id"] for item in blocked_motion["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
 
     status = dialogue(client, "robot, estado", "contingency-flow")
     assert status["formal_state"] == "emergency_stopped"
