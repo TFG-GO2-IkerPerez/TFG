@@ -86,6 +86,16 @@ expect(
     "runtime-contract no bloquea hardware por defecto",
 )
 
+go2_adapter_contract = client.get("/api/go2-real-adapter-contract").json()
+expect(
+    go2_adapter_contract["status"] == "GUARDED_PLACEHOLDER",
+    "contrato Go2 real no conserva placeholder protegido",
+)
+expect(
+    go2_adapter_contract["default_policy"]["publish_control"] is False,
+    "contrato Go2 real permite publicacion fisica",
+)
+
 hri_audit = client.get("/api/hri-contract-audit").json()
 expect(hri_audit["ready"] is True, "matriz HRI no esta lista")
 expect(

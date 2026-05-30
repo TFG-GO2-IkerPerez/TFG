@@ -44,6 +44,16 @@ gates = contract["activation_gates"]
 expect(gates, "faltan gates de activacion")
 expect(all(item["required"] for item in gates), "hay gate fisico no obligatorio")
 expect(not any(item["validated"] for item in gates), "un gate fisico aparece validado sin evidencia real")
+readonly_topics = contract["observed_read_only_topics"]
+control_candidates = contract["control_candidates_pending_validation"]
+expect(readonly_topics, "faltan topics de observabilidad")
+expect(control_candidates, "faltan candidatos de control pendientes")
+expect(len(readonly_topics) == len(set(readonly_topics)), "hay topics de observabilidad duplicados")
+expect(len(control_candidates) == len(set(control_candidates)), "hay candidatos de control duplicados")
+expect(all(item.startswith("/") for item in readonly_topics), "hay topic de observabilidad invalido")
+expect(all(item.startswith("/") for item in control_candidates), "hay candidato de control invalido")
+expect("/go2/front_camera/image_raw" in readonly_topics, "falta bridge host-only de camara")
+expect("/api/videohub/request" in control_candidates, "falta videohub como candidato no autorizado")
 expect("class UnitreeRealRuntime" in runtime_source, "falta runtime protegido")
 expect('"hardware_command_sent": False' in runtime_source, "runtime no documenta ausencia de publicacion")
 expect("rclpy" not in runtime_source, "placeholder real no debe incluir publisher ROS")

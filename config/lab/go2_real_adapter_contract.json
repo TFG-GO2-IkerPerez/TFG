@@ -42,6 +42,7 @@
   },
   "observed_read_only_topics": [
     "/frontvideostream",
+    "/go2/front_camera/image_raw",
     "/sportmodestate",
     "/lf/sportmodestate",
     "/lowstate",
@@ -58,6 +59,7 @@
     "/api/sport/request",
     "/api/motion_switcher/request",
     "/api/programming_actuator/request",
+    "/api/videohub/request",
     "/arm_Command"
   ],
   "forbidden_before_supervised_activation": [

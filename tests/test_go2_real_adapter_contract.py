@@ -37,6 +37,16 @@ def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> N
     assert not any(item["validated"] for item in gates.values())
 
 
+def test_go2_real_adapter_contract_is_static_readiness_source_of_truth() -> None:
+    contract = load_contract()
+    readonly_topics = contract["observed_read_only_topics"]
+    control_candidates = contract["control_candidates_pending_validation"]
+    assert len(readonly_topics) == len(set(readonly_topics))
+    assert len(control_candidates) == len(set(control_candidates))
+    assert "/go2/front_camera/image_raw" in readonly_topics
+    assert "/api/videohub/request" in control_candidates
+
+
 def test_unitree_placeholder_contains_no_ros_publisher() -> None:
     runtime_source = RUNTIME_PATH.read_text(encoding="utf-8")
     assert "class UnitreeRealRuntime" in runtime_source

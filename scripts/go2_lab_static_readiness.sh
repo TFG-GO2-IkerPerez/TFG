@@ -2,6 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+contract_path="$repo_root/config/lab/go2_real_adapter_contract.json"
 
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 timeout_seconds="${TFG_GO2_STATIC_TIMEOUT:-6}"
@@ -9,6 +10,11 @@ domain_id="${ROS_DOMAIN_ID:-0}"
 run_preflight="yes"
 open_ufw="yes"
 run_probe="yes"
+
+python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
 
 usage() {
   cat <<EOF
@@ -213,29 +219,46 @@ echo "Topics principales detectados:"
 sed -n '1,80p' "$log_dir/topics.txt"
 
 phase "Capacidades reales exportadas"
-declare -a topics_readonly=(
-  "/frontvideostream"
-  "/go2/front_camera/image_raw"
-  "/sportmodestate"
-  "/lf/sportmodestate"
-  "/lowstate"
-  "/lf/lowstate"
-  "/utlidar/robot_odom"
-  "/uslam/localization/odom"
-  "/utlidar/cloud"
-  "/utlidar/imu"
-  "/tf"
-  "/tf_static"
-  "/arm_Feedback"
-)
+if ! "$python_bin" - "$contract_path" "$log_dir" <<'PY'
+from __future__ import annotations
 
-declare -a topics_control_candidates=(
-  "/api/sport/request"
-  "/api/motion_switcher/request"
-  "/api/programming_actuator/request"
-  "/api/videohub/request"
-  "/arm_Command"
+import json
+import sys
+from pathlib import Path
+
+
+contract_path = Path(sys.argv[1])
+log_dir = Path(sys.argv[2])
+contract = json.loads(contract_path.read_text(encoding="utf-8"))
+
+for field, filename in (
+    ("observed_read_only_topics", "observed_read_only_topics.txt"),
+    ("control_candidates_pending_validation", "control_candidates_pending_validation.txt"),
+):
+    topics = contract.get(field)
+    if not isinstance(topics, list) or not topics:
+        raise SystemExit(f"{field} debe ser una lista no vacia")
+    if any(not isinstance(topic, str) or not topic.startswith("/") for topic in topics):
+        raise SystemExit(f"{field} contiene un topic ROS invalido")
+    if len(topics) != len(set(topics)):
+        raise SystemExit(f"{field} contiene topics duplicados")
+    (log_dir / filename).write_text("\n".join(topics) + "\n", encoding="utf-8")
+
+(log_dir / "go2_real_adapter_contract_version.txt").write_text(
+    str(contract["version"]) + "\n",
+    encoding="utf-8",
 )
+PY
+then
+  fail_soft "No se pudo cargar el manifiesto protegido: $contract_path"
+  write_report "FAIL"
+  exit 1
+fi
+
+mapfile -t topics_readonly <"$log_dir/observed_read_only_topics.txt"
+mapfile -t topics_control_candidates <"$log_dir/control_candidates_pending_validation.txt"
+contract_version="$(<"$log_dir/go2_real_adapter_contract_version.txt")"
+pass "Contrato Go2 protegido cargado: $contract_version"
 
 for topic in "${topics_readonly[@]}"; do
   if topic_exists "$topic"; then

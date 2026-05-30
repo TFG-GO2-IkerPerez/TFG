@@ -99,3 +99,4 @@
 - validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;
 - grabar bags reales con `/tf`, `/odom`, video, estado del robot y comandos HRI.
 - revisar `config/lab/go2_real_adapter_contract.json` con profesores antes de implementar cualquier publisher real; completar gates solo con evidencia fisica supervisada,
+- declarar nuevos topicos Go2 primero en `config/lab/go2_real_adapter_contract.json`; `go2_lab_static_readiness.sh` los carga desde ese contrato y nunca mantiene una lista paralela ni publica control,

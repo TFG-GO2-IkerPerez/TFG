@@ -176,3 +176,4 @@ Para la sesion con robot real sin mapa, la ruta preparada es `TFG Go2 Lab Voz Se
 
 Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_readiness.sh --interface enp2s0`. Su aceptacion no exige que todos los topicos existan: exige que el host use CycloneDDS, no tenga `ROS_LOCALHOST_ONLY=1`, deje evidencia de lo exportado por el Go2 y no publique movimiento real.
 - `config/lab/go2_real_adapter_contract.json` formaliza la frontera fisica: solo lectura por defecto, canales candidatos sin publicar, limites micro futuros y gates presenciales obligatorios; `validate_go2_real_adapter_contract.sh` impide promover el placeholder por accidente,
+- `go2_lab_static_readiness.sh` consume ese manifiesto como fuente unica para inspeccionar observabilidad y candidatos de control; no conserva listas Bash paralelas ni publica en el Go2,

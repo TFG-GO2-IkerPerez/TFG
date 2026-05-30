@@ -301,16 +301,22 @@ No se debe prometer que manana el robot navega por el laboratorio. Lo que si se 
 - migracion sim-to-real estructurada, no improvisada.
 ## Manifiesto de activacion Go2 real
 
-El runtime físico no se completa inventando tópicos. El contrato estático:
+El runtime fisico no se completa inventando topicos. El contrato estatico:
 
 ```text
 config/lab/go2_real_adapter_contract.json
 ```
 
-mantiene `publish_control=false`, enumera tópicos observados de solo lectura,
-canales candidatos pendientes de revisión, límites máximos futuros y cinco
-gates físicos obligatorios. Ninguno se marca como validado desde desarrollo
+mantiene `publish_control=false`, enumera topicos observados de solo lectura,
+canales candidatos pendientes de revision, limites maximos futuros y cinco
+gates fisicos obligatorios. Ninguno se marca como validado desde desarrollo
 offline.
+
+Ese JSON tambien es la fuente unica de topicos que consume
+`scripts/go2_lab_static_readiness.sh`. La sonda no mantiene listas Bash
+paralelas: cualquier ampliacion de observabilidad o candidato de control se
+declara primero en el manifiesto, se valida y despues se inspecciona siempre en
+modo solo lectura.
 
 Validar:
 
@@ -318,7 +324,7 @@ Validar:
 ./scripts/validate_go2_real_adapter_contract.sh
 ```
 
-El manifiesto también se consulta en:
+El manifiesto tambien se consulta en:
 
 ```text
 GET /api/go2-real-adapter-contract
