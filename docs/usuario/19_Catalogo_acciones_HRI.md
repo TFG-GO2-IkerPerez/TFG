@@ -129,11 +129,22 @@ curl http://127.0.0.1:8000/api/lab-plan
 
 `/api/action-contract` lista todas las acciones y su estado por perfil. `/api/lab-plan` lista la zona fisica inicial, fases de laboratorio, marcadores ArUco 23/32/40 y frases recomendadas para manana.
 
+## Puerta de integridad del contrato HRI
+
+El contrato se valida con `scripts/smoke_hri_contract_integrity.sh`. Esta puerta comprueba que:
+
+- todos los ejemplos de `/api/action-contract` parsean a su accion declarada;
+- cada accion ejecutable tiene perfil `simulation/lab_safe/lab_micro`;
+- las affordances permitidas y bloqueadas del grafo HRI apuntan a acciones reales o a pseudo-acciones declaradas;
+- los grupos cerrados del grafo no referencian capacidades fantasma;
+- los escenarios de demostracion principales siguen definidos.
+
 ## Validacion
 
 Comandos principales:
 
 ```bash
+./scripts/smoke_hri_contract_integrity.sh
 ./scripts/smoke_tfg_semantic_world.sh
 ./scripts/smoke_voice_nav2_motion.sh
 ./scripts/smoke_voice_nav2_contract.sh
