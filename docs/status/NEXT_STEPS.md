@@ -19,7 +19,7 @@
 15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md`, `http://127.0.0.1:8000/api/assistant-graph` y `http://127.0.0.1:8000/api/hri-contract-audit`,
 16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 17. activar en `/demo` la opcion `Voz del asistente por altavoz local`; si Piper esta instalado, la respuesta sale por TTS local offline, y si no, por fallback del navegador,
-18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `saca foto a la persona`, `inspecciona el obstaculo`, `prepara brazo`,
+18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `coge el destornillador`, `haz algo con eso`, `saca foto a la persona`, `la persona ha dado permiso`, `inspecciona el obstaculo`, `prepara brazo`,
 19. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
 20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
@@ -82,7 +82,7 @@
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
 - sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
-- ampliar el `DialogueManager` con mas objetos generales y contratiempos: objeto caido, zona ocupada, usuario sin permiso y marcador no visible;
+- ampliar el `DialogueManager` con mas objetos generales y contratiempos: objeto caido, bandeja/vaso, zona ocupada persistente, usuario sin permiso y marcador no visible;
 - definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;
 - ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
 - ampliar el router semantico determinista con mas sinonimos, objetos y escenarios multi-turno, manteniendo el grafo como unica fuente de verdad;
