@@ -235,6 +235,7 @@ smoke_voice_nav2_bank() (
 smoke_workstation() {
   require_ubuntu_native
   run_step "smoke_hri_contract_integrity" "$repo_root/scripts/smoke_hri_contract_integrity.sh"
+  run_step "smoke_hri_dialogue_scenarios" "$repo_root/scripts/smoke_hri_dialogue_scenarios.sh"
   run_step "smoke_hri_baseline" "$repo_root/scripts/smoke_hri_baseline.sh"
   run_step "smoke_rosbag_chatter" smoke_rosbag_chatter
   run_step "smoke_aruco_basic" "$repo_root/scripts/smoke_aruco_basic.sh" --show-marker

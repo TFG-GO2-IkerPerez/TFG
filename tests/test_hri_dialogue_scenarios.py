@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+from voice_gateway.app import create_app  # noqa: E402
+from voice_gateway.config import get_settings  # noqa: E402
+
+
+def build_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    hardware: bool = False,
+) -> TestClient:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE" if hardware else "SIMULATION")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=10,
+    )
+    return TestClient(create_app(settings))
+
+
+def dialogue(client: TestClient, text: str, session_id: str) -> dict[str, object]:
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": text, "session_id": session_id},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def preview(client: TestClient, text: str) -> dict[str, object]:
+    response = client.post("/api/preview-command", json={"text": text})
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_non_expert_user_can_ask_capabilities_and_get_safe_options(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    payload = dialogue(client, "que puedes hacer", "capabilities-flow")
+
+    assert payload["formal_state"] == "asking_goal"
+    assert payload["graph_node"] == "free_conversation"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "robot, busca la botella verde" in payload["suggested_replies"]
+    assert "robot, explora el laboratorio" in payload["suggested_replies"]
+
+
+def test_bottle_flow_keeps_context_and_blocks_followup_push(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    first = dialogue(client, "robot, busca la botella verde", "bottle-flow")
+    assert first["object_class"] == "bottle"
+    assert first["formal_state"] == "object_reached"
+    assert first["blocked"] is False
+
+    followup = dialogue(client, "empujala", "bottle-flow")
+    assert followup["object_class"] == "bottle"
+    assert followup["object_descriptor"] == "botella verde"
+    assert followup["formal_state"] == "blocked_by_safety"
+    assert followup["blocked"] is True
+    assert followup["candidate_action"] == "push"
+    assert followup["command"] is None
+
+
+def test_ball_flow_converts_followup_push_to_bounded_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    first = dialogue(client, "robot, busca la pelota naranja", "ball-flow")
+    assert first["object_class"] == "ball"
+    assert first["blocked"] is False
+
+    followup = dialogue(client, "empujala", "ball-flow")
+    assert followup["object_class"] == "ball"
+    assert followup["formal_state"] == "confirming_action"
+    assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert followup["command"]["action"] == "move_forward"
+    assert followup["safety"]["allowed"] is True
+
+
+def test_marker_and_person_are_conservative_by_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    marker = dialogue(client, "robot, toca la etiqueta 32", "marker-flow")
+    assert marker["object_class"] == "marker"
+    assert marker["formal_state"] == "blocked_by_safety"
+    assert marker["blocked"] is True
+    assert "take_snapshot" in marker["object_allowed_actions"]
+
+    person = dialogue(client, "robot, saca foto a la persona", "person-flow")
+    assert person["object_class"] == "person"
+    assert person["formal_state"] == "blocked_by_safety"
+    assert person["blocked"] is True
+    assert "consentimiento" in person["reason"].lower()
+
+
+def test_semantic_zones_are_destinations_not_manipulable_objects(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    charge = dialogue(client, "que hago en la zona de carga", "zone-flow")
+    assert charge["object_class"] == "charging_station"
+    assert charge["formal_state"] == "suggesting_affordances"
+    assert "go_to_charging_station" in charge["object_allowed_actions"]
+    assert "push" in charge["object_blocked_actions"]
+
+    safe = dialogue(client, "robot, ve a la zona segura", "safe-flow")
+    assert safe["object_class"] == "safe_zone"
+    assert safe["candidate_command_text"] == "robot, ve a la zona segura"
+    assert safe["command"]["action"] == "go_to_pose"
+    assert safe["command"]["parameters"]["location_name"] == "safe_zone"
+
+
+def test_unknown_object_contact_stays_blocked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    payload = dialogue(client, "robot, empuja el objeto raro", "unknown-flow")
+
+    assert payload["object_class"] == "unknown"
+    assert payload["formal_state"] == "blocked_by_safety"
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "push"
+    assert payload["command"] is None
+
+
+def test_hardware_safe_profile_recommends_observability_not_navigation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch, hardware=True)
+
+    recommendation = dialogue(client, "recomiendame una tarea", "hardware-flow")
+    assert recommendation["command"] is None
+    assert "laboratorio real seguro" in recommendation["spoken_response"].lower()
+    assert "robot, captura camara externa" in recommendation["suggested_replies"]
+    assert "robot, explora el laboratorio" not in recommendation["suggested_replies"]
+
+    micro = preview(client, "robot, avanza 20 centimetros")
+    assert micro["command"]["action"] == "move_forward"
+    assert micro["safety"]["allowed"] is False

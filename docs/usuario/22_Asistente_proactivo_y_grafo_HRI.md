@@ -329,3 +329,5 @@ Cada respuesta de `/api/dialogue-turn` expone ahora dos niveles: `graph_node` pa
 La memoria corta de sesion conserva `target_object` y `target_descriptor`. Asi, si el usuario dice primero `busca la botella verde` y luego `empujala`, el segundo turno hereda la botella verde y mantiene el bloqueo de empuje por fragilidad. Si el contexto era `pelota naranja`, la misma frase genera una candidata de empuje suave y confirmable.
 
 La misma ontologia incluye zonas semanticas (`safe_zone`, `charging_station`, `inspection_zone`). Son entidades del grafo con affordances propias: se puede navegar a ellas en simulacion o usarlas como referencias de recuperacion, pero no se tratan como objetos manipulables.
+
+La bateria `scripts/smoke_hri_dialogue_scenarios.sh` valida flujos completos de usuario no experto: capacidades, botella con bloqueo contextual, pelota con empuje limitado, marcador/persona conservadores, zonas semanticas, objeto desconocido y perfil `HARDWARE_SAFE_LAB`.

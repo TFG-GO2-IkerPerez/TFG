@@ -15,6 +15,7 @@ if [[ ! -x "$python_bin" ]]; then
 fi
 
 "$repo_root/scripts/smoke_hri_contract_integrity.sh" >/tmp/tfg_hri_contract_integrity.log
+"$repo_root/scripts/smoke_hri_dialogue_scenarios.sh" >/tmp/tfg_hri_dialogue_scenarios.log
 
 "$python_bin" - <<'PY'
 from __future__ import annotations
