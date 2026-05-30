@@ -460,6 +460,20 @@ def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) ->
     assert "robot, explora el laboratorio" in payload["suggested_replies"]
 
 
+def test_assistant_graph_exposes_zone_affordances(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    objects = response.json()["object_classes"]
+    assert "charging_station" in objects
+    assert "safe_zone" in objects
+    assert "inspection_zone" in objects
+    assert "go_to_charging_station" in objects["charging_station"]["allowed_actions"]
+    assert "emergency_abort_to_safe_zone" in objects["safe_zone"]["allowed_actions"]
+
+
 def test_dialogue_turn_object_recommendation_uses_affordances(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -540,6 +554,45 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["command"]["parameters"]["distance_m"] == 0.2
     assert payload["safety"]["allowed"] is True
     assert payload["execution_ready"] is True
+
+
+def test_dialogue_turn_zone_recommendation_uses_zone_affordances(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "que hago en la zona de carga", "session_id": "zone-rec"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["formal_state"] == "suggesting_affordances"
+    assert payload["object_class"] == "charging_station"
+    assert payload["object_descriptor"] == "estacion de carga"
+    assert "go_to_charging_station" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+
+
+def test_dialogue_turn_zone_navigation_creates_known_goal_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, ve a la zona segura", "session_id": "safe-zone-go"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["object_class"] == "safe_zone"
+    assert payload["candidate_action"] == "go"
+    assert payload["candidate_command_text"] == "robot, ve a la zona segura"
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["command"]["parameters"]["location_name"] == "safe_zone"
 
 
 def test_dialogue_turn_uses_previous_bottle_context_for_followup_push(

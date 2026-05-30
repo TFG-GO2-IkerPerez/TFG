@@ -327,3 +327,5 @@ Tambien se tratan como conversacion segura las preguntas de capacidades (`que pu
 Cada respuesta de `/api/dialogue-turn` expone ahora dos niveles: `graph_node` para compatibilidad operativa y `formal_state` para el estado HRI defendible en memoria, logs e interfaz. Por ejemplo, `object_affordance_menu` se presenta como `suggesting_affordances`.
 
 La memoria corta de sesion conserva `target_object` y `target_descriptor`. Asi, si el usuario dice primero `busca la botella verde` y luego `empujala`, el segundo turno hereda la botella verde y mantiene el bloqueo de empuje por fragilidad. Si el contexto era `pelota naranja`, la misma frase genera una candidata de empuje suave y confirmable.
+
+La misma ontologia incluye zonas semanticas (`safe_zone`, `charging_station`, `inspection_zone`). Son entidades del grafo con affordances propias: se puede navegar a ellas en simulacion o usarlas como referencias de recuperacion, pero no se tratan como objetos manipulables.

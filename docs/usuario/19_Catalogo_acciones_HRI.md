@@ -38,6 +38,16 @@ Subconjunto preparado para la siguiente fase fisica, todavia bloqueado por defec
 
 Estos comandos no pertenecen a la demo grande de Gazebo; son la bateria de laboratorio real para cuando se valide parada hardware y zona fisica despejada.
 
+## Zonas semanticas HRI
+
+| Entidad | Ejemplos de voz | Permitido | Bloqueado |
+|---|---|---|---|
+| `safe_zone` | `robot, ve a la zona segura`, `vuelve al punto seguro` | retorno, parada, recuperacion, snapshot | continuar tras emergencia sin reset |
+| `charging_station` | `que hago en la zona de carga`, `ve a la estacion de carga` | navegacion simulada, snapshot, inspeccion | tocar cargador o empujar infraestructura |
+| `inspection_zone` | `ve a la zona de inspeccion` | navegacion simulada, snapshot, inspeccion | contacto con equipos desconocidos |
+
+Estas zonas viven en el mismo grafo de affordances que los objetos. La diferencia es que no son manipulables: sirven como destinos, referencias de recuperacion o zonas de observacion.
+
 ## Navegacion conocida por mapa
 
 | Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |

@@ -88,6 +88,25 @@ class DialogueManager:
             "pared",
             "obstacle",
         ),
+        "charging_station": (
+            "estacion de carga",
+            "zona de carga",
+            "cargador",
+            "charging station",
+        ),
+        "safe_zone": (
+            "zona segura",
+            "punto seguro",
+            "zona de inicio",
+            "inicio",
+            "safe zone",
+        ),
+        "inspection_zone": (
+            "zona de inspeccion",
+            "estacion de inspeccion",
+            "area de inspeccion",
+            "inspection zone",
+        ),
     }
 
     _COLOR_WORDS = (
@@ -660,6 +679,27 @@ class DialogueManager:
             return f"robot, inspecciona el marcador aruco {marker_id}"
         if object_class == "ball" and action_intent in {"push", "kick"}:
             return "robot, avanza 20 centimetros"
+        if object_class == "charging_station" and action_intent in {
+            "go",
+            "approach",
+            "find",
+            "inspect",
+        }:
+            return "robot, ve a la estacion de carga"
+        if object_class == "safe_zone" and action_intent in {
+            "go",
+            "approach",
+            "find",
+            "inspect",
+        }:
+            return "robot, ve a la zona segura"
+        if object_class == "inspection_zone" and action_intent in {
+            "go",
+            "approach",
+            "find",
+            "inspect",
+        }:
+            return "robot, ve a la zona de inspeccion"
         if object_class == "obstacle" and action_intent in {"inspect", "avoid"}:
             return "robot, saca una foto"
         if action_intent == "inspect":

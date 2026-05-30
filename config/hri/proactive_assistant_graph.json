@@ -600,6 +600,56 @@
         "press"
       ],
       "reason": "Sin clasificacion fiable, el contacto fisico queda bloqueado."
+    },
+    "charging_station": {
+      "label": "estacion de carga",
+      "risk": "infrastructure_zone",
+      "default_question": "La estacion de carga es una zona conocida. Puedo navegar alli en simulacion, sacar una foto al llegar o explicar que en hardware real requiere mapa validado.",
+      "allowed_actions": [
+        "go_to_charging_station",
+        "take_snapshot",
+        "inspect_zone",
+        "report_status"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "grasp",
+        "contact_charger_without_permission"
+      ],
+      "reason": "La zona de carga es infraestructura; no se empuja ni se toca sin procedimiento validado."
+    },
+    "safe_zone": {
+      "label": "zona segura",
+      "risk": "safe_reference_zone",
+      "default_question": "La zona segura es el punto de retorno y recuperacion. Puedo volver alli, detenerme o usarla como referencia de inicio.",
+      "allowed_actions": [
+        "return_home",
+        "emergency_abort_to_safe_zone",
+        "take_snapshot",
+        "report_status"
+      ],
+      "blocked_actions": [
+        "leave_geofence",
+        "continue_after_emergency_without_reset"
+      ],
+      "reason": "La zona segura prioriza parada, recuperacion y reinicio controlado del flujo."
+    },
+    "inspection_zone": {
+      "label": "zona de inspeccion",
+      "risk": "task_zone",
+      "default_question": "La zona de inspeccion es un destino conocido de laboratorio. Puedo navegar alli en simulacion, sacar una foto o inspeccionarla sin contacto.",
+      "allowed_actions": [
+        "go_to_pose",
+        "take_snapshot",
+        "inspect_zone",
+        "patrol_route"
+      ],
+      "blocked_actions": [
+        "contact_unknown_equipment",
+        "cross_blocked_area"
+      ],
+      "reason": "Una zona de inspeccion se visita y observa; el contacto fisico exige permiso y validacion."
     }
   },
   "closed_action_groups": {

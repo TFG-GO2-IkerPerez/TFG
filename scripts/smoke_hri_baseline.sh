@@ -108,6 +108,9 @@ expect("push" in object_recommendation["object_blocked_actions"], "botella no ma
 object_followup = sim.post("/api/dialogue-turn", json={"text": "ahora empujala", "session_id": "baseline-object-rec"}).json()
 expect(object_followup["object_class"] == "bottle", "seguimiento contextual no conserva botella")
 expect(object_followup["blocked"] is True, "seguimiento contextual de botella no bloquea push")
+zone_recommendation = sim.post("/api/dialogue-turn", json={"text": "que hago en la zona de carga", "session_id": "baseline-zone-rec"}).json()
+expect(zone_recommendation["object_class"] == "charging_station", "zona de carga no usa affordance de zona")
+expect("go_to_charging_station" in zone_recommendation["object_allowed_actions"], "zona de carga sin navegacion permitida")
 
 bottle = sim.post("/api/dialogue-turn", json={"text": "robot, empuja la botella verde", "session_id": "baseline-bottle"}).json()
 expect(bottle["blocked"] is True, "empujar botella debe bloquearse")
