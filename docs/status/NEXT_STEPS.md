@@ -16,7 +16,7 @@
 12. abrir `TFG Go2 Lab Voz Segura` o `./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface <iface>` para probar voz/contrato sin movimiento real,
 13. generar e imprimir marcadores/checklist con `./scripts/prepare_go2_lab_safe_assets.sh --open`,
 14. explicar contratos/mocks con `docs/usuario/21_Contratos_mocks_y_robot_real.md`,
-15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` y `http://127.0.0.1:8000/api/assistant-graph`,
+15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md`, `http://127.0.0.1:8000/api/assistant-graph` y `http://127.0.0.1:8000/api/hri-contract-audit`,
 16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 17. activar en `/demo` la opcion `Voz del asistente por altavoz local`; si Piper esta instalado, la respuesta sale por TTS local offline, y si no, por fallback del navegador,
 18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `saca foto a la persona`, `inspecciona el obstaculo`, `prepara brazo`,
@@ -49,7 +49,8 @@
 - usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
 - usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
 - usar `/api/assistant-graph`, `/api/assistant-capabilities` y `/api/assistant-suggestions` como contrato vivo del orquestador cerrado, sin modelo real en runtime;
-- usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como capa operativa principal del asistente proactivo;
+- usar `/api/dialogue-turn`, `/api/dialogue-state` y `/api/dialogue-reset` como capa operativa principal del asistente proactivo; `active_task`, `recent_tasks` y `semantic_frame` son la evidencia de memoria corta y router cerrado sin LLM controlador;
+- usar `/api/hri-contract-audit` como auditoria de acciones, perfiles y affordances antes de ampliar nuevas capacidades;
 - usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
 - validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
 - ejecutar `scripts/smoke_hri_baseline.sh` antes de cambios grandes del asistente para asegurar que contrato/dialogo/perfiles siguen estables,
