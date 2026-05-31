@@ -247,7 +247,9 @@ def test_hardware_mode_accepts_audited_navigation_and_arm_when_flags_are_enabled
     parser = RuleIntentParser()
     manager = TaskManager()
 
-    nav = manager.handle_command(parser.parse("robot, ve al punto 32"), auto_confirm=True)
+    nav = manager.handle_command(
+        parser.parse("robot, ve al punto 32"), auto_confirm=True
+    )
     arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
 
     assert nav.executed is True

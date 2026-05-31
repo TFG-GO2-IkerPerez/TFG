@@ -721,7 +721,10 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
                 "robot, retrocede diez centimetros",
                 "robot, gira izquierda 15 grados",
             ],
-            "pass_condition": "en HARDWARE_SAFE_LAB se reconocen y quedan bloqueados; en HARDWARE_MICRO_LAB quedan confirmables y auditados",
+            "pass_condition": (
+                "en HARDWARE_SAFE_LAB se reconocen y quedan bloqueados; "
+                "en HARDWARE_MICRO_LAB quedan confirmables y auditados"
+            ),
         },
     ],
     "evidence": [

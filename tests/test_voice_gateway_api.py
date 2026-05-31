@@ -279,9 +279,9 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith(
         "blocked"
     )
-    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB"][
-        "base_motion"
-    ].startswith("enabled only")
+    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB"]["base_motion"].startswith(
+        "enabled only"
+    )
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
     assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"

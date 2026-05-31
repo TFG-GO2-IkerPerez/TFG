@@ -51,8 +51,7 @@ class UnitreeRealRuntime:
         self.real_arm_enabled = _env_flag("TFG_GO2_REAL_ARM_ENABLE")
         self.real_full_enabled = _env_flag("TFG_GO2_REAL_FULL_ENABLE")
         self.command_transport = (
-            command_transport
-            or os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+            command_transport or os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
         ).strip()
         self.command_topic = command_topic or os.getenv(
             "TFG_GO2_COMMAND_TOPIC", "/tfg/go2/high_level_command"
@@ -61,12 +60,15 @@ class UnitreeRealRuntime:
             "TFG_GO2_COMMAND_MSG_TYPE", "std_msgs/msg/String"
         )
         repo_root = _find_repo_root()
-        self.audit_log_path = audit_log_path or Path(
-            os.getenv(
-                "TFG_GO2_COMMAND_AUDIT_LOG",
-                str(repo_root / "var" / "go2_real_commands" / "commands.jsonl"),
-            )
-        ).expanduser()
+        self.audit_log_path = (
+            audit_log_path
+            or Path(
+                os.getenv(
+                    "TFG_GO2_COMMAND_AUDIT_LOG",
+                    str(repo_root / "var" / "go2_real_commands" / "commands.jsonl"),
+                )
+            ).expanduser()
+        )
 
     def execute_locomotion_gait(
         self, gait: str, parameters: dict[str, object]
