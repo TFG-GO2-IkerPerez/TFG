@@ -163,9 +163,9 @@ def collect_doctor_report(
     _append_check(
         checks,
         name="ros_domain_id",
-        status="PASS"
-        if ros_domain_id
-        else ("WARN" if require_ros_environment else "SKIP"),
+        status=(
+            "PASS" if ros_domain_id else ("WARN" if require_ros_environment else "SKIP")
+        ),
         detail=(
             ros_domain_id
             or (

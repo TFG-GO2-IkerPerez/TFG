@@ -59,7 +59,11 @@ def find_frontiers(
     frontier_cells = {
         index
         for index, value in enumerate(cells)
-        if value == 0 and any(cells[n_index] == -1 for n_index in _neighbors(index, width=width, height=height))
+        if value == 0
+        and any(
+            cells[n_index] == -1
+            for n_index in _neighbors(index, width=width, height=height)
+        )
     }
     clusters: list[list[int]] = []
     while frontier_cells:
@@ -102,7 +106,9 @@ def choose_frontier(
     return min(
         frontiers,
         key=lambda frontier: (
-            math.hypot(frontier.centroid_x_m - robot_x_m, frontier.centroid_y_m - robot_y_m)
+            math.hypot(
+                frontier.centroid_x_m - robot_x_m, frontier.centroid_y_m - robot_y_m
+            )
             / max(frontier.cell_count, 1)
         ),
     )
@@ -114,7 +120,9 @@ class ActiveExplorationNode(Node):  # pragma: no cover - exercised in ROS only
         self.robot_x_m = 0.0
         self.robot_y_m = 0.0
         self.goal_in_flight = False
-        self.min_frontier_cells = int(self.declare_parameter("min_frontier_cells", 5).value)
+        self.min_frontier_cells = int(
+            self.declare_parameter("min_frontier_cells", 5).value
+        )
         self.map_sub = self.create_subscription(OccupancyGrid, "/map", self._on_map, 10)
         self.nav_client = ActionClient(self, NavigateToPose, "/navigate_to_pose")
 
@@ -130,7 +138,9 @@ class ActiveExplorationNode(Node):  # pragma: no cover - exercised in ROS only
             origin_y_m=msg.info.origin.position.y,
             min_cells=self.min_frontier_cells,
         )
-        target = choose_frontier(frontiers, robot_x_m=self.robot_x_m, robot_y_m=self.robot_y_m)
+        target = choose_frontier(
+            frontiers, robot_x_m=self.robot_x_m, robot_y_m=self.robot_y_m
+        )
         if target is None:
             self.get_logger().info("No hay fronteras suficientes para explorar.")
             return

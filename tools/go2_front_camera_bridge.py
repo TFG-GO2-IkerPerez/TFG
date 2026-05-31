@@ -210,9 +210,7 @@ def build_image_message(frame: np.ndarray, frame_id: str) -> Image:
     return msg
 
 
-def select_packet_payload(
-    packet: object, preferred_quality: str
-) -> tuple[str, bytes]:
+def select_packet_payload(packet: object, preferred_quality: str) -> tuple[str, bytes]:
     qualities = [preferred_quality] + [
         q for q in ("720", "360", "180") if q != preferred_quality
     ]

@@ -52,7 +52,9 @@ def detect_yellow_target_bgr(frame: object) -> SemanticDetection | None:
 
 
 def post_environment_update(
-    detection: SemanticDetection, *, endpoint: str = "http://127.0.0.1:8000/api/update-environment"
+    detection: SemanticDetection,
+    *,
+    endpoint: str = "http://127.0.0.1:8000/api/update-environment",
 ) -> dict[str, object]:
     payload = json.dumps(
         {
@@ -109,7 +111,9 @@ class CircuitAnalyzerNode(Node):  # pragma: no cover - exercised in ROS only
 
 def main() -> None:  # pragma: no cover - ROS integration only
     if rclpy is None:
-        raise RuntimeError("rclpy/cv_bridge no estan disponibles; ejecuta dentro de ROS2.")
+        raise RuntimeError(
+            "rclpy/cv_bridge no estan disponibles; ejecuta dentro de ROS2."
+        )
     rclpy.init()
     node = CircuitAnalyzerNode()
     try:

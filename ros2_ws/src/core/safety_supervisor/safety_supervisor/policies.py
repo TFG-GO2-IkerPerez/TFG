@@ -39,9 +39,13 @@ class SafetySupervisor:
         self.max_nav_goal_distance_m = max_nav_goal_distance_m
         self.geofence_polygon = geofence_polygon
         self.emergency_stop_engaged = emergency_stop_engaged
-        self.target_mode = (target_mode or os.getenv("TFG_TARGET_MODE", "SIMULATION")).strip().upper()
+        self.target_mode = (
+            (target_mode or os.getenv("TFG_TARGET_MODE", "SIMULATION")).strip().upper()
+        )
         if real_motion_enabled is None:
-            real_motion_enabled = os.getenv("TFG_GO2_REAL_MOTION_ENABLE", "0").lower() in {
+            real_motion_enabled = os.getenv(
+                "TFG_GO2_REAL_MOTION_ENABLE", "0"
+            ).lower() in {
                 "1",
                 "true",
                 "yes",
@@ -115,7 +119,11 @@ class SafetySupervisor:
     def _evaluate_hardware_safe_lab(
         self, command: HighLevelCommand
     ) -> SafetyDecision | None:
-        if command.action in {CommandAction.STOP, CommandAction.REPORT_STATUS, CommandAction.STATUS}:
+        if command.action in {
+            CommandAction.STOP,
+            CommandAction.REPORT_STATUS,
+            CommandAction.STATUS,
+        }:
             return SafetyDecision(allowed=True)
 
         if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:

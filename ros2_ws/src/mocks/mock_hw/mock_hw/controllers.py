@@ -144,7 +144,9 @@ class MockHardwareRuntime:
                 "location_name": command.parameters.get("target_name", "yellow_target")
             }
             self.vision_state["last_inspection"] = "visual_target_mock"
-            self.vision_state["last_marker_id"] = command.parameters.get("color", "yellow")
+            self.vision_state["last_marker_id"] = command.parameters.get(
+                "color", "yellow"
+            )
         elif command.action == CommandAction.PICK_MARKER_OBJECT:
             marker_id = command.parameters.get("marker_id")
             self.arm_state["pose"] = "pick"

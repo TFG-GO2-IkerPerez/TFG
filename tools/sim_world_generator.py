@@ -57,19 +57,29 @@ class StationFactory(WorldElementFactory):
         if zone_type in {"inspection", "safe", "hazard"}:
             self._add_cylinder(link, f"{self.name}_pad", radius=0.36, height=0.035)
         else:
-            self._add_box(link, f"{self.name}_pad", "0 0 0.018 0 0 0", "0.62 0.46 0.035")
+            self._add_box(
+                link, f"{self.name}_pad", "0 0 0.018 0 0 0", "0.62 0.46 0.035"
+            )
 
         if zone_type == "inspection":
-            self._add_box(link, "aruco_panel", "0 0 0.34 0 1.570796 0", "0.48 0.04 0.48")
-            self._add_box(link, "aruco_center", "-0.022 0 0.34 0 1.570796 0", "0.2 0.045 0.2")
+            self._add_box(
+                link, "aruco_panel", "0 0 0.34 0 1.570796 0", "0.48 0.04 0.48"
+            )
+            self._add_box(
+                link, "aruco_center", "-0.022 0 0.34 0 1.570796 0", "0.2 0.045 0.2"
+            )
         elif zone_type == "pickup":
             self._add_box(link, "sample_box", "0 0 0.12 0 0 0", "0.18 0.18 0.2")
         elif zone_type == "charging":
             self._add_box(link, "charger_post", "-0.24 0 0.25 0 0 0", "0.08 0.34 0.5")
         elif zone_type == "hazard":
-            self._add_box(link, "hazard_container", "0.08 0 0.18 0 0 0.2", "0.34 0.24 0.3")
+            self._add_box(
+                link, "hazard_container", "0.08 0 0.18 0 0 0.2", "0.34 0.24 0.3"
+            )
         elif zone_type == "visual_target":
-            self._add_box(link, "yellow_target_panel", "0 0 0.22 0 0 0", "0.22 0.22 0.32")
+            self._add_box(
+                link, "yellow_target_panel", "0 0 0.22 0 0 0", "0.22 0.22 0.32"
+            )
 
     def _station_color(self) -> tuple[float, float, float]:
         color = self.station.get("color", (0.5, 0.5, 0.5))
@@ -81,7 +91,9 @@ class StationFactory(WorldElementFactory):
         ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
         ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
 
-    def _add_cylinder(self, link: ET.Element, name: str, *, radius: float, height: float) -> None:
+    def _add_cylinder(
+        self, link: ET.Element, name: str, *, radius: float, height: float
+    ) -> None:
         visual = ET.SubElement(link, "visual", {"name": name})
         ET.SubElement(visual, "pose").text = f"0 0 {height / 2:.3f} 0 0 0"
         geometry = ET.SubElement(visual, "geometry")
@@ -237,8 +249,12 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
         x1 = rect.x_m + rect.sx_m / 2 + inflation
         y0 = rect.y_m - rect.sy_m / 2 - inflation
         y1 = rect.y_m + rect.sy_m / 2 + inflation
-        steps_x = range(int((x0 - min_x) / resolution), int((x1 - min_x) / resolution) + 1)
-        steps_y = range(int((y0 - min_y) / resolution), int((y1 - min_y) / resolution) + 1)
+        steps_x = range(
+            int((x0 - min_x) / resolution), int((x1 - min_x) / resolution) + 1
+        )
+        steps_y = range(
+            int((y0 - min_y) / resolution), int((y1 - min_y) / resolution) + 1
+        )
         for col in steps_x:
             for row_bottom in steps_y:
                 wx = min_x + col * resolution
@@ -294,7 +310,9 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sdf", type=Path, default=REPO_ROOT / "config/gazebo/tfg_demo_stations.sdf")
+    parser.add_argument(
+        "--sdf", type=Path, default=REPO_ROOT / "config/gazebo/tfg_demo_stations.sdf"
+    )
     parser.add_argument("--map-dir", type=Path, default=REPO_ROOT / "config/maps")
     args = parser.parse_args()
 

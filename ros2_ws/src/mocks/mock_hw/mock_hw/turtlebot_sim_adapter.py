@@ -78,13 +78,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
-        self.max_angular_speed = abs(float(self.get_parameter("max_angular_speed").value))
+        self.max_angular_speed = abs(
+            float(self.get_parameter("max_angular_speed").value)
+        )
         self.geofence_margin_m = float(self.get_parameter("geofence_margin_m").value)
         self.linear_speed = min(
             abs(float(self.get_parameter("linear_speed").value)), self.max_linear_speed
         )
         self.angular_speed = min(
-            abs(float(self.get_parameter("angular_speed").value)), self.max_angular_speed
+            abs(float(self.get_parameter("angular_speed").value)),
+            self.max_angular_speed,
         )
 
         self.last_command: HighLevelCommandMsg | None = None
@@ -147,7 +150,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         transient.reliability = ReliabilityPolicy.RELIABLE
 
         self.cmd_vel_pub = self.create_publisher(Twist, self.cmd_vel_topic, 10)
-        self.status_pub = self.create_publisher(String, "/tfg/sim_demo/status", transient)
+        self.status_pub = self.create_publisher(
+            String, "/tfg/sim_demo/status", transient
+        )
         self.legacy_marker_pub = self.create_publisher(
             Marker, "/tfg/sim_demo/markers", transient
         )
@@ -214,7 +219,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             float(orientation.z),
             float(orientation.w),
         )
-        if self.last_pose is None or math.hypot(x_m - self.last_pose[0], y_m - self.last_pose[1]) > 0.06:
+        if (
+            self.last_pose is None
+            or math.hypot(x_m - self.last_pose[0], y_m - self.last_pose[1]) > 0.06
+        ):
             pose = PoseStamped()
             pose.header = msg.header
             pose.header.frame_id = "odom"
@@ -284,7 +292,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_dwell_time_s = 0.0
             self.nav_route_name = route_name
             self.pending_task = None
-            self.nav_queue = deepcopy(self.routes.get(route_name, self.routes["inspection"]))
+            self.nav_queue = deepcopy(
+                self.routes.get(route_name, self.routes["inspection"])
+            )
             self.status["last_message"] = f"Patrulla {route_name} iniciada con Nav2."
             self._send_next_goal()
         elif action == "patrol_hazardous_zones":
@@ -313,7 +323,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.pending_task = None
             self.vision_state["detected_marker"] = marker_id
             self.vision_state["mode"] = "aruco_mock_detected"
-            self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+            self._send_nav_goal(
+                deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
+            )
         elif action == "inspect_marker":
             marker_id = str(parameters.get("marker_id", "23"))
             self.nav_queue.clear()
@@ -321,7 +333,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.vision_state["mode"] = "inspection_requested"
             self.arm_state["pose"] = "ready"
             self.pending_task = {"action": action, "marker_id": marker_id}
-            self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+            self._send_nav_goal(
+                deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
+            )
         elif action == "inspect_hazard_zone":
             self.nav_queue.clear()
             self.vision_state["mode"] = "hazard_inspection_requested"
@@ -335,8 +349,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.vision_state["detected_marker"] = "color:" + color
             self.vision_state["mode"] = "visual_search_requested"
             self.arm_state["pose"] = "inspection"
-            self.pending_task = {"action": action, "target_name": target_name, "color": color}
-            self._send_nav_goal(deepcopy(self.stations.get(target_name, self.stations["yellow_target"])))
+            self.pending_task = {
+                "action": action,
+                "target_name": target_name,
+                "color": color,
+            }
+            self._send_nav_goal(
+                deepcopy(self.stations.get(target_name, self.stations["yellow_target"]))
+            )
         elif action == "pick_marker_object":
             marker_id = str(parameters.get("marker_id", "23"))
             self.nav_queue.clear()
@@ -345,7 +365,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.arm_state["pose"] = "ready"
             self.arm_state["gripper"] = "open"
             self.pending_task = {"action": action, "marker_id": marker_id}
-            self._send_nav_goal(deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"])))
+            self._send_nav_goal(
+                deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
+            )
         elif action == "take_snapshot":
             camera = str(parameters.get("camera", "front"))
             self.last_snapshot_camera = camera
@@ -395,7 +417,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             abs(distance_m) / max(self.linear_speed, 0.01) * 6.0, 15.0
         )
         self.status["mode"] = "cmd_vel"
-        self.status["last_message"] = f"Publicando avance {distance_m:.2f} m en /cmd_vel."
+        self.status["last_message"] = (
+            f"Publicando avance {distance_m:.2f} m en /cmd_vel."
+        )
 
     def _turn(self, degrees: float) -> None:
         speed = self.angular_speed if degrees >= 0 else -self.angular_speed
@@ -408,7 +432,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             abs(math.radians(degrees)) / max(self.angular_speed, 0.01) * 6.0, 15.0
         )
         self.status["mode"] = "cmd_vel"
-        self.status["last_message"] = f"Publicando giro {degrees:.1f} grados en /cmd_vel."
+        self.status["last_message"] = (
+            f"Publicando giro {degrees:.1f} grados en /cmd_vel."
+        )
 
     def _tick_motion(self) -> None:
         if self.motion_twist is None:
@@ -615,7 +641,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _goal_response_callback(self, future: Any, generation: int) -> None:
         try:
             goal_handle = future.result()
-        except Exception as exc:  # noqa: BLE001 - ROS action futures surface middleware errors.
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - ROS action futures surface middleware errors.
             self.nav_request_pending = False
             self.status["mode"] = "nav_error"
             self.status["last_message"] = f"Error enviando objetivo a Nav2: {exc}"
@@ -662,7 +690,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         try:
             result = future.result()
             status = int(result.status)
-        except Exception as exc:  # noqa: BLE001 - keep TaskManager from hanging on DDS errors.
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - keep TaskManager from hanging on DDS errors.
             self.status["mode"] = "nav_error"
             self.status["last_message"] = f"Error recibiendo resultado Nav2: {exc}"
             self.nav_queue.clear()
@@ -702,12 +732,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 )
             elif action == "pick_marker_object":
                 self.arm_state.update(
-                    {"pose": "pick", "gripper": "closed", "held_object": f"sample_{marker_id}"}
+                    {
+                        "pose": "pick",
+                        "gripper": "closed",
+                        "held_object": f"sample_{marker_id}",
+                    }
                 )
                 self.vision_state["mode"] = "pick_complete_mock"
                 self.status["last_message"] = (
                     f"Recogida mock completada en ArUco {marker_id}; MoveIt/D1 pendiente."
-            )
+                )
             self.pending_task = None
         elif self.nav_queue:
             if self.nav_dwell_time_s > 0:
@@ -769,7 +803,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         geofence_label.pose.position.y = GEOFENCE_BOUNDS["max_y"] - 0.35
         geofence_label.pose.position.z = 1.15
         geofence_label.scale.z = 0.13
-        geofence_label.color.r, geofence_label.color.g, geofence_label.color.b = (1.0, 0.32, 0.22)
+        geofence_label.color.r, geofence_label.color.g, geofence_label.color.b = (
+            1.0,
+            0.32,
+            0.22,
+        )
         geofence_label.color.a = 1.0
         geofence_label.text = "LIMITE\nSOFTWARE"
         markers.append(geofence_label)
@@ -780,14 +818,22 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             base.pose.position.x = float(station["x_m"])
             base.pose.position.y = float(station["y_m"])
             base.pose.position.z = 0.04
-            base.scale.x = base.scale.y = 0.52 if station.get("zone_type") == "hazard" else 0.45
+            base.scale.x = base.scale.y = (
+                0.52 if station.get("zone_type") == "hazard" else 0.45
+            )
             base.scale.z = 0.08
             base.color.r, base.color.g, base.color.b = color
             markers.append(base)
 
-            text = self._make_marker(20 + index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING)
-            text.pose.position.x = float(station["x_m"]) + float(station.get("label_dx", 0.0))
-            text.pose.position.y = float(station["y_m"]) + float(station.get("label_dy", 0.0))
+            text = self._make_marker(
+                20 + index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING
+            )
+            text.pose.position.x = float(station["x_m"]) + float(
+                station.get("label_dx", 0.0)
+            )
+            text.pose.position.y = float(station["y_m"]) + float(
+                station.get("label_dy", 0.0)
+            )
             text.pose.position.z = 1.05
             text.scale.z = 0.14
             text.color.r = text.color.g = text.color.b = 0.96
@@ -796,25 +842,39 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             markers.append(text)
 
         for index, obstacle in enumerate(self.semantic_obstacles):
-            obstacle_marker = self._make_marker(200 + index * 10, "semantic_obstacles", Marker.CUBE)
+            obstacle_marker = self._make_marker(
+                200 + index * 10, "semantic_obstacles", Marker.CUBE
+            )
             obstacle_marker.pose.position.x = float(obstacle["x_m"])
             obstacle_marker.pose.position.y = float(obstacle["y_m"])
             obstacle_marker.pose.position.z = 0.18
             obstacle_marker.scale.x = float(obstacle["sx"])
             obstacle_marker.scale.y = float(obstacle["sy"])
             obstacle_marker.scale.z = 0.36
-            obstacle_marker.color.r, obstacle_marker.color.g, obstacle_marker.color.b = obstacle["color"]
+            (
+                obstacle_marker.color.r,
+                obstacle_marker.color.g,
+                obstacle_marker.color.b,
+            ) = obstacle["color"]
             obstacle_marker.color.a = 0.72
             markers.append(obstacle_marker)
 
             obstacle_text = self._make_marker(
                 200 + index * 10 + 1, "obstacle_labels", Marker.TEXT_VIEW_FACING
             )
-            obstacle_text.pose.position.x = float(obstacle["x_m"]) + float(obstacle.get("label_dx", 0.0))
-            obstacle_text.pose.position.y = float(obstacle["y_m"]) + float(obstacle.get("label_dy", 0.0))
+            obstacle_text.pose.position.x = float(obstacle["x_m"]) + float(
+                obstacle.get("label_dx", 0.0)
+            )
+            obstacle_text.pose.position.y = float(obstacle["y_m"]) + float(
+                obstacle.get("label_dy", 0.0)
+            )
             obstacle_text.pose.position.z = 0.82
             obstacle_text.scale.z = 0.09
-            obstacle_text.color.r, obstacle_text.color.g, obstacle_text.color.b = (0.94, 0.94, 0.9)
+            obstacle_text.color.r, obstacle_text.color.g, obstacle_text.color.b = (
+                0.94,
+                0.94,
+                0.9,
+            )
             obstacle_text.color.a = 0.92
             obstacle_text.text = str(obstacle.get("short_label", obstacle["label"]))
             markers.append(obstacle_text)
@@ -900,11 +960,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             finger.color.r, finger.color.g, finger.color.b = (0.95, 0.95, 0.98)
             markers.append(finger)
 
-        text = self._make_marker(5, "d1_mock_label", Marker.TEXT_VIEW_FACING, "base_link")
+        text = self._make_marker(
+            5, "d1_mock_label", Marker.TEXT_VIEW_FACING, "base_link"
+        )
         text.pose.position.z = 0.86
         text.scale.z = 0.1
         text.color.r, text.color.g, text.color.b = (1.0, 0.75, 0.12)
-        text.text = f"D1 MOCK | {self.arm_state['pose']} | pinza {self.arm_state['gripper']}"
+        text.text = (
+            f"D1 MOCK | {self.arm_state['pose']} | pinza {self.arm_state['gripper']}"
+        )
         markers.append(text)
         self.arm_pub.publish(MarkerArray(markers=markers))
         self._publish_d1_joint_state()
@@ -937,7 +1001,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         width, height = 320, 180
         pixels = bytearray(width * height * 3)
 
-        def fill_rect(x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]) -> None:
+        def fill_rect(
+            x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]
+        ) -> None:
             for y in range(max(0, y0), min(height, y1)):
                 offset = (y * width + max(0, x0)) * 3
                 for _x in range(max(0, x0), min(width, x1)):
@@ -951,10 +1017,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         fill_rect(28, 116, 292, 120, (105, 130, 112))
         fill_rect(154, 88, 166, 180, (90, 105, 94))
 
-        marker_visible = camera == "external" or self.vision_state["detected_marker"] is not None
+        marker_visible = (
+            camera == "external" or self.vision_state["detected_marker"] is not None
+        )
         if marker_visible:
             left, top, size = 126, 38, 58
-            fill_rect(left - 4, top - 4, left + size + 4, top + size + 4, (235, 238, 236))
+            fill_rect(
+                left - 4, top - 4, left + size + 4, top + size + 4, (235, 238, 236)
+            )
             cell = size // 4
             for row in range(4):
                 for col in range(4):

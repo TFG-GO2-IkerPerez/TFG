@@ -6,9 +6,13 @@ from intent_parser import CommandAction, HighLevelCommand
 
 
 class IPlatformRuntime(Protocol):
-    def execute_locomotion_gait(self, gait: str, parameters: dict[str, object]) -> dict[str, object]: ...
+    def execute_locomotion_gait(
+        self, gait: str, parameters: dict[str, object]
+    ) -> dict[str, object]: ...
 
-    def set_arm_joint_positions(self, joints: dict[str, float]) -> dict[str, object]: ...
+    def set_arm_joint_positions(
+        self, joints: dict[str, float]
+    ) -> dict[str, object]: ...
 
     def trigger_emergency_stop(self) -> dict[str, object]: ...
 
@@ -26,7 +30,9 @@ class UnitreeRealRuntime:
     to a shared Go2/D1 until the real topic/service contract is validated.
     """
 
-    def execute_locomotion_gait(self, gait: str, parameters: dict[str, object]) -> dict[str, object]:
+    def execute_locomotion_gait(
+        self, gait: str, parameters: dict[str, object]
+    ) -> dict[str, object]:
         raise RuntimeError(
             f"TFG_TARGET_MODE=HARDWARE seleccionado, pero UnitreeRealRuntime aun no tiene "
             f"contrato hardware validado para gait={gait!r}."
@@ -57,7 +63,10 @@ class UnitreeRealRuntime:
                 "/go2/front_camera/image_raw",
                 "/image_raw",
             ],
-            "reason": "La captura real se hace desde el bridge/visor de camara del host, no desde el runtime de movimiento.",
+            "reason": (
+                "La captura real se hace desde el bridge/visor de camara del host, "
+                "no desde el runtime de movimiento."
+            ),
         }
 
     def execute(self, command: HighLevelCommand) -> dict[str, object]:

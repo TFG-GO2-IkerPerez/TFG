@@ -27,10 +27,10 @@ for path in reversed(PYTHON_PATHS):
     if path_text not in sys.path:
         sys.path.insert(0, path_text)
 
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # noqa: E402
 
-from voice_gateway.app import create_app
-from voice_gateway.config import get_settings
+from voice_gateway.app import create_app  # noqa: E402
+from voice_gateway.config import get_settings  # noqa: E402
 
 
 def nested_value(payload: dict[str, Any], path: str) -> Any:
