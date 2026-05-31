@@ -139,6 +139,6 @@ run_check "json_contracts" validate_json_contracts
 run_check "git_diff_check" git diff --check
 run_check "pytest" "$python_bin" -m pytest tests -q
 run_check "hri_baseline" "$repo_root/scripts/smoke_hri_baseline.sh"
-run_check "tts_gateway" "$repo_root/scripts/smoke_tts_gateway.sh"
+run_check "tts_gateway" env TFG_TTS_SMOKE_OFFLINE=1 PYTHON="$python_bin" "$repo_root/scripts/smoke_tts_gateway.sh"
 
 log "Release HRI offline validada."

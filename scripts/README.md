@@ -16,6 +16,7 @@ Usar estos como comandos estables:
 - `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only.
 - `stop_go2_lab_safe_voice.sh`: cierre del panel Go2 seguro.
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
+- `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
 
 ## Familias
@@ -40,7 +41,8 @@ fisicamente:
 3. actualizar docs/iconos/tests,
 4. pasar `audit_repository_structure.sh`,
 5. pasar `validate_hri_offline_release.sh`,
-6. solo entonces retirar rutas antiguas en una version posterior.
+6. pasar `audit_public_repo.sh`,
+7. solo entonces retirar rutas antiguas en una version posterior.
 
 ## Politica de nombres
 

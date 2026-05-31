@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-30**.
+Estado revisado el **2026-05-31**.
 
 ## Resumen ejecutivo
 
@@ -111,6 +111,7 @@ Estado revisado el **2026-05-30**.
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,
+- repositorio publico endurecido para revision externa: `.gitignore` bloquea tooling privado de IA/caches locales, `AGENTS.md` deja de formar parte del arbol versionado y `scripts/audit_public_repo.sh` queda como auditoria previa a invitar profesores,
 - nuevos iconos de escritorio de laboratorio: `TFG Go2 Lab Voz Segura` y `TFG Go2 Lab STOP`,
 - icono V2 adicional `V2 21 Go2 Static Readiness` para ejecutar la auditoria estatica sin movimiento desde el escritorio Ubuntu,
 - preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,

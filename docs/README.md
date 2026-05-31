@@ -8,6 +8,18 @@
 - [Estado](status/README.md): control resumido de lo desarrollado y lo pendiente
 - [Gobernanza](governance/README.md): ramas, promociones, GHCR y calidad
 - [Usuario](usuario/README.md): tareas manuales, bloqueos y tutoriales que dependen de ti
+- [Entrega](entrega/00_Indice_memoria_TFG_HRI.md): material de memoria, defensa y evidencias presentables
+- [Higiene publica](governance/10_public_repo_hygiene.md): que no debe llegar a GitHub antes de invitar revisores
+
+## Ruta publica recomendada para profesores
+
+1. [README principal](../README.md)
+2. [Estado actual](status/CURRENT_STATUS.md)
+3. [Catalogo de acciones HRI](usuario/19_Catalogo_acciones_HRI.md)
+4. [Asistente proactivo y grafo HRI](usuario/22_Asistente_proactivo_y_grafo_HRI.md)
+5. [Contratos, mocks y robot real](usuario/21_Contratos_mocks_y_robot_real.md)
+6. [Demo voz simulacion profesores](usuario/18_Demo_voz_simulacion_profesores.md)
+7. [Indice de memoria y defensa](entrega/00_Indice_memoria_TFG_HRI.md)
 
 ## Ruta publica recomendada para Ubuntu nativo
 

@@ -3,8 +3,61 @@ set -euo pipefail
 
 port="${VOICE_GATEWAY_PORT:-8000}"
 base_url="${VOICE_GATEWAY_URL:-http://127.0.0.1:${port}}"
+python_bin="${PYTHON:-python3}"
 
-python3 - <<'PY' "$base_url"
+if [[ "${TFG_TTS_SMOKE_OFFLINE:-0}" == "1" ]]; then
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+  "$python_bin" - <<'PY'
+from __future__ import annotations
+
+from dataclasses import replace
+
+from fastapi.testclient import TestClient
+
+from voice_gateway.app import create_app
+from voice_gateway.config import get_settings
+
+settings = replace(
+    get_settings(),
+    transcriber_backend="mock",
+    use_ros_orchestrator=False,
+)
+client = TestClient(create_app(settings))
+
+status = client.get("/api/tts/status")
+if status.status_code != 200:
+    raise SystemExit(f"[FAIL] HTTP {status.status_code} /api/tts/status: {status.text}")
+status_payload = status.json()
+if status_payload.get("backend") not in {"browser", "piper", "disabled"}:
+    raise SystemExit(f"[FAIL] Backend TTS inesperado: {status_payload}")
+print(
+    f"[PASS] TTS offline status: {status_payload.get('backend')} "
+    f"available={status_payload.get('available')}"
+)
+
+result = client.post(
+    "/api/tts/speak",
+    json={"text": "Sistema de voz del asistente preparado."},
+)
+if result.status_code != 200:
+    raise SystemExit(f"[FAIL] HTTP {result.status_code} /api/tts/speak: {result.text}")
+payload = result.json()
+if payload.get("backend") == "piper" and payload.get("spoken"):
+    if not payload.get("audio_url"):
+        raise SystemExit(f"[FAIL] Piper no devolvio audio_url: {payload}")
+    print(f"[PASS] Piper genero audio: {payload.get('audio_url')}")
+elif payload.get("backend") == "browser":
+    print("[PASS] TTS fallback navegador activo.")
+elif payload.get("backend") == "piper" and not payload.get("spoken"):
+    print(f"[WARN] Piper configurado pero pendiente: {payload.get('reason')}")
+else:
+    print(f"[WARN] TTS sin audio servidor: {payload}")
+PY
+  exit 0
+fi
+
+"$python_bin" - <<'PY' "$base_url"
 import json
 import sys
 import urllib.error

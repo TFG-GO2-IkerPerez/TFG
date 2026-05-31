@@ -1,4 +1,4 @@
-.PHONY: bootstrap build dev-up sim-up sim-scenarios voice-demo voice-nav2-demo voice-nav2-stop voice-nav2-smoke voice-nav2-contract-smoke voice-nav2-desktop voice-up whisper-up vosk-up openai-up hw-up release-up release-validate release-validate-cold hw-release-up cold-reset down test shell
+.PHONY: bootstrap build dev-up sim-up sim-scenarios voice-demo voice-nav2-demo voice-nav2-stop voice-nav2-smoke voice-nav2-contract-smoke voice-nav2-desktop voice-up whisper-up vosk-up openai-up hw-up release-up release-validate release-validate-cold hw-release-up cold-reset down test repo-audit shell
 
 bootstrap:
 	./scripts/bootstrap_dev.sh
@@ -69,6 +69,10 @@ down:
 
 test:
 	./scripts/validate_repo.sh
+
+repo-audit:
+	bash ./scripts/audit_public_repo.sh
+	git diff --check
 
 shell:
 	TFG_REPO_ROOT=$$(pwd) docker compose -f compose/compose.yaml run --rm dev-shell bash

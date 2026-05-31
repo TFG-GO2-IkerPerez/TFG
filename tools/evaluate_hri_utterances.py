@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from collections import Counter
 from dataclasses import replace
@@ -11,14 +12,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CORPUS = REPO_ROOT / "config" / "hri" / "non_expert_utterance_corpus.json"
+PYTHON_PATHS = (
+    REPO_ROOT / "ros2_ws/src/apps/voice_gateway",
+    REPO_ROOT / "ros2_ws/src/core/intent_parser",
+    REPO_ROOT / "ros2_ws/src/core/safety_supervisor",
+    REPO_ROOT / "ros2_ws/src/core/task_manager",
+    REPO_ROOT / "ros2_ws/src/mocks/mock_hw",
+)
+
+for path in reversed(PYTHON_PATHS):
+    path_text = str(path)
+    if path_text not in sys.path:
+        sys.path.insert(0, path_text)
+
 from fastapi.testclient import TestClient
 
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
-
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORPUS = REPO_ROOT / "config" / "hri" / "non_expert_utterance_corpus.json"
 
 
 def nested_value(payload: dict[str, Any], path: str) -> Any:

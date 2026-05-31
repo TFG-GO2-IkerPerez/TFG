@@ -1,6 +1,15 @@
 .venv/
 .deps/
 .skills/
+.agents/
+.codex/
+.claude/
+.gemini/
+.cursor/
+.mcp/
+.codegraph/
+.understand-anything/
+AGENTS.md
 __pycache__/
 .pytest_cache/
 .playwright-mcp/
@@ -10,6 +19,13 @@ ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
 .history/
+node_modules/
+dist/
+coverage/
+htmlcov/
+*.tar
+*.tar.gz
+*.zip
 *.pyc
 *.pyo
 *.pyd
@@ -75,4 +91,7 @@ var/wheels/*
 .env
 .env.local
 compose/.env
+*.env.local
+*.secret
+*.secrets
 !.gitkeep
