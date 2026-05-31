@@ -185,3 +185,6 @@ Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_r
 - `config/hri/non_expert_user_study_protocol.json` y `prepare_hri_user_study_pack.sh` dejan lista la evaluacion de usuarios no expertos sin robot fisico ni movimiento real,
 - `tools/analyze_hri_user_study.py` convierte resultados anonimos del estudio en metricas y umbrales reproducibles para la memoria final,
 - `docs/entrega/` contiene indice de memoria, contribuciones con evidencias y guion de defensa; `audit_final_delivery_pack.sh` lo valida dentro del baseline,
+- `docs/entrega/03_Diagramas_arquitectura_HRI.md` deja cerrada la explicacion visual de la arquitectura: flujo de voz a ROS, supergrafo de estados, frontera sim-to-real, `LLM opcional` y bloqueo `physical_motion_allowed=false`,
+- `docs/entrega/04_Cierre_simulacion_sin_robot.md` declara cerrada la fase sin robot real con evidencia actual: release offline `20260531-130114`, demo headless `20260531-130331` y rosbag stress `20260531-130742-stress`,
+- `scripts/README.md`, `docs/governance/09_script_catalog_and_layout.md` y `audit_repository_structure.sh` documentan la organizacion de scripts y evitan mover rutas publicas sin wrappers de compatibilidad,

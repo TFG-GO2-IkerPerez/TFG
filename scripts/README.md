@@ -1,0 +1,59 @@
+# Scripts del proyecto
+
+Este directorio contiene entrypoints publicos y utilidades internas. La carpeta
+esta intencionadamente mantenida compatible: muchos documentos, iconos de
+escritorio y smokes llaman a rutas como `scripts/run_voice_nav2_demo.sh`.
+
+## Entry points publicos
+
+Usar estos como comandos estables:
+
+- `tfg_ubuntu_workstation.sh`: orquestador caliente de workstation Ubuntu.
+- `run_voice_nav2_demo.sh`: demo HRI con voz/texto, Gazebo, Nav2 y RViz2.
+- `stop_voice_nav2_demo.sh`: parada ordenada de la demo de simulacion.
+- `emergency_stop_sim.sh`: parada extrema logica de simulacion.
+- `go2_lab_day.sh`: jornada Go2 segura por subcomandos.
+- `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only.
+- `stop_go2_lab_safe_voice.sh`: cierre del panel Go2 seguro.
+- `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
+- `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
+
+## Familias
+
+| Familia | Patron | Uso |
+|---|---|---|
+| Arranque | `bootstrap_*`, `configure_*`, `source_*` | preparar host, ROS, red o entorno |
+| Ejecucion | `run_*`, `stop_*`, `down_*` | levantar o parar servicios |
+| Validacion | `doctor_*`, `smoke_*`, `validate_*`, `audit_*` | evidencias y gates |
+| Go2 | `go2_*`, `preflight_go2_*`, `record_go2_*` | laboratorio real seguro |
+| Simulacion | `smoke_voice_nav2_*`, `generate_tfg_semantic_world.sh` | Gazebo, Nav2, RViz2 |
+| ROS util | `rosbag_*`, `emergency_stop_sim.sh` | evidencia y parada |
+| Windows | `*.ps1` | wrappers equivalentes para Windows/PowerShell |
+
+## Regla de layout
+
+No mover scripts publicos sin wrapper de compatibilidad. Antes de reorganizar
+fisicamente:
+
+1. crear destino nuevo (`scripts/<familia>/...` o `scripts/lib/...`),
+2. dejar wrapper en la ruta antigua,
+3. actualizar docs/iconos/tests,
+4. pasar `audit_repository_structure.sh`,
+5. pasar `validate_hri_offline_release.sh`,
+6. solo entonces retirar rutas antiguas en una version posterior.
+
+## Politica de nombres
+
+- `run_*`: arranca un flujo usable por el usuario.
+- `stop_*` o `down_*`: detiene un flujo.
+- `doctor_*`: inspecciona entorno y dependencias.
+- `smoke_*`: prueba funcional corta y repetible.
+- `validate_*`: gate estricto de aceptacion.
+- `audit_*`: revisa contratos/documentos/evidencias.
+- `bootstrap_*`: instala o prepara una fase.
+
+## Estado recomendado
+
+La organizacion inmediata debe ser documental y auditable. La migracion fisica
+de carpetas queda como refactor independiente, porque el estado actual ya esta
+validado y publicado con rutas estables.

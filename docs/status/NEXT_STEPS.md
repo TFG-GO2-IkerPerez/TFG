@@ -108,3 +108,6 @@
 - preparar el estudio con `prepare_hri_user_study_pack.sh` y ejecutar sesiones anonimas con 3-5 usuarios no expertos cuando la demo estable este disponible,
 - analizar resultados anonimos con `analyze_hri_user_study_results.sh` y usar `analysis.json` como evidencia cuantitativa de usabilidad HRI,
 - usar `docs/entrega/01_Contribuciones_y_evidencias.md` como checklist de defensa y mantenerlo sincronizado con `validate_hri_offline_release.sh`,
+- usar `docs/entrega/03_Diagramas_arquitectura_HRI.md` para explicar con diagramas que la simulacion puede moverse en Gazebo/Nav2, pero el Go2 real sigue en `HARDWARE_SAFE_LAB` con `physical_motion_allowed=false`,
+- usar `docs/entrega/04_Cierre_simulacion_sin_robot.md` como cierre de objetivo actual; abrir un goal separado cuando vuelva el acceso al Go2 real,
+- usar `docs/governance/09_script_catalog_and_layout.md` antes de reorganizar carpetas: primero wrappers y auditoria, despues movimiento fisico de scripts,

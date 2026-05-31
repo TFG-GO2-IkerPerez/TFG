@@ -1,0 +1,119 @@
+# Diagramas de arquitectura HRI
+
+Este documento resume la arquitectura defendible del sistema HRI. Su objetivo
+es explicar por que el robot parece inteligente sin delegar el control fisico a
+un modelo generativo.
+
+## Principio tecnico
+
+El sistema no usa un LLM como controlador del robot. La arquitectura separa:
+
+- entrada natural del usuario,
+- conversion a intencion estructurada,
+- dialogo proactivo por grafo cerrado,
+- validacion de seguridad,
+- ejecucion ROS en simulacion o laboratorio seguro.
+
+El LLM opcional queda limitado a transcripcion o ayuda de lenguaje natural a
+frame semantico. La decision de ejecutar se toma por contrato, grafo y
+`SafetySupervisor`.
+
+## Flujo principal
+
+```mermaid
+flowchart LR
+  user["Usuario no experto"] --> input["Voz o texto"]
+  input --> gateway["FastAPI voice_gateway"]
+  gateway --> asr["ASR local o mock"]
+  gateway --> router["Router semantico cerrado"]
+  router --> schema["semantic_frame.schema.json"]
+  schema --> dialogue["DialogueManager"]
+  dialogue --> graph["Grafo HRI y affordances"]
+  dialogue --> confirm["Confirmacion explicita"]
+  confirm --> safety["SafetySupervisor"]
+  safety --> task["TaskManager"]
+  task --> runtime{"Runtime seleccionado"}
+  runtime --> sim["SIMULATION: Gazebo, Nav2, RViz2, mocks ROS"]
+  runtime --> lab["HARDWARE_SAFE_LAB: Go2 read-only"]
+  lab --> blocked["physical_motion_allowed=false"]
+```
+
+La ruta `SIMULATION` puede ejecutar movimiento real dentro de Gazebo. La ruta
+`HARDWARE_SAFE_LAB` mantiene observabilidad, voz, camara y contratos, pero no
+habilita movimiento fisico.
+
+## Estados del asistente
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> asking_goal: inicio o recomendacion
+  asking_goal --> understanding_task: frase recibida
+  understanding_task --> clarifying_object: referencia ambigua
+  understanding_task --> confirming_action: accion candidata segura
+  confirming_action --> executing: confirmacion explicita
+  executing --> object_reached: objetivo alcanzado
+  object_reached --> suggesting_affordances: proponer opciones
+  suggesting_affordances --> confirming_action: usuario elige opcion
+  understanding_task --> blocked_by_safety: affordance prohibida
+  executing --> recovering: contingencia o fallo limpio
+  recovering --> asking_goal: alternativas seguras
+  confirming_action --> idle: cancelacion
+  blocked_by_safety --> asking_goal: explicar bloqueo
+  executing --> emergency_stopped: parada extrema
+  emergency_stopped --> idle: reset seguro
+```
+
+Los estados formales viven en `config/hri/proactive_assistant_graph.json` y se
+validan en los smokes HRI. Esto permite explicar el comportamiento como un
+supergrafo de dialogo y no como una cadena de comandos sueltos.
+
+## Separacion sim-to-real
+
+```mermaid
+flowchart TB
+  contract["Contrato HRI comun"] --> sim_mode["Perfil SIMULATION"]
+  contract --> lab_mode["Perfil HARDWARE_SAFE_LAB"]
+  contract --> future_mode["Perfil HARDWARE_MICRO_LAB_PENDING"]
+
+  sim_mode --> nav2["Nav2 y cmd_vel en TurtleBot3"]
+  sim_mode --> sim_perception["Camaras, ArUco y brazo D1 mock"]
+  sim_mode --> sim_tests["Smokes de movimiento, catalogo, stress y rosbag2"]
+
+  lab_mode --> go2_read["Go2: DDS, topics, camara, TF si existen"]
+  lab_mode --> no_publish["Sin publishers de movimiento"]
+  lab_mode --> evidence["Readiness, bags read-only y gates"]
+  no_publish --> hard_block["physical_motion_allowed=false"]
+
+  future_mode --> gates["Profesor, zona medida, parada fisica y evidencia"]
+  gates --> adapter["Adaptador Unitree real futuro"]
+```
+
+La misma orden de voz se interpreta con el mismo router, pero el perfil decide
+si puede ejecutarse. Por eso la demo de simulacion es funcional sin convertirla
+en una autorizacion implicita para el Go2 fisico.
+
+## Inteligencia aparente frente a control cerrado
+
+| Capa | Parece inteligencia porque... | Control real |
+|---|---|---|
+| Dialogo proactivo | pregunta que quiere hacer el usuario y propone opciones | grafo cerrado de estados |
+| Objetos | diferencia botella, pelota, marcador, persona u objeto desconocido | ontologia y affordances versionadas |
+| Lenguaje natural | entiende frases no expertas | parser determinista y schema JSON |
+| Memoria corta | recuerda el objeto activo y tareas recientes | sesion con TTL, locks y anti-replay |
+| Seguridad | rechaza acciones peligrosas y ofrece alternativas | `SafetySupervisor`, perfiles y gates |
+| Simulacion | ejecuta movimiento visible en Gazebo/Nav2 | ROS2 Humble, CycloneDDS, dominio 42 |
+| Robot real | prepara conexion y observabilidad | modo read-only hasta validacion fisica |
+
+## Frontera de cierre
+
+La parte sin robot real se considera cerrable cuando pasan:
+
+- `scripts/validate_hri_offline_release.sh`,
+- smokes HRI de contrato, dialogo, handoff, schema, corpus y TTS,
+- smokes de simulacion `voice_nav2` cuando se validan en Ubuntu con GUI/ROS,
+- auditoria de paquete de entrega.
+
+La parte fisica queda en otro objetivo: validar con profesor, zona real,
+parada fisica, mapa/geofence y adaptador Unitree antes de permitir cualquier
+publisher de movimiento.

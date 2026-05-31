@@ -33,6 +33,8 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [Indice memoria TFG HRI](../entrega/00_Indice_memoria_TFG_HRI.md): estructura propuesta de memoria.
 - [Contribuciones y evidencias](../entrega/01_Contribuciones_y_evidencias.md): tabla claim -> evidencia -> validacion.
 - [Guion defensa profesores](../entrega/02_Guion_defensa_profesores.md): discurso tecnico y limitaciones honestas.
+- [Diagramas arquitectura HRI](../entrega/03_Diagramas_arquitectura_HRI.md): flujo HRI, estados, frontera sim-to-real e inteligencia controlada.
+- [Cierre simulacion sin robot](../entrega/04_Cierre_simulacion_sin_robot.md): evidencia de fase cerrada offline/simulacion y frontera del robot real.
 
 ## Referencias de trabajo
 
