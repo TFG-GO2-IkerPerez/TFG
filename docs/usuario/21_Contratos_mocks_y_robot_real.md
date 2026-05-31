@@ -29,10 +29,10 @@ La regla actual es simple: **el perfil por defecto no envia movimiento al robot 
 |---|---|---|---|---|---|
 | `SIMULATION` | Ubuntu, Gazebo, RViz, Nav2 | real en simulacion | mock ROS | mock ROS | operativo |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa | bloqueado | lectura real si hay topicos | bloqueado | operativo por defecto |
-| `HARDWARE_MICRO_LAB` | Go2 real en zona < 1 m x 1 m | habilitable con `TFG_GO2_REAL_MOTION_ENABLE=1` | lectura + ArUco primero | bloqueado salvo flag | implementado y auditado |
-| `HARDWARE_MAPPED_LAB` | Go2 real con mapa | habilitable con `TFG_GO2_REAL_NAV_ENABLE=1` | ArUco/camara real | bloqueado salvo flag | implementado como contrato |
-| `HARDWARE_ARM_LAB` | Go2 + D1 real | base segun flags | vision real si existe | habilitable con `TFG_GO2_REAL_ARM_ENABLE=1` | implementado como contrato |
-| `HARDWARE_FULL_LAB` | sesion final supervisada | habilitable con `TFG_GO2_REAL_FULL_ENABLE=1` | real | real | requiere supervision |
+| `HARDWARE_MICRO_LAB` | Go2 real en zona < 1 m x 1 m | habilitable con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_GO2_REAL_MOTION_ENABLE=1` | lectura + ArUco primero | bloqueado salvo perfil de brazo | implementado y auditado |
+| `HARDWARE_MAPPED_LAB` | Go2 real con mapa | habilitable con `TFG_TARGET_MODE=HARDWARE_MAPPED_LAB` o `TFG_GO2_REAL_NAV_ENABLE=1` | ArUco/camara real | bloqueado salvo perfil de brazo | implementado como contrato |
+| `HARDWARE_ARM_LAB` | Go2 + D1 real | base segun perfil | vision real si existe | habilitable con `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_GO2_REAL_ARM_ENABLE=1` | implementado como contrato |
+| `HARDWARE_FULL_LAB` | sesion final supervisada | habilitable con `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_GO2_REAL_FULL_ENABLE=1` | real | real | requiere supervision |
 
 La separacion se expone en:
 
@@ -69,7 +69,9 @@ Ese smoke comprueba cuatro cosas:
 1. `SIMULATION` permite micro-movimiento simulado.
 2. `HARDWARE_SAFE_LAB` permite estado/snapshot/parada logica y bloquea movimiento.
 3. `HARDWARE_MICRO_LAB` solo acepta micro-movimientos si `TFG_GO2_REAL_MOTION_ENABLE=1`; por defecto queda bloqueado.
-4. Los perfiles `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y `HARDWARE_FULL_LAB` existen para futuro uso presencial, pero requieren flags explicitos y evidencia.
+4. `HARDWARE_FULL_LAB` tambien puede activarse directamente con `TFG_TARGET_MODE=HARDWARE_FULL_LAB`; arma navegacion y brazo en modo auditado sin enviar hardware si el transporte sigue en `audit_log`.
+
+Los perfiles directos (`TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB`, `HARDWARE_FULL_LAB`) son atajos para sesiones avanzadas. Siguen pasando por confirmacion humana, `SafetySupervisor`, `TaskManager` y `UnitreeRealRuntime`.
 
 ## Contrato de voz
 

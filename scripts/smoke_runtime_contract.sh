@@ -99,5 +99,27 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
     assert outcome.execution["hardware_command_sent"] is False, outcome
     print("[PASS] HARDWARE_MICRO_LAB acepta micro-movimiento auditado con flag explicito.")
 
+    os.environ["TFG_TARGET_MODE"] = "HARDWARE_FULL_LAB"
+    os.environ.pop("TFG_GO2_REAL_MOTION_ENABLE", None)
+    os.environ.pop("TFG_GO2_REAL_NAV_ENABLE", None)
+    os.environ.pop("TFG_GO2_REAL_ARM_ENABLE", None)
+    os.environ.pop("TFG_GO2_REAL_FULL_ENABLE", None)
+    os.environ["TFG_GO2_COMMAND_AUDIT_LOG"] = str(tmp / "hardware_full" / "go2_commands.jsonl")
+    full = build_client(tmp / "hardware_full")
+    full_contract = full.get("/api/runtime-contract").json()
+    assert full_contract["target_mode"] == "HARDWARE", full_contract
+    assert full_contract["deployment_profile"] == "HARDWARE_FULL_LAB", full_contract
+    assert full_contract["interfaces"]["hardware_mapped_lab"]["status"] == "implemented_gated"
+    assert full_contract["interfaces"]["hardware_arm_lab"]["status"] == "implemented_gated"
+    parser = RuleIntentParser()
+    manager = TaskManager()
+    nav = manager.handle_command(parser.parse("robot, ve al punto 32"), auto_confirm=True)
+    arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+    assert nav.executed is True, nav
+    assert nav.execution["armed_flags"]["full"] is True, nav
+    assert arm.executed is True, arm
+    assert arm.execution["category"] == "arm", arm
+    print("[PASS] HARDWARE_FULL_LAB directo arma navegacion y brazo en audit_log.")
+
 print("[PASS] contrato runtime sim-to-real verificado sin robot real.")
 PY

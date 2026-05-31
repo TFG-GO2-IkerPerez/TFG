@@ -9,6 +9,15 @@ from typing import Protocol
 
 from intent_parser import CommandAction, HighLevelCommand
 
+HARDWARE_PROFILE_MODES = {
+    "HARDWARE",
+    "HARDWARE_SAFE_LAB",
+    "HARDWARE_MICRO_LAB",
+    "HARDWARE_MAPPED_LAB",
+    "HARDWARE_ARM_LAB",
+    "HARDWARE_FULL_LAB",
+}
+
 
 class IPlatformRuntime(Protocol):
     def execute_locomotion_gait(
@@ -46,10 +55,20 @@ class UnitreeRealRuntime:
         command_topic: str | None = None,
         command_msg_type: str | None = None,
     ) -> None:
-        self.real_motion_enabled = _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
-        self.real_navigation_enabled = _env_flag("TFG_GO2_REAL_NAV_ENABLE")
-        self.real_arm_enabled = _env_flag("TFG_GO2_REAL_ARM_ENABLE")
-        self.real_full_enabled = _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+        raw_target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+        self.real_full_enabled = (
+            _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+            or raw_target_mode == "HARDWARE_FULL_LAB"
+        )
+        self.real_motion_enabled = _env_flag(
+            "TFG_GO2_REAL_MOTION_ENABLE"
+        ) or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
+        self.real_navigation_enabled = _env_flag(
+            "TFG_GO2_REAL_NAV_ENABLE"
+        ) or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
+        self.real_arm_enabled = _env_flag(
+            "TFG_GO2_REAL_ARM_ENABLE"
+        ) or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
         self.command_transport = (
             command_transport or os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
         ).strip()

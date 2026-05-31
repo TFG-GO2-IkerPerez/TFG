@@ -6,13 +6,21 @@ from pydantic import BaseModel
 
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 
-
 DEFAULT_GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
     (-2.7, -2.25),
     (2.75, -2.25),
     (2.75, 2.85),
     (-2.7, 2.85),
 )
+
+HARDWARE_PROFILE_MODES = {
+    "HARDWARE",
+    "HARDWARE_SAFE_LAB",
+    "HARDWARE_MICRO_LAB",
+    "HARDWARE_MAPPED_LAB",
+    "HARDWARE_ARM_LAB",
+    "HARDWARE_FULL_LAB",
+}
 
 
 class SafetyDecision(BaseModel):
@@ -45,17 +53,30 @@ class SafetySupervisor:
         self.max_nav_goal_distance_m = max_nav_goal_distance_m
         self.geofence_polygon = geofence_polygon
         self.emergency_stop_engaged = emergency_stop_engaged
-        self.target_mode = (
+        raw_target_mode = (
             (target_mode or os.getenv("TFG_TARGET_MODE", "SIMULATION")).strip().upper()
         )
+        self.requested_target_mode = raw_target_mode
+        self.target_mode = (
+            "HARDWARE" if raw_target_mode in HARDWARE_PROFILE_MODES else raw_target_mode
+        )
         if real_motion_enabled is None:
-            real_motion_enabled = _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
+            real_motion_enabled = _env_flag(
+                "TFG_GO2_REAL_MOTION_ENABLE"
+            ) or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
         if real_navigation_enabled is None:
-            real_navigation_enabled = _env_flag("TFG_GO2_REAL_NAV_ENABLE")
+            real_navigation_enabled = _env_flag(
+                "TFG_GO2_REAL_NAV_ENABLE"
+            ) or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
         if real_arm_enabled is None:
-            real_arm_enabled = _env_flag("TFG_GO2_REAL_ARM_ENABLE")
+            real_arm_enabled = _env_flag(
+                "TFG_GO2_REAL_ARM_ENABLE"
+            ) or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
         if real_full_enabled is None:
-            real_full_enabled = _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+            real_full_enabled = (
+                _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+                or raw_target_mode == "HARDWARE_FULL_LAB"
+            )
         if real_micro_forward_m is None:
             real_micro_forward_m = _env_float("TFG_GO2_REAL_MICRO_FORWARD_M", 0.20)
         if real_micro_backward_m is None:

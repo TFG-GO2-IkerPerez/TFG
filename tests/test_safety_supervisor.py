@@ -183,3 +183,21 @@ def test_hardware_navigation_and_arm_require_explicit_flags() -> None:
     assert "TFG_GO2_REAL_ARM_ENABLE" in blocked_arm.reason
     assert allowed_arm.allowed is True
     assert allowed_arm.requires_confirmation is True
+
+
+def test_hardware_full_lab_profile_alias_enables_all_gated_capabilities() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor(target_mode="HARDWARE_FULL_LAB")
+
+    move = supervisor.evaluate(parser.parse("robot, avanza medio metro"))
+    nav = supervisor.evaluate(parser.parse("robot, ve al punto 32"))
+    arm = supervisor.evaluate(parser.parse("robot, abre pinza"))
+
+    assert supervisor.requested_target_mode == "HARDWARE_FULL_LAB"
+    assert supervisor.target_mode == "HARDWARE"
+    assert supervisor.real_full_enabled is True
+    assert move.allowed is True
+    assert nav.allowed is True
+    assert nav.requires_confirmation is True
+    assert arm.allowed is True
+    assert arm.requires_confirmation is True

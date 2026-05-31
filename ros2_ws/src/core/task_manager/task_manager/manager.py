@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from intent_parser import HighLevelCommand
 from safety_supervisor import SafetyDecision, SafetySupervisor
 
-from .runtime import HardwareRuntime, UnitreeRealRuntime
+from .runtime import HARDWARE_PROFILE_MODES, HardwareRuntime, UnitreeRealRuntime
 
 
 def _dump_model(model: BaseModel) -> dict[str, object]:
@@ -29,7 +29,7 @@ class CommandOutcome(BaseModel):
 
 def _build_default_runtime(log_path: Path | None) -> HardwareRuntime:
     target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
-    if target_mode == "HARDWARE":
+    if target_mode in HARDWARE_PROFILE_MODES:
         return UnitreeRealRuntime()
     if target_mode not in {"", "SIMULATION"}:
         raise RuntimeError(f"TFG_TARGET_MODE no soportado: {target_mode}")

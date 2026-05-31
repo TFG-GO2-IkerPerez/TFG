@@ -258,3 +258,35 @@ def test_hardware_mode_accepts_audited_navigation_and_arm_when_flags_are_enabled
     assert arm.executed is True
     assert arm.execution["category"] == "arm"
     assert arm.execution["hardware_command_sent"] is False
+
+
+def test_hardware_full_lab_profile_alias_accepts_audited_final_actions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from intent_parser import RuleIntentParser
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_FULL_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    parser = RuleIntentParser()
+    manager = TaskManager()
+
+    move = manager.handle_command(
+        parser.parse("robot, avanza medio metro"), auto_confirm=True
+    )
+    nav = manager.handle_command(
+        parser.parse("robot, ve al punto 32"), auto_confirm=True
+    )
+    arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+
+    assert move.executed is True
+    assert move.execution["category"] == "locomotion"
+    assert move.execution["armed_flags"]["full"] is True
+    assert nav.executed is True
+    assert nav.execution["category"] == "locomotion"
+    assert arm.executed is True
+    assert arm.execution["category"] == "arm"
+    assert arm.execution["hardware_command_sent"] is False

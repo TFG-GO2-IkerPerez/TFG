@@ -30,6 +30,7 @@
       "control_publish": false
     },
     "HARDWARE_MICRO_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_MICRO_LAB",
       "enabled_by": "TFG_GO2_REAL_MOTION_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
       "default_transport": "audit_log",
@@ -49,6 +50,7 @@
       ]
     },
     "HARDWARE_MAPPED_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_MAPPED_LAB",
       "enabled_by": "TFG_GO2_REAL_NAV_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
       "reason": "Requires measured map, stable TF, odometry, costmaps, geofence and validated stop.",
@@ -61,6 +63,7 @@
       ]
     },
     "HARDWARE_ARM_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_ARM_LAB",
       "enabled_by": "TFG_GO2_REAL_ARM_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
       "reason": "Requires D1 or MoveIt real command contract, joint limits and validated stop.",
@@ -73,6 +76,7 @@
       ]
     },
     "HARDWARE_FULL_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_FULL_LAB",
       "enabled_by": "TFG_GO2_REAL_FULL_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
       "reason": "Final supervised integration profile. It does not remove confirmations or emergency stop."

@@ -949,23 +949,49 @@ PSEUDO_AFFORDANCES: frozenset[str] = frozenset(
 
 
 def _current_target_mode() -> str:
+    raw_mode = _raw_target_mode()
+    if raw_mode in {
+        "HARDWARE",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }:
+        return "HARDWARE"
+    return raw_mode
+
+
+def _raw_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
 
 
 def _real_motion_enabled() -> bool:
-    return _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
+    return _env_flag("TFG_GO2_REAL_MOTION_ENABLE") or _raw_target_mode() in {
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_FULL_LAB",
+    }
 
 
 def _real_navigation_enabled() -> bool:
-    return _env_flag("TFG_GO2_REAL_NAV_ENABLE")
+    return _env_flag("TFG_GO2_REAL_NAV_ENABLE") or _raw_target_mode() in {
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_FULL_LAB",
+    }
 
 
 def _real_arm_enabled() -> bool:
-    return _env_flag("TFG_GO2_REAL_ARM_ENABLE")
+    return _env_flag("TFG_GO2_REAL_ARM_ENABLE") or _raw_target_mode() in {
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }
 
 
 def _real_full_enabled() -> bool:
-    return _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+    return (
+        _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+        or _raw_target_mode() == "HARDWARE_FULL_LAB"
+    )
 
 
 def _go2_command_transport() -> str:
@@ -973,6 +999,15 @@ def _go2_command_transport() -> str:
 
 
 def _current_deployment_profile() -> str:
+    raw_mode = _raw_target_mode()
+    if raw_mode in {
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }:
+        return raw_mode
     if _current_target_mode() != "HARDWARE":
         return "SIMULATION"
     if _real_full_enabled():

@@ -21,12 +21,14 @@ No hay un LLM controlando ROS. Si se usa un modelo externo en el futuro, queda l
 |---|---|---|---|
 | `SIMULATION` | Gazebo, Nav2, RViz2 y mocks ROS | operativo | por defecto |
 | `HARDWARE_SAFE_LAB` | Go2 real en lectura, camara, rosbag y dialogo | operativo | `TFG_TARGET_MODE=HARDWARE` |
-| `HARDWARE_MICRO_LAB` | avances cortos, retrocesos cortos y giros pequenos | implementado gated | `TFG_GO2_REAL_MOTION_ENABLE=1` |
-| `HARDWARE_MAPPED_LAB` | navegacion real con mapa pequeno | contrato implementado | `TFG_GO2_REAL_NAV_ENABLE=1` |
-| `HARDWARE_ARM_LAB` | brazo D1 real | contrato implementado | `TFG_GO2_REAL_ARM_ENABLE=1` |
-| `HARDWARE_FULL_LAB` | perfil final supervisado | contrato implementado | `TFG_GO2_REAL_FULL_ENABLE=1` |
+| `HARDWARE_MICRO_LAB` | avances cortos, retrocesos cortos y giros pequenos | implementado gated | `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_MOTION_ENABLE=1` |
+| `HARDWARE_MAPPED_LAB` | navegacion real con mapa pequeno | contrato implementado | `TFG_TARGET_MODE=HARDWARE_MAPPED_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_NAV_ENABLE=1` |
+| `HARDWARE_ARM_LAB` | brazo D1 real | contrato implementado | `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_ARM_ENABLE=1` |
+| `HARDWARE_FULL_LAB` | perfil final supervisado | contrato implementado | `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_FULL_ENABLE=1` |
 
 El transporte real por defecto es `audit_log`: acepta la accion, genera evidencia JSONL y no envia hardware. La publicacion ROS real exige `TFG_GO2_COMMAND_TRANSPORT=ros2_topic` y un puente revisado con profesores.
+
+Los perfiles finales pueden activarse directamente con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` o `HARDWARE_FULL_LAB`. Internamente siguen apareciendo como modo base `HARDWARE`, pero el `deployment_profile` documenta que capacidades quedan armadas. Esto evita depender de varias variables sueltas en una sesion de laboratorio avanzada.
 
 ## Fase A. Simulacion entregable
 

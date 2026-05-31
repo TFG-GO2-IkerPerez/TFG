@@ -377,6 +377,26 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     )
 
 
+def test_runtime_contract_accepts_direct_hardware_profile_alias(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_FULL_LAB")
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["target_mode"] == "HARDWARE"
+    assert payload["deployment_profile"] == "HARDWARE_FULL_LAB"
+    assert payload["runtime_strategy"] == "UnitreeRealRuntime"
+    assert payload["selection"]["env"]["TFG_TARGET_MODE"] == "HARDWARE"
+    assert payload["selection"]["env"]["TFG_GO2_REAL_FULL_ENABLE"] == "1"
+    assert payload["interfaces"]["hardware_mapped_lab"]["status"] == "implemented_gated"
+    assert payload["interfaces"]["hardware_arm_lab"]["status"] == "implemented_gated"
+
+
 def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
     tmp_path: Path,
 ) -> None:
