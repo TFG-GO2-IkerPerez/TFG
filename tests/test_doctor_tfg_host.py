@@ -39,6 +39,14 @@ def _patch_linux_paths(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(doctor_tfg_host, "Path", fake_path)
 
 
+class _DiskUsage:
+    free = 64 * 1024**3
+
+
+def _patch_stable_host_resources(monkeypatch) -> None:
+    monkeypatch.setattr(doctor_tfg_host.shutil, "disk_usage", lambda _: _DiskUsage())
+
+
 def _fake_run_command(command: list[str], **_: object) -> dict[str, object]:
     if command[:3] == ["docker", "version", "--format"]:
         return {"ok": True, "stdout": '{"Server":{"Version":"ok"}}', "stderr": ""}
@@ -71,6 +79,7 @@ def test_collect_doctor_report_treats_native_host_as_pass_and_skips_gateway(
     monkeypatch.setattr(doctor_tfg_host, "command_exists", lambda name: True)
     monkeypatch.setattr(doctor_tfg_host, "run_command", _fake_run_command)
     _patch_linux_paths(monkeypatch, tmp_path)
+    _patch_stable_host_resources(monkeypatch)
     monkeypatch.setattr(
         doctor_tfg_host,
         "http_get_json",
@@ -97,6 +106,7 @@ def test_collect_doctor_report_can_require_gateway_and_cyclonedds_uri(
     monkeypatch.setattr(doctor_tfg_host, "command_exists", lambda name: True)
     monkeypatch.setattr(doctor_tfg_host, "run_command", _fake_run_command)
     _patch_linux_paths(monkeypatch, tmp_path)
+    _patch_stable_host_resources(monkeypatch)
     monkeypatch.setattr(
         doctor_tfg_host,
         "http_get_json",
