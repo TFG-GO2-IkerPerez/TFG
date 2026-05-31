@@ -1219,7 +1219,7 @@ def _load_environment_state() -> dict[str, dict[str, object]]:
     )
     try:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+    except (json.JSONDecodeError, OSError):
         return default_state
 
     state: dict[str, dict[str, object]] = {}
