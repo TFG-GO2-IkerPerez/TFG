@@ -186,6 +186,9 @@ La primera version de los objetos usa composiciones de primitivas SDF locales
 con colisiones simples. No requiere Blender, Gazebo Fuel ni descargas en
 runtime. Cuando existan escaneos o modelos reales del laboratorio se pueden
 sustituir los visuales sin cambiar coordenadas, contratos HRI ni tests Nav2.
+Los objetos no se hornean como paredes del mapa estatico: Gazebo les da
+colision y el costmap local debe percibirlos mediante sensores. Esto permite
+moverlos o sustituirlos mas tarde sin regenerar el mapa Nav2.
 
 ## Inspeccion tecnica
 

@@ -171,7 +171,9 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 - `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.521 m` medidos por `/odom`.
 - `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, preempcion con retorno a zona segura y recogida ArUco mock completadas. Navegacion nominal medida: `1.616 m`.
 - `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS, con reset fisico a zona segura antes de percepcion mock y objetivo visual amarillo completado.
-- `smoke_tfg_semantic_world.sh`: `PASS`; 8 estaciones, 7 obstaculos y perimetro fisico alineado con el geofence generables sin GUI.
+- `smoke_tfg_semantic_world.sh`: `PASS`; 8 estaciones, 7 obstaculos, 4 objetos
+  interactuables SDF locales sin mallas externas y perimetro fisico alineado
+  con el geofence generables sin GUI.
 - `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario con retorno medido, objetivo fuera de limite bloqueado, objetivo encerrado fallando limpiamente, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260527-005729-stress`.
 - ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
 

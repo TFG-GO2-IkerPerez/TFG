@@ -403,6 +403,9 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
         for rect in factory.occupancy_rectangles():
             fill_rect(rect)
 
+    # Interactable objects stay out of the static map intentionally. Gazebo
+    # gives them physical collisions and the local costmap must perceive them
+    # through sensors, so they can later move without rebuilding the Nav2 map.
     for col in range(width):
         for row_bottom in (0, height - 1):
             pixels[(height - 1 - row_bottom) * width + col] = 0
