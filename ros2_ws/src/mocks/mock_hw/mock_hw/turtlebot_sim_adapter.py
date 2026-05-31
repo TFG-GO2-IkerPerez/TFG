@@ -31,6 +31,7 @@ else:
 from .sim_catalog import (
     GEOFENCE_BOUNDS,
     GEOFENCE_POLYGON,
+    INTERACTABLE_OBJECTS,
     MARKER_GOALS,
     ROUTES,
     SEMANTIC_OBSTACLES,
@@ -141,6 +142,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             },
         }
         self.stations = deepcopy(STATIONS)
+        self.interactable_objects = deepcopy(INTERACTABLE_OBJECTS)
         self.marker_goals = deepcopy(MARKER_GOALS)
         self.routes = deepcopy(ROUTES)
         self.semantic_obstacles = deepcopy(SEMANTIC_OBSTACLES)
@@ -878,6 +880,44 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             obstacle_text.color.a = 0.92
             obstacle_text.text = str(obstacle.get("short_label", obstacle["label"]))
             markers.append(obstacle_text)
+
+        for index, item in enumerate(self.interactable_objects.values()):
+            marker_type = Marker.CUBE
+            if item["object_class"] == "ball":
+                marker_type = Marker.SPHERE
+            elif item["object_class"] == "bottle":
+                marker_type = Marker.CYLINDER
+            item_marker = self._make_marker(
+                400 + index * 10, "interactable_objects", marker_type
+            )
+            item_marker.pose.position.x = float(item["x_m"])
+            item_marker.pose.position.y = float(item["y_m"])
+            sx, sy, sz = (float(value) for value in item["collision"])
+            item_marker.pose.position.z = sz / 2
+            item_marker.scale.x = sx
+            item_marker.scale.y = sy
+            item_marker.scale.z = sz
+            (
+                item_marker.color.r,
+                item_marker.color.g,
+                item_marker.color.b,
+            ) = item["color"]
+            item_marker.color.a = 0.9
+            markers.append(item_marker)
+
+            text = self._make_marker(
+                400 + index * 10 + 1,
+                "interactable_labels",
+                Marker.TEXT_VIEW_FACING,
+            )
+            text.pose.position.x = float(item["x_m"]) + float(item.get("label_dx", 0.0))
+            text.pose.position.y = float(item["y_m"]) + float(item.get("label_dy", 0.0))
+            text.pose.position.z = 0.72
+            text.scale.z = 0.12
+            text.color.r = text.color.g = text.color.b = 0.98
+            text.color.a = 1.0
+            text.text = str(item["short_label"])
+            markers.append(text)
 
         aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
         aruco.pose.position.x = 1.0

@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Iterable
 from xml.etree import ElementTree as ET
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = (
     REPO_ROOT / "ros2_ws" / "src" / "mocks" / "mock_hw" / "mock_hw" / "sim_catalog.py"
@@ -22,6 +21,7 @@ sim_catalog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sim_catalog)
 
 GEOFENCE_BOUNDS = sim_catalog.GEOFENCE_BOUNDS
+INTERACTABLE_OBJECTS = sim_catalog.INTERACTABLE_OBJECTS
 SEMANTIC_OBSTACLES = sim_catalog.SEMANTIC_OBSTACLES
 STATIONS = sim_catalog.STATIONS
 
@@ -50,8 +50,9 @@ class StationFactory(WorldElementFactory):
 
     def append_to(self, model: ET.Element) -> None:
         link = ET.SubElement(model, "link", {"name": self.name})
+        yaw = float(self.station.get("yaw_deg", 0.0)) * 3.141592653589793 / 180.0
         ET.SubElement(link, "pose").text = (
-            f"{self.station['x_m']} {self.station['y_m']} 0 0 0 0"
+            f"{self.station['x_m']} {self.station['y_m']} 0 0 0 {yaw:.6f}"
         )
         zone_type = str(self.station.get("zone_type", "station"))
         if zone_type in {"inspection", "safe", "hazard"}:
@@ -109,6 +110,136 @@ class StationFactory(WorldElementFactory):
         box = ET.SubElement(geometry, "box")
         ET.SubElement(box, "size").text = size
         self._add_material(visual)
+
+
+class InteractableObjectFactory(WorldElementFactory):
+    def __init__(self, name: str, item: dict[str, object]) -> None:
+        self.name = name
+        self.item = item
+
+    def append_to(self, model: ET.Element) -> None:
+        link = ET.SubElement(model, "link", {"name": f"interactable_{self.name}"})
+        yaw = float(self.item.get("yaw_deg", 0.0)) * 3.141592653589793 / 180.0
+        ET.SubElement(link, "pose").text = (
+            f"{self.item['x_m']} {self.item['y_m']} 0 0 0 {yaw:.6f}"
+        )
+        sx, sy, sz = (float(value) for value in self.item["collision"])  # type: ignore[index]
+        collision = ET.SubElement(link, "collision", {"name": "collision"})
+        ET.SubElement(collision, "pose").text = f"0 0 {sz / 2:.3f} 0 0 0"
+        geometry = ET.SubElement(collision, "geometry")
+        box = ET.SubElement(geometry, "box")
+        ET.SubElement(box, "size").text = f"{sx:.3f} {sy:.3f} {sz:.3f}"
+        object_class = str(self.item["object_class"])
+        color = tuple(float(value) for value in self.item["color"])  # type: ignore[arg-type]
+        if object_class == "bottle":
+            self._add_cylinder(link, "body", (0.0, 0.0, 0.1), 0.055, 0.18, color)
+            self._add_sphere(link, "shoulder", (0.0, 0.0, 0.185), 0.055, color)
+            self._add_cylinder(link, "neck", (0.0, 0.0, 0.225), 0.025, 0.08, color)
+            self._add_cylinder(
+                link, "cap", (0.0, 0.0, 0.274), 0.03, 0.024, (0.02, 0.22, 0.08)
+            )
+        elif object_class == "ball":
+            self._add_sphere(link, "ball", (0.0, 0.0, 0.1), 0.1, color)
+        elif object_class == "box":
+            self._add_box(link, "body", (0.0, 0.0, 0.105), (0.22, 0.18, 0.19), color)
+            self._add_box(
+                link,
+                "lid",
+                (0.0, 0.0, 0.212),
+                (0.23, 0.19, 0.024),
+                (0.16, 0.48, 0.95),
+            )
+        elif object_class == "button":
+            self._add_box(
+                link,
+                "base",
+                (0.0, 0.0, 0.04),
+                (0.32, 0.26, 0.08),
+                (0.22, 0.24, 0.28),
+            )
+            self._add_box(
+                link,
+                "panel",
+                (0.0, 0.06, 0.23),
+                (0.28, 0.07, 0.4),
+                (0.5, 0.54, 0.6),
+            )
+            self._add_cylinder(
+                link,
+                "push_button",
+                (0.0, 0.005, 0.27),
+                0.062,
+                0.045,
+                color,
+                roll=1.570796,
+            )
+        else:
+            raise ValueError(f"Unsupported interactable object class: {object_class}")
+
+    def _add_box(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: tuple[float, float, float],
+        size: tuple[float, float, float],
+        color: tuple[float, float, float],
+    ) -> None:
+        visual = self._visual(link, name, pose)
+        geometry = ET.SubElement(visual, "geometry")
+        box = ET.SubElement(geometry, "box")
+        ET.SubElement(box, "size").text = " ".join(str(value) for value in size)
+        self._add_material(visual, color)
+
+    def _add_cylinder(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: tuple[float, float, float],
+        radius: float,
+        length: float,
+        color: tuple[float, float, float],
+        *,
+        roll: float = 0.0,
+    ) -> None:
+        visual = self._visual(link, name, pose, roll=roll)
+        geometry = ET.SubElement(visual, "geometry")
+        cylinder = ET.SubElement(geometry, "cylinder")
+        ET.SubElement(cylinder, "radius").text = str(radius)
+        ET.SubElement(cylinder, "length").text = str(length)
+        self._add_material(visual, color)
+
+    def _add_sphere(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: tuple[float, float, float],
+        radius: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        visual = self._visual(link, name, pose)
+        geometry = ET.SubElement(visual, "geometry")
+        sphere = ET.SubElement(geometry, "sphere")
+        ET.SubElement(sphere, "radius").text = str(radius)
+        self._add_material(visual, color)
+
+    @staticmethod
+    def _visual(
+        link: ET.Element,
+        name: str,
+        pose: tuple[float, float, float],
+        *,
+        roll: float = 0.0,
+    ) -> ET.Element:
+        visual = ET.SubElement(link, "visual", {"name": name})
+        ET.SubElement(visual, "pose").text = f"{pose[0]} {pose[1]} {pose[2]} {roll} 0 0"
+        return visual
+
+    @staticmethod
+    def _add_material(visual: ET.Element, color: tuple[float, float, float]) -> None:
+        r, g, b = color
+        material = ET.SubElement(visual, "material")
+        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
 
 
 class BoundaryFactory(WorldElementFactory):
@@ -214,6 +345,8 @@ def build_sdf() -> ET.ElementTree:
     BoundaryFactory().append_to(model)
     for name, station in STATIONS.items():
         StationFactory(name, station).append_to(model)
+    for name, item in INTERACTABLE_OBJECTS.items():
+        InteractableObjectFactory(name, item).append_to(model)
     for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
         ObstacleFactory(index, obstacle).append_to(model)
 
@@ -224,7 +357,9 @@ def write_sdf(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tree = build_sdf()
     ET.indent(tree, space="  ")
-    tree.write(path, encoding="utf-8", xml_declaration=False)
+    path.write_text(
+        ET.tostring(tree.getroot(), encoding="unicode") + "\n", encoding="utf-8"
+    )
 
 
 def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
@@ -300,10 +435,11 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
         "resolution_m": resolution,
         "bounds": {"min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y},
         "stations": STATIONS,
+        "interactable_objects": INTERACTABLE_OBJECTS,
         "obstacles": SEMANTIC_OBSTACLES,
     }
     (map_dir / "tfg_semantic_demo_metadata.json").write_text(
-        json.dumps(metadata, indent=2, ensure_ascii=False),
+        json.dumps(metadata, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 

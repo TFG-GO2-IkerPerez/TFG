@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
-
+from xml.etree import ElementTree as ET
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RVIZ_PROFILES = (
@@ -11,6 +12,8 @@ RVIZ_PROFILES = (
 HRI_LAUNCH = (
     REPO_ROOT / "ros2_ws/src/bringup/robot_bringup/launch/voice_nav2_sim_demo.launch.py"
 )
+SEMANTIC_SDF = REPO_ROOT / "config/gazebo/tfg_demo_stations.sdf"
+SEMANTIC_METADATA = REPO_ROOT / "config/maps/tfg_semantic_demo_metadata.json"
 
 
 def test_sim_rviz_camera_displays_use_humble_topic_property() -> None:
@@ -30,3 +33,14 @@ def test_hri_launch_propagates_simulation_clock_to_both_nodes() -> None:
     content = HRI_LAUNCH.read_text(encoding="utf-8")
     assert 'DeclareLaunchArgument(\n                "use_sim_time"' in content
     assert content.count('"use_sim_time": use_sim_time') == 2
+
+
+def test_semantic_world_contains_portable_conversational_objects() -> None:
+    expected = {"bottle_green", "ball_orange", "box_blue", "button_red"}
+    metadata = json.loads(SEMANTIC_METADATA.read_text(encoding="utf-8"))
+    root = ET.parse(SEMANTIC_SDF)
+    links = {link.attrib["name"] for link in root.findall("./model/link")}
+
+    assert expected == set(metadata["interactable_objects"])
+    assert {f"interactable_{name}" for name in expected}.issubset(links)
+    assert not root.findall(".//mesh")

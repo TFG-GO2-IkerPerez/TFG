@@ -90,7 +90,7 @@
       </visual>
     </link>
     <link name="inspection_station">
-      <pose>1.0 2.0 0 0 0 0</pose>
+      <pose>1.0 2.0 0 0 0 0.000000</pose>
       <visual name="inspection_station_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -130,7 +130,7 @@
       </visual>
     </link>
     <link name="pickup_station">
-      <pose>-0.4 1.2 0 0 0 0</pose>
+      <pose>-0.4 1.2 0 0 0 1.570796</pose>
       <visual name="pickup_station_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -157,7 +157,7 @@
       </visual>
     </link>
     <link name="charging_station">
-      <pose>-1.5 -1.2 0 0 0 0</pose>
+      <pose>-1.5 -1.2 0 0 0 3.141593</pose>
       <visual name="charging_station_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -184,7 +184,7 @@
       </visual>
     </link>
     <link name="safe_zone">
-      <pose>-2.0 -0.5 0 0 0 0</pose>
+      <pose>-2.0 -0.5 0 0 0 0.000000</pose>
       <visual name="safe_zone_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -200,7 +200,7 @@
       </visual>
     </link>
     <link name="hazard_dump">
-      <pose>1.85 -1.35 0 0 0 0</pose>
+      <pose>1.85 -1.35 0 0 0 3.141593</pose>
       <visual name="hazard_dump_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -228,7 +228,7 @@
       </visual>
     </link>
     <link name="obstacle_labyrinth">
-      <pose>0.25 -1.55 0 0 0 0</pose>
+      <pose>0.25 -1.55 0 0 0 1.570796</pose>
       <visual name="obstacle_labyrinth_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -243,7 +243,7 @@
       </visual>
     </link>
     <link name="checkpoint_32">
-      <pose>-1.05 2.15 0 0 0 0</pose>
+      <pose>-1.05 2.15 0 0 0 0.785398</pose>
       <visual name="checkpoint_32_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -258,7 +258,7 @@
       </visual>
     </link>
     <link name="yellow_target">
-      <pose>1.55 0.95 0 0 0 0</pose>
+      <pose>1.55 0.95 0 0 0 1.570796</pose>
       <visual name="yellow_target_pad">
         <pose>0 0 0.018 0 0 0</pose>
         <geometry>
@@ -281,6 +281,174 @@
         <material>
           <ambient>1.000 0.880 0.020 1</ambient>
           <diffuse>1.000 0.880 0.020 1</diffuse>
+        </material>
+      </visual>
+    </link>
+    <link name="interactable_bottle_green">
+      <pose>-2.35 1.2 0 0 0 0.000000</pose>
+      <collision name="collision">
+        <pose>0 0 0.155 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.140 0.140 0.310</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="body">
+        <pose>0.0 0.0 0.1 0.0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.055</radius>
+            <length>0.18</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.050 0.580 0.220 1</ambient>
+          <diffuse>0.050 0.580 0.220 1</diffuse>
+        </material>
+      </visual>
+      <visual name="shoulder">
+        <pose>0.0 0.0 0.185 0.0 0 0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.055</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>0.050 0.580 0.220 1</ambient>
+          <diffuse>0.050 0.580 0.220 1</diffuse>
+        </material>
+      </visual>
+      <visual name="neck">
+        <pose>0.0 0.0 0.225 0.0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.025</radius>
+            <length>0.08</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.050 0.580 0.220 1</ambient>
+          <diffuse>0.050 0.580 0.220 1</diffuse>
+        </material>
+      </visual>
+      <visual name="cap">
+        <pose>0.0 0.0 0.274 0.0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.03</radius>
+            <length>0.024</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.020 0.220 0.080 1</ambient>
+          <diffuse>0.020 0.220 0.080 1</diffuse>
+        </material>
+      </visual>
+    </link>
+    <link name="interactable_ball_orange">
+      <pose>-1.5 2.75 0 0 0 0.000000</pose>
+      <collision name="collision">
+        <pose>0 0 0.100 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.200 0.200 0.200</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="ball">
+        <pose>0.0 0.0 0.1 0.0 0 0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.1</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>1.000 0.280 0.020 1</ambient>
+          <diffuse>1.000 0.280 0.020 1</diffuse>
+        </material>
+      </visual>
+    </link>
+    <link name="interactable_box_blue">
+      <pose>2.18 0.35 0 0 0 0.000000</pose>
+      <collision name="collision">
+        <pose>0 0 0.120 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.260 0.220 0.240</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="body">
+        <pose>0.0 0.0 0.105 0.0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.22 0.18 0.19</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.080 0.480 0.950 1</ambient>
+          <diffuse>0.080 0.480 0.950 1</diffuse>
+        </material>
+      </visual>
+      <visual name="lid">
+        <pose>0.0 0.0 0.212 0.0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.23 0.19 0.024</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.160 0.480 0.950 1</ambient>
+          <diffuse>0.160 0.480 0.950 1</diffuse>
+        </material>
+      </visual>
+    </link>
+    <link name="interactable_button_red">
+      <pose>2.72 -0.42 0 0 0 1.570796</pose>
+      <collision name="collision">
+        <pose>0 0 0.230 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.340 0.280 0.460</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="base">
+        <pose>0.0 0.0 0.04 0.0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.32 0.26 0.08</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.220 0.240 0.280 1</ambient>
+          <diffuse>0.220 0.240 0.280 1</diffuse>
+        </material>
+      </visual>
+      <visual name="panel">
+        <pose>0.0 0.06 0.23 0.0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.28 0.07 0.4</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.500 0.540 0.600 1</ambient>
+          <diffuse>0.500 0.540 0.600 1</diffuse>
+        </material>
+      </visual>
+      <visual name="push_button">
+        <pose>0.0 0.005 0.27 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.062</radius>
+            <length>0.045</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.950 0.080 0.060 1</ambient>
+          <diffuse>0.950 0.080 0.060 1</diffuse>
         </material>
       </visual>
     </link>

@@ -3,7 +3,6 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-
 GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
     (-3.4, -3.0),
     (3.4, -3.0),
@@ -113,6 +112,65 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 90.0,
         "marker_id": "40",
         "color": (1.0, 0.88, 0.02),
+    },
+}
+
+INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
+    "bottle_green": {
+        "label": "Botella verde - objeto fragil",
+        "short_label": "BOT\nBotella",
+        "object_class": "bottle",
+        "x_m": -2.35,
+        "y_m": 1.2,
+        "yaw_deg": 0.0,
+        "label_dx": -0.34,
+        "label_dy": 0.28,
+        "collision": (0.14, 0.14, 0.31),
+        "approach_goal": {"x_m": -1.95, "y_m": 1.2, "yaw_deg": 180.0},
+        "risk": "fragile_or_spillable",
+        "color": (0.05, 0.58, 0.22),
+    },
+    "ball_orange": {
+        "label": "Pelota naranja - empuje suave",
+        "short_label": "BALL\nPelota",
+        "object_class": "ball",
+        "x_m": -1.5,
+        "y_m": 2.75,
+        "yaw_deg": 0.0,
+        "label_dx": -0.28,
+        "label_dy": 0.28,
+        "collision": (0.2, 0.2, 0.2),
+        "approach_goal": {"x_m": -1.5, "y_m": 2.35, "yaw_deg": 90.0},
+        "risk": "low_if_area_clear",
+        "color": (1.0, 0.28, 0.02),
+    },
+    "box_blue": {
+        "label": "Caja azul - inspeccion sin contacto",
+        "short_label": "BOX\nCaja",
+        "object_class": "box",
+        "x_m": 2.18,
+        "y_m": 0.35,
+        "yaw_deg": 0.0,
+        "label_dx": 0.3,
+        "label_dy": 0.24,
+        "collision": (0.26, 0.22, 0.24),
+        "approach_goal": {"x_m": 1.78, "y_m": 0.35, "yaw_deg": 0.0},
+        "risk": "unknown_weight",
+        "color": (0.08, 0.48, 0.95),
+    },
+    "button_red": {
+        "label": "Boton rojo - pulsado pendiente D1",
+        "short_label": "BTN\nBoton",
+        "object_class": "button",
+        "x_m": 2.72,
+        "y_m": -0.42,
+        "yaw_deg": 90.0,
+        "label_dx": -0.42,
+        "label_dy": -0.32,
+        "collision": (0.34, 0.28, 0.46),
+        "approach_goal": {"x_m": 2.25, "y_m": -0.42, "yaw_deg": 0.0},
+        "risk": "medium",
+        "color": (0.95, 0.08, 0.06),
     },
 }
 

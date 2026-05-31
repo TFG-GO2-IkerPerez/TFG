@@ -1454,6 +1454,21 @@ def test_environment_update_endpoint_tracks_discovered_zones(tmp_path: Path) -> 
     assert zones["estacion_descubierta_amarilla"]["kind"] == "visual_target"
 
 
+def test_environment_endpoint_loads_generated_interactable_objects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/environment")
+
+    assert response.status_code == 200
+    zones = {item["name"]: item for item in response.json()["known_zones"]}
+    expected = {"bottle_green", "ball_orange", "box_blue", "button_red"}
+    assert expected.issubset(zones)
+    assert {zones[name]["kind"] for name in expected} == {"interactable_object"}
+
+
 def test_action_contract_examples_are_parseable() -> None:
     parser = RuleIntentParser()
 

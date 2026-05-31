@@ -25,9 +25,11 @@ from xml.etree import ElementTree as ET
 metadata = json.loads(Path(os.environ["METADATA"]).read_text(encoding="utf-8"))
 stations = metadata.get("stations", {})
 obstacles = metadata.get("obstacles", [])
+interactables = metadata.get("interactable_objects", {})
+tree = ET.parse(os.environ["SDF"])
 links = {
     link.attrib["name"]
-    for link in ET.parse(os.environ["SDF"]).findall("./model/link")
+    for link in tree.findall("./model/link")
 }
 required = {
     "safe_zone",
@@ -47,9 +49,18 @@ if len(obstacles) < 7:
 required_boundaries = {"boundary_north", "boundary_south", "boundary_east", "boundary_west"}
 if required_boundaries - links:
     raise SystemExit("[FAIL] El escenario no contiene el perimetro fisico del geofence.")
+required_interactables = {"bottle_green", "ball_orange", "box_blue", "button_red"}
+missing_interactables = sorted(required_interactables - set(interactables))
+if missing_interactables:
+    raise SystemExit(f"[FAIL] Faltan objetos interactuables: {missing_interactables}")
+required_links = {f"interactable_{name}" for name in required_interactables}
+if required_links - links:
+    raise SystemExit("[FAIL] Faltan links fisicos para objetos interactuables.")
+if tree.findall(".//mesh"):
+    raise SystemExit("[FAIL] El mundo introduce meshes externas no portables.")
 print(
-    f"[PASS] Mundo con {len(stations)} estaciones, {len(obstacles)} obstaculos "
-    "y perimetro fisico alineado con geofence."
+    f"[PASS] Mundo con {len(stations)} estaciones, {len(obstacles)} obstaculos, "
+    f"{len(interactables)} objetos SDF locales y perimetro fisico alineado con geofence."
 )
 PY
 

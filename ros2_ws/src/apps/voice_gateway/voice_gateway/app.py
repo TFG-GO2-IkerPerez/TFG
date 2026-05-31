@@ -1178,6 +1178,78 @@ def _load_go2_real_adapter_contract() -> tuple[dict[str, object], str]:
     return contract, str(contract_path)
 
 
+def _load_environment_state() -> dict[str, dict[str, object]]:
+    default_state: dict[str, dict[str, object]] = {
+        "safe_zone": {
+            "name": "safe_zone",
+            "label": "Zona Segura / Inicio",
+            "x_m": -2.0,
+            "y_m": -0.5,
+            "kind": "known_map_zone",
+            "source": "sim_catalog_fallback",
+            "confidence": 1.0,
+            "validated": True,
+        },
+        "inspection_station": {
+            "name": "inspection_station",
+            "label": "Estacion 23 - Inspeccion critica",
+            "x_m": 1.0,
+            "y_m": 2.0,
+            "kind": "known_map_zone",
+            "source": "sim_catalog_fallback",
+            "confidence": 1.0,
+            "validated": True,
+        },
+        "charging_station": {
+            "name": "charging_station",
+            "label": "Zona de Carga Bateria",
+            "x_m": -1.5,
+            "y_m": -1.2,
+            "kind": "known_map_zone",
+            "source": "sim_catalog_fallback",
+            "confidence": 1.0,
+            "validated": True,
+        },
+    }
+    if _current_target_mode() == "HARDWARE":
+        return default_state
+
+    metadata_path = (
+        _find_repo_root() / "config" / "maps" / "tfg_semantic_demo_metadata.json"
+    )
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return default_state
+
+    state: dict[str, dict[str, object]] = {}
+    for group_name, kind in (
+        ("stations", "known_map_zone"),
+        ("interactable_objects", "interactable_object"),
+    ):
+        group = metadata.get(group_name, {})
+        if not isinstance(group, dict):
+            continue
+        for name, item in group.items():
+            if not isinstance(item, dict):
+                continue
+            record = {
+                "name": name,
+                "label": str(item.get("label", name)),
+                "x_m": float(item.get("x_m", 0.0)),
+                "y_m": float(item.get("y_m", 0.0)),
+                "kind": kind,
+                "source": "sim_catalog",
+                "confidence": 1.0,
+                "validated": True,
+            }
+            for field in ("object_class", "risk", "approach_goal", "zone_type"):
+                if field in item:
+                    record[field] = item[field]
+            state[name] = record
+    return state or default_state
+
+
 def _assistant_suggestions(
     graph: dict[str, object], request: AssistantSuggestionRequest
 ) -> dict[str, object]:
@@ -1568,38 +1640,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     run_id = build_run_id()
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
     tts_service = TTSService(resolved_settings)
-    environment_state: dict[str, dict[str, object]] = {
-        "safe_zone": {
-            "name": "safe_zone",
-            "label": "Zona Segura / Inicio",
-            "x_m": -2.0,
-            "y_m": -0.5,
-            "kind": "known_map_zone",
-            "source": "sim_catalog",
-            "confidence": 1.0,
-            "validated": True,
-        },
-        "inspection_station": {
-            "name": "inspection_station",
-            "label": "Estacion 23 - Inspeccion critica",
-            "x_m": 1.0,
-            "y_m": 2.0,
-            "kind": "known_map_zone",
-            "source": "sim_catalog",
-            "confidence": 1.0,
-            "validated": True,
-        },
-        "charging_station": {
-            "name": "charging_station",
-            "label": "Zona de Carga Bateria",
-            "x_m": -1.5,
-            "y_m": -1.2,
-            "kind": "known_map_zone",
-            "source": "sim_catalog",
-            "confidence": 1.0,
-            "validated": True,
-        },
-    }
+    environment_state = _load_environment_state()
     ros_client = (
         RosOrchestratorClient(
             resolved_settings.ros_service_name, language=resolved_settings.language

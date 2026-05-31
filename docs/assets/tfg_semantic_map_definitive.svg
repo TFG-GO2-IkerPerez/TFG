@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" role="img" aria-label="Mapa semantico definitivo TFG para Gazebo y RViz">
+  <style>
+      .bg { fill: #f6f8fb; }
+      .plot { fill: #ffffff; stroke: #d4dce7; stroke-width: 2; }
+      .grid { stroke: #edf1f6; stroke-width: 1; }
+      .geofence { fill: none; stroke: #e44c3a; stroke-width: 5; }
+      .obstacle { fill: #5d6775; stroke: #374151; stroke-width: 1.5; }
+      .station { stroke: #ffffff; stroke-width: 3; }
+      .station-label, .object-label { fill: #263445; font: 600 14px sans-serif; }
+      .title { fill: #1d2b3a; font: 700 30px sans-serif; }
+      .subtitle { fill: #506174; font: 400 15px sans-serif; }
+      .legend-title { fill: #1d2b3a; font: 700 18px sans-serif; }
+      .legend { fill: #405266; font: 400 14px sans-serif; }
+      .safe { fill: #2d7ff9; } .charging { fill: #18a957; }
+      .inspection { fill: #09a8bf; } .hazard { fill: #dc3d32; }
+      .pickup { fill: #eab308; } .visual_target { fill: #facc15; }
+      .known_checkpoint { fill: #5f7eea; } .obstacle_course { fill: #8b5cf6; }
+      .bottle { fill: #159447; stroke: #0f6d36; stroke-width: 2; }
+      .ball { fill: #f97316; stroke: #c2410c; stroke-width: 2; }
+      .box { fill: #2384e8; stroke: #155eaa; stroke-width: 2; }
+      .button-panel { fill: #667085; stroke: #344054; stroke-width: 2; }
+      .button { fill: #ef3340; stroke: #b4232f; stroke-width: 2; }
+    </style>
+  <rect width="1280" height="900" class="bg" />
+  <text x="74.0" y="52.0" class="title" text-anchor="start">TFG - Mapa semantico definitivo de simulacion</text>
+  <text x="74.0" y="80.0" class="subtitle" text-anchor="start">Gemelo Gazebo/Nav2 reproducible: estaciones, objetos interactuables y obstaculos fisicos locales.</text>
+  <rect x="74" y="112" width="820.0" height="706.0" rx="8" class="plot" />
+  <line x1="117.4" y1="112" x2="117.4" y2="818.0" class="grid" />
+  <line x1="226.1" y1="112" x2="226.1" y2="818.0" class="grid" />
+  <line x1="334.7" y1="112" x2="334.7" y2="818.0" class="grid" />
+  <line x1="443.3" y1="112" x2="443.3" y2="818.0" class="grid" />
+  <line x1="551.9" y1="112" x2="551.9" y2="818.0" class="grid" />
+  <line x1="660.5" y1="112" x2="660.5" y2="818.0" class="grid" />
+  <line x1="769.1" y1="112" x2="769.1" y2="818.0" class="grid" />
+  <line x1="74" y1="818.0" x2="894.0" y2="818.0" class="grid" />
+  <line x1="74" y1="709.4" x2="894.0" y2="709.4" class="grid" />
+  <line x1="74" y1="600.8" x2="894.0" y2="600.8" class="grid" />
+  <line x1="74" y1="492.2" x2="894.0" y2="492.2" class="grid" />
+  <line x1="74" y1="383.5" x2="894.0" y2="383.5" class="grid" />
+  <line x1="74" y1="274.9" x2="894.0" y2="274.9" class="grid" />
+  <line x1="74" y1="166.3" x2="894.0" y2="166.3" class="grid" />
+  <rect x="74.0" y="112.0" width="738.6" height="706.0" rx="6" class="geofence" />
+  <rect x="471.5" y="520.4" width="19.6" height="19.6" rx="2" class="obstacle" />
+  <rect x="525.8" y="520.4" width="19.6" height="19.6" rx="2" class="obstacle" />
+  <rect x="455.2" y="596.4" width="95.6" height="13.0" rx="2" class="obstacle" />
+  <rect x="366.2" y="664.9" width="121.6" height="13.0" rx="2" class="obstacle" />
+  <rect x="671.4" y="155.4" width="97.8" height="97.8" rx="2" class="obstacle" />
+  <rect x="267.3" y="377.0" width="36.9" height="45.6" rx="2" class="obstacle" />
+  <rect x="580.1" y="501.9" width="19.6" height="99.9" rx="2" class="obstacle" />
+  <circle cx="551.9" cy="274.9" r="15" class="station inspection" />
+  <text x="506.3" y="235.8" class="station-label" text-anchor="start">Z23 Inspeccion</text>
+  <circle cx="399.8" cy="361.8" r="15" class="station pickup" />
+  <text x="361.8" y="335.7" class="station-label" text-anchor="start">A1 Muestra</text>
+  <circle cx="280.4" cy="622.5" r="15" class="station charging" />
+  <text x="267.3" y="670.3" class="station-label" text-anchor="start">BAT Carga</text>
+  <circle cx="226.1" cy="546.5" r="15" class="station safe" />
+  <text x="195.6" y="584.5" class="station-label" text-anchor="start">SAFE Inicio</text>
+  <circle cx="644.2" cy="638.8" r="15" class="station hazard" />
+  <text x="670.3" y="684.4" class="station-label" text-anchor="start">HAZ-5 Vertido</text>
+  <circle cx="470.4" cy="660.5" r="15" class="station obstacle_course" />
+  <text x="440.0" y="706.1" class="station-label" text-anchor="start">LAB Obstaculos</text>
+  <circle cx="329.2" cy="258.6" r="15" class="station known_checkpoint" />
+  <text x="288.0" y="221.7" class="station-label" text-anchor="start">P32 Checkpoint</text>
+  <circle cx="611.6" cy="389.0" r="15" class="station visual_target" />
+  <text x="646.4" y="356.4" class="station-label" text-anchor="start">Y40 Objetivo</text>
+  <rect x="180.0" y="343.8" width="16" height="25" rx="5" class="bottle" />
+  <rect x="184.0" y="335.8" width="8" height="10" rx="2" class="bottle" />
+  <text x="151.1" y="331.4" class="object-label" text-anchor="start">BOT Botella</text>
+  <circle cx="280.4" cy="193.5" r="15" class="ball" />
+  <text x="250.0" y="163.0" class="object-label" text-anchor="start">BALL Pelota</text>
+  <rect x="663.1" y="440.1" width="34" height="28" rx="3" class="box" />
+  <text x="712.7" y="428.1" class="object-label" text-anchor="start">BOX Caja</text>
+  <rect x="720.7" y="519.8" width="36" height="36" rx="4" class="button-panel" />
+  <circle cx="738.7" cy="537.8" r="10" class="button" />
+  <text x="693.1" y="572.5" class="object-label" text-anchor="start">BTN Boton</text>
+  <text x="940.0" y="148.0" class="legend-title" text-anchor="start">Lectura operativa</text>
+  <text x="940.0" y="184.0" class="legend" text-anchor="start">Borde rojo: geofence fisico y logico</text>
+  <text x="940.0" y="211.0" class="legend" text-anchor="start">Gris: obstaculos con colision</text>
+  <text x="940.0" y="238.0" class="legend" text-anchor="start">Azul: SAFE / inicio</text>
+  <text x="940.0" y="265.0" class="legend" text-anchor="start">Verde: carga</text>
+  <text x="940.0" y="292.0" class="legend" text-anchor="start">Cian: inspeccion</text>
+  <text x="940.0" y="319.0" class="legend" text-anchor="start">Rojo: riesgo</text>
+  <text x="940.0" y="346.0" class="legend" text-anchor="start">Amarillo: recogida u objetivo visual</text>
+  <text x="940.0" y="373.0" class="legend" text-anchor="start">Morado: circuito de obstaculos</text>
+  <text x="940.0" y="442.0" class="legend-title" text-anchor="start">Objetos conversacionales</text>
+  <text x="940.0" y="478.0" class="legend" text-anchor="start">BOT Botella verde: fragil, no empujar</text>
+  <text x="940.0" y="507.0" class="legend" text-anchor="start">BALL Pelota naranja: empuje suave</text>
+  <text x="940.0" y="536.0" class="legend" text-anchor="start">BOX Caja azul: inspeccion sin contacto</text>
+  <text x="940.0" y="565.0" class="legend" text-anchor="start">BTN Boton rojo: futuro brazo D1</text>
+  <text x="940.0" y="642.0" class="legend-title" text-anchor="start">Politica 3D</text>
+  <text x="940.0" y="678.0" class="legend" text-anchor="start">Primitivas SDF locales y deterministas.</text>
+  <text x="940.0" y="705.0" class="legend" text-anchor="start">Sin Blender, Fuel ni descargas en runtime.</text>
+  <text x="940.0" y="732.0" class="legend" text-anchor="start">Sustituibles por escaneos reales mas tarde.</text>
+</svg>

@@ -39,6 +39,8 @@ En Gazebo:
 - TurtleBot3 dentro del laboratorio semantico;
 - paredes, pasillos, columnas y obstaculos;
 - estaciones de carga, inspeccion, muestra y riesgo.
+- objetos conversacionales locales: botella verde, pelota naranja, caja azul y
+  boton rojo.
 
 En RViz2:
 
@@ -177,7 +179,13 @@ config/gazebo/tfg_semantic_lab.world
 config/gazebo/tfg_demo_stations.sdf
 config/maps/tfg_semantic_demo.yaml
 config/maps/tfg_semantic_demo_metadata.json
+docs/assets/tfg_semantic_map_definitive.svg
 ```
+
+La primera version de los objetos usa composiciones de primitivas SDF locales
+con colisiones simples. No requiere Blender, Gazebo Fuel ni descargas en
+runtime. Cuando existan escaneos o modelos reales del laboratorio se pueden
+sustituir los visuales sin cambiar coordenadas, contratos HRI ni tests Nav2.
 
 ## Inspeccion tecnica
 
