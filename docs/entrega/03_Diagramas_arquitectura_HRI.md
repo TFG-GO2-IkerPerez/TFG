@@ -74,7 +74,9 @@ supergrafo de dialogo y no como una cadena de comandos sueltos.
 flowchart TB
   contract["Contrato HRI comun"] --> sim_mode["Perfil SIMULATION"]
   contract --> lab_mode["Perfil HARDWARE_SAFE_LAB"]
-  contract --> future_mode["Perfil HARDWARE_MICRO_LAB_PENDING"]
+  contract --> micro_mode["Perfil HARDWARE_MICRO_LAB: flag explicito"]
+  contract --> mapped_mode["Perfil HARDWARE_MAPPED_LAB: mapa real"]
+  contract --> arm_mode["Perfil HARDWARE_ARM_LAB: D1 validado"]
 
   sim_mode --> nav2["Nav2 y cmd_vel en TurtleBot3"]
   sim_mode --> sim_perception["Camaras, ArUco y brazo D1 mock"]
@@ -85,8 +87,10 @@ flowchart TB
   lab_mode --> evidence["Readiness, bags read-only y gates"]
   no_publish --> hard_block["physical_motion_allowed=false"]
 
-  future_mode --> gates["Profesor, zona medida, parada fisica y evidencia"]
-  gates --> adapter["Adaptador Unitree real futuro"]
+  micro_mode --> gates["Profesor, zona medida, parada fisica y evidencia"]
+  mapped_mode --> gates
+  arm_mode --> gates
+  gates --> adapter["UnitreeRealRuntime con transporte auditado"]
 ```
 
 La misma orden de voz se interpreta con el mismo router, pero el perfil decide

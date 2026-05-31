@@ -28,6 +28,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [31 Informe readiness Go2](31_Informe_readiness_Go2.md): resumen integrado de contratos, gates, parada, sesiones y bloqueo de movimiento.
 - [32 Evaluacion usuarios no expertos](32_Evaluacion_usuarios_no_expertos.md): protocolo, guion y metricas para probar usabilidad HRI sin exigir robot fisico.
 - [33 Auditoria manual simulacion HRI](33_Auditoria_manual_simulacion_HRI.md): recorrido guiado para arrancar, observar y probar manualmente voz, Gazebo, RViz2, Nav2, seguridad y mocks sin robot fisico.
+- [34 Plan desarrollo final asistente HRI](34_Plan_desarrollo_final_asistente_HRI.md): fases completas hasta simulacion, Go2 seguro, micro-movimiento, navegacion real, vision, D1 y perfil full-lab.
 
 ## Entrega y defensa
 

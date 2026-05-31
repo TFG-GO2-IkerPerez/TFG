@@ -394,6 +394,8 @@ Condiciones:
 - zona despejada;
 - adaptador Unitree revisado;
 - logs activos.
+- `TFG_GO2_REAL_MOTION_ENABLE=1`;
+- `TFG_GO2_COMMAND_TRANSPORT=audit_log` durante ensayo y `ros2_topic` solo con puente validado.
 
 Acciones:
 
@@ -436,6 +438,8 @@ Necesario:
 - geofence real;
 - costmaps revisados;
 - parada validada.
+- `TFG_GO2_REAL_NAV_ENABLE=1`;
+- destino dentro del geofence medido.
 
 Criterio de exito:
 
@@ -454,6 +458,7 @@ Pasos:
 - preparar/replegar;
 - agarre basico;
 - bloqueo por defecto en hardware.
+- activacion presencial con `TFG_GO2_REAL_ARM_ENABLE=1` solo tras validar D1.
 
 Criterio de exito:
 
@@ -467,8 +472,10 @@ Modos:
 
 - `SIMULATION`;
 - `HARDWARE_SAFE_LAB`;
-- `HARDWARE_MICRO_LAB_PENDING`;
-- `HARDWARE_MAPPED_LAB_FUTURE`.
+- `HARDWARE_MICRO_LAB`;
+- `HARDWARE_MAPPED_LAB`;
+- `HARDWARE_ARM_LAB`;
+- `HARDWARE_FULL_LAB`.
 
 Criterio de exito:
 

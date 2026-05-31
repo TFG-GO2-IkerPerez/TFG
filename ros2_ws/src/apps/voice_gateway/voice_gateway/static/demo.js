@@ -41,6 +41,7 @@ const labSessionList = document.getElementById("lab-session-list");
 const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
 const projectFramingList = document.getElementById("project-framing-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
+const runtimeContractList = document.getElementById("runtime-contract-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -282,6 +283,47 @@ async function refreshHeader() {
     asrNotice.hidden = true;
     asrNotice.textContent = "";
   }
+}
+
+async function refreshRuntimeContract() {
+  if (!runtimeContractList) {
+    return;
+  }
+  const response = await fetch("/api/runtime-contract");
+  const payload = await parseJsonResponse(response);
+  runtimeContractList.replaceChildren();
+
+  const summary = document.createElement("article");
+  summary.className = "lab-plan-item lab-plan-current";
+  summary.innerHTML = `
+    <span>${payload.deployment_profile || "SIMULATION"}</span>
+    <strong>${payload.runtime_strategy || "runtime"}</strong>
+    <small>Transporte Go2: ${payload.safety_boundary?.command_transport || "audit_log"} · movimiento real: ${payload.real_motion_enabled ? "habilitado" : "desactivado"}</small>
+  `;
+  runtimeContractList.appendChild(summary);
+
+  const interfaces = payload.interfaces || {};
+  [
+    ["hardware_safe_lab", "Seguro real"],
+    ["hardware_micro_lab", "Micro-movimiento"],
+    ["hardware_mapped_lab", "Navegacion real"],
+    ["hardware_arm_lab", "Brazo real"],
+  ].forEach(([key, label]) => {
+    const value = interfaces[key];
+    if (!value) {
+      return;
+    }
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const status = value.status || value.runtime || "documentado";
+    const required = (value.required_before_enable || []).slice(0, 3).join(" · ");
+    item.innerHTML = `
+      <span>${label}</span>
+      <strong>${status}</strong>
+      <small>${required || value.policy || "Perfil disponible en contrato."}</small>
+    `;
+    runtimeContractList.appendChild(item);
+  });
 }
 
 
@@ -1052,6 +1094,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshLabVoiceCheatsheet();
   await refreshLabInteractionKit();
   await refreshLabSessionChecklist();
+  await refreshRuntimeContract();
   await refreshAssistantCapabilities();
   await refreshDialoguePlaybooks();
 });
@@ -1088,6 +1131,7 @@ refreshLabDayBrief().catch(() => {});
 refreshLabVoiceCheatsheet().catch(() => {});
 refreshLabInteractionKit().catch(() => {});
 refreshLabSessionChecklist().catch(() => {});
+refreshRuntimeContract().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
 initializeSpeechControls();

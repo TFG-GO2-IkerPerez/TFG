@@ -265,7 +265,7 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     "stop": {
         "simulation": "ejecutable",
         "lab_safe": "permitido como flujo logico de parada",
-        "lab_micro": "primer comando a validar con canal real de parada",
+        "lab_micro": "permitido y auditado; primer comando a validar con canal real",
     },
     "report_status": {
         "simulation": "ejecutable",
@@ -280,32 +280,32 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     "move_forward": {
         "simulation": "ejecutable por /cmd_vel y /odom",
         "lab_safe": "bloqueado aunque se reconozca la intencion",
-        "lab_micro": "preparado para <=0.20 m tras validar parada, zona y adaptador",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=0.20 m",
     },
     "move_backward": {
         "simulation": "ejecutable por /cmd_vel y /odom",
         "lab_safe": "bloqueado aunque se reconozca la intencion",
-        "lab_micro": "preparado para <=0.10 m tras validar parada, zona y adaptador",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=0.10 m",
     },
     "turn_left": {
         "simulation": "ejecutable por /cmd_vel angular",
         "lab_safe": "bloqueado",
-        "lab_micro": "preparado para <=15 grados tras validar parada y espacio",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=15 grados",
     },
     "turn_right": {
         "simulation": "ejecutable por /cmd_vel angular",
         "lab_safe": "bloqueado",
-        "lab_micro": "preparado para <=15 grados tras validar parada y espacio",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=15 grados",
     },
     "go_to_pose": {
         "simulation": "ejecutable por Nav2 sobre mapa semantico",
         "lab_safe": "bloqueado sin mapa real ni TF estable",
-        "lab_micro": "bloqueado hasta mapa local medido y geofence real",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y mapa/geofence real",
     },
     "return_home": {
         "simulation": "Nav2 a zona segura",
         "lab_safe": "bloqueado como navegacion",
-        "lab_micro": "pendiente de zona home real y mapa",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y zona home real",
     },
     "go_to_charging_station": {
         "simulation": "Nav2 a estacion semantica",
@@ -325,57 +325,57 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     "explore_environment": {
         "simulation": "ruta semantica mock o nodo frontier opcional",
         "lab_safe": "bloqueado; primero solo observabilidad y rosbag",
-        "lab_micro": "pendiente de SLAM/mapa y supervision",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 tras validar SLAM/mapa",
     },
     "approach_marker": {
         "simulation": "ArUco mock -> Nav2",
         "lab_safe": "bloqueado; se permite detectar/registrar marcador",
-        "lab_micro": "pendiente de pose ArUco calibrada y standoff",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y pose ArUco calibrada",
     },
     "inspect_marker": {
         "simulation": "Nav2 + inspeccion mock",
         "lab_safe": "bloqueado como movimiento; usar snapshot del marcador",
-        "lab_micro": "pendiente de aproximacion validada",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y aproximacion validada",
     },
     "find_visual_target": {
         "simulation": "objetivo amarillo mock -> Nav2",
         "lab_safe": "bloqueado; sin YOLO se usan ArUco/carteles",
-        "lab_micro": "pendiente de detector real",
+        "lab_micro": "habilitable con detector real o ArUco validado",
     },
     "inspect_hazard_zone": {
         "simulation": "Nav2 + camara mock",
         "lab_safe": "bloqueado; solo etiquetar y fotografiar",
-        "lab_micro": "pendiente de mapa y standoff",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1, mapa y standoff",
     },
     "pick_marker_object": {
         "simulation": "Nav2 + agarre D1 mock",
         "lab_safe": "bloqueado",
-        "lab_micro": "pendiente de D1/MoveIt real",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y D1/MoveIt real",
     },
     "arm_ready": {
         "simulation": "D1 mock visible en RViz",
         "lab_safe": "bloqueado hasta interfaz D1 validada",
-        "lab_micro": "preparado conceptualmente para micro elevacion supervisada",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 para micro elevacion supervisada",
     },
     "arm_stow": {
         "simulation": "D1 mock visible en RViz",
         "lab_safe": "bloqueado hasta interfaz D1 validada",
-        "lab_micro": "preparado conceptualmente para recoger brazo",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 para recoger brazo",
     },
     "gripper_open": {
         "simulation": "pinza mock",
         "lab_safe": "bloqueado hasta D1 real",
-        "lab_micro": "pendiente de interfaz D1",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1",
     },
     "gripper_close": {
         "simulation": "pinza mock",
         "lab_safe": "bloqueado hasta D1 real",
-        "lab_micro": "pendiente de interfaz D1",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1",
     },
     "emergency_abort_to_safe_zone": {
         "simulation": "preempcion y Nav2 a zona segura",
         "lab_safe": "permitido como abort/parada logica sin navegar",
-        "lab_micro": "parada primero; navegacion segura solo con mapa real",
+        "lab_micro": "parada siempre; navegacion a zona segura solo con TFG_GO2_REAL_NAV_ENABLE=1",
     },
 }
 
@@ -549,7 +549,7 @@ LAB_INTERACTION_KIT: tuple[dict[str, object], ...] = (
 )
 
 LAB_REAL_PLAN: dict[str, object] = {
-    "version": "2026.05.go2-lab-real-plan-v1",
+    "version": "2026.06.go2-lab-real-plan-v2",
     "purpose": "Separar la demo grande de simulacion de la primera sesion fisica con Go2 compartido.",
     "config_path": "config/lab/go2_lab_micro_area.yaml",
     "physical_area": {
@@ -581,6 +581,8 @@ LAB_REAL_PLAN: dict[str, object] = {
                 "zona fisica despejada y marcada",
                 "adaptador Unitree revisado",
                 "rosbag grabando /tf /odom /cmd_vel y estado",
+                "TFG_GO2_REAL_MOTION_ENABLE=1",
+                "TFG_GO2_COMMAND_TRANSPORT=audit_log durante ensayo",
             ],
             "limits": {
                 "forward_m": 0.20,
@@ -627,7 +629,7 @@ LAB_REAL_PLAN: dict[str, object] = {
 }
 
 LAB_SESSION_CHECKLIST: dict[str, object] = {
-    "version": "2026.05.go2-lab-session-checklist-v1",
+    "version": "2026.06.go2-lab-session-checklist-v2",
     "purpose": "Guia operativa para usar el Go2 real sin mezclarlo con la demo grande de simulacion.",
     "required_profile": "HARDWARE_SAFE_LAB",
     "abort_rule": "si cualquier paso falla, ejecutar robot para y no pasar a micro-movimiento",
@@ -702,22 +704,24 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
             "pass_condition": "el sistema diferencia objetos y bloquea contacto peligroso",
         },
         {
-            "id": "micro_motion_pending",
-            "label": "Micro-movimiento futuro",
-            "gate": "no ejecutar hasta validacion explicita",
+            "id": "micro_motion_gated",
+            "label": "Micro-movimiento gated",
+            "gate": "ejecutar solo con flag explicito y supervision",
             "checks": [
                 "profesor presente",
                 "parada real validada",
                 "zona 1m x 1m despejada",
                 "rosbag grabando",
                 "adaptador Unitree revisado",
+                "TFG_GO2_REAL_MOTION_ENABLE=1 si se decide probar",
+                "TFG_GO2_COMMAND_TRANSPORT=audit_log salvo puente ROS validado",
             ],
             "voice": [
                 "robot, avanza 20 centimetros",
                 "robot, retrocede diez centimetros",
                 "robot, gira izquierda 15 grados",
             ],
-            "pass_condition": "en HARDWARE_SAFE_LAB se reconocen pero quedan bloqueados",
+            "pass_condition": "en HARDWARE_SAFE_LAB se reconocen y quedan bloqueados; en HARDWARE_MICRO_LAB quedan confirmables y auditados",
         },
     ],
     "evidence": [
@@ -899,7 +903,7 @@ PROJECT_FRAMING: dict[str, object] = {
         "el usuario recibe propuestas, aclaraciones y bloqueos explicados",
         "las acciones estan cerradas, testeadas y separadas por perfil",
         "la simulacion permite validar comportamiento antes de tocar el Go2 real",
-        "el hardware empieza por observabilidad y micro-movimiento futuro bloqueado",
+        "el hardware empieza por observabilidad; el micro-movimiento existe como perfil gated con flag explicito",
     ],
     "control_boundary": [
         {
@@ -946,19 +950,37 @@ def _current_target_mode() -> str:
 
 
 def _real_motion_enabled() -> bool:
-    return os.getenv("TFG_GO2_REAL_MOTION_ENABLE", "0").lower() in {
-        "1",
-        "true",
-        "yes",
-    }
+    return _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
+
+
+def _real_navigation_enabled() -> bool:
+    return _env_flag("TFG_GO2_REAL_NAV_ENABLE")
+
+
+def _real_arm_enabled() -> bool:
+    return _env_flag("TFG_GO2_REAL_ARM_ENABLE")
+
+
+def _real_full_enabled() -> bool:
+    return _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+
+
+def _go2_command_transport() -> str:
+    return os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log").strip()
 
 
 def _current_deployment_profile() -> str:
     if _current_target_mode() != "HARDWARE":
         return "SIMULATION"
-    return (
-        "HARDWARE_MICRO_LAB_PENDING" if _real_motion_enabled() else "HARDWARE_SAFE_LAB"
-    )
+    if _real_full_enabled():
+        return "HARDWARE_FULL_LAB"
+    if _real_navigation_enabled():
+        return "HARDWARE_MAPPED_LAB"
+    if _real_arm_enabled():
+        return "HARDWARE_ARM_LAB"
+    if _real_motion_enabled():
+        return "HARDWARE_MICRO_LAB"
+    return "HARDWARE_SAFE_LAB"
 
 
 def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
@@ -973,7 +995,7 @@ def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
                     {
                         "simulation": "no documentado",
                         "lab_safe": "bloqueado",
-                        "lab_micro": "pendiente",
+                        "lab_micro": "requiere flag hardware explicito",
                     },
                 ),
             }
@@ -985,6 +1007,9 @@ def _runtime_contract_snapshot() -> dict[str, object]:
     target_mode = _current_target_mode()
     deployment_profile = _current_deployment_profile()
     real_motion_enabled = _real_motion_enabled()
+    real_navigation_enabled = _real_navigation_enabled()
+    real_arm_enabled = _real_arm_enabled()
+    real_full_enabled = _real_full_enabled()
     runtime_strategy = (
         "UnitreeRealRuntime"
         if target_mode == "HARDWARE"
@@ -1000,10 +1025,15 @@ def _runtime_contract_snapshot() -> dict[str, object]:
             "env": {
                 "TFG_TARGET_MODE": target_mode,
                 "TFG_GO2_REAL_MOTION_ENABLE": "1" if real_motion_enabled else "0",
+                "TFG_GO2_REAL_NAV_ENABLE": "1" if real_navigation_enabled else "0",
+                "TFG_GO2_REAL_ARM_ENABLE": "1" if real_arm_enabled else "0",
+                "TFG_GO2_REAL_FULL_ENABLE": "1" if real_full_enabled else "0",
+                "TFG_GO2_COMMAND_TRANSPORT": _go2_command_transport(),
             },
             "rule": (
                 "TFG_TARGET_MODE=HARDWARE selecciona UnitreeRealRuntime; "
-                "cualquier otro valor usa simulacion/mock."
+                "cualquier otro valor usa simulacion/mock. Las capacidades reales "
+                "se activan por flags TFG_GO2_REAL_* explicitos."
             ),
         },
         "safety_boundary": {
@@ -1013,10 +1043,15 @@ def _runtime_contract_snapshot() -> dict[str, object]:
             "hardware_default": "read_only_stop_snapshot_status",
             "hardware_motion_default": "blocked",
             "micro_motion_status": (
-                "recognized_but_blocked_until_real_stop_adapter_and_zone_validation"
+                "enabled_when_TFG_GO2_REAL_MOTION_ENABLE_is_1_with_confirmation"
             ),
-            "nav2_real_status": "blocked_until_real_map_tf_costmaps_and_geofence",
-            "arm_real_status": "blocked_until_D1_MoveIt_or_Unitree_contract_validated",
+            "nav2_real_status": (
+                "enabled_when_TFG_GO2_REAL_NAV_ENABLE_is_1_and_map_tf_costmaps_geofence_are_validated"
+            ),
+            "arm_real_status": (
+                "enabled_when_TFG_GO2_REAL_ARM_ENABLE_is_1_and_D1_MoveIt_contract_is_validated"
+            ),
+            "command_transport": _go2_command_transport(),
         },
         "interfaces": {
             "simulation": {
@@ -1027,7 +1062,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 "arm": "sensor_msgs/msg/JointState and RViz markers mock",
             },
             "hardware_safe_lab": {
-                "runtime": "UnitreeRealRuntime guarded placeholder",
+                "runtime": "UnitreeRealRuntime gated read-only profile",
                 "allowed_actions": [
                     "report_status",
                     "take_snapshot",
@@ -1057,11 +1092,16 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 ],
                 "policy": (
                     "Los topicos candidatos no se publican desde HRI hasta tener "
-                    "contrato real, parada homologada y prueba con profesor."
+                    "contrato real, parada homologada y prueba con profesor; el "
+                    "runtime queda preparado para emitir por audit_log o ros2_topic."
                 ),
             },
-            "hardware_micro_lab_pending": {
-                "status": "planned_not_enabled",
+            "hardware_micro_lab": {
+                "status": (
+                    "implemented_gated"
+                    if real_motion_enabled
+                    else "available_when_TFG_GO2_REAL_MOTION_ENABLE_is_1"
+                ),
                 "limits": {
                     "forward_m": 0.20,
                     "backward_m": 0.10,
@@ -1074,6 +1114,34 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                     "rosbag activo",
                     "zona despejada",
                     "profesor presente",
+                ],
+                "command_transport": _go2_command_transport(),
+            },
+            "hardware_mapped_lab": {
+                "status": (
+                    "implemented_gated"
+                    if real_navigation_enabled
+                    else "available_when_TFG_GO2_REAL_NAV_ENABLE_is_1"
+                ),
+                "required_before_enable": [
+                    "mapa real medido",
+                    "TF map->odom->base_link estable",
+                    "costmaps conservadores",
+                    "geofence fisico",
+                    "parada real probada",
+                ],
+            },
+            "hardware_arm_lab": {
+                "status": (
+                    "implemented_gated"
+                    if real_arm_enabled
+                    else "available_when_TFG_GO2_REAL_ARM_ENABLE_is_1"
+                ),
+                "required_before_enable": [
+                    "contrato D1/MoveIt validado",
+                    "posiciones limite medidas",
+                    "parada real probada",
+                    "zona despejada",
                 ],
             },
         },
@@ -1389,6 +1457,10 @@ def _profile_bucket(value: object) -> str:
     ):
         return "available"
     return "documented"
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _hri_contract_audit(
@@ -1711,10 +1783,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
-            "version": "2026.05.sim-real-lab-contract-v10",
+            "version": "2026.06.sim-real-lab-contract-v11",
             "default_mode": mode_name,
             "target_mode": _current_target_mode(),
             "deployment_profile": _current_deployment_profile(),
+            "real_profile_flags": {
+                "motion": _real_motion_enabled(),
+                "navigation": _real_navigation_enabled(),
+                "arm": _real_arm_enabled(),
+                "full": _real_full_enabled(),
+                "command_transport": _go2_command_transport(),
+            },
             "actions": _action_contract_with_profiles(),
             "deployment_modes": {
                 "SIMULATION": {
@@ -1735,24 +1814,32 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                         "emergency_abort_to_safe_zone_as_stop_only",
                     ],
                 },
-                "HARDWARE_MICRO_LAB_PENDING": {
+                "HARDWARE_MICRO_LAB": {
                     "base_motion": (
-                        "planned but not enabled by default: forward <=0.20 m, "
-                        "backward <=0.10 m, turn <=15 deg"
+                        "enabled only with TFG_GO2_REAL_MOTION_ENABLE=1: "
+                        "forward <=0.20 m, backward <=0.10 m, turn <=15 deg"
                     ),
                     "navigation": "blocked until real map/geofence/TF are validated",
                     "vision": "read-only plus ArUco detection if image/camera_info are available",
-                    "arm": "blocked until D1/MoveIt real contract is validated",
+                    "arm": "blocked until TFG_GO2_REAL_ARM_ENABLE=1 and D1/MoveIt are validated",
                     "note": (
-                        "This profile documents the next lab step; current "
-                        "UnitreeRealRuntime still refuses motion until reviewed."
+                        "This profile is implemented. Commands pass through "
+                        "SafetySupervisor, require confirmation and are emitted "
+                        "through the configured UnitreeRealRuntime transport."
                     ),
                 },
-                "HARDWARE_MAPPED_LAB_FUTURE": {
+                "HARDWARE_MAPPED_LAB": {
                     "base_motion": "limited by lab geofence and velocity clamp",
-                    "navigation": "Nav2 only over a measured small lab map",
+                    "navigation": "enabled only with TFG_GO2_REAL_NAV_ENABLE=1 over a measured small lab map",
                     "vision": "ArUco/OpenCV first; YOLO or advanced perception later",
-                    "arm": "MoveIt/D1 only after the other TFG exposes a stable interface",
+                    "arm": "MoveIt/D1 only with TFG_GO2_REAL_ARM_ENABLE=1 and a stable interface",
+                },
+                "HARDWARE_FULL_LAB": {
+                    "base_motion": "enabled by explicit TFG_GO2_REAL_FULL_ENABLE=1",
+                    "navigation": "enabled by explicit full lab profile; still requires confirmation",
+                    "vision": "read-only plus validated perception pipelines",
+                    "arm": "enabled by explicit full lab profile; still requires confirmation",
+                    "note": "For final supervised integration only, never default.",
                 },
             },
             "lab_plan_endpoint": "/api/lab-plan",
@@ -1784,6 +1871,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "emergency_abort": "priority_preempt_to_safe_zone",
                 "vision_read_only": "allowed",
                 "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
+                "hardware_profile_enablement": (
+                    "real motion/navigation/arm are available only through explicit "
+                    "TFG_GO2_REAL_* flags and UnitreeRealRuntime transport"
+                ),
             },
             "assistant_graph_endpoint": "/api/assistant-graph",
             "assistant_capabilities_endpoint": "/api/assistant-capabilities",
@@ -1810,6 +1901,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "target_mode": _current_target_mode(),
                 "deployment_profile": _current_deployment_profile(),
                 "real_motion_enabled": _real_motion_enabled(),
+                "real_navigation_enabled": _real_navigation_enabled(),
+                "real_arm_enabled": _real_arm_enabled(),
+                "real_full_enabled": _real_full_enabled(),
+                "command_transport": _go2_command_transport(),
             },
         }
 

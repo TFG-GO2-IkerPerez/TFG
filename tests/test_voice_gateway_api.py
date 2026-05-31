@@ -38,7 +38,10 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert payload["deployment_profile"] in {
         "SIMULATION",
         "HARDWARE_SAFE_LAB",
-        "HARDWARE_MICRO_LAB_PENDING",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
     }
     assert payload["run_id"].startswith("run-")
 
@@ -267,7 +270,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "explore_environment" in actions
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
-    assert payload["version"] == "2026.05.sim-real-lab-contract-v10"
+    assert payload["version"] == "2026.06.sim-real-lab-contract-v11"
     assert payload["safety"]["unknown"] == "blocked"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert (
@@ -276,9 +279,9 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith(
         "blocked"
     )
-    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB_PENDING"][
+    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB"][
         "base_motion"
-    ].startswith("planned")
+    ].startswith("enabled only")
     assert payload["lab_plan_endpoint"] == "/api/lab-plan"
     assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
     assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"
@@ -353,14 +356,14 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     assert payload["safety_boundary"]["hardware_motion_default"] == "blocked"
     assert (
         payload["interfaces"]["hardware_safe_lab"]["runtime"]
-        == "UnitreeRealRuntime guarded placeholder"
+        == "UnitreeRealRuntime gated read-only profile"
     )
     assert (
         "move_forward" in payload["interfaces"]["hardware_safe_lab"]["blocked_actions"]
     )
     assert (
-        payload["interfaces"]["hardware_micro_lab_pending"]["status"]
-        == "planned_not_enabled"
+        payload["interfaces"]["hardware_micro_lab"]["status"]
+        == "available_when_TFG_GO2_REAL_MOTION_ENABLE_is_1"
     )
     assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
     assert payload["linked_endpoints"]["dialogue_execute"] == "/api/dialogue-execute"
@@ -383,11 +386,14 @@ def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.05.go2-real-adapter-contract-v1"
-    assert payload["status"] == "GUARDED_PLACEHOLDER"
+    assert payload["version"] == "2026.06.go2-real-adapter-contract-v2"
+    assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert payload["default_policy"]["publish_control"] is False
     assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
-    assert payload["profiles"]["HARDWARE_MICRO_LAB_PENDING"]["enabled"] is False
+    assert (
+        payload["profiles"]["HARDWARE_MICRO_LAB"]["enabled_by"]
+        == "TFG_GO2_REAL_MOTION_ENABLE=1"
+    )
     assert not any(item["validated"] for item in payload["activation_gates"])
 
 
@@ -432,7 +438,7 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.05.proactive-assistant-graph-v1"
+    assert payload["version"] == "2026.06.proactive-assistant-graph-v2"
     assert "idle" in payload["contexts"]
     assert "bottle" in payload["object_classes"]
     assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
@@ -1268,7 +1274,7 @@ def test_lab_session_checklist_endpoint_guides_real_go2_session(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.05.go2-lab-session-checklist-v1"
+    assert payload["version"] == "2026.06.go2-lab-session-checklist-v2"
     assert payload["required_profile"] == "HARDWARE_SAFE_LAB"
     stage_ids = {item["id"] for item in payload["stages"]}
     assert {
@@ -1276,7 +1282,7 @@ def test_lab_session_checklist_endpoint_guides_real_go2_session(
         "safe_voice_panel",
         "read_only_observability",
         "portable_object_dialogue",
-        "micro_motion_pending",
+        "micro_motion_gated",
     } <= stage_ids
     observability_stage = next(
         item for item in payload["stages"] if item["id"] == "read_only_observability"

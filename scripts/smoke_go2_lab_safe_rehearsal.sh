@@ -88,8 +88,8 @@ expect(
 
 go2_adapter_contract = client.get("/api/go2-real-adapter-contract").json()
 expect(
-    go2_adapter_contract["status"] == "GUARDED_PLACEHOLDER",
-    "contrato Go2 real no conserva placeholder protegido",
+    go2_adapter_contract["status"] == "IMPLEMENTED_GATED_ADAPTER",
+    "contrato Go2 real no conserva adaptador gated implementado",
 )
 expect(
     go2_adapter_contract["default_policy"]["publish_control"] is False,
@@ -118,7 +118,7 @@ expected_stages = {
     "safe_voice_panel",
     "read_only_observability",
     "portable_object_dialogue",
-    "micro_motion_pending",
+    "micro_motion_gated",
 }
 expect(expected_stages <= stage_ids, f"faltan fases checklist: {sorted(expected_stages - stage_ids)}")
 expect(

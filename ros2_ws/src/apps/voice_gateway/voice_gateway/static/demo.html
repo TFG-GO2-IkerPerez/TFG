@@ -13,7 +13,7 @@
         <div class="title-block">
           <p class="eyebrow">TFG Go2-D1</p>
           <h1>Consola HRI de voz para simulacion y laboratorio</h1>
-          <p class="topbar-copy">La misma logica ROS se usa en dos perfiles separados: simulacion amplia en Gazebo/Nav2 y laboratorio real seguro sin movimiento por defecto.</p>
+          <p class="topbar-copy">La misma logica ROS se usa en simulacion, laboratorio seguro y perfiles reales habilitables por flags; cada accion queda validada, explicada y auditada antes de tocar runtime.</p>
         </div>
         <div class="system-status" aria-live="polite">
           <span id="demo-health">Gateway...</span>
@@ -131,10 +131,18 @@
 
           <div class="run-state">
             <div><strong>SIMULATION</strong><span>Movimiento real en Gazebo/Nav2, vision y D1 como mocks ROS sustituibles.</span></div>
-            <div><strong>HARDWARE_SAFE_LAB</strong><span>Go2 real sin mapa: voz, estado, camara, rosbag y parada logica; movimiento bloqueado.</span></div>
-            <div><strong>LAB_MICRO futuro</strong><span>20 cm, 15 grados y brazo minimo solo tras validar parada real y zona fisica.</span></div>
+            <div><strong>HARDWARE_SAFE_LAB</strong><span>Go2 real sin mapa: voz, estado, camara, rosbag y parada logica; movimiento desactivado por defecto.</span></div>
+            <div><strong>HARDWARE_MICRO_LAB</strong><span>20 cm, 10 cm atras y 15 grados si arrancas con <code>TFG_GO2_REAL_MOTION_ENABLE=1</code>.</span></div>
+            <div><strong>HARDWARE_MAPPED/ARM/FULL</strong><span>Navegacion y D1 reales quedan implementados por perfil explicito, con confirmacion y auditoria.</span></div>
             <div><strong>Regla base</strong><span>No se mezclan rutas grandes de simulacion con pruebas reales del laboratorio.</span></div>
           </div>
+
+          <details class="foldout" open>
+            <summary>Perfil runtime actual</summary>
+            <div id="runtime-contract-list" class="lab-plan-list">
+              <p class="status-line">Cargando contrato runtime...</p>
+            </div>
+          </details>
 
           <details class="foldout" open>
             <summary>Capacidades del asistente</summary>

@@ -109,6 +109,7 @@ latest_release_report = load_json_if_exists(
 )
 manifest = json.loads((root / "config" / "lab" / "go2_real_adapter_contract.json").read_text(encoding="utf-8"))
 stop_protocol = json.loads((root / "config" / "lab" / "go2_physical_stop_protocol.json").read_text(encoding="utf-8"))
+control_candidates = manifest["control_candidates_for_bridge"]
 
 all_checks_pass = all(item["status"] == "PASS" for item in checks)
 gate_all_pass = bool(gate_report and gate_report.get("all_required_evidence_passed") is True)
@@ -128,7 +129,7 @@ report = {
         "version": manifest["version"],
         "publish_control": manifest["default_policy"]["publish_control"],
         "read_only_topics": manifest["observed_read_only_topics"],
-        "control_candidates_pending_validation": manifest["control_candidates_pending_validation"],
+        "control_candidates_for_bridge": control_candidates,
     },
     "physical_stop_protocol": {
         "version": stop_protocol["version"],
@@ -145,7 +146,7 @@ report = {
         "record read-only observability with go2_lab_day.sh record-readonly",
         "validate physical/vendor stop with professor present",
         "record supervised gate evidence",
-        "only then review implementation of a separate validated micro-movement adapter",
+        "only then switch UnitreeRealRuntime from audit_log to a validated ros2_topic bridge",
     ],
 }
 

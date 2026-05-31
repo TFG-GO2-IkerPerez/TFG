@@ -163,7 +163,10 @@
       "enum": [
         "SIMULATION",
         "HARDWARE_SAFE_LAB",
-        "HARDWARE_MICRO_LAB_PENDING"
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB"
       ]
     },
     "graph_node": {

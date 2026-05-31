@@ -1,5 +1,5 @@
 {
-  "version": "2026.05.proactive-assistant-graph-v1",
+  "version": "2026.06.proactive-assistant-graph-v2",
   "name": "TFG Go2-D1 proactive closed-world assistant",
   "purpose": "Turn the robot from a passive command executor into a proactive laboratory assistant while keeping every real action inside a closed, auditable contract.",
   "dialogue_policy": {
@@ -18,7 +18,7 @@
       "publish ROS commands directly",
       "override SafetySupervisor decisions",
       "treat unvalidated perception as a physical target",
-      "execute hardware movement without explicit profile enablement"
+      "execute hardware movement without explicit profile enablement and confirmation"
     ],
     "execution_rule": "The closed graph orchestrator can propose a graph node and parameters; SafetySupervisor and TaskManager remain the only execution gate.",
     "external_model_rule": "No real LLM is part of the active runtime. If a future external model is evaluated, it must only emit schema-validated intent candidates and must not become a robot controller."
@@ -30,6 +30,9 @@
     "Never grasp objects unless the D1/MoveIt real contract is validated.",
     "Prefer snapshot or inspection over motion when perception confidence is low.",
     "In HARDWARE_SAFE_LAB, allow only read-only actions and logical stop.",
+    "In HARDWARE_MICRO_LAB, allow only bounded micro-movements after explicit profile enablement.",
+    "In HARDWARE_MAPPED_LAB, require real map, TF, geofence and conservative costmaps before navigation.",
+    "In HARDWARE_ARM_LAB, require D1/MoveIt contract and joint limits before arm motion.",
     "In SIMULATION, use mocks only when the UI labels them as mock."
   ],
   "formal_state_model": {

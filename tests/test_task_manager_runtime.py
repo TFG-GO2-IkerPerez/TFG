@@ -200,13 +200,18 @@ def test_hardware_mode_allows_status_without_sending_motion(
     assert outcome.execution["hardware_command_sent"] is False
 
 
-def test_hardware_mode_refuses_motion_even_if_micro_flag_is_enabled(
+def test_hardware_mode_accepts_audited_micro_motion_when_flag_is_enabled(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     from intent_parser import RuleIntentParser
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
     monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
     parser = RuleIntentParser()
     manager = TaskManager()
 
@@ -215,9 +220,39 @@ def test_hardware_mode_refuses_motion_even_if_micro_flag_is_enabled(
         auto_confirm=True,
     )
 
-    assert outcome.accepted is False
-    assert outcome.executed is False
+    assert outcome.accepted is True
+    assert outcome.executed is True
     assert outcome.state_after == "idle"
-    assert outcome.execution is None
-    assert outcome.safety.safety_level == "blocked"
-    assert "Micro-movimiento reconocido" in str(outcome.safety.reason)
+    assert outcome.safety.safety_level == "confirm"
+    assert outcome.execution is not None
+    assert outcome.execution["adapter_command_accepted"] is True
+    assert outcome.execution["hardware_command_sent"] is False
+    assert outcome.execution["transport"] == "audit_log"
+    assert (tmp_path / "go2_commands.jsonl").exists()
+
+
+def test_hardware_mode_accepts_audited_navigation_and_arm_when_flags_are_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from intent_parser import RuleIntentParser
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_NAV_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_REAL_ARM_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    parser = RuleIntentParser()
+    manager = TaskManager()
+
+    nav = manager.handle_command(parser.parse("robot, ve al punto 32"), auto_confirm=True)
+    arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+
+    assert nav.executed is True
+    assert nav.execution["category"] == "locomotion"
+    assert nav.execution["hardware_command_sent"] is False
+    assert arm.executed is True
+    assert arm.execution["category"] == "arm"
+    assert arm.execution["hardware_command_sent"] is False

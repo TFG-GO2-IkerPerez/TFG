@@ -24,7 +24,7 @@ GET http://127.0.0.1:8000/api/lab-day-brief
 GET http://127.0.0.1:8000/api/lab-voice-cheatsheet
 ```
 
-La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Frases por perfil**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el guion para profesores; el cheatsheet separa frases seguras, frases reconocidas pero bloqueadas y frases solo de simulacion; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento futuro bloqueado.
+La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Frases por perfil**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el guion para profesores; el cheatsheet separa frases seguras, frases reconocidas pero bloqueadas en `HARDWARE_SAFE_LAB` y frases solo de simulacion; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento gated con flag explicito.
 
 ## Kit recomendado
 

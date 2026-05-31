@@ -13,14 +13,24 @@ def load_contract() -> dict[str, object]:
     return json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
 
 
-def test_go2_real_adapter_contract_defaults_to_read_only_placeholder() -> None:
+def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None:
     contract = load_contract()
-    assert contract["version"] == "2026.05.go2-real-adapter-contract-v1"
-    assert contract["status"] == "GUARDED_PLACEHOLDER"
+    assert contract["version"] == "2026.06.go2-real-adapter-contract-v2"
+    assert contract["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
-    assert contract["profiles"]["HARDWARE_MICRO_LAB_PENDING"]["enabled"] is False
-    assert contract["profiles"]["HARDWARE_MAPPED_LAB_FUTURE"]["enabled"] is False
+    assert (
+        contract["profiles"]["HARDWARE_MICRO_LAB"]["enabled_by"]
+        == "TFG_GO2_REAL_MOTION_ENABLE=1"
+    )
+    assert (
+        contract["profiles"]["HARDWARE_MAPPED_LAB"]["enabled_by"]
+        == "TFG_GO2_REAL_NAV_ENABLE=1"
+    )
+    assert (
+        contract["profiles"]["HARDWARE_ARM_LAB"]["enabled_by"]
+        == "TFG_GO2_REAL_ARM_ENABLE=1"
+    )
 
 
 def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> None:
@@ -40,15 +50,18 @@ def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> N
 def test_go2_real_adapter_contract_is_static_readiness_source_of_truth() -> None:
     contract = load_contract()
     readonly_topics = contract["observed_read_only_topics"]
-    control_candidates = contract["control_candidates_pending_validation"]
+    control_candidates = contract["control_candidates_for_bridge"]
     assert len(readonly_topics) == len(set(readonly_topics))
     assert len(control_candidates) == len(set(control_candidates))
     assert "/go2/front_camera/image_raw" in readonly_topics
     assert "/api/videohub/request" in control_candidates
+    assert "/tfg/go2/high_level_command" in control_candidates
 
 
-def test_unitree_placeholder_contains_no_ros_publisher() -> None:
+def test_unitree_runtime_uses_gated_transport_not_direct_vendor_publishers() -> None:
     runtime_source = RUNTIME_PATH.read_text(encoding="utf-8")
     assert "class UnitreeRealRuntime" in runtime_source
-    assert '"hardware_command_sent": False' in runtime_source
+    assert "TFG_GO2_COMMAND_TRANSPORT" in runtime_source
+    assert "/tfg/go2/high_level_command" in runtime_source
     assert "rclpy" not in runtime_source
+    assert "/api/sport/request" not in runtime_source

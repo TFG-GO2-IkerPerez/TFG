@@ -233,7 +233,7 @@ contract = json.loads(contract_path.read_text(encoding="utf-8"))
 
 for field, filename in (
     ("observed_read_only_topics", "observed_read_only_topics.txt"),
-    ("control_candidates_pending_validation", "control_candidates_pending_validation.txt"),
+    ("control_candidates_for_bridge", "control_candidates_for_bridge.txt"),
 ):
     topics = contract.get(field)
     if not isinstance(topics, list) or not topics:
@@ -256,7 +256,7 @@ then
 fi
 
 mapfile -t topics_readonly <"$log_dir/observed_read_only_topics.txt"
-mapfile -t topics_control_candidates <"$log_dir/control_candidates_pending_validation.txt"
+mapfile -t topics_control_candidates <"$log_dir/control_candidates_for_bridge.txt"
 contract_version="$(<"$log_dir/go2_real_adapter_contract_version.txt")"
 pass "Contrato Go2 protegido cargado: $contract_version"
 
@@ -292,7 +292,7 @@ fi
 
 phase "Comandos prohibidos en esta fase"
 tee "$log_dir/blocked_motion_policy.txt" <<'EOF'
-No ejecutar manana en HARDWARE_SAFE_LAB:
+No ejecutar en HARDWARE_SAFE_LAB:
 - ros2 topic pub /cmd_vel ...
 - ros2 action send_goal /navigate_to_pose ...
 - ros2 topic pub /api/sport/request ...
@@ -303,6 +303,10 @@ Permitido:
 - rosbag2 de observabilidad.
 - panel de voz en modo HARDWARE con TFG_GO2_REAL_MOTION_ENABLE=0.
 - snapshot/camara si el bridge host-only esta activo.
+
+Para micro-movimiento real futuro:
+- usar TFG_GO2_REAL_MOTION_ENABLE=1 solo con profesor presente.
+- mantener TFG_GO2_COMMAND_TRANSPORT=audit_log hasta validar el puente ROS.
 EOF
 
 status="PASS"

@@ -144,3 +144,42 @@ def test_hardware_safe_lab_blocks_motion_but_allows_read_only_and_stop() -> None
     assert stop.allowed is True
     assert abort.allowed is True
     assert "sin navegar" in abort.reason
+
+
+def test_hardware_micro_lab_allows_only_bounded_motion_when_enabled() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor(target_mode="HARDWARE", real_motion_enabled=True)
+
+    short_move = supervisor.evaluate(parser.parse("robot, avanza 20 centimetros"))
+    long_move = supervisor.evaluate(parser.parse("robot, avanza medio metro"))
+    short_turn = supervisor.evaluate(parser.parse("robot, gira izquierda 15 grados"))
+    long_turn = supervisor.evaluate(parser.parse("robot, gira izquierda 90 grados"))
+
+    assert short_move.allowed is True
+    assert short_move.requires_confirmation is True
+    assert short_move.safety_level == "confirm"
+    assert long_move.allowed is False
+    assert short_turn.allowed is True
+    assert short_turn.requires_confirmation is True
+    assert long_turn.allowed is False
+
+
+def test_hardware_navigation_and_arm_require_explicit_flags() -> None:
+    parser = RuleIntentParser()
+    safe = SafetySupervisor(target_mode="HARDWARE")
+    nav_enabled = SafetySupervisor(target_mode="HARDWARE", real_navigation_enabled=True)
+    arm_enabled = SafetySupervisor(target_mode="HARDWARE", real_arm_enabled=True)
+
+    blocked_nav = safe.evaluate(parser.parse("robot, ve al punto 32"))
+    allowed_nav = nav_enabled.evaluate(parser.parse("robot, ve al punto 32"))
+    blocked_arm = safe.evaluate(parser.parse("robot, abre pinza"))
+    allowed_arm = arm_enabled.evaluate(parser.parse("robot, abre pinza"))
+
+    assert blocked_nav.allowed is False
+    assert "TFG_GO2_REAL_NAV_ENABLE" in blocked_nav.reason
+    assert allowed_nav.allowed is True
+    assert allowed_nav.requires_confirmation is True
+    assert blocked_arm.allowed is False
+    assert "TFG_GO2_REAL_ARM_ENABLE" in blocked_arm.reason
+    assert allowed_arm.allowed is True
+    assert allowed_arm.requires_confirmation is True

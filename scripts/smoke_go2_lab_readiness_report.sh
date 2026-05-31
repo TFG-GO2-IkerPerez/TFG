@@ -29,7 +29,7 @@ assert report["physical_motion_allowed"] is False
 assert report["activation_effect"] == "none"
 assert report["physical_motion_status"] == "BLOCKED_PENDING_SUPERVISED_GATES"
 assert report["contract"]["publish_control"] is False
-assert "/arm_Command" in report["contract"]["control_candidates_pending_validation"]
+assert "/arm_Command" in report["contract"]["control_candidates_for_bridge"]
 assert "/arm_Command" not in report["contract"]["read_only_topics"]
 print("[PASS] informe integrado Go2: read-only listo y movimiento fisico bloqueado")
 PY

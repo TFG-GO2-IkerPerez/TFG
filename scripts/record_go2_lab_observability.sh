@@ -96,7 +96,7 @@ manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 visible = set(Path(sys.argv[2]).read_text(encoding="utf-8").splitlines())
 selected_path = Path(sys.argv[3])
 readonly = manifest["observed_read_only_topics"]
-control = set(manifest["control_candidates_pending_validation"])
+control = set(manifest["control_candidates_for_bridge"])
 
 if set(readonly) & control:
     raise SystemExit("[FAIL] El manifiesto mezcla lectura y candidatos de control.")

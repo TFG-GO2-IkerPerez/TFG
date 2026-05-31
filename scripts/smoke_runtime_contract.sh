@@ -64,6 +64,7 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
 
     os.environ["TFG_TARGET_MODE"] = "HARDWARE"
     os.environ.pop("TFG_GO2_REAL_MOTION_ENABLE", None)
+    os.environ.pop("TFG_GO2_COMMAND_AUDIT_LOG", None)
     hardware = build_client(tmp / "hardware")
     contract = hardware.get("/api/runtime-contract").json()
     assert contract["target_mode"] == "HARDWARE", contract
@@ -80,19 +81,23 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
     print("[PASS] HARDWARE_SAFE_LAB permite lectura/estado y bloquea movimiento.")
 
     os.environ["TFG_GO2_REAL_MOTION_ENABLE"] = "1"
-    pending = build_client(tmp / "hardware_micro")
-    pending_contract = pending.get("/api/runtime-contract").json()
-    assert pending_contract["deployment_profile"] == "HARDWARE_MICRO_LAB_PENDING"
-    assert pending_contract["interfaces"]["hardware_micro_lab_pending"]["status"] == "planned_not_enabled"
+    os.environ["TFG_GO2_COMMAND_TRANSPORT"] = "audit_log"
+    os.environ["TFG_GO2_COMMAND_AUDIT_LOG"] = str(tmp / "hardware_micro" / "go2_commands.jsonl")
+    micro = build_client(tmp / "hardware_micro")
+    micro_contract = micro.get("/api/runtime-contract").json()
+    assert micro_contract["deployment_profile"] == "HARDWARE_MICRO_LAB"
+    assert micro_contract["interfaces"]["hardware_micro_lab"]["status"] == "implemented_gated"
     parser = RuleIntentParser()
     manager = TaskManager()
     outcome = manager.handle_command(
         parser.parse("robot, avanza 20 centimetros"),
         auto_confirm=True,
     )
-    assert outcome.executed is False, outcome
-    assert outcome.safety.safety_level == "blocked", outcome
-    print("[PASS] HARDWARE_MICRO_LAB_PENDING sigue bloqueado hasta homologar adaptador real.")
+    assert outcome.executed is True, outcome
+    assert outcome.safety.safety_level == "confirm", outcome
+    assert outcome.execution["adapter_command_accepted"] is True, outcome
+    assert outcome.execution["hardware_command_sent"] is False, outcome
+    print("[PASS] HARDWARE_MICRO_LAB acepta micro-movimiento auditado con flag explicito.")
 
 print("[PASS] contrato runtime sim-to-real verificado sin robot real.")
 PY

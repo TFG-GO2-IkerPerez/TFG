@@ -1135,10 +1135,12 @@ class DialogueManager:
                 "robot, inspecciona el cono naranja",
             ]
         else:
+            real_motion_enabled = self.safety_supervisor.real_motion_enabled
             response = (
                 "En laboratorio real seguro puedo explicar mi estado, capturar camara, "
-                "grabar evidencia y mantener parada disponible. Los movimientos reales "
-                "siguen capados hasta validar zona fisica, parada, DDS y adaptador Unitree."
+                "grabar evidencia y mantener parada disponible. Los micro-movimientos reales "
+                "estan implementados y se habilitan solo con el perfil explicito "
+                "TFG_GO2_REAL_MOTION_ENABLE=1."
             )
             suggestions = [
                 "robot, estado",
@@ -1147,6 +1149,8 @@ class DialogueManager:
                 "robot para",
                 "recomiendame una tarea",
             ]
+            if real_motion_enabled:
+                suggestions.insert(3, "robot, avanza 20 centimetros")
         return self._build_conversation_turn(
             session,
             previous_graph_node,
@@ -1186,8 +1190,9 @@ class DialogueManager:
             spoken_response=(
                 "Estamos en laboratorio real seguro. Te recomiendo empezar sin movimiento: "
                 "pedir mi estado, sacar una foto, inspeccionar un cono o marcador, comprobar "
-                "camara, grabar rosbag o probar la parada. Los micro-movimientos se reconocen, "
-                "pero siguen bloqueados hasta validar parada real, zona fisica y adaptador Unitree."
+                "camara, grabar rosbag o probar la parada. Si arrancas el perfil "
+                "TFG_GO2_REAL_MOTION_ENABLE=1, tambien puedo ejecutar micro-movimientos "
+                "acotados con confirmacion humana."
             ),
             suggestions=[
                 "robot, estado",
@@ -1886,8 +1891,14 @@ class DialogueManager:
     def _deployment_profile(self) -> str:
         if self.safety_supervisor.target_mode != "HARDWARE":
             return "SIMULATION"
+        if getattr(self.safety_supervisor, "real_full_enabled", False):
+            return "HARDWARE_FULL_LAB"
+        if getattr(self.safety_supervisor, "real_navigation_enabled", False):
+            return "HARDWARE_MAPPED_LAB"
+        if getattr(self.safety_supervisor, "real_arm_enabled", False):
+            return "HARDWARE_ARM_LAB"
         if self.safety_supervisor.real_motion_enabled:
-            return "HARDWARE_MICRO_LAB_PENDING"
+            return "HARDWARE_MICRO_LAB"
         return "HARDWARE_SAFE_LAB"
 
     def _can_apply_previous_object_context(

@@ -20,7 +20,7 @@
 16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 17. activar en `/demo` la opcion `Voz del asistente por altavoz local`; si Piper esta instalado, la respuesta sale por TTS local offline, y si no, por fallback del navegador,
 18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `coge el destornillador`, `haz algo con eso`, `saca foto a la persona`, `la persona ha dado permiso`, `inspecciona el obstaculo`, `prepara brazo`,
-19. probar que los comandos de micro-movimiento se reconocen pero quedan bloqueados: `avanza 20 centimetros`, `gira izquierda 15 grados`,
+19. probar que los comandos de micro-movimiento se reconocen: por defecto quedan bloqueados en `HARDWARE_SAFE_LAB`, y en una sesion presencial se habilitan con `TFG_GO2_REAL_MOTION_ENABLE=1`,
 20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
@@ -78,7 +78,7 @@
 - primera validacion real del camino nativo.
 - no activar movimiento desde voz hasta validar canal de parada real, adaptador Unitree y zona fisica despejada.
 - preparar una zona fisica marcada de maximo 1 m x 1 m; al principio solo camara, estado, snapshot, rosbag y bloqueo de micro-movimientos reconocidos.
-- mantener separadas las rutas: `SIMULATION` para Gazebo/Nav2 amplio, `HARDWARE_SAFE_LAB` para lectura real, `HARDWARE_MICRO_LAB_PENDING` para 20 cm / 15 grados cuando se valide el contrato de parada.
+- mantener separadas las rutas: `SIMULATION` para Gazebo/Nav2 amplio, `HARDWARE_SAFE_LAB` para lectura real, `HARDWARE_MICRO_LAB` para 20 cm / 15 grados con flag explicito, `HARDWARE_MAPPED_LAB` para mapa real y `HARDWARE_ARM_LAB` para D1.
 
 ## Siguiente frontera tecnica tras esta simulacion
 
@@ -88,7 +88,7 @@
 - convertir `find_visual_target` de objetivo amarillo mock a OpenCV/ArUco/camara real con actualizacion dinamica del entorno;
 - activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
 - activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
-- sustituir la estrategia `UnitreeRealRuntime` bloqueada por un adaptador real Go2/D1 validado con profesores antes de permitir comandos hardware;
+- conectar `UnitreeRealRuntime` al puente Go2/D1 validado con profesores antes de usar `TFG_GO2_COMMAND_TRANSPORT=ros2_topic` contra hardware;
 - ampliar el `DialogueManager` con mas objetos generales solo si aportan valor practico al kit portable; priorizar objetos simples y robustos (`pelota`, `cubo blando`, `cono`, `caja ligera`) frente a objetos sensibles como bandejas cargadas;
 - convertir `soft_object` y `cone` en objetivos fisicos recomendados para la primera bateria real: el primero para empuje suave futuro y el segundo como referencia visual/zona, siempre despues de validar parada real;
 - definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;

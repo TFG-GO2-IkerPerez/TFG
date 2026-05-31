@@ -33,6 +33,12 @@ class SafetySupervisor:
         emergency_stop_engaged: bool = False,
         target_mode: str | None = None,
         real_motion_enabled: bool | None = None,
+        real_navigation_enabled: bool | None = None,
+        real_arm_enabled: bool | None = None,
+        real_full_enabled: bool | None = None,
+        real_micro_forward_m: float | None = None,
+        real_micro_backward_m: float | None = None,
+        real_micro_turn_deg: float | None = None,
     ) -> None:
         self.max_distance_m = max_distance_m
         self.max_turn_deg = max_turn_deg
@@ -43,14 +49,26 @@ class SafetySupervisor:
             (target_mode or os.getenv("TFG_TARGET_MODE", "SIMULATION")).strip().upper()
         )
         if real_motion_enabled is None:
-            real_motion_enabled = os.getenv(
-                "TFG_GO2_REAL_MOTION_ENABLE", "0"
-            ).lower() in {
-                "1",
-                "true",
-                "yes",
-            }
+            real_motion_enabled = _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
+        if real_navigation_enabled is None:
+            real_navigation_enabled = _env_flag("TFG_GO2_REAL_NAV_ENABLE")
+        if real_arm_enabled is None:
+            real_arm_enabled = _env_flag("TFG_GO2_REAL_ARM_ENABLE")
+        if real_full_enabled is None:
+            real_full_enabled = _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+        if real_micro_forward_m is None:
+            real_micro_forward_m = _env_float("TFG_GO2_REAL_MICRO_FORWARD_M", 0.20)
+        if real_micro_backward_m is None:
+            real_micro_backward_m = _env_float("TFG_GO2_REAL_MICRO_BACKWARD_M", 0.10)
+        if real_micro_turn_deg is None:
+            real_micro_turn_deg = _env_float("TFG_GO2_REAL_MICRO_TURN_DEG", 15.0)
         self.real_motion_enabled = bool(real_motion_enabled)
+        self.real_navigation_enabled = bool(real_navigation_enabled)
+        self.real_arm_enabled = bool(real_arm_enabled)
+        self.real_full_enabled = bool(real_full_enabled)
+        self.real_micro_forward_m = float(real_micro_forward_m)
+        self.real_micro_backward_m = float(real_micro_backward_m)
+        self.real_micro_turn_deg = float(real_micro_turn_deg)
 
     def evaluate(self, command: HighLevelCommand) -> SafetyDecision:
         if command.action == CommandAction.UNKNOWN:
@@ -132,8 +150,8 @@ class SafetySupervisor:
                 requires_confirmation=False,
                 safety_level="ok",
                 reason=(
-                    "Modo hardware seguro: se interpreta como parada/abort, "
-                    "sin navegar a zona segura porque no hay mapa real validado."
+                    "Modo hardware: se interpreta primero como parada/abort, "
+                    "sin navegar a zona segura salvo que exista mapa real validado."
                 ),
             )
 
@@ -147,40 +165,117 @@ class SafetySupervisor:
 
         if command.action in {CommandAction.MOVE_FORWARD, CommandAction.MOVE_BACKWARD}:
             distance = float(command.parameters.get("distance_m", 0.0))
-            if 0 < distance <= 0.2:
+            micro_limit = (
+                self.real_micro_forward_m
+                if command.action == CommandAction.MOVE_FORWARD
+                else self.real_micro_backward_m
+            )
+            if 0 < distance <= micro_limit:
+                if self.real_motion_enabled or self.real_full_enabled:
+                    return SafetyDecision(
+                        allowed=True,
+                        requires_confirmation=True,
+                        safety_level="confirm",
+                        reason=(
+                            "Micro-movimiento real habilitado por perfil hardware "
+                            f"(distancia <= {micro_limit:.2f} m). Requiere confirmacion "
+                            "humana, zona despejada y parada fisica disponible."
+                        ),
+                    )
                 return SafetyDecision(
                     allowed=False,
                     requires_confirmation=False,
                     safety_level="blocked",
                     reason=(
                         "Micro-movimiento reconocido para la fase de laboratorio "
-                        "(<=0.20 m), pero bloqueado hasta validar parada real, "
-                        "adaptador Unitree y zona fisica despejada."
+                        f"(<= {micro_limit:.2f} m), pero bloqueado hasta activar "
+                        "TFG_GO2_REAL_MOTION_ENABLE=1 con parada real, adaptador "
+                        "Unitree y zona fisica despejada."
                     ),
                 )
+            if self.real_full_enabled:
+                return self._evaluate_base_motion(command)
 
         if command.action in {CommandAction.TURN_LEFT, CommandAction.TURN_RIGHT}:
             degrees = float(command.parameters.get("degrees", 0.0))
-            if 0 < degrees <= 15:
+            if 0 < degrees <= self.real_micro_turn_deg:
+                if self.real_motion_enabled or self.real_full_enabled:
+                    return SafetyDecision(
+                        allowed=True,
+                        requires_confirmation=True,
+                        safety_level="confirm",
+                        reason=(
+                            "Giro real pequeno habilitado por perfil hardware "
+                            f"(<= {self.real_micro_turn_deg:.0f} grados). Requiere "
+                            "confirmacion humana, zona despejada y parada fisica disponible."
+                        ),
+                    )
                 return SafetyDecision(
                     allowed=False,
                     requires_confirmation=False,
                     safety_level="blocked",
                     reason=(
                         "Giro pequeno reconocido para la fase de laboratorio "
-                        "(<=15 grados), pero bloqueado hasta validar parada real "
-                        "y espacio fisico."
+                        f"(<= {self.real_micro_turn_deg:.0f} grados), pero bloqueado "
+                        "hasta activar TFG_GO2_REAL_MOTION_ENABLE=1 y validar parada real."
                     ),
                 )
+            if self.real_full_enabled:
+                return self._evaluate_base_motion(command)
 
-        if self.real_motion_enabled:
+        if command.action in {
+            CommandAction.GO_TO_POSE,
+            CommandAction.RETURN_HOME,
+            CommandAction.GO_TO_CHARGING_STATION,
+            CommandAction.PATROL_ROUTE,
+            CommandAction.PATROL_HAZARDOUS_ZONES,
+            CommandAction.EXPLORE_ENVIRONMENT,
+            CommandAction.APPROACH_MARKER,
+        }:
+            if self.real_navigation_enabled or self.real_full_enabled:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    safety_level="confirm",
+                    reason=(
+                        "Navegacion real habilitada por perfil hardware. Requiere mapa "
+                        "real, TF estable, geofence fisico y confirmacion humana."
+                    ),
+                )
             return SafetyDecision(
                 allowed=False,
                 requires_confirmation=False,
                 safety_level="blocked",
                 reason=(
-                    "TFG_GO2_REAL_MOTION_ENABLE esta activo, pero el adaptador "
-                    "Unitree/D1 real aun no esta homologado. Movimiento bloqueado."
+                    "Navegacion real reconocida pero bloqueada hasta activar "
+                    "TFG_GO2_REAL_NAV_ENABLE=1 con mapa, TF, costmaps y geofence reales."
+                ),
+            )
+
+        if command.target == CommandTarget.ARM or command.action in {
+            CommandAction.ARM_READY,
+            CommandAction.ARM_STOW,
+            CommandAction.GRIPPER_OPEN,
+            CommandAction.GRIPPER_CLOSE,
+            CommandAction.PICK_MARKER_OBJECT,
+        }:
+            if self.real_arm_enabled or self.real_full_enabled:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    safety_level="confirm",
+                    reason=(
+                        "Brazo real habilitado por perfil hardware. Requiere interfaz "
+                        "D1/MoveIt validada y confirmacion humana."
+                    ),
+                )
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "Accion de brazo real reconocida pero bloqueada hasta activar "
+                    "TFG_GO2_REAL_ARM_ENABLE=1 con contrato D1/MoveIt validado."
                 ),
             )
 
@@ -322,3 +417,17 @@ class SafetySupervisor:
                 inside = not inside
             j = i
         return inside
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default

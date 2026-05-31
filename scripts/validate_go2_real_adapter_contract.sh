@@ -31,12 +31,12 @@ runtime_source = (
     root / "ros2_ws/src/core/task_manager/task_manager/runtime.py"
 ).read_text(encoding="utf-8")
 
-expect(contract["status"] == "GUARDED_PLACEHOLDER", "estado real no es placeholder protegido")
+expect(contract["status"] == "IMPLEMENTED_GATED_ADAPTER", "estado real no es adaptador gated implementado")
 expect(contract["default_policy"]["publish_control"] is False, "control real habilitado por defecto")
 expect(contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False, "safe lab publica control")
-micro = contract["profiles"]["HARDWARE_MICRO_LAB_PENDING"]
-expect(micro["enabled"] is False, "micro lab no debe estar habilitado")
-expect(micro["control_publish"] is False, "micro lab no debe publicar control aun")
+micro = contract["profiles"]["HARDWARE_MICRO_LAB"]
+expect(micro["enabled_by"] == "TFG_GO2_REAL_MOTION_ENABLE=1", "micro lab no tiene flag explicito")
+expect(micro["control_publish"] == "depends_on_TFG_GO2_COMMAND_TRANSPORT", "micro lab no depende del transporte")
 expect(micro["limits"]["forward_m_max"] <= 0.2, "avance micro supera limite")
 expect(micro["limits"]["backward_m_max"] <= 0.1, "retroceso micro supera limite")
 expect(micro["limits"]["turn_deg_max"] <= 15, "giro micro supera limite")
@@ -45,7 +45,7 @@ expect(gates, "faltan gates de activacion")
 expect(all(item["required"] for item in gates), "hay gate fisico no obligatorio")
 expect(not any(item["validated"] for item in gates), "un gate fisico aparece validado sin evidencia real")
 readonly_topics = contract["observed_read_only_topics"]
-control_candidates = contract["control_candidates_pending_validation"]
+control_candidates = contract["control_candidates_for_bridge"]
 expect(readonly_topics, "faltan topics de observabilidad")
 expect(control_candidates, "faltan candidatos de control pendientes")
 expect(len(readonly_topics) == len(set(readonly_topics)), "hay topics de observabilidad duplicados")
@@ -54,9 +54,10 @@ expect(all(item.startswith("/") for item in readonly_topics), "hay topic de obse
 expect(all(item.startswith("/") for item in control_candidates), "hay candidato de control invalido")
 expect("/go2/front_camera/image_raw" in readonly_topics, "falta bridge host-only de camara")
 expect("/api/videohub/request" in control_candidates, "falta videohub como candidato no autorizado")
+expect("/tfg/go2/high_level_command" in control_candidates, "falta topico puente TFG Go2")
 expect("class UnitreeRealRuntime" in runtime_source, "falta runtime protegido")
-expect('"hardware_command_sent": False' in runtime_source, "runtime no documenta ausencia de publicacion")
-expect("rclpy" not in runtime_source, "placeholder real no debe incluir publisher ROS")
+expect("TFG_GO2_COMMAND_TRANSPORT" in runtime_source, "runtime no expone transporte gated")
+expect("rclpy" not in runtime_source, "runtime real no debe incluir publisher ROS directo")
 
-print("[PASS] contrato Go2 real protegido: solo lectura y gates fisicos pendientes explicitos")
+print("[PASS] contrato Go2 real gated: lectura por defecto y perfiles fisicos activables por flags")
 PY
