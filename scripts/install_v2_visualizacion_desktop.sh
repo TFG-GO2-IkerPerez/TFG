@@ -39,6 +39,9 @@ legacy_root_entries=(
   tfg-go2-probe.desktop
   tfg-go2-rviz-observability.desktop
   tfg-go2-rqt-observability.desktop
+  tfg-go2-lab-safe-stop.desktop
+  tfg-go2-lab-safe-voice.desktop
+  tfg-go2-static-readiness.desktop
   rviz-bueno-camara.desktop
 )
 for legacy_entry in "${legacy_root_entries[@]}"; do
