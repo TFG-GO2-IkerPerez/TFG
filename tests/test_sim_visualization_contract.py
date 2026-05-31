@@ -9,8 +9,7 @@ RVIZ_PROFILES = (
     REPO_ROOT / "config/rviz/voice_nav2_sim_demo_software.rviz",
 )
 HRI_LAUNCH = (
-    REPO_ROOT
-    / "ros2_ws/src/bringup/robot_bringup/launch/voice_nav2_sim_demo.launch.py"
+    REPO_ROOT / "ros2_ws/src/bringup/robot_bringup/launch/voice_nav2_sim_demo.launch.py"
 )
 
 
