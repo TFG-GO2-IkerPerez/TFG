@@ -4,11 +4,15 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
+
 source_repo_url="${SOURCE_REPO_URL:-https://github.com/TFG-GO2-IkerPerez/TFG}"
 project_image_source_label="org.opencontainers.image.source=${source_repo_url}"
 compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
-vcs_ref="${VCS_REF:-local}"
+vcs_ref="${VCS_REF:-$(git rev-parse --verify HEAD 2>/dev/null || echo local)}"
 version_tag="${VERSION_TAG:-local}"
+source_fingerprint="${TFG_SOURCE_FINGERPRINT:-$(tfg_gateway_source_fingerprint "$repo_root")}"
 host_uid="${TFG_UID:-$(id -u 2>/dev/null || echo 1000)}"
 host_gid="${TFG_GID:-$(id -g 2>/dev/null || echo 1000)}"
 compose_file="${repo_root}/compose/compose.yaml"
@@ -50,7 +54,8 @@ fi
 docker build --file docker/base/Dockerfile --tag tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
 docker build --file docker/unitree/Dockerfile --tag tfg/robot-unitree:local --build-arg BASE_IMAGE=tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
 docker build --file docker/dev/Dockerfile --tag tfg/robot-app-dev:local --build-arg BASE_IMAGE=tfg/robot-unitree:local --build-arg HOST_UID="$host_uid" --build-arg HOST_GID="$host_gid" --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
-docker build --file docker/release/Dockerfile --tag tfg/robot-release:local --build-arg BASE_IMAGE=tfg/robot-app-dev:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+docker build --file docker/release/Dockerfile --tag tfg/robot-release:local --build-arg BASE_IMAGE=tfg/robot-app-dev:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" --build-arg TFG_SOURCE_FINGERPRINT="$source_fingerprint" .
 docker image prune -f --filter "label=${project_image_source_label}"
 
 echo "Cadena Docker local lista: robot-base, robot-unitree, robot-app-dev y robot-release."
+echo "Huella gateway release: $source_fingerprint"

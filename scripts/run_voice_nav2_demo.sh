@@ -2,6 +2,9 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
+
 backend="whisper"
 model="${TURTLEBOT3_MODEL:-waffle}"
 open_browser="yes"
@@ -418,11 +421,27 @@ if [[ "$gui" == "yes" ]]; then
 fi
 
 cd "$repo_root"
-if [[ "$rebuild_gateway" == "yes" ]] || ! docker image inspect "$TFG_RELEASE_IMAGE" >/dev/null 2>&1; then
-  echo "[TFG] Construyendo imagen del gateway..."
-  bash "$repo_root/scripts/build_docker_stack.sh" >"$log_dir/docker_build.log" 2>&1
+gateway_source_fingerprint="$(tfg_gateway_source_fingerprint "$repo_root")"
+gateway_image_fingerprint="$(
+  docker image inspect \
+    --format '{{ index .Config.Labels "io.tfg.source-fingerprint" }}' \
+    "$TFG_RELEASE_IMAGE" 2>/dev/null || true
+)"
+gateway_rebuild_reason=""
+if [[ "$rebuild_gateway" == "yes" ]]; then
+  gateway_rebuild_reason="solicitado por --rebuild-gateway"
+elif ! docker image inspect "$TFG_RELEASE_IMAGE" >/dev/null 2>&1; then
+  gateway_rebuild_reason="imagen local ausente"
+elif [[ "$gateway_image_fingerprint" != "$gateway_source_fingerprint" ]]; then
+  gateway_rebuild_reason="huella de codigo obsoleta"
+fi
+
+if [[ -n "$gateway_rebuild_reason" ]]; then
+  echo "[TFG] Construyendo imagen del gateway: $gateway_rebuild_reason."
+  TFG_SOURCE_FINGERPRINT="$gateway_source_fingerprint" \
+    bash "$repo_root/scripts/build_docker_stack.sh" >"$log_dir/docker_build.log" 2>&1
 else
-  echo "[PASS] Imagen del gateway disponible; usa --rebuild-gateway tras cambiar su codigo."
+  echo "[PASS] Imagen del gateway alineada con el codigo actual: $gateway_source_fingerprint"
 fi
 
 echo "[TFG] Arrancando Voice Gateway en Docker host-network..."

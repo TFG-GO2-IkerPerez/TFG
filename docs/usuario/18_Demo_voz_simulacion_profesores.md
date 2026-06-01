@@ -290,6 +290,11 @@ Este comando es equivalente a la ruta Windows y solo valida HRI. Para la reunion
 ./scripts/run_voice_nav2_demo.sh --backend whisper
 ```
 
+El launcher calcula una huella del codigo que entra en la imagen release. Si el
+repo cambia tras un `git pull`, reconstruye automaticamente el gateway antes de
+arrancarlo. `--rebuild-gateway` queda disponible para forzar una reconstruccion,
+pero ya no es necesario recordarlo para evitar reutilizar una imagen obsoleta.
+
 ## Contrato de acciones actual
 
 Endpoint:
