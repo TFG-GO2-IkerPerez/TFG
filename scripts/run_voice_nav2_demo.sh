@@ -11,6 +11,8 @@ open_browser="yes"
 gui="yes"
 rebuild_gateway="no"
 port="8000"
+gateway_build_heartbeat="${TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS:-15}"
+gateway_build_timeout="${TFG_GATEWAY_BUILD_TIMEOUT_SECONDS:-1200}"
 robot_x="-2.0"
 robot_y="-0.5"
 robot_yaw="0.0"
@@ -170,10 +172,15 @@ ln -s "$(basename "$log_dir")" "$latest_dir"
 pid_file="$log_dir/pids.env"
 touch "$pid_file"
 demo_ready="no"
+gateway_build_pid=""
 
 cleanup_failed_start() {
   local rc=$?
   trap - EXIT
+  if [[ -n "$gateway_build_pid" ]] && kill -0 "$gateway_build_pid" >/dev/null 2>&1; then
+    kill -- "-$gateway_build_pid" >/dev/null 2>&1 || kill "$gateway_build_pid" >/dev/null 2>&1 || true
+    wait "$gateway_build_pid" >/dev/null 2>&1 || true
+  fi
   if [[ "$demo_ready" != "yes" && "$rc" -ne 0 ]]; then
     echo "[WARN] El arranque fallo; cerrando procesos parciales de la simulacion." >&2
     "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
@@ -181,6 +188,19 @@ cleanup_failed_start() {
   exit "$rc"
 }
 trap cleanup_failed_start EXIT
+
+case "$gateway_build_heartbeat" in
+  ''|*[!0-9]*|0)
+    echo "TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS debe ser un entero positivo." >&2
+    exit 2
+    ;;
+esac
+case "$gateway_build_timeout" in
+  ''|*[!0-9]*|0)
+    echo "TFG_GATEWAY_BUILD_TIMEOUT_SECONDS debe ser un entero positivo." >&2
+    exit 2
+    ;;
+esac
 
 if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
   export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
@@ -201,6 +221,33 @@ start_background() {
   shift 2
   nohup setsid "$@" >"$log_file" 2>&1 </dev/null &
   record_pid "$name" "$!"
+}
+
+build_gateway_image() {
+  local build_log="$log_dir/docker_build.log"
+  local build_status
+  : >"$build_log"
+  setsid env TFG_SOURCE_FINGERPRINT="$gateway_source_fingerprint" \
+    timeout --foreground -s TERM -k 15 "${gateway_build_timeout}s" \
+    bash "$repo_root/scripts/build_docker_stack.sh" --release-only >"$build_log" 2>&1 &
+  gateway_build_pid="$!"
+  while kill -0 "$gateway_build_pid" >/dev/null 2>&1; do
+    sleep "$gateway_build_heartbeat"
+    if kill -0 "$gateway_build_pid" >/dev/null 2>&1; then
+      echo "[TFG] PROGRESO: build gateway sigue activo. Log: $build_log"
+      tail -n 1 "$build_log" | sed 's/^/  ultimo: /' || true
+    fi
+  done
+  set +e
+  wait "$gateway_build_pid"
+  build_status="$?"
+  set -e
+  gateway_build_pid=""
+  if (( build_status != 0 )); then
+    echo "[FAIL] No se pudo construir la imagen del gateway. Ultimas lineas:" >&2
+    tail -n 80 "$build_log" >&2 || true
+    return "$build_status"
+  fi
 }
 
 wait_for_ros_service() {
@@ -438,8 +485,7 @@ fi
 
 if [[ -n "$gateway_rebuild_reason" ]]; then
   echo "[TFG] Construyendo imagen del gateway: $gateway_rebuild_reason."
-  TFG_SOURCE_FINGERPRINT="$gateway_source_fingerprint" \
-    bash "$repo_root/scripts/build_docker_stack.sh" >"$log_dir/docker_build.log" 2>&1
+  build_gateway_image
 else
   echo "[PASS] Imagen del gateway alineada con el codigo actual: $gateway_source_fingerprint"
 fi

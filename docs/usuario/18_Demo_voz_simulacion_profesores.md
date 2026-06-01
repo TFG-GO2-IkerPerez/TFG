@@ -294,6 +294,13 @@ El launcher calcula una huella del codigo que entra en la imagen release. Si el
 repo cambia tras un `git pull`, reconstruye automaticamente el gateway antes de
 arrancarlo. `--rebuild-gateway` queda disponible para forzar una reconstruccion,
 pero ya no es necesario recordarlo para evitar reutilizar una imagen obsoleta.
+La actualizacion diaria usa `build_docker_stack.sh --release-only`: conserva las
+capas base, Unitree y desarrollo ya instaladas y recompila solo la imagen
+release. Si falta alguna base, el propio builder vuelve al build completo de
+instalacion fria. Durante una reconstruccion el launcher publica un latido con
+la ultima linea del log cada `TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS` segundos
+(`15` por defecto) y aborta al superar `TFG_GATEWAY_BUILD_TIMEOUT_SECONDS`
+(`1200` por defecto).
 
 ## Contrato de acciones actual
 
