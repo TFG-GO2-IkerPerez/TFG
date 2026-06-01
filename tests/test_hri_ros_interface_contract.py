@@ -6,6 +6,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 INTERFACES_ROOT = REPO_ROOT / "ros2_ws/src/interfaces/go2_d1_interfaces"
 SERVICE_PATH = INTERFACES_ROOT / "srv/SubmitHighLevelCommand.srv"
 RESULT_PATH = INTERFACES_ROOT / "msg/ExecutionResult.msg"
+PACKAGE_PATH = INTERFACES_ROOT / "package.xml"
+SOURCE_ROS_ENV_PATH = REPO_ROOT / "scripts/source_ros_env.sh"
 ROS_CLIENT_PATH = (
     REPO_ROOT / "ros2_ws/src/apps/voice_gateway/voice_gateway/ros_client.py"
 )
@@ -29,6 +31,21 @@ def test_execution_result_exposes_confirmation_evidence() -> None:
     assert "bool requires_confirmation" in source
     assert "int32 required_confirmations" in source
     assert "int32 confirmations_provided" in source
+
+
+def test_interface_package_exports_ament_build_type() -> None:
+    source = PACKAGE_PATH.read_text(encoding="utf-8")
+    assert "<export>" in source
+    assert "<build_type>ament_cmake</build_type>" in source
+
+
+def test_ros_environment_loads_workspace_overlay_without_nounset_leaks() -> None:
+    source = SOURCE_ROS_ENV_PATH.read_text(encoding="utf-8")
+    assert 'workspace_setup="$_tfg_repo_root/ros2_ws/install/setup.bash"' in source
+    assert 'if [[ -f "$workspace_setup" ]]; then' in source
+    assert "set +u" in source
+    assert '. "$workspace_setup"' in source
+    assert "set -u" in source
 
 
 def test_ros_client_and_orchestrator_forward_confirmation_counter() -> None:
