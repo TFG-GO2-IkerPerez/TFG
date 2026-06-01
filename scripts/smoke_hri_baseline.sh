@@ -26,16 +26,18 @@ log() {
 run_step() {
   local name="$1"
   shift
-  local started finished duration log_path
+  local started finished duration log_path status
   started="$(date +%s)"
   log_path="$log_dir/$name.log"
   log "INICIO: $name"
+  set +e
   if command -v timeout >/dev/null 2>&1; then
-    timeout "$step_timeout_s" "$@" >"$log_path" 2>&1
+    timeout --foreground -s TERM -k 5 "$step_timeout_s" "$@" >"$log_path" 2>&1
   else
     "$@" >"$log_path" 2>&1
   fi
-  local status=$?
+  status=$?
+  set -e
   if (( status == 0 )); then
     finished="$(date +%s)"
     duration="$((finished - started))"

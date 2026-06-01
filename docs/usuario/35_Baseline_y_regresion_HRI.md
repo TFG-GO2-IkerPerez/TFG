@@ -107,7 +107,13 @@ silencioso de todo el repositorio. Ajustes utiles:
 ```bash
 TFG_RELEASE_PYTEST_TIMEOUT=600 ./scripts/validate_hri_offline_release.sh
 TFG_RELEASE_PYTEST_SCOPE=all ./scripts/validate_hri_offline_release.sh
+TFG_RELEASE_HEARTBEAT_SECONDS=10 ./scripts/validate_hri_offline_release.sh
 ```
+
+El gate de release imprime un latido periodico mientras una comprobacion externa
+sigue activa y muestra la ultima linea disponible de su log. Esto permite
+distinguir una prueba costosa de un proceso bloqueado sin esperar a que expire el
+timeout.
 
 ## Politica de robot real
 

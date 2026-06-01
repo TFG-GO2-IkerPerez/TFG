@@ -25,10 +25,16 @@ run_dir="$evidence_root/$timestamp"
 status_tsv="$run_dir/checks.tsv"
 external_step_timeout_s="${TFG_RELEASE_STEP_TIMEOUT:-300}"
 pytest_timeout_s="${TFG_RELEASE_PYTEST_TIMEOUT:-360}"
+heartbeat_s="${TFG_RELEASE_HEARTBEAT_SECONDS:-15}"
 mkdir -p "$run_dir"
 : >"$status_tsv"
 release_status="PASS"
 finalized="false"
+
+if ! [[ "$heartbeat_s" =~ ^[1-9][0-9]*$ ]]; then
+  printf '[FAIL] TFG_RELEASE_HEARTBEAT_SECONDS debe ser un entero positivo: %s\n' "$heartbeat_s" >&2
+  exit 2
+fi
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -130,18 +136,31 @@ run_external_check() {
   local name="$1"
   local timeout_s="$2"
   shift 2
-  local started finished duration log_path exit_code
+  local started finished duration log_path exit_code runner_pid now elapsed last_line
   started="$(date +%s)"
   log_path="$run_dir/$name.log"
   log "INICIO: $name (timeout=${timeout_s}s)"
   set +e
   if command -v timeout >/dev/null 2>&1; then
-    timeout --foreground -s TERM -k 5 "$timeout_s" "$@" >"$log_path" 2>&1
-    exit_code=$?
+    timeout --foreground -s TERM -k 5 "$timeout_s" "$@" >"$log_path" 2>&1 &
   else
-    "$@" >"$log_path" 2>&1
-    exit_code=$?
+    "$@" >"$log_path" 2>&1 &
   fi
+  runner_pid=$!
+  while kill -0 "$runner_pid" >/dev/null 2>&1; do
+    sleep "$heartbeat_s"
+    if kill -0 "$runner_pid" >/dev/null 2>&1; then
+      now="$(date +%s)"
+      elapsed="$((now - started))"
+      last_line="$(tail -n 1 "$log_path" 2>/dev/null || true)"
+      log "PROGRESO: $name sigue activo (${elapsed}s). Log: $log_path"
+      if [[ -n "$last_line" ]]; then
+        printf '  ultimo: %s\n' "$last_line"
+      fi
+    fi
+  done
+  wait "$runner_pid"
+  exit_code=$?
   set -e
   finished="$(date +%s)"
   duration="$((finished - started))"
@@ -174,6 +193,7 @@ log "Repo: $repo_root"
 log "Evidencia: $run_dir"
 log "Timeout externo por paso: ${external_step_timeout_s}s"
 log "Timeout pytest: ${pytest_timeout_s}s"
+log "Latido de progreso: cada ${heartbeat_s}s"
 
 if [[ "${TFG_RELEASE_PYTEST_SCOPE:-fast}" == "all" ]]; then
   pytest_targets=(tests)
