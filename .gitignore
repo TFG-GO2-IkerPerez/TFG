@@ -86,6 +86,8 @@ var/hri_user_study/*
 !var/hri_user_study/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
+var/tmp/*
+!var/tmp/.gitkeep
 var/wheels/*
 !var/wheels/.gitkeep
 .env

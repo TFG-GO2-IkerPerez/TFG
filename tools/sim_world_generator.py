@@ -23,6 +23,7 @@ spec.loader.exec_module(sim_catalog)
 GEOFENCE_BOUNDS = sim_catalog.GEOFENCE_BOUNDS
 INTERACTABLE_OBJECTS = sim_catalog.INTERACTABLE_OBJECTS
 SEMANTIC_OBSTACLES = sim_catalog.SEMANTIC_OBSTACLES
+SCENARIOS = sim_catalog.SCENARIOS
 STATIONS = sim_catalog.STATIONS
 
 
@@ -337,32 +338,75 @@ class ObstacleFactory(WorldElementFactory):
         ET.SubElement(box, "size").text = size
 
 
-def build_sdf() -> ET.ElementTree:
+@dataclass(frozen=True)
+class ScenarioCatalog:
+    name: str
+    definition: dict[str, object]
+    stations: dict[str, dict[str, object]]
+    interactables: dict[str, dict[str, object]]
+    obstacles: list[dict[str, object]]
+
+
+def _scenario_catalog(name: str) -> ScenarioCatalog:
+    if name not in SCENARIOS:
+        raise ValueError(
+            f"Escenario no soportado: {name}. Disponibles: {', '.join(sorted(SCENARIOS))}"
+        )
+    definition = SCENARIOS[name]
+    station_keys = [str(item) for item in definition["station_keys"]]  # type: ignore[index]
+    interactable_keys = [
+        str(item) for item in definition["interactable_keys"]  # type: ignore[index]
+    ]
+    obstacle_short_labels = {
+        str(item) for item in definition["obstacle_short_labels"]  # type: ignore[index]
+    }
+
+    stations = {key: STATIONS[key] for key in station_keys}
+    interactables = {key: INTERACTABLE_OBJECTS[key] for key in interactable_keys}
+    obstacles = [
+        obstacle
+        for obstacle in SEMANTIC_OBSTACLES
+        if str(obstacle["short_label"]) in obstacle_short_labels
+    ]
+    return ScenarioCatalog(
+        name=name,
+        definition=definition,
+        stations=stations,
+        interactables=interactables,
+        obstacles=obstacles,
+    )
+
+
+def build_sdf(*, scenario: str = "lab_semantic") -> ET.ElementTree:
+    catalog = _scenario_catalog(scenario)
     sdf = ET.Element("sdf", {"version": "1.6"})
     model = ET.SubElement(sdf, "model", {"name": "tfg_demo_stations"})
     ET.SubElement(model, "static").text = "true"
 
     BoundaryFactory().append_to(model)
-    for name, station in STATIONS.items():
+    for name, station in catalog.stations.items():
         StationFactory(name, station).append_to(model)
-    for name, item in INTERACTABLE_OBJECTS.items():
+    for name, item in catalog.interactables.items():
         InteractableObjectFactory(name, item).append_to(model)
-    for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
+    for index, obstacle in enumerate(catalog.obstacles, start=1):
         ObstacleFactory(index, obstacle).append_to(model)
 
     return ET.ElementTree(sdf)
 
 
-def write_sdf(path: Path) -> None:
+def write_sdf(path: Path, *, scenario: str = "lab_semantic") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tree = build_sdf()
+    tree = build_sdf(scenario=scenario)
     ET.indent(tree, space="  ")
     path.write_text(
         ET.tostring(tree.getroot(), encoding="unicode") + "\n", encoding="utf-8"
     )
 
 
-def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
+def write_map(
+    map_dir: Path, *, scenario: str = "lab_semantic", resolution: float = 0.05
+) -> None:
+    catalog = _scenario_catalog(scenario)
     map_dir.mkdir(parents=True, exist_ok=True)
     min_x = float(GEOFENCE_BOUNDS["min_x"]) - 0.25
     min_y = float(GEOFENCE_BOUNDS["min_y"]) - 0.25
@@ -398,7 +442,7 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
 
     for rect in BoundaryFactory().occupancy_rectangles():
         fill_rect(rect, inflation=0.0)
-    for index, obstacle in enumerate(SEMANTIC_OBSTACLES, start=1):
+    for index, obstacle in enumerate(catalog.obstacles, start=1):
         factory = ObstacleFactory(index, obstacle)
         for rect in factory.occupancy_rectangles():
             fill_rect(rect)
@@ -435,11 +479,13 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
 
     metadata = {
         "source": "tools/sim_world_generator.py",
+        "scenario": scenario,
+        "scenario_definition": catalog.definition,
         "resolution_m": resolution,
         "bounds": {"min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y},
-        "stations": STATIONS,
-        "interactable_objects": INTERACTABLE_OBJECTS,
-        "obstacles": SEMANTIC_OBSTACLES,
+        "stations": catalog.stations,
+        "interactable_objects": catalog.interactables,
+        "obstacles": catalog.obstacles,
     }
     (map_dir / "tfg_semantic_demo_metadata.json").write_text(
         json.dumps(metadata, indent=2, ensure_ascii=False) + "\n",
@@ -450,18 +496,34 @@ def write_map(map_dir: Path, *, resolution: float = 0.05) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
+        "--scenario",
+        choices=sorted(SCENARIOS),
+        default="lab_semantic",
+        help="Escenario semantico a generar. Default: lab_semantic",
+    )
+    parser.add_argument(
+        "--list-scenarios",
+        action="store_true",
+        help="Lista escenarios disponibles y termina.",
+    )
+    parser.add_argument(
         "--sdf", type=Path, default=REPO_ROOT / "config/gazebo/tfg_demo_stations.sdf"
     )
     parser.add_argument("--map-dir", type=Path, default=REPO_ROOT / "config/maps")
     args = parser.parse_args()
 
+    if args.list_scenarios:
+        print(json.dumps(SCENARIOS, indent=2, ensure_ascii=False))
+        return 0
+
     try:
-        write_sdf(args.sdf)
-        write_map(args.map_dir)
-    except OSError as exc:
+        write_sdf(args.sdf, scenario=args.scenario)
+        write_map(args.map_dir, scenario=args.scenario)
+    except (OSError, ValueError, KeyError) as exc:
         print(f"[FAIL] No se pudo generar el mundo semantico: {exc}", file=sys.stderr)
         return 1
 
+    print(f"[PASS] Escenario generado: {args.scenario}")
     print(f"[PASS] SDF generado: {args.sdf}")
     print(f"[PASS] Mapa generado: {args.map_dir / 'tfg_semantic_demo.yaml'}")
     return 0

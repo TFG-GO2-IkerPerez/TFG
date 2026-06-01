@@ -19,6 +19,21 @@ Usar estos como comandos estables:
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
 
+## Tests y gates sin bloqueo
+
+Para validar el gateway sin levantar ROS ni esperar discovery DDS:
+
+```bash
+VOICE_GATEWAY_TRANSCRIBER=mock \
+VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0 \
+python -m pytest tests/test_voice_gateway_api.py -ra -vv --maxfail=1 --durations=20
+```
+
+`validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
+pytest, baseline y TTS con timeouts. Si se quiere la suite completa, usar
+`TFG_RELEASE_PYTEST_SCOPE=all`; por defecto se ejecuta el scope rapido para no
+dejar procesos silenciosos.
+
 ## Familias
 
 | Familia | Patron | Uso |
@@ -27,7 +42,7 @@ Usar estos como comandos estables:
 | Ejecucion | `run_*`, `stop_*`, `down_*` | levantar o parar servicios |
 | Validacion | `doctor_*`, `smoke_*`, `validate_*`, `audit_*` | evidencias y gates |
 | Go2 | `go2_*`, `preflight_go2_*`, `record_go2_*` | laboratorio real seguro |
-| Simulacion | `smoke_voice_nav2_*`, `generate_tfg_semantic_world.sh` | Gazebo, Nav2, RViz2 |
+| Simulacion | `smoke_voice_nav2_*`, `generate_tfg_semantic_world.sh`, `smoke_tfg_semantic_world.sh` | Gazebo, Nav2, RViz2, escenarios `lab_*` |
 | ROS util | `rosbag_*`, `emergency_stop_sim.sh` | evidencia y parada |
 | Windows | `*.ps1` | wrappers equivalentes para Windows/PowerShell |
 

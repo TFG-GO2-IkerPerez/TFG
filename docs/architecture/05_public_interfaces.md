@@ -25,6 +25,8 @@ Debe transportar:
 - fuente
 - confianza
 - necesidad de confirmacion
+- `auto_confirm` como compatibilidad historica
+- `confirmation_count` para contar confirmaciones humanas explicitas
 
 ### Resultado de ejecucion
 
@@ -33,9 +35,14 @@ Debe transportar:
 - aceptado o rechazado
 - ejecutado o no
 - confirmacion requerida o no
+- confirmaciones requeridas y confirmaciones aportadas
 - estado antes y despues
 - motivo o razon de bloqueo
 - metadatos de ejecucion
+
+La doble confirmacion es obligatoria para acciones de brazo real y queda
+representada en `required_confirmations=2`. Un cliente no debe convertir
+`auto_confirm=true` en doble confirmacion.
 
 ## Mocks obligatorios
 

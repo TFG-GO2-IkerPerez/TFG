@@ -14,23 +14,67 @@ if [[ ! -x "$python_bin" ]]; then
   python_bin="python3"
 fi
 
-"$repo_root/scripts/smoke_hri_contract_integrity.sh" >/tmp/tfg_hri_contract_integrity.log
-"$repo_root/scripts/smoke_hri_dialogue_scenarios.sh" >/tmp/tfg_hri_dialogue_scenarios.log
-"$repo_root/scripts/smoke_hri_dialogue_playbooks.sh" >/tmp/tfg_hri_dialogue_playbooks.log
-"$repo_root/scripts/smoke_hri_dialogue_handoff.sh" >/tmp/tfg_hri_dialogue_handoff.log
-"$repo_root/scripts/smoke_hri_semantic_schema.sh" >/tmp/tfg_hri_semantic_schema.log
-"$repo_root/scripts/smoke_hri_coverage_matrix.sh" >/tmp/tfg_hri_coverage_matrix.log
-"$repo_root/scripts/smoke_hri_session_lifecycle.sh" >/tmp/tfg_hri_session_lifecycle.log
-"$repo_root/scripts/smoke_hri_utterance_eval.sh" >/tmp/tfg_hri_utterance_eval.log
-"$repo_root/scripts/validate_go2_real_adapter_contract.sh" >/tmp/tfg_go2_real_adapter_contract.log
-"$repo_root/scripts/smoke_go2_lab_gate_evidence.sh" >/tmp/tfg_go2_lab_gate_evidence.log
-"$repo_root/scripts/smoke_go2_lab_observability_record.sh" >/tmp/tfg_go2_lab_observability_record.log
-"$repo_root/scripts/smoke_go2_physical_stop_protocol.sh" >/tmp/tfg_go2_physical_stop_protocol.log
-"$repo_root/scripts/smoke_go2_lab_readiness_report.sh" >/tmp/tfg_go2_lab_readiness_report.log
-"$repo_root/scripts/audit_hri_project_phases.sh" >/tmp/tfg_hri_project_phase_audit.log
-"$repo_root/scripts/smoke_hri_user_study_protocol.sh" >/tmp/tfg_hri_user_study_protocol.log
-"$repo_root/scripts/smoke_hri_user_study_analysis.sh" >/tmp/tfg_hri_user_study_analysis.log
-"$repo_root/scripts/audit_final_delivery_pack.sh" >/tmp/tfg_final_delivery_pack.log
+timestamp="$(date +%Y%m%d-%H%M%S)"
+log_dir="$repo_root/var/baseline_smoke/$timestamp"
+step_timeout_s="${TFG_SMOKE_STEP_TIMEOUT:-180}"
+mkdir -p "$log_dir"
+
+log() {
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+}
+
+run_step() {
+  local name="$1"
+  shift
+  local started finished duration log_path
+  started="$(date +%s)"
+  log_path="$log_dir/$name.log"
+  log "INICIO: $name"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$step_timeout_s" "$@" >"$log_path" 2>&1
+  else
+    "$@" >"$log_path" 2>&1
+  fi
+  local status=$?
+  if (( status == 0 )); then
+    finished="$(date +%s)"
+    duration="$((finished - started))"
+    log "[PASS] $name (${duration}s) -> $log_path"
+    return 0
+  fi
+  finished="$(date +%s)"
+  duration="$((finished - started))"
+  if (( status == 124 )); then
+    log "[FAIL] $name timeout tras ${step_timeout_s}s -> $log_path"
+  else
+    log "[FAIL] $name (${duration}s, exit=$status) -> $log_path"
+  fi
+  tail -n 80 "$log_path" >&2 || true
+  exit "$status"
+}
+
+log "Smoke baseline HRI sin robot"
+log "Repo: $repo_root"
+log "Logs: $log_dir"
+log "Timeout por paso: ${step_timeout_s}s"
+
+run_step "hri_contract_integrity" "$repo_root/scripts/smoke_hri_contract_integrity.sh"
+run_step "hri_dialogue_scenarios" "$repo_root/scripts/smoke_hri_dialogue_scenarios.sh"
+run_step "hri_dialogue_playbooks" "$repo_root/scripts/smoke_hri_dialogue_playbooks.sh"
+run_step "hri_dialogue_handoff" "$repo_root/scripts/smoke_hri_dialogue_handoff.sh"
+run_step "hri_semantic_schema" "$repo_root/scripts/smoke_hri_semantic_schema.sh"
+run_step "hri_coverage_matrix" "$repo_root/scripts/smoke_hri_coverage_matrix.sh"
+run_step "hri_session_lifecycle" "$repo_root/scripts/smoke_hri_session_lifecycle.sh"
+run_step "hri_utterance_eval" "$repo_root/scripts/smoke_hri_utterance_eval.sh"
+run_step "go2_real_adapter_contract" "$repo_root/scripts/validate_go2_real_adapter_contract.sh"
+run_step "go2_lab_gate_evidence" "$repo_root/scripts/smoke_go2_lab_gate_evidence.sh"
+run_step "go2_lab_observability_record" "$repo_root/scripts/smoke_go2_lab_observability_record.sh"
+run_step "go2_physical_stop_protocol" "$repo_root/scripts/smoke_go2_physical_stop_protocol.sh"
+run_step "go2_lab_readiness_report" "$repo_root/scripts/smoke_go2_lab_readiness_report.sh"
+run_step "hri_project_phase_audit" "$repo_root/scripts/audit_hri_project_phases.sh"
+run_step "hri_user_study_protocol" "$repo_root/scripts/smoke_hri_user_study_protocol.sh"
+run_step "hri_user_study_analysis" "$repo_root/scripts/smoke_hri_user_study_analysis.sh"
+run_step "final_delivery_pack" "$repo_root/scripts/audit_final_delivery_pack.sh"
 
 "$python_bin" - <<'PY'
 from __future__ import annotations
@@ -155,3 +199,5 @@ expect(micro["safety"]["allowed"] is False, "micro-movimiento hardware seguro de
 
 print("[PASS] baseline HRI estable: contratos, grafo formal, capacidades, dialogo y perfil hardware seguro validados")
 PY
+
+log "[PASS] smoke_hri_baseline completado. Logs: $log_dir"

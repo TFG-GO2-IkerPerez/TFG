@@ -302,7 +302,18 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["hri_contract_audit_endpoint"] == "/api/hri-contract-audit"
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
+    required_profiles = {
+        "simulation",
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    }
     assert all("profiles" in item for item in payload["actions"])
+    assert all(
+        required_profiles <= set(item["profiles"]) for item in payload["actions"]
+    )
 
 
 def test_semantic_frame_schema_endpoint_exposes_strict_closed_router_contract(
@@ -397,6 +408,47 @@ def test_runtime_contract_accepts_direct_hardware_profile_alias(
     assert payload["interfaces"]["hardware_arm_lab"]["status"] == "implemented_gated"
 
 
+def test_hardware_arm_requires_double_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_ARM_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_arm.jsonl"))
+    client = build_test_client(tmp_path)
+
+    single = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, abre pinza",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+    assert single.status_code == 200
+    single_payload = single.json()
+    assert single_payload["command"]["action"] == "gripper_open"
+    assert single_payload["outcome"]["executed"] is False
+    assert single_payload["outcome"]["requires_confirmation"] is True
+    assert single_payload["outcome"]["required_confirmations"] == 2
+    assert single_payload["outcome"]["confirmations_provided"] == 1
+
+    double = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, abre pinza",
+            "confirmation_count": 2,
+            "source": "test",
+        },
+    )
+    assert double.status_code == 200
+    double_payload = double.json()
+    assert double_payload["outcome"]["executed"] is True
+    assert double_payload["outcome"]["confirmations_provided"] == 2
+    assert double_payload["outcome"]["execution"]["category"] == "arm"
+    assert double_payload["outcome"]["execution"]["hardware_command_sent"] is False
+
+
 def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
     tmp_path: Path,
 ) -> None:
@@ -406,7 +458,7 @@ def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.go2-real-adapter-contract-v2"
+    assert payload["version"] == "2026.06.go2-real-adapter-contract-v3"
     assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert payload["default_policy"]["publish_control"] is False
     assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -586,6 +638,14 @@ def test_hri_contract_audit_exposes_profile_and_affordance_matrix(
     assert payload["total_actions"] >= 20
     assert payload["profile_summary"]["simulation"]["available"] >= 15
     assert payload["profile_summary"]["lab_safe"]["blocked"] >= 10
+    assert {
+        "simulation",
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    } <= set(payload["profile_summary"])
     assert (
         payload["safety_coverage"]["actions_with_examples"] == payload["total_actions"]
     )
@@ -594,6 +654,14 @@ def test_hri_contract_audit_exposes_profile_and_affordance_matrix(
     )
     assert payload["safety_coverage"]["action_groups_missing"] == []
     assert payload["safety_coverage"]["action_group_missing_references"] == []
+    assert payload["safety_coverage"]["required_profiles"] == [
+        "lab_arm",
+        "lab_full",
+        "lab_mapped",
+        "lab_micro",
+        "lab_safe",
+        "simulation",
+    ]
     groups = {item["group"]: item for item in payload["action_group_coverage"]}
     assert {
         "conversation",
@@ -1244,7 +1312,11 @@ def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -
     assert "lab_micro_motion" in phases
     assert phases["lab_readonly"]["enabled_by_default"] is True
     assert phases["lab_micro_motion"]["enabled_by_default"] is False
-    assert payload["physical_area"]["size_m"]["x"] <= 1.0
+    assert payload["physical_area"]["size_m"] == {"x": 3.0, "y": 3.0}
+    assert payload["physical_area"]["initial_active_subzone_m"] == {
+        "x": 1.2,
+        "y": 1.2,
+    }
     assert {item["id"] for item in payload["markers"]} >= {23, 32, 40}
     assert {item["id"] for item in payload["interaction_kit"]} >= {
         "soft_object",

@@ -183,6 +183,7 @@ def test_hardware_navigation_and_arm_require_explicit_flags() -> None:
     assert "TFG_GO2_REAL_ARM_ENABLE" in blocked_arm.reason
     assert allowed_arm.allowed is True
     assert allowed_arm.requires_confirmation is True
+    assert allowed_arm.required_confirmations == 2
 
 
 def test_hardware_full_lab_profile_alias_enables_all_gated_capabilities() -> None:
@@ -197,7 +198,10 @@ def test_hardware_full_lab_profile_alias_enables_all_gated_capabilities() -> Non
     assert supervisor.target_mode == "HARDWARE"
     assert supervisor.real_full_enabled is True
     assert move.allowed is True
+    assert move.requires_confirmation is True
+    assert move.safety_level == "confirm"
     assert nav.allowed is True
     assert nav.requires_confirmation is True
     assert arm.allowed is True
     assert arm.requires_confirmation is True
+    assert arm.required_confirmations == 2

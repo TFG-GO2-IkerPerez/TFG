@@ -181,6 +181,24 @@ La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar
 
 El mapa semantico generado se versiona para auditar etiquetas y obstaculos y es el mapa oficial de la demo. `run_voice_nav2_demo.sh` carga `tfg_semantic_lab.world` y `tfg_semantic_demo.yaml` por defecto: el SDF, el mapa y el adaptador usan un unico catalogo de coordenadas. El perimetro del geofence se materializa como paredes fisicas en Gazebo y como ocupacion en el mapa, dejando corredores amplios de retorno a `SAFE`.
 
+El generador ya soporta escenarios versionados para pruebas diferentes sin abrir
+el editor grafico de Gazebo:
+
+| Escenario | Uso |
+|---|---|
+| `lab_basic` | explicacion inicial, mapa claro, pocas piezas |
+| `lab_semantic` | demo principal con estaciones, objetos y rutas |
+| `lab_obstacles` | pasillos, columnas, esquina ciega y costmaps |
+| `lab_interaction` | botella, pelota, caja, boton y ArUco mock |
+| `lab_stress` | escenario completo para recovery, geofence y saturacion |
+
+Ejemplo:
+
+```bash
+python3 tools/sim_world_generator.py --list-scenarios
+python3 tools/sim_world_generator.py --scenario lab_interaction --sdf /tmp/lab_interaction.sdf --map-dir /tmp/lab_interaction_maps
+```
+
 Para regenerar mundo y mapa:
 
 ```bash

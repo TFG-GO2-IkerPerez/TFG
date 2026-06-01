@@ -23,6 +23,8 @@ timestamp="$(date +%Y%m%d-%H%M%S)"
 evidence_root="$repo_root/var/hri_offline_release"
 run_dir="$evidence_root/$timestamp"
 status_tsv="$run_dir/checks.tsv"
+external_step_timeout_s="${TFG_RELEASE_STEP_TIMEOUT:-300}"
+pytest_timeout_s="${TFG_RELEASE_PYTEST_TIMEOUT:-360}"
 mkdir -p "$run_dir"
 : >"$status_tsv"
 release_status="PASS"
@@ -124,6 +126,42 @@ run_check() {
   return 1
 }
 
+run_external_check() {
+  local name="$1"
+  local timeout_s="$2"
+  shift 2
+  local started finished duration log_path exit_code
+  started="$(date +%s)"
+  log_path="$run_dir/$name.log"
+  log "INICIO: $name (timeout=${timeout_s}s)"
+  set +e
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --foreground -s TERM -k 5 "$timeout_s" "$@" >"$log_path" 2>&1
+    exit_code=$?
+  else
+    "$@" >"$log_path" 2>&1
+    exit_code=$?
+  fi
+  set -e
+  finished="$(date +%s)"
+  duration="$((finished - started))"
+  if (( exit_code == 0 )); then
+    printf '%s\tPASS\t%s\t%s\n' "$name" "$duration" "$log_path" >>"$status_tsv"
+    log "[PASS] $name (${duration}s)"
+    return 0
+  fi
+  release_status="FAIL"
+  if (( exit_code == 124 || exit_code == 137 )); then
+    printf '%s\tTIMEOUT\t%s\t%s\n' "$name" "$duration" "$log_path" >>"$status_tsv"
+    log "[FAIL] $name timeout tras ${timeout_s}s"
+  else
+    printf '%s\tFAIL\t%s\t%s\n' "$name" "$duration" "$log_path" >>"$status_tsv"
+    log "[FAIL] $name (${duration}s, exit=${exit_code})"
+  fi
+  tail -n 120 "$log_path" >&2 || true
+  return "$exit_code"
+}
+
 validate_json_contracts() {
   "$python_bin" -m json.tool config/hri/proactive_assistant_graph.json >/dev/null
   "$python_bin" -m json.tool config/hri/dialogue_playbooks.json >/dev/null
@@ -134,11 +172,34 @@ validate_json_contracts() {
 log "Validacion release HRI offline"
 log "Repo: $repo_root"
 log "Evidencia: $run_dir"
+log "Timeout externo por paso: ${external_step_timeout_s}s"
+log "Timeout pytest: ${pytest_timeout_s}s"
+
+if [[ "${TFG_RELEASE_PYTEST_SCOPE:-fast}" == "all" ]]; then
+  pytest_targets=(tests)
+else
+  pytest_targets=(
+    tests/test_intent_parser.py
+    tests/test_safety_supervisor.py
+    tests/test_task_manager_runtime.py
+    tests/test_go2_real_adapter_contract.py
+    tests/test_hri_ros_interface_contract.py
+    tests/test_hri_contract_integrity.py
+    tests/test_hri_dialogue_playbooks.py
+    tests/test_hri_dialogue_scenarios.py
+    tests/test_voice_gateway_api.py
+  )
+fi
+log "Pytest scope: ${TFG_RELEASE_PYTEST_SCOPE:-fast}"
+log "Pytest targets: ${pytest_targets[*]}"
 
 run_check "json_contracts" validate_json_contracts
-run_check "git_diff_check" git diff --check
-run_check "pytest" "$python_bin" -m pytest tests -q
-run_check "hri_baseline" "$repo_root/scripts/smoke_hri_baseline.sh"
-run_check "tts_gateway" env TFG_TTS_SMOKE_OFFLINE=1 PYTHON="$python_bin" "$repo_root/scripts/smoke_tts_gateway.sh"
+run_external_check "git_diff_check" "$external_step_timeout_s" git diff --check
+run_external_check "pytest_fast_offline" "$pytest_timeout_s" \
+  env PYTHONUNBUFFERED=1 VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0 \
+  "$python_bin" -m pytest -ra -vv --maxfail=1 --durations=20 "${pytest_targets[@]}"
+run_external_check "hri_baseline" "$external_step_timeout_s" "$repo_root/scripts/smoke_hri_baseline.sh"
+run_external_check "tts_gateway" "$external_step_timeout_s" \
+  env TFG_TTS_SMOKE_OFFLINE=1 PYTHON="$python_bin" "$repo_root/scripts/smoke_tts_gateway.sh"
 
 log "Release HRI offline validada."

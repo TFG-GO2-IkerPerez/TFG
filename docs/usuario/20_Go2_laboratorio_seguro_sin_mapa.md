@@ -14,7 +14,7 @@ Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta 
 |---|---|---|
 | `SIMULATION` | mundo grande Gazebo/Nav2, patrullas, objetivos, ArUco/D1 mock | ejecutable |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada logica | ejecutable por defecto |
-| `LAB_MICRO_MOTION` | 20 cm, giros de 15 grados, pruebas basicas en zona < 1 m² | preparado, no activado |
+| `LAB_MICRO_MOTION` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | preparado, no activado |
 | `LAB_MAPPED_NAV` | Nav2 real sobre mapa pequeno del laboratorio | futuro |
 
 El endpoint que refleja esto en la interfaz es:
@@ -199,18 +199,21 @@ La frontera tecnica completa entre mocks, contratos de voz y robot real esta en:
 docs/usuario/21_Contratos_mocks_y_robot_real.md
 ```
 
-## Zona fisica minima para manana
+## Zona fisica inicial para laboratorio
 
-Prepara una zona muy pequena y visible, no un circuito:
+Prepara una zona visible y sencilla, no un circuito complejo. El plan reserva un geofence manual de unos 3 x 3 m y empieza con una subzona central para los primeros movimientos.
 
 ```text
-Tamano inicial: 1.0 m x 1.0 m maximo
+Tamano inicial recomendado: 3.0 m x 3.0 m
+Subzona activa inicial: 1.2 m x 1.2 m alrededor del robot
 Inicio: robot centrado y parado
 Movimiento permitido inicialmente: ninguno
 Movimiento futuro: avance <= 0.20 m, retroceso <= 0.10 m, giro <= 15 grados
 Navegacion Nav2: no usar hasta mapa real
 Brazo D1: no mover hasta interfaz validada
 ```
+
+Si el laboratorio real ofrece mas espacio, no se improvisa: se mide el perimetro, se guarda el mapa, se actualiza `config/lab/go2_lab_micro_area.yaml` y solo entonces se pasa de micro-movimiento a `HARDWARE_MAPPED_LAB`. La simulacion grande no se copia ciegamente al robot real; sirve como gemelo de comportamiento y contrato, mientras el mapa fisico se adapta a lo que midan SLAM/odom/TF en la sala.
 
 Secuencia fisica recomendada:
 
@@ -220,7 +223,7 @@ Secuencia fisica recomendada:
 4. Comprobar camara/RViz/rosbag.
 5. Probar voz de solo lectura.
 6. Probar que `avanza 20 centimetros` se reconoce y se bloquea.
-7. Solo despues de revisar parada real con el profesor, plantear activar micro-movimiento en otro commit.
+7. Solo despues de revisar parada real con el profesor, plantear activar micro-movimiento dentro de la subzona central.
 
 ## Comandos: simulacion frente a robot real
 

@@ -289,6 +289,58 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     },
 ]
 
+SCENARIOS: dict[str, dict[str, Any]] = {
+    "lab_basic": {
+        "label": "Laboratorio basico",
+        "description": "Mapa pequeno y limpio para explicar voz, parada y navegacion simple.",
+        "station_keys": ["safe_zone", "inspection_station", "checkpoint_32"],
+        "interactable_keys": ["ball_orange", "bottle_green"],
+        "obstacle_short_labels": ["CAJA"],
+        "recommended_use": "presentacion inicial y regresion visual rapida",
+    },
+    "lab_semantic": {
+        "label": "Laboratorio semantico completo",
+        "description": "Escenario principal con zonas, objetos, obstaculos y rutas HRI.",
+        "station_keys": list(STATIONS.keys()),
+        "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
+        "obstacle_short_labels": [
+            str(item["short_label"]) for item in SEMANTIC_OBSTACLES
+        ],
+        "recommended_use": "demo principal con RViz, Gazebo, Nav2 y voz",
+    },
+    "lab_obstacles": {
+        "label": "Laboratorio de obstaculos",
+        "description": "Pasillos, columnas y esquina ciega para tensionar costmaps.",
+        "station_keys": ["safe_zone", "obstacle_labyrinth", "checkpoint_32"],
+        "interactable_keys": ["box_blue"],
+        "obstacle_short_labels": ["OBS-A", "OBS-B", "CIEGA", "PASILLO", "PASO-S"],
+        "recommended_use": "pruebas Nav2, geofence, recovery y parada",
+    },
+    "lab_interaction": {
+        "label": "Laboratorio de interaccion",
+        "description": "Objetos portables simples para conversacion e inspeccion.",
+        "station_keys": [
+            "safe_zone",
+            "inspection_station",
+            "pickup_station",
+            "yellow_target",
+        ],
+        "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
+        "obstacle_short_labels": ["CAJA"],
+        "recommended_use": "botella, pelota, caja, boton, ArUco y camaras mock",
+    },
+    "lab_stress": {
+        "label": "Laboratorio stress",
+        "description": "Escenario completo con objetivo encerrado y recuperacion esperada.",
+        "station_keys": list(STATIONS.keys()),
+        "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
+        "obstacle_short_labels": [
+            str(item["short_label"]) for item in SEMANTIC_OBSTACLES
+        ],
+        "recommended_use": "smokes severos, objetivo imposible y saturacion de ordenes",
+    },
+}
+
 
 def point_inside_geofence(x_m: float, y_m: float) -> bool:
     inside = False

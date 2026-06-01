@@ -250,11 +250,20 @@ def test_hardware_mode_accepts_audited_navigation_and_arm_when_flags_are_enabled
     nav = manager.handle_command(
         parser.parse("robot, ve al punto 32"), auto_confirm=True
     )
-    arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+    arm_single_confirm = manager.handle_command(
+        parser.parse("robot, abre pinza"), auto_confirm=True
+    )
+    arm = manager.handle_command(
+        parser.parse("robot, abre pinza"), confirmation_count=2
+    )
 
     assert nav.executed is True
     assert nav.execution["category"] == "locomotion"
     assert nav.execution["hardware_command_sent"] is False
+    assert arm_single_confirm.executed is False
+    assert arm_single_confirm.requires_confirmation is True
+    assert arm_single_confirm.required_confirmations == 2
+    assert arm_single_confirm.confirmations_provided == 1
     assert arm.executed is True
     assert arm.execution["category"] == "arm"
     assert arm.execution["hardware_command_sent"] is False
@@ -280,7 +289,9 @@ def test_hardware_full_lab_profile_alias_accepts_audited_final_actions(
     nav = manager.handle_command(
         parser.parse("robot, ve al punto 32"), auto_confirm=True
     )
-    arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+    arm = manager.handle_command(
+        parser.parse("robot, abre pinza"), confirmation_count=2
+    )
 
     assert move.executed is True
     assert move.execution["category"] == "locomotion"

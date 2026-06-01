@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.go2-real-adapter-contract-v2",
+  "version": "2026.06.go2-real-adapter-contract-v3",
   "status": "IMPLEMENTED_GATED_ADAPTER",
   "purpose": "Activation contract for the UnitreeRealRuntime strategy. The runtime is implemented, but every physical capability is enabled only by explicit environment flags and remains auditable.",
   "default_policy": {
@@ -40,7 +40,7 @@
         "turn_deg_max": 15,
         "linear_m_s_max": 0.12,
         "angular_rad_s_max": 0.25,
-        "physical_area": "clear supervised area smaller than 1 m x 1 m"
+        "physical_area": "marked supervised area around 3 m x 3 m; first micro-movement restricted to central 1.2 m x 1.2 m subzone"
       },
       "required_runtime_gates": [
         "physical_stop_path_validated",
@@ -151,7 +151,7 @@
       "id": "clear_micro_area_marked",
       "required": true,
       "validated": false,
-      "evidence": "Clear supervised physical area smaller than 1 m x 1 m."
+      "evidence": "Marked supervised area around 3 m x 3 m with central 1.2 m x 1.2 m first-test subzone."
     },
     {
       "id": "professor_present",

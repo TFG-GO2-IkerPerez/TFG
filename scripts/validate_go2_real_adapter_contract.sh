@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import yaml
+
 
 def expect(condition: bool, message: str) -> None:
     if not condition:
@@ -27,6 +29,9 @@ root = Path.cwd()
 contract = json.loads(
     (root / "config/lab/go2_real_adapter_contract.json").read_text(encoding="utf-8")
 )
+micro_area = yaml.safe_load(
+    (root / "config/lab/go2_lab_micro_area.yaml").read_text(encoding="utf-8")
+)["physical_area"]
 runtime_source = (
     root / "ros2_ws/src/core/task_manager/task_manager/runtime.py"
 ).read_text(encoding="utf-8")
@@ -40,6 +45,16 @@ expect(micro["control_publish"] == "depends_on_TFG_GO2_COMMAND_TRANSPORT", "micr
 expect(micro["limits"]["forward_m_max"] <= 0.2, "avance micro supera limite")
 expect(micro["limits"]["backward_m_max"] <= 0.1, "retroceso micro supera limite")
 expect(micro["limits"]["turn_deg_max"] <= 15, "giro micro supera limite")
+expect(micro_area["size_m"] == {"x": 3.0, "y": 3.0}, "area fisica inicial no es 3 x 3 m")
+expect(
+    micro_area["initial_active_subzone_m"]["x"] == 1.2
+    and micro_area["initial_active_subzone_m"]["y"] == 1.2,
+    "subzona central inicial no es 1.2 x 1.2 m",
+)
+expect(
+    micro_area["mapping_policy"]["mode"] == "adaptive_after_validation",
+    "politica de mapeado real no es adaptativa tras validacion",
+)
 gates = contract["activation_gates"]
 expect(gates, "faltan gates de activacion")
 expect(all(item["required"] for item in gates), "hay gate fisico no obligatorio")

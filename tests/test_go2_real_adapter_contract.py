@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_PATH = REPO_ROOT / "config/lab/go2_real_adapter_contract.json"
+MICRO_AREA_PATH = REPO_ROOT / "config/lab/go2_lab_micro_area.yaml"
 RUNTIME_PATH = REPO_ROOT / "ros2_ws/src/core/task_manager/task_manager/runtime.py"
 
 
@@ -13,9 +15,13 @@ def load_contract() -> dict[str, object]:
     return json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
 
 
+def load_micro_area() -> dict[str, object]:
+    return yaml.safe_load(MICRO_AREA_PATH.read_text(encoding="utf-8"))
+
+
 def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None:
     contract = load_contract()
-    assert contract["version"] == "2026.06.go2-real-adapter-contract-v2"
+    assert contract["version"] == "2026.06.go2-real-adapter-contract-v3"
     assert contract["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -56,6 +62,19 @@ def test_go2_real_adapter_contract_is_static_readiness_source_of_truth() -> None
     assert "/go2/front_camera/image_raw" in readonly_topics
     assert "/api/videohub/request" in control_candidates
     assert "/tfg/go2/high_level_command" in control_candidates
+
+
+def test_go2_micro_area_matches_initial_3x3_adaptive_lab_policy() -> None:
+    contract = load_contract()
+    micro_area = load_micro_area()["physical_area"]
+    assert micro_area["size_m"] == {"x": 3.0, "y": 3.0}
+    assert micro_area["initial_active_subzone_m"]["x"] == 1.2
+    assert micro_area["initial_active_subzone_m"]["y"] == 1.2
+    assert micro_area["mapping_policy"]["mode"] == "adaptive_after_validation"
+    assert (
+        "3 m x 3 m"
+        in contract["profiles"]["HARDWARE_MICRO_LAB"]["limits"]["physical_area"]
+    )
 
 
 def test_unitree_runtime_uses_gated_transport_not_direct_vendor_publishers() -> None:

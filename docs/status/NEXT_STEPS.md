@@ -77,7 +77,7 @@
 - host-only de camara Go2 preparado,
 - primera validacion real del camino nativo.
 - no activar movimiento desde voz hasta validar canal de parada real, adaptador Unitree y zona fisica despejada.
-- preparar una zona fisica marcada de maximo 1 m x 1 m; al principio solo camara, estado, snapshot, rosbag y bloqueo de micro-movimientos reconocidos.
+- preparar una zona fisica marcada de unos 3 x 3 m; al principio usar solo una subzona central despejada para camara, estado, snapshot, rosbag y bloqueo de micro-movimientos reconocidos.
 - mantener separadas las rutas: `SIMULATION` para Gazebo/Nav2 amplio, `HARDWARE_SAFE_LAB` para lectura real, `HARDWARE_MICRO_LAB` para 20 cm / 15 grados con flag explicito, `HARDWARE_MAPPED_LAB` para mapa real y `HARDWARE_ARM_LAB` para D1.
 
 ## Siguiente frontera tecnica tras esta simulacion

@@ -29,6 +29,7 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [32 Evaluacion usuarios no expertos](32_Evaluacion_usuarios_no_expertos.md): protocolo, guion y metricas para probar usabilidad HRI sin exigir robot fisico.
 - [33 Auditoria manual simulacion HRI](33_Auditoria_manual_simulacion_HRI.md): recorrido guiado para arrancar, observar y probar manualmente voz, Gazebo, RViz2, Nav2, seguridad y mocks sin robot fisico.
 - [34 Plan desarrollo final asistente HRI](34_Plan_desarrollo_final_asistente_HRI.md): fases completas hasta simulacion, Go2 seguro, micro-movimiento, navegacion real, vision, D1 y perfil full-lab.
+- [35 Baseline y regresion HRI](35_Baseline_y_regresion_HRI.md): base estable sin robot, checklist rapida, smokes profundos y politica de no mezclar simulacion con robot real.
 
 ## Entrega y defensa
 

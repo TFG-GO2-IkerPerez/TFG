@@ -1,14 +1,18 @@
-version: "2026.05.go2-lab-micro-area-v1"
+version: "2026.06.go2-lab-micro-area-v2"
 target_mode: "HARDWARE"
 default_profile: "HARDWARE_SAFE_LAB"
-description: "Zona fisica minima para primera sesion Go2 sin mapa real."
+description: "Zona fisica inicial para primera sesion Go2 sin mapa real; preparada para 3 x 3 m y ampliable tras mapear."
 
 physical_area:
   name: "zona_micro_pruebas"
   frame: "lab_manual"
   size_m:
-    x: 1.0
-    y: 1.0
+    x: 3.0
+    y: 3.0
+  initial_active_subzone_m:
+    x: 1.2
+    y: 1.2
+    rule: "Primeros micro-movimientos dentro de la subzona central; ampliar al area completa solo tras validar parada y odometria."
   origin:
     description: "Centro de la zona marcada con cinta; no equivale todavia a map."
     x_m: 0.0
@@ -16,11 +20,14 @@ physical_area:
     yaw_deg: 0.0
   geofence:
     polygon_m:
-      - [-0.50, -0.50]
-      - [0.50, -0.50]
-      - [0.50, 0.50]
-      - [-0.50, 0.50]
-    rule: "El robot no debe salir de esta zona durante las primeras pruebas."
+      - [-1.50, -1.50]
+      - [1.50, -1.50]
+      - [1.50, 1.50]
+      - [-1.50, 1.50]
+    rule: "El robot no debe salir del geofence manual de 3 x 3 m; al principio se usa solo la subzona central."
+  mapping_policy:
+    mode: "adaptive_after_validation"
+    rule: "Si el laboratorio real ofrece mas espacio, medir limites, guardar mapa y actualizar este poligono antes de activar navegacion real."
 
 phases:
   - id: "lab_readonly"

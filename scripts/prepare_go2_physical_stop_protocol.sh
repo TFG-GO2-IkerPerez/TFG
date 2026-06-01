@@ -25,7 +25,7 @@ Este documento NO habilita movimiento ni publica ROS.
 
 - [ ] Profesor presente.
 - [ ] Go2 reservado para la prueba compartida.
-- [ ] Area despejada y marcada, menor de 1 m x 1 m.
+- [ ] Area despejada y marcada de unos 3 x 3 m, con subzona central inicial.
 - [ ] Parada fisica/vendor identificada y al alcance.
 - [ ] Se demuestra la parada fisica/vendor sin movimiento enviado por software.
 - [ ] Bag read-only activa mediante `./scripts/go2_lab_day.sh record-readonly`.

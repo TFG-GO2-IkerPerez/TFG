@@ -114,7 +114,12 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
     parser = RuleIntentParser()
     manager = TaskManager()
     nav = manager.handle_command(parser.parse("robot, ve al punto 32"), auto_confirm=True)
-    arm = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+    arm_single = manager.handle_command(parser.parse("robot, abre pinza"), auto_confirm=True)
+    assert arm_single.executed is False, arm_single
+    assert arm_single.requires_confirmation is True, arm_single
+    assert arm_single.required_confirmations == 2, arm_single
+    assert arm_single.confirmations_provided == 1, arm_single
+    arm = manager.handle_command(parser.parse("robot, abre pinza"), confirmation_count=2)
     assert nav.executed is True, nav
     assert nav.execution["armed_flags"]["full"] is True, nav
     assert arm.executed is True, arm

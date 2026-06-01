@@ -1,5 +1,5 @@
 {
-  "version": "2026.05.go2-physical-stop-protocol-v1",
+  "version": "2026.06.go2-physical-stop-protocol-v2",
   "status": "DOCUMENTATION_ONLY_NO_COMMANDS",
   "purpose": "Supervised validation protocol required before implementing or enabling Go2 micro-movement publishers.",
   "safety_boundary": {
@@ -34,7 +34,7 @@
   "prerequisites": [
     "professor present",
     "shared Go2 reserved for supervised test",
-    "clear marked area smaller than 1 m x 1 m",
+    "marked supervised area around 3 m x 3 m with central 1.2 m x 1.2 m first-test subzone",
     "vendor physical stop identified and reachable",
     "rosbag observability active",
     "no large-route simulation command available in hardware profile"

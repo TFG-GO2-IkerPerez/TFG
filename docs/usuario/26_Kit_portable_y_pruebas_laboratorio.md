@@ -42,12 +42,13 @@ No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni 
 
 ## Preparacion fisica
 
-1. Marcar una zona de 1 m x 1 m con cinta visible.
-2. Colocar el Go2 parado, con espacio libre alrededor.
-3. Colocar solo un objeto cada vez dentro de la zona.
-4. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
-5. Abrir la consola `TFG Go2 Lab Voz Segura` o el launcher equivalente.
-6. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
+1. Marcar una zona de unos 3 x 3 m con cinta visible.
+2. Marcar una subzona central de 1.2 x 1.2 m para la primera prueba de micro-movimiento.
+3. Colocar el Go2 parado, con espacio libre alrededor.
+4. Colocar solo un objeto cada vez dentro de la zona, fuera de la trayectoria inicial.
+5. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
+6. Abrir la consola `TFG Go2 Lab Voz Segura` o el launcher equivalente.
+7. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
 7. Grabar rosbag si se van a conservar evidencias.
 
 ## Secuencia real segura inicial

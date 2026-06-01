@@ -20,7 +20,12 @@ class RosOrchestratorClient:
         self.language = language
 
     def submit_text_command(
-        self, *, text: str, source: str, auto_confirm: bool
+        self,
+        *,
+        text: str,
+        source: str,
+        auto_confirm: bool,
+        confirmation_count: int | None = None,
     ) -> dict[str, object]:
         if rclpy is None:
             raise RuntimeError(
@@ -41,6 +46,11 @@ class RosOrchestratorClient:
             request.text = text
             request.source = source
             request.auto_confirm = auto_confirm
+            request.confirmation_count = (
+                max(0, int(confirmation_count))
+                if confirmation_count is not None
+                else (1 if auto_confirm else 0)
+            )
 
             future = client.call_async(request)
             rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
@@ -67,6 +77,8 @@ class RosOrchestratorClient:
                     "parameters": parameters,
                     "confidence": None,
                     "requires_confirmation": response.requires_confirmation,
+                    "required_confirmations": response.required_confirmations,
+                    "confirmations_provided": response.confirmations_provided,
                     "source": source,
                     "matched_rule": None,
                 },
@@ -74,6 +86,8 @@ class RosOrchestratorClient:
                     "accepted": response.accepted,
                     "executed": response.executed,
                     "requires_confirmation": response.requires_confirmation,
+                    "required_confirmations": response.required_confirmations,
+                    "confirmations_provided": response.confirmations_provided,
                     "state_before": None,
                     "state_after": None,
                     "safety": None,

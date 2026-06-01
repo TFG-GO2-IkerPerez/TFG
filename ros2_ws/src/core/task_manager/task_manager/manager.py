@@ -21,6 +21,8 @@ class CommandOutcome(BaseModel):
     accepted: bool
     executed: bool
     requires_confirmation: bool
+    required_confirmations: int = 0
+    confirmations_provided: int = 0
     state_before: str
     state_after: str
     safety: SafetyDecision
@@ -52,16 +54,32 @@ class TaskManager:
         self.last_outcome: CommandOutcome | None = None
 
     def handle_command(
-        self, command: HighLevelCommand, *, auto_confirm: bool = False
+        self,
+        command: HighLevelCommand,
+        *,
+        auto_confirm: bool = False,
+        confirmation_count: int | None = None,
     ) -> CommandOutcome:
         state_before = self.state
         decision = self.safety_supervisor.evaluate(command)
+        confirmations_provided = (
+            int(confirmation_count)
+            if confirmation_count is not None
+            else (1 if auto_confirm else 0)
+        )
+        required_confirmations = (
+            int(decision.required_confirmations)
+            if decision.requires_confirmation
+            else 0
+        )
 
         if not decision.allowed:
             outcome = CommandOutcome(
                 accepted=False,
                 executed=False,
                 requires_confirmation=False,
+                required_confirmations=required_confirmations,
+                confirmations_provided=confirmations_provided,
                 state_before=state_before,
                 state_after=self.state,
                 safety=decision,
@@ -69,12 +87,17 @@ class TaskManager:
             self.last_outcome = outcome
             return outcome
 
-        if decision.requires_confirmation and not auto_confirm:
+        if (
+            decision.requires_confirmation
+            and confirmations_provided < required_confirmations
+        ):
             self.state = "awaiting_confirmation"
             outcome = CommandOutcome(
                 accepted=False,
                 executed=False,
                 requires_confirmation=True,
+                required_confirmations=required_confirmations,
+                confirmations_provided=confirmations_provided,
                 state_before=state_before,
                 state_after=self.state,
                 safety=decision,
@@ -92,6 +115,8 @@ class TaskManager:
                 accepted=False,
                 executed=False,
                 requires_confirmation=False,
+                required_confirmations=required_confirmations,
+                confirmations_provided=confirmations_provided,
                 state_before=state_before,
                 state_after=self.state,
                 safety=decision,
@@ -104,6 +129,8 @@ class TaskManager:
             accepted=True,
             executed=True,
             requires_confirmation=False,
+            required_confirmations=required_confirmations,
+            confirmations_provided=confirmations_provided,
             state_before=state_before,
             state_after=self.state,
             safety=decision,

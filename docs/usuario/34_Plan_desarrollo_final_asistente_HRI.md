@@ -30,6 +30,12 @@ El transporte real por defecto es `audit_log`: acepta la accion, genera evidenci
 
 Los perfiles finales pueden activarse directamente con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` o `HARDWARE_FULL_LAB`. Internamente siguen apareciendo como modo base `HARDWARE`, pero el `deployment_profile` documenta que capacidades quedan armadas. Esto evita depender de varias variables sueltas en una sesion de laboratorio avanzada.
 
+La matriz publica de acciones mantiene seis columnas obligatorias:
+`simulation`, `lab_safe`, `lab_micro`, `lab_mapped`, `lab_arm` y `lab_full`.
+El gate `/api/hri-contract-audit` falla si una accion nueva no declara esa
+madurez completa. Asi evitamos que una capacidad parezca lista para robot real
+solo porque ya funcione en Gazebo.
+
 ## Fase A. Simulacion entregable
 
 Objetivo: que cualquier demo sin robot muestre comportamiento real en ROS.
@@ -130,7 +136,7 @@ Condiciones:
 
 - profesor presente;
 - mando fisico/vendor controller disponible;
-- zona despejada menor a 1 m x 1 m;
+- zona marcada de unos 3 x 3 m, usando al principio solo una subzona central de 1.2 x 1.2 m;
 - parada fisica identificada;
 - host grabando logs y rosbag;
 - `TFG_GO2_REAL_MOTION_ENABLE=1`;

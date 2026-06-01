@@ -6,23 +6,33 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 echo "[TFG] Smoke generador de mundo semantico"
-python3 "$repo_root/tools/sim_world_generator.py" \
-  --sdf "$tmp_dir/tfg_demo_stations.sdf" \
-  --map-dir "$tmp_dir/maps" >/tmp/tfg_world_generator.log
+python3 "$repo_root/tools/sim_world_generator.py" --list-scenarios \
+  >"$tmp_dir/scenarios.json"
 
-xmllint --noout "$tmp_dir/tfg_demo_stations.sdf"
+for scenario in lab_basic lab_semantic lab_obstacles lab_interaction lab_stress; do
+  scenario_dir="$tmp_dir/$scenario"
+  mkdir -p "$scenario_dir"
+  python3 "$repo_root/tools/sim_world_generator.py" \
+    --scenario "$scenario" \
+    --sdf "$scenario_dir/tfg_demo_stations.sdf" \
+    --map-dir "$scenario_dir/maps" >>"$tmp_dir/tfg_world_generator.log"
+  xmllint --noout "$scenario_dir/tfg_demo_stations.sdf"
+  test -s "$scenario_dir/maps/tfg_semantic_demo.pgm"
+  test -s "$scenario_dir/maps/tfg_semantic_demo.yaml"
+  test -s "$scenario_dir/maps/tfg_semantic_demo_metadata.json"
+done
+
 xmllint --noout "$repo_root/config/gazebo/tfg_semantic_lab.world"
-test -s "$tmp_dir/maps/tfg_semantic_demo.pgm"
-test -s "$tmp_dir/maps/tfg_semantic_demo.yaml"
-test -s "$tmp_dir/maps/tfg_semantic_demo_metadata.json"
 
-METADATA="$tmp_dir/maps/tfg_semantic_demo_metadata.json" SDF="$tmp_dir/tfg_demo_stations.sdf" python3 - <<'PY'
+METADATA="$tmp_dir/lab_semantic/maps/tfg_semantic_demo_metadata.json" SDF="$tmp_dir/lab_semantic/tfg_demo_stations.sdf" python3 - <<'PY'
 import json
 import os
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 metadata = json.loads(Path(os.environ["METADATA"]).read_text(encoding="utf-8"))
+if metadata.get("scenario") != "lab_semantic":
+    raise SystemExit("[FAIL] El escenario por defecto del smoke no es lab_semantic.")
 stations = metadata.get("stations", {})
 obstacles = metadata.get("obstacles", [])
 interactables = metadata.get("interactable_objects", {})
@@ -62,6 +72,19 @@ print(
     f"[PASS] Mundo con {len(stations)} estaciones, {len(obstacles)} obstaculos, "
     f"{len(interactables)} objetos SDF locales y perimetro fisico alineado con geofence."
 )
+PY
+
+SCENARIOS_JSON="$tmp_dir/scenarios.json" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+scenarios = json.loads(Path(os.environ["SCENARIOS_JSON"]).read_text(encoding="utf-8"))
+required = {"lab_basic", "lab_semantic", "lab_obstacles", "lab_interaction", "lab_stress"}
+missing = sorted(required - set(scenarios))
+if missing:
+    raise SystemExit(f"[FAIL] Faltan escenarios versionados: {missing}")
+print(f"[PASS] Escenarios versionados: {', '.join(sorted(required))}")
 PY
 
 echo "[PASS] SDF y mapa semantico generables sin GUI."

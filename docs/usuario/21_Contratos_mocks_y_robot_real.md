@@ -29,7 +29,7 @@ La regla actual es simple: **el perfil por defecto no envia movimiento al robot 
 |---|---|---|---|---|---|
 | `SIMULATION` | Ubuntu, Gazebo, RViz, Nav2 | real en simulacion | mock ROS | mock ROS | operativo |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa | bloqueado | lectura real si hay topicos | bloqueado | operativo por defecto |
-| `HARDWARE_MICRO_LAB` | Go2 real en zona < 1 m x 1 m | habilitable con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_GO2_REAL_MOTION_ENABLE=1` | lectura + ArUco primero | bloqueado salvo perfil de brazo | implementado y auditado |
+| `HARDWARE_MICRO_LAB` | Go2 real en zona marcada de unos 3 x 3 m, con primera subzona central | habilitable con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_GO2_REAL_MOTION_ENABLE=1` | lectura + ArUco primero | bloqueado salvo perfil de brazo | implementado y auditado |
 | `HARDWARE_MAPPED_LAB` | Go2 real con mapa | habilitable con `TFG_TARGET_MODE=HARDWARE_MAPPED_LAB` o `TFG_GO2_REAL_NAV_ENABLE=1` | ArUco/camara real | bloqueado salvo perfil de brazo | implementado como contrato |
 | `HARDWARE_ARM_LAB` | Go2 + D1 real | base segun perfil | vision real si existe | habilitable con `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_GO2_REAL_ARM_ENABLE=1` | implementado como contrato |
 | `HARDWARE_FULL_LAB` | sesion final supervisada | habilitable con `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_GO2_REAL_FULL_ENABLE=1` | real | real | requiere supervision |
@@ -70,6 +70,7 @@ Ese smoke comprueba cuatro cosas:
 2. `HARDWARE_SAFE_LAB` permite estado/snapshot/parada logica y bloquea movimiento.
 3. `HARDWARE_MICRO_LAB` solo acepta micro-movimientos si `TFG_GO2_REAL_MOTION_ENABLE=1`; por defecto queda bloqueado.
 4. `HARDWARE_FULL_LAB` tambien puede activarse directamente con `TFG_TARGET_MODE=HARDWARE_FULL_LAB`; arma navegacion y brazo en modo auditado sin enviar hardware si el transporte sigue en `audit_log`.
+5. En `HARDWARE_FULL_LAB`, el movimiento base real sigue requiriendo confirmacion humana aunque la orden sea corta y este dentro de los limites de simulacion. El perfil completo no elimina la supervision: solo habilita la ruta final para sesiones controladas.
 
 Los perfiles directos (`TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB`, `HARDWARE_FULL_LAB`) son atajos para sesiones avanzadas. Siguen pasando por confirmacion humana, `SafetySupervisor`, `TaskManager` y `UnitreeRealRuntime`.
 
@@ -84,6 +85,18 @@ El gateway acepta una orden humana y devuelve una intencion estructurada antes d
 | Contrato publico | `GET /api/action-contract` | lista acciones, perfiles y ejemplos |
 | Plan real | `GET /api/lab-plan` | fases de laboratorio, marcadores y micro-movimientos bloqueados |
 | Parada logica | `POST /api/emergency-stop` | detiene la demo, resetea flujo y emite comando de seguridad auditado; no sustituye una parada fisica homologada |
+
+El servicio ROS `SubmitHighLevelCommand` ahora transporta `confirmation_count`
+ademas de `auto_confirm`. `auto_confirm=true` equivale a una confirmacion
+normal; las acciones de brazo real requieren `confirmation_count=2` y devuelven
+`required_confirmations=2` si el cliente intenta ejecutarlas con una sola.
+
+`/api/action-contract` expone para cada accion una matriz completa de perfiles:
+`simulation`, `lab_safe`, `lab_micro`, `lab_mapped`, `lab_arm` y
+`lab_full`. Esto permite diferenciar una accion ya operativa en Gazebo, una
+accion permitida solo en lectura, una accion habilitable como micro-movimiento,
+una accion dependiente de mapa real, una accion dependiente del D1/MoveIt y una
+accion del perfil final supervisado.
 
 En `HARDWARE_SAFE_LAB`, comandos como `avanza 20 centimetros` no deben salir como `unknown`: se reconocen, se muestran como micro-movimiento y se bloquean si no esta activo `TFG_GO2_REAL_MOTION_ENABLE=1`.
 

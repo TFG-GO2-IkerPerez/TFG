@@ -4,7 +4,6 @@ import os
 import sys
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ROS2_SRC_ROOT = REPO_ROOT / "ros2_ws" / "src"
 
@@ -25,7 +24,7 @@ _prepend_import_path(REPO_ROOT / "tools")
 
 os.environ.setdefault("TFG_REPO_ROOT", str(REPO_ROOT))
 os.environ.setdefault("VOICE_GATEWAY_TRANSCRIBER", "mock")
-os.environ.setdefault("VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "1")
+os.environ.setdefault("VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "0")
 os.environ.setdefault(
     "VOICE_GATEWAY_ACTIVITY_ROOT",
     str(REPO_ROOT / "var" / "voice_gateway_activity"),

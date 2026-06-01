@@ -26,8 +26,14 @@ HARDWARE_PROFILE_MODES = {
 class SafetyDecision(BaseModel):
     allowed: bool
     requires_confirmation: bool = False
+    required_confirmations: int = 0
     safety_level: str = "ok"
     reason: str | None = None
+
+    def __init__(self, **data: object) -> None:
+        super().__init__(**data)
+        if self.requires_confirmation and self.required_confirmations < 1:
+            object.__setattr__(self, "required_confirmations", 1)
 
 
 class SafetySupervisor:
@@ -128,11 +134,17 @@ class SafetySupervisor:
             return SafetyDecision(allowed=True)
 
         if command.target == CommandTarget.ARM:
+            required_confirmations = 2 if self.target_mode == "HARDWARE" else 1
             return SafetyDecision(
                 allowed=True,
                 requires_confirmation=True,
+                required_confirmations=required_confirmations,
                 safety_level="confirm",
-                reason="Las acciones del brazo requieren confirmacion humana.",
+                reason=(
+                    "Las acciones del brazo real requieren doble confirmacion humana."
+                    if required_confirmations == 2
+                    else "Las acciones del brazo requieren confirmacion humana."
+                ),
             )
 
         if command.action in {
@@ -215,7 +227,9 @@ class SafetySupervisor:
                     ),
                 )
             if self.real_full_enabled:
-                return self._evaluate_base_motion(command)
+                return self._require_hardware_motion_confirmation(
+                    self._evaluate_base_motion(command)
+                )
 
         if command.action in {CommandAction.TURN_LEFT, CommandAction.TURN_RIGHT}:
             degrees = float(command.parameters.get("degrees", 0.0))
@@ -242,7 +256,9 @@ class SafetySupervisor:
                     ),
                 )
             if self.real_full_enabled:
-                return self._evaluate_base_motion(command)
+                return self._require_hardware_motion_confirmation(
+                    self._evaluate_base_motion(command)
+                )
 
         if command.action in {
             CommandAction.GO_TO_POSE,
@@ -284,10 +300,11 @@ class SafetySupervisor:
                 return SafetyDecision(
                     allowed=True,
                     requires_confirmation=True,
+                    required_confirmations=2,
                     safety_level="confirm",
                     reason=(
                         "Brazo real habilitado por perfil hardware. Requiere interfaz "
-                        "D1/MoveIt validada y confirmacion humana."
+                        "D1/MoveIt validada y doble confirmacion humana."
                     ),
                 )
             return SafetyDecision(
@@ -424,6 +441,21 @@ class SafetySupervisor:
             requires_confirmation=True,
             safety_level="confirm",
             reason="La navegacion autonoma requiere confirmacion humana.",
+        )
+
+    def _require_hardware_motion_confirmation(
+        self, decision: SafetyDecision
+    ) -> SafetyDecision:
+        if not decision.allowed:
+            return decision
+        return SafetyDecision(
+            allowed=True,
+            requires_confirmation=True,
+            safety_level="confirm",
+            reason=(
+                "Movimiento real en HARDWARE_FULL_LAB habilitado, pero requiere "
+                "confirmacion humana, zona despejada y parada fisica disponible."
+            ),
         )
 
     def _point_inside_geofence(self, x_m: float, y_m: float) -> bool:

@@ -215,6 +215,12 @@ def mock_hri_input_main() -> None:  # pragma: no cover - integration-tested in D
     parser.add_argument("--source", default="mock_hri_input")
     parser.add_argument("--auto-confirm", action="store_true")
     parser.add_argument(
+        "--confirmation-count",
+        type=int,
+        default=None,
+        help="Numero explicito de confirmaciones humanas aportadas.",
+    )
+    parser.add_argument(
         "--service-name",
         default="/hri/submit_high_level_command",
         help="Nombre del servicio ROS 2 a invocar.",
@@ -235,6 +241,11 @@ def mock_hri_input_main() -> None:  # pragma: no cover - integration-tested in D
         request.text = args.text
         request.source = args.source
         request.auto_confirm = bool(args.auto_confirm)
+        request.confirmation_count = (
+            max(0, int(args.confirmation_count))
+            if args.confirmation_count is not None
+            else (1 if args.auto_confirm else 0)
+        )
 
         future = client.call_async(request)
         rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
@@ -248,6 +259,8 @@ def mock_hri_input_main() -> None:  # pragma: no cover - integration-tested in D
                     "accepted": response.accepted,
                     "executed": response.executed,
                     "requires_confirmation": response.requires_confirmation,
+                    "required_confirmations": response.required_confirmations,
+                    "confirmations_provided": response.confirmations_provided,
                     "action": response.action,
                     "target": response.target,
                     "normalized_text": response.normalized_text,

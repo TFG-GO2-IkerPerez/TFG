@@ -33,6 +33,7 @@ from .tts import TTSService
 class TextCommandRequest(BaseModel):
     text: str
     auto_confirm: bool = False
+    confirmation_count: int | None = None
     source: str = "text"
 
 
@@ -66,6 +67,7 @@ class DialogueExecuteRequest(BaseModel):
     session_id: str = "default"
     expected_command_text: str
     explicit_confirm: bool = False
+    double_confirm: bool = False
     source: str = "dialogue_handoff"
 
 
@@ -379,6 +381,86 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     },
 }
 
+PROFILE_MATRIX_KEYS: tuple[str, ...] = (
+    "simulation",
+    "lab_safe",
+    "lab_micro",
+    "lab_mapped",
+    "lab_arm",
+    "lab_full",
+)
+
+READ_ONLY_ACTIONS = {"stop", "report_status", "take_snapshot"}
+BASE_MOTION_ACTIONS = {"move_forward", "move_backward", "turn_left", "turn_right"}
+NAVIGATION_ACTIONS = {
+    "go_to_pose",
+    "return_home",
+    "go_to_charging_station",
+    "patrol_route",
+    "patrol_hazardous_zones",
+    "explore_environment",
+    "approach_marker",
+    "inspect_marker",
+    "find_visual_target",
+    "inspect_hazard_zone",
+}
+ARM_ACTIONS = {
+    "pick_marker_object",
+    "arm_ready",
+    "arm_stow",
+    "gripper_open",
+    "gripper_close",
+}
+
+
+def _complete_action_profile(action: str, profiles: dict[str, str]) -> dict[str, str]:
+    completed = {
+        "simulation": profiles.get("simulation", "no documentado"),
+        "lab_safe": profiles.get("lab_safe", "bloqueado por defecto"),
+        "lab_micro": profiles.get("lab_micro", "bloqueado salvo perfil fisico"),
+        "lab_mapped": profiles.get("lab_mapped", "pendiente de mapa real"),
+        "lab_arm": profiles.get("lab_arm", "pendiente de contrato D1/MoveIt"),
+        "lab_full": profiles.get("lab_full", "perfil final supervisado con audit_log"),
+    }
+    if action in READ_ONLY_ACTIONS:
+        completed["lab_mapped"] = profiles.get("lab_mapped", "permitido")
+        completed["lab_arm"] = profiles.get("lab_arm", "permitido")
+        completed["lab_full"] = profiles.get(
+            "lab_full", "permitido; no requiere movimiento fisico"
+        )
+    elif action in BASE_MOTION_ACTIONS:
+        completed["lab_mapped"] = profiles.get(
+            "lab_mapped",
+            "permitido solo como movimiento acotado si mapa/geofence no lo contradicen",
+        )
+        completed["lab_arm"] = profiles.get(
+            "lab_arm", "igual que lab_micro; el brazo no amplia movimiento base"
+        )
+        completed["lab_full"] = profiles.get(
+            "lab_full", "habilitable con confirmacion y velocity clamp real"
+        )
+    elif action in NAVIGATION_ACTIONS:
+        completed["lab_mapped"] = profiles.get(
+            "lab_mapped", "habilitable con mapa real, TF, costmaps y geofence"
+        )
+        completed["lab_arm"] = profiles.get(
+            "lab_arm", "bloqueado salvo que tambien exista perfil de mapa real"
+        )
+        completed["lab_full"] = profiles.get(
+            "lab_full", "habilitable con mapa real y supervision humana"
+        )
+    elif action in ARM_ACTIONS:
+        completed["lab_mapped"] = profiles.get(
+            "lab_mapped", "bloqueado salvo D1/MoveIt real validado"
+        )
+        completed["lab_arm"] = profiles.get(
+            "lab_arm", "habilitable con D1/MoveIt real, limites y parada validada"
+        )
+        completed["lab_full"] = profiles.get(
+            "lab_full", "habilitable con D1/MoveIt, geofence y supervision"
+        )
+    return completed
+
 
 CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
     {
@@ -554,9 +636,17 @@ LAB_REAL_PLAN: dict[str, object] = {
     "config_path": "config/lab/go2_lab_micro_area.yaml",
     "physical_area": {
         "name": "zona_micro_pruebas",
-        "size_m": {"x": 1.0, "y": 1.0},
+        "size_m": {"x": 3.0, "y": 3.0},
+        "initial_active_subzone_m": {"x": 1.2, "y": 1.2},
         "start_pose": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
-        "geofence_rule": "no salir de la zona marcada con cinta hasta mapear y validar parada real",
+        "geofence_rule": (
+            "no salir del geofence manual de 3 x 3 m; primeros micro-movimientos "
+            "solo en la subzona central hasta validar parada, odometria y espacio"
+        ),
+        "mapping_policy": (
+            "adaptativo: si el laboratorio permite mas espacio, medir limites, "
+            "guardar mapa y actualizar geofence antes de activar navegacion real"
+        ),
     },
     "phases": [
         {
@@ -578,7 +668,7 @@ LAB_REAL_PLAN: dict[str, object] = {
             "entry_conditions": [
                 "profesor presente",
                 "canal real de parada validado",
-                "zona fisica despejada y marcada",
+                "zona fisica despejada y marcada de unos 3 x 3 m",
                 "adaptador Unitree revisado",
                 "rosbag grabando /tf /odom /cmd_vel y estado",
                 "TFG_GO2_REAL_MOTION_ENABLE=1",
@@ -710,7 +800,7 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
             "checks": [
                 "profesor presente",
                 "parada real validada",
-                "zona 1m x 1m despejada",
+                "zona 3m x 3m despejada y subzona central marcada",
                 "rosbag grabando",
                 "adaptador Unitree revisado",
                 "TFG_GO2_REAL_MOTION_ENABLE=1 si se decide probar",
@@ -1021,21 +1111,30 @@ def _current_deployment_profile() -> str:
     return "HARDWARE_SAFE_LAB"
 
 
+def _request_confirmation_count(
+    *, auto_confirm: bool, confirmation_count: int | None = None
+) -> int:
+    if confirmation_count is not None:
+        return max(0, int(confirmation_count))
+    return 1 if auto_confirm else 0
+
+
 def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
     enriched: list[dict[str, object]] = []
     for item in ACTION_CONTRACT:
         action = str(item["action"])
+        base_profiles = LAB_ACTION_PROFILES.get(
+            action,
+            {
+                "simulation": "no documentado",
+                "lab_safe": "bloqueado",
+                "lab_micro": "requiere perfil hardware explicito",
+            },
+        )
         enriched.append(
             {
                 **item,
-                "profiles": LAB_ACTION_PROFILES.get(
-                    action,
-                    {
-                        "simulation": "no documentado",
-                        "lab_safe": "bloqueado",
-                        "lab_micro": "requiere flag hardware explicito",
-                    },
-                ),
+                "profiles": _complete_action_profile(action, base_profiles),
             }
         )
     return tuple(enriched)
@@ -1144,7 +1243,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                     "forward_m": 0.20,
                     "backward_m": 0.10,
                     "turn_deg": 15,
-                    "area": "zona fisica despejada menor de 1 m x 1 m",
+                    "area": "zona fisica marcada de 3 x 3 m; primera prueba en subzona central 1.2 x 1.2 m",
                 },
                 "required_before_enable": [
                     "parada real probada",
@@ -1523,9 +1622,8 @@ def _hri_contract_audit(
         else {}
     )
     profile_summary: dict[str, dict[str, int]] = {
-        "simulation": {"available": 0, "pending": 0, "blocked": 0, "documented": 0},
-        "lab_safe": {"available": 0, "pending": 0, "blocked": 0, "documented": 0},
-        "lab_micro": {"available": 0, "pending": 0, "blocked": 0, "documented": 0},
+        profile_name: {"available": 0, "pending": 0, "blocked": 0, "documented": 0}
+        for profile_name in PROFILE_MATRIX_KEYS
     }
     audited_actions: list[dict[str, object]] = []
     for action in actions:
@@ -1637,10 +1735,11 @@ def _hri_contract_audit(
 
     missing_objects = sorted(set(objects) - covered_objects)
     missing_contingencies = sorted(set(contingencies) - covered_contingencies)
+    required_profiles = set(PROFILE_MATRIX_KEYS)
     readiness_checks = {
-        "every_action_has_profile": all(
+        "every_action_has_full_profile_matrix": all(
             isinstance(item.get("profiles"), dict)
-            and {"simulation", "lab_safe", "lab_micro"} <= set(item["profiles"])
+            and required_profiles <= set(item["profiles"])
             for item in actions
         ),
         "every_action_has_example": all(item.get("examples") for item in actions),
@@ -1676,8 +1775,9 @@ def _hri_contract_audit(
                 1
                 for item in actions
                 if isinstance(item.get("profiles"), dict)
-                and {"simulation", "lab_safe", "lab_micro"} <= set(item["profiles"])
+                and required_profiles <= set(item["profiles"])
             ),
+            "required_profiles": sorted(required_profiles),
             "objects_with_contact_blocks": contact_blocked_count,
             "action_groups_present": sorted(set(closed_groups)),
             "action_groups_missing": sorted(required_groups - set(closed_groups)),
@@ -2089,6 +2189,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             TextCommandRequest(
                 text=expected,
                 auto_confirm=True,
+                confirmation_count=2 if request.double_confirm else 1,
                 source=request.source,
             )
         )
@@ -2403,6 +2504,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     text=request.text,
                     source=request.source,
                     auto_confirm=request.auto_confirm,
+                    confirmation_count=_request_confirmation_count(
+                        auto_confirm=request.auto_confirm,
+                        confirmation_count=request.confirmation_count,
+                    ),
                 )
                 execution_seconds = perf_counter() - execution_started_at
             except RuntimeError as exc:
@@ -2467,7 +2572,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parsing_seconds = perf_counter() - parsing_started_at
         execution_started_at = perf_counter()
         outcome = task_manager.handle_command(
-            command, auto_confirm=request.auto_confirm
+            command,
+            auto_confirm=request.auto_confirm,
+            confirmation_count=_request_confirmation_count(
+                auto_confirm=request.auto_confirm,
+                confirmation_count=request.confirmation_count,
+            ),
         )
         execution_seconds = perf_counter() - execution_started_at
         payload = {
@@ -2532,6 +2642,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     text=stop_text,
                     source=source,
                     auto_confirm=True,
+                    confirmation_count=1,
                 )
                 execution_seconds = perf_counter() - execution_started_at
             except RuntimeError as exc:
@@ -2678,6 +2789,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def audio_command(
         audio: Annotated[UploadFile, File()],
         auto_confirm: Annotated[bool, Form()] = False,
+        confirmation_count: Annotated[int | None, Form()] = None,
         mock_transcript: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
         command_id = build_command_id()
@@ -2736,6 +2848,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     text=transcription.transcript,
                     source="audio",
                     auto_confirm=auto_confirm,
+                    confirmation_count=_request_confirmation_count(
+                        auto_confirm=auto_confirm,
+                        confirmation_count=confirmation_count,
+                    ),
                 )
                 execution_seconds = perf_counter() - execution_started_at
             except RuntimeError as exc:
@@ -2808,7 +2924,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         command = parser.parse(transcription.transcript, source="audio")
         parsing_seconds = perf_counter() - parsing_started_at
         execution_started_at = perf_counter()
-        outcome = task_manager.handle_command(command, auto_confirm=auto_confirm)
+        outcome = task_manager.handle_command(
+            command,
+            auto_confirm=auto_confirm,
+            confirmation_count=_request_confirmation_count(
+                auto_confirm=auto_confirm,
+                confirmation_count=confirmation_count,
+            ),
+        )
         execution_seconds = perf_counter() - execution_started_at
         payload = {
             "transcription": _dump_model(transcription),

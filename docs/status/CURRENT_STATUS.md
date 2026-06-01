@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-31**.
+Estado revisado el **2026-06-01**.
 
 ## Resumen ejecutivo
 
@@ -42,12 +42,13 @@ Estado revisado el **2026-05-31**.
 - el lanzador de simulacion valida que TurtleBot3 publique `/odom` y que Gazebo este suscrito a `/cmd_vel` antes de declarar la demo lista,
 - escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, laberinto y obstaculos fisicos; vista `config/rviz/voice_nav2_sim_demo.rviz`,
 - mundo base `config/gazebo/tfg_semantic_lab.world` y mapa Nav2 oficial `config/maps/tfg_semantic_demo.yaml`, alineados con las paredes del geofence y corredores de escape,
+- `tools/sim_world_generator.py` ya genera escenarios versionados sin GUI: `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` y `lab_stress`; el default publico sigue siendo `lab_semantic`,
 - etiquetas RViz compactas y elevadas para evitar solapes; los nombres largos quedan en `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`,
 - perfil RViz automatico para renderer software `config/rviz/voice_nav2_sim_demo_software.rviz`, con camaras mock visibles y sin mapas raster incompatibles con `llvmpipe`,
 - smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,
 - smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
 - smoke `smoke_voice_nav2_action_catalog.sh` para auditar todas las acciones permitidas de `/api/action-contract`,
-- smoke `smoke_tfg_semantic_world.sh` para validar que el escenario SDF y el mapa semantico se generan sin GUI,
+- smoke `smoke_tfg_semantic_world.sh` para validar que los escenarios SDF y mapas semanticos se generan sin GUI,
 - smoke `smoke_voice_nav2_stress.sh` para verificar geofence, abort prioritario, saturacion de ordenes, objetivo encerrado, tipos ROS estandar y `rosbag2`,
 - preflight de TurtleBot3 endurecido: acepta `/odom` por publisher activo y `/cmd_vel` por subscriber activo para evitar falsos negativos de `ros2 topic echo` durante discovery DDS lento,
 - endpoint de entorno vivo `/api/environment` + `/api/update-environment` visible en la demo web,
@@ -69,6 +70,7 @@ Estado revisado el **2026-05-31**.
 - el grafo HRI ya cubre objetos generales de laboratorio: caja, persona y obstaculo, con bloqueos explicitos para transporte sin D1, foto/seguimiento sin consentimiento y empuje de obstaculos,
 - endpoint `/api/assistant-capabilities` anadido como matriz viva de capacidades: cruza grupos HRI, acciones ROS, perfiles `SIMULATION/HARDWARE` y affordances por objeto,
 - smoke rapido `scripts/smoke_hri_baseline.sh` anadido para congelar la base HRI sin arrancar Gazebo/Docker: valida contrato, grafo formal, capacidades, dialogo y bloqueo de hardware seguro,
+- `scripts/smoke_hri_baseline.sh` ahora imprime progreso por paso, duracion, timeout configurable con `TFG_SMOKE_STEP_TIMEOUT` y logs bajo `var/baseline_smoke/`, evitando smokes silenciosos o aparentemente colgados,
 - `recomiendame una tarea` ya responde segun perfil activo: en simulacion propone tareas visuales/Nav2 y en `HARDWARE_SAFE_LAB` recomienda solo observabilidad, snapshot, rosbag y parada,
 - `config/hri/proactive_assistant_graph.json` ya expone los estados formales del supergrafo HRI (`asking_goal`, `understanding_task`, `object_reached`, `recovering`, `emergency_stopped`, etc.) con alias a los estados operativos estables y un `formal_state_model` validado por tests,
 - el dialogo ya distingue preguntas de capacidades y recomendaciones sobre objetos concretos: `que hago con la botella` usa affordances de botella y no cae en recomendacion generica,
@@ -84,7 +86,7 @@ Estado revisado el **2026-05-31**.
 - el dialogo entiende peticiones de alternativas (`que alternativas seguras tengo`, `que puedo hacer ahora`) y responde con opciones seguras segun objeto activo o bloqueo de emergencia,
 - la sesion HRI ya mantiene `active_task` y `recent_tasks`: una tarea como `busca la botella verde` queda viva, un seguimiento como `empujala` reutiliza el contexto y un `cancela` cierra la tarea como `cancelled`,
 - cada turno expone `semantic_frame`: frame cerrado con intencion, objeto, accion solicitada, si requiere movimiento/contacto/percepcion, riesgo y contrato de ejecucion; esto permite explicar que el runtime no depende de un LLM controlador,
-- `/api/hri-contract-audit` expone una auditoria viva de acciones por perfil (`SIMULATION`, `lab_safe`, `lab_micro`), matriz de affordances por objeto y cobertura de ejemplos/perfiles,
+- `/api/hri-contract-audit` expone una auditoria viva de acciones por matriz completa de perfiles (`simulation`, `lab_safe`, `lab_micro`, `lab_mapped`, `lab_arm`, `lab_full`), matriz de affordances por objeto y cobertura de ejemplos/perfiles,
 - la auditoria HRI ya cubre tambien los grupos cerrados del grafo (`conversation`, `read_only`, `base_motion`, `perception`, `manipulation`, `safety`) y detecta referencias fantasma,
 - `/api/lab-interaction-kit` expone el kit fisico portable recomendado para laboratorio real: objetos, clase HRI, fase de uso, comandos de voz, acciones iniciales y acciones futuras tras validacion,
 - `/api/lab-session-checklist` expone la sesion Go2 real guiada por fases: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento habilitable con flag,
@@ -97,10 +99,15 @@ Estado revisado el **2026-05-31**.
 - `DialogueManager` limita sesiones activas, caduca contexto inactivo y candidatos antiguos, conserva locks de seguridad hasta reset explicito y expone telemetria agregada en `/api/dialogue-session-health`; `smoke_hri_session_lifecycle.sh` valida la politica sin robot,
 - `config/hri/non_expert_utterance_corpus.json` separa evaluacion linguistica de playbooks funcionales; `smoke_hri_utterance_eval.sh` exige tasa `1.0` y genera un informe JSON fuera del repo,
 - `validate_hri_offline_release.sh` agrupa contratos JSON, `git diff --check`, suite Python, baseline HRI y TTS en un unico gate sin robot ni GUI; deja logs y resumen JSON/TXT bajo `var/hri_offline_release/`,
+- `validate_hri_offline_release.sh` ya no lanza `pytest tests -q` a ciegas: usa scope rapido por defecto, salida `-vv`, `--maxfail=1`, `--durations=20`, `TFG_RELEASE_PYTEST_TIMEOUT` y `TFG_RELEASE_STEP_TIMEOUT` para evitar ejecuciones silenciosas o colgadas; `TFG_RELEASE_PYTEST_SCOPE=all` queda disponible para auditoria completa,
+- los tests del gateway quedan forzados por defecto a modo offline (`VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0`); `test_voice_gateway_api.py` completo se ha medido en Windows con 61 tests en ~4 s, evitando ejecuciones de 40+ min por heredar modo ROS,
 - `go2_lab_day.sh session` exige el gate HRI offline antes de preflight Ethernet/CycloneDDS, readiness real read-only y panel seguro; `run_go2_lab_safe_voice.sh` tambien lo ejecuta por defecto si se invoca directamente,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
 - `scripts/smoke_lab_voice_cheatsheet.sh` valida que las frases de laboratorio seguro, bloqueadas y solo-simulacion siguen alineadas con el parser y `SafetySupervisor`,
 - `scripts/smoke_runtime_contract.sh` valida sin robot los perfiles `SIMULATION`, `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y `HARDWARE_FULL_LAB`; los perfiles finales se pueden activar por flags o directamente con `TFG_TARGET_MODE=HARDWARE_FULL_LAB`, y el runtime acepta comandos auditados sin enviar hardware por defecto,
+- `HARDWARE_FULL_LAB` arma capacidades finales para sesiones supervisadas, pero el `SafetySupervisor` sigue exigiendo confirmacion humana para movimiento base real incluso cuando la distancia sea corta y pase los limites de simulacion,
+- el contrato ROS `SubmitHighLevelCommand` transporta `confirmation_count` y los resultados devuelven `required_confirmations`/`confirmations_provided`; el brazo real requiere doble confirmacion y una unica confirmacion queda pendiente por politica,
+- la zona real inicial del Go2 pasa a un geofence manual de unos 3 x 3 m, con subzona central de 1.2 x 1.2 m para los primeros micro-movimientos; si el laboratorio permite mas espacio, se mide y se actualiza el mapa/geofence antes de activar navegacion real,
 - `scripts/go2_lab_day.sh` unifica la jornada real en subcomandos seguros: `prepare`, `rehearsal`, `assets`, `preflight`, `static-readiness`, `voice`, `session`, `status` y `stop`,
 - las recomendaciones proactivas (`que puedes hacer`, `recomiendame una tarea`) ya priorizan objetos simples del kit portable (`cubo blando`, `pelota`, `cono`) frente a tareas amplias de simulacion,
 - las referencias ambiguas (`eso`, `alli`, `cogelo`, `haz algo con eso`) ya pasan a clarificacion segura antes de cualquier accion fisica: el asistente pide objeto/color/marcador/zona y ofrece foto o etiqueta,
@@ -113,6 +120,8 @@ Estado revisado el **2026-05-31**.
 - `/api/dialogue-playbooks` expone ese banco para que la interfaz o herramientas de presentacion puedan listar conversaciones soportadas sin leer archivos internos,
 - la consola `/demo` muestra las conversaciones probadas y permite cargar la primera frase de cada playbook en el flujo de previsualizacion,
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
+- `/demo` incorpora modo presentacion local para compartir pantalla con menos ruido: conserva voz, decision, seguridad, runtime, capacidades y comandos criticos,
+- `/demo` incorpora selector visible de perfil (`SIMULATION`, `LAB_SAFE`, `LAB_MICRO`, `HARDWARE`) como filtro/lectura operativa; no cambia variables de entorno ni habilita hardware por si mismo,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,
 - repositorio publico endurecido para revision externa: `.gitignore` bloquea tooling privado de IA/caches locales, `AGENTS.md` deja de formar parte del arbol versionado y `scripts/audit_public_repo.sh` queda como auditoria previa a invitar profesores,

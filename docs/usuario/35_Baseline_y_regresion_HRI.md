@@ -1,0 +1,132 @@
+# Baseline y regresion HRI sin robot
+
+Estado: **2026-06-01**.
+
+## Objetivo
+
+Este documento congela la base minima que debe seguir funcionando antes de
+aceptar cambios en el asistente HRI. La fase no toca el Go2 real: valida voz,
+contratos, grafo conversacional, seguridad, simulacion y ruta sim-to-real en
+modo auditado.
+
+## Baseline estable
+
+La baseline actual incluye:
+
+- FastAPI Voice Gateway con panel `/demo`;
+- ASR `mock` para smokes y `faster-whisper` para microfono local;
+- TTS local por navegador y Piper como backend offline recomendado;
+- ROS2 Humble con CycloneDDS;
+- Gazebo + TurtleBot3 + Nav2 + RViz2;
+- mapa semantico oficial `tfg_semantic_lab.world` + `tfg_semantic_demo.yaml`;
+- camaras, ArUco y brazo D1 como mocks ROS sustituibles;
+- `SafetySupervisor` con geofence, velocity clamp, parada extrema y perfiles;
+- `TaskManager` con runtime inyectable;
+- contrato sim-to-real separado en `simulation`, `lab_safe`, `lab_micro`,
+  `lab_mapped`, `lab_arm` y `lab_full`;
+- adaptador Go2 real en `audit_log` por defecto, sin publicar hardware.
+
+## Regresion rapida obligatoria
+
+Antes de tocar UI, grafo, parser, seguridad o contratos:
+
+```bash
+./scripts/smoke_hri_baseline.sh
+```
+
+El script imprime cada paso con `INICIO/PASS/FAIL`, duracion y ruta de log. No
+debe quedarse silencioso durante minutos. Los logs quedan en:
+
+```text
+var/baseline_smoke/YYYYMMDD-HHMMSS/
+```
+
+Cada subprueba tiene timeout por defecto de 180 segundos. Se puede ajustar:
+
+```bash
+TFG_SMOKE_STEP_TIMEOUT=300 ./scripts/smoke_hri_baseline.sh
+```
+
+Si falla, se corrige el primer fallo antes de lanzar Gazebo o robot real.
+
+## Checklist manual corta
+
+En Ubuntu local, para revisar que la demo visual sigue siendo presentable:
+
+```bash
+./scripts/run_voice_nav2_demo.sh --backend whisper
+```
+
+Luego comprobar:
+
+1. La web `/demo` abre y muestra modo activo, estado, texto reconocido e
+   intencion.
+2. El boton rojo de parada extrema esta visible.
+3. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` se ve en la parte alta
+   y marca el runtime activo sin cambiar variables de entorno.
+4. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
+   reunion: deja voz, decision, seguridad, runtime, capacidades y comandos.
+5. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
+6. Gazebo carga el laboratorio semantico.
+7. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
+8. `robot, para` detiene el robot.
+9. `robot, busca la pelota naranja` genera una tarea permitida.
+10. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
+11. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
+12. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
+
+## Tests profundos
+
+Cuando se cambie navegacion, mapas o seguridad:
+
+```bash
+./scripts/smoke_voice_nav2_motion.sh
+./scripts/smoke_voice_nav2_contract.sh
+./scripts/smoke_voice_nav2_action_catalog.sh
+./scripts/smoke_voice_nav2_stress.sh
+```
+
+Cuando se cambie lenguaje, grafo o affordances:
+
+```bash
+./scripts/smoke_hri_dialogue_scenarios.sh
+./scripts/smoke_hri_dialogue_playbooks.sh
+./scripts/smoke_hri_coverage_matrix.sh
+./scripts/smoke_hri_utterance_eval.sh
+```
+
+Para cierre offline completo sin robot ni GUI:
+
+```bash
+./scripts/validate_hri_offline_release.sh
+```
+
+Ese gate usa por defecto una suite Python acotada y visible, no un `pytest`
+silencioso de todo el repositorio. Ajustes utiles:
+
+```bash
+TFG_RELEASE_PYTEST_TIMEOUT=600 ./scripts/validate_hri_offline_release.sh
+TFG_RELEASE_PYTEST_SCOPE=all ./scripts/validate_hri_offline_release.sh
+```
+
+## Politica de robot real
+
+Esta baseline no habilita movimiento real. Para Go2:
+
+- `HARDWARE_SAFE_LAB` es lectura, camara, rosbag, dialogo y parada logica;
+- `HARDWARE_MICRO_LAB` exige activacion explicita presencial;
+- `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y `HARDWARE_FULL_LAB` son perfiles
+  implementados como contrato, no permiso automatico para publicar al robot;
+- `HARDWARE_FULL_LAB` tambien exige confirmacion humana para movimiento base
+  real; no hereda los permisos sin confirmacion de la simulacion;
+- el transporte por defecto sigue siendo `audit_log`.
+
+## Criterio de aceptacion
+
+Un cambio queda aceptado solo si:
+
+- `smoke_hri_baseline.sh` pasa;
+- `git diff --check` pasa;
+- la documentacion publica afectada queda actualizada;
+- no introduce dependencia de LLM para controlar ROS;
+- no mezcla rutas grandes de Gazebo con el perfil real seguro del Go2.
