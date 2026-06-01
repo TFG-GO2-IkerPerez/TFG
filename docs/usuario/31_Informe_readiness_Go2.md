@@ -46,3 +46,9 @@ activation_effect=none
 Si algun dia todos los gates presenciales pasan, el informe puede cambiar a
 `BLOCKED_PENDING_VALIDATED_ADAPTER`: eso no activa movimiento, solo indica que
 ya se puede revisar la implementacion del adaptador real.
+
+Incluso despues de esa revision, `UnitreeRealRuntime` solo permite
+`ros2_topic` si se exportan `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`,
+`TFG_GO2_GATE_REPORT_PATH=<report_latest.json>` y
+`TFG_GO2_COMMAND_TOPIC=/tfg/go2/high_level_command`. El informe no autoriza
+publicacion directa a topics vendor.

@@ -395,7 +395,8 @@ Condiciones:
 - adaptador Unitree revisado;
 - logs activos.
 - `TFG_GO2_REAL_MOTION_ENABLE=1`;
-- `TFG_GO2_COMMAND_TRANSPORT=audit_log` durante ensayo y `ros2_topic` solo con puente validado.
+- `TFG_GO2_COMMAND_TRANSPORT=audit_log` durante ensayo;
+- `ros2_topic` solo tras validar bridge, exportar `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, apuntar `TFG_GO2_GATE_REPORT_PATH` al informe presencial completo y conservar `/tfg/go2/high_level_command` como bridge fijo.
 
 Acciones:
 

@@ -26,7 +26,7 @@ No hay un LLM controlando ROS. Si se usa un modelo externo en el futuro, queda l
 | `HARDWARE_ARM_LAB` | brazo D1 real | contrato implementado | `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_ARM_ENABLE=1` |
 | `HARDWARE_FULL_LAB` | perfil final supervisado | contrato implementado | `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_FULL_ENABLE=1` |
 
-El transporte real por defecto es `audit_log`: acepta la accion, genera evidencia JSONL y no envia hardware. La publicacion ROS real exige `TFG_GO2_COMMAND_TRANSPORT=ros2_topic` y un puente revisado con profesores.
+El transporte real por defecto es `audit_log`: acepta la accion, genera evidencia JSONL y no envia hardware. La publicacion ROS real exige simultaneamente `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, `TFG_GO2_GATE_REPORT_PATH` con todos los gates presenciales en `PASS`, el bridge fijo `/tfg/go2/high_level_command` y una capa puente revisada con profesores. El runtime rechaza topics vendor directos.
 
 Los perfiles finales pueden activarse directamente con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` o `HARDWARE_FULL_LAB`. Internamente siguen apareciendo como modo base `HARDWARE`, pero el `deployment_profile` documenta que capacidades quedan armadas. Esto evita depender de varias variables sueltas en una sesion de laboratorio avanzada.
 
@@ -141,7 +141,7 @@ Condiciones:
 - host grabando logs y rosbag;
 - `TFG_GO2_REAL_MOTION_ENABLE=1`;
 - transporte `audit_log` para ensayo;
-- `ros2_topic` solo cuando el puente este validado.
+- `ros2_topic` solo cuando el puente este validado y existan flag supervisado e informe presencial completo.
 
 Acciones:
 
@@ -214,17 +214,24 @@ Activacion:
 export TFG_TARGET_MODE=HARDWARE
 export TFG_GO2_REAL_FULL_ENABLE=1
 export TFG_GO2_COMMAND_TRANSPORT=ros2_topic
+export TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/<sesion>/report_latest.json"
+export TFG_GO2_COMMAND_TOPIC=/tfg/go2/high_level_command
 ```
 
 Este perfil solo debe usarse cuando existan:
 
 - puente Go2 validado;
+- gates presenciales completos en el informe indicado;
 - parada fisica homologada;
 - mapa real;
 - geofence real;
 - vision basica estable;
 - contrato D1 estable;
 - logs y rosbag activos.
+
+La publicacion sale siempre por `/tfg/go2/high_level_command`. El runtime no
+permite sustituir ese bridge por un topic vendor directo.
 
 ## Auditoria diaria
 
