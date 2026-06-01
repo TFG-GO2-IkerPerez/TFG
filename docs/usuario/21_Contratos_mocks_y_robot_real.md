@@ -21,7 +21,7 @@ Voz / texto
        HARDWARE_FULL_LAB: perfil final supervisado
 ```
 
-La regla actual es simple: **el perfil por defecto no envia movimiento al robot real**. El adaptador real ya existe, pero solo se arma con variables de entorno explicitas, confirmacion del usuario y transporte auditado. Manana se empieza por observabilidad, camara, rosbag y contrato de voz; los micro-movimientos se prueban solo si se decide activarlos presencialmente.
+La regla actual es simple: **el perfil por defecto no envia movimiento al robot real**. El adaptador real ya existe, pero solo se arma con variables de entorno explicitas, confirmacion del usuario y transporte auditado. El transporte `ros2_topic` exige ademas autorizacion supervisada, informe presencial completo y el topic puente fijo `/tfg/go2/high_level_command`; no acepta topics vendor directos. Manana se empieza por observabilidad, camara, rosbag y contrato de voz; los micro-movimientos se prueban solo si se decide activarlos presencialmente.
 
 ## Modos de despliegue
 
@@ -140,7 +140,7 @@ Interpretacion correcta:
 - RViz no mueve el robot por si mismo; solo visualiza. El boton "2D Nav Goal" solo seria movimiento real si existe Nav2 real, mapa, TF, costmaps y adaptador activo.
 - `rqt` sirve para inspeccionar grafo/topicos/servicios. No se debe usar para publicar movimiento real salvo prueba guiada por profesor.
 
-La clase `UnitreeRealRuntime` ya es el punto de inyeccion real. Por defecto usa transporte `audit_log`: acepta la orden, registra un JSONL en `var/go2_real_commands/commands.jsonl` y no envia hardware. Para publicar hacia ROS se requiere `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, flags del perfil real y una capa puente revisada con profesores.
+La clase `UnitreeRealRuntime` ya es el punto de inyeccion real. Por defecto usa transporte `audit_log`: acepta la orden, registra un JSONL en `var/go2_real_commands/commands.jsonl` y no envia hardware. Para publicar hacia ROS se requiere `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, flags del perfil real, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, un `TFG_GO2_GATE_REPORT_PATH` completo y una capa puente revisada con profesores. El runtime solo publica envelopes JSON sobre `/tfg/go2/high_level_command`; nunca publica directamente sobre `/api/sport/request`, `/arm_Command` u otros topics vendor.
 
 ## Contratos de vision
 
@@ -244,7 +244,18 @@ export TFG_GO2_REAL_MOTION_ENABLE=1
 export TFG_GO2_COMMAND_TRANSPORT=audit_log  # por defecto: no publica hardware
 ```
 
-Para una prueba puente real futura se cambiaria el transporte a `ros2_topic` solo cuando el topic y tipo esten validados.
+Para una prueba puente real futura se cambia el transporte a `ros2_topic` solo cuando el bridge host y sus gates esten validados:
+
+```bash
+export TFG_GO2_COMMAND_TRANSPORT=ros2_topic
+export TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/<sesion>/report_latest.json"
+export TFG_GO2_COMMAND_TOPIC=/tfg/go2/high_level_command
+```
+
+El informe no activa nada por si mismo. La publicacion exige las cinco
+condiciones simultaneas: perfil fisico, transporte `ros2_topic`, flag
+supervisado, informe con todos los gates en `PASS` y topic bridge fijo.
 
 ## Checklist de manana
 

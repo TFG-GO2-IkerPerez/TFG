@@ -60,6 +60,23 @@ Aunque todos figuren en `PASS`, el resultado solo habilita una revision de
 implementacion. `publish_control` sigue siendo `false`: el adaptador validado,
 la parada real y sus smokes forman una fase posterior separada.
 
+## Activacion posterior del bridge host
+
+El informe presencial no publica nada por si mismo. Cuando el bridge Unitree
+host-only haya sido revisado con profesores, `UnitreeRealRuntime` exige todas
+estas condiciones para emitir un envelope ROS:
+
+```bash
+export TFG_GO2_COMMAND_TRANSPORT=ros2_topic
+export TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/<sesion>/report_latest.json"
+export TFG_GO2_COMMAND_TOPIC=/tfg/go2/high_level_command
+```
+
+El runtime valida que todos los gates obligatorios esten en `PASS` y solo
+acepta `/tfg/go2/high_level_command`. No permite publicar directamente a
+`/api/sport/request`, `/arm_Command` ni otros topics vendor.
+
 ## Evidencia local
 
 Los registros quedan bajo:

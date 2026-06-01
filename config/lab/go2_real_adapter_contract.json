@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.go2-real-adapter-contract-v3",
+  "version": "2026.06.go2-real-adapter-contract-v4",
   "status": "IMPLEMENTED_GATED_ADAPTER",
   "purpose": "Activation contract for the UnitreeRealRuntime strategy. The runtime is implemented, but every physical capability is enabled only by explicit environment flags and remains auditable.",
   "default_policy": {
@@ -94,6 +94,11 @@
         "description": "Publish a JSON command envelope as std_msgs/msg/String to TFG_GO2_COMMAND_TOPIC for a supervised Unitree bridge.",
         "default_topic": "/tfg/go2/high_level_command",
         "default_msg_type": "std_msgs/msg/String",
+        "required_env": {
+          "TFG_GO2_ALLOW_SUPERVISED_PUBLISH": "1",
+          "TFG_GO2_GATE_REPORT_PATH": "existing report_latest.json with every required gate in PASS"
+        },
+        "topic_policy": "Only /tfg/go2/high_level_command is accepted. Direct vendor topics are forbidden.",
         "hardware_command_sent": true
       }
     }
@@ -165,6 +170,6 @@
     "dialogue_changes_required": false,
     "safety_supervisor_changes_required": false,
     "external_llm_may_publish_ros": false,
-    "bridge_contract": "UnitreeRealRuntime emits a versioned JSON command envelope; a supervised bridge maps it to vendor topics."
+    "bridge_contract": "UnitreeRealRuntime emits a versioned JSON command envelope only to /tfg/go2/high_level_command after explicit supervised publish enablement and a complete physical gate report; a separately reviewed bridge maps it to vendor topics."
   }
 }

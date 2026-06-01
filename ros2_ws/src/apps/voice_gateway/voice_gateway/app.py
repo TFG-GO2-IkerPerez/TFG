@@ -1088,6 +1088,14 @@ def _go2_command_transport() -> str:
     return os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log").strip()
 
 
+def _go2_supervised_publish_enabled() -> bool:
+    return _env_flag("TFG_GO2_ALLOW_SUPERVISED_PUBLISH")
+
+
+def _go2_gate_report_path() -> str:
+    return os.getenv("TFG_GO2_GATE_REPORT_PATH", "").strip()
+
+
 def _current_deployment_profile() -> str:
     raw_mode = _raw_target_mode()
     if raw_mode in {
@@ -1166,6 +1174,10 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 "TFG_GO2_REAL_ARM_ENABLE": "1" if real_arm_enabled else "0",
                 "TFG_GO2_REAL_FULL_ENABLE": "1" if real_full_enabled else "0",
                 "TFG_GO2_COMMAND_TRANSPORT": _go2_command_transport(),
+                "TFG_GO2_ALLOW_SUPERVISED_PUBLISH": (
+                    "1" if _go2_supervised_publish_enabled() else "0"
+                ),
+                "TFG_GO2_GATE_REPORT_PATH": _go2_gate_report_path(),
             },
             "rule": (
                 "TFG_TARGET_MODE=HARDWARE selecciona UnitreeRealRuntime; "
@@ -1189,6 +1201,11 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 "enabled_when_TFG_GO2_REAL_ARM_ENABLE_is_1_and_D1_MoveIt_contract_is_validated"
             ),
             "command_transport": _go2_command_transport(),
+            "supervised_publish_gate": (
+                "ros2_topic requires TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1, "
+                "TFG_GO2_GATE_REPORT_PATH with every physical gate in PASS and "
+                "the fixed /tfg/go2/high_level_command bridge topic"
+            ),
         },
         "interfaces": {
             "simulation": {
@@ -1230,7 +1247,8 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 "policy": (
                     "Los topicos candidatos no se publican desde HRI hasta tener "
                     "contrato real, parada homologada y prueba con profesor; el "
-                    "runtime queda preparado para emitir por audit_log o ros2_topic."
+                    "runtime queda preparado para emitir por audit_log o por "
+                    "ros2_topic solo con gate supervisado e informe presencial completo."
                 ),
             },
             "hardware_micro_lab": {

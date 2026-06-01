@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -301,3 +302,97 @@ def test_hardware_full_lab_profile_alias_accepts_audited_final_actions(
     assert arm.executed is True
     assert arm.execution["category"] == "arm"
     assert arm.execution["hardware_command_sent"] is False
+
+
+def _write_complete_go2_gate_report(path: Path) -> None:
+    gate_ids = (
+        "vendor_control_contract_reviewed",
+        "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
+        "professor_present",
+    )
+    path.write_text(
+        json.dumps(
+            {
+                "version": "2026.05.go2-gate-report-v1",
+                "all_required_evidence_passed": True,
+                "control_publish_remains_disabled": True,
+                "activation_effect": "none",
+                "gates": [
+                    {"id": gate_id, "required": True, "status": "PASS"}
+                    for gate_id in gate_ids
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_hardware_ros2_topic_transport_rejects_publish_without_supervised_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import UnitreeRealRuntime
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    runtime = UnitreeRealRuntime()
+
+    with pytest.raises(RuntimeError, match="TFG_GO2_ALLOW_SUPERVISED_PUBLISH"):
+        runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
+
+
+def test_hardware_ros2_topic_transport_rejects_direct_vendor_topic(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import UnitreeRealRuntime
+
+    report_path = tmp_path / "report_latest.json"
+    _write_complete_go2_gate_report(report_path)
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
+    monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
+    monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
+    monkeypatch.setenv("TFG_GO2_COMMAND_TOPIC", "/api/sport/request")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    runtime = UnitreeRealRuntime()
+
+    with pytest.raises(RuntimeError, match="bridge fijo"):
+        runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
+
+
+def test_hardware_ros2_topic_transport_accepts_fixed_bridge_after_supervised_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import GO2_BRIDGE_TOPIC, UnitreeRealRuntime
+
+    report_path = tmp_path / "report_latest.json"
+    _write_complete_go2_gate_report(report_path)
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str], **_: object) -> None:
+        commands.append(command)
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
+    monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
+    monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    monkeypatch.setattr("task_manager.runtime.subprocess.run", fake_run)
+    runtime = UnitreeRealRuntime()
+
+    result = runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
+
+    assert result["hardware_command_sent"] is True
+    assert commands
+    assert GO2_BRIDGE_TOPIC in commands[0]

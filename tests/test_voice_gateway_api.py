@@ -365,6 +365,9 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     assert payload["deployment_profile"] == "SIMULATION"
     assert payload["safety_boundary"]["external_llm_may_publish_ros"] is False
     assert payload["safety_boundary"]["hardware_motion_default"] == "blocked"
+    assert "TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1" in (
+        payload["safety_boundary"]["supervised_publish_gate"]
+    )
     assert (
         payload["interfaces"]["hardware_safe_lab"]["runtime"]
         == "UnitreeRealRuntime gated read-only profile"
@@ -458,13 +461,19 @@ def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.go2-real-adapter-contract-v3"
+    assert payload["version"] == "2026.06.go2-real-adapter-contract-v4"
     assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert payload["default_policy"]["publish_control"] is False
     assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
     assert (
         payload["profiles"]["HARDWARE_MICRO_LAB"]["enabled_by"]
         == "TFG_GO2_REAL_MOTION_ENABLE=1"
+    )
+    assert (
+        payload["command_transport"]["options"]["ros2_topic"]["required_env"][
+            "TFG_GO2_ALLOW_SUPERVISED_PUBLISH"
+        ]
+        == "1"
     )
     assert not any(item["validated"] for item in payload["activation_gates"])
 

@@ -14,6 +14,7 @@ fi
 "$python_bin" - <<'PY'
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -22,6 +23,8 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 from intent_parser import RuleIntentParser
 from task_manager import TaskManager
+from task_manager import runtime as runtime_module
+from task_manager.runtime import GO2_BRIDGE_TOPIC, UnitreeRealRuntime
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
 
@@ -125,6 +128,69 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
     assert arm.executed is True, arm
     assert arm.execution["category"] == "arm", arm
     print("[PASS] HARDWARE_FULL_LAB directo arma navegacion y brazo en audit_log.")
+
+    os.environ["TFG_TARGET_MODE"] = "HARDWARE_MICRO_LAB"
+    os.environ["TFG_GO2_COMMAND_TRANSPORT"] = "ros2_topic"
+    os.environ.pop("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", None)
+    os.environ.pop("TFG_GO2_GATE_REPORT_PATH", None)
+    os.environ.pop("TFG_GO2_COMMAND_TOPIC", None)
+    guarded_runtime = UnitreeRealRuntime()
+    try:
+        guarded_runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
+    except RuntimeError as exc:
+        assert "TFG_GO2_ALLOW_SUPERVISED_PUBLISH" in str(exc), exc
+    else:
+        raise AssertionError("ros2_topic publico sin gate supervisado")
+    print("[PASS] ros2_topic queda bloqueado sin flag e informe presencial.")
+
+    gate_report_path = tmp / "gate_report_latest.json"
+    gate_report_path.write_text(
+        json.dumps(
+            {
+                "version": "2026.05.go2-gate-report-v1",
+                "all_required_evidence_passed": True,
+                "control_publish_remains_disabled": True,
+                "activation_effect": "none",
+                "gates": [
+                    {"id": gate_id, "required": True, "status": "PASS"}
+                    for gate_id in (
+                        "vendor_control_contract_reviewed",
+                        "physical_stop_path_validated",
+                        "rosbag_observability_active",
+                        "clear_micro_area_marked",
+                        "professor_present",
+                    )
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.environ["TFG_GO2_ALLOW_SUPERVISED_PUBLISH"] = "1"
+    os.environ["TFG_GO2_GATE_REPORT_PATH"] = str(gate_report_path)
+    os.environ["TFG_GO2_COMMAND_TOPIC"] = "/api/sport/request"
+    guarded_runtime = UnitreeRealRuntime()
+    try:
+        guarded_runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
+    except RuntimeError as exc:
+        assert "bridge fijo" in str(exc), exc
+    else:
+        raise AssertionError("runtime publico directamente a topic vendor")
+    print("[PASS] ros2_topic rechaza topics vendor directos.")
+
+    published_commands: list[list[str]] = []
+
+    def fake_run(command: list[str], **_: object) -> None:
+        published_commands.append(command)
+
+    os.environ["TFG_GO2_COMMAND_TOPIC"] = GO2_BRIDGE_TOPIC
+    runtime_module.subprocess.run = fake_run
+    supervised_runtime = UnitreeRealRuntime()
+    published = supervised_runtime.execute_locomotion_gait(
+        "move_forward", {"distance_m": 0.2}
+    )
+    assert published["hardware_command_sent"] is True, published
+    assert published_commands and GO2_BRIDGE_TOPIC in published_commands[0]
+    print("[PASS] ros2_topic solo acepta bridge fijo tras gates supervisados.")
 
 print("[PASS] contrato runtime sim-to-real verificado sin robot real.")
 PY

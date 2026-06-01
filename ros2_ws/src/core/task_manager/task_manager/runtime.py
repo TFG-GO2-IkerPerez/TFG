@@ -17,6 +17,15 @@ HARDWARE_PROFILE_MODES = {
     "HARDWARE_ARM_LAB",
     "HARDWARE_FULL_LAB",
 }
+GO2_BRIDGE_TOPIC = "/tfg/go2/high_level_command"
+GO2_BRIDGE_MSG_TYPE = "std_msgs/msg/String"
+REQUIRED_SUPERVISED_GATE_IDS = {
+    "vendor_control_contract_reviewed",
+    "physical_stop_path_validated",
+    "rosbag_observability_active",
+    "clear_micro_area_marked",
+    "professor_present",
+}
 
 
 class IPlatformRuntime(Protocol):
@@ -73,10 +82,19 @@ class UnitreeRealRuntime:
             command_transport or os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
         ).strip()
         self.command_topic = command_topic or os.getenv(
-            "TFG_GO2_COMMAND_TOPIC", "/tfg/go2/high_level_command"
+            "TFG_GO2_COMMAND_TOPIC", GO2_BRIDGE_TOPIC
         )
         self.command_msg_type = command_msg_type or os.getenv(
-            "TFG_GO2_COMMAND_MSG_TYPE", "std_msgs/msg/String"
+            "TFG_GO2_COMMAND_MSG_TYPE", GO2_BRIDGE_MSG_TYPE
+        )
+        self.supervised_publish_enabled = _env_flag(
+            "TFG_GO2_ALLOW_SUPERVISED_PUBLISH"
+        )
+        raw_gate_report_path = os.getenv("TFG_GO2_GATE_REPORT_PATH", "").strip()
+        self.gate_report_path = (
+            Path(raw_gate_report_path).expanduser().resolve()
+            if raw_gate_report_path
+            else None
         )
         repo_root = _find_repo_root()
         self.audit_log_path = (
@@ -166,6 +184,7 @@ class UnitreeRealRuntime:
             "command_topic": self.command_topic,
             "command_msg_type": self.command_msg_type,
             "audit_log_path": str(self.audit_log_path),
+            "supervised_publish_gate": self._supervised_publish_gate_status(),
             "real_motion_enabled": self.real_motion_enabled,
             "real_micro_motion_enabled": self.real_motion_enabled,
             "real_navigation_enabled": self.real_navigation_enabled,
@@ -244,7 +263,8 @@ class UnitreeRealRuntime:
             handle.write("\n")
 
     def _publish_ros2_string(self, record: dict[str, object]) -> None:
-        if self.command_msg_type != "std_msgs/msg/String":
+        self._require_supervised_publish_gate()
+        if self.command_msg_type != GO2_BRIDGE_MSG_TYPE:
             raise RuntimeError(
                 "Solo se soporta publicacion generica std_msgs/msg/String desde "
                 "UnitreeRealRuntime. Un bridge Unitree especifico debe consumir "
@@ -264,6 +284,90 @@ class UnitreeRealRuntime:
             check=True,
             timeout=float(os.getenv("TFG_GO2_COMMAND_TIMEOUT_SECONDS", "5")),
         )
+
+    def _require_supervised_publish_gate(self) -> None:
+        status = self._supervised_publish_gate_status()
+        if not status["allowed"]:
+            raise RuntimeError(
+                "Publicacion ROS2 Go2 bloqueada por gate supervisado: "
+                f"{status['reason']}"
+            )
+
+    def _supervised_publish_gate_status(self) -> dict[str, object]:
+        if self.command_transport != "ros2_topic":
+            return {
+                "allowed": False,
+                "required": False,
+                "reason": "El transporte audit_log no publica ROS2.",
+                "report_path": str(self.gate_report_path or ""),
+            }
+        if not self.supervised_publish_enabled:
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": "Falta TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1.",
+                "report_path": str(self.gate_report_path or ""),
+            }
+        if self.command_topic != GO2_BRIDGE_TOPIC:
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": (
+                    f"TFG_GO2_COMMAND_TOPIC debe ser el bridge fijo {GO2_BRIDGE_TOPIC}; "
+                    "no se permiten topics vendor directos."
+                ),
+                "report_path": str(self.gate_report_path or ""),
+            }
+        if not self.gate_report_path or not self.gate_report_path.is_file():
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": "Falta TFG_GO2_GATE_REPORT_PATH con informe presencial existente.",
+                "report_path": str(self.gate_report_path or ""),
+            }
+        try:
+            report = json.loads(self.gate_report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": f"No se pudo leer el informe presencial: {exc}.",
+                "report_path": str(self.gate_report_path),
+            }
+        if (
+            report.get("version") != "2026.05.go2-gate-report-v1"
+            or report.get("activation_effect") != "none"
+            or report.get("control_publish_remains_disabled") is not True
+        ):
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": "El informe presencial no cumple el contrato append-only esperado.",
+                "report_path": str(self.gate_report_path),
+            }
+        gates = {
+            str(item.get("id")): str(item.get("status"))
+            for item in report.get("gates", [])
+            if isinstance(item, dict)
+        }
+        missing = sorted(
+            gate_id
+            for gate_id in REQUIRED_SUPERVISED_GATE_IDS
+            if gates.get(gate_id) != "PASS"
+        )
+        if report.get("all_required_evidence_passed") is not True or missing:
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": f"Gates presenciales incompletos: {missing}.",
+                "report_path": str(self.gate_report_path),
+            }
+        return {
+            "allowed": True,
+            "required": True,
+            "reason": "Flag supervisado e informe presencial completo validados.",
+            "report_path": str(self.gate_report_path),
+        }
 
     def _any_real_control_enabled(self) -> bool:
         return (

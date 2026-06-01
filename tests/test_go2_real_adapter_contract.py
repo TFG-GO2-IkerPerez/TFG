@@ -21,7 +21,7 @@ def load_micro_area() -> dict[str, object]:
 
 def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None:
     contract = load_contract()
-    assert contract["version"] == "2026.06.go2-real-adapter-contract-v3"
+    assert contract["version"] == "2026.06.go2-real-adapter-contract-v4"
     assert contract["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -78,9 +78,15 @@ def test_go2_micro_area_matches_initial_3x3_adaptive_lab_policy() -> None:
 
 
 def test_unitree_runtime_uses_gated_transport_not_direct_vendor_publishers() -> None:
+    contract = load_contract()
+    ros2_transport = contract["command_transport"]["options"]["ros2_topic"]
     runtime_source = RUNTIME_PATH.read_text(encoding="utf-8")
+    assert ros2_transport["required_env"]["TFG_GO2_ALLOW_SUPERVISED_PUBLISH"] == "1"
+    assert "Only /tfg/go2/high_level_command" in ros2_transport["topic_policy"]
     assert "class UnitreeRealRuntime" in runtime_source
     assert "TFG_GO2_COMMAND_TRANSPORT" in runtime_source
+    assert "TFG_GO2_ALLOW_SUPERVISED_PUBLISH" in runtime_source
+    assert "TFG_GO2_GATE_REPORT_PATH" in runtime_source
     assert "/tfg/go2/high_level_command" in runtime_source
     assert "rclpy" not in runtime_source
     assert "/api/sport/request" not in runtime_source

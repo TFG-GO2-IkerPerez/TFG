@@ -37,6 +37,7 @@ runtime_source = (
 ).read_text(encoding="utf-8")
 
 expect(contract["status"] == "IMPLEMENTED_GATED_ADAPTER", "estado real no es adaptador gated implementado")
+expect(contract["version"] == "2026.06.go2-real-adapter-contract-v4", "version contrato Go2 inesperada")
 expect(contract["default_policy"]["publish_control"] is False, "control real habilitado por defecto")
 expect(contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False, "safe lab publica control")
 micro = contract["profiles"]["HARDWARE_MICRO_LAB"]
@@ -70,8 +71,19 @@ expect(all(item.startswith("/") for item in control_candidates), "hay candidato 
 expect("/go2/front_camera/image_raw" in readonly_topics, "falta bridge host-only de camara")
 expect("/api/videohub/request" in control_candidates, "falta videohub como candidato no autorizado")
 expect("/tfg/go2/high_level_command" in control_candidates, "falta topico puente TFG Go2")
+ros2_transport = contract["command_transport"]["options"]["ros2_topic"]
+expect(
+    ros2_transport["required_env"]["TFG_GO2_ALLOW_SUPERVISED_PUBLISH"] == "1",
+    "ros2_topic no exige autorizacion supervisada",
+)
+expect(
+    "Only /tfg/go2/high_level_command" in ros2_transport["topic_policy"],
+    "ros2_topic no restringe el bridge fijo",
+)
 expect("class UnitreeRealRuntime" in runtime_source, "falta runtime protegido")
 expect("TFG_GO2_COMMAND_TRANSPORT" in runtime_source, "runtime no expone transporte gated")
+expect("TFG_GO2_ALLOW_SUPERVISED_PUBLISH" in runtime_source, "runtime no exige flag de publish supervisado")
+expect("TFG_GO2_GATE_REPORT_PATH" in runtime_source, "runtime no exige informe de gates presencial")
 expect("rclpy" not in runtime_source, "runtime real no debe incluir publisher ROS directo")
 
 print("[PASS] contrato Go2 real gated: lectura por defecto y perfiles fisicos activables por flags")
