@@ -78,3 +78,8 @@ print(
     f"{len(coverage['covered_contingencies'])} contingencias con cobertura"
 )
 PY
+
+"$python_bin" tools/export_hri_contract_audit.py --check \
+  --output-dir "$repo_root/var/reports/hri_contract_audit"
+printf '[PASS] evidencia exportada: %s\n' \
+  "$repo_root/var/reports/hri_contract_audit/latest.md"

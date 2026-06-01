@@ -35,6 +35,24 @@ Ese endpoint devuelve:
 
 La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz; y que ningun grupo cerrado del grafo apunte a una accion fantasma.
 
+Para defensa, revision o CI tambien existe exportacion offline sin abrir ROS ni GUI:
+
+```bash
+python tools/export_hri_contract_audit.py --check
+```
+
+La salida queda en:
+
+```text
+var/reports/hri_contract_audit/latest.json
+var/reports/hri_contract_audit/latest.md
+```
+
+El JSON conserva los payloads completos de `/api/action-contract`,
+`/api/hri-contract-audit` y `/api/assistant-capabilities`. El Markdown resume la
+matriz de perfiles por accion y la matriz de affordances por objeto para poder
+ensenarla sin depender del navegador.
+
 El catalogo no presupone que el laboratorio tenga objetos especiales. La fase real se plantea como un **kit portable de interaccion** que se puede llevar al laboratorio de robotica: pelota, cubo blando/espuma, cono o baliza, botella vacia, caja ligera, vaso/taza vacio, herramienta visible y marcadores ArUco. Cada objeto entra en una clase cerrada con affordances conocidas antes de permitir movimiento o contacto.
 
 | Objeto | Permitido | Bloqueado |
@@ -215,3 +233,7 @@ Comandos principales:
 ```
 
 El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas, que cada ejemplo se parsea y se ejecuta contra el gateway ROS, y que las acciones visuales parten de una zona segura alcanzada por Nav2. El smoke de stress exige retorno fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que un objetivo encerrado falle limpiamente.
+
+`smoke_hri_coverage_matrix.sh` genera ademas el informe offline de contrato en
+`var/reports/hri_contract_audit/latest.md`, de forma que cada ejecucion deja una
+evidencia humana y maquina-legible de acciones, perfiles y objetos.

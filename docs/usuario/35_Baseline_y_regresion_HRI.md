@@ -95,6 +95,19 @@ Cuando se cambie lenguaje, grafo o affordances:
 ./scripts/smoke_hri_utterance_eval.sh
 ```
 
+`smoke_hri_coverage_matrix.sh` tambien exporta una evidencia offline de la
+matriz cerrada de acciones, perfiles y affordances:
+
+```text
+var/reports/hri_contract_audit/latest.json
+var/reports/hri_contract_audit/latest.md
+```
+
+Ese informe se puede abrir antes de una reunion para demostrar que el sistema no
+depende de un LLM operativo ni de decisiones improvisadas: todas las acciones
+ejecutables tienen ejemplos, perfiles y adapter, y cada objeto tiene acciones
+permitidas/bloqueadas.
+
 Para cierre offline completo sin robot ni GUI:
 
 ```bash
