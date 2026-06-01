@@ -20,7 +20,7 @@ GEOFENCE_BOUNDS = {
 STATIONS: dict[str, dict[str, Any]] = {
     "inspection_station": {
         "label": "Estacion 23 - Inspeccion critica",
-        "short_label": "Z23\nInspeccion",
+        "short_label": "Z23\nINS",
         "zone_type": "inspection",
         "x_m": 1.0,
         "y_m": 2.0,
@@ -32,7 +32,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "pickup_station": {
         "label": "Muestra A1 - Recogida mock",
-        "short_label": "A1\nMuestra",
+        "short_label": "A1\nMUE",
         "zone_type": "pickup",
         "x_m": -0.4,
         "y_m": 1.2,
@@ -44,7 +44,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "charging_station": {
         "label": "Zona de Carga Bateria",
-        "short_label": "BAT\nCarga",
+        "short_label": "BAT\nCARGA",
         "zone_type": "charging",
         "x_m": -1.5,
         "y_m": -1.2,
@@ -56,7 +56,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "safe_zone": {
         "label": "Zona Segura / Inicio",
-        "short_label": "SAFE\nInicio",
+        "short_label": "SAFE\nBASE",
         "zone_type": "safe",
         "x_m": -2.0,
         "y_m": -0.5,
@@ -67,7 +67,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "hazard_dump": {
         "label": "Vertido HAZ-5 - Material peligroso",
-        "short_label": "HAZ-5\nVertido",
+        "short_label": "HAZ5\nRIESGO",
         "zone_type": "hazard",
         "x_m": 1.85,
         "y_m": -1.35,
@@ -79,7 +79,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "obstacle_labyrinth": {
         "label": "Laberinto - Obstaculos estaticos",
-        "short_label": "LAB\nObstaculos",
+        "short_label": "LAB\nOBS",
         "zone_type": "obstacle_course",
         "x_m": 0.25,
         "y_m": -1.55,
@@ -91,7 +91,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "checkpoint_32": {
         "label": "Punto 32 - Checkpoint conocido",
-        "short_label": "P32\nCheckpoint",
+        "short_label": "P32\nCHECK",
         "zone_type": "known_checkpoint",
         "x_m": -1.05,
         "y_m": 2.15,
@@ -103,7 +103,7 @@ STATIONS: dict[str, dict[str, Any]] = {
     },
     "yellow_target": {
         "label": "Objetivo amarillo - busqueda visual mock",
-        "short_label": "Y40\nObjetivo",
+        "short_label": "Y40\nVISUAL",
         "zone_type": "visual_target",
         "x_m": 1.55,
         "y_m": 0.95,
@@ -118,7 +118,7 @@ STATIONS: dict[str, dict[str, Any]] = {
 INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
     "bottle_green": {
         "label": "Botella verde - objeto fragil",
-        "short_label": "BOT\nBotella",
+        "short_label": "BOT\nFRAGIL",
         "object_class": "bottle",
         "x_m": -2.35,
         "y_m": 1.2,
@@ -132,7 +132,7 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
     },
     "ball_orange": {
         "label": "Pelota naranja - empuje suave",
-        "short_label": "BALL\nPelota",
+        "short_label": "BALL\nEMPUJE",
         "object_class": "ball",
         "x_m": -1.5,
         "y_m": 2.75,
@@ -146,7 +146,7 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
     },
     "box_blue": {
         "label": "Caja azul - inspeccion sin contacto",
-        "short_label": "BOX\nCaja",
+        "short_label": "BOX\nINS",
         "object_class": "box",
         "x_m": 2.18,
         "y_m": 0.35,
@@ -160,7 +160,7 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
     },
     "button_red": {
         "label": "Boton rojo - pulsado pendiente D1",
-        "short_label": "BTN\nBoton",
+        "short_label": "BTN\nD1",
         "object_class": "button",
         "x_m": 2.72,
         "y_m": -0.42,

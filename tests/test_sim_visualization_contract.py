@@ -5,7 +5,14 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
-from mock_hw.sim_catalog import SCENARIOS, scenario_visual_catalog
+from mock_hw.sim_catalog import (
+    INTERACTABLE_OBJECTS,
+    SCENARIOS,
+    SEMANTIC_OBSTACLES,
+    STATIONS,
+    scenario_visual_catalog,
+)
+from mock_hw.turtlebot_sim_adapter import RVIZ_LABEL_STYLES, _compact_label
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RVIZ_PROFILES = (
@@ -80,6 +87,43 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
 
     with pytest.raises(ValueError, match="Escenario no soportado"):
         scenario_visual_catalog("unknown")
+
+
+def test_rviz_semantic_labels_are_compact_and_layered() -> None:
+    assert float(RVIZ_LABEL_STYLES["station"]["z"]) > float(
+        RVIZ_LABEL_STYLES["object"]["z"]
+    )
+    assert float(RVIZ_LABEL_STYLES["object"]["z"]) > float(
+        RVIZ_LABEL_STYLES["obstacle"]["z"]
+    )
+    assert float(RVIZ_LABEL_STYLES["station"]["scale"]) > float(
+        RVIZ_LABEL_STYLES["object"]["scale"]
+    )
+    assert float(RVIZ_LABEL_STYLES["object"]["scale"]) > float(
+        RVIZ_LABEL_STYLES["obstacle"]["scale"]
+    )
+
+    entities = (
+        [("station", item) for item in STATIONS.values()]
+        + [("object", item) for item in INTERACTABLE_OBJECTS.values()]
+        + [("obstacle", item) for item in SEMANTIC_OBSTACLES]
+    )
+    for category, entity in entities:
+        max_chars = int(RVIZ_LABEL_STYLES[category]["max_chars"])
+        label = _compact_label(entity["short_label"], max_chars=max_chars)
+        lines = label.splitlines()
+        assert 1 <= len(lines) <= 2, (category, label)
+        assert all(1 <= len(line) <= max_chars for line in lines), (
+            category,
+            label,
+            max_chars,
+        )
+        assert label == entity["short_label"], (
+            "catalog label should already be presentation-safe",
+            category,
+            entity["short_label"],
+            label,
+        )
 
 
 def test_semantic_world_contains_portable_conversational_objects() -> None:

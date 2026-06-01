@@ -1,5 +1,36 @@
 {
   "source": "tools/sim_world_generator.py",
+  "scenario": "lab_semantic",
+  "scenario_definition": {
+    "label": "Laboratorio semantico completo",
+    "description": "Escenario principal con zonas, objetos, obstaculos y rutas HRI.",
+    "station_keys": [
+      "inspection_station",
+      "pickup_station",
+      "charging_station",
+      "safe_zone",
+      "hazard_dump",
+      "obstacle_labyrinth",
+      "checkpoint_32",
+      "yellow_target"
+    ],
+    "interactable_keys": [
+      "bottle_green",
+      "ball_orange",
+      "box_blue",
+      "button_red"
+    ],
+    "obstacle_short_labels": [
+      "OBS-A",
+      "OBS-B",
+      "CIEGA",
+      "PASILLO",
+      "RECOVERY",
+      "CAJA",
+      "PASO-S"
+    ],
+    "recommended_use": "demo principal con RViz, Gazebo, Nav2 y voz"
+  },
   "resolution_m": 0.05,
   "bounds": {
     "min_x": -3.65,
@@ -10,7 +41,7 @@
   "stations": {
     "inspection_station": {
       "label": "Estacion 23 - Inspeccion critica",
-      "short_label": "Z23\nInspeccion",
+      "short_label": "Z23\nINS",
       "zone_type": "inspection",
       "x_m": 1.0,
       "y_m": 2.0,
@@ -26,7 +57,7 @@
     },
     "pickup_station": {
       "label": "Muestra A1 - Recogida mock",
-      "short_label": "A1\nMuestra",
+      "short_label": "A1\nMUE",
       "zone_type": "pickup",
       "x_m": -0.4,
       "y_m": 1.2,
@@ -42,7 +73,7 @@
     },
     "charging_station": {
       "label": "Zona de Carga Bateria",
-      "short_label": "BAT\nCarga",
+      "short_label": "BAT\nCARGA",
       "zone_type": "charging",
       "x_m": -1.5,
       "y_m": -1.2,
@@ -58,7 +89,7 @@
     },
     "safe_zone": {
       "label": "Zona Segura / Inicio",
-      "short_label": "SAFE\nInicio",
+      "short_label": "SAFE\nBASE",
       "zone_type": "safe",
       "x_m": -2.0,
       "y_m": -0.5,
@@ -73,7 +104,7 @@
     },
     "hazard_dump": {
       "label": "Vertido HAZ-5 - Material peligroso",
-      "short_label": "HAZ-5\nVertido",
+      "short_label": "HAZ5\nRIESGO",
       "zone_type": "hazard",
       "x_m": 1.85,
       "y_m": -1.35,
@@ -89,7 +120,7 @@
     },
     "obstacle_labyrinth": {
       "label": "Laberinto - Obstaculos estaticos",
-      "short_label": "LAB\nObstaculos",
+      "short_label": "LAB\nOBS",
       "zone_type": "obstacle_course",
       "x_m": 0.25,
       "y_m": -1.55,
@@ -105,7 +136,7 @@
     },
     "checkpoint_32": {
       "label": "Punto 32 - Checkpoint conocido",
-      "short_label": "P32\nCheckpoint",
+      "short_label": "P32\nCHECK",
       "zone_type": "known_checkpoint",
       "x_m": -1.05,
       "y_m": 2.15,
@@ -121,7 +152,7 @@
     },
     "yellow_target": {
       "label": "Objetivo amarillo - busqueda visual mock",
-      "short_label": "Y40\nObjetivo",
+      "short_label": "Y40\nVISUAL",
       "zone_type": "visual_target",
       "x_m": 1.55,
       "y_m": 0.95,
@@ -139,7 +170,7 @@
   "interactable_objects": {
     "bottle_green": {
       "label": "Botella verde - objeto fragil",
-      "short_label": "BOT\nBotella",
+      "short_label": "BOT\nFRAGIL",
       "object_class": "bottle",
       "x_m": -2.35,
       "y_m": 1.2,
@@ -165,7 +196,7 @@
     },
     "ball_orange": {
       "label": "Pelota naranja - empuje suave",
-      "short_label": "BALL\nPelota",
+      "short_label": "BALL\nEMPUJE",
       "object_class": "ball",
       "x_m": -1.5,
       "y_m": 2.75,
@@ -191,7 +222,7 @@
     },
     "box_blue": {
       "label": "Caja azul - inspeccion sin contacto",
-      "short_label": "BOX\nCaja",
+      "short_label": "BOX\nINS",
       "object_class": "box",
       "x_m": 2.18,
       "y_m": 0.35,
@@ -217,7 +248,7 @@
     },
     "button_red": {
       "label": "Boton rojo - pulsado pendiente D1",
-      "short_label": "BTN\nBoton",
+      "short_label": "BTN\nD1",
       "object_class": "button",
       "x_m": 2.72,
       "y_m": -0.42,

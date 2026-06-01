@@ -61,6 +61,40 @@ def _quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
     return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
 
 
+RVIZ_LABEL_STYLES: dict[str, dict[str, object]] = {
+    "station": {
+        "z": 1.22,
+        "scale": 0.115,
+        "max_chars": 7,
+        "color": (0.96, 0.98, 1.0),
+    },
+    "object": {
+        "z": 0.78,
+        "scale": 0.095,
+        "max_chars": 6,
+        "color": (1.0, 0.98, 0.9),
+    },
+    "obstacle": {
+        "z": 0.52,
+        "scale": 0.07,
+        "max_chars": 8,
+        "color": (0.88, 0.9, 0.88),
+    },
+}
+
+
+def _compact_label(value: object, *, max_lines: int = 2, max_chars: int = 8) -> str:
+    lines = [line.strip() for line in str(value).replace("|", "\n").splitlines()]
+    compact: list[str] = []
+    for line in lines:
+        if not line:
+            continue
+        compact.append(line[:max_chars])
+        if len(compact) == max_lines:
+            break
+    return "\n".join(compact) or "?"
+
+
 class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     """Adapts the hardware-facing HRI contract to a visible TurtleBot/Nav2 simulator.
 
@@ -803,6 +837,30 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         marker.color.a = 0.92
         return marker
 
+    def _apply_label_style(
+        self,
+        marker: Any,
+        entity: dict[str, Any],
+        *,
+        category: str,
+    ) -> None:
+        style = RVIZ_LABEL_STYLES[category]
+        color = style["color"]
+        marker.pose.position.x = float(entity["x_m"]) + float(
+            entity.get("label_dx", 0.0)
+        )
+        marker.pose.position.y = float(entity["y_m"]) + float(
+            entity.get("label_dy", 0.0)
+        )
+        marker.pose.position.z = float(entity.get("label_z", style["z"]))
+        marker.scale.z = float(entity.get("label_scale", style["scale"]))
+        marker.color.r, marker.color.g, marker.color.b = color
+        marker.color.a = 1.0 if category != "obstacle" else 0.82
+        marker.text = _compact_label(
+            entity.get("short_label", entity.get("label", "?")),
+            max_chars=int(style["max_chars"]),
+        )
+
     def _publish_scene(self) -> None:
         markers: list[Marker] = []
         geofence = self._make_marker(1, "geofence", Marker.LINE_STRIP)
@@ -848,17 +906,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             text = self._make_marker(
                 20 + index * 10 + 1, "station_labels", Marker.TEXT_VIEW_FACING
             )
-            text.pose.position.x = float(station["x_m"]) + float(
-                station.get("label_dx", 0.0)
-            )
-            text.pose.position.y = float(station["y_m"]) + float(
-                station.get("label_dy", 0.0)
-            )
-            text.pose.position.z = 1.05
-            text.scale.z = 0.14
-            text.color.r = text.color.g = text.color.b = 0.96
-            text.color.a = 1.0
-            text.text = str(station.get("short_label", station["label"]))
+            self._apply_label_style(text, station, category="station")
             markers.append(text)
 
         for index, obstacle in enumerate(self.visible_semantic_obstacles):
@@ -882,21 +930,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             obstacle_text = self._make_marker(
                 200 + index * 10 + 1, "obstacle_labels", Marker.TEXT_VIEW_FACING
             )
-            obstacle_text.pose.position.x = float(obstacle["x_m"]) + float(
-                obstacle.get("label_dx", 0.0)
-            )
-            obstacle_text.pose.position.y = float(obstacle["y_m"]) + float(
-                obstacle.get("label_dy", 0.0)
-            )
-            obstacle_text.pose.position.z = 0.82
-            obstacle_text.scale.z = 0.09
-            obstacle_text.color.r, obstacle_text.color.g, obstacle_text.color.b = (
-                0.94,
-                0.94,
-                0.9,
-            )
-            obstacle_text.color.a = 0.92
-            obstacle_text.text = str(obstacle.get("short_label", obstacle["label"]))
+            self._apply_label_style(obstacle_text, obstacle, category="obstacle")
             markers.append(obstacle_text)
 
         for index, item in enumerate(self.visible_interactable_objects.values()):
@@ -928,13 +962,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "interactable_labels",
                 Marker.TEXT_VIEW_FACING,
             )
-            text.pose.position.x = float(item["x_m"]) + float(item.get("label_dx", 0.0))
-            text.pose.position.y = float(item["y_m"]) + float(item.get("label_dy", 0.0))
-            text.pose.position.z = 0.72
-            text.scale.z = 0.12
-            text.color.r = text.color.g = text.color.b = 0.98
-            text.color.a = 1.0
-            text.text = str(item["short_label"])
+            self._apply_label_style(text, item, category="object")
             markers.append(text)
 
         aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
