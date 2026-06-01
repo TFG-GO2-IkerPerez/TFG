@@ -34,9 +34,11 @@ from .sim_catalog import (
     INTERACTABLE_OBJECTS,
     MARKER_GOALS,
     ROUTES,
+    SCENARIOS,
     SEMANTIC_OBSTACLES,
     STATIONS,
     point_inside_geofence,
+    scenario_visual_catalog,
 )
 
 
@@ -76,6 +78,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("max_linear_speed", 0.18)
         self.declare_parameter("max_angular_speed", 0.6)
         self.declare_parameter("geofence_margin_m", 0.08)
+        self.declare_parameter("scenario", "lab_semantic")
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
@@ -83,6 +86,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             float(self.get_parameter("max_angular_speed").value)
         )
         self.geofence_margin_m = float(self.get_parameter("geofence_margin_m").value)
+        self.scenario_name = str(self.get_parameter("scenario").value)
+        if self.scenario_name not in SCENARIOS:
+            raise ValueError(
+                f"Escenario no soportado: {self.scenario_name}. "
+                f"Disponibles: {', '.join(sorted(SCENARIOS))}"
+            )
         self.linear_speed = min(
             abs(float(self.get_parameter("linear_speed").value)), self.max_linear_speed
         )
@@ -127,6 +136,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         }
         self.status: dict[str, Any] = {
             "mode": "ready",
+            "scenario": self.scenario_name,
             "last_action": None,
             "last_goal": None,
             "last_message": "Esperando orden HRI ejecutable.",
@@ -146,6 +156,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.marker_goals = deepcopy(MARKER_GOALS)
         self.routes = deepcopy(ROUTES)
         self.semantic_obstacles = deepcopy(SEMANTIC_OBSTACLES)
+        (
+            self.scenario_definition,
+            self.visible_stations,
+            self.visible_interactable_objects,
+            self.visible_semantic_obstacles,
+        ) = scenario_visual_catalog(self.scenario_name)
 
         transient = QoSProfile(depth=1)
         transient.durability = DurabilityPolicy.TRANSIENT_LOCAL
@@ -190,7 +206,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.create_timer(0.5, self._publish_dynamic_outputs)
         self.create_timer(1.0, self._publish_status)
         self.get_logger().info(
-            "Adaptador HRI sim listo: base real TurtleBot/Nav2, vision y brazo mock visibles."
+            "Adaptador HRI sim listo: "
+            f"escenario={self.scenario_name}, base real TurtleBot/Nav2, "
+            "vision y brazo mock visibles."
         )
 
     def _handle_command(self, msg: HighLevelCommandMsg) -> None:
@@ -814,7 +832,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         geofence_label.text = "LIMITE\nSOFTWARE"
         markers.append(geofence_label)
 
-        for index, station in enumerate(self.stations.values()):
+        for index, station in enumerate(self.visible_stations.values()):
             color = station["color"]
             base = self._make_marker(20 + index * 10, "stations", Marker.CYLINDER)
             base.pose.position.x = float(station["x_m"])
@@ -843,7 +861,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             text.text = str(station.get("short_label", station["label"]))
             markers.append(text)
 
-        for index, obstacle in enumerate(self.semantic_obstacles):
+        for index, obstacle in enumerate(self.visible_semantic_obstacles):
             obstacle_marker = self._make_marker(
                 200 + index * 10, "semantic_obstacles", Marker.CUBE
             )
@@ -881,7 +899,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             obstacle_text.text = str(obstacle.get("short_label", obstacle["label"]))
             markers.append(obstacle_text)
 
-        for index, item in enumerate(self.interactable_objects.values()):
+        for index, item in enumerate(self.visible_interactable_objects.values()):
             marker_type = Marker.CUBE
             if item["object_class"] == "ball":
                 marker_type = Marker.SPHERE
@@ -920,23 +938,25 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             markers.append(text)
 
         aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
-        aruco.pose.position.x = 1.0
-        aruco.pose.position.y = 2.0
-        aruco.pose.position.z = 0.25
-        aruco.scale.x = 0.04
-        aruco.scale.y = 0.42
-        aruco.scale.z = 0.42
-        aruco.color.r, aruco.color.g, aruco.color.b = (0.05, 0.95, 1.0)
-        markers.append(aruco)
+        if "inspection_station" in self.visible_stations:
+            aruco.pose.position.x = 1.0
+            aruco.pose.position.y = 2.0
+            aruco.pose.position.z = 0.25
+            aruco.scale.x = 0.04
+            aruco.scale.y = 0.42
+            aruco.scale.z = 0.42
+            aruco.color.r, aruco.color.g, aruco.color.b = (0.05, 0.95, 1.0)
+            markers.append(aruco)
 
-        sample = self._make_marker(91, "sample_mock", Marker.CUBE)
-        sample.pose.position.x = -0.4
-        sample.pose.position.y = 1.2
-        sample.pose.position.z = 0.13
-        sample.scale.x = sample.scale.y = sample.scale.z = 0.2
-        sample.color.r, sample.color.g, sample.color.b = (0.98, 0.72, 0.08)
-        sample.color.a = 0.15 if self.arm_state["held_object"] else 0.95
-        markers.append(sample)
+        if "pickup_station" in self.visible_stations:
+            sample = self._make_marker(91, "sample_mock", Marker.CUBE)
+            sample.pose.position.x = -0.4
+            sample.pose.position.y = 1.2
+            sample.pose.position.z = 0.13
+            sample.scale.x = sample.scale.y = sample.scale.z = 0.2
+            sample.color.r, sample.color.g, sample.color.b = (0.98, 0.72, 0.08)
+            sample.color.a = 0.15 if self.arm_state["held_object"] else 0.95
+            markers.append(sample)
 
         if self.status.get("last_goal"):
             goal = self.status["last_goal"]
@@ -958,12 +978,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         banner.scale.z = 0.14
         banner.color.r, banner.color.g, banner.color.b = (0.1, 1.0, 0.58)
         banner.color.a = 1.0
-        banner.text = "TFG HRI\n" + str(self.status.get("last_message", "READY"))[:72]
+        banner.text = (
+            f"TFG HRI | {self.scenario_name}\n"
+            + str(self.status.get("last_message", "READY"))[:72]
+        )
         markers.append(banner)
 
         array = MarkerArray(markers=markers)
         self.scene_pub.publish(array)
-        self.legacy_marker_pub.publish(aruco)
+        if "inspection_station" in self.visible_stations:
+            self.legacy_marker_pub.publish(aruco)
 
     def _publish_arm(self) -> None:
         markers: list[Marker] = []

@@ -6,6 +6,7 @@ from launch_ros.actions import Node
 
 def generate_launch_description() -> LaunchDescription:
     command_log_path = LaunchConfiguration("command_log_path")
+    scenario = LaunchConfiguration("scenario")
     use_sim_time = LaunchConfiguration("use_sim_time")
     return LaunchDescription(
         [
@@ -13,6 +14,11 @@ def generate_launch_description() -> LaunchDescription:
                 "command_log_path",
                 default_value="/tmp/tfg_voice_nav2_command_log.jsonl",
                 description="Ruta del log JSONL del runtime HRI.",
+            ),
+            DeclareLaunchArgument(
+                "scenario",
+                default_value="lab_semantic",
+                description="Escenario visual HRI seleccionado para RViz.",
             ),
             DeclareLaunchArgument(
                 "use_sim_time",
@@ -36,7 +42,7 @@ def generate_launch_description() -> LaunchDescription:
                 executable="turtlebot_hri_adapter",
                 name="turtlebot_hri_adapter",
                 output="screen",
-                parameters=[{"use_sim_time": use_sim_time}],
+                parameters=[{"scenario": scenario, "use_sim_time": use_sim_time}],
             ),
         ]
     )

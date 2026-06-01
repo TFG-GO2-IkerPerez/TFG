@@ -43,6 +43,7 @@ Estado revisado el **2026-06-01**.
 - escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, laberinto y obstaculos fisicos; vista `config/rviz/voice_nav2_sim_demo.rviz`,
 - mundo base `config/gazebo/tfg_semantic_lab.world` y mapa Nav2 oficial `config/maps/tfg_semantic_demo.yaml`, alineados con las paredes del geofence y corredores de escape,
 - `tools/sim_world_generator.py` ya genera escenarios versionados sin GUI: `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` y `lab_stress`; el default publico sigue siendo `lab_semantic`,
+- `run_voice_nav2_demo.sh --scenario lab_*` genera assets runtime aislados en `var/generated_scenarios/<scenario>/`, alinea Gazebo/Nav2/RViz y evita modificar la referencia versionada; el icono `V2 22 Elegir escenario simulacion` expone el selector en escritorio,
 - etiquetas RViz compactas y elevadas para evitar solapes; los nombres largos quedan en `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`,
 - perfil RViz automatico para renderer software `config/rviz/voice_nav2_sim_demo_software.rviz`, con camaras mock visibles y sin mapas raster incompatibles con `llvmpipe`,
 - smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,

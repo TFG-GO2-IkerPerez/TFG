@@ -78,11 +78,37 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --aut
 ./scripts/run_voice_nav2_demo.sh --backend whisper
 ```
 
+El escenario puede elegirse sin editar archivos versionados:
+
+```bash
+./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_interaction
+```
+
+Opciones:
+
+| Escenario | Uso recomendado |
+|---|---|
+| `lab_basic` | explicacion inicial y regresion visual rapida |
+| `lab_semantic` | demo principal completa; valor por defecto |
+| `lab_obstacles` | Nav2, pasillos, geofence y recovery |
+| `lab_interaction` | botella, pelota, caja, boton y camaras mock |
+| `lab_stress` | objetivo imposible y pruebas severas |
+
+Cada arranque genera su SDF y mapa Nav2 en
+`var/generated_scenarios/<scenario>/`. Gazebo, RViz y Nav2 reciben el mismo
+escenario seleccionado; los assets versionados de `config/` quedan como
+referencia estable.
+
+La herramienta manual `generate_tfg_semantic_world.sh` genera tambien un
+preview SVG filtrado. Para salidas custom queda junto al mapa como
+`tfg_semantic_map_preview.svg`; la referencia versionada de `lab_semantic`
+permanece en `docs/assets/tfg_semantic_map_definitive.svg`.
+
 Esto arranca de forma controlada:
 
 1. `gzserver` y el servicio `gazebo_ros_factory`, con el mundo local `config/gazebo/tfg_semantic_lab.world`.
-2. TurtleBot3 y el escenario visual `config/gazebo/tfg_demo_stations.sdf`.
-3. `robot_state_publisher` propio sin prefijo de frames y Nav2 sobre `config/maps/tfg_semantic_demo.yaml`.
+2. TurtleBot3 y el escenario visual generado en `var/generated_scenarios/<scenario>/tfg_demo_stations.sdf`.
+3. `robot_state_publisher` propio sin prefijo de frames y Nav2 sobre `var/generated_scenarios/<scenario>/maps/tfg_semantic_demo.yaml`.
 4. `voice_orchestrator` y `turtlebot_hri_adapter`.
 5. RViz2 con `config/rviz/voice_nav2_sim_demo.rviz` y el cliente visual Gazebo, una vez validado el backend.
 6. Voice Gateway en Docker host-network.
@@ -206,6 +232,7 @@ Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu 
 - `V2 15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
 - `V2 16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
 - `V2 17 Lanzar demo tecnica sin micro`: usa backend `mock` para texto y smokes deterministas; no transcribe audio capturado.
+- `V2 22 Elegir escenario simulacion`: abre un menu para lanzar `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` o `lab_stress`.
 
 Los accesos se colocan directamente en el escritorio porque GNOME Files puede abrir como texto un `.desktop` que se encuentre dentro de una subcarpeta incluso estando marcado como confiable.
 
@@ -222,6 +249,9 @@ Orden recomendado durante la presentacion:
 9. si quieres ensenar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
 10. si quieres ensenar la herramienta de generacion, abrir `14 Regenerar mundo y mapa`;
 11. cerrar con `13 Parar demo`.
+
+Para cambiar de mapa durante una sesion de pruebas, cerrar primero con
+`V2 13 Parar demo` y abrir `V2 22 Elegir escenario simulacion`.
 
 Si solo quieres validar sin abrir GUI:
 

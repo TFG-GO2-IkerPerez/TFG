@@ -23,6 +23,11 @@ for scenario in lab_basic lab_semantic lab_obstacles lab_interaction lab_stress;
 done
 
 xmllint --noout "$repo_root/config/gazebo/tfg_semantic_lab.world"
+python3 "$repo_root/tools/render_semantic_map_preview.py" \
+  --scenario lab_interaction \
+  --output "$tmp_dir/lab_interaction/tfg_semantic_map_preview.svg" \
+  >>"$tmp_dir/tfg_world_generator.log"
+test -s "$tmp_dir/lab_interaction/tfg_semantic_map_preview.svg"
 
 METADATA="$tmp_dir/lab_semantic/maps/tfg_semantic_demo_metadata.json" SDF="$tmp_dir/lab_semantic/tfg_demo_stations.sdf" python3 - <<'PY'
 import json
@@ -86,5 +91,53 @@ if missing:
     raise SystemExit(f"[FAIL] Faltan escenarios versionados: {missing}")
 print(f"[PASS] Escenarios versionados: {', '.join(sorted(required))}")
 PY
+
+SCENARIO_ROOT="$tmp_dir" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+root = Path(os.environ["SCENARIO_ROOT"])
+
+
+def metadata(name: str) -> dict[str, object]:
+    return json.loads(
+        (root / name / "maps" / "tfg_semantic_demo_metadata.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+
+basic = metadata("lab_basic")
+semantic = metadata("lab_semantic")
+obstacles = metadata("lab_obstacles")
+interaction = metadata("lab_interaction")
+stress = metadata("lab_stress")
+
+if len(basic["stations"]) >= len(semantic["stations"]):
+    raise SystemExit("[FAIL] lab_basic no reduce estaciones respecto a lab_semantic.")
+if len(obstacles["obstacles"]) < 5:
+    raise SystemExit("[FAIL] lab_obstacles no contiene circuito suficiente.")
+if set(interaction["interactable_objects"]) != {
+    "bottle_green",
+    "ball_orange",
+    "box_blue",
+    "button_red",
+}:
+    raise SystemExit("[FAIL] lab_interaction no expone todos los objetos portables.")
+if len(stress["obstacles"]) < len(semantic["obstacles"]):
+    raise SystemExit("[FAIL] lab_stress pierde obstaculos del escenario completo.")
+print("[PASS] Composicion diferenciada de los cinco escenarios validada.")
+PY
+
+grep -q -- '--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress' \
+  "$repo_root/scripts/run_voice_nav2_demo.sh"
+grep -q 'scenario:="\$scenario"' "$repo_root/scripts/run_voice_nav2_demo.sh"
+grep -q '"scenario"' \
+  "$repo_root/ros2_ws/src/bringup/robot_bringup/launch/voice_nav2_sim_demo.launch.py"
+grep -q 'scenario_visual_catalog' \
+  "$repo_root/ros2_ws/src/mocks/mock_hw/mock_hw/turtlebot_sim_adapter.py"
+echo "[PASS] Selector de escenario cableado en launcher, launch ROS y adaptador RViz."
+echo "[PASS] Preview SVG filtrado por escenario generado sin GUI."
 
 echo "[PASS] SDF y mapa semantico generables sin GUI."

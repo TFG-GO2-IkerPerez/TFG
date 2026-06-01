@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
+from mock_hw.sim_catalog import SCENARIOS, scenario_visual_catalog
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RVIZ_PROFILES = (
     REPO_ROOT / "config/rviz/voice_nav2_sim_demo.rviz",
@@ -33,6 +36,50 @@ def test_hri_launch_propagates_simulation_clock_to_both_nodes() -> None:
     content = HRI_LAUNCH.read_text(encoding="utf-8")
     assert 'DeclareLaunchArgument(\n                "use_sim_time"' in content
     assert content.count('"use_sim_time": use_sim_time') == 2
+
+
+def test_hri_launch_propagates_selected_visual_scenario() -> None:
+    content = HRI_LAUNCH.read_text(encoding="utf-8")
+    assert 'DeclareLaunchArgument(\n                "scenario"' in content
+    assert '"scenario": scenario' in content
+
+
+def test_scenario_visual_catalog_filters_visible_entities() -> None:
+    assert set(SCENARIOS) == {
+        "lab_basic",
+        "lab_semantic",
+        "lab_obstacles",
+        "lab_interaction",
+        "lab_stress",
+    }
+
+    _, basic_stations, basic_interactables, basic_obstacles = scenario_visual_catalog(
+        "lab_basic"
+    )
+    _, interaction_stations, interaction_interactables, _ = scenario_visual_catalog(
+        "lab_interaction"
+    )
+    _, _, _, obstacle_course = scenario_visual_catalog("lab_obstacles")
+
+    assert set(basic_stations) == {"safe_zone", "inspection_station", "checkpoint_32"}
+    assert set(basic_interactables) == {"ball_orange", "bottle_green"}
+    assert len(basic_obstacles) == 1
+    assert set(interaction_stations) == {
+        "safe_zone",
+        "inspection_station",
+        "pickup_station",
+        "yellow_target",
+    }
+    assert set(interaction_interactables) == {
+        "bottle_green",
+        "ball_orange",
+        "box_blue",
+        "button_red",
+    }
+    assert len(obstacle_course) == 5
+
+    with pytest.raises(ValueError, match="Escenario no soportado"):
+        scenario_visual_catalog("unknown")
 
 
 def test_semantic_world_contains_portable_conversational_objects() -> None:

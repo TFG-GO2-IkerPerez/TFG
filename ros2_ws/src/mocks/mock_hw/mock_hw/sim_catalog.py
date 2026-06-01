@@ -342,6 +342,36 @@ SCENARIOS: dict[str, dict[str, Any]] = {
 }
 
 
+def scenario_visual_catalog(
+    name: str,
+) -> tuple[
+    dict[str, Any],
+    dict[str, dict[str, Any]],
+    dict[str, dict[str, Any]],
+    list[dict[str, Any]],
+]:
+    """Return the visible subset for a deterministic simulation scenario."""
+
+    if name not in SCENARIOS:
+        raise ValueError(
+            f"Escenario no soportado: {name}. Disponibles: {', '.join(sorted(SCENARIOS))}"
+        )
+    definition = deepcopy(SCENARIOS[name])
+    station_keys = [str(item) for item in definition["station_keys"]]
+    interactable_keys = [str(item) for item in definition["interactable_keys"]]
+    obstacle_short_labels = {str(item) for item in definition["obstacle_short_labels"]}
+    stations = {key: deepcopy(STATIONS[key]) for key in station_keys}
+    interactables = {
+        key: deepcopy(INTERACTABLE_OBJECTS[key]) for key in interactable_keys
+    }
+    obstacles = [
+        deepcopy(obstacle)
+        for obstacle in SEMANTIC_OBSTACLES
+        if str(obstacle["short_label"]) in obstacle_short_labels
+    ]
+    return definition, stations, interactables, obstacles
+
+
 def point_inside_geofence(x_m: float, y_m: float) -> bool:
     inside = False
     points = GEOFENCE_POLYGON

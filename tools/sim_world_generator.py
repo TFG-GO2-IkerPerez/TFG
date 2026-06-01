@@ -25,6 +25,7 @@ INTERACTABLE_OBJECTS = sim_catalog.INTERACTABLE_OBJECTS
 SEMANTIC_OBSTACLES = sim_catalog.SEMANTIC_OBSTACLES
 SCENARIOS = sim_catalog.SCENARIOS
 STATIONS = sim_catalog.STATIONS
+scenario_visual_catalog = sim_catalog.scenario_visual_catalog
 
 
 @dataclass(frozen=True)
@@ -348,26 +349,7 @@ class ScenarioCatalog:
 
 
 def _scenario_catalog(name: str) -> ScenarioCatalog:
-    if name not in SCENARIOS:
-        raise ValueError(
-            f"Escenario no soportado: {name}. Disponibles: {', '.join(sorted(SCENARIOS))}"
-        )
-    definition = SCENARIOS[name]
-    station_keys = [str(item) for item in definition["station_keys"]]  # type: ignore[index]
-    interactable_keys = [
-        str(item) for item in definition["interactable_keys"]  # type: ignore[index]
-    ]
-    obstacle_short_labels = {
-        str(item) for item in definition["obstacle_short_labels"]  # type: ignore[index]
-    }
-
-    stations = {key: STATIONS[key] for key in station_keys}
-    interactables = {key: INTERACTABLE_OBJECTS[key] for key in interactable_keys}
-    obstacles = [
-        obstacle
-        for obstacle in SEMANTIC_OBSTACLES
-        if str(obstacle["short_label"]) in obstacle_short_labels
-    ]
+    definition, stations, interactables, obstacles = scenario_visual_catalog(name)
     return ScenarioCatalog(
         name=name,
         definition=definition,

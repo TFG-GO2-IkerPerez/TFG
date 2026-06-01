@@ -46,6 +46,17 @@ dejar procesos silenciosos.
 | ROS util | `rosbag_*`, `emergency_stop_sim.sh` | evidencia y parada |
 | Windows | `*.ps1` | wrappers equivalentes para Windows/PowerShell |
 
+La simulacion visual acepta un escenario runtime sin modificar assets
+versionados:
+
+```bash
+./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_interaction
+```
+
+Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
+`lab_interaction` y `lab_stress`. El default estable sigue siendo
+`lab_semantic`.
+
 ## Regla de layout
 
 No mover scripts publicos sin wrapper de compatibilidad. Antes de reorganizar

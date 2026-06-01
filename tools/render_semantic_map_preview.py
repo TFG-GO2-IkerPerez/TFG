@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import importlib.util
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -138,7 +139,10 @@ def draw_interactable(root: ET.Element, item: dict[str, object]) -> None:
     )
 
 
-def build_svg() -> ET.ElementTree:
+def build_svg(*, scenario: str = "lab_semantic") -> ET.ElementTree:
+    definition, stations, interactables, obstacles = (
+        sim_catalog.scenario_visual_catalog(scenario)
+    )
     root = ET.Element(
         "svg",
         {
@@ -178,14 +182,14 @@ def build_svg() -> ET.ElementTree:
         root,
         LEFT,
         52,
-        "TFG - Mapa semantico definitivo de simulacion",
+        f"TFG - Mapa semantico de simulacion | {scenario}",
         css_class="title",
     )
     add_text(
         root,
         LEFT,
         80,
-        "Gemelo Gazebo/Nav2 reproducible: estaciones, objetos interactuables y obstaculos fisicos locales.",
+        str(definition["description"]),
         css_class="subtitle",
     )
     ET.SubElement(
@@ -238,7 +242,7 @@ def build_svg() -> ET.ElementTree:
             "class": "geofence",
         },
     )
-    for obstacle in sim_catalog.SEMANTIC_OBSTACLES:
+    for obstacle in obstacles:
         x = sx(float(obstacle["x_m"]))
         y = sy(float(obstacle["y_m"]))
         width = float(obstacle["sx"]) * SCALE
@@ -255,7 +259,7 @@ def build_svg() -> ET.ElementTree:
                 "class": "obstacle",
             },
         )
-    for station in sim_catalog.STATIONS.values():
+    for station in stations.values():
         x = sx(float(station["x_m"]))
         y = sy(float(station["y_m"]))
         zone_type = str(station["zone_type"])
@@ -278,7 +282,7 @@ def build_svg() -> ET.ElementTree:
             str(station["short_label"]).replace("\n", " "),
             css_class="station-label",
         )
-    for item in sim_catalog.INTERACTABLE_OBJECTS.values():
+    for item in interactables.values():
         draw_interactable(root, item)
 
     add_text(root, LEGEND_X, 148, "Lectura operativa", css_class="legend-title")
@@ -296,12 +300,13 @@ def build_svg() -> ET.ElementTree:
         add_text(root, LEGEND_X, 184 + index * 27, line, css_class="legend")
 
     add_text(root, LEGEND_X, 442, "Objetos conversacionales", css_class="legend-title")
-    objects = (
-        "BOT Botella verde: fragil, no empujar",
-        "BALL Pelota naranja: empuje suave",
-        "BOX Caja azul: inspeccion sin contacto",
-        "BTN Boton rojo: futuro brazo D1",
-    )
+    object_labels = {
+        "bottle_green": "BOT Botella verde: fragil, no empujar",
+        "ball_orange": "BALL Pelota naranja: empuje suave",
+        "box_blue": "BOX Caja azul: inspeccion sin contacto",
+        "button_red": "BTN Boton rojo: futuro brazo D1",
+    }
+    objects = tuple(object_labels[key] for key in interactables)
     for index, line in enumerate(objects):
         add_text(root, LEGEND_X, 478 + index * 29, line, css_class="legend")
 
@@ -317,16 +322,26 @@ def build_svg() -> ET.ElementTree:
 
 
 def main() -> int:
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tree = build_svg()
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--scenario",
+        choices=sorted(sim_catalog.SCENARIOS),
+        default="lab_semantic",
+        help="Escenario visible del preview. Default: lab_semantic",
+    )
+    parser.add_argument("--output", type=Path, default=OUTPUT_PATH)
+    args = parser.parse_args()
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    tree = build_svg(scenario=args.scenario)
     ET.indent(tree, space="  ")
-    OUTPUT_PATH.write_text(
+    args.output.write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         + ET.tostring(tree.getroot(), encoding="unicode")
         + "\n",
         encoding="utf-8",
     )
-    print(f"[PASS] Vista semantica generada: {OUTPUT_PATH}")
+    print(f"[PASS] Vista semantica generada: {args.output}")
     return 0
 
 

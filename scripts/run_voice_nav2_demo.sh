@@ -10,6 +10,7 @@ model="${TURTLEBOT3_MODEL:-waffle}"
 open_browser="yes"
 gui="yes"
 rebuild_gateway="no"
+scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
 port="8000"
 gateway_build_heartbeat="${TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS:-15}"
 gateway_build_timeout="${TFG_GATEWAY_BUILD_TIMEOUT_SECONDS:-1200}"
@@ -18,15 +19,13 @@ robot_y="-0.5"
 robot_yaw="0.0"
 rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
-semantic_props="$repo_root/config/gazebo/tfg_demo_stations.sdf"
-nav_map="${TFG_NAV_MAP:-$repo_root/config/maps/tfg_semantic_demo.yaml}"
 nav_params="/opt/ros/humble/share/nav2_bringup/params/nav2_params.yaml"
 gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
 
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--headless] [--no-browser] [--rebuild-gateway]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress] [--headless] [--no-browser] [--rebuild-gateway]
 
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
@@ -46,6 +45,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --model)
       model="${2:?Falta modelo}"
+      shift 2
+      ;;
+    --scenario)
+      scenario="${2:?Falta escenario}"
       shift 2
       ;;
     --headless)
@@ -101,6 +104,21 @@ case "$backend" in
     ;;
 esac
 
+case "$scenario" in
+  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress)
+    ;;
+  *)
+    echo "Escenario no soportado: $scenario" >&2
+    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_stress" >&2
+    exit 2
+    ;;
+esac
+export TFG_SIM_SCENARIO="$scenario"
+scenario_dir="$repo_root/var/generated_scenarios/$scenario"
+semantic_props="$scenario_dir/tfg_demo_stations.sdf"
+scenario_map_dir="$scenario_dir/maps"
+nav_map="${TFG_NAV_MAP:-$scenario_map_dir/tfg_semantic_demo.yaml}"
+
 if [[ "$gui" == "yes" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
   echo "No hay DISPLAY/WAYLAND_DISPLAY. Lanza este script desde el escritorio Ubuntu local." >&2
   echo "Por SSH solo puedes usar --headless, pero no veras RViz/Gazebo." >&2
@@ -143,10 +161,11 @@ if [[ "$TURTLEBOT3_MODEL" != "waffle" ]]; then
   fi
 fi
 
-if [[ ! -f "$semantic_props" ]]; then
-  echo "[TFG] Generando escenario semantico determinista..."
-  "$repo_root/scripts/generate_tfg_semantic_world.sh"
-fi
+echo "[TFG] Generando escenario determinista: $scenario"
+python3 "$repo_root/tools/sim_world_generator.py" \
+  --scenario "$scenario" \
+  --sdf "$semantic_props" \
+  --map-dir "$scenario_map_dir"
 
 for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world"; do
   if [[ ! -f "$required_asset" ]]; then
@@ -397,6 +416,7 @@ echo
 echo "[TFG] Demo voz + TurtleBot/Nav2"
 echo "[TFG] Repo: $repo_root"
 echo "[TFG] Backend voz: $backend"
+echo "[TFG] Escenario seleccionado: $scenario"
 echo "[TFG] TurtleBot3: $TURTLEBOT3_MODEL"
 echo "[TFG] Robot SDF: $robot_sdf"
 echo "[TFG] RViz config: $rviz_config"
@@ -453,7 +473,8 @@ echo "[PASS] Nav2 operativo y pose inicial publicada."
 echo "[TFG] Arrancando orquestador HRI y adaptador TurtleBot..."
 start_background HRI_PID "$log_dir/hri_adapter.log" \
   ros2 launch bringup voice_nav2_sim_demo.launch.py \
-  command_log_path:="$repo_root/var/mock_hw/command_log.jsonl"
+  command_log_path:="$repo_root/var/mock_hw/command_log.jsonl" \
+  scenario:="$scenario"
 
 wait_for_ros_service "/hri/submit_high_level_command"
 wait_for_ros_topic_once "/tfg/sim_demo/scene" 30

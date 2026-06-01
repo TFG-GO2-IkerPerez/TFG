@@ -63,6 +63,8 @@ var/gazebo_factory_probe/*
 !var/gazebo_factory_probe/.gitkeep
 var/voice_nav2_demo/*
 !var/voice_nav2_demo/.gitkeep
+var/generated_scenarios/*
+!var/generated_scenarios/.gitkeep
 var/moveit_logs/*
 !var/moveit_logs/.gitkeep
 var/aruco_examples/*
