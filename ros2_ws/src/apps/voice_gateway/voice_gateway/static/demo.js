@@ -1,5 +1,6 @@
 const stageOrder = ["audio", "asr", "intent", "safety", "confirm", "runtime"];
 const pipelineSteps = Array.from(document.querySelectorAll(".pipeline-step"));
+const modeOptionButtons = Array.from(document.querySelectorAll("[data-mode-option]"));
 const healthValue = document.getElementById("demo-health");
 const asrValue = document.getElementById("demo-asr");
 const modeValue = document.getElementById("demo-mode");
@@ -9,6 +10,7 @@ const refreshButton = document.getElementById("refresh-button");
 const abortButton = document.getElementById("abort-button");
 const hardStopButton = document.getElementById("hard-stop-button");
 const hardStopExample = document.getElementById("hard-stop-example");
+const presentationModeButton = document.getElementById("presentation-mode-button");
 const recordButton = document.getElementById("record-button");
 const recordingStatus = document.getElementById("recording-status");
 const asrNotice = document.getElementById("asr-notice");
@@ -55,6 +57,8 @@ let lastSpokenResponse = "";
 let assistantSpeechEnabled = localStorage.getItem("tfgAssistantSpeechEnabled") !== "false";
 let serverTtsStatus = null;
 let currentServerAudio = null;
+let presentationModeEnabled = localStorage.getItem("tfgPresentationMode") === "true";
+let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
 
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -110,6 +114,39 @@ function setBusy(nextBusy) {
 function setStage(stage) {
   pipelineSteps.forEach((step) => {
     step.classList.toggle("is-active", step.dataset.stage === stage);
+  });
+}
+
+function setPresentationMode(enabled) {
+  presentationModeEnabled = enabled;
+  document.body.classList.toggle("presentation-mode", enabled);
+  localStorage.setItem("tfgPresentationMode", String(enabled));
+  if (presentationModeButton) {
+    presentationModeButton.textContent = enabled ? "Vista completa" : "Modo presentacion";
+    presentationModeButton.setAttribute("aria-pressed", String(enabled));
+  }
+}
+
+function normalizeModeName(value) {
+  const raw = String(value || "SIMULATION").toUpperCase();
+  if (raw === "HARDWARE") {
+    return "HARDWARE_SAFE_LAB";
+  }
+  return raw;
+}
+
+function updateModeSelector(runtimeProfile) {
+  const normalizedRuntime = normalizeModeName(runtimeProfile);
+  modeOptionButtons.forEach((button) => {
+    const option = normalizeModeName(button.dataset.modeOption);
+    button.classList.toggle("is-runtime", option === normalizedRuntime);
+    button.classList.toggle("is-selected", option === selectedModeOption);
+    const label = button.querySelector("strong")?.textContent || option;
+    if (option === normalizedRuntime) {
+      button.setAttribute("aria-label", `${label}, perfil runtime activo`);
+    } else {
+      button.setAttribute("aria-label", `${label}, filtro visual`);
+    }
   });
 }
 
@@ -270,6 +307,7 @@ async function refreshHeader() {
   if (profileValue) {
     profileValue.textContent = `Perfil ${health.deployment_profile || "SIMULATION"}`;
   }
+  updateModeSelector(health.deployment_profile || health.target_mode || "SIMULATION");
   executeButton.textContent = health.target_mode === "HARDWARE"
     ? "Confirmar en modo laboratorio seguro"
     : "Confirmar y ejecutar en simulacion";
@@ -1083,6 +1121,11 @@ if (hardStopButton) {
 if (hardStopExample) {
   hardStopExample.addEventListener("click", executeHardStop);
 }
+if (presentationModeButton) {
+  presentationModeButton.addEventListener("click", () => {
+    setPresentationMode(!presentationModeEnabled);
+  });
+}
 clearButton.addEventListener("click", clearPreview);
 refreshButton.addEventListener("click", async () => {
   await refreshHeader();
@@ -1106,6 +1149,15 @@ exampleButtons.forEach((button) => {
   });
 });
 
+modeOptionButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    selectedModeOption = normalizeModeName(button.dataset.modeOption);
+    localStorage.setItem("tfgSelectedModeOption", selectedModeOption);
+    updateModeSelector(profileValue?.textContent?.replace(/^Perfil\s+/, "") || selectedModeOption);
+    recordingStatus.textContent = `Filtro visual ${button.querySelector("strong")?.textContent || selectedModeOption}: no cambia el runtime; usa el launcher/variables de entorno para activar perfiles reales.`;
+  });
+});
+
 recordButton.addEventListener("mousedown", startRecording);
 recordButton.addEventListener("mouseup", stopRecording);
 recordButton.addEventListener("mouseleave", stopRecording);
@@ -1119,6 +1171,7 @@ recordButton.addEventListener("touchend", (event) => {
 });
 
 clearPreview();
+setPresentationMode(presentationModeEnabled);
 refreshHeader().catch((error) => {
   healthValue.textContent = "Gateway error";
   recordingStatus.textContent = error.message;

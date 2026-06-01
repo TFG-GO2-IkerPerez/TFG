@@ -86,6 +86,12 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Voz del asistente por altavoz local" in html
     assert "Repetir respuesta" in html
     assert "Comprobando Piper local / navegador" in html
+    assert 'data-mode-option="SIMULATION"' in html
+    assert 'data-mode-option="HARDWARE_SAFE_LAB"' in html
+    assert 'data-mode-option="HARDWARE_MICRO_LAB"' in html
+    assert 'data-mode-option="HARDWARE_FULL_LAB"' in html
+    assert "Modo presentacion" in html
+    assert "presentation-critical" in html
     assert "V2 00 Lanzar demo Voz real" in html
     assert "Enfoque del TFG" in html
     assert "Plan de laboratorio real" in html

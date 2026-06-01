@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Consola HRI Go2-D1</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/demo.css?v=20260528-lab">
+    <link rel="stylesheet" href="/static/demo.css?v=20260601-console">
   </head>
   <body>
     <main class="app-shell">
@@ -33,6 +33,25 @@
         <div class="pipeline-step" data-stage="runtime"><span>6</span><strong>ROS</strong><small>Nav2</small></div>
       </section>
 
+      <section class="mode-selector" aria-label="Selector de perfil operativo">
+        <button type="button" data-mode-option="SIMULATION">
+          <strong>SIMULATION</strong>
+          <span>Gazebo, Nav2, RViz y mocks ROS</span>
+        </button>
+        <button type="button" data-mode-option="HARDWARE_SAFE_LAB">
+          <strong>LAB_SAFE</strong>
+          <span>Go2 real en lectura y parada logica</span>
+        </button>
+        <button type="button" data-mode-option="HARDWARE_MICRO_LAB">
+          <strong>LAB_MICRO</strong>
+          <span>movimiento minimo con flag presencial</span>
+        </button>
+        <button type="button" data-mode-option="HARDWARE_FULL_LAB">
+          <strong>HARDWARE</strong>
+          <span>perfil final auditado, no automatico</span>
+        </button>
+      </section>
+
       <section class="workspace">
         <section class="voice-console" aria-labelledby="voice-title">
           <div class="section-heading">
@@ -43,6 +62,7 @@
             <div class="toolbar">
               <button id="hard-stop-button" class="hard-stop-button" type="button">PARADA EXTREMA</button>
               <button id="abort-button" class="danger-button" type="button">Abort a zona segura</button>
+              <button id="presentation-mode-button" class="ghost-button" type="button">Modo presentacion</button>
               <button id="refresh-button" class="ghost-button" type="button">Actualizar estado</button>
               <button id="clear-button" class="ghost-button" type="button">Limpiar</button>
             </div>
@@ -137,14 +157,14 @@
             <div><strong>Regla base</strong><span>No se mezclan rutas grandes de simulacion con pruebas reales del laboratorio.</span></div>
           </div>
 
-          <details class="foldout" open>
+          <details class="foldout presentation-critical" open>
             <summary>Perfil runtime actual</summary>
             <div id="runtime-contract-list" class="lab-plan-list">
               <p class="status-line">Cargando contrato runtime...</p>
             </div>
           </details>
 
-          <details class="foldout" open>
+          <details class="foldout presentation-critical" open>
             <summary>Capacidades del asistente</summary>
             <div id="assistant-capabilities-list" class="capability-list">
               <p class="status-line">Cargando capacidades cerradas...</p>
@@ -245,7 +265,7 @@
             </div>
           </details>
 
-          <details class="foldout" open>
+          <details class="foldout presentation-critical" open>
             <summary>Comandos de demostracion</summary>
             <div class="example-list">
               <p class="example-category">Laboratorio seguro manana</p>
@@ -329,6 +349,6 @@
       </section>
     </main>
 
-    <script src="/static/demo.js?v=20260528-lab" defer></script>
+    <script src="/static/demo.js?v=20260601-console" defer></script>
   </body>
 </html>
