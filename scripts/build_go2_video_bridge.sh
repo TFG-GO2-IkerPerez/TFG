@@ -10,7 +10,9 @@ if [[ ! -d "$workspace_root/src/go2_video_bridge" && ! -d "$workspace_root/src/b
 fi
 
 # shellcheck disable=SC1091
+export TFG_SOURCE_WORKSPACE_OVERLAY=0
 source "$repo_root/scripts/source_unitree_go2_env.sh"
+unset TFG_SOURCE_WORKSPACE_OVERLAY
 
 cd "$workspace_root"
 colcon build --packages-select go2_video_bridge --symlink-install

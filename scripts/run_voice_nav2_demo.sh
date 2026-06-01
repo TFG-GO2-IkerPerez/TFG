@@ -104,7 +104,9 @@ fi
 
 set +u
 # shellcheck disable=SC1091
+export TFG_SOURCE_WORKSPACE_OVERLAY=0
 source "$repo_root/scripts/source_ros_env.sh"
+unset TFG_SOURCE_WORKSPACE_OVERLAY
 set -u
 
 # El dominio separa la simulacion del robot; la red local permite que RViz y los

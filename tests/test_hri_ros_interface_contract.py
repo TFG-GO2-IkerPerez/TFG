@@ -42,7 +42,10 @@ def test_interface_package_exports_ament_build_type() -> None:
 def test_ros_environment_loads_workspace_overlay_without_nounset_leaks() -> None:
     source = SOURCE_ROS_ENV_PATH.read_text(encoding="utf-8")
     assert 'workspace_setup="$_tfg_repo_root/ros2_ws/install/setup.bash"' in source
-    assert 'if [[ -f "$workspace_setup" ]]; then' in source
+    assert (
+        'if [[ "${TFG_SOURCE_WORKSPACE_OVERLAY:-1}" == "1" '
+        '&& -f "$workspace_setup" ]]; then'
+    ) in source
     assert "set +u" in source
     assert '. "$workspace_setup"' in source
     assert "set -u" in source

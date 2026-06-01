@@ -51,7 +51,7 @@ fi
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 
 workspace_setup="$_tfg_repo_root/ros2_ws/install/setup.bash"
-if [[ -f "$workspace_setup" ]]; then
+if [[ "${TFG_SOURCE_WORKSPACE_OVERLAY:-1}" == "1" && -f "$workspace_setup" ]]; then
   set +u
   # shellcheck disable=SC1090
   . "$workspace_setup"
