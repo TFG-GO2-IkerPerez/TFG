@@ -87,9 +87,7 @@ class UnitreeRealRuntime:
         self.command_msg_type = command_msg_type or os.getenv(
             "TFG_GO2_COMMAND_MSG_TYPE", GO2_BRIDGE_MSG_TYPE
         )
-        self.supervised_publish_enabled = _env_flag(
-            "TFG_GO2_ALLOW_SUPERVISED_PUBLISH"
-        )
+        self.supervised_publish_enabled = _env_flag("TFG_GO2_ALLOW_SUPERVISED_PUBLISH")
         raw_gate_report_path = os.getenv("TFG_GO2_GATE_REPORT_PATH", "").strip()
         self.gate_report_path = (
             Path(raw_gate_report_path).expanduser().resolve()
