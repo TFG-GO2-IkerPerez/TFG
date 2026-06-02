@@ -1,0 +1,119 @@
+{
+  "version": "2026.06.simulation-baseline-v1",
+  "status": "frozen_for_regression",
+  "scope": "Simulacion HRI sin robot real",
+  "purpose": "Definir la base estable que todo cambio futuro debe conservar antes de tocar laboratorio o hardware.",
+  "runtime_stack": [
+    {
+      "id": "voice_gateway",
+      "label": "FastAPI Voice Gateway",
+      "evidence": "tests/test_voice_gateway_api.py",
+      "contract": "texto o audio -> parser -> SafetySupervisor -> TaskManager/ROS proxy"
+    },
+    {
+      "id": "tts",
+      "label": "Piper local con fallback navegador",
+      "evidence": "scripts/smoke_tts_gateway.sh",
+      "contract": "respuesta hablada local sin depender de LLM"
+    },
+    {
+      "id": "ros2_sim",
+      "label": "ROS2 Humble + CycloneDDS dominio 42",
+      "evidence": "scripts/run_voice_nav2_demo.sh",
+      "contract": "runtime de simulacion separado de perfiles reales"
+    },
+    {
+      "id": "visualizers",
+      "label": "Gazebo + RViz2 + Nav2",
+      "evidence": "scripts/smoke_voice_nav2_motion.sh",
+      "contract": "movimiento visible sobre Gazebo/Nav2; RViz muestra TF, mapa, trail y marcadores"
+    },
+    {
+      "id": "mocks",
+      "label": "Camara, ArUco y brazo D1 mock ROS",
+      "evidence": "scripts/smoke_voice_nav2_contract.sh",
+      "contract": "sensor_msgs/Image y JointState sustituibles por interfaces reales"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "lab_basic",
+      "purpose": "explicacion visual rapida y regresion de arranque"
+    },
+    {
+      "id": "lab_semantic",
+      "purpose": "escenario principal con estaciones, zonas y objetos etiquetados"
+    },
+    {
+      "id": "lab_obstacles",
+      "purpose": "pasillos, columnas y recuperacion Nav2"
+    },
+    {
+      "id": "lab_interaction",
+      "purpose": "botella, pelota, caja, boton, ArUco y zonas de inspeccion"
+    },
+    {
+      "id": "lab_stress",
+      "purpose": "geofence, objetivo imposible y ordenes contradictorias"
+    }
+  ],
+  "quick_regression": [
+    {
+      "id": "launch_demo",
+      "label": "Lanzar demo sin robot",
+      "command": "./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser",
+      "expected": "gateway, Gazebo, Nav2 y topics mock arrancan sin hardware"
+    },
+    {
+      "id": "move",
+      "label": "Mover base simulada",
+      "command": "./scripts/smoke_voice_nav2_motion.sh",
+      "expected": "/odom cambia dentro de limite acotado"
+    },
+    {
+      "id": "inspect",
+      "label": "Inspeccionar y usar mocks",
+      "command": "./scripts/smoke_voice_nav2_contract.sh",
+      "expected": "camara mock, D1 mock, destino nombrado y abort quedan operativos"
+    },
+    {
+      "id": "catalog",
+      "label": "Auditar catalogo completo",
+      "command": "./scripts/smoke_voice_nav2_action_catalog.sh",
+      "expected": "acciones permitidas reconocidas y clasificadas por perfil"
+    },
+    {
+      "id": "stress",
+      "label": "Bloquear acciones peligrosas",
+      "command": "./scripts/smoke_voice_nav2_stress.sh",
+      "expected": "geofence, objetivo imposible, racha contradictoria y rosbag2 pasan"
+    },
+    {
+      "id": "offline_release",
+      "label": "Gate agregado offline",
+      "command": "./scripts/validate_hri_offline_release.sh",
+      "expected": "contratos, parser, grafo, TTS y baseline sin robot pasan"
+    }
+  ],
+  "safety_invariants": [
+    "No se toca robot real en baseline de simulacion.",
+    "La parada extrema debe estar disponible siempre.",
+    "Toda accion de movimiento requiere confirmacion humana.",
+    "El perfil HARDWARE_SAFE_LAB bloquea movimiento real por defecto.",
+    "Vision y brazo son mocks declarados hasta validar interfaces fisicas.",
+    "Las rutas grandes de simulacion no se reutilizan como comandos reales de laboratorio."
+  ],
+  "evidence_paths": [
+    "var/voice_nav2_demo/latest",
+    "var/baseline_smoke/latest",
+    "var/hri_offline_release/latest",
+    "var/reports/hri_contract_audit/latest.json",
+    "var/rosbags/"
+  ],
+  "linked_docs": [
+    "docs/usuario/18_Demo_voz_simulacion_profesores.md",
+    "docs/usuario/19_Catalogo_acciones_HRI.md",
+    "docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md",
+    "docs/usuario/35_Baseline_y_regresion_HRI.md"
+  ]
+}

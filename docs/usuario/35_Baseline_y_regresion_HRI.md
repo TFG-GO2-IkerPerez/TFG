@@ -11,6 +11,20 @@ modo auditado.
 
 ## Baseline estable
 
+La fuente maquina-legible de la baseline es:
+
+```text
+config/hri/simulation_baseline.json
+```
+
+La API la expone en:
+
+```text
+/api/simulation-baseline
+```
+
+La consola `/demo` la muestra como bloque `Baseline estable de simulacion`, con
+stack congelado, checklist de regresion, escenarios e invariantes de seguridad.
 La baseline actual incluye:
 
 - FastAPI Voice Gateway con panel `/demo`;
@@ -49,6 +63,16 @@ TFG_SMOKE_STEP_TIMEOUT=300 ./scripts/smoke_hri_baseline.sh
 
 Si falla, se corrige el primer fallo antes de lanzar Gazebo o robot real.
 
+La checklist rapida versionada en `/api/simulation-baseline` fija estos pasos
+minimos:
+
+1. lanzar demo sin robot;
+2. mover base simulada;
+3. inspeccionar con camaras/ArUco/D1 mock;
+4. auditar catalogo completo de acciones;
+5. ejecutar stress de seguridad;
+6. pasar el gate offline agregado.
+
 ## Checklist manual corta
 
 En Ubuntu local, para revisar que la demo visual sigue siendo presentable:
@@ -67,20 +91,22 @@ Luego comprobar:
 4. El bloque `Herramientas de reunion y laboratorio` carga lanzadores desde
    `/api/operator-launchers`: RViz, Gazebo, parada extrema, mapas, smokes, logs
    y Go2 seguro.
-5. El bloque `Acciones disponibles y bloqueadas ahora` carga
+5. El bloque `Baseline estable de simulacion` carga `/api/simulation-baseline`
+   y muestra stack, smokes, escenarios e invariantes.
+6. El bloque `Acciones disponibles y bloqueadas ahora` carga
    `/api/action-availability`; al seleccionar `LAB_SAFE` deben verse acciones
    de lectura/parada disponibles y movimiento/navegacion/brazo bloqueados. Cada
    accion debe mostrar motivo, riesgo, requisitos y siguiente paso operativo.
-6. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
+7. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
    reunion: deja voz, decision, seguridad, runtime, capacidades y comandos.
-7. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
-8. Gazebo carga el laboratorio semantico.
-9. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
-10. `robot, para` detiene el robot.
-11. `robot, busca la pelota naranja` genera una tarea permitida.
-12. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
-13. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
-14. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
+8. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
+9. Gazebo carga el laboratorio semantico.
+10. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
+11. `robot, para` detiene el robot.
+12. `robot, busca la pelota naranja` genera una tarea permitida.
+13. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
+14. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
+15. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
 
 ## Tests profundos
 
