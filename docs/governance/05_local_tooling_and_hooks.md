@@ -23,11 +23,11 @@
 
 ## Objetivo
 
-Frenar errores triviales antes de que lleguen a `integration` o `main`.
+Frenar errores triviales antes de que lleguen a PR o a `main`.
 
 ## Auditoria publica
 
-Antes de abrir el repositorio a profesores o sincronizar una promocion publica, ejecuta:
+Antes de abrir el repositorio a profesores o fusionar una rama de trabajo, ejecuta:
 
 ```bash
 make repo-audit

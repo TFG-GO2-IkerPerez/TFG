@@ -193,7 +193,6 @@ El instalador crea iconos `V2 ...` directamente en el escritorio Ubuntu para abr
 ## Rutas que deben existir al terminar
 
 ```text
-~/TFG/LOCAL/LOCALTFG
 ~/TFG/TFG
 ```
 
@@ -234,7 +233,3 @@ Grabaciones `rosbag2`:
 ```text
 ~/TFG/TFG/var/rosbags/
 ```
-
-## Nota sobre `PRIVADO/`
-
-En `LOCALTFG`, `PRIVADO/` forma parte del repositorio privado y el cold-start comun ejecuta esa extension despues del bootstrap comun. Esa fase no forma parte del contrato publico de `TFG`.

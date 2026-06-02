@@ -21,7 +21,7 @@ El stack mock ya no se valida solo con `GET /api/health`. La validacion contract
 - `professor_visual_demo_text`
 - `professor_voice_demo`
 
-La ruta corta y estable sigue siendo `baseline_contract`. La ruta amplia para revision diaria o antes de promocion es `all`.
+La ruta corta y estable sigue siendo `baseline_contract`. La ruta amplia para revision diaria o antes de PR/release es `all`.
 La ruta de demostracion garantizada para reunion sin robot es `professor_voice_demo` con backend `mock`.
 La ruta de validacion textual para backends reales de micro o cloud es `professor_visual_demo_text`.
 

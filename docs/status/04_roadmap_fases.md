@@ -7,7 +7,7 @@ Estado revisado el **2026-05-26**.
 ## Resumen ejecutivo honesto
 
 - Windows ya esta validado para `dev`, `voice`, `sim` y `release`.
-- El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas oficiales ya es gobernable.
+- El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas de trabajo y `main` ya es gobernable.
 - El simulador oficial inmediato sigue siendo el stack mock contractual.
 - El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
 - El bloque de voz queda integrado con TurtleBot3/Nav2: la base se mueve en Gazebo y vision/ArUco/brazo quedan como interfaces mock visibles y sustituibles.
@@ -62,10 +62,10 @@ Esto significa:
 - Estado: **usable**
 - Evidencia: GHCR publico e interno, `validate_ghcr_release` y consumo desde host limpio.
 
-### F4. Higiene Git y promocion oficial
+### F4. Higiene Git y publicacion oficial
 
 - Estado: **cerrada**
-- Evidencia: promocion oficial saneada y diff material controlado entre ramas oficiales.
+- Evidencia: publicacion oficial saneada y diff material controlado entre ramas de trabajo y `main`.
 
 ### F5. Ubuntu nativo, ROS base y host visual
 

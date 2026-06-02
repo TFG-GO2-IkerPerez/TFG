@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repository="${1:-TFG-GO2-IkerPerez/TFG}"
-head_branch="${2:-promote/bootstrap-docker-migration}"
-base_branch="${3:-integration}"
+head_branch="${2:-feat/bootstrap-docker-migration}"
+base_branch="${3:-main}"
 draft_flag="${4:-}"
 
 if ! command -v gh >/dev/null 2>&1; then
@@ -28,7 +28,7 @@ body="$(cat <<'MARKDOWN'
 ## Pendiente tras merge
 
 - aplicar branch protection
-- validar publicacion GHCR desde `integration`
+- validar publicacion GHCR desde PR y `main`
 - preparar Ubuntu 22.04 nativo para `hw`
 MARKDOWN
 )"

@@ -4,10 +4,12 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 
 ## Modelo de repos
 
-- `LOCALTFG` es el repositorio canonico de trabajo.
-- `TFG` es el espejo profesor-facing del arbol comun.
-- `PRIVADO/` forma parte del repo privado `LOCALTFG` y concentra lo personal, la operacion privada y el tooling no promocionable.
-- La igualdad buscada es: `TFG == LOCALTFG - PRIVADO - artefactos locales`.
+`TFG` es el repositorio canonico del proyecto. Todo el codigo, scripts,
+configuracion reproducible y documentacion publica se mantienen aqui.
+
+El material local no publicable queda fuera del repositorio mediante
+`.gitignore`: credenciales, logs, bags, caches, indices de herramientas,
+sesiones privadas y artefactos generados.
 
 ## Entornos soportados
 
@@ -41,12 +43,13 @@ cd ~/TFG/TFG
 source ./scripts/source_ros_env.sh
 ```
 
-El cold-start comun clona `LOCALTFG` y `TFG`, ejecuta el bootstrap comun y, en el repo privado `LOCALTFG`, lanza despues la extension `PRIVADO/`.
+El cold-start clona o actualiza solo este repositorio oficial y ejecuta el
+bootstrap comun desde `~/TFG/TFG`.
 
 ### Windows + WSL2
 
 ```powershell
-cd C:\TFG\LOCAL\LOCALTFG
+cd C:\TFG\TFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
@@ -55,7 +58,7 @@ cd C:\TFG\LOCAL\LOCALTFG
 Windows:
 
 ```powershell
-cd C:\TFG\LOCAL\LOCALTFG
+cd C:\TFG\TFG
 .\scripts\validate_repo.ps1
 .\scripts\validate_mock_campaigns.ps1
 .\scripts\collect_diagnostics.ps1
@@ -69,15 +72,6 @@ cd ~/TFG/TFG
 ./scripts/doctor_bootstrap_ready.sh --with-mock
 ```
 
-## Promocion al repo oficial
-
-Desde `LOCALTFG`, la promocion del arbol comun hacia `TFG` se hace con los helpers privados:
-
-- `PRIVADO/scripts/promote_common_tree.ps1`
-- `PRIVADO/scripts/promote_common_tree.sh`
-
-Esos scripts sincronizan solo el contenido rastreado fuera de `PRIVADO/`.
-
 ## Estructura principal
 
 ```text
@@ -87,7 +81,6 @@ deps/                 manifiestos versionados de dependencias externas
 docker/               imagenes base, unitree, dev y release
 docs/                 arquitectura, operaciones, estado, gobierno y guias publicas
 env/                  plantillas de entorno para hosts
-PRIVADO/              tooling privado, docs privadas y memoria local solo en LOCALTFG
 ros2_ws/src/          paquetes ROS 2 del proyecto
 scripts/              bootstrap, build, ejecucion y validacion comunes
 tests/                pruebas Python y smoke tests
@@ -110,8 +103,6 @@ Los entrypoints publicos de `scripts/` se mantienen estables por compatibilidad.
 - nav2 y simulacion local: [docs/usuario/14_Nav2_y_simulacion_local.md](docs/usuario/14_Nav2_y_simulacion_local.md)
 - entrega y defensa: [docs/entrega/00_Indice_memoria_TFG_HRI.md](docs/entrega/00_Indice_memoria_TFG_HRI.md)
 - higiene del repo publico: [docs/governance/10_public_repo_hygiene.md](docs/governance/10_public_repo_hygiene.md)
-
-La documentacion privada vive solo en `PRIVADO/docs/`.
 
 Antes de invitar revisores externos:
 

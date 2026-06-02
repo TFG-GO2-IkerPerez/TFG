@@ -1,6 +1,6 @@
 param(
     [string]$Repository = "TFG-GO2-IkerPerez/TFG",
-    [string[]]$Branches = @("main", "integration"),
+    [string[]]$Branches = @("main"),
     [switch]$Apply
 )
 
@@ -60,8 +60,8 @@ Invoke-Gh -GhArgs @(
     "--enable-wiki=false",
     "--delete-branch-on-merge=true",
     "--enable-auto-merge=false",
-    "--enable-merge-commit=false",
-    "--enable-rebase-merge=false",
+    "--enable-merge-commit=true",
+    "--enable-rebase-merge=true",
     "--enable-squash-merge=true"
 )
 

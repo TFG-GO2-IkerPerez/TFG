@@ -6,7 +6,7 @@
 - [Operaciones](operations/01_installation.md): instalacion, bring-up y validacion
 - [Inventario Ubuntu nativo](operations/08_ubuntu_native_stack_inventory.md): paquetes, imagenes, repos externos y piezas del host vacio
 - [Estado](status/README.md): control resumido de lo desarrollado y lo pendiente
-- [Gobernanza](governance/README.md): ramas, promociones, GHCR y calidad
+- [Gobernanza](governance/README.md): ramas, PRs, GHCR y calidad
 - [Usuario](usuario/README.md): tareas manuales, bloqueos y tutoriales que dependen de ti
 - [Entrega](entrega/00_Indice_memoria_TFG_HRI.md): material de memoria, defensa y evidencias presentables
 - [Higiene publica](governance/10_public_repo_hygiene.md): que no debe llegar a GitHub antes de invitar revisores

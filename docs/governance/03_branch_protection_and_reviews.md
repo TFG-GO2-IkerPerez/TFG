@@ -2,7 +2,7 @@
 
 ## Politica vigente
 
-Para `main` e `integration`:
+Para `main`:
 
 - sin push directo
 - PR obligatorio
@@ -17,7 +17,7 @@ Para `main` e `integration`:
 
 ## Criterio
 
-El flujo real es de mantenedor principal unico. Por eso se exige control de cambios mediante PR y CI, pero no se fuerza una aprobacion humana adicional que hoy no existe de forma estable.
+El flujo real es de mantenedor principal unico con revisores academicos externos. Por eso se exige control de cambios mediante PR y CI, pero no se fuerza una aprobacion humana adicional que hoy no existe de forma estable.
 
 ## Review minima
 
