@@ -141,13 +141,19 @@ def test_simulation_baseline_endpoint_exposes_frozen_regression_contract(
         "HARDWARE_FULL_LAB",
     }
     commands = {step["command"] for step in payload["quick_regression"]}
-    assert "./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser" in commands
+    assert (
+        "./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser"
+        in commands
+    )
     assert "./scripts/smoke_voice_nav2_motion.sh" in commands
     assert "./scripts/smoke_voice_nav2_contract.sh" in commands
     assert "./scripts/smoke_voice_nav2_action_catalog.sh" in commands
     assert "./scripts/smoke_voice_nav2_stress.sh" in commands
     assert "./scripts/validate_hri_offline_release.sh" in commands
-    assert "No se toca robot real en baseline de simulacion." in payload["safety_invariants"]
+    assert (
+        "No se toca robot real en baseline de simulacion."
+        in payload["safety_invariants"]
+    )
     assert payload["linked_endpoints"]["emergency_stop"] == "/api/emergency-stop"
 
 

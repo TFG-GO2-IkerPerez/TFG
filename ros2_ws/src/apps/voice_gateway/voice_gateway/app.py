@@ -2574,13 +2574,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "real_arm_enabled": _real_arm_enabled(),
             },
             "summary": {
-                "runtime_components": len(runtime_stack)
-                if isinstance(runtime_stack, list)
-                else 0,
+                "runtime_components": (
+                    len(runtime_stack) if isinstance(runtime_stack, list) else 0
+                ),
                 "scenarios": len(scenarios) if isinstance(scenarios, list) else 0,
-                "regression_steps": len(quick_regression)
-                if isinstance(quick_regression, list)
-                else 0,
+                "regression_steps": (
+                    len(quick_regression) if isinstance(quick_regression, list) else 0
+                ),
                 "robot_real_scope": "excluded_from_this_baseline",
             },
             "linked_endpoints": {
