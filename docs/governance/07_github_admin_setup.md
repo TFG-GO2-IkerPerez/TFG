@@ -20,7 +20,10 @@ gh auth status
 - projects activados
 - wiki desactivada
 - delete branch on merge activado
-- solo squash merge
+- merge commit activado
+- rebase merge activado
+- squash merge activado solo como opcion para PRs triviales o con commits
+  ruidosos
 - labels base creadas o actualizadas
 - `main` e `integration` protegidas
 - PR obligatorio

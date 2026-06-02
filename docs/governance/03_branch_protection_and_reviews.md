@@ -11,7 +11,9 @@ Para `main` e `integration`:
 - sin force push
 - sin delete de rama
 - `dismiss stale approvals`
-- merge por `squash`
+- merge commit y rebase merge permitidos para preservar commits de ramas
+  desarrolladas
+- squash permitido solo para PRs triviales o con commits ruidosos
 
 ## Criterio
 
