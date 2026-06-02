@@ -203,7 +203,7 @@ Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_r
 - `record_go2_lab_observability.sh` construye la bag real desde los topicos visibles de solo lectura del manifiesto; excluye candidatos de control por construccion y ofrece `--dry-run`,
 - `go2_physical_stop_protocol.json` formaliza tres capas de parada y deja claro que aborto UI/script host no equivale a E-stop fisico; su checklist no publica ROS ni activa control,
 - `go2_lab_readiness_report.sh` genera un informe unico de readiness Go2 que combina contrato protegido, protocolo de parada, gates, sesiones y bloqueo explicito de movimiento fisico,
-- `config/hri/project_phase_matrix.json` deja auditado el cierre offline del HRI y mantiene las fases fisicas como `BLOCKED_PHYSICAL` hasta evidencia presencial,
+- `config/hri/project_phase_matrix.json` deja auditado el cierre offline del HRI y mantiene las fases fisicas como `BLOCKED_PHYSICAL` hasta evidencia presencial; `tools/audit_hri_project_phases.py --check` valida rutas, endpoints, comandos con subcomando y exporta `var/reports/hri_phase_audit/latest.json|md`,
 - `config/hri/non_expert_user_study_protocol.json` y `prepare_hri_user_study_pack.sh` dejan lista la evaluacion de usuarios no expertos sin robot fisico ni movimiento real,
 - `tools/analyze_hri_user_study.py` convierte resultados anonimos del estudio en metricas y umbrales reproducibles para la memoria final,
 - `docs/entrega/` contiene indice de memoria, contribuciones con evidencias y guion de defensa; `audit_final_delivery_pack.sh` lo valida dentro del baseline,

@@ -16,6 +16,21 @@ El orquestador ejecuta:
 4. baseline HRI encadenado;
 5. TTS local o fallback de navegador.
 
+Dentro del baseline se valida tambien la matriz de fases del proyecto con:
+
+```bash
+./scripts/audit_hri_project_phases.sh
+```
+
+Ese auditor falla si una fase apunta a evidencias inexistentes, endpoints que
+ya no existen, comandos mal escritos o si una fase fisica aparece como cerrada
+sin validacion presencial. Genera evidencia legible por maquina y por persona:
+
+```text
+var/reports/hri_phase_audit/latest.json
+var/reports/hri_phase_audit/latest.md
+```
+
 Cada paso deja un log. El resumen queda en:
 
 ```text
