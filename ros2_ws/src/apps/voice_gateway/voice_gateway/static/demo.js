@@ -44,6 +44,7 @@ const assistantCapabilitiesList = document.getElementById("assistant-capabilitie
 const projectFramingList = document.getElementById("project-framing-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const runtimeContractList = document.getElementById("runtime-contract-list");
+const operatorLauncherList = document.getElementById("operator-launcher-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -158,6 +159,21 @@ function updateSpeechStatus(message) {
   if (assistantSpeechStatus) {
     assistantSpeechStatus.textContent = message;
   }
+}
+
+async function copyTextToClipboard(text) {
+  const clean = String(text || "").trim();
+  if (!clean) {
+    return false;
+  }
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(clean);
+    return true;
+  }
+  textField.value = clean;
+  textField.focus();
+  textField.select();
+  return false;
 }
 
 async function refreshTtsStatus() {
@@ -692,6 +708,94 @@ async function refreshDialoguePlaybooks() {
   });
 }
 
+async function refreshOperatorLaunchers() {
+  if (!operatorLauncherList) {
+    return;
+  }
+  const response = await fetch("/api/operator-launchers");
+  const payload = await parseJsonResponse(response);
+  const groups = payload.groups || [];
+  operatorLauncherList.replaceChildren();
+
+  const policy = document.createElement("article");
+  policy.className = "launcher-policy";
+  policy.innerHTML = `
+    <strong>${payload.current?.deployment_profile || "SIMULATION"} | navegador seguro</strong>
+    <span>${payload.browser_execution_policy || "La consola muestra comandos, pero no ejecuta shell local."}</span>
+  `;
+  operatorLauncherList.appendChild(policy);
+
+  groups.forEach((group) => {
+    const section = document.createElement("section");
+    section.className = "launcher-group";
+    const title = document.createElement("h3");
+    title.textContent = group.label || formatToken(group.id);
+    section.appendChild(title);
+
+    (group.items || []).forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "launcher-card";
+      card.dataset.mode = item.mode || "OFFLINE";
+
+      const meta = document.createElement("span");
+      meta.textContent = `${item.mode || "OFFLINE"} | ${item.safety || "documentado"}`;
+
+      const label = document.createElement("strong");
+      label.textContent = item.label || item.id || "Lanzador";
+
+      const purpose = document.createElement("small");
+      purpose.textContent = item.purpose || "Sin descripcion.";
+
+      const command = document.createElement("code");
+      command.textContent = item.command || item.desktop || "sin comando";
+
+      const actions = document.createElement("div");
+      actions.className = "launcher-actions";
+
+      const copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.textContent = "Copiar";
+      copyButton.addEventListener("click", async () => {
+        try {
+          const copied = await copyTextToClipboard(item.command || item.desktop || "");
+          recordingStatus.textContent = copied
+            ? `Copiado: ${item.label || item.id}`
+            : `Comando cargado en el cuadro de texto: ${item.label || item.id}`;
+        } catch (error) {
+          recordingStatus.textContent = `No se pudo copiar: ${error.message}`;
+        }
+      });
+      actions.appendChild(copyButton);
+
+      if (String(item.command || "").trim().toLowerCase().startsWith("robot")) {
+        const useButton = document.createElement("button");
+        useButton.type = "button";
+        useButton.textContent = "Previsualizar voz";
+        useButton.addEventListener("click", async () => {
+          textField.value = item.command;
+          await previewText(item.command);
+        });
+        actions.appendChild(useButton);
+      }
+
+      if (item.desktop) {
+        const desktop = document.createElement("span");
+        desktop.className = "launcher-desktop";
+        desktop.textContent = item.desktop;
+        card.appendChild(desktop);
+      }
+
+      card.appendChild(meta);
+      card.appendChild(label);
+      card.appendChild(purpose);
+      card.appendChild(command);
+      card.appendChild(actions);
+      section.appendChild(card);
+    });
+    operatorLauncherList.appendChild(section);
+  });
+}
+
 function updateOutcomeBadge(kind, label) {
   outcomeBadge.textContent = label;
   outcomeBadge.dataset.tone = kind;
@@ -1140,6 +1244,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshRuntimeContract();
   await refreshAssistantCapabilities();
   await refreshDialoguePlaybooks();
+  await refreshOperatorLaunchers();
 });
 
 exampleButtons.forEach((button) => {
@@ -1187,4 +1292,5 @@ refreshLabSessionChecklist().catch(() => {});
 refreshRuntimeContract().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
+refreshOperatorLaunchers().catch(() => {});
 initializeSpeechControls();

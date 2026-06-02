@@ -826,6 +826,263 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
     ],
 }
 
+OPERATOR_LAUNCHERS: dict[str, object] = {
+    "version": "2026.06.operator-launchers-v1",
+    "purpose": (
+        "Accesos operativos visibles desde /demo para relanzar visualizadores, "
+        "smokes, logs, mapas y modo Go2 seguro sin mezclar perfiles."
+    ),
+    "browser_execution_policy": (
+        "El navegador no ejecuta comandos locales. La consola muestra comandos, "
+        "rutas e iconos de escritorio versionados para operacion guiada."
+    ),
+    "groups": [
+        {
+            "id": "visualizers",
+            "label": "Visualizadores",
+            "items": [
+                {
+                    "id": "v2_launch_voice_nav2",
+                    "label": "V2 00 Lanzar demo Voz real",
+                    "desktop": "V2 00 Lanzar demo Voz real.desktop",
+                    "command": "./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_semantic",
+                    "mode": "SIMULATION",
+                    "safety": "no_hardware",
+                    "purpose": "panel voz + Gazebo + RViz2 + Nav2 con microfono real local",
+                },
+                {
+                    "id": "v2_open_rviz",
+                    "label": "V2 02 Abrir RViz demo",
+                    "desktop": "V2 02 Abrir RViz demo.desktop",
+                    "command": "rviz2 -d config/rviz/voice_nav2_sim_demo.rviz",
+                    "mode": "SIMULATION",
+                    "safety": "visual_only",
+                    "purpose": "TF, mapa, costmaps, trail, etiquetas, camaras mock y brazo D1 mock",
+                },
+                {
+                    "id": "v2_open_gazebo",
+                    "label": "V2 03 Abrir Gazebo cliente",
+                    "desktop": "V2 03 Abrir Gazebo cliente.desktop",
+                    "command": "gzclient",
+                    "mode": "SIMULATION",
+                    "safety": "visual_only",
+                    "purpose": "vista 3D del mundo activo con TurtleBot3 y obstaculos fisicos",
+                },
+                {
+                    "id": "v2_open_visualizers",
+                    "label": "V2 04 Abrir RViz + Gazebo",
+                    "desktop": "V2 04 Abrir RViz + Gazebo.desktop",
+                    "command": "./scripts/run_voice_nav2_demo.sh --visualizers-only",
+                    "mode": "SIMULATION",
+                    "safety": "visual_only",
+                    "purpose": "abrir visualizadores preparados si la demo ya esta levantada",
+                },
+            ],
+        },
+        {
+            "id": "safety",
+            "label": "Seguridad y parada",
+            "items": [
+                {
+                    "id": "v2_hard_stop",
+                    "label": "V2 05 PARADA EXTREMA",
+                    "desktop": "V2 05 PARADA EXTREMA.desktop",
+                    "command": "curl -X POST http://127.0.0.1:8000/api/emergency-stop",
+                    "mode": "ALL",
+                    "safety": "priority_stop",
+                    "purpose": "stop directo sin planificar ruta posterior ni reintentar tarea",
+                },
+                {
+                    "id": "safe_zone_abort",
+                    "label": "Abort a zona segura",
+                    "desktop": "",
+                    "command": "robot, aborta emergencia a zona segura",
+                    "mode": "SIMULATION",
+                    "safety": "nav2_abort",
+                    "purpose": "cancela objetivo y vuelve a zona segura cuando la simulacion esta activa",
+                },
+                {
+                    "id": "go2_lab_stop",
+                    "label": "TFG Go2 Lab STOP",
+                    "desktop": "TFG Go2 Lab STOP.desktop",
+                    "command": "./scripts/go2_lab_day.sh stop",
+                    "mode": "HARDWARE_SAFE_LAB",
+                    "safety": "logical_stop",
+                    "purpose": "parada logica del host; no sustituye E-stop fisico",
+                },
+            ],
+        },
+        {
+            "id": "scenarios_and_maps",
+            "label": "Escenarios, mapas y assets",
+            "items": [
+                {
+                    "id": "scenario_selector",
+                    "label": "V2 22 Elegir escenario simulacion",
+                    "desktop": "V2 22 Elegir escenario simulacion.desktop",
+                    "command": "./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_interaction",
+                    "mode": "SIMULATION",
+                    "safety": "no_hardware",
+                    "purpose": "selector de lab_basic, lab_semantic, lab_obstacles, lab_interaction y lab_stress",
+                },
+                {
+                    "id": "regenerate_world",
+                    "label": "V2 14 Regenerar mundo/mapa",
+                    "desktop": "V2 14 Regenerar mundo mapa.desktop",
+                    "command": "./scripts/generate_tfg_semantic_world.sh",
+                    "mode": "OFFLINE",
+                    "safety": "no_runtime",
+                    "purpose": "regenera SDF, mapa semantico y metadata sin GUI",
+                },
+                {
+                    "id": "open_maps",
+                    "label": "Abrir config/maps",
+                    "desktop": "V2 15 Abrir carpeta mapas.desktop",
+                    "command": "xdg-open config/maps",
+                    "mode": "OFFLINE",
+                    "safety": "filesystem_read",
+                    "purpose": "mapa Nav2, PGM y metadata semantica versionada",
+                },
+                {
+                    "id": "lab_assets",
+                    "label": "V2 19 Go2 Assets laboratorio",
+                    "desktop": "V2 19 Go2 Assets laboratorio.desktop",
+                    "command": "./scripts/prepare_go2_lab_safe_assets.sh",
+                    "mode": "HARDWARE_SAFE_LAB",
+                    "safety": "no_hardware",
+                    "purpose": "marcadores ArUco 23/32/40 y checklist de objetos portables",
+                },
+            ],
+        },
+        {
+            "id": "validation",
+            "label": "Smokes y auditorias",
+            "items": [
+                {
+                    "id": "offline_release",
+                    "label": "Release HRI offline",
+                    "desktop": "",
+                    "command": "./scripts/validate_hri_offline_release.sh",
+                    "mode": "OFFLINE",
+                    "safety": "no_hardware",
+                    "purpose": "gate completa sin robot ni GUI antes de cambiar codigo o presentar",
+                },
+                {
+                    "id": "motion_smoke",
+                    "label": "Smoke movimiento voz/Nav2",
+                    "desktop": "",
+                    "command": "./scripts/smoke_voice_nav2_motion.sh",
+                    "mode": "SIMULATION",
+                    "safety": "simulation_only",
+                    "purpose": "comprueba voz/texto -> ROS -> /odom",
+                },
+                {
+                    "id": "contract_smoke",
+                    "label": "Smoke contrato voz/Nav2",
+                    "desktop": "",
+                    "command": "./scripts/smoke_voice_nav2_contract.sh",
+                    "mode": "SIMULATION",
+                    "safety": "simulation_only",
+                    "purpose": "comprueba vision mock, D1 mock, Nav2 nombrado y abort",
+                },
+                {
+                    "id": "stress_smoke",
+                    "label": "Smoke stress HRI",
+                    "desktop": "",
+                    "command": "./scripts/smoke_voice_nav2_stress.sh",
+                    "mode": "SIMULATION",
+                    "safety": "simulation_only",
+                    "purpose": "geofence, objetivo imposible, rafaga de ordenes y rosbag2",
+                },
+                {
+                    "id": "phase_audit",
+                    "label": "Auditoria fases HRI",
+                    "desktop": "",
+                    "command": "./scripts/audit_hri_project_phases.sh",
+                    "mode": "OFFLINE",
+                    "safety": "no_hardware",
+                    "purpose": "comprueba que el cierre offline no invade fases fisicas pendientes",
+                },
+            ],
+        },
+        {
+            "id": "go2_lab",
+            "label": "Go2 laboratorio real",
+            "items": [
+                {
+                    "id": "go2_static_readiness",
+                    "label": "V2 21 Go2 Static Readiness",
+                    "desktop": "V2 21 Go2 Static Readiness.desktop",
+                    "command": "./scripts/go2_lab_day.sh static-readiness --interface enp2s0",
+                    "mode": "HARDWARE_SAFE_LAB",
+                    "safety": "read_only",
+                    "purpose": "red, CycloneDDS, topics, TF/camara/lidar candidatos sin publicar movimiento",
+                },
+                {
+                    "id": "go2_safe_voice",
+                    "label": "TFG Go2 Lab Voz Segura",
+                    "desktop": "TFG Go2 Lab Voz Segura.desktop",
+                    "command": "./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper",
+                    "mode": "HARDWARE_SAFE_LAB",
+                    "safety": "movement_blocked",
+                    "purpose": "misma consola HRI con movimiento real bloqueado por defecto",
+                },
+                {
+                    "id": "go2_record_readonly",
+                    "label": "Grabar observabilidad Go2",
+                    "desktop": "",
+                    "command": "./scripts/go2_lab_day.sh record-readonly --interface enp2s0",
+                    "mode": "HARDWARE_SAFE_LAB",
+                    "safety": "read_only_rosbag",
+                    "purpose": "rosbag de topicos visibles sin incluir candidatos de control",
+                },
+            ],
+        },
+        {
+            "id": "logs_and_reports",
+            "label": "Logs e informes",
+            "items": [
+                {
+                    "id": "voice_logs",
+                    "label": "Logs demo voz/Nav2",
+                    "desktop": "",
+                    "command": "xdg-open var/voice_nav2_demo",
+                    "mode": "OFFLINE",
+                    "safety": "filesystem_read",
+                    "purpose": "logs de la ultima demo Gazebo/Nav2/RViz/panel",
+                },
+                {
+                    "id": "baseline_logs",
+                    "label": "Logs baseline HRI",
+                    "desktop": "",
+                    "command": "xdg-open var/baseline_smoke",
+                    "mode": "OFFLINE",
+                    "safety": "filesystem_read",
+                    "purpose": "logs por paso de la gate HRI sin robot",
+                },
+                {
+                    "id": "contract_report",
+                    "label": "Informe contrato HRI",
+                    "desktop": "",
+                    "command": "xdg-open var/reports/hri_contract_audit",
+                    "mode": "OFFLINE",
+                    "safety": "filesystem_read",
+                    "purpose": "matriz maquina/humana de acciones, perfiles y objetos",
+                },
+                {
+                    "id": "phase_report",
+                    "label": "Informe fases HRI",
+                    "desktop": "",
+                    "command": "xdg-open var/reports/hri_phase_audit",
+                    "mode": "OFFLINE",
+                    "safety": "filesystem_read",
+                    "purpose": "evidencia de fases cerradas offline y fases fisicas bloqueadas",
+                },
+            ],
+        },
+    ],
+}
+
 LAB_DAY_BRIEF: dict[str, object] = {
     "version": "2026.05.go2-lab-day-brief-v1",
     "title": "Sesion Go2 real: asistente HRI general de laboratorio",
@@ -2338,6 +2595,25 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "action_contract": "/api/action-contract",
                 "dialogue": "/api/dialogue-turn",
                 "lab_day_brief": "/api/lab-day-brief",
+            },
+        }
+
+    @app.get("/api/operator-launchers")
+    async def operator_launchers() -> dict[str, object]:
+        return {
+            **OPERATOR_LAUNCHERS,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "linked_endpoints": {
+                "action_contract": "/api/action-contract",
+                "runtime_contract": "/api/runtime-contract",
+                "lab_day_brief": "/api/lab-day-brief",
+                "activity": "/api/activity/recent",
+                "hri_contract_audit": "/api/hri-contract-audit",
             },
         }
 

@@ -556,25 +556,92 @@ textarea {
 
 .tool-list {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   padding: 10px;
   border-top: 1px solid var(--line);
 }
 
+.launcher-policy,
+.launcher-group,
 .tool-list article {
-  min-height: 60px;
   padding: 10px 11px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-soft);
+}
+
+.launcher-policy {
   display: grid;
   gap: 4px;
 }
 
+.launcher-policy span,
 .tool-list span {
   color: var(--muted);
   font-size: 0.84rem;
   line-height: 1.35;
+}
+
+.launcher-group {
+  display: grid;
+  gap: 8px;
+}
+
+.launcher-group h3 {
+  margin: 0;
+  color: var(--accent-strong);
+  font-size: 0.84rem;
+  text-transform: uppercase;
+}
+
+.launcher-card {
+  min-height: 96px;
+  display: grid;
+  gap: 7px;
+}
+
+.launcher-card[data-mode="ALL"] {
+  border-color: rgba(255, 78, 69, 0.58);
+}
+
+.launcher-card[data-mode="HARDWARE_SAFE_LAB"] {
+  border-color: rgba(255, 210, 125, 0.34);
+}
+
+.launcher-card strong {
+  font-size: 0.94rem;
+}
+
+.launcher-card small,
+.launcher-desktop {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.launcher-card code {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.launcher-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.launcher-actions button {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0b1012;
+  color: var(--accent-strong);
+  font-weight: 850;
+}
+
+.launcher-actions button:hover {
+  border-color: var(--accent);
 }
 
 .capability-item {

@@ -80,6 +80,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Flujo HRI" in html
     assert "Comandos de demostracion" in html
     assert "Herramientas de reunion y laboratorio" in html
+    assert "operator-launcher-list" in html
     assert "Confirmar y ejecutar en simulacion" in html
     assert "Bloqueo sesion" in html
     assert "PARADA EXTREMA" in html
@@ -92,7 +93,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert 'data-mode-option="HARDWARE_FULL_LAB"' in html
     assert "Modo presentacion" in html
     assert "presentation-critical" in html
-    assert "V2 00 Lanzar demo Voz real" in html
+    assert "Cargando lanzadores, comandos, smokes y rutas de evidencia" in html
     assert "Enfoque del TFG" in html
     assert "Plan de laboratorio real" in html
     assert "Resumen sesion laboratorio" in html
@@ -106,7 +107,50 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "/api/lab-session-checklist" in html
     assert "/api/lab-day-brief" in html
     assert "/api/lab-voice-cheatsheet" in html
+    assert "/api/operator-launchers" in html
     assert "/api/project-framing" in html
+
+
+def test_operator_launchers_endpoint_exposes_visual_tools_and_smokes(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/operator-launchers")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"].startswith("2026.06.")
+    assert payload["current"]["deployment_profile"] in {
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }
+    groups = {group["id"]: group for group in payload["groups"]}
+    assert {
+        "visualizers",
+        "safety",
+        "scenarios_and_maps",
+        "validation",
+        "go2_lab",
+        "logs_and_reports",
+    } <= set(groups)
+
+    items = {item["id"]: item for group in payload["groups"] for item in group["items"]}
+    assert items["v2_launch_voice_nav2"]["label"] == "V2 00 Lanzar demo Voz real"
+    assert items["v2_open_rviz"]["command"].startswith("rviz2 -d")
+    assert items["v2_open_gazebo"]["command"] == "gzclient"
+    assert items["v2_hard_stop"]["safety"] == "priority_stop"
+    assert (
+        items["offline_release"]["command"]
+        == "./scripts/validate_hri_offline_release.sh"
+    )
+    assert items["phase_audit"]["command"] == "./scripts/audit_hri_project_phases.sh"
+    assert items["go2_safe_voice"]["mode"] == "HARDWARE_SAFE_LAB"
+    assert items["go2_safe_voice"]["safety"] == "movement_blocked"
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
