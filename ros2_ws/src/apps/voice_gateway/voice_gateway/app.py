@@ -1983,7 +1983,9 @@ def _action_next_step(action: str, bucket: str, profile_key: str) -> str:
         return "Mantener como contrato documentado; no usar hasta entregar validacion."
     if bucket == "blocked":
         if action in BASE_MOTION_ACTIONS:
-            return "Usar LAB_MICRO con flag presencial o probarlo primero en simulacion."
+            return (
+                "Usar LAB_MICRO con flag presencial o probarlo primero en simulacion."
+            )
         if action in NAVIGATION_ACTIONS:
             return "Crear mapa/geofence real antes de permitir esta navegacion."
         if action in ARM_ACTIONS:
