@@ -390,6 +390,15 @@ PROFILE_MATRIX_KEYS: tuple[str, ...] = (
     "lab_full",
 )
 
+PROFILE_LABELS: dict[str, str] = {
+    "simulation": "SIMULATION",
+    "lab_safe": "HARDWARE_SAFE_LAB",
+    "lab_micro": "HARDWARE_MICRO_LAB",
+    "lab_mapped": "HARDWARE_MAPPED_LAB",
+    "lab_arm": "HARDWARE_ARM_LAB",
+    "lab_full": "HARDWARE_FULL_LAB",
+}
+
 READ_ONLY_ACTIONS = {"stop", "report_status", "take_snapshot"}
 BASE_MOTION_ACTIONS = {"move_forward", "move_backward", "turn_left", "turn_right"}
 NAVIGATION_ACTIONS = {
@@ -1871,6 +1880,126 @@ def _profile_bucket(value: object) -> str:
     return "documented"
 
 
+def _profile_key_for_deployment(profile: str | None = None) -> str:
+    deployment = str(profile or _current_deployment_profile()).upper()
+    if deployment == "SIMULATION":
+        return "simulation"
+    if deployment in {"HARDWARE", "HARDWARE_SAFE_LAB"}:
+        return "lab_safe"
+    if deployment == "HARDWARE_MICRO_LAB":
+        return "lab_micro"
+    if deployment == "HARDWARE_MAPPED_LAB":
+        return "lab_mapped"
+    if deployment == "HARDWARE_ARM_LAB":
+        return "lab_arm"
+    if deployment == "HARDWARE_FULL_LAB":
+        return "lab_full"
+    return "simulation"
+
+
+def _action_availability_bucket(
+    action: str,
+    profile_key: str,
+    reason: object,
+    *,
+    current_profile_key: str,
+) -> str:
+    text = str(reason).lower()
+    if any(word in text for word in ("bloqueado", "no usar", "fuera de")):
+        return "blocked"
+    if "pendiente" in text:
+        return "pending"
+    if "habilitable" in text:
+        if profile_key == current_profile_key:
+            if _real_full_enabled():
+                return "available"
+            if action in BASE_MOTION_ACTIONS and _real_motion_enabled():
+                return "available"
+            if action in NAVIGATION_ACTIONS and _real_navigation_enabled():
+                return "available"
+            if action in ARM_ACTIONS and _real_arm_enabled():
+                return "available"
+        return "gated"
+    if any(
+        word in text
+        for word in (
+            "ejecutable",
+            "permitido",
+            "camara",
+            "mock",
+            "secuencia",
+            "nav2",
+            "d1 mock",
+            "parada",
+        )
+    ):
+        return "available"
+    return "documented"
+
+
+def _action_availability_matrix() -> dict[str, object]:
+    current_profile_key = _profile_key_for_deployment()
+    actions = _action_contract_with_profiles()
+    profiles: dict[str, dict[str, object]] = {}
+    for profile_key in PROFILE_MATRIX_KEYS:
+        buckets: dict[str, list[dict[str, object]]] = {
+            "available": [],
+            "gated": [],
+            "pending": [],
+            "blocked": [],
+            "documented": [],
+        }
+        for action in actions:
+            action_name = str(action.get("action"))
+            profiles_map = action.get("profiles", {})
+            reason = (
+                profiles_map.get(profile_key, "no documentado")
+                if isinstance(profiles_map, dict)
+                else "no documentado"
+            )
+            bucket = _action_availability_bucket(
+                action_name,
+                profile_key,
+                reason,
+                current_profile_key=current_profile_key,
+            )
+            buckets[bucket].append(
+                {
+                    "action": action_name,
+                    "target": action.get("target"),
+                    "safety": action.get("safety"),
+                    "reason": reason,
+                    "example": next(iter(action.get("examples", []) or []), None),
+                }
+            )
+        profiles[profile_key] = {
+            "label": PROFILE_LABELS[profile_key],
+            "summary": {bucket: len(items) for bucket, items in buckets.items()},
+            "actions_by_bucket": buckets,
+        }
+    current_profile = profiles[current_profile_key]
+    return {
+        "version": "2026.06.action-availability-v1",
+        "current": {
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "profile_key": current_profile_key,
+            "real_motion_enabled": _real_motion_enabled(),
+            "real_navigation_enabled": _real_navigation_enabled(),
+            "real_arm_enabled": _real_arm_enabled(),
+            "real_full_enabled": _real_full_enabled(),
+        },
+        "profiles": profiles,
+        "current_profile": current_profile,
+        "linked_endpoints": {
+            "action_contract": "/api/action-contract",
+            "runtime_contract": "/api/runtime-contract",
+            "assistant_capabilities": "/api/assistant-capabilities",
+            "hri_contract_audit": "/api/hri-contract-audit",
+        },
+    }
+
+
 def _env_flag(name: str) -> bool:
     return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -2291,6 +2420,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             },
             "assistant_graph_endpoint": "/api/assistant-graph",
             "assistant_capabilities_endpoint": "/api/assistant-capabilities",
+            "action_availability_endpoint": "/api/action-availability",
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
             "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
@@ -2349,6 +2479,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/assistant-capabilities")
     async def assistant_capabilities() -> dict[str, object]:
         return _assistant_capabilities(app.state.assistant_graph)
+
+    @app.get("/api/action-availability")
+    async def action_availability() -> dict[str, object]:
+        return _action_availability_matrix()
 
     @app.get("/api/hri-contract-audit")
     async def hri_contract_audit() -> dict[str, object]:

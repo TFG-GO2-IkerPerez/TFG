@@ -128,6 +128,7 @@ Estado revisado el **2026-06-01**.
 - `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
 - `/demo` incorpora modo presentacion local para compartir pantalla con menos ruido: conserva voz, decision, seguridad, runtime, capacidades y comandos criticos,
 - `/demo` incorpora selector visible de perfil (`SIMULATION`, `LAB_SAFE`, `LAB_MICRO`, `HARDWARE`) como filtro/lectura operativa; no cambia variables de entorno ni habilita hardware por si mismo,
+- `/api/action-availability` y su panel en `/demo` convierten el contrato de acciones en una matriz operativa por perfil: disponible, gated, pendiente, bloqueado o documentado; el filtro `LAB_SAFE` muestra lectura/parada permitidas y movimiento/navegacion/brazo bloqueados,
 - `/api/operator-launchers` y el bloque `Herramientas de reunion y laboratorio` de `/demo` exponen de forma viva los accesos V2, comandos de RViz/Gazebo, smokes, auditorias, mapas, logs, parada extrema y perfil Go2 seguro sin permitir ejecucion shell desde el navegador,
 - roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
 - documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,

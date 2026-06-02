@@ -67,16 +67,19 @@ Luego comprobar:
 4. El bloque `Herramientas de reunion y laboratorio` carga lanzadores desde
    `/api/operator-launchers`: RViz, Gazebo, parada extrema, mapas, smokes, logs
    y Go2 seguro.
-5. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
+5. El bloque `Acciones disponibles y bloqueadas ahora` carga
+   `/api/action-availability`; al seleccionar `LAB_SAFE` deben verse acciones
+   de lectura/parada disponibles y movimiento/navegacion/brazo bloqueados.
+6. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
    reunion: deja voz, decision, seguridad, runtime, capacidades y comandos.
-6. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
-7. Gazebo carga el laboratorio semantico.
-8. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
-9. `robot, para` detiene el robot.
-10. `robot, busca la pelota naranja` genera una tarea permitida.
-11. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
-12. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
-13. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
+7. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
+8. Gazebo carga el laboratorio semantico.
+9. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
+10. `robot, para` detiene el robot.
+11. `robot, busca la pelota naranja` genera una tarea permitida.
+12. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
+13. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
+14. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
 
 ## Tests profundos
 

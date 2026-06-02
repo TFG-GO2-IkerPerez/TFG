@@ -81,6 +81,8 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Comandos de demostracion" in html
     assert "Herramientas de reunion y laboratorio" in html
     assert "operator-launcher-list" in html
+    assert "Acciones disponibles y bloqueadas ahora" in html
+    assert "action-availability-list" in html
     assert "Confirmar y ejecutar en simulacion" in html
     assert "Bloqueo sesion" in html
     assert "PARADA EXTREMA" in html
@@ -108,6 +110,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "/api/lab-day-brief" in html
     assert "/api/lab-voice-cheatsheet" in html
     assert "/api/operator-launchers" in html
+    assert "/api/action-availability" in html
     assert "/api/project-framing" in html
 
 
@@ -151,6 +154,39 @@ def test_operator_launchers_endpoint_exposes_visual_tools_and_smokes(
     assert items["phase_audit"]["command"] == "./scripts/audit_hri_project_phases.sh"
     assert items["go2_safe_voice"]["mode"] == "HARDWARE_SAFE_LAB"
     assert items["go2_safe_voice"]["safety"] == "movement_blocked"
+
+
+def test_action_availability_endpoint_summarizes_profiles(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/action-availability")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"].startswith("2026.06.")
+    assert payload["current"]["profile_key"] == "simulation"
+    assert payload["current_profile"]["label"] == "SIMULATION"
+    assert payload["current_profile"]["summary"]["available"] > 0
+
+    profiles = payload["profiles"]
+    assert set(profiles) == {
+        "simulation",
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    }
+    lab_safe = profiles["lab_safe"]["actions_by_bucket"]
+    lab_micro = profiles["lab_micro"]["actions_by_bucket"]
+    lab_safe_available = {item["action"] for item in lab_safe["available"]}
+    lab_safe_blocked = {item["action"] for item in lab_safe["blocked"]}
+    lab_micro_gated = {item["action"] for item in lab_micro["gated"]}
+
+    assert {"stop", "report_status", "take_snapshot"} <= lab_safe_available
+    assert {"move_forward", "go_to_pose", "arm_ready"} <= lab_safe_blocked
+    assert {"move_forward", "turn_left", "approach_marker"} <= lab_micro_gated
+    assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
 
 
 def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
