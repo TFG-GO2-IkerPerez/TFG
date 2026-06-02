@@ -39,7 +39,7 @@ Y el uso local de ROS, Gazebo y `rosbag2` queda documentado en:
 
 La secuencia publica queda en:
 
-1. abrir PowerShell en `C:\TFG\LOCAL\LOCALTFG`;
+1. abrir PowerShell en `C:\TFG\TFG`;
 2. ejecutar `.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04`;
 3. abrir la distro WSL;
 4. validar dentro de WSL con `./scripts/doctor_bootstrap_ready.sh`;

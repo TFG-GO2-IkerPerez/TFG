@@ -10,7 +10,7 @@ Esta guia aplica solo a la ruta Windows.
 
 ## Flujo canonico
 
-1. abrir PowerShell en `C:\TFG\LOCAL\LOCALTFG`;
+1. abrir PowerShell en `C:\TFG\TFG`;
 2. ejecutar `.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04`;
 3. completar `gh auth login` si el bootstrap lo pide;
 4. abrir la distro WSL;
@@ -19,7 +19,7 @@ Esta guia aplica solo a la ruta Windows.
 ## Comando principal
 
 ```powershell
-cd C:\TFG\LOCAL\LOCALTFG
+cd C:\TFG\TFG
 .\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04
 ```
 
@@ -41,7 +41,7 @@ Ese wrapper:
 Dentro de WSL:
 
 ```bash
-cd /mnt/c/TFG/LOCAL/LOCALTFG
+cd /mnt/c/TFG/TFG
 ./scripts/doctor_bootstrap_ready.sh
 ```
 
@@ -54,7 +54,7 @@ Si quieres anadir tambien la pasada mock:
 ## Validacion contractual en Windows
 
 ```powershell
-cd C:\TFG\LOCAL\LOCALTFG
+cd C:\TFG\TFG
 .\scripts\validate_repo.ps1
 .\scripts\validate_mock_campaigns.ps1
 .\scripts\collect_diagnostics.ps1

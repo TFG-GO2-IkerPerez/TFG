@@ -25,7 +25,7 @@ gh auth status
 - squash merge activado solo como opcion para PRs triviales o con commits
   ruidosos
 - labels base creadas o actualizadas
-- `main` e `integration` protegidas
+- `main` protegida
 - PR obligatorio
 - `required_approving_review_count = 0`
 - approvals obsoletas descartadas tras nuevos commits

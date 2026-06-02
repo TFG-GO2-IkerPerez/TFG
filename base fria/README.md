@@ -33,8 +33,7 @@ Esta carpeta es la unica pieza que necesitas copiar a una Ubuntu 22.04 nueva ant
 - `TAILSCALE_AUTHKEY`: auth key efimera de Tailscale.
 - `TFG_TAILSCALE_ACCEPT_DNS`: `true` o `false`; por defecto `false`.
 - `TFG_TAILSCALE_LOGIN_TIMEOUT`: segundos para login interactivo.
-- `TFG_BRANCH`: rama publica, por defecto `promote/dual-host-readiness`.
-- `LOCALTFG_BRANCH`: rama privada, por defecto `cx/remote-dev-stack`.
+- `TFG_BRANCH`: rama publica, por defecto `main`.
 
 ## Que queda fuera
 

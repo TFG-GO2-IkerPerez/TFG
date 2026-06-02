@@ -213,7 +213,9 @@ scp tfg-cold-start-v2.sh <usuario_ubuntu>@<ip-lan>:~/tfg-cold-start-v2.sh
 bash ~/tfg-cold-start-v2.sh
 ```
 
-Ese lanzador instala la base minima, deja SSH operativo, hace `gh auth login`, clona los dos repos y ejecuta el bootstrap comun. En el repo privado `LOCALTFG`, la extension `PRIVADO/` se ejecuta despues.
+Ese lanzador instala la base minima, deja SSH operativo, hace `gh auth login`
+si hace falta, clona o actualiza `TFG` y ejecuta el bootstrap comun desde
+`~/TFG/TFG`.
 
 Rutina diaria una vez cerrada la maquina:
 
@@ -227,7 +229,7 @@ source ./scripts/source_ros_env.sh
 Flujo manual solo si ya tienes el repo clonado:
 
 ```bash
-cd ~/TFG/LOCAL/LOCALTFG
+cd ~/TFG/TFG
 gh auth login
 bash ./scripts/bootstrap_native_tfg.sh
 ```

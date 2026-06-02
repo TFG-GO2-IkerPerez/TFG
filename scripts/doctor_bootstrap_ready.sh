@@ -212,21 +212,12 @@ else
 fi
 
 common_peer="$HOME/TFG/TFG"
-private_peer="$HOME/TFG/LOCAL/LOCALTFG"
 if [[ -d "$common_peer/.git" ]]; then
   append_check "peer_repo_tfg" "PASS" "$common_peer" "$common_peer"
   pass "peer_repo_tfg -> presente"
 else
   append_check "peer_repo_tfg" "WARN" "No existe $common_peer" "$common_peer"
   warn "peer_repo_tfg -> no encontrado"
-fi
-
-if [[ -d "$private_peer/.git" ]]; then
-  append_check "peer_repo_localtfg" "PASS" "$private_peer" "$private_peer"
-  pass "peer_repo_localtfg -> presente"
-else
-  append_check "peer_repo_localtfg" "WARN" "No existe $private_peer" "$private_peer"
-  warn "peer_repo_localtfg -> no encontrado"
 fi
 
 if [[ "$effective_profile" == "native" ]]; then

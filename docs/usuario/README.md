@@ -1,6 +1,6 @@
-# Guia de usuario y bloqueos
+# Guia de usuario
 
-Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
+Esta carpeta contiene la documentacion publica y operativa vigente del TFG.
 
 ## Rutas principales
 
@@ -39,14 +39,6 @@ Esta carpeta contiene solo la documentacion publica y operativa del arbol comun.
 - [Diagramas arquitectura HRI](../entrega/03_Diagramas_arquitectura_HRI.md): flujo HRI, estados, frontera sim-to-real e inteligencia controlada.
 - [Cierre simulacion sin robot](../entrega/04_Cierre_simulacion_sin_robot.md): evidencia de fase cerrada offline/simulacion y frontera del robot real.
 
-## Referencias de trabajo
+## Referencias complementarias
 
-- [01 Preparacion de repos y accesos](01_Preparacion_de_repos_y_accesos.md)
-- [02 Preparacion de hosts y Docker](02_Preparacion_de_hosts_y_Docker.md)
-- [03 Red y robot real](03_Red_y_robot_real.md)
-- [04 Pruebas de laboratorio](04_Pruebas_de_laboratorio.md)
-- [05 Bloqueos actuales](05_Bloqueos_actuales.md)
-- [06 Promocion al repo oficial](06_Promocion_al_repo_oficial.md)
-- [07 Siguientes pasos y tutoriales](07_Siguientes_pasos_y_tutoriales.md)
-- [08 Checklist de cierre](08_Checklist_de_cierre.md)
-- [09 Tutoriales de referencia](09_Tutoriales_de_referencia.md)
+- [03 Red y robot real](03_Red_y_robot_real.md): notas DDS generales previas al flujo especifico de Go2 por Ethernet.

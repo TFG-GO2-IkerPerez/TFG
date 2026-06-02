@@ -1,7 +1,7 @@
 param(
     [string]$Repository = "TFG-GO2-IkerPerez/TFG",
-    [string]$Head = "promote/bootstrap-docker-migration",
-    [string]$Base = "integration",
+    [string]$Head = "feat/bootstrap-docker-migration",
+    [string]$Base = "main",
     [switch]$Draft
 )
 
@@ -28,7 +28,7 @@ $body = @'
 ## Pendiente tras merge
 
 - aplicar branch protection
-- validar publicacion GHCR desde `integration`
+- validar publicacion GHCR desde PR y `main`
 - preparar Ubuntu 22.04 nativo para `hw`
 '@
 

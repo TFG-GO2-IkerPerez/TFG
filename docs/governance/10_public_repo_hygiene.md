@@ -7,8 +7,8 @@ El repositorio `TFG` debe poder abrirse a profesores sin arrastrar credenciales,
 La regla de publicacion es:
 
 ```text
-TFG publico = codigo comun + docs tecnicas + guias reproducibles + configuracion ejemplo
-LOCALTFG/entorno local = credenciales + logs + sesiones privadas + tooling personal
+TFG = codigo + docs tecnicas + guias reproducibles + configuracion ejemplo
+entorno local = credenciales + logs + sesiones privadas + tooling personal ignorado
 ```
 
 ## Material que no debe versionarse
@@ -54,12 +54,12 @@ Las herramientas locales de desarrollo pueden usarse para acelerar el proyecto, 
 - Sus caches, indices, configuraciones y skills privadas se ignoran por defecto.
 - Las decisiones relevantes se trasladan a `docs/` con lenguaje tecnico neutral, no como historiales de conversacion.
 
-## Cuando se promociona desde `LOCALTFG`
+## Antes de abrir el repositorio a revisores
 
-Antes de sincronizar hacia `TFG`:
+Antes de invitar profesores o revisores externos:
 
 1. Ejecutar la auditoria publica.
-2. Revisar que `PRIVADO/` no exista en el arbol comun.
-3. Comprobar que los scripts promocionados no contienen rutas absolutas personales.
-4. Confirmar que las guias usan placeholders para claves y passwords.
-5. Mantener evidencia generada bajo `var/`, ignorada por Git.
+2. Comprobar que los scripts no contienen rutas absolutas personales.
+3. Confirmar que las guias usan placeholders para claves y passwords.
+4. Mantener evidencia generada bajo `var/`, ignorada por Git.
+5. Revisar `git status --short --ignored` para detectar material local no rastreado.

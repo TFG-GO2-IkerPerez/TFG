@@ -10,11 +10,8 @@ if [[ "${TFG_USE_LEGACY_COLD:-0}" != "1" && -x "$CANONICAL_BASE_FRIA" ]]; then
   exec bash "$CANONICAL_BASE_FRIA" "$@"
 fi
 
-LOCALTFG_URL="${LOCALTFG_URL:-https://github.com/ikerperez12/LOCALTFG.git}"
 TFG_URL="${TFG_URL:-https://github.com/TFG-GO2-IkerPerez/TFG.git}"
-LOCALTFG_BRANCH="${LOCALTFG_BRANCH:-cx/remote-dev-stack}"
-TFG_BRANCH="${TFG_BRANCH:-promote/dual-host-readiness}"
-LOCALTFG_PATH="${LOCALTFG_PATH:-$HOME/TFG/LOCAL/LOCALTFG}"
+TFG_BRANCH="${TFG_BRANCH:-main}"
 TFG_PATH="${TFG_PATH:-$HOME/TFG/TFG}"
 
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/tfg-cold-start"
@@ -24,7 +21,6 @@ WARNINGS=0
 FAILURES=0
 PENDING=0
 COMMON_REPO_PATH=""
-PRIVATE_BOOTSTRAP_RUN="false"
 
 mkdir -p "$LOG_DIR" "$LATEST_DIR"
 CONSOLE_LOG="$LOG_DIR/tfg-cold-start.$(date '+%Y%m%d-%H%M%S').log"
@@ -229,10 +225,8 @@ warnings=$WARNINGS
 pending=$PENDING
 failures=$FAILURES
 log=$CONSOLE_LOG
-localtfg_path=$LOCALTFG_PATH
 tfg_path=$TFG_PATH
 common_repo_path=$COMMON_REPO_PATH
-private_bootstrap_run=$PRIVATE_BOOTSTRAP_RUN
 EOF
 
   cat >"$json" <<EOF
@@ -243,10 +237,8 @@ EOF
   "pending": $PENDING,
   "failures": $FAILURES,
   "log": "$CONSOLE_LOG",
-  "localtfg_path": "$LOCALTFG_PATH",
   "tfg_path": "$TFG_PATH",
-  "common_repo_path": "$COMMON_REPO_PATH",
-  "private_bootstrap_run": "$PRIVATE_BOOTSTRAP_RUN"
+  "common_repo_path": "$COMMON_REPO_PATH"
 }
 EOF
 }
@@ -493,21 +485,7 @@ resolve_common_repo() {
     printf '%s' "$TFG_PATH"
     return 0
   fi
-  if [[ -f "$LOCALTFG_PATH/scripts/bootstrap_native_tfg.sh" ]]; then
-    printf '%s' "$LOCALTFG_PATH"
-    return 0
-  fi
   return 1
-}
-
-run_private_bootstrap_if_present() {
-  local private_bootstrap="$LOCALTFG_PATH/PRIVADO/scripts/bootstrap_privado.sh"
-  if [[ -f "$private_bootstrap" ]]; then
-    PRIVATE_BOOTSTRAP_RUN="true"
-    bash "$private_bootstrap"
-  else
-    ok "No hay extension PRIVADO que ejecutar."
-  fi
 }
 
 print_access_summary() {
@@ -549,14 +527,12 @@ main() {
   run_step "Instalar Docker Engine" install_docker_repo_and_engine
   run_interactive_step "Login GitHub" ensure_gh_login
   run_interactive_step "Configurar identidad Git" configure_git_identity
-  run_step "Clonar o actualizar LOCALTFG" sync_repo "LOCALTFG" "$LOCALTFG_URL" "$LOCALTFG_PATH" "$LOCALTFG_BRANCH"
   run_step "Clonar o actualizar TFG" sync_repo "TFG" "$TFG_URL" "$TFG_PATH" "$TFG_BRANCH"
 
-  common_repo="$(resolve_common_repo)" || fatal "No se ha encontrado bootstrap comun en LOCALTFG ni en TFG."
+  common_repo="$(resolve_common_repo)" || fatal "No se ha encontrado bootstrap comun en TFG."
   COMMON_REPO_PATH="$common_repo"
 
   run_step "Bootstrap comun del host" bash "$COMMON_REPO_PATH/scripts/bootstrap_native_tfg.sh"
-  run_step "Bootstrap privado opcional" run_private_bootstrap_if_present
 
   run_step "Doctor SSH" bash "$COMMON_REPO_PATH/scripts/doctor_ssh_access.sh"
   run_step "Doctor Ubuntu host" bash "$COMMON_REPO_PATH/scripts/doctor_ubuntu_host.sh"
@@ -568,10 +544,8 @@ main() {
   cat <<EOF
 
 Resultado:
-  LOCALTFG: $LOCALTFG_PATH
   TFG:      $TFG_PATH
   Comun:    $COMMON_REPO_PATH
-  Privado:  $(if [[ "$PRIVATE_BOOTSTRAP_RUN" == "true" ]]; then echo "ejecutado"; else echo "no detectado"; fi)
 
 Logs:
   $CONSOLE_LOG

@@ -1,24 +1,26 @@
-# Ramas y promocion
+# Ramas y PRs
 
 ## Ramas del repo oficial
 
 - `main`
-- `integration`
 - `hotfix/*`
 - `release/*`
-- `promote/*`
+- `feat/*`
+- `docs/*`
+- `governance/*`
 
 ## Flujo
 
-1. desarrollar en repo privado
-2. limpiar y cerrar la feature
-3. promover a `promote/*` en el repo oficial
-4. abrir PR revisable hacia `integration` o `main`, segun alcance
-5. merge a `main` cuando el snapshot ya sea compartible
+1. crear una rama corta desde `main`;
+2. implementar, documentar y validar en esa rama;
+3. abrir PR revisable hacia `main`;
+4. esperar CI;
+5. fusionar con `merge commit` o `rebase merge` segun convenga al historial.
 
 ## Regla
 
-No se arrastra historial experimental innecesario al repo oficial.
+`main` es el estado canonico compartible. No se suben secretos, logs,
+artefactos generados ni caches locales.
 
 ## Politica de historial
 

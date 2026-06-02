@@ -10,11 +10,8 @@ exec > >(tee -a "$log_file") 2>&1
 
 tfg_root="${TFG_ROOT:-$HOME/TFG}"
 tfg_repo="${TFG_PATH:-$tfg_root/TFG}"
-local_repo="${LOCALTFG_PATH:-$tfg_root/LOCAL/LOCALTFG}"
 tfg_url="${TFG_URL:-https://github.com/TFG-GO2-IkerPerez/TFG.git}"
-local_url="${LOCALTFG_URL:-https://github.com/ikerperez12/LOCALTFG.git}"
-tfg_branch="${TFG_BRANCH:-promote/dual-host-readiness}"
-local_branch="${LOCALTFG_BRANCH:-cx/remote-dev-stack}"
+tfg_branch="${TFG_BRANCH:-main}"
 
 phase() { printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 pass() { printf '[PASS] %s\n' "$*"; }
@@ -104,7 +101,7 @@ ensure_gh_auth() {
     return 0
   fi
   if [[ ! -t 0 ]]; then
-    warn "gh no esta autenticado y no hay TTY. LOCALTFG privado puede fallar."
+    warn "gh no esta autenticado y no hay TTY. Se continuara con el repo publico si es accesible."
     return 0
   fi
   phase "Login GitHub CLI"
@@ -133,7 +130,6 @@ install_docker
 ensure_gh_auth
 
 phase "Repositorios"
-clone_or_update "$local_url" "$local_branch" "$local_repo" "LOCALTFG"
 clone_or_update "$tfg_url" "$tfg_branch" "$tfg_repo" "TFG"
 
 phase "Exportando base fria del repo"
@@ -147,7 +143,6 @@ cd "$tfg_repo"
   printf 'status=%s\n' "PASS"
   printf 'log=%s\n' "$log_file"
   printf 'tfg=%s\n' "$tfg_repo"
-  printf 'localtfg=%s\n' "$local_repo"
 } >"$latest_dir/tfg_cold_stack_summary.txt"
 
 cat <<EOF

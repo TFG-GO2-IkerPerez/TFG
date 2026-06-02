@@ -160,7 +160,7 @@ Estado revisado el **2026-06-01**.
 - guia de base fria y migracion,
 - guia diaria de ROS, Gazebo y `rosbag2`,
 - guia separada de Windows + WSL2,
-- arbol comun separado de `PRIVADO/`.
+- repo publico separado de credenciales, caches y tooling local no versionado.
 
 ## No cerrado todavia
 

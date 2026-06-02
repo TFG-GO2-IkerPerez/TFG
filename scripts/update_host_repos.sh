@@ -2,9 +2,7 @@
 set -euo pipefail
 
 main_repo="${TFG_PATH:-$HOME/TFG/TFG}"
-local_repo="${LOCALTFG_PATH:-$HOME/TFG/LOCAL/LOCALTFG}"
-main_branch="${TFG_BRANCH:-promote/dual-host-readiness}"
-local_branch="${LOCALTFG_BRANCH:-cx/remote-dev-stack}"
+main_branch="${TFG_BRANCH:-main}"
 
 phase() {
   printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -54,8 +52,6 @@ update_repo() {
 }
 
 update_repo "$main_repo" "$main_branch" "TFG"
-update_repo "$local_repo" "$local_branch" "LOCALTFG"
 
 phase "Resumen"
 printf 'TFG:      %s (%s)\n' "$main_repo" "$main_branch"
-printf 'LOCALTFG: %s (%s)\n' "$local_repo" "$local_branch"

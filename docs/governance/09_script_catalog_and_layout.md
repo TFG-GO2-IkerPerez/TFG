@@ -35,7 +35,8 @@ migracion por wrappers. La limpieza profesional se hace por fases:
 
 Estado actual operativo:
 
-- rama de trabajo/promocion: `promote/dual-host-readiness`,
+- rama canonica: `main`,
+- ramas de trabajo: `feat/*`, `docs/*`, `hotfix/*`, `release/*`,
 - remoto oficial: `origin`,
 - no usar `reset --hard` ni force-push para limpiar historial de trabajo,
 - commits pequenos y auditables,
@@ -43,12 +44,12 @@ Estado actual operativo:
 
 Flujo recomendado:
 
-1. desarrollar en `promote/dual-host-readiness`,
+1. crear una rama corta desde `main`,
 2. validar con smokes/gates,
 3. hacer commit con mensaje explicito,
-4. push a `origin/promote/dual-host-readiness`,
-5. abrir PR hacia `integration` cuando el lote sea revisable,
-6. promover a `main` solo snapshots presentables.
+4. push a `origin/<rama>`,
+5. abrir PR hacia `main`,
+6. fusionar con merge commit o rebase para preservar historial util.
 
 ## Futura reorganizacion fisica
 

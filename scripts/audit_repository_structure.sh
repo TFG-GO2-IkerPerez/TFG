@@ -19,7 +19,7 @@ done
 
 grep -Fq "Entry points publicos" scripts/README.md
 grep -Fq "No mover scripts publicos sin wrapper" scripts/README.md
-grep -Fq "promote/dual-host-readiness" docs/governance/09_script_catalog_and_layout.md
+grep -Fq "ramas de trabajo: \`feat/*\`, \`docs/*\`, \`hotfix/*\`, \`release/*\`" docs/governance/09_script_catalog_and_layout.md
 grep -Fq "Futura reorganizacion fisica" docs/governance/09_script_catalog_and_layout.md
 grep -Fq "Catalogo y layout de scripts" docs/governance/README.md
 

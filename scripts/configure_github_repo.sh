@@ -3,7 +3,7 @@ set -euo pipefail
 
 repository="${1:-TFG-GO2-IkerPerez/TFG}"
 mode="${2:-dry-run}"
-branches=("main" "integration")
+branches=("main")
 
 resolve_gh() {
   if command -v gh >/dev/null 2>&1; then
@@ -48,8 +48,8 @@ run repo edit "$repository" \
   --enable-wiki=false \
   --delete-branch-on-merge=true \
   --enable-auto-merge=false \
-  --enable-merge-commit=false \
-  --enable-rebase-merge=false \
+  --enable-merge-commit=true \
+  --enable-rebase-merge=true \
   --enable-squash-merge=true
 
 labels=(

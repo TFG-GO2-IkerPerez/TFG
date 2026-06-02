@@ -1,33 +1,36 @@
 # Modelo de repositorio
 
-## Arbol comun
+## Repositorio canonico
 
-El proyecto mantiene un arbol comun promocionable que debe ser identico en:
+El repositorio canonico del TFG es:
 
-- `LOCALTFG`
-- `TFG`
+```text
+https://github.com/TFG-GO2-IkerPerez/TFG
+```
 
-Ese arbol comun contiene:
+Este repositorio contiene:
 
 - codigo del producto
-- bootstrap y validacion comunes
+- bootstrap y validacion
 - documentacion publica
-- gobierno y operaciones compartidas
+- gobierno y operaciones
+- configuracion reproducible sin secretos
+- contratos HRI, simulacion, mapas y tests
 
-## Carpeta `PRIVADO/`
+## Material local no versionado
 
-Solo `LOCALTFG` contiene `PRIVADO/`.
-
-Ahi se agrupa lo no promocionable:
+El material que no pertenece al entregable publico debe quedar fuera de Git y
+cubierto por `.gitignore`:
 
 - tooling de desarrollo remoto privado
-- memoria operativa local
-- instrucciones locales y ayudas no promocionables
-- documentacion privada
-- utilidades de promocion hacia `TFG`
+- memoria operativa local de agentes
+- instrucciones locales y ayudas no publicables
+- credenciales y ficheros `.env` reales
+- logs, bags, capturas y bundles generados
+- indices de herramientas locales
 
 ## Regla
 
-La frontera oficial es:
-
-`TFG == LOCALTFG - PRIVADO - artefactos locales`
+Si una decision, script o guia es necesaria para repetir el TFG, debe estar en
+`TFG`. Si es credencial, cache, sesion local o ayuda privada, no debe estar
+rastreada.

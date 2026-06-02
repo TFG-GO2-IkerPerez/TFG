@@ -11,7 +11,7 @@ Mantener el repo oficial con un tono tecnico, estable y apto para revision acade
 - evitar lenguaje autobiografico, conversacional o de diario de cambios
 - no mencionar herramientas de asistencia, sesiones de chat ni notas internas de trabajo
 - no destacar tecnologias descartadas o decisiones historicas salvo que sigan teniendo impacto operativo real
-- mover memoria de proceso, continuidad de sesion y reglas internas al repositorio privado
+- mantener memoria de proceso, continuidad de sesion y reglas internas fuera del repositorio versionado
 
 ## README y docs publicas
 
@@ -19,9 +19,9 @@ Mantener el repo oficial con un tono tecnico, estable y apto para revision acade
 - `docs/status` debe resumir capacidad actual y bloqueos tecnicos, no cronologia de PRs o limpieza interna
 - `docs/usuario` debe contener solo tareas manuales utiles para operar el proyecto
 
-## Regla de promocion documental
+## Regla de revision documental
 
-Antes de promover contenido desde el laboratorio privado al repo oficial:
+Antes de abrir una guia o decision a revisores externos:
 
 - eliminar referencias a experimentos, ramas internas, descartes o historico de reorganizacion
 - reescribir el texto para lectores externos
