@@ -1,0 +1,65 @@
+# Higiene del repositorio publico
+
+## Objetivo
+
+El repositorio `TFG` debe poder abrirse a profesores sin arrastrar credenciales, caches, historiales privados de agentes, logs locales, artefactos pesados ni reparaciones especificas de una maquina.
+
+La regla de publicacion es:
+
+```text
+TFG publico = codigo comun + docs tecnicas + guias reproducibles + configuracion ejemplo
+LOCALTFG/entorno local = credenciales + logs + sesiones privadas + tooling personal
+```
+
+## Material que no debe versionarse
+
+- `.env`, `.env.local`, `compose/.env` y variantes con secretos.
+- Directorios privados de agentes o asistentes: `.codex/`, `.agents/`, `.claude/`, `.gemini/`, `.cursor/`, `.mcp/`, `.understand-anything/`, `.codegraph/`.
+- `AGENTS.md` y cualquier instruccion local para agentes.
+- Bags, logs, bases `db3`, audio, capturas temporales y bundles generados.
+- `ros2_ws/build/`, `ros2_ws/install/`, `ros2_ws/log/`, `.venv/`, `node_modules/`, `dist/`.
+- Reparaciones de boot/GRUB, passwords, auth keys, tokens GitHub/Tailscale/OpenAI/Gemini.
+
+## Material que si debe versionarse
+
+- Scripts frios de `base fria/` y `scripts/usb/`.
+- Entry points estables de `scripts/`.
+- Configuracion reproducible de ROS/Gazebo/Nav2/RViz/DDS sin credenciales.
+- Plantillas `.env.example` sin valores reales.
+- Catalogos de acciones, contratos HRI, mapas de simulacion, perfiles RViz y launchers.
+- Documentacion publica de instalacion, uso, estado, riesgos, validacion y defensa.
+
+## Auditoria local antes de invitar revisores
+
+Ejecuta:
+
+```bash
+make repo-audit
+git status --short --ignored
+git diff --check
+```
+
+Aceptacion:
+
+- `audit_public_repo.sh` termina en `PASS`.
+- `git status --short` no muestra archivos privados listos para commit.
+- Los ignorados pueden existir localmente, pero no deben estar rastreados.
+- `git diff --check` no detecta espacios conflictivos.
+
+## Politica sobre herramientas de IA
+
+Las herramientas locales de desarrollo pueden usarse para acelerar el proyecto, pero no forman parte del entregable publico salvo que se conviertan en una dependencia explicitamente documentada del TFG.
+
+- Codegraph, AgentMemory, Skill Router y Understand Anything quedan como tooling local bajo demanda.
+- Sus caches, indices, configuraciones y skills privadas se ignoran por defecto.
+- Las decisiones relevantes se trasladan a `docs/` con lenguaje tecnico neutral, no como historiales de conversacion.
+
+## Cuando se promociona desde `LOCALTFG`
+
+Antes de sincronizar hacia `TFG`:
+
+1. Ejecutar la auditoria publica.
+2. Revisar que `PRIVADO/` no exista en el arbol comun.
+3. Comprobar que los scripts promocionados no contienen rutas absolutas personales.
+4. Confirmar que las guias usan placeholders para claves y passwords.
+5. Mantener evidencia generada bajo `var/`, ignorada por Git.

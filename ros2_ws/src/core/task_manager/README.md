@@ -2,19 +2,40 @@
 
 ## Propósito
 
-Orquesta la ejecución del flujo tras parser y validación de seguridad.
+`task_manager` es la costura estable entre:
 
-## Dependencias
+- parser,
+- supervisor de seguridad,
+- runtime de ejecución.
 
-- `intent_parser`
-- `safety_supervisor`
-- `mock_hw`
+## Contrato estable
 
-## Entradas y salidas
+La interfaz estable del backend es `HardwareRuntime`:
 
-- entrada: `HighLevelCommand`
-- salida: `CommandOutcome` y cambio de estado interno
+- `execute(command) -> dict`
+- `snapshot() -> dict`
 
-## Estado
+Esto permite mantener la misma API HRI por encima del runtime.
 
-Implementado para flujo mock. Integración ROS 2 real pendiente.
+## Backends contemplados
+
+### Ya operativo
+
+- `mock_runtime`
+
+### Ya soportado como modo de gateway
+
+- `ros_service_proxy`
+
+En este modo el gateway delega al servicio ROS del orquestador en lugar de ejecutar el runtime local directamente.
+
+### Preparado para futuro, no implementado aún
+
+- `Go2WRuntime`
+- `D1Runtime`
+
+## Política
+
+- no romper `HardwareRuntime`,
+- no acoplar la API superior a un backend concreto,
+- usar el mock contractual como referencia mientras no exista evidencia real de hardware.

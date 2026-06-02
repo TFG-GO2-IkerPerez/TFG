@@ -15,7 +15,7 @@ fi
 "$python_bin" -m pre_commit install --hook-type pre-commit --hook-type pre-push
 
 export TFG_REPO_ROOT="$repo_root"
-"$repo_root/scripts/build_docker_stack.sh"
+bash "$repo_root/scripts/build_docker_stack.sh"
 
 echo "Entorno host listo en $venv_path"
 echo "Hooks instalados: pre-commit y pre-push"

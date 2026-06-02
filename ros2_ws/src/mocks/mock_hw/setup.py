@@ -12,12 +12,10 @@ setup(
     install_requires=["pydantic>=2.7,<3.0", "intent_parser"],
     entry_points={
         "console_scripts": [
-            "mock_hri_input = mock_hw.ros_nodes:mock_hri_input_main",
-            "mock_go2_bridge = mock_hw.ros_nodes:mock_go2_bridge_main",
-            "mock_d1_bridge = mock_hw.ros_nodes:mock_d1_bridge_main",
-            "mock_robot_state = mock_hw.ros_nodes:mock_robot_state_main",
-            "mock_execution_feedback = mock_hw.ros_nodes:mock_execution_feedback_main",
-        ]
+            "active_exploration_node = mock_hw.active_exploration_node:main",
+            "circuit_analyzer_node = mock_hw.circuit_analyzer_node:main",
+            "turtlebot_hri_adapter = mock_hw.turtlebot_sim_adapter:main",
+        ],
     },
     zip_safe=True,
 )

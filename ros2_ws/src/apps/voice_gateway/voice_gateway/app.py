@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import perf_counter
 from typing import Annotated
+import json
+import os
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,24 +13,1840 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from intent_parser import RuleIntentParser
+from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
 
 from .activity_store import ActivityStore
 from .asr import build_transcriber
 from .config import GatewaySettings, get_settings
+from .dialogue_manager import DialogueManager
+from .observability import (
+    MetricsStore,
+    build_command_id,
+    build_run_id,
+    diagnostics_bundle_path,
+)
 from .ros_client import RosOrchestratorClient
+from .tts import TTSService
 
 
 class TextCommandRequest(BaseModel):
     text: str
     auto_confirm: bool = False
+    confirmation_count: int | None = None
     source: str = "text"
+
+
+class PreviewTextRequest(BaseModel):
+    text: str
+    source: str = "preview_text"
+
+
+class EnvironmentUpdateRequest(BaseModel):
+    name: str
+    x_m: float
+    y_m: float
+    source: str = "manual"
+    kind: str = "semantic_zone"
+    confidence: float = 1.0
+    validated: bool = True
+
+
+class AssistantSuggestionRequest(BaseModel):
+    context: str = "idle"
+    object_class: str | None = None
+
+
+class DialogueTurnRequest(BaseModel):
+    text: str
+    session_id: str = "default"
+    source: str = "dialogue"
+
+
+class DialogueExecuteRequest(BaseModel):
+    session_id: str = "default"
+    expected_command_text: str
+    explicit_confirm: bool = False
+    double_confirm: bool = False
+    source: str = "dialogue_handoff"
+
+
+class TextToSpeechRequest(BaseModel):
+    text: str
+
+
+ACTION_CONTRACT: tuple[dict[str, object], ...] = (
+    {
+        "action": "stop",
+        "target": "system",
+        "examples": ["robot para", "stop"],
+        "safety": "always_allowed",
+        "adapter": "emergency_stop_or_runtime_stop",
+    },
+    {
+        "action": "move_forward",
+        "target": "base",
+        "examples": ["robot, avanza medio metro", "avanza 1 metro"],
+        "safety": "bounded_distance",
+        "adapter": "go2_velocity_or_mock",
+    },
+    {
+        "action": "move_backward",
+        "target": "base",
+        "examples": ["robot, retrocede medio metro", "atras 1 metro"],
+        "safety": "bounded_distance",
+        "adapter": "go2_velocity_or_mock",
+    },
+    {
+        "action": "turn_left",
+        "target": "base",
+        "examples": ["gira izquierda 45 grados"],
+        "safety": "bounded_turn",
+        "adapter": "go2_yaw_or_mock",
+    },
+    {
+        "action": "turn_right",
+        "target": "base",
+        "examples": ["gira derecha 45 grados"],
+        "safety": "bounded_turn",
+        "adapter": "go2_yaw_or_mock",
+    },
+    {
+        "action": "go_to_pose",
+        "target": "base",
+        "examples": ["navega a x 1 y 2", "ve a la zona de inspeccion"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/NavigateToPose",
+    },
+    {
+        "action": "return_home",
+        "target": "base",
+        "examples": ["vuelve al origen", "return home"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/NavigateToPose(home)",
+    },
+    {
+        "action": "approach_marker",
+        "target": "base",
+        "examples": ["acercate al marcador aruco 23"],
+        "safety": "requires_confirmation",
+        "adapter": "aruco_pose_to_nav2_goal",
+    },
+    {
+        "action": "patrol_route",
+        "target": "base",
+        "examples": ["patrulla la ruta de inspeccion", "haz una ronda de seguridad"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/sequential_NavigateToPose",
+    },
+    {
+        "action": "patrol_hazardous_zones",
+        "target": "base",
+        "examples": ["patrulla las zonas peligrosas", "haz ronda de riesgo"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/sequential_NavigateToPose(hazardous_zones)",
+    },
+    {
+        "action": "explore_environment",
+        "target": "base",
+        "examples": ["explora el laboratorio", "mapea el entorno"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/sequential_NavigateToPose(scripted_exploration_mock)",
+    },
+    {
+        "action": "emergency_abort_to_safe_zone",
+        "target": "system",
+        "examples": ["aborta emergencia a zona segura", "parada segura"],
+        "safety": "always_allowed_priority_preempt",
+        "adapter": "cancel_nav2_clear_queues_stop_cmd_vel_then_safe_zone",
+    },
+    {
+        "action": "inspect_hazard_zone",
+        "target": "task",
+        "examples": ["inspecciona el vertido peligroso"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2_to_hazard_zone_then_camera_mock",
+    },
+    {
+        "action": "find_visual_target",
+        "target": "task",
+        "examples": ["busca el punto amarillo", "ve al objeto amarillo"],
+        "safety": "requires_confirmation",
+        "adapter": "camera/color_target_mock_to_nav2_goal",
+    },
+    {
+        "action": "go_to_charging_station",
+        "target": "base",
+        "examples": ["ve a la estacion de carga", "recarga bateria"],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/NavigateToPose(charging_station)",
+    },
+    {
+        "action": "report_status",
+        "target": "system",
+        "examples": ["robot, estado", "diagnostico"],
+        "safety": "read_only",
+        "adapter": "runtime_status_snapshot",
+    },
+    {
+        "action": "inspect_marker",
+        "target": "task",
+        "examples": ["inspecciona el marcador 23"],
+        "safety": "requires_confirmation",
+        "adapter": "aruco_pose_to_moveit_basic_inspection",
+    },
+    {
+        "action": "pick_marker_object",
+        "target": "task",
+        "examples": ["recoge la muestra del marcador aruco 23"],
+        "safety": "requires_confirmation",
+        "adapter": "aruco_pose_to_moveit_basic_pick_mock",
+    },
+    {
+        "action": "arm_ready",
+        "target": "arm",
+        "examples": ["prepara brazo"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "arm_stow",
+        "target": "arm",
+        "examples": ["recoge brazo"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "gripper_open",
+        "target": "arm",
+        "examples": ["abre pinza"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "gripper_close",
+        "target": "arm",
+        "examples": ["cierra pinza"],
+        "safety": "requires_confirmation",
+        "adapter": "moveit_d1_basic_action_mock",
+    },
+    {
+        "action": "take_snapshot",
+        "target": "vision",
+        "examples": ["saca una foto", "captura camara externa"],
+        "safety": "read_only",
+        "adapter": "camera_snapshot",
+    },
+)
+
+LAB_MARKERS: tuple[dict[str, object], ...] = (
+    {
+        "id": 23,
+        "label": "Estacion de inspeccion critica",
+        "physical_label": "TFG-23 INSPECCION",
+        "initial_use": "deteccion visual, snapshot y registro de evidencia",
+        "future_use": "aproximacion corta cuando exista pose ArUco -> map validada",
+    },
+    {
+        "id": 32,
+        "label": "Checkpoint conocido",
+        "physical_label": "TFG-32 CHECKPOINT",
+        "initial_use": "etiqueta manual de referencia dentro del area de pruebas",
+        "future_use": "destino local con mapa real y geofence medido",
+    },
+    {
+        "id": 40,
+        "label": "Zona de material peligroso",
+        "physical_label": "TFG-40 RIESGO",
+        "initial_use": "inspeccion visual de zona etiquetada sin aproximacion autonoma",
+        "future_use": "inspeccion con standoff tras validar camara, TF y Nav2 real",
+    },
+)
+
+LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
+    "stop": {
+        "simulation": "ejecutable",
+        "lab_safe": "permitido como flujo logico de parada",
+        "lab_micro": "permitido y auditado; primer comando a validar con canal real",
+    },
+    "report_status": {
+        "simulation": "ejecutable",
+        "lab_safe": "permitido",
+        "lab_micro": "permitido",
+    },
+    "take_snapshot": {
+        "simulation": "camara mock sensor_msgs/Image",
+        "lab_safe": "permitido si existe topico de camara real o bridge host",
+        "lab_micro": "permitido",
+    },
+    "move_forward": {
+        "simulation": "ejecutable por /cmd_vel y /odom",
+        "lab_safe": "bloqueado aunque se reconozca la intencion",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=0.20 m",
+    },
+    "move_backward": {
+        "simulation": "ejecutable por /cmd_vel y /odom",
+        "lab_safe": "bloqueado aunque se reconozca la intencion",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=0.10 m",
+    },
+    "turn_left": {
+        "simulation": "ejecutable por /cmd_vel angular",
+        "lab_safe": "bloqueado",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=15 grados",
+    },
+    "turn_right": {
+        "simulation": "ejecutable por /cmd_vel angular",
+        "lab_safe": "bloqueado",
+        "lab_micro": "habilitable con TFG_GO2_REAL_MOTION_ENABLE=1 para <=15 grados",
+    },
+    "go_to_pose": {
+        "simulation": "ejecutable por Nav2 sobre mapa semantico",
+        "lab_safe": "bloqueado sin mapa real ni TF estable",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y mapa/geofence real",
+    },
+    "return_home": {
+        "simulation": "Nav2 a zona segura",
+        "lab_safe": "bloqueado como navegacion",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y zona home real",
+    },
+    "go_to_charging_station": {
+        "simulation": "Nav2 a estacion semantica",
+        "lab_safe": "bloqueado",
+        "lab_micro": "no usar hasta mapa real",
+    },
+    "patrol_route": {
+        "simulation": "secuencia Nav2",
+        "lab_safe": "bloqueado",
+        "lab_micro": "fuera de la primera prueba fisica",
+    },
+    "patrol_hazardous_zones": {
+        "simulation": "secuencia Nav2 de riesgo",
+        "lab_safe": "bloqueado",
+        "lab_micro": "fuera de la primera prueba fisica",
+    },
+    "explore_environment": {
+        "simulation": "ruta semantica mock o nodo frontier opcional",
+        "lab_safe": "bloqueado; primero solo observabilidad y rosbag",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 tras validar SLAM/mapa",
+    },
+    "approach_marker": {
+        "simulation": "ArUco mock -> Nav2",
+        "lab_safe": "bloqueado; se permite detectar/registrar marcador",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y pose ArUco calibrada",
+    },
+    "inspect_marker": {
+        "simulation": "Nav2 + inspeccion mock",
+        "lab_safe": "bloqueado como movimiento; usar snapshot del marcador",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 y aproximacion validada",
+    },
+    "find_visual_target": {
+        "simulation": "objetivo amarillo mock -> Nav2",
+        "lab_safe": "bloqueado; sin YOLO se usan ArUco/carteles",
+        "lab_micro": "habilitable con detector real o ArUco validado",
+    },
+    "inspect_hazard_zone": {
+        "simulation": "Nav2 + camara mock",
+        "lab_safe": "bloqueado; solo etiquetar y fotografiar",
+        "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1, mapa y standoff",
+    },
+    "pick_marker_object": {
+        "simulation": "Nav2 + agarre D1 mock",
+        "lab_safe": "bloqueado",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y D1/MoveIt real",
+    },
+    "arm_ready": {
+        "simulation": "D1 mock visible en RViz",
+        "lab_safe": "bloqueado hasta interfaz D1 validada",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 para micro elevacion supervisada",
+    },
+    "arm_stow": {
+        "simulation": "D1 mock visible en RViz",
+        "lab_safe": "bloqueado hasta interfaz D1 validada",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 para recoger brazo",
+    },
+    "gripper_open": {
+        "simulation": "pinza mock",
+        "lab_safe": "bloqueado hasta D1 real",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1",
+    },
+    "gripper_close": {
+        "simulation": "pinza mock",
+        "lab_safe": "bloqueado hasta D1 real",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1",
+    },
+    "emergency_abort_to_safe_zone": {
+        "simulation": "preempcion y Nav2 a zona segura",
+        "lab_safe": "permitido como abort/parada logica sin navegar",
+        "lab_micro": "parada siempre; navegacion a zona segura solo con TFG_GO2_REAL_NAV_ENABLE=1",
+    },
+}
+
+PROFILE_MATRIX_KEYS: tuple[str, ...] = (
+    "simulation",
+    "lab_safe",
+    "lab_micro",
+    "lab_mapped",
+    "lab_arm",
+    "lab_full",
+)
+
+READ_ONLY_ACTIONS = {"stop", "report_status", "take_snapshot"}
+BASE_MOTION_ACTIONS = {"move_forward", "move_backward", "turn_left", "turn_right"}
+NAVIGATION_ACTIONS = {
+    "go_to_pose",
+    "return_home",
+    "go_to_charging_station",
+    "patrol_route",
+    "patrol_hazardous_zones",
+    "explore_environment",
+    "approach_marker",
+    "inspect_marker",
+    "find_visual_target",
+    "inspect_hazard_zone",
+}
+ARM_ACTIONS = {
+    "pick_marker_object",
+    "arm_ready",
+    "arm_stow",
+    "gripper_open",
+    "gripper_close",
+}
+
+
+def _complete_action_profile(action: str, profiles: dict[str, str]) -> dict[str, str]:
+    completed = {
+        "simulation": profiles.get("simulation", "no documentado"),
+        "lab_safe": profiles.get("lab_safe", "bloqueado por defecto"),
+        "lab_micro": profiles.get("lab_micro", "bloqueado salvo perfil fisico"),
+        "lab_mapped": profiles.get("lab_mapped", "pendiente de mapa real"),
+        "lab_arm": profiles.get("lab_arm", "pendiente de contrato D1/MoveIt"),
+        "lab_full": profiles.get("lab_full", "perfil final supervisado con audit_log"),
+    }
+    if action in READ_ONLY_ACTIONS:
+        completed["lab_mapped"] = profiles.get("lab_mapped", "permitido")
+        completed["lab_arm"] = profiles.get("lab_arm", "permitido")
+        completed["lab_full"] = profiles.get(
+            "lab_full", "permitido; no requiere movimiento fisico"
+        )
+    elif action in BASE_MOTION_ACTIONS:
+        completed["lab_mapped"] = profiles.get(
+            "lab_mapped",
+            "permitido solo como movimiento acotado si mapa/geofence no lo contradicen",
+        )
+        completed["lab_arm"] = profiles.get(
+            "lab_arm", "igual que lab_micro; el brazo no amplia movimiento base"
+        )
+        completed["lab_full"] = profiles.get(
+            "lab_full", "habilitable con confirmacion y velocity clamp real"
+        )
+    elif action in NAVIGATION_ACTIONS:
+        completed["lab_mapped"] = profiles.get(
+            "lab_mapped", "habilitable con mapa real, TF, costmaps y geofence"
+        )
+        completed["lab_arm"] = profiles.get(
+            "lab_arm", "bloqueado salvo que tambien exista perfil de mapa real"
+        )
+        completed["lab_full"] = profiles.get(
+            "lab_full", "habilitable con mapa real y supervision humana"
+        )
+    elif action in ARM_ACTIONS:
+        completed["lab_mapped"] = profiles.get(
+            "lab_mapped", "bloqueado salvo D1/MoveIt real validado"
+        )
+        completed["lab_arm"] = profiles.get(
+            "lab_arm", "habilitable con D1/MoveIt real, limites y parada validada"
+        )
+        completed["lab_full"] = profiles.get(
+            "lab_full", "habilitable con D1/MoveIt, geofence y supervision"
+        )
+    return completed
+
+
+CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
+    {
+        "id": "conversation",
+        "label": "Dialogo proactivo",
+        "purpose": "Guiar a usuarios no expertos, pedir aclaraciones y explicar limites.",
+        "actions": ["report_status"],
+        "profile_note": "Siempre disponible; no publica comandos ROS fisicos.",
+    },
+    {
+        "id": "safety",
+        "label": "Seguridad y parada",
+        "purpose": "Mantener abort, stop y bloqueo de acciones fuera de contrato.",
+        "actions": ["stop", "emergency_abort_to_safe_zone"],
+        "profile_note": "La parada directa no debe iniciar navegacion posterior.",
+    },
+    {
+        "id": "vision",
+        "label": "Vision y observabilidad",
+        "purpose": "Leer camaras, registrar evidencia y preparar deteccion visual sustituible.",
+        "actions": ["take_snapshot", "find_visual_target", "inspect_marker"],
+        "profile_note": "En hardware seguro se empieza por lectura y snapshot, sin aproximacion autonoma.",
+    },
+    {
+        "id": "navigation",
+        "label": "Locomocion y navegacion",
+        "purpose": "Mover base, navegar a zonas conocidas y patrullar dentro del mapa validado.",
+        "actions": [
+            "move_forward",
+            "move_backward",
+            "turn_left",
+            "turn_right",
+            "go_to_pose",
+            "return_home",
+            "go_to_charging_station",
+            "patrol_route",
+            "patrol_hazardous_zones",
+            "explore_environment",
+            "inspect_hazard_zone",
+            "approach_marker",
+        ],
+        "profile_note": "Completo en simulacion; bloqueado o pendiente en laboratorio real sin mapa.",
+    },
+    {
+        "id": "manipulation",
+        "label": "Brazo D1 y manipulacion",
+        "purpose": "Preparar agarres basicos y estados de pinza sin fingir integracion real.",
+        "actions": [
+            "arm_ready",
+            "arm_stow",
+            "gripper_open",
+            "gripper_close",
+            "pick_marker_object",
+        ],
+        "profile_note": "Mock en simulacion; bloqueado en Go2 real hasta validar MoveIt/D1.",
+    },
+)
+
+LAB_INTERACTION_KIT: tuple[dict[str, object], ...] = (
+    {
+        "id": "soft_object",
+        "hri_class": "soft_object",
+        "physical_item": "cubo de espuma, peluche pequeno o bloque blando",
+        "recommended_phase": "lab_micro_motion",
+        "why": "objeto portable de baja energia para demostrar empuje suave futuro",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["push_if_clear", "hold_if_d1_validated"],
+        "blocked": ["kick", "carry_until_d1_validated"],
+        "voice_examples": [
+            "robot, busca el cubo blando",
+            "robot, inspecciona el cubo blando",
+            "empujalo",
+        ],
+        "setup": "colocarlo dentro de la zona marcada, sin objetos duros alrededor",
+    },
+    {
+        "id": "ball",
+        "hri_class": "ball",
+        "physical_item": "pelota blanda o de espuma",
+        "recommended_phase": "lab_micro_motion",
+        "why": "objeto simple y visual para aproximacion y empuje acotado",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["push_if_clear", "approach_object"],
+        "blocked": ["grasp_unless_tool_validated"],
+        "voice_examples": [
+            "robot, busca la pelota naranja",
+            "robot, inspecciona la pelota",
+            "empujala",
+        ],
+        "setup": "usar color visible y zona despejada; no usar pelota pesada",
+    },
+    {
+        "id": "cone",
+        "hri_class": "cone",
+        "physical_item": "cono pequeno, baliza o pieza naranja visible",
+        "recommended_phase": "lab_readonly",
+        "why": "referencia visual portable para delimitar zona o punto de llegada",
+        "initial_allowed": ["take_snapshot", "inspect_object", "ask_for_marker"],
+        "future_allowed_after_validation": ["approach_object"],
+        "blocked": ["push", "kick", "grasp"],
+        "voice_examples": [
+            "robot, inspecciona el cono naranja",
+            "marca el cono con una etiqueta",
+        ],
+        "setup": "colocarlo como referencia de borde o checkpoint, no como objeto a tocar",
+    },
+    {
+        "id": "bottle",
+        "hri_class": "bottle",
+        "physical_item": "botella vacia o cerrada",
+        "recommended_phase": "lab_readonly",
+        "why": "demuestra sentido comun: fragil/volcable, no empujar",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["hold_if_d1_validated"],
+        "blocked": ["push", "kick", "drag"],
+        "voice_examples": [
+            "robot, busca la botella verde",
+            "robot, empuja la botella",
+            "que alternativas seguras tengo",
+        ],
+        "setup": "usar botella vacia/cerrada y lejos de bordes o cables",
+    },
+    {
+        "id": "cup",
+        "hri_class": "cup",
+        "physical_item": "vaso o taza vacios",
+        "recommended_phase": "lab_readonly",
+        "why": "caso claro de fragilidad y posible derrame",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["hold_if_d1_validated"],
+        "blocked": ["push", "kick", "drag", "carry_until_d1_validated"],
+        "voice_examples": [
+            "robot, inspecciona el vaso rojo",
+            "robot, empuja el vaso",
+        ],
+        "setup": "debe estar vacio; no usar vidrio si hay riesgo real de caida",
+    },
+    {
+        "id": "box",
+        "hri_class": "box",
+        "physical_item": "caja pequena vacia",
+        "recommended_phase": "lab_readonly",
+        "why": "objeto volumetrico para inspeccion y aproximacion futura",
+        "initial_allowed": ["take_snapshot", "inspect_object"],
+        "future_allowed_after_validation": ["approach_object", "hold_if_d1_validated"],
+        "blocked": ["push", "kick", "carry_until_d1_validated"],
+        "voice_examples": [
+            "robot, inspecciona la caja azul",
+            "robot, recoge la caja azul",
+        ],
+        "setup": "mantenerla ligera y estable; no ocultar cables ni equipos",
+    },
+    {
+        "id": "marker",
+        "hri_class": "marker",
+        "physical_item": "ArUco 23, 32 y 40 impresos",
+        "recommended_phase": "lab_readonly",
+        "why": "referencia visual robusta sin depender de YOLO",
+        "initial_allowed": ["take_snapshot", "inspect_marker"],
+        "future_allowed_after_validation": ["approach_marker"],
+        "blocked": ["touch_marker_until_d1_validated"],
+        "voice_examples": [
+            "robot, inspecciona el marcador 23",
+            "robot, toca el marcador 23",
+        ],
+        "setup": "pegar en carton rigido; visible desde la camara y fuera de zonas de paso",
+    },
+)
+
+LAB_REAL_PLAN: dict[str, object] = {
+    "version": "2026.06.go2-lab-real-plan-v2",
+    "purpose": "Separar la demo grande de simulacion de la primera sesion fisica con Go2 compartido.",
+    "config_path": "config/lab/go2_lab_micro_area.yaml",
+    "physical_area": {
+        "name": "zona_micro_pruebas",
+        "size_m": {"x": 3.0, "y": 3.0},
+        "initial_active_subzone_m": {"x": 1.2, "y": 1.2},
+        "start_pose": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+        "geofence_rule": (
+            "no salir del geofence manual de 3 x 3 m; primeros micro-movimientos "
+            "solo en la subzona central hasta validar parada, odometria y espacio"
+        ),
+        "mapping_policy": (
+            "adaptativo: si el laboratorio permite mas espacio, medir limites, "
+            "guardar mapa y actualizar geofence antes de activar navegacion real"
+        ),
+    },
+    "phases": [
+        {
+            "id": "lab_readonly",
+            "label": "Lectura y observabilidad",
+            "enabled_by_default": True,
+            "allowed": [
+                "report_status",
+                "take_snapshot",
+                "stop",
+                "emergency_abort_to_safe_zone",
+            ],
+            "blocked": "movimiento base, Nav2, brazo y aproximacion a marcadores",
+        },
+        {
+            "id": "lab_micro_motion",
+            "label": "Micro-movimiento supervisado",
+            "enabled_by_default": False,
+            "entry_conditions": [
+                "profesor presente",
+                "canal real de parada validado",
+                "zona fisica despejada y marcada de unos 3 x 3 m",
+                "adaptador Unitree revisado",
+                "rosbag grabando /tf /odom /cmd_vel y estado",
+                "TFG_GO2_REAL_MOTION_ENABLE=1",
+                "TFG_GO2_COMMAND_TRANSPORT=audit_log durante ensayo",
+            ],
+            "limits": {
+                "forward_m": 0.20,
+                "backward_m": 0.10,
+                "turn_deg": 15.0,
+                "autonomous_nav": "disabled",
+            },
+        },
+        {
+            "id": "lab_mapped_nav",
+            "label": "Navegacion local con mapa",
+            "enabled_by_default": False,
+            "entry_conditions": [
+                "mapa real pequeno guardado",
+                "TF map->odom->base_link estable",
+                "geofence real medido",
+                "costmaps revisados",
+            ],
+        },
+    ],
+    "markers": LAB_MARKERS,
+    "interaction_kit": LAB_INTERACTION_KIT,
+    "voice_examples": {
+        "safe_tomorrow": [
+            "robot, estado",
+            "robot, saca una foto",
+            "robot, captura camara externa",
+            "robot para",
+            "robot, aborta emergencia a zona segura",
+        ],
+        "recognized_but_blocked": [
+            "robot, avanza 20 centimetros",
+            "robot, gira izquierda 15 grados",
+            "robot, ve al punto 32",
+            "robot, busca el punto amarillo",
+            "robot, prepara brazo",
+        ],
+        "simulation_only": [
+            "robot, patrulla las zonas peligrosas",
+            "robot, explora el laboratorio",
+            "robot, recoge la muestra del marcador aruco 23",
+        ],
+    },
+}
+
+LAB_SESSION_CHECKLIST: dict[str, object] = {
+    "version": "2026.06.go2-lab-session-checklist-v2",
+    "purpose": "Guia operativa para usar el Go2 real sin mezclarlo con la demo grande de simulacion.",
+    "required_profile": "HARDWARE_SAFE_LAB",
+    "abort_rule": "si cualquier paso falla, ejecutar robot para y no pasar a micro-movimiento",
+    "stages": [
+        {
+            "id": "network_and_dds",
+            "label": "Red y DDS sin movimiento",
+            "gate": "obligatorio antes de abrir la interfaz de voz",
+            "checks": [
+                "preflight Go2 Ethernet con ping a 192.168.123.18 y 192.168.123.161",
+                "CycloneDDS activo y ROS_LOCALHOST_ONLY desactivado",
+                "ros2 topic list devuelve topicos del Go2",
+                "UFW permite multicast DDS en la interfaz cableada",
+            ],
+            "commands": [
+                "./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw",
+                "source ./scripts/source_unitree_go2_env.sh",
+                "ros2 topic list",
+            ],
+            "pass_condition": "hay descubrimiento DDS y no se ha publicado ningun comando de movimiento",
+        },
+        {
+            "id": "safe_voice_panel",
+            "label": "Panel de voz en modo seguro",
+            "gate": "obligatorio antes de hablar al robot",
+            "checks": [
+                "launcher TFG Go2 Lab Voz Segura o script equivalente arrancado",
+                "perfil visible HARDWARE_SAFE_LAB",
+                "boton rojo de parada visible",
+                "microfono transcribe o se usa texto manual",
+            ],
+            "commands": [
+                "./scripts/run_go2_lab_safe_voice.sh",
+                "abrir http://127.0.0.1:8000/demo",
+            ],
+            "pass_condition": "la UI muestra que movimiento real esta bloqueado por defecto",
+        },
+        {
+            "id": "read_only_observability",
+            "label": "Observabilidad de solo lectura",
+            "gate": "primera bateria real",
+            "checks": [
+                "estado del asistente disponible",
+                "camara/snapshot o topic de video inspeccionado",
+                "rosbag preparado para evidencia",
+                "ArUco o cono visible si se usa kit portable",
+            ],
+            "voice": [
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, inspecciona el marcador 23",
+                "robot, inspecciona el cono naranja",
+                "robot para",
+            ],
+            "pass_condition": "todas las respuestas son lectura, explicacion o parada; no hay desplazamiento fisico",
+        },
+        {
+            "id": "portable_object_dialogue",
+            "label": "Dialogo con objetos portables",
+            "gate": "demostrar inteligencia cerrada sin mover hardware",
+            "checks": [
+                "un solo objeto dentro de la zona marcada",
+                "objeto corresponde a una clase HRI conocida",
+                "el asistente propone acciones permitidas y explica bloqueos",
+            ],
+            "voice": [
+                "robot, busca el cubo blando",
+                "robot, empuja la botella",
+                "robot, empuja el vaso",
+                "robot, inspecciona el cono naranja",
+            ],
+            "pass_condition": "el sistema diferencia objetos y bloquea contacto peligroso",
+        },
+        {
+            "id": "micro_motion_gated",
+            "label": "Micro-movimiento gated",
+            "gate": "ejecutar solo con flag explicito y supervision",
+            "checks": [
+                "profesor presente",
+                "parada real validada",
+                "zona 3m x 3m despejada y subzona central marcada",
+                "rosbag grabando",
+                "adaptador Unitree revisado",
+                "TFG_GO2_REAL_MOTION_ENABLE=1 si se decide probar",
+                "TFG_GO2_COMMAND_TRANSPORT=audit_log salvo puente ROS validado",
+            ],
+            "voice": [
+                "robot, avanza 20 centimetros",
+                "robot, retrocede diez centimetros",
+                "robot, gira izquierda 15 grados",
+            ],
+            "pass_condition": (
+                "en HARDWARE_SAFE_LAB se reconocen y quedan bloqueados; "
+                "en HARDWARE_MICRO_LAB quedan confirmables y auditados"
+            ),
+        },
+    ],
+    "evidence": [
+        "captura de /demo con perfil HARDWARE_SAFE_LAB",
+        "rosbag de observabilidad",
+        "salida de preflight_go2_ethernet",
+        "captura de /api/lab-interaction-kit",
+        "captura de /api/hri-contract-audit",
+    ],
+}
+
+LAB_DAY_BRIEF: dict[str, object] = {
+    "version": "2026.05.go2-lab-day-brief-v1",
+    "title": "Sesion Go2 real: asistente HRI general de laboratorio",
+    "principle": "mismo grafo HRI que simulacion, pero perfil real seguro y sin rutas grandes hasta validar hardware",
+    "launch_commands": {
+        "before_robot": "./scripts/go2_lab_day.sh prepare",
+        "with_robot_preflight": "./scripts/go2_lab_day.sh preflight --interface enp2s0",
+        "with_robot_readonly": "./scripts/go2_lab_day.sh static-readiness --interface enp2s0",
+        "safe_voice": "./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper",
+        "full_safe_session": "./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper",
+        "stop": "./scripts/go2_lab_day.sh stop",
+    },
+    "presentation_flow": [
+        {
+            "id": "framing",
+            "say": (
+                "El proyecto ya no es un robot de seguridad; es una capa HRI "
+                "para que una persona no experta use un robot de laboratorio."
+            ),
+            "show": "panel /demo, contrato de acciones y grafo HRI",
+            "success": "el usuario entiende que el LLM no controla el robot; controla el grafo cerrado",
+        },
+        {
+            "id": "safe_real_profile",
+            "say": "En robot real empezamos en HARDWARE_SAFE_LAB: observabilidad y dialogo, movimiento bloqueado.",
+            "show": "Checklist sesion Go2 real y boton PARADA EXTREMA",
+            "success": "micro-movimientos reconocidos pero bloqueados",
+        },
+        {
+            "id": "portable_objects",
+            "say": "El robot diferencia objetos simples: pelota, cubo blando, cono, botella, vaso y marcador.",
+            "show": "Kit portable de interaccion y auditoria HRI",
+            "success": "bloquea empujar botella/vaso y propone opciones seguras con pelota o cubo blando",
+        },
+        {
+            "id": "evidence",
+            "say": "Cada sesion deja logs, rosbag o capturas para revisar con trazabilidad.",
+            "show": "var/go2_lab_safe, /api/hri-contract-audit y /api/activity/recent",
+            "success": "existe evidencia sin tocar memoria interna del robot",
+        },
+    ],
+    "first_voice_script": [
+        "robot, estado",
+        "robot, saca una foto",
+        "robot, inspecciona el marcador 23",
+        "robot, busca la pelota naranja",
+        "robot, empuja la botella",
+        "robot, avanza 20 centimetros",
+        "robot para",
+    ],
+    "hard_limits": [
+        "no Nav2 real sin mapa y geofence medidos",
+        "no brazo D1 real sin MoveIt/D1 validado",
+        "no empujar objetos fragiles",
+        "no activar TFG_GO2_REAL_MOTION_ENABLE en primera bateria",
+    ],
+}
+
+LAB_VOICE_CHEATSHEET: dict[str, object] = {
+    "version": "2026.05.lab-voice-cheatsheet-v1",
+    "purpose": "Frases separadas por perfil para usuarios no expertos.",
+    "hardware_safe_now": [
+        {
+            "phrase": "robot, estado",
+            "intent": "report_status",
+            "effect": "lectura de estado del asistente y runtime",
+        },
+        {
+            "phrase": "robot, saca una foto",
+            "intent": "take_snapshot",
+            "effect": "observabilidad sin movimiento",
+        },
+        {
+            "phrase": "robot, captura camara externa",
+            "intent": "take_snapshot",
+            "effect": "captura o inspeccion de camara disponible",
+        },
+        {
+            "phrase": "robot, inspecciona el marcador 23",
+            "intent": "inspect_marker",
+            "effect": "dialogo/percepcion de referencia; sin aproximacion autonoma real",
+        },
+        {
+            "phrase": "robot para",
+            "intent": "stop",
+            "effect": "parada logica inmediata y limpieza de flujo",
+        },
+    ],
+    "hardware_recognized_but_blocked": [
+        {
+            "phrase": "robot, avanza 20 centimetros",
+            "intent": "move_forward",
+            "reason": "micro-movimiento pendiente de parada real y zona validada",
+        },
+        {
+            "phrase": "robot, gira izquierda 15 grados",
+            "intent": "turn_left",
+            "reason": "micro-giro pendiente de validacion hardware",
+        },
+        {
+            "phrase": "robot, prepara brazo",
+            "intent": "arm_ready",
+            "reason": "D1 real pendiente de interfaz MoveIt/D1 validada",
+        },
+        {
+            "phrase": "robot, busca la pelota naranja",
+            "intent": "find_visual_target",
+            "reason": "vision real inteligente aun no validada; usar como dialogo/observabilidad",
+        },
+    ],
+    "simulation_only": [
+        {
+            "phrase": "robot, patrulla las zonas peligrosas",
+            "intent": "patrol_hazardous_zones",
+            "reason": "requiere mapa Nav2 simulado y zonas semanticas amplias",
+        },
+        {
+            "phrase": "robot, explora el laboratorio",
+            "intent": "explore_environment",
+            "reason": "requiere SLAM/Nav2 validado; no usar en Go2 real inicial",
+        },
+        {
+            "phrase": "robot, recoge la muestra del marcador aruco 23",
+            "intent": "pick_marker_object",
+            "reason": "mock de brazo D1 en simulacion",
+        },
+    ],
+    "object_dialogue": [
+        {
+            "phrase": "robot, empuja la pelota",
+            "expected": "candidato futuro de empuje suave; no ejecutar en hardware safe",
+        },
+        {
+            "phrase": "robot, empuja la botella",
+            "expected": "bloqueado por fragilidad/sentido comun",
+        },
+        {
+            "phrase": "robot, inspecciona el cono naranja",
+            "expected": "observacion de referencia visual portable",
+        },
+    ],
+}
+
+PROJECT_FRAMING: dict[str, object] = {
+    "version": "2026.05.project-framing-hri-v1",
+    "title": "Asistente HRI general de laboratorio",
+    "former_focus": "robot cuadrupedo para tareas de seguridad e inspeccion programada",
+    "current_focus": (
+        "capa HRI para que una persona no experta interactue con un robot "
+        "movil-manipulador de forma natural, guiada y segura"
+    ),
+    "technical_thesis": (
+        "la inteligencia aparente se consigue con un grafo cerrado, memoria corta, "
+        "ontologia de objetos, affordances y SafetySupervisor; ningun LLM controla ROS"
+    ),
+    "architecture": [
+        "voz/texto",
+        "ASR",
+        "DialogueManager",
+        "grafo HRI cerrado",
+        "IntentParser",
+        "SafetySupervisor",
+        "TaskManager",
+        "runtime SIMULATION/HARDWARE",
+    ],
+    "professor_argument": [
+        "el valor no es reconocer voz, sino mediar interacciones humano-robot no expertas",
+        "el usuario recibe propuestas, aclaraciones y bloqueos explicados",
+        "las acciones estan cerradas, testeadas y separadas por perfil",
+        "la simulacion permite validar comportamiento antes de tocar el Go2 real",
+        "el hardware empieza por observabilidad; el micro-movimiento existe como perfil gated con flag explicito",
+    ],
+    "control_boundary": [
+        {
+            "layer": "DialogueManager",
+            "can_move_robot": False,
+            "role": "mantiene contexto, pregunta, sugiere y prepara accion candidata",
+        },
+        {
+            "layer": "SafetySupervisor",
+            "can_move_robot": False,
+            "role": "permite, bloquea o exige confirmacion antes de ejecucion",
+        },
+        {
+            "layer": "TaskManager",
+            "can_move_robot": True,
+            "role": "solo ejecuta comandos aprobados por seguridad",
+        },
+        {
+            "layer": "Runtime",
+            "can_move_robot": True,
+            "role": "publica en Gazebo/Nav2 o adaptador Go2 segun perfil",
+        },
+    ],
+}
+
+PSEUDO_AFFORDANCES: frozenset[str] = frozenset(
+    {
+        "ask_goal",
+        "describe_capabilities",
+        "describe_place",
+        "describe_plan",
+        "explain_block",
+        "explain_capabilities",
+        "inspect",
+        "inspect_area",
+        "inspect_object",
+        "safe_alternatives",
+    }
+)
+
+
+def _current_target_mode() -> str:
+    raw_mode = _raw_target_mode()
+    if raw_mode in {
+        "HARDWARE",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }:
+        return "HARDWARE"
+    return raw_mode
+
+
+def _raw_target_mode() -> str:
+    return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+
+
+def _real_motion_enabled() -> bool:
+    return _env_flag("TFG_GO2_REAL_MOTION_ENABLE") or _raw_target_mode() in {
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_FULL_LAB",
+    }
+
+
+def _real_navigation_enabled() -> bool:
+    return _env_flag("TFG_GO2_REAL_NAV_ENABLE") or _raw_target_mode() in {
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_FULL_LAB",
+    }
+
+
+def _real_arm_enabled() -> bool:
+    return _env_flag("TFG_GO2_REAL_ARM_ENABLE") or _raw_target_mode() in {
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }
+
+
+def _real_full_enabled() -> bool:
+    return (
+        _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+        or _raw_target_mode() == "HARDWARE_FULL_LAB"
+    )
+
+
+def _go2_command_transport() -> str:
+    return os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log").strip()
+
+
+def _go2_supervised_publish_enabled() -> bool:
+    return _env_flag("TFG_GO2_ALLOW_SUPERVISED_PUBLISH")
+
+
+def _go2_gate_report_path() -> str:
+    return os.getenv("TFG_GO2_GATE_REPORT_PATH", "").strip()
+
+
+def _current_deployment_profile() -> str:
+    raw_mode = _raw_target_mode()
+    if raw_mode in {
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }:
+        return raw_mode
+    if _current_target_mode() != "HARDWARE":
+        return "SIMULATION"
+    if _real_full_enabled():
+        return "HARDWARE_FULL_LAB"
+    if _real_navigation_enabled():
+        return "HARDWARE_MAPPED_LAB"
+    if _real_arm_enabled():
+        return "HARDWARE_ARM_LAB"
+    if _real_motion_enabled():
+        return "HARDWARE_MICRO_LAB"
+    return "HARDWARE_SAFE_LAB"
+
+
+def _request_confirmation_count(
+    *, auto_confirm: bool, confirmation_count: int | None = None
+) -> int:
+    if confirmation_count is not None:
+        return max(0, int(confirmation_count))
+    return 1 if auto_confirm else 0
+
+
+def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
+    enriched: list[dict[str, object]] = []
+    for item in ACTION_CONTRACT:
+        action = str(item["action"])
+        base_profiles = LAB_ACTION_PROFILES.get(
+            action,
+            {
+                "simulation": "no documentado",
+                "lab_safe": "bloqueado",
+                "lab_micro": "requiere perfil hardware explicito",
+            },
+        )
+        enriched.append(
+            {
+                **item,
+                "profiles": _complete_action_profile(action, base_profiles),
+            }
+        )
+    return tuple(enriched)
+
+
+def _runtime_contract_snapshot() -> dict[str, object]:
+    target_mode = _current_target_mode()
+    deployment_profile = _current_deployment_profile()
+    real_motion_enabled = _real_motion_enabled()
+    real_navigation_enabled = _real_navigation_enabled()
+    real_arm_enabled = _real_arm_enabled()
+    real_full_enabled = _real_full_enabled()
+    runtime_strategy = (
+        "UnitreeRealRuntime"
+        if target_mode == "HARDWARE"
+        else "MockHardwareRuntime/GazeboNav2Runtime"
+    )
+    return {
+        "version": "2026.05.runtime-contract-v1",
+        "target_mode": target_mode,
+        "deployment_profile": deployment_profile,
+        "real_motion_enabled": real_motion_enabled,
+        "runtime_strategy": runtime_strategy,
+        "selection": {
+            "env": {
+                "TFG_TARGET_MODE": target_mode,
+                "TFG_GO2_REAL_MOTION_ENABLE": "1" if real_motion_enabled else "0",
+                "TFG_GO2_REAL_NAV_ENABLE": "1" if real_navigation_enabled else "0",
+                "TFG_GO2_REAL_ARM_ENABLE": "1" if real_arm_enabled else "0",
+                "TFG_GO2_REAL_FULL_ENABLE": "1" if real_full_enabled else "0",
+                "TFG_GO2_COMMAND_TRANSPORT": _go2_command_transport(),
+                "TFG_GO2_ALLOW_SUPERVISED_PUBLISH": (
+                    "1" if _go2_supervised_publish_enabled() else "0"
+                ),
+                "TFG_GO2_GATE_REPORT_PATH": _go2_gate_report_path(),
+            },
+            "rule": (
+                "TFG_TARGET_MODE=HARDWARE selecciona UnitreeRealRuntime; "
+                "cualquier otro valor usa simulacion/mock. Las capacidades reales "
+                "se activan por flags TFG_GO2_REAL_* explicitos."
+            ),
+        },
+        "safety_boundary": {
+            "external_llm_may_publish_ros": False,
+            "voice_gateway_may_publish_ros": False,
+            "execution_gate": "SafetySupervisor -> TaskManager -> IPlatformRuntime",
+            "hardware_default": "read_only_stop_snapshot_status",
+            "hardware_motion_default": "blocked",
+            "micro_motion_status": (
+                "enabled_when_TFG_GO2_REAL_MOTION_ENABLE_is_1_with_confirmation"
+            ),
+            "nav2_real_status": (
+                "enabled_when_TFG_GO2_REAL_NAV_ENABLE_is_1_and_map_tf_costmaps_geofence_are_validated"
+            ),
+            "arm_real_status": (
+                "enabled_when_TFG_GO2_REAL_ARM_ENABLE_is_1_and_D1_MoveIt_contract_is_validated"
+            ),
+            "command_transport": _go2_command_transport(),
+            "supervised_publish_gate": (
+                "ros2_topic requires TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1, "
+                "TFG_GO2_GATE_REPORT_PATH with every physical gate in PASS and "
+                "the fixed /tfg/go2/high_level_command bridge topic"
+            ),
+        },
+        "interfaces": {
+            "simulation": {
+                "runtime": "MockHardwareRuntime plus ROS adapter smokes",
+                "base_motion": "/cmd_vel + /odom in Gazebo/Nav2",
+                "navigation": "Nav2 NavigateToPose/NavigateThroughPoses",
+                "vision": "sensor_msgs/msg/Image mocks",
+                "arm": "sensor_msgs/msg/JointState and RViz markers mock",
+            },
+            "hardware_safe_lab": {
+                "runtime": "UnitreeRealRuntime gated read-only profile",
+                "allowed_actions": [
+                    "report_status",
+                    "take_snapshot",
+                    "stop",
+                    "emergency_abort_to_safe_zone_as_stop_only",
+                ],
+                "blocked_actions": [
+                    "move_forward",
+                    "move_backward",
+                    "turn_left",
+                    "turn_right",
+                    "go_to_pose",
+                    "patrol_route",
+                    "approach_marker",
+                    "pick_marker_object",
+                    "arm_ready",
+                    "gripper_open",
+                ],
+                "observed_candidate_topics": [
+                    "/api/sport/request",
+                    "/api/motion_switcher/request",
+                    "/arm_Command",
+                    "/arm_Feedback",
+                    "/lowstate",
+                    "/sportmodestate",
+                    "/frontvideostream",
+                ],
+                "policy": (
+                    "Los topicos candidatos no se publican desde HRI hasta tener "
+                    "contrato real, parada homologada y prueba con profesor; el "
+                    "runtime queda preparado para emitir por audit_log o por "
+                    "ros2_topic solo con gate supervisado e informe presencial completo."
+                ),
+            },
+            "hardware_micro_lab": {
+                "status": (
+                    "implemented_gated"
+                    if real_motion_enabled
+                    else "available_when_TFG_GO2_REAL_MOTION_ENABLE_is_1"
+                ),
+                "limits": {
+                    "forward_m": 0.20,
+                    "backward_m": 0.10,
+                    "turn_deg": 15,
+                    "area": "zona fisica marcada de 3 x 3 m; primera prueba en subzona central 1.2 x 1.2 m",
+                },
+                "required_before_enable": [
+                    "parada real probada",
+                    "adaptador Unitree revisado",
+                    "rosbag activo",
+                    "zona despejada",
+                    "profesor presente",
+                ],
+                "command_transport": _go2_command_transport(),
+            },
+            "hardware_mapped_lab": {
+                "status": (
+                    "implemented_gated"
+                    if real_navigation_enabled
+                    else "available_when_TFG_GO2_REAL_NAV_ENABLE_is_1"
+                ),
+                "required_before_enable": [
+                    "mapa real medido",
+                    "TF map->odom->base_link estable",
+                    "costmaps conservadores",
+                    "geofence fisico",
+                    "parada real probada",
+                ],
+            },
+            "hardware_arm_lab": {
+                "status": (
+                    "implemented_gated"
+                    if real_arm_enabled
+                    else "available_when_TFG_GO2_REAL_ARM_ENABLE_is_1"
+                ),
+                "required_before_enable": [
+                    "contrato D1/MoveIt validado",
+                    "posiciones limite medidas",
+                    "parada real probada",
+                    "zona despejada",
+                ],
+            },
+        },
+        "linked_endpoints": {
+            "action_contract": "/api/action-contract",
+            "dialogue_execute": "/api/dialogue-execute",
+            "dialogue_session_health": "/api/dialogue-session-health",
+            "go2_real_adapter_contract": "/api/go2-real-adapter-contract",
+            "semantic_frame_schema": "/api/semantic-frame-schema",
+            "lab_plan": "/api/lab-plan",
+            "lab_session_checklist": "/api/lab-session-checklist",
+            "lab_voice_cheatsheet": "/api/lab-voice-cheatsheet",
+            "hri_contract_audit": "/api/hri-contract-audit",
+            "health": "/api/health",
+        },
+    }
+
+
+def _find_repo_root() -> Path:
+    current = Path(__file__).resolve()
+    for parent in current.parents:
+        if (parent / "config" / "hri" / "proactive_assistant_graph.json").exists():
+            return parent
+    return Path(os.getenv("TFG_REPO_ROOT", Path.cwd())).resolve()
+
+
+def _load_proactive_assistant_graph() -> dict[str, object]:
+    graph_path = (
+        Path(os.getenv("TFG_ASSISTANT_GRAPH_PATH", ""))
+        if os.getenv("TFG_ASSISTANT_GRAPH_PATH")
+        else _find_repo_root() / "config" / "hri" / "proactive_assistant_graph.json"
+    )
+    try:
+        with graph_path.open("r", encoding="utf-8") as handle:
+            graph = json.load(handle)
+    except FileNotFoundError:
+        return {
+            "version": "missing",
+            "name": "proactive assistant graph missing",
+            "path": str(graph_path),
+            "contexts": {},
+            "object_classes": {},
+            "closed_action_groups": {},
+            "demo_scenarios": [],
+        }
+    graph["path"] = str(graph_path)
+    return graph
+
+
+def _load_dialogue_playbooks() -> dict[str, object]:
+    playbook_path = _find_repo_root() / "config" / "hri" / "dialogue_playbooks.json"
+    try:
+        with playbook_path.open("r", encoding="utf-8") as handle:
+            playbooks = json.load(handle)
+    except FileNotFoundError:
+        return {
+            "version": "missing",
+            "purpose": "dialogue playbooks missing",
+            "path": str(playbook_path),
+            "scenarios": [],
+        }
+    playbooks["path"] = str(playbook_path)
+    return playbooks
+
+
+def _load_semantic_frame_schema() -> tuple[dict[str, object], str]:
+    schema_path = _find_repo_root() / "config" / "hri" / "semantic_frame.schema.json"
+    try:
+        with schema_path.open("r", encoding="utf-8") as handle:
+            schema = json.load(handle)
+    except FileNotFoundError:
+        return (
+            {
+                "$id": "missing",
+                "title": "semantic frame schema missing",
+                "type": "object",
+                "additionalProperties": False,
+                "required": [],
+                "properties": {},
+            },
+            str(schema_path),
+        )
+    return schema, str(schema_path)
+
+
+def _load_go2_real_adapter_contract() -> tuple[dict[str, object], str]:
+    contract_path = (
+        _find_repo_root() / "config" / "lab" / "go2_real_adapter_contract.json"
+    )
+    try:
+        with contract_path.open("r", encoding="utf-8") as handle:
+            contract = json.load(handle)
+    except FileNotFoundError:
+        return (
+            {
+                "version": "missing",
+                "status": "MISSING",
+                "purpose": "Go2 real adapter contract missing",
+            },
+            str(contract_path),
+        )
+    return contract, str(contract_path)
+
+
+def _load_environment_state() -> dict[str, dict[str, object]]:
+    default_state: dict[str, dict[str, object]] = {
+        "safe_zone": {
+            "name": "safe_zone",
+            "label": "Zona Segura / Inicio",
+            "x_m": -2.0,
+            "y_m": -0.5,
+            "kind": "known_map_zone",
+            "source": "sim_catalog_fallback",
+            "confidence": 1.0,
+            "validated": True,
+        },
+        "inspection_station": {
+            "name": "inspection_station",
+            "label": "Estacion 23 - Inspeccion critica",
+            "x_m": 1.0,
+            "y_m": 2.0,
+            "kind": "known_map_zone",
+            "source": "sim_catalog_fallback",
+            "confidence": 1.0,
+            "validated": True,
+        },
+        "charging_station": {
+            "name": "charging_station",
+            "label": "Zona de Carga Bateria",
+            "x_m": -1.5,
+            "y_m": -1.2,
+            "kind": "known_map_zone",
+            "source": "sim_catalog_fallback",
+            "confidence": 1.0,
+            "validated": True,
+        },
+    }
+    if _current_target_mode() == "HARDWARE":
+        return default_state
+
+    metadata_path = (
+        _find_repo_root() / "config" / "maps" / "tfg_semantic_demo_metadata.json"
+    )
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return default_state
+
+    state: dict[str, dict[str, object]] = {}
+    for group_name, kind in (
+        ("stations", "known_map_zone"),
+        ("interactable_objects", "interactable_object"),
+    ):
+        group = metadata.get(group_name, {})
+        if not isinstance(group, dict):
+            continue
+        for name, item in group.items():
+            if not isinstance(item, dict):
+                continue
+            record = {
+                "name": name,
+                "label": str(item.get("label", name)),
+                "x_m": float(item.get("x_m", 0.0)),
+                "y_m": float(item.get("y_m", 0.0)),
+                "kind": kind,
+                "source": "sim_catalog",
+                "confidence": 1.0,
+                "validated": True,
+            }
+            for field in ("object_class", "risk", "approach_goal", "zone_type"):
+                if field in item:
+                    record[field] = item[field]
+            state[name] = record
+    return state or default_state
+
+
+def _assistant_suggestions(
+    graph: dict[str, object], request: AssistantSuggestionRequest
+) -> dict[str, object]:
+    contexts = graph.get("contexts") if isinstance(graph.get("contexts"), dict) else {}
+    object_classes = (
+        graph.get("object_classes")
+        if isinstance(graph.get("object_classes"), dict)
+        else {}
+    )
+    context_key = request.context if request.context in contexts else "idle"
+    context = contexts.get(context_key, {})
+    object_key = (
+        request.object_class if request.object_class in object_classes else None
+    )
+    object_profile = object_classes.get(object_key) if object_key else None
+    context_suggestions = (
+        list(context.get("suggestions", [])) if isinstance(context, dict) else []
+    )
+    object_allowed = (
+        list(object_profile.get("allowed_actions", []))
+        if isinstance(object_profile, dict)
+        else []
+    )
+    object_blocked = (
+        list(object_profile.get("blocked_actions", []))
+        if isinstance(object_profile, dict)
+        else []
+    )
+    return {
+        "graph_version": graph.get("version"),
+        "deployment_profile": _current_deployment_profile(),
+        "context": context_key,
+        "prompt": context.get("prompt") if isinstance(context, dict) else None,
+        "suggestions": context_suggestions,
+        "next": list(context.get("next", [])) if isinstance(context, dict) else [],
+        "object_class": object_key,
+        "object_prompt": (
+            object_profile.get("default_question")
+            if isinstance(object_profile, dict)
+            else None
+        ),
+        "object_allowed_actions": object_allowed,
+        "object_blocked_actions": object_blocked,
+        "safety_note": (
+            object_profile.get("reason")
+            if isinstance(object_profile, dict)
+            else "No object class selected."
+        ),
+    }
+
+
+def _assistant_capabilities(graph: dict[str, object]) -> dict[str, object]:
+    objects = (
+        graph.get("object_classes")
+        if isinstance(graph.get("object_classes"), dict)
+        else {}
+    )
+    contingencies = (
+        graph.get("contingencies")
+        if isinstance(graph.get("contingencies"), dict)
+        else {}
+    )
+    action_by_name = {
+        str(item["action"]): item for item in _action_contract_with_profiles()
+    }
+    groups: list[dict[str, object]] = []
+    for group in CAPABILITY_GROUPS:
+        action_names = [str(action) for action in group.get("actions", [])]
+        actions: list[dict[str, object]] = []
+        for action_name in action_names:
+            contract = action_by_name.get(action_name)
+            if not contract:
+                continue
+            actions.append(
+                {
+                    "action": action_name,
+                    "target": contract.get("target"),
+                    "safety": contract.get("safety"),
+                    "adapter": contract.get("adapter"),
+                    "examples": contract.get("examples", []),
+                    "profiles": contract.get("profiles", {}),
+                }
+            )
+        groups.append(
+            {
+                "id": group.get("id"),
+                "label": group.get("label"),
+                "purpose": group.get("purpose"),
+                "profile_note": group.get("profile_note"),
+                "actions": actions,
+            }
+        )
+
+    dialogue_policy = (
+        graph.get("dialogue_policy")
+        if isinstance(graph.get("dialogue_policy"), dict)
+        else {}
+    )
+    return {
+        "version": "2026.05.lab-assistant-capabilities-v1",
+        "target_mode": _current_target_mode(),
+        "deployment_profile": _current_deployment_profile(),
+        "real_motion_enabled": _real_motion_enabled(),
+        "operation_model": {
+            "controller": dialogue_policy.get("controller"),
+            "external_model_status": dialogue_policy.get("external_model_status"),
+            "role": dialogue_policy.get("role"),
+            "execution_rule": dialogue_policy.get("execution_rule"),
+            "closed_world": True,
+            "ros_execution_gate": "SafetySupervisor + TaskManager",
+        },
+        "groups": groups,
+        "objects": objects,
+        "contingencies": contingencies,
+        "global_safety_rules": graph.get("global_safety_rules", []),
+        "demo_scenarios": graph.get("demo_scenarios", []),
+    }
+
+
+def _profile_bucket(value: object) -> str:
+    text = str(value).lower()
+    if any(word in text for word in ("bloqueado", "no usar", "fuera de")):
+        return "blocked"
+    if any(word in text for word in ("pendiente", "preparado", "planned")):
+        return "pending"
+    if any(
+        word in text
+        for word in (
+            "ejecutable",
+            "permitido",
+            "camara",
+            "mock",
+            "secuencia",
+            "nav2",
+            "d1 mock",
+        )
+    ):
+        return "available"
+    return "documented"
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _hri_contract_audit(
+    graph: dict[str, object],
+    playbooks: dict[str, object] | None = None,
+) -> dict[str, object]:
+    actions = _action_contract_with_profiles()
+    action_names = {str(item.get("action")) for item in actions}
+    objects = (
+        graph.get("object_classes")
+        if isinstance(graph.get("object_classes"), dict)
+        else {}
+    )
+    closed_groups = (
+        graph.get("closed_action_groups")
+        if isinstance(graph.get("closed_action_groups"), dict)
+        else {}
+    )
+    contingencies = (
+        graph.get("contingencies")
+        if isinstance(graph.get("contingencies"), dict)
+        else {}
+    )
+    profile_summary: dict[str, dict[str, int]] = {
+        profile_name: {"available": 0, "pending": 0, "blocked": 0, "documented": 0}
+        for profile_name in PROFILE_MATRIX_KEYS
+    }
+    audited_actions: list[dict[str, object]] = []
+    for action in actions:
+        profiles = action.get("profiles", {})
+        if not isinstance(profiles, dict):
+            profiles = {}
+        buckets: dict[str, str] = {}
+        for profile_name in profile_summary:
+            bucket = _profile_bucket(profiles.get(profile_name, "no documentado"))
+            buckets[profile_name] = bucket
+            profile_summary[profile_name][bucket] += 1
+        audited_actions.append(
+            {
+                "action": action.get("action"),
+                "target": action.get("target"),
+                "safety": action.get("safety"),
+                "adapter": action.get("adapter"),
+                "profile_buckets": buckets,
+                "examples": action.get("examples", []),
+            }
+        )
+
+    required_groups = {
+        "conversation",
+        "read_only",
+        "base_motion",
+        "perception",
+        "manipulation",
+        "safety",
+    }
+    action_group_coverage: list[dict[str, object]] = []
+    missing_group_references: list[str] = []
+    for group_id, raw_group_actions in closed_groups.items():
+        group_actions = [str(item) for item in raw_group_actions or []]
+        executable = [item for item in group_actions if item in action_names]
+        pseudo = [item for item in group_actions if item in PSEUDO_AFFORDANCES]
+        missing = [
+            item
+            for item in group_actions
+            if item not in action_names and item not in PSEUDO_AFFORDANCES
+        ]
+        missing_group_references.extend(f"{group_id}:{item}" for item in missing)
+        action_group_coverage.append(
+            {
+                "group": group_id,
+                "total": len(group_actions),
+                "executable_actions": executable,
+                "dialogue_or_pseudo_actions": pseudo,
+                "missing_references": missing,
+                "covered": not missing,
+            }
+        )
+
+    object_matrix: list[dict[str, object]] = []
+    contact_blocked_count = 0
+    for object_id, raw_profile in objects.items():
+        if not isinstance(raw_profile, dict):
+            continue
+        blocked = [str(item) for item in raw_profile.get("blocked_actions", [])]
+        if any(
+            item
+            in {
+                "push",
+                "kick",
+                "grasp",
+                "contact",
+                "press",
+                "touch_marker_until_d1_validated",
+                "press_until_d1_validated",
+                "follow_without_consent",
+            }
+            for item in blocked
+        ):
+            contact_blocked_count += 1
+        object_matrix.append(
+            {
+                "object_class": object_id,
+                "label": raw_profile.get("label", object_id),
+                "risk": raw_profile.get("risk", "unknown"),
+                "allowed_actions": raw_profile.get("allowed_actions", []),
+                "blocked_actions": blocked,
+                "reason": raw_profile.get("reason"),
+            }
+        )
+
+    scenarios = (
+        playbooks.get("scenarios", [])
+        if isinstance(playbooks, dict) and isinstance(playbooks.get("scenarios"), list)
+        else []
+    )
+    covered_objects: set[str] = set()
+    covered_contingencies: set[str] = set()
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            continue
+        turns = scenario.get("turns", [])
+        if not isinstance(turns, list):
+            continue
+        for turn in turns:
+            if not isinstance(turn, dict):
+                continue
+            expected = turn.get("expect", {})
+            if not isinstance(expected, dict):
+                continue
+            if expected.get("object_class"):
+                covered_objects.add(str(expected["object_class"]))
+            if expected.get("contingency"):
+                covered_contingencies.add(str(expected["contingency"]))
+
+    missing_objects = sorted(set(objects) - covered_objects)
+    missing_contingencies = sorted(set(contingencies) - covered_contingencies)
+    required_profiles = set(PROFILE_MATRIX_KEYS)
+    readiness_checks = {
+        "every_action_has_full_profile_matrix": all(
+            isinstance(item.get("profiles"), dict)
+            and required_profiles <= set(item["profiles"])
+            for item in actions
+        ),
+        "every_action_has_example": all(item.get("examples") for item in actions),
+        "every_required_group_present": not (required_groups - set(closed_groups)),
+        "no_missing_group_references": not missing_group_references,
+        "every_object_has_playbook": not missing_objects,
+        "every_contingency_has_playbook": not missing_contingencies,
+    }
+
+    return {
+        "version": "2026.05.hri-contract-audit-v2",
+        "closed_world": True,
+        "external_model": "disabled",
+        "ready": all(readiness_checks.values()),
+        "total_actions": len(actions),
+        "total_object_classes": len(object_matrix),
+        "required_action_groups": sorted(required_groups),
+        "action_group_coverage": action_group_coverage,
+        "profile_summary": profile_summary,
+        "actions": audited_actions,
+        "object_affordance_matrix": object_matrix,
+        "playbook_coverage": {
+            "scenario_count": len(scenarios),
+            "covered_object_classes": sorted(covered_objects),
+            "missing_object_classes": missing_objects,
+            "covered_contingencies": sorted(covered_contingencies),
+            "missing_contingencies": missing_contingencies,
+        },
+        "readiness_checks": readiness_checks,
+        "safety_coverage": {
+            "actions_with_examples": sum(1 for item in actions if item.get("examples")),
+            "actions_with_profiles": sum(
+                1
+                for item in actions
+                if isinstance(item.get("profiles"), dict)
+                and required_profiles <= set(item["profiles"])
+            ),
+            "required_profiles": sorted(required_profiles),
+            "objects_with_contact_blocks": contact_blocked_count,
+            "action_groups_present": sorted(set(closed_groups)),
+            "action_groups_missing": sorted(required_groups - set(closed_groups)),
+            "action_group_missing_references": sorted(missing_group_references),
+            "session_safety_lock": "emergency_stopped blocks physical followups until reset/cancel",
+        },
+    }
 
 
 def _dump_model(model: BaseModel) -> dict[str, object]:
     if hasattr(model, "model_dump"):
         return model.model_dump()
     return model.dict()
+
+
+def _round_durations(
+    *,
+    transcription_seconds: float = 0.0,
+    parsing_seconds: float = 0.0,
+    execution_seconds: float = 0.0,
+    total_seconds: float = 0.0,
+) -> dict[str, float]:
+    return {
+        "transcription_seconds": round(max(transcription_seconds, 0.0), 6),
+        "parsing_seconds": round(max(parsing_seconds, 0.0), 6),
+        "execution_seconds": round(max(execution_seconds, 0.0), 6),
+        "total_seconds": round(max(total_seconds, 0.0), 6),
+    }
+
+
+def _outcome_summary(outcome: dict[str, object] | None) -> dict[str, object] | None:
+    if outcome is None:
+        return None
+
+    safety = outcome.get("safety")
+    safety_level = safety.get("safety_level") if isinstance(safety, dict) else None
+    return {
+        "accepted": outcome.get("accepted"),
+        "executed": outcome.get("executed"),
+        "requires_confirmation": outcome.get("requires_confirmation"),
+        "state_after": outcome.get("state_after"),
+        "safety_level": safety_level,
+    }
+
+
+def _label_value(value: object | None) -> str | None:
+    if value is None:
+        return None
+    if hasattr(value, "value"):
+        return str(value.value)
+    return str(value)
 
 
 def create_app(settings: GatewaySettings | None = None) -> FastAPI:
@@ -42,9 +1861,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     )
 
     parser = RuleIntentParser()
+    safety_supervisor = SafetySupervisor()
     task_manager = TaskManager(log_path=resolved_settings.command_log_path)
     transcriber = build_transcriber(resolved_settings)
     activity_store = ActivityStore(resolved_settings.activity_root)
+    run_id = build_run_id()
+    metrics_store = MetricsStore(resolved_settings.diagnostics_root)
+    tts_service = TTSService(resolved_settings)
+    environment_state = _load_environment_state()
     ros_client = (
         RosOrchestratorClient(
             resolved_settings.ros_service_name, language=resolved_settings.language
@@ -52,13 +1876,35 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if resolved_settings.use_ros_orchestrator
         else None
     )
+    mode_name = "ros_service_proxy" if ros_client is not None else "mock_runtime"
 
     app.state.settings = resolved_settings
     app.state.parser = parser
+    app.state.safety_supervisor = safety_supervisor
     app.state.task_manager = task_manager
     app.state.transcriber = transcriber
     app.state.ros_client = ros_client
     app.state.activity_store = activity_store
+    app.state.metrics_store = metrics_store
+    app.state.tts_service = tts_service
+    app.state.run_id = run_id
+    app.state.mode_name = mode_name
+    app.state.environment_state = environment_state
+    app.state.assistant_graph = _load_proactive_assistant_graph()
+    app.state.dialogue_playbooks = _load_dialogue_playbooks()
+    (
+        app.state.semantic_frame_schema,
+        app.state.semantic_frame_schema_path,
+    ) = _load_semantic_frame_schema()
+    (
+        app.state.go2_real_adapter_contract,
+        app.state.go2_real_adapter_contract_path,
+    ) = _load_go2_real_adapter_contract()
+    app.state.dialogue_manager = DialogueManager(
+        app.state.assistant_graph,
+        parser=parser,
+        safety_supervisor=safety_supervisor,
+    )
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -66,6 +1912,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/")
     async def index() -> FileResponse:
         return FileResponse(static_dir / "index.html")
+
+    @app.get("/demo")
+    async def demo() -> FileResponse:
+        return FileResponse(static_dir / "demo.html")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> FileResponse:
@@ -78,19 +1928,564 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "transcriber": resolved_settings.transcriber_backend,
             "language": resolved_settings.language,
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
+            "run_id": run_id,
+            "mode": mode_name,
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "real_motion_enabled": _real_motion_enabled(),
+            "tts": tts_service.status().__dict__,
         }
+
+    @app.get("/api/action-contract")
+    async def action_contract() -> dict[str, object]:
+        return {
+            "version": "2026.06.sim-real-lab-contract-v11",
+            "default_mode": mode_name,
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "real_profile_flags": {
+                "motion": _real_motion_enabled(),
+                "navigation": _real_navigation_enabled(),
+                "arm": _real_arm_enabled(),
+                "full": _real_full_enabled(),
+                "command_transport": _go2_command_transport(),
+            },
+            "actions": _action_contract_with_profiles(),
+            "deployment_modes": {
+                "SIMULATION": {
+                    "base_motion": "enabled: Gazebo/TurtleBot3 via /cmd_vel and Nav2",
+                    "navigation": "enabled on tfg_semantic_demo map",
+                    "vision": "mock sensor_msgs/Image replaceable by Go2/RealSense topics",
+                    "arm": "mock JointState/markers replaceable by MoveIt/D1",
+                },
+                "HARDWARE_SAFE_LAB": {
+                    "base_motion": "blocked by default until Unitree runtime is validated",
+                    "navigation": "blocked without a real lab map and stable map->odom->base_link TF",
+                    "vision": "read-only through camera bridges and ROS image topics",
+                    "arm": "blocked until D1/MoveIt contract is delivered",
+                    "allowed_without_motion": [
+                        "report_status",
+                        "take_snapshot",
+                        "stop",
+                        "emergency_abort_to_safe_zone_as_stop_only",
+                    ],
+                },
+                "HARDWARE_MICRO_LAB": {
+                    "base_motion": (
+                        "enabled only with TFG_GO2_REAL_MOTION_ENABLE=1: "
+                        "forward <=0.20 m, backward <=0.10 m, turn <=15 deg"
+                    ),
+                    "navigation": "blocked until real map/geofence/TF are validated",
+                    "vision": "read-only plus ArUco detection if image/camera_info are available",
+                    "arm": "blocked until TFG_GO2_REAL_ARM_ENABLE=1 and D1/MoveIt are validated",
+                    "note": (
+                        "This profile is implemented. Commands pass through "
+                        "SafetySupervisor, require confirmation and are emitted "
+                        "through the configured UnitreeRealRuntime transport."
+                    ),
+                },
+                "HARDWARE_MAPPED_LAB": {
+                    "base_motion": "limited by lab geofence and velocity clamp",
+                    "navigation": "enabled only with TFG_GO2_REAL_NAV_ENABLE=1 over a measured small lab map",
+                    "vision": "ArUco/OpenCV first; YOLO or advanced perception later",
+                    "arm": "MoveIt/D1 only with TFG_GO2_REAL_ARM_ENABLE=1 and a stable interface",
+                },
+                "HARDWARE_FULL_LAB": {
+                    "base_motion": "enabled by explicit TFG_GO2_REAL_FULL_ENABLE=1",
+                    "navigation": "enabled by explicit full lab profile; still requires confirmation",
+                    "vision": "read-only plus validated perception pipelines",
+                    "arm": "enabled by explicit full lab profile; still requires confirmation",
+                    "note": "For final supervised integration only, never default.",
+                },
+            },
+            "lab_plan_endpoint": "/api/lab-plan",
+            "lab_interaction_kit_endpoint": "/api/lab-interaction-kit",
+            "lab_session_checklist_endpoint": "/api/lab-session-checklist",
+            "lab_day_brief_endpoint": "/api/lab-day-brief",
+            "lab_voice_cheatsheet_endpoint": "/api/lab-voice-cheatsheet",
+            "project_framing_endpoint": "/api/project-framing",
+            "runtime_contract_endpoint": "/api/runtime-contract",
+            "go2_real_adapter_contract_endpoint": "/api/go2-real-adapter-contract",
+            "semantic_frame_schema_endpoint": "/api/semantic-frame-schema",
+            "dynamic_environment": {
+                "status": "enabled",
+                "read_endpoint": "/api/environment",
+                "update_endpoint": "/api/update-environment",
+                "note": (
+                    "Los destinos descubiertos son visibles para HRI; el bloqueo "
+                    "estricto de destinos no validados se hara al activar percepcion real."
+                ),
+            },
+            "safety": {
+                "unknown": "blocked",
+                "arm": "requires_confirmation",
+                "navigation": "requires_confirmation",
+                "geofence": "software_polygon_blocks_outside_goals",
+                "velocity_clamp": "manual_cmd_vel_limited_before_publish",
+                "hard_stop": "priority_endpoint_posts_stop_without_safe_zone_motion",
+                "hard_stop_endpoint": "/api/emergency-stop",
+                "emergency_abort": "priority_preempt_to_safe_zone",
+                "vision_read_only": "allowed",
+                "mock_perception_arm": "requires_confirmation_and_is_not_hardware",
+                "hardware_profile_enablement": (
+                    "real motion/navigation/arm are available only through explicit "
+                    "TFG_GO2_REAL_* flags and UnitreeRealRuntime transport"
+                ),
+            },
+            "assistant_graph_endpoint": "/api/assistant-graph",
+            "assistant_capabilities_endpoint": "/api/assistant-capabilities",
+            "assistant_suggestions_endpoint": "/api/assistant-suggestions",
+            "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
+            "dialogue_turn_endpoint": "/api/dialogue-turn",
+            "dialogue_execute_endpoint": "/api/dialogue-execute",
+            "dialogue_session_health_endpoint": "/api/dialogue-session-health",
+            "hri_contract_audit_endpoint": "/api/hri-contract-audit",
+            "tts_status_endpoint": "/api/tts/status",
+            "tts_speak_endpoint": "/api/tts/speak",
+        }
+
+    @app.get("/api/runtime-contract")
+    async def runtime_contract() -> dict[str, object]:
+        return _runtime_contract_snapshot()
+
+    @app.get("/api/go2-real-adapter-contract")
+    async def go2_real_adapter_contract() -> dict[str, object]:
+        return {
+            **app.state.go2_real_adapter_contract,
+            "path": app.state.go2_real_adapter_contract_path,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "real_navigation_enabled": _real_navigation_enabled(),
+                "real_arm_enabled": _real_arm_enabled(),
+                "real_full_enabled": _real_full_enabled(),
+                "command_transport": _go2_command_transport(),
+            },
+        }
+
+    @app.get("/api/semantic-frame-schema")
+    async def semantic_frame_schema() -> dict[str, object]:
+        return {
+            "version": "2026.05.semantic-frame-schema-endpoint-v1",
+            "path": app.state.semantic_frame_schema_path,
+            "purpose": (
+                "Contrato versionado del router cerrado. Describe la salida "
+                "semantica; no autoriza ejecucion ROS."
+            ),
+            "schema": app.state.semantic_frame_schema,
+        }
+
+    @app.get("/api/assistant-graph")
+    async def assistant_graph() -> dict[str, object]:
+        graph = app.state.assistant_graph
+        return {
+            **graph,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+        }
+
+    @app.get("/api/assistant-capabilities")
+    async def assistant_capabilities() -> dict[str, object]:
+        return _assistant_capabilities(app.state.assistant_graph)
+
+    @app.get("/api/hri-contract-audit")
+    async def hri_contract_audit() -> dict[str, object]:
+        return _hri_contract_audit(
+            app.state.assistant_graph,
+            app.state.dialogue_playbooks,
+        )
+
+    @app.post("/api/assistant-suggestions")
+    async def assistant_suggestions(
+        request: AssistantSuggestionRequest,
+    ) -> dict[str, object]:
+        return _assistant_suggestions(app.state.assistant_graph, request)
+
+    @app.get("/api/dialogue-playbooks")
+    async def dialogue_playbooks() -> dict[str, object]:
+        playbooks = app.state.dialogue_playbooks
+        return {
+            **playbooks,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+        }
+
+    @app.post("/api/dialogue-turn")
+    async def dialogue_turn(request: DialogueTurnRequest) -> dict[str, object]:
+        if not request.text.strip():
+            raise HTTPException(
+                status_code=400, detail="El texto de dialogo no puede estar vacio."
+            )
+        try:
+            turn = app.state.dialogue_manager.process_turn(
+                request.text,
+                session_id=request.session_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        payload = turn.to_dict()
+        payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
+            turn.graph_node
+        )
+        payload["source"] = request.source
+        payload["current"] = {
+            "target_mode": _current_target_mode(),
+            "deployment_profile": _current_deployment_profile(),
+            "real_motion_enabled": _real_motion_enabled(),
+            "gateway_mode": mode_name,
+        }
+        return payload
+
+    @app.get("/api/dialogue-state")
+    async def dialogue_state(session_id: str = "default") -> dict[str, object]:
+        return {
+            **app.state.dialogue_manager.snapshot(session_id),
+            "deployment_profile": _current_deployment_profile(),
+        }
+
+    @app.post("/api/dialogue-reset")
+    async def dialogue_reset(session_id: str = "default") -> dict[str, object]:
+        return {
+            **app.state.dialogue_manager.reset(session_id),
+            "deployment_profile": _current_deployment_profile(),
+        }
+
+    @app.get("/api/dialogue-session-health")
+    async def dialogue_session_health() -> dict[str, object]:
+        return app.state.dialogue_manager.lifecycle_snapshot()
+
+    @app.post("/api/dialogue-execute")
+    async def dialogue_execute(request: DialogueExecuteRequest) -> dict[str, object]:
+        snapshot = app.state.dialogue_manager.snapshot(request.session_id)
+        pending = snapshot.get("last_candidate_command_text")
+        expected = request.expected_command_text.strip()
+        if not pending:
+            raise HTTPException(
+                status_code=409,
+                detail="No hay una accion candidata pendiente en esa sesion.",
+            )
+        if str(pending).strip() != expected:
+            raise HTTPException(
+                status_code=409,
+                detail="La accion candidata ha cambiado; vuelve a previsualizar.",
+            )
+        if snapshot.get("safety_lock"):
+            raise HTTPException(
+                status_code=409,
+                detail="La sesion mantiene un bloqueo de seguridad activo.",
+            )
+        if not request.explicit_confirm:
+            raise HTTPException(
+                status_code=409,
+                detail="La ejecucion conversacional requiere confirmacion explicita.",
+            )
+
+        command = parser.parse(expected, source=request.source)
+        decision = safety_supervisor.evaluate(command)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "dialogue_candidate_blocked",
+                    "reason": decision.reason,
+                    "safety_level": decision.safety_level,
+                },
+            )
+
+        execution_payload = await text_command(
+            TextCommandRequest(
+                text=expected,
+                auto_confirm=True,
+                confirmation_count=2 if request.double_confirm else 1,
+                source=request.source,
+            )
+        )
+        outcome = execution_payload.get("outcome")
+        if not isinstance(outcome, dict):
+            raise HTTPException(
+                status_code=502,
+                detail="El runtime no devolvio un outcome estructurado.",
+            )
+        try:
+            dialogue_snapshot = app.state.dialogue_manager.record_execution(
+                session_id=request.session_id,
+                expected_command_text=expected,
+                outcome=outcome,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            "dialogue_handoff": {
+                "session_id": request.session_id,
+                "candidate_consumed": True,
+                "explicit_confirm": True,
+                "source": request.source,
+            },
+            "execution": execution_payload,
+            "dialogue_state": dialogue_snapshot,
+        }
+
+    @app.get("/api/lab-plan")
+    async def lab_plan() -> dict[str, object]:
+        return {
+            **LAB_REAL_PLAN,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "action_profiles": LAB_ACTION_PROFILES,
+        }
+
+    @app.get("/api/lab-interaction-kit")
+    async def lab_interaction_kit() -> dict[str, object]:
+        graph = app.state.assistant_graph
+        object_classes = graph.get("object_classes", {})
+        return {
+            "version": "2026.05.lab-interaction-kit-v1",
+            "purpose": (
+                "Objetos fisicos portables para probar HRI en un laboratorio de "
+                "robotica sin asumir equipamiento especial del entorno."
+            ),
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "items": LAB_INTERACTION_KIT,
+            "graph_affordances": {
+                str(item["hri_class"]): object_classes.get(str(item["hri_class"]), {})
+                for item in LAB_INTERACTION_KIT
+                if isinstance(object_classes, dict)
+            },
+            "recommended_first_real_sequence": [
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, inspecciona el marcador 23",
+                "robot, inspecciona el cono naranja",
+                "robot, busca la pelota naranja",
+                "robot para",
+            ],
+            "do_not_start_with": [
+                "bandejas cargadas",
+                "objetos de cristal",
+                "herramientas cortantes",
+                "movimiento autonomo Nav2 sin mapa real",
+                "brazo D1 real sin interfaz MoveIt validada",
+            ],
+        }
+
+    @app.get("/api/lab-session-checklist")
+    async def lab_session_checklist() -> dict[str, object]:
+        return {
+            **LAB_SESSION_CHECKLIST,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "linked_endpoints": {
+                "lab_plan": "/api/lab-plan",
+                "interaction_kit": "/api/lab-interaction-kit",
+                "contract_audit": "/api/hri-contract-audit",
+                "dialogue": "/api/dialogue-turn",
+            },
+        }
+
+    @app.get("/api/lab-day-brief")
+    async def lab_day_brief() -> dict[str, object]:
+        return {
+            **LAB_DAY_BRIEF,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+                "gateway_mode": mode_name,
+            },
+            "linked_endpoints": {
+                "checklist": "/api/lab-session-checklist",
+                "lab_plan": "/api/lab-plan",
+                "interaction_kit": "/api/lab-interaction-kit",
+                "contract_audit": "/api/hri-contract-audit",
+                "activity": "/api/activity/recent",
+            },
+        }
+
+    @app.get("/api/lab-voice-cheatsheet")
+    async def lab_voice_cheatsheet() -> dict[str, object]:
+        return {
+            **LAB_VOICE_CHEATSHEET,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+            },
+            "linked_endpoints": {
+                "action_contract": "/api/action-contract",
+                "dialogue": "/api/dialogue-turn",
+                "lab_day_brief": "/api/lab-day-brief",
+            },
+        }
+
+    @app.get("/api/project-framing")
+    async def project_framing() -> dict[str, object]:
+        return {
+            **PROJECT_FRAMING,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "real_motion_enabled": _real_motion_enabled(),
+            },
+            "linked_docs": [
+                "docs/usuario/25_Reencuadre_formal_TFG_HRI.md",
+                "docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md",
+                "docs/usuario/23_Roadmap_final_asistente_laboratorio.md",
+            ],
+            "linked_endpoints": {
+                "assistant_graph": "/api/assistant-graph",
+                "assistant_capabilities": "/api/assistant-capabilities",
+                "action_contract": "/api/action-contract",
+                "lab_day_brief": "/api/lab-day-brief",
+            },
+        }
+
+    @app.get("/api/environment")
+    async def environment() -> dict[str, object]:
+        zones = sorted(environment_state.values(), key=lambda item: str(item["name"]))
+        return {
+            "mode": mode_name,
+            "known_zones": zones,
+            "validated_count": sum(1 for zone in zones if bool(zone.get("validated"))),
+        }
+
+    @app.post("/api/update-environment")
+    async def update_environment(update: EnvironmentUpdateRequest) -> dict[str, object]:
+        if not update.name.strip():
+            raise HTTPException(
+                status_code=400, detail="El nombre de zona no puede estar vacio."
+            )
+        if not 0.0 <= update.confidence <= 1.0:
+            raise HTTPException(
+                status_code=400, detail="confidence debe estar entre 0 y 1."
+            )
+        key = update.name.strip().lower().replace(" ", "_")
+        record = {
+            "name": key,
+            "label": update.name.strip(),
+            "x_m": round(update.x_m, 3),
+            "y_m": round(update.y_m, 3),
+            "kind": update.kind,
+            "source": update.source,
+            "confidence": round(update.confidence, 3),
+            "validated": update.validated,
+        }
+        environment_state[key] = record
+        return {"accepted": True, "zone": record, "known_zones": len(environment_state)}
 
     @app.get("/api/status")
     async def status() -> dict[str, object]:
         if ros_client is not None:
             return {
-                "mode": "ros_service_proxy",
+                "mode": mode_name,
+                "run_id": run_id,
                 "service_name": resolved_settings.ros_service_name,
                 "activity_root": str(resolved_settings.activity_root),
+                "command_log_path": str(resolved_settings.command_log_path),
+                "diagnostics_root": str(resolved_settings.diagnostics_root),
+                "tts": tts_service.status().__dict__,
             }
         snapshot = task_manager.snapshot()
         snapshot["activity_root"] = str(resolved_settings.activity_root)
+        snapshot["command_log_path"] = str(resolved_settings.command_log_path)
+        snapshot["diagnostics_root"] = str(resolved_settings.diagnostics_root)
+        snapshot["run_id"] = run_id
+        snapshot["mode"] = mode_name
+        snapshot["tts"] = tts_service.status().__dict__
         return snapshot
+
+    @app.get("/api/tts/status")
+    async def tts_status() -> dict[str, object]:
+        return tts_service.status().__dict__
+
+    @app.post("/api/tts/speak")
+    async def tts_speak(request: TextToSpeechRequest) -> dict[str, object]:
+        try:
+            result = tts_service.speak(request.text)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return result.__dict__
+
+    @app.get("/api/tts/audio/{filename}")
+    async def tts_audio(filename: str) -> FileResponse:
+        try:
+            audio_path = tts_service.resolve_audio_path(filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not audio_path.exists():
+            raise HTTPException(status_code=404, detail="Audio TTS no encontrado.")
+        return FileResponse(audio_path, media_type="audio/wav")
+
+    @app.get("/api/metrics")
+    async def metrics() -> dict[str, object]:
+        payload = metrics_store.snapshot()
+        payload["run_id"] = run_id
+        payload["mode"] = mode_name
+        return payload
+
+    @app.get("/api/diagnostics/summary")
+    async def diagnostics_summary() -> dict[str, object]:
+        recent_items = activity_store.recent(5)
+        latest_bundle = diagnostics_bundle_path(resolved_settings.diagnostics_root)
+        return {
+            "status": "ok",
+            "run_id": run_id,
+            "mode": mode_name,
+            "health": {
+                "transcriber": resolved_settings.transcriber_backend,
+                "language": resolved_settings.language,
+                "ros_orchestrator": resolved_settings.use_ros_orchestrator,
+            },
+            "paths": {
+                "activity_root": str(resolved_settings.activity_root),
+                "command_log_path": str(resolved_settings.command_log_path),
+                "diagnostics_root": str(resolved_settings.diagnostics_root),
+                "bundle_latest": str(latest_bundle),
+            },
+            "artifacts": {
+                "bundle_latest_exists": latest_bundle.exists(),
+                "recent_activity_count": len(recent_items),
+                "latest_event_id": (
+                    recent_items[0]["event_id"] if recent_items else None
+                ),
+                "metrics": metrics_store.snapshot()["totals"],
+            },
+        }
+
+    @app.get("/api/diagnostics/bundle/latest")
+    async def diagnostics_bundle_latest() -> FileResponse:
+        latest_bundle = diagnostics_bundle_path(resolved_settings.diagnostics_root)
+        if not latest_bundle.exists():
+            raise HTTPException(
+                status_code=404,
+                detail="Todavia no existe un bundle diagnostico generado.",
+            )
+        return FileResponse(latest_bundle)
 
     @app.get("/api/activity/recent")
     async def activity_recent(limit: int | None = None) -> dict[str, object]:
@@ -118,13 +2513,56 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.post("/api/text-command")
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
+        command_id = build_command_id()
+        total_started_at = perf_counter()
         if ros_client is not None:
-            payload = ros_client.submit_text_command(
-                text=request.text,
-                source=request.source,
-                auto_confirm=request.auto_confirm,
+            try:
+                execution_started_at = perf_counter()
+                payload = ros_client.submit_text_command(
+                    text=request.text,
+                    source=request.source,
+                    auto_confirm=request.auto_confirm,
+                    confirmation_count=_request_confirmation_count(
+                        auto_confirm=request.auto_confirm,
+                        confirmation_count=request.confirmation_count,
+                    ),
+                )
+                execution_seconds = perf_counter() - execution_started_at
+            except RuntimeError as exc:
+                durations = _round_durations(
+                    execution_seconds=0.0,
+                    total_seconds=perf_counter() - total_started_at,
+                )
+                activity_store.record_event(
+                    run_id=run_id,
+                    command_id=command_id,
+                    mode=mode_name,
+                    input_type="text",
+                    source=request.source,
+                    auto_confirm=request.auto_confirm,
+                    request_size_bytes=len(request.text.encode("utf-8")),
+                    durations=durations,
+                    error_code="ros_service_error",
+                    error=str(exc),
+                )
+                metrics_store.record_command(
+                    source=request.source,
+                    mode=mode_name,
+                    action=None,
+                    requires_confirmation=False,
+                    error_code="ros_service_error",
+                    durations=durations,
+                )
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+            durations = _round_durations(
+                execution_seconds=execution_seconds,
+                total_seconds=perf_counter() - total_started_at,
             )
             activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
                 input_type="text",
                 source=request.source,
                 auto_confirm=request.auto_confirm,
@@ -132,13 +2570,34 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 transcription=payload.get("transcription"),
                 command=payload.get("command"),
                 outcome=payload.get("outcome"),
+                outcome_summary=_outcome_summary(payload.get("outcome")),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source=request.source,
+                mode=mode_name,
+                action=_label_value(payload["command"].get("action")),
+                requires_confirmation=bool(
+                    payload["outcome"].get("requires_confirmation")
+                ),
+                error_code=None,
+                durations=durations,
             )
             return payload
 
+        parsing_started_at = perf_counter()
         command = parser.parse(request.text, source=request.source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        execution_started_at = perf_counter()
         outcome = task_manager.handle_command(
-            command, auto_confirm=request.auto_confirm
+            command,
+            auto_confirm=request.auto_confirm,
+            confirmation_count=_request_confirmation_count(
+                auto_confirm=request.auto_confirm,
+                confirmation_count=request.confirmation_count,
+            ),
         )
+        execution_seconds = perf_counter() - execution_started_at
         payload = {
             "transcription": {
                 "backend": "text",
@@ -148,7 +2607,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "command": _dump_model(command),
             "outcome": _dump_model(outcome),
         }
+        durations = _round_durations(
+            parsing_seconds=parsing_seconds,
+            execution_seconds=execution_seconds,
+            total_seconds=perf_counter() - total_started_at,
+        )
         activity_store.record_event(
+            run_id=run_id,
+            command_id=command_id,
+            mode=mode_name,
             input_type="text",
             source=request.source,
             auto_confirm=request.auto_confirm,
@@ -156,15 +2623,195 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             transcription=payload["transcription"],
             command=payload["command"],
             outcome=payload["outcome"],
+            outcome_summary=_outcome_summary(payload["outcome"]),
+            durations=durations,
+        )
+        metrics_store.record_command(
+            source=request.source,
+            mode=mode_name,
+            action=_label_value(payload["command"].get("action")),
+            requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
+            error_code=None,
+            durations=durations,
         )
         return payload
+
+    @app.post("/api/emergency-stop")
+    async def emergency_stop() -> dict[str, object]:
+        """Priority stop path for the demo UI.
+
+        This intentionally uses the plain `stop` action, not the safe-zone abort,
+        so it does not start a new navigation after cutting motion.
+        """
+        command_id = build_command_id()
+        total_started_at = perf_counter()
+        stop_text = "robot para"
+        source = "demo_hard_stop"
+        if ros_client is not None:
+            direct_zero_twist_published = False
+            direct_zero_twist_error: str | None = None
+            try:
+                direct_zero_twist_published = ros_client.publish_zero_twist()
+            except RuntimeError as exc:
+                direct_zero_twist_error = str(exc)
+            try:
+                execution_started_at = perf_counter()
+                payload = ros_client.submit_text_command(
+                    text=stop_text,
+                    source=source,
+                    auto_confirm=True,
+                    confirmation_count=1,
+                )
+                execution_seconds = perf_counter() - execution_started_at
+            except RuntimeError as exc:
+                durations = _round_durations(
+                    total_seconds=perf_counter() - total_started_at,
+                )
+                activity_store.record_event(
+                    run_id=run_id,
+                    command_id=command_id,
+                    mode=mode_name,
+                    input_type="text",
+                    source=source,
+                    auto_confirm=True,
+                    request_size_bytes=len(stop_text.encode("utf-8")),
+                    durations=durations,
+                    error_code="ros_service_error",
+                    error=str(exc),
+                )
+                metrics_store.record_command(
+                    source=source,
+                    mode=mode_name,
+                    action="stop",
+                    requires_confirmation=False,
+                    error_code="ros_service_error",
+                    durations=durations,
+                )
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+            durations = _round_durations(
+                execution_seconds=execution_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
+            activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
+                input_type="text",
+                source=source,
+                auto_confirm=True,
+                request_size_bytes=len(stop_text.encode("utf-8")),
+                transcription=payload.get("transcription"),
+                command=payload.get("command"),
+                outcome=payload.get("outcome"),
+                outcome_summary=_outcome_summary(payload.get("outcome")),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source=source,
+                mode=mode_name,
+                action=_label_value(payload["command"].get("action")),
+                requires_confirmation=bool(
+                    payload["outcome"].get("requires_confirmation")
+                ),
+                error_code=None,
+                durations=durations,
+            )
+            payload["emergency_stop"] = {
+                "kind": "hard_stop",
+                "safe_zone_navigation_started": False,
+                "direct_zero_twist_published": direct_zero_twist_published,
+                "direct_zero_twist_error": direct_zero_twist_error,
+            }
+            return payload
+
+        parsing_started_at = perf_counter()
+        command = parser.parse(stop_text, source=source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        execution_started_at = perf_counter()
+        outcome = task_manager.handle_command(command, auto_confirm=True)
+        execution_seconds = perf_counter() - execution_started_at
+        payload = {
+            "transcription": {
+                "backend": "text",
+                "transcript": stop_text,
+                "language": resolved_settings.language,
+            },
+            "command": _dump_model(command),
+            "outcome": _dump_model(outcome),
+            "emergency_stop": {
+                "kind": "hard_stop",
+                "safe_zone_navigation_started": False,
+                "direct_zero_twist_published": False,
+                "direct_zero_twist_error": "mock_runtime_without_ros_publisher",
+            },
+        }
+        durations = _round_durations(
+            parsing_seconds=parsing_seconds,
+            execution_seconds=execution_seconds,
+            total_seconds=perf_counter() - total_started_at,
+        )
+        activity_store.record_event(
+            run_id=run_id,
+            command_id=command_id,
+            mode=mode_name,
+            input_type="text",
+            source=source,
+            auto_confirm=True,
+            request_size_bytes=len(stop_text.encode("utf-8")),
+            transcription=payload["transcription"],
+            command=payload["command"],
+            outcome=payload["outcome"],
+            outcome_summary=_outcome_summary(payload["outcome"]),
+            durations=durations,
+        )
+        metrics_store.record_command(
+            source=source,
+            mode=mode_name,
+            action=_label_value(payload["command"].get("action")),
+            requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
+            error_code=None,
+            durations=durations,
+        )
+        return payload
+
+    @app.post("/api/preview-command")
+    async def preview_command(request: PreviewTextRequest) -> dict[str, object]:
+        total_started_at = perf_counter()
+        parsing_started_at = perf_counter()
+        command = parser.parse(request.text, source=request.source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        safety = safety_supervisor.evaluate(command)
+        return {
+            "transcription": {
+                "backend": "text",
+                "transcript": request.text,
+                "language": resolved_settings.language,
+            },
+            "command": _dump_model(command),
+            "safety": _dump_model(safety),
+            "preview": {
+                "would_execute": bool(
+                    safety.allowed and not safety.requires_confirmation
+                ),
+                "requires_confirmation": bool(safety.requires_confirmation),
+                "mode": mode_name,
+            },
+            "durations": _round_durations(
+                parsing_seconds=parsing_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            ),
+        }
 
     @app.post("/api/audio-command")
     async def audio_command(
         audio: Annotated[UploadFile, File()],
         auto_confirm: Annotated[bool, Form()] = False,
+        confirmation_count: Annotated[int | None, Form()] = None,
         mock_transcript: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
+        command_id = build_command_id()
+        total_started_at = perf_counter()
         audio_bytes = await audio.read()
         if not audio_bytes:
             raise HTTPException(
@@ -175,14 +2822,22 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         request_mime_type = audio.content_type or "application/octet-stream"
 
         try:
+            transcription_started_at = perf_counter()
             transcription = transcriber.transcribe(
                 audio_bytes,
                 filename=request_filename,
                 mime_type=request_mime_type,
                 mock_transcript=mock_transcript,
             )
+            transcription_seconds = perf_counter() - transcription_started_at
         except RuntimeError as exc:
+            durations = _round_durations(
+                total_seconds=perf_counter() - total_started_at,
+            )
             activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
                 input_type="audio",
                 source="audio",
                 auto_confirm=auto_confirm,
@@ -190,18 +2845,74 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 request_mime_type=request_mime_type,
                 request_size_bytes=len(audio_bytes),
                 audio_bytes=audio_bytes,
+                durations=durations,
+                error_code="transcriber_unavailable",
                 error=str(exc),
+            )
+            metrics_store.record_command(
+                source="audio",
+                mode=mode_name,
+                action=None,
+                requires_confirmation=False,
+                error_code="transcriber_unavailable",
+                durations=durations,
             )
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         if ros_client is not None:
-            payload = ros_client.submit_text_command(
-                text=transcription.transcript,
-                source="audio",
-                auto_confirm=auto_confirm,
-            )
+            try:
+                execution_started_at = perf_counter()
+                payload = ros_client.submit_text_command(
+                    text=transcription.transcript,
+                    source="audio",
+                    auto_confirm=auto_confirm,
+                    confirmation_count=_request_confirmation_count(
+                        auto_confirm=auto_confirm,
+                        confirmation_count=confirmation_count,
+                    ),
+                )
+                execution_seconds = perf_counter() - execution_started_at
+            except RuntimeError as exc:
+                durations = _round_durations(
+                    transcription_seconds=transcription_seconds,
+                    total_seconds=perf_counter() - total_started_at,
+                )
+                activity_store.record_event(
+                    run_id=run_id,
+                    command_id=command_id,
+                    mode=mode_name,
+                    input_type="audio",
+                    source="audio",
+                    auto_confirm=auto_confirm,
+                    request_filename=request_filename,
+                    request_mime_type=request_mime_type,
+                    request_size_bytes=len(audio_bytes),
+                    audio_bytes=audio_bytes,
+                    transcription=_dump_model(transcription),
+                    durations=durations,
+                    error_code="ros_service_error",
+                    error=str(exc),
+                )
+                metrics_store.record_command(
+                    source="audio",
+                    mode=mode_name,
+                    action=None,
+                    requires_confirmation=False,
+                    error_code="ros_service_error",
+                    durations=durations,
+                )
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+
             payload["transcription"] = _dump_model(transcription)
+            durations = _round_durations(
+                transcription_seconds=transcription_seconds,
+                execution_seconds=execution_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
             activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
                 input_type="audio",
                 source="audio",
                 auto_confirm=auto_confirm,
@@ -212,17 +2923,49 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 transcription=payload.get("transcription"),
                 command=payload.get("command"),
                 outcome=payload.get("outcome"),
+                outcome_summary=_outcome_summary(payload.get("outcome")),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source="audio",
+                mode=mode_name,
+                action=_label_value(payload["command"].get("action")),
+                requires_confirmation=bool(
+                    payload["outcome"].get("requires_confirmation")
+                ),
+                error_code=None,
+                durations=durations,
             )
             return payload
 
+        parsing_started_at = perf_counter()
         command = parser.parse(transcription.transcript, source="audio")
-        outcome = task_manager.handle_command(command, auto_confirm=auto_confirm)
+        parsing_seconds = perf_counter() - parsing_started_at
+        execution_started_at = perf_counter()
+        outcome = task_manager.handle_command(
+            command,
+            auto_confirm=auto_confirm,
+            confirmation_count=_request_confirmation_count(
+                auto_confirm=auto_confirm,
+                confirmation_count=confirmation_count,
+            ),
+        )
+        execution_seconds = perf_counter() - execution_started_at
         payload = {
             "transcription": _dump_model(transcription),
             "command": _dump_model(command),
             "outcome": _dump_model(outcome),
         }
+        durations = _round_durations(
+            transcription_seconds=transcription_seconds,
+            parsing_seconds=parsing_seconds,
+            execution_seconds=execution_seconds,
+            total_seconds=perf_counter() - total_started_at,
+        )
         activity_store.record_event(
+            run_id=run_id,
+            command_id=command_id,
+            mode=mode_name,
             input_type="audio",
             source="audio",
             auto_confirm=auto_confirm,
@@ -233,8 +2976,67 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             transcription=payload["transcription"],
             command=payload["command"],
             outcome=payload["outcome"],
+            outcome_summary=_outcome_summary(payload["outcome"]),
+            durations=durations,
+        )
+        metrics_store.record_command(
+            source="audio",
+            mode=mode_name,
+            action=_label_value(payload["command"].get("action")),
+            requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
+            error_code=None,
+            durations=durations,
         )
         return payload
+
+    @app.post("/api/audio-preview")
+    async def audio_preview(
+        audio: Annotated[UploadFile, File()],
+        mock_transcript: Annotated[str | None, Form()] = None,
+    ) -> dict[str, object]:
+        total_started_at = perf_counter()
+        audio_bytes = await audio.read()
+        if not audio_bytes:
+            raise HTTPException(
+                status_code=400, detail="El archivo de audio esta vacio."
+            )
+
+        request_filename = audio.filename or "audio.webm"
+        request_mime_type = audio.content_type or "application/octet-stream"
+
+        try:
+            transcription_started_at = perf_counter()
+            transcription = transcriber.transcribe(
+                audio_bytes,
+                filename=request_filename,
+                mime_type=request_mime_type,
+                mock_transcript=mock_transcript,
+            )
+            transcription_seconds = perf_counter() - transcription_started_at
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        parsing_started_at = perf_counter()
+        command = parser.parse(transcription.transcript, source="audio_preview")
+        parsing_seconds = perf_counter() - parsing_started_at
+        safety = safety_supervisor.evaluate(command)
+        return {
+            "transcription": _dump_model(transcription),
+            "command": _dump_model(command),
+            "safety": _dump_model(safety),
+            "preview": {
+                "would_execute": bool(
+                    safety.allowed and not safety.requires_confirmation
+                ),
+                "requires_confirmation": bool(safety.requires_confirmation),
+                "mode": mode_name,
+            },
+            "durations": _round_durations(
+                transcription_seconds=transcription_seconds,
+                parsing_seconds=parsing_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            ),
+        }
 
     return app
 

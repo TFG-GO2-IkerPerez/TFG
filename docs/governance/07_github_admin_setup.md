@@ -14,26 +14,6 @@ gh auth login
 gh auth status
 ```
 
-Si `gh` no existe en Windows y `winget` tampoco esta disponible, instalar GitHub CLI con el instalador oficial o con el gestor de paquetes disponible en esa maquina. No guardar tokens en el repo.
-
-## Dry-run
-
-```powershell
-.\scripts\configure_github_repo.ps1
-```
-
-## Aplicar cambios
-
-```powershell
-.\scripts\configure_github_repo.ps1 -Apply
-```
-
-En Linux:
-
-```bash
-./scripts/configure_github_repo.sh TFG-GO2-IkerPerez/TFG apply
-```
-
 ## Politicas aplicadas
 
 - issues activadas
@@ -49,7 +29,3 @@ En Linux:
 - check obligatorio: `validate`
 - force-push bloqueado
 - borrado de rama bloqueado
-
-## Bloqueos conocidos
-
-Si `gh` no esta instalado o no hay permisos de admin, esta configuracion queda como paso manual pendiente.

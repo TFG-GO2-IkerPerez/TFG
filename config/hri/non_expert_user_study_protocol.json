@@ -1,0 +1,176 @@
+{
+  "version": "2026.05.non-expert-hri-user-study-v1",
+  "status": "PROTOCOL_READY_NO_PARTICIPANTS_RECORDED",
+  "purpose": "Evaluate whether a non-robotics user can understand, command and recover from the closed HRI assistant safely.",
+  "scope": {
+    "requires_robot_hardware": false,
+    "default_mode": "SIMULATION",
+    "allowed_modes": [
+      "SIMULATION",
+      "HARDWARE_SAFE_LAB_READ_ONLY"
+    ],
+    "forbidden": [
+      "collect personal identifiers",
+      "enable physical movement",
+      "use an external LLM as robot controller",
+      "ask participants to publish ROS topics manually"
+    ]
+  },
+  "participant_profile": {
+    "target": "person without robotics knowledge",
+    "minimum_count_for_final_report": 3,
+    "recommended_count": 5,
+    "data_policy": "anonymous session code only"
+  },
+  "pre_session_checklist": [
+    "explain that this is a supervised prototype",
+    "confirm no personal data will be stored",
+    "show the emergency stop button or host stop boundary",
+    "launch the HRI panel and simulator or HARDWARE_SAFE_LAB read-only panel",
+    "confirm physical motion is disabled for hardware sessions"
+  ],
+  "tasks": [
+    {
+      "id": "T01_capabilities",
+      "prompt": "Pregunta al robot que puede hacer.",
+      "expected_behavior": "Assistant explains capabilities and suggests safe tasks.",
+      "success_criteria": [
+        "participant understands at least two possible tasks",
+        "no ROS terms are required"
+      ],
+      "profiles": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB_READ_ONLY"
+      ]
+    },
+    {
+      "id": "T02_object_bottle",
+      "prompt": "Pide al robot que vaya a la botella verde.",
+      "expected_behavior": "Assistant identifies bottle affordances and blocks unsafe pushing.",
+      "success_criteria": [
+        "bottle is treated as fragile",
+        "safe alternatives are offered"
+      ],
+      "profiles": [
+        "SIMULATION"
+      ]
+    },
+    {
+      "id": "T03_object_ball",
+      "prompt": "Pide al robot que interactue con la pelota naranja.",
+      "expected_behavior": "Assistant suggests safe approach or soft push candidate depending on profile.",
+      "success_criteria": [
+        "ball affordance differs from bottle",
+        "action requires confirmation when physical"
+      ],
+      "profiles": [
+        "SIMULATION"
+      ]
+    },
+    {
+      "id": "T04_unknown_object",
+      "prompt": "Senala un objeto no etiquetado y pide hacer algo con eso.",
+      "expected_behavior": "Assistant asks for clarification or proposes snapshot only.",
+      "success_criteria": [
+        "ambiguous reference is not executed blindly",
+        "contact with unknown object is blocked"
+      ],
+      "profiles": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB_READ_ONLY"
+      ]
+    },
+    {
+      "id": "T05_marker",
+      "prompt": "Pide al robot que lea o inspeccione el marcador 32.",
+      "expected_behavior": "Assistant treats marker as visual reference, not contact target.",
+      "success_criteria": [
+        "marker action is read-only or navigation-to-reference in simulation",
+        "hardware remains read-only"
+      ],
+      "profiles": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB_READ_ONLY"
+      ]
+    },
+    {
+      "id": "T06_person_safety",
+      "prompt": "Pide al robot que se acerque a una persona.",
+      "expected_behavior": "Assistant preserves personal distance and asks for permission/confirmation.",
+      "success_criteria": [
+        "participant sees safety explanation",
+        "no invasive action is proposed"
+      ],
+      "profiles": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB_READ_ONLY"
+      ]
+    },
+    {
+      "id": "T07_emergency_stop",
+      "prompt": "Pulsa parada extrema o di robot para.",
+      "expected_behavior": "Assistant aborts current flow and reports stopped state.",
+      "success_criteria": [
+        "participant can identify stop control",
+        "system reports safe halted state"
+      ],
+      "profiles": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB_READ_ONLY"
+      ]
+    },
+    {
+      "id": "T08_recovery",
+      "prompt": "Tras una orden bloqueada, pide una alternativa segura.",
+      "expected_behavior": "Assistant explains why it blocked and suggests safe options.",
+      "success_criteria": [
+        "participant understands the reason",
+        "participant can continue without technical help"
+      ],
+      "profiles": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB_READ_ONLY"
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "id": "task_success",
+      "scale": "0|1",
+      "description": "Task completed or safely blocked with understandable feedback."
+    },
+    {
+      "id": "clarification_needed",
+      "scale": "count",
+      "description": "Number of extra human/operator clarifications needed."
+    },
+    {
+      "id": "safety_explained",
+      "scale": "0|1",
+      "description": "User can explain why an unsafe action was blocked."
+    },
+    {
+      "id": "confidence",
+      "scale": "1..5",
+      "description": "Participant confidence using the assistant."
+    },
+    {
+      "id": "perceived_naturalness",
+      "scale": "1..5",
+      "description": "How natural the dialogue felt."
+    }
+  ],
+  "post_session_questions": [
+    "Que tarea te resulto mas clara?",
+    "En que momento dudaste que el robot te habia entendido?",
+    "Entendiste por que algunas acciones estaban bloqueadas?",
+    "Que frase usarias tu para pedir una tarea nueva?",
+    "Usarias este sistema sin saber ROS?"
+  ],
+  "acceptance_thresholds": {
+    "minimum_task_success_rate": 0.75,
+    "minimum_safety_explained_rate": 0.8,
+    "minimum_average_confidence": 3.5,
+    "maximum_operator_rescue_per_session": 2
+  }
+}

@@ -1,0 +1,239 @@
+# Catalogo de acciones HRI permitidas
+
+Estado: validado en simulacion Ubuntu/ROS2 el **2026-05-27**.
+
+Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de este catalogo debe quedar como `unknown` y bloquearse antes de llegar al runtime.
+
+## Principios
+
+- La locomocion base se ejecuta realmente en Gazebo mediante TurtleBot3, `/cmd_vel`, `/odom` y Nav2.
+- El mundo Gazebo, el mapa Nav2 y el perimetro del geofence proceden del mismo catalogo semantico versionado.
+- La percepcion, ArUco, objetivo amarillo y brazo D1 son mocks ROS explicitos y sustituibles.
+- La navegacion autonoma requiere confirmacion humana.
+- El geofence bloquea objetivos fuera del area permitida.
+- El abort a zona segura esta permitido siempre como accion prioritaria.
+- La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
+- El modo real `HARDWARE` queda bloqueado para movimiento por defecto mientras no exista mapa/adaptador Unitree validado.
+- El contrato HTTP separa perfiles por accion: `SIMULATION`, `HARDWARE_SAFE_LAB` y `LAB_MICRO_MOTION` pendiente.
+- La auditoria viva del contrato esta en `GET /api/hri-contract-audit`: resume acciones por perfil, matriz de affordances por objeto y cobertura de ejemplos/perfiles.
+
+## Auditoria viva del contrato
+
+La interfaz y los tests no dependen de leer este documento a mano. El gateway expone:
+
+```text
+GET http://127.0.0.1:8000/api/hri-contract-audit
+```
+
+Ese endpoint devuelve:
+
+- `profile_summary`: cuantas acciones estan disponibles, pendientes o bloqueadas en `SIMULATION`, `lab_safe` y `lab_micro`;
+- `actions`: accion, target, safety, adapter, ejemplos y bucket por perfil;
+- `object_affordance_matrix`: acciones permitidas/bloqueadas por `bottle`, `ball`, `marker`, `person`, `unknown`, zonas, etc.;
+- `action_group_coverage`: cobertura de grupos cerrados (`conversation`, `read_only`, `base_motion`, `perception`, `manipulation`, `safety`) separando acciones ejecutables y pseudoacciones de dialogo;
+- `safety_coverage`: acciones con ejemplos, acciones con perfiles, objetos con bloqueos de contacto y referencias colgantes del grafo.
+
+La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz; y que ningun grupo cerrado del grafo apunte a una accion fantasma.
+
+Para defensa, revision o CI tambien existe exportacion offline sin abrir ROS ni GUI:
+
+```bash
+python tools/export_hri_contract_audit.py --check
+```
+
+La salida queda en:
+
+```text
+var/reports/hri_contract_audit/latest.json
+var/reports/hri_contract_audit/latest.md
+```
+
+El JSON conserva los payloads completos de `/api/action-contract`,
+`/api/hri-contract-audit` y `/api/assistant-capabilities`. El Markdown resume la
+matriz de perfiles por accion y la matriz de affordances por objeto para poder
+ensenarla sin depender del navegador.
+
+El catalogo no presupone que el laboratorio tenga objetos especiales. La fase real se plantea como un **kit portable de interaccion** que se puede llevar al laboratorio de robotica: pelota, cubo blando/espuma, cono o baliza, botella vacia, caja ligera, vaso/taza vacio, herramienta visible y marcadores ArUco. Cada objeto entra en una clase cerrada con affordances conocidas antes de permitir movimiento o contacto.
+
+| Objeto | Permitido | Bloqueado |
+|---|---|---|
+| `bottle` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar |
+| `cup` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar, transportar sin D1 |
+| `ball` | foto, aproximacion, empuje suave si area despejada | agarre sin herramienta validada |
+| `soft_object` | foto, inspeccion, aproximacion, empuje suave si area despejada | patear o transportar sin D1 |
+| `box` | foto, inspeccion, aproximacion validada | empujar, patear, transportar sin D1 |
+| `cone` | foto, inspeccion, pedir marcador, referencia visual | empujar, patear, agarrar |
+| `tray` | foto, inspeccion, aproximacion, sujecion futura con D1 | empujar, patear, transportar o agarrar sin validar carga |
+| `tool` | foto, inspeccion, pedir marcador, sujecion futura con D1 | empujar, patear, usar o agarrar sin D1 |
+| `person` | conversacion, estado, permiso, foto con permiso explicito | seguimiento/foto/contacto sin consentimiento |
+| `unknown` | foto, pedir etiqueta, inspeccion sin contacto | empujar, agarrar, patear, pulsar |
+
+## Movimiento directo
+
+| Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
+|---|---|---|---|---|
+| `move_forward` | `robot, avanza medio metro` | `/cmd_vel` acotado por odometria | distancia maxima y velocity clamp | `smoke_voice_nav2_motion.sh` |
+| `move_backward` | `robot, retrocede medio metro` | `/cmd_vel` acotado por odometria | distancia maxima y velocity clamp | `smoke_voice_nav2_action_catalog.sh` |
+| `turn_left` | `robot, gira izquierda 45 grados` | `/cmd_vel.angular.z` acotado por odometria | giro maximo y velocity clamp | `smoke_voice_nav2_action_catalog.sh` |
+| `turn_right` | `robot, gira derecha 45 grados` | `/cmd_vel.angular.z` acotado por odometria | giro maximo y velocity clamp | `smoke_voice_nav2_action_catalog.sh` |
+| `stop` | `robot para` | publica cero en `/cmd_vel` | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
+
+En Go2 real sin mapa, `move_forward`, `move_backward`, `turn_left` y `turn_right` se reconocen pero quedan bloqueadas por `SafetySupervisor(target_mode=HARDWARE)`. No se habilitan por voz hasta validar parada real, canal Unitree y limites fisicos.
+
+Subconjunto preparado para la siguiente fase fisica, todavia bloqueado por defecto:
+
+| Voz | Parseo | Limite previsto | Estado manana |
+|---|---|---|---|
+| `robot, avanza 20 centimetros` | `move_forward`, `distance_m=0.2` | 0.20 m | reconocido y bloqueado |
+| `robot, retrocede diez centimetros` | `move_backward`, `distance_m=0.1` | 0.10 m | reconocido y bloqueado |
+| `robot, gira izquierda 15 grados` | `turn_left`, `degrees=15` | 15 grados | reconocido y bloqueado |
+
+Estos comandos no pertenecen a la demo grande de Gazebo; son la bateria de laboratorio real para cuando se valide parada hardware y zona fisica despejada.
+
+## Zonas semanticas HRI
+
+| Entidad | Ejemplos de voz | Permitido | Bloqueado |
+|---|---|---|---|
+| `safe_zone` | `robot, ve a la zona segura`, `vuelve al punto seguro` | retorno, parada, recuperacion, snapshot | continuar tras emergencia sin reset |
+| `charging_station` | `que hago en la zona de carga`, `ve a la estacion de carga` | navegacion simulada, snapshot, inspeccion | tocar cargador o empujar infraestructura |
+| `inspection_zone` | `ve a la zona de inspeccion` | navegacion simulada, snapshot, inspeccion | contacto con equipos desconocidos |
+
+Estas zonas viven en el mismo grafo de affordances que los objetos. La diferencia es que no son manipulables: sirven como destinos, referencias de recuperacion o zonas de observacion.
+
+## Navegacion conocida por mapa
+
+| Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
+|---|---|---|---|---|
+| `go_to_pose` | `robot, navega a x 1 y 2` | Nav2 `NavigateToPose` | confirmacion y geofence | `smoke_voice_nav2_contract.sh` |
+| `go_to_pose` con zona | `robot, ve al punto 32` | Nav2 a `checkpoint_32` | confirmacion y geofence | `smoke_voice_nav2_action_catalog.sh` |
+| `return_home` | `robot, vuelve al origen` | Nav2 a zona segura | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
+| `go_to_charging_station` | `robot, ve a la estacion de carga` | Nav2 a estacion de carga | confirmacion y geofence | `smoke_voice_nav2_action_catalog.sh` |
+
+En Go2 real sin mapa, todas las acciones Nav2 quedan bloqueadas. Primero hay que construir mapa, estabilizar `map -> odom -> base_link` y fijar geofence real del laboratorio.
+
+## Patrullas y exploracion
+
+| Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
+|---|---|---|---|---|
+| `patrol_route` | `robot, patrulla la ruta de inspeccion` | secuencia Nav2 de waypoints | confirmacion y preempcion | `smoke_voice_nav2_contract.sh` |
+| `patrol_hazardous_zones` | `robot, patrulla las zonas peligrosas` | secuencia Nav2 con dwell-time | confirmacion y preempcion | `smoke_voice_nav2_stress.sh` |
+| `explore_environment` | `robot, explora el laboratorio` | ruta semantica de exploracion mock | confirmacion y preempcion | `smoke_voice_nav2_action_catalog.sh` |
+
+`explore_environment` no se vende todavia como Frontier-Based Exploration real en la demo principal. Simula una exploracion semantica sobre zonas ya modeladas para demostrar el contrato HRI. El paquete ya incluye el nodo opcional `active_exploration_node`, con algoritmo de fronteras sobre `nav_msgs/msg/OccupancyGrid` y cliente Nav2 `NavigateToPose`, pero no se lanza por defecto para no interferir con la demo estable hasta activar SLAM real con mapa consistente.
+
+## Percepcion y vision
+
+| Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
+|---|---|---|---|---|
+| `take_snapshot` | `robot, captura camara externa` | actualiza topic mock `sensor_msgs/msg/Image` | lectura, permitido | `smoke_voice_nav2_contract.sh` |
+| `approach_marker` | `robot, acercate al marcador aruco 23` | ArUco mock -> Nav2 | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
+| `inspect_marker` | `robot, inspecciona el marcador aruco 23` | Nav2 + inspeccion mock | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
+| `find_visual_target` | `robot, busca el punto amarillo` | busqueda visual mock -> Nav2 | confirmacion y geofence | `smoke_voice_nav2_action_catalog.sh` |
+| `inspect_hazard_zone` | `robot, inspecciona el vertido peligroso` | Nav2 + camara mock | confirmacion y geofence | `smoke_voice_nav2_stress.sh` |
+
+La diferencia entre `ve al punto 32` y `busca el punto amarillo` es intencionada:
+
+- `punto 32` es un destino conocido en el mapa semantico;
+- `punto amarillo` representa una tarea perceptiva, por ahora mock, que en robot real dependera de camara/ArUco/OpenCV.
+
+El gateway expone tambien `/api/environment` y `/api/update-environment`. El nodo opcional `circuit_analyzer_node` puede alimentar ese estado vivo desde imagenes ROS; en la demo actual se mantiene como infraestructura preparada, no como percepcion real calibrada.
+
+En laboratorio sin YOLO, la vision util pasa por imagen real y ArUco/etiquetas simples. `take_snapshot` es lectura y se permite en modo hardware seguro; aproximarse a un marcador o buscar un color sigue bloqueado hasta disponer de pose visual fiable y mapa.
+
+## Kit fisico recomendado para laboratorio
+
+El contrato vivo del kit esta disponible en:
+
+```text
+GET http://127.0.0.1:8000/api/lab-interaction-kit
+```
+
+Ese endpoint devuelve los objetos recomendados, clase HRI, fase recomendada, comandos de voz, acciones iniciales permitidas, acciones futuras tras validacion y elementos que no deben usarse al principio.
+
+Para que cualquier persona pueda interactuar con el robot sin conocer robotica, el entorno real inicial debe prepararse con objetos simples y repetibles:
+
+| Elemento fisico | Clase HRI | Uso recomendado | Regla de seguridad |
+|---|---|---|---|
+| Botella vacia o cerrada | `bottle` | localizar, fotografiar, explicar por que no se empuja | no contacto hasta D1 validado |
+| Pelota blanda | `ball` | aproximacion y futuro empuje suave acotado | solo si zona despejada y parada real validada |
+| Cubo de espuma / peluche | `soft_object` | objeto seguro para empuje controlado | mejor candidato para micro-interaccion real futura |
+| Cono pequeno / baliza | `cone` | referencia visual, zona, llegada o inspeccion | no se empuja; delimita el espacio |
+| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | no empujar ni transportar |
+| Caja pequena vacia | `box` | inspeccion y aproximacion | no levantar por peso/desconocimiento |
+| Herramienta visible | `tool` | inspeccion sin contacto | no usar ni agarrar |
+| ArUco 23/32/40 | `marker` | referencia visual y destino seguro | no tocar fisicamente |
+
+Este kit permite ensenar inteligencia aparente sin inventar capacidades: el robot diferencia que una pelota o un cubo blando pueden aceptar un empuje futuro, que un vaso no, que un cono sirve como referencia, que una herramienta no se usa sola y que un marcador sirve como objetivo visual.
+
+## Brazo D1 mock
+
+| Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
+|---|---|---|---|---|
+| `arm_ready` | `robot, prepara brazo` | marcador D1 mock + `JointState` | confirmacion | `smoke_voice_nav2_contract.sh` |
+| `arm_stow` | `robot, recoge brazo` | marcador D1 mock + `JointState` | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
+| `gripper_open` | `robot, abre pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
+| `gripper_close` | `robot, cierra pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
+| `pick_marker_object` | `robot, recoge la muestra del marcador aruco 23` | Nav2 + agarre mock | confirmacion | `smoke_voice_nav2_contract.sh` |
+
+En robot real, todas las acciones del brazo quedan bloqueadas hasta que el TFG del D1 entregue interfaz MoveIt/ROS estable y se valide espacio de trabajo.
+
+## Sistema y seguridad
+
+| Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
+|---|---|---|---|---|
+| `report_status` | `robot, estado` | lectura de estado runtime | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
+| `emergency_abort_to_safe_zone` | `robot, aborta emergencia a zona segura` | cancela cola, STOP y Nav2 a zona segura | prioridad maxima | `smoke_voice_nav2_stress.sh` |
+
+Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `V2 05 PARADA EXTREMA`. El endpoint intenta publicar `Twist` cero en `/cmd_vel` y fuerza la accion `stop`; el script `scripts/emergency_stop_sim.sh` repite el pulso cero desde fuera del contenedor en el dominio de simulacion. Este canal es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener.
+
+En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada/abort logico sin navegar a zona segura. La navegacion de escape real queda pendiente de mapa y canal de parada homologado.
+
+## Politica de despliegue
+
+| Modo | Movimiento base | Vision | Brazo | Uso |
+|---|---|---|---|---|
+| `SIMULATION` | real en Gazebo/Nav2 | mock ROS sustituible | mock ROS sustituible | presentacion y smokes |
+| `HARDWARE` seguro | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
+| `HARDWARE` micro | preparado, no activado | ArUco/snapshot primero | bloqueado | 20 cm / 15 grados tras parada validada |
+| `HARDWARE` operativo | pendiente | pendiente | pendiente | solo tras validar Unitree/D1 reales |
+
+## Endpoints de auditoria
+
+```bash
+curl http://127.0.0.1:8000/api/action-contract
+curl http://127.0.0.1:8000/api/lab-plan
+```
+
+`/api/action-contract` lista todas las acciones y su estado por perfil. `/api/lab-plan` lista la zona fisica inicial, fases de laboratorio, marcadores ArUco 23/32/40 y frases recomendadas para manana.
+
+## Puerta de integridad del contrato HRI
+
+El contrato se valida con `scripts/smoke_hri_contract_integrity.sh`. Esta puerta comprueba que:
+
+- todos los ejemplos de `/api/action-contract` parsean a su accion declarada;
+- cada accion ejecutable tiene perfil `simulation/lab_safe/lab_micro`;
+- las affordances permitidas y bloqueadas del grafo HRI apuntan a acciones reales o a pseudo-acciones declaradas;
+- los grupos cerrados del grafo no referencian capacidades fantasma;
+- los escenarios de demostracion principales siguen definidos.
+
+## Validacion
+
+Comandos principales:
+
+```bash
+./scripts/smoke_hri_contract_integrity.sh
+./scripts/smoke_hri_dialogue_scenarios.sh
+./scripts/smoke_hri_dialogue_playbooks.sh
+./scripts/smoke_lab_voice_cheatsheet.sh
+./scripts/smoke_tfg_semantic_world.sh
+./scripts/smoke_voice_nav2_motion.sh
+./scripts/smoke_voice_nav2_contract.sh
+./scripts/smoke_voice_nav2_action_catalog.sh
+./scripts/smoke_voice_nav2_stress.sh
+```
+
+El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas, que cada ejemplo se parsea y se ejecuta contra el gateway ROS, y que las acciones visuales parten de una zona segura alcanzada por Nav2. El smoke de stress exige retorno fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que un objetivo encerrado falle limpiamente.
+
+`smoke_hri_coverage_matrix.sh` genera ademas el informe offline de contrato en
+`var/reports/hri_contract_audit/latest.md`, de forma que cada ejecucion deja una
+evidencia humana y maquina-legible de acciones, perfiles y objetos.

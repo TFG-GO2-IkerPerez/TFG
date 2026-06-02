@@ -16,4 +16,4 @@ Encapsular `unitree_sdk2` y exponer acciones seguras del Go2W.
 
 ## Estado
 
-Integración real pendiente. No contiene lógica semicompleta; es un placeholder documentado hasta validar laboratorio.
+Integracion real pendiente. Este paquete contiene scaffolding documentado hasta validar laboratorio; no publica control fisico por defecto.

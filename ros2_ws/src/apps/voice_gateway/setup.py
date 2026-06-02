@@ -15,6 +15,7 @@ setup(
         "uvicorn>=0.29,<1.0",
         "python-multipart>=0.0.9,<1.0",
         "pydantic>=2.7,<3.0",
+        "httpx>=0.27,<1.0",
         "intent_parser",
         "task_manager",
     ],

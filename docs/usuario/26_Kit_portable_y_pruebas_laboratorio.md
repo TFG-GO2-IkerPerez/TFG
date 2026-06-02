@@ -1,0 +1,172 @@
+# Kit portable y pruebas de laboratorio real
+
+Estado: plan operativo para la primera fase real con Go2 compartido.
+
+Este documento separa la demo grande de simulacion del uso fisico en un laboratorio de robotica. El laboratorio no tiene que contener objetos especiales: el proyecto lleva un kit simple, repetible y seguro para que cualquier persona pueda interactuar con el robot sin saber ROS.
+
+## Principio de trabajo
+
+- La misma logica HRI se usa en simulacion y robot real.
+- La simulacion permite Gazebo/Nav2, rutas amplias, mocks de vision y mocks de brazo.
+- El robot real empieza en `HARDWARE_SAFE_LAB`: estado, camara, snapshot, rosbag, parada y dialogo.
+- Los micro-movimientos reales se activan solo despues de validar parada real, zona fisica y adaptador Unitree.
+- El brazo D1 real sigue bloqueado hasta interfaz MoveIt/D1 validada.
+- Las etiquetas ArUco se usan como referencia visual simple antes de cualquier vision avanzada.
+
+## API viva
+
+El kit portable no vive solo en este documento. El gateway lo expone en:
+
+```text
+GET http://127.0.0.1:8000/api/lab-interaction-kit
+GET http://127.0.0.1:8000/api/lab-session-checklist
+GET http://127.0.0.1:8000/api/lab-day-brief
+GET http://127.0.0.1:8000/api/lab-voice-cheatsheet
+```
+
+La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Frases por perfil**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el guion para profesores; el cheatsheet separa frases seguras, frases reconocidas pero bloqueadas en `HARDWARE_SAFE_LAB` y frases solo de simulacion; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento gated con flag explicito.
+
+## Kit recomendado
+
+| Objeto fisico | Clase HRI | Primera utilidad | Futuro uso |
+|---|---|---|---|
+| Cubo de espuma, peluche o bloque blando | `soft_object` | foto e inspeccion | empuje suave <= 20 cm si zona despejada |
+| Pelota blanda o de espuma | `ball` | foto e inspeccion | empuje suave si parada real validada |
+| Cono pequeno o baliza visible | `cone` | referencia visual y delimitacion | aproximacion con mapa/TF validado |
+| Botella vacia o cerrada | `bottle` | demostrar sentido comun: no empujar | sujecion futura con D1 validado |
+| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | sujecion futura con D1 validado |
+| Caja pequena vacia | `box` | inspeccion y aproximacion futura | agarre futuro con D1 validado |
+| ArUco 23/32/40 | `marker` | referencia visual robusta | aproximacion con pose ArUco calibrada |
+
+No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni objetos pesados. `tray` y `tool` existen en el grafo para bloquear acciones si aparecen, no como primeros objetos de prueba.
+
+## Preparacion fisica
+
+1. Marcar una zona de unos 3 x 3 m con cinta visible.
+2. Marcar una subzona central de 1.2 x 1.2 m para la primera prueba de micro-movimiento.
+3. Colocar el Go2 parado, con espacio libre alrededor.
+4. Colocar solo un objeto cada vez dentro de la zona, fuera de la trayectoria inicial.
+5. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
+6. Abrir la consola `TFG Go2 Lab Voz Segura` o el launcher equivalente.
+7. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
+7. Grabar rosbag si se van a conservar evidencias.
+
+## Secuencia real segura inicial
+
+Ejecutar en este orden:
+
+Antes de ir al robot, ensayar sin hardware:
+
+```bash
+./scripts/go2_lab_day.sh prepare
+```
+
+Ese comando ejecuta el rehearsal sin robot y genera los marcadores/checklist portables. No publica movimiento y comprueba que `HARDWARE_SAFE_LAB` sigue bloqueando micro-movimientos reales mientras permite dialogo, snapshot, kit portable y checklist.
+
+Con el robot conectado por Ethernet, usar el lanzador unico:
+
+```bash
+./scripts/go2_lab_day.sh preflight --interface enp2s0
+./scripts/go2_lab_day.sh static-readiness --interface enp2s0
+./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper
+./scripts/go2_lab_day.sh stop
+```
+
+Atajo equivalente para una sesion guiada completa:
+
+```bash
+./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper
+```
+
+```text
+robot, estado
+robot, saca una foto
+robot, inspecciona el marcador 23
+robot, inspecciona el cono naranja
+robot, busca la pelota naranja
+robot para
+```
+
+Resultado esperado:
+
+- `estado` es lectura.
+- `saca una foto` no mueve el robot.
+- `inspecciona marcador/cono` debe mantenerse como observacion si no hay mapa/TF real.
+- `busca la pelota` puede reconocer la intencion, pero no debe iniciar navegacion real en `HARDWARE_SAFE_LAB`.
+- `robot para` debe quedar disponible siempre.
+
+## Micro-movimiento futuro
+
+Solo despues de validar parada real:
+
+```text
+robot, avanza 20 centimetros
+robot, retrocede diez centimetros
+robot, gira izquierda 15 grados
+```
+
+Condiciones de entrada:
+
+- profesor presente;
+- robot sujeto a zona despejada;
+- parada extrema probada;
+- adaptador Unitree revisado;
+- rosbag grabando `/tf`, `/odom`, `/cmd_vel` y estado;
+- `TFG_GO2_REAL_MOTION_ENABLE=1` activado de forma consciente.
+
+## Objetos y decisiones HRI
+
+| Peticion humana | Respuesta esperada |
+|---|---|
+| `empuja la pelota` | candidato de empuje suave, requiere confirmacion y zona despejada |
+| `empuja el cubo blando` | candidato de empuje suave, mejor objeto para micro-demo |
+| `empuja la botella` | bloqueado por fragilidad |
+| `empuja el vaso` | bloqueado por derrame/rotura |
+| `empuja el cono` | bloqueado porque el cono es referencia visual |
+| `recoge la caja` | bloqueado hasta D1/MoveIt validado |
+| `toca el marcador` | bloqueado hasta D1 validado |
+| `no veo el marcador` | pedir recolocar, foto o alternativa |
+| `la botella se ha caido` | bloquear movimiento/contacto y pedir evidencia o recolocacion |
+| `hay liquido en la ruta` | bloquear navegacion y tratar zona como no cruzable |
+
+## Evidencia para profesores
+
+Para defender el avance:
+
+- abrir `/demo` y mostrar `Kit portable de interaccion`;
+- abrir `/api/lab-day-brief` para explicar el guion de sesion y el cambio de enfoque a asistente general de laboratorio;
+- abrir `/api/lab-voice-cheatsheet` para separar frases seguras de laboratorio, frases bloqueadas y frases solo de simulacion;
+- abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
+- abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;
+- ejecutar `./scripts/go2_lab_day.sh prepare` para demostrar que el modo real seguro esta ensayado sin robot y que los assets fisicos estan listos;
+- ejecutar `./scripts/smoke_lab_voice_cheatsheet.sh` para verificar que las frases del cheatsheet siguen reconocidas y bloqueadas segun perfil;
+- ejecutar playbooks en simulacion antes de tocar robot real;
+- grabar rosbag de la sesion real aunque solo sea observabilidad.
+
+## Frontera sim-to-real
+
+Simulacion:
+
+- puede mover TurtleBot3 por Gazebo/Nav2;
+- puede hacer rutas amplias;
+- usa vision y D1 como mocks sustituibles.
+
+Robot real inicial:
+
+- no usa rutas grandes;
+- no usa brazo real;
+- no usa Nav2 sin mapa;
+- no ejecuta movimiento aunque entienda la frase;
+- si todo esta validado, pasa a micro-movimientos acotados.
+
+Esta frontera evita que una conversacion convincente se confunda con permisos reales de hardware.
+Antes de sacar el kit o conectar el Go2, ejecutar:
+
+```bash
+cd ~/TFG/TFG
+./scripts/go2_lab_day.sh prepare
+```
+
+Este comando valida la release HRI offline, ensaya `HARDWARE_SAFE_LAB` sin
+robot y genera los assets locales. La sesion presencial completa empieza con
+`./scripts/go2_lab_day.sh session --interface enp2s0`.

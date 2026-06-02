@@ -4,8 +4,8 @@
 
 Separar dos caminos operativos:
 
-- validación de consumo de imágenes publicadas en GHCR
-- ejecución real del perfil `hw` en Ubuntu 22.04 nativo
+- validación de consumo de imágenes publicadas en GHCR,
+- ejecución real del perfil `hw` en Ubuntu 22.04 nativo.
 
 ## Validación GHCR
 
@@ -23,32 +23,24 @@ Ruta equivalente en Windows:
 
 Lo que hace:
 
-0. si se desea una validación fría, ejecutar antes `cold_reset_tfg_docker`
-1. descarga `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release` desde GHCR cuando el tag es `stable` o `vX.Y.Z`
-2. si el tag es interno, descarga `robot-base-internal`, `robot-unitree-internal`, `robot-app-dev-internal` y `robot-release-internal`
-3. exporta `TFG_RELEASE_IMAGE`
-4. levanta `voice-gateway-release` con el perfil `release`
-5. ejecuta el smoke del endpoint `/api/health`
-6. desmonta el stack al terminar
-
-Si GHCR responde `unauthorized`, la validación queda bloqueada por visibilidad privada del paquete o por falta de autenticación local con `read:packages`.
+1. hace pre-clean del proyecto `tfg-go2` para evitar conflictos de puertos o residuos de perfiles anteriores,
+2. descarga `robot-base`, `robot-unitree`, `robot-app-dev` y `robot-release` desde GHCR,
+3. exporta `TFG_RELEASE_IMAGE`,
+4. levanta `voice-gateway-release` con el perfil `release`,
+5. ejecuta el smoke del endpoint `/api/health`,
+6. ejecuta el runner de escenarios mock contractuales,
+7. desmonta el stack al terminar.
 
 ## Plan Ubuntu 22.04 nativo
 
 ### Fase 1. Preparación del host
 
-- instalar `Docker Engine` y `docker compose`
-- confirmar `docker info`
-- copiar `.env.example` a `.env` solo si hace falta personalizar `ROS_DOMAIN_ID` o transcriber
-- verificar que el host está en la misma red del robot
+- instalar `Docker Engine` y `docker compose`,
+- confirmar `docker info`,
+- copiar `.env.example` a `.env` solo si hace falta personalizar `ROS_DOMAIN_ID` o transcriber,
+- verificar que el host está en la misma red del robot.
 
 ### Fase 2. Validación previa sin robot
-
-Si se quiere una validación totalmente fría del proyecto:
-
-```bash
-./scripts/cold_reset_tfg_docker.sh
-```
 
 ```bash
 ./scripts/validate_ghcr_release.sh
@@ -56,9 +48,25 @@ Si se quiere una validación totalmente fría del proyecto:
 
 El objetivo es comprobar:
 
-- pull correcto desde GHCR
-- arranque correcto del `robot-release`
-- smoke HTTP correcto sin build local
+- pull correcto desde GHCR,
+- arranque correcto del `robot-release`,
+- smoke HTTP correcto sin build local,
+- ejecución correcta del contrato mock mínimo sin rehacer build local.
+
+### Fase 2.5. Preflight de red DDS
+
+Antes de arrancar `hw-release`, el host Ubuntu debe demostrar descubrimiento DDS funcional.
+
+Orden oficial:
+
+1. comprobar `ROS_DOMAIN_ID` y `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`,
+2. revisar interfaz activa y ruta por defecto con `ip -brief addr` e `ip route`,
+3. ejecutar `ros2 multicast receive` y `ros2 multicast send`,
+4. solo si falla, revisar `sudo ufw status`,
+5. si UFW está activo y el test falla, abrir multicast UDP a `224.0.0.0/4` y recargar,
+6. si sigue fallando o es intermitente, fijar interfaz con `tools/network/render_cyclonedds_config.py`.
+
+La plantilla XML y el generador se usan para renderizar el archivo del host y exportar `CYCLONEDDS_URI`.
 
 ### Fase 3. Arranque `hw` desde imagen publicada
 
@@ -68,21 +76,23 @@ El objetivo es comprobar:
 
 Esto usa:
 
-- perfil `hw-release`
-- `network_mode: host`
-- imagen `robot-release` ya publicada
+- perfil `hw-release`,
+- `network_mode: host`,
+- imagen `robot-release` ya publicada.
 
 ### Fase 4. Validación real
 
 Registrar en `docs/status/CURRENT_STATUS.md`:
 
-- fecha de prueba
-- host usado
-- `ROS_DOMAIN_ID`
-- red usada
-- resultado de descubrimiento DDS
-- resultado del gateway
-- incidencias y latencia observada
+- fecha de prueba,
+- host usado,
+- `ROS_DOMAIN_ID`,
+- red usada,
+- estado de UFW,
+- interfaz efectiva usada por CycloneDDS,
+- resultado de descubrimiento DDS,
+- resultado del gateway,
+- incidencias y latencia observada.
 
 ## Variables útiles
 
@@ -91,13 +101,17 @@ Registrar en `docs/status/CURRENT_STATUS.md`:
 - `TFG_RELEASE_IMAGE`
 - `ROS_DOMAIN_ID`
 - `VOICE_GATEWAY_TRANSCRIBER`
+- `CYCLONEDDS_URI`
 
 ## Criterio de aceptación
 
 Se considera consumido correctamente desde GHCR cuando:
 
-- la imagen `robot-release:stable` se descarga sin build local
-- `voice-gateway-release` responde `status=ok`
-- `hw-release` arranca en Ubuntu 22.04 nativo
+- la imagen `robot-release:stable` se descarga sin build local,
+- `voice-gateway-release` responde `status=ok`,
+- los escenarios mock contractuales mínimos pasan,
+- el teardown no deja contenedores `tfg-go2` vivos al terminar,
+- `hw-release` arranca en Ubuntu 22.04 nativo,
+- existe evidencia de descubrimiento DDS funcional.
 
 El perfil `hw` solo queda homologado cuando se pruebe con `Go2W + D1` reales.

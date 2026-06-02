@@ -1,0 +1,175 @@
+{
+  "version": "2026.06.go2-real-adapter-contract-v4",
+  "status": "IMPLEMENTED_GATED_ADAPTER",
+  "purpose": "Activation contract for the UnitreeRealRuntime strategy. The runtime is implemented, but every physical capability is enabled only by explicit environment flags and remains auditable.",
+  "default_policy": {
+    "publish_control": false,
+    "movement": "read_only_by_default",
+    "navigation": "read_only_by_default",
+    "arm": "read_only_by_default",
+    "read_only_observability": true,
+    "reason": "A shared Go2 must remain read-only until a supervised session enables the exact physical profile needed."
+  },
+  "profiles": {
+    "HARDWARE_SAFE_LAB": {
+      "enabled": true,
+      "activation_env": {
+        "TFG_TARGET_MODE": "HARDWARE",
+        "TFG_GO2_REAL_MOTION_ENABLE": "0",
+        "TFG_GO2_REAL_NAV_ENABLE": "0",
+        "TFG_GO2_REAL_ARM_ENABLE": "0",
+        "TFG_GO2_REAL_FULL_ENABLE": "0"
+      },
+      "allowed": [
+        "report_status",
+        "take_snapshot",
+        "stop_as_logical_runtime_abort",
+        "rosbag_read_only",
+        "topic_list_info_echo"
+      ],
+      "control_publish": false
+    },
+    "HARDWARE_MICRO_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_MICRO_LAB",
+      "enabled_by": "TFG_GO2_REAL_MOTION_ENABLE=1",
+      "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
+      "default_transport": "audit_log",
+      "limits": {
+        "forward_m_max": 0.2,
+        "backward_m_max": 0.1,
+        "turn_deg_max": 15,
+        "linear_m_s_max": 0.12,
+        "angular_rad_s_max": 0.25,
+        "physical_area": "marked supervised area around 3 m x 3 m; first micro-movement restricted to central 1.2 m x 1.2 m subzone"
+      },
+      "required_runtime_gates": [
+        "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
+        "professor_present"
+      ]
+    },
+    "HARDWARE_MAPPED_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_MAPPED_LAB",
+      "enabled_by": "TFG_GO2_REAL_NAV_ENABLE=1",
+      "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
+      "reason": "Requires measured map, stable TF, odometry, costmaps, geofence and validated stop.",
+      "required_runtime_gates": [
+        "measured_lab_map_loaded",
+        "map_odom_base_tf_stable",
+        "costmaps_conservative",
+        "physical_stop_path_validated",
+        "professor_present"
+      ]
+    },
+    "HARDWARE_ARM_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_ARM_LAB",
+      "enabled_by": "TFG_GO2_REAL_ARM_ENABLE=1",
+      "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
+      "reason": "Requires D1 or MoveIt real command contract, joint limits and validated stop.",
+      "required_runtime_gates": [
+        "d1_moveit_contract_reviewed",
+        "joint_limits_reviewed",
+        "physical_stop_path_validated",
+        "clear_micro_area_marked",
+        "professor_present"
+      ]
+    },
+    "HARDWARE_FULL_LAB": {
+      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_FULL_LAB",
+      "enabled_by": "TFG_GO2_REAL_FULL_ENABLE=1",
+      "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
+      "reason": "Final supervised integration profile. It does not remove confirmations or emergency stop."
+    }
+  },
+  "command_transport": {
+    "default": "audit_log",
+    "env": "TFG_GO2_COMMAND_TRANSPORT",
+    "options": {
+      "audit_log": {
+        "description": "Append every accepted hardware command to var/go2_real_commands/commands.jsonl without publishing to robot control topics.",
+        "hardware_command_sent": false
+      },
+      "ros2_topic": {
+        "description": "Publish a JSON command envelope as std_msgs/msg/String to TFG_GO2_COMMAND_TOPIC for a supervised Unitree bridge.",
+        "default_topic": "/tfg/go2/high_level_command",
+        "default_msg_type": "std_msgs/msg/String",
+        "required_env": {
+          "TFG_GO2_ALLOW_SUPERVISED_PUBLISH": "1",
+          "TFG_GO2_GATE_REPORT_PATH": "existing report_latest.json with every required gate in PASS"
+        },
+        "topic_policy": "Only /tfg/go2/high_level_command is accepted. Direct vendor topics are forbidden.",
+        "hardware_command_sent": true
+      }
+    }
+  },
+  "observed_read_only_topics": [
+    "/frontvideostream",
+    "/go2/front_camera/image_raw",
+    "/sportmodestate",
+    "/lf/sportmodestate",
+    "/lowstate",
+    "/lf/lowstate",
+    "/utlidar/robot_odom",
+    "/uslam/localization/odom",
+    "/utlidar/cloud",
+    "/utlidar/imu",
+    "/tf",
+    "/tf_static",
+    "/arm_Feedback"
+  ],
+  "control_candidates_for_bridge": [
+    "/api/sport/request",
+    "/api/motion_switcher/request",
+    "/api/programming_actuator/request",
+    "/api/videohub/request",
+    "/arm_Command",
+    "/tfg/go2/high_level_command"
+  ],
+  "forbidden_before_supervised_activation": [
+    "enable TFG_GO2_REAL_* flags without a clear supervised area",
+    "publish directly to vendor topics before reviewing message contract",
+    "send NavigateToPose goals without a measured real map and stable TF",
+    "publish arm commands without D1/MoveIt limits",
+    "write files or install software on Go2 CPUs"
+  ],
+  "activation_gates": [
+    {
+      "id": "vendor_control_contract_reviewed",
+      "required": true,
+      "validated": false,
+      "evidence": "Reviewed Unitree message or SDK contract with professors."
+    },
+    {
+      "id": "physical_stop_path_validated",
+      "required": true,
+      "validated": false,
+      "evidence": "Physical controller and runtime stop verified in supervised clear area."
+    },
+    {
+      "id": "rosbag_observability_active",
+      "required": true,
+      "validated": false,
+      "evidence": "Bag captures state, odometry, TF and command audit topics."
+    },
+    {
+      "id": "clear_micro_area_marked",
+      "required": true,
+      "validated": false,
+      "evidence": "Marked supervised area around 3 m x 3 m with central 1.2 m x 1.2 m first-test subzone."
+    },
+    {
+      "id": "professor_present",
+      "required": true,
+      "validated": false,
+      "evidence": "Supervised physical activation session."
+    }
+  ],
+  "implementation_boundary": {
+    "current_runtime": "UnitreeRealRuntime gated adapter",
+    "dialogue_changes_required": false,
+    "safety_supervisor_changes_required": false,
+    "external_llm_may_publish_ros": false,
+    "bridge_contract": "UnitreeRealRuntime emits a versioned JSON command envelope only to /tfg/go2/high_level_command after explicit supervised publish enablement and a complete physical gate report; a separately reviewed bridge maps it to vendor topics."
+  }
+}

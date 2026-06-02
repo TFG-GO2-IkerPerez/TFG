@@ -1,35 +1,212 @@
 # Current Status
 
-El repositorio oficial ya dispone de una base estable para desarrollo, validación y demostración.
+## Fecha de corte
 
-## Validado
+Estado revisado el **2026-06-01**.
 
-- `python -m pytest -q`
-- `docker compose -f compose/compose.yaml config`
-- `python tools/pre_push_check.py`
-- `scripts/cold_reset_tfg_docker.ps1`
-- `scripts/docker_image_inventory.ps1`
-- `scripts/validate_repo.ps1`
-- workflows de PR y `main` en GitHub Actions
-- publicación automática de imágenes en GHCR
-- hardening del parser y del `voice_gateway` frente a falsos positivos y path traversal
+## Resumen ejecutivo
 
-## Estado operativo
+- Fase actual: **Ubuntu nativo personal cerrada como workstation ROS/simulacion portable sin hardware real**.
+- Windows esta validado para `dev`, `voice`, `sim` y `release`.
+- El runner mock ya cubre campanas base y ampliadas.
+- El gateway ya expone metricas y diagnostico.
+- El repo ya genera bundles auditables para host y stack.
+- El arranque de Ubuntu nativo queda reducido a `base fria/00-preparar-acceso.sh` + `base fria/01-instalar-stack-tfg.sh`.
+- La validacion Linux ya tiene cierre agrupado con `tfg_ubuntu_workstation.sh validate`.
+- Ubuntu nativo ya tiene `rviz2`, `gazebo/gz`, `rosbag2`, Nav2, MoveIt, ArUco y launchers como base publica.
+- la fase `voz + nav2 + simulacion local` queda validada funcionalmente en el host personal: el gateway ejecuta ordenes ROS y el desplazamiento se mide en `/odom`.
+- el alcance previsto de esa fase ya queda explicitado: `nav2` sobre mapa, marcadores `Aruco` para percepcion simplificada y `MoveIt` para agarre basico.
+- NVIDIA y Tailscale quedan contemplados con politica segura: no GRUB, no reinicio, auth key opcional y `WARN/PENDING` cuando dependan de hardware/login.
+- Go2 por Ethernet queda documentado y automatizado con preflight de interfaz, IP temporal, CycloneDDS y descubrimiento ROS2.
+- La demo de voz sin robot queda reforzada con pantalla `/demo`, escenario semantico endurecido de Gazebo, configuracion RViz, contrato ampliado de acciones, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS TurtleBot3/Nav2.
+- La base se mueve realmente en Gazebo mediante `/cmd_vel` y Nav2; camaras, ArUco y D1 se representan mediante topics ROS mock sustituibles por la futura integracion hardware.
+- La simulacion incorpora geofence software, velocity clamp para comandos manuales, abort prioritario a zona segura y una ruta de zonas peligrosas con dwell-time.
+- La interfaz y los launchers incorporan parada extrema directa: `/api/emergency-stop`, boton rojo en `/demo` e icono de escritorio `V2 05 PARADA EXTREMA`, separados del abort a zona segura.
+- La simulacion integrada usa `rmw_cyclonedds_cpp`, dominio `42` y reglas multicast UFW limitadas a la interfaz activa para que RViz y herramientas abiertas despues del launcher descubran el grafo.
+- Gazebo y Nav2 ya usan un gemelo geometrico coherente: `config/gazebo/tfg_semantic_lab.world`, SDF generado con perimetro fisico y `config/maps/tfg_semantic_demo.yaml` comparten el catalogo de zonas/geofence.
+- El gemelo incorpora objetos conversacionales simples pero reconocibles
+  (`bottle_green`, `ball_orange`, `box_blue`, `button_red`) como composiciones
+  SDF locales, sin Blender ni descargas en runtime; sus visuales son
+  sustituibles por modelos reales del laboratorio sin cambiar contratos HRI.
+- baseline estable actual etiquetada como `baseline-hri-demo-ok-2026-05-30` sobre el estado validado del asistente HRI, contrato auditado, simulacion y laboratorio seguro.
 
-- Windows usa Docker Desktop con backend Linux para `dev`, `voice`, `sim` y validación de release
-- Ubuntu 22.04 nativo comparte el mismo flujo y añade `hw` y `hw-release`
-- `main` e `integration` exigen PR y `validate`, con `0` aprobaciones requeridas
-- el canal estable de consumo publicado es `stable`
-- el stack mock expone roles explícitos de bridge, estado y feedback dentro de `mock_hw`
-- la política GHCR ya separa paquetes públicos e internos
+## Ya usable
 
-## Bloqueos actuales
+- texto determinista con backend `mock` y audio real local con backend `faster_whisper`,
+- demo visual guiada en `http://127.0.0.1:8000/demo`,
+- lanzador unico `run_voice_demo` con selector `mock|whisper|openai`,
+- lanzador Ubuntu `run_voice_nav2_demo.sh` para panel de voz + TurtleBot3 + Nav2 + RViz2 + Gazebo,
+- iconos de escritorio `V2 ...` instalables con `install_v2_visualizacion_desktop.sh` o `make voice-nav2-desktop`, sustituyendo los iconos antiguos de la pila anterior,
+- accesos directos de visualizacion independientes: abrir RViz2, abrir Gazebo cliente, abrir ambos visualizadores y ejecutar parada extrema sin cerrar la demo,
+- accesos directos de utilidad `V2`: regenerar mundo/mapa, abrir `config/maps` y abrir `config/gazebo`,
+- el lanzador de simulacion valida que TurtleBot3 publique `/odom` y que Gazebo este suscrito a `/cmd_vel` antes de declarar la demo lista,
+- escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, laberinto y obstaculos fisicos; vista `config/rviz/voice_nav2_sim_demo.rviz`,
+- mundo base `config/gazebo/tfg_semantic_lab.world` y mapa Nav2 oficial `config/maps/tfg_semantic_demo.yaml`, alineados con las paredes del geofence y corredores de escape,
+- `tools/sim_world_generator.py` ya genera escenarios versionados sin GUI: `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` y `lab_stress`; el default publico sigue siendo `lab_semantic`,
+- `run_voice_nav2_demo.sh --scenario lab_*` genera assets runtime aislados en `var/generated_scenarios/<scenario>/`, alinea Gazebo/Nav2/RViz y evita modificar la referencia versionada; el icono `V2 22 Elegir escenario simulacion` expone el selector en escritorio,
+- etiquetas RViz compactas y estratificadas por capa (`station`, `object`, `obstacle`) para evitar solapes; los nombres largos quedan en `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`, y `test_sim_visualization_contract.py` valida longitud y separacion visual,
+- perfil RViz automatico para renderer software `config/rviz/voice_nav2_sim_demo_software.rviz`, con camaras mock visibles y sin mapas raster incompatibles con `llvmpipe`,
+- smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,
+- smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
+- smoke `smoke_voice_nav2_action_catalog.sh` para auditar todas las acciones permitidas de `/api/action-contract`,
+- smoke `smoke_tfg_semantic_world.sh` para validar que los escenarios SDF y mapas semanticos se generan sin GUI,
+- smoke `smoke_voice_nav2_stress.sh` para verificar geofence, abort prioritario, saturacion de ordenes, objetivo encerrado, tipos ROS estandar y `rosbag2`,
+- preflight de TurtleBot3 endurecido: acepta `/odom` por publisher activo y `/cmd_vel` por subscriber activo para evitar falsos negativos de `ros2 topic echo` durante discovery DDS lento,
+- endpoint de entorno vivo `/api/environment` + `/api/update-environment` visible en la demo web,
+- nodos opcionales no lanzados por defecto: `active_exploration_node` y `circuit_analyzer_node`,
+- estrategia sim-to-real inyectable con `TFG_TARGET_MODE=SIMULATION|HARDWARE`; el modo `HARDWARE` usa `UnitreeRealRuntime` con perfiles y flags explicitos,
+- modo `Go2 laboratorio seguro` preparado: `run_go2_lab_safe_voice.sh` arranca voz/observabilidad con `TFG_TARGET_MODE=HARDWARE` y `TFG_GO2_REAL_MOTION_ENABLE=0`, bloqueando movimiento real por defecto,
+- contrato sim-to-real separado en perfiles: `SIMULATION`, `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y `HARDWARE_FULL_LAB`, expuesto en `/api/action-contract` y `/api/lab-plan`,
+- comandos de laboratorio real pequenos ya se parsean (`avanza 20 centimetros`, `retrocede diez centimetros`, `gira izquierda 15 grados`) y se pueden habilitar en micro-lab con `TFG_GO2_REAL_MOTION_ENABLE=1` y transporte auditado,
+- generador de marcadores/checklist `scripts/prepare_go2_lab_safe_assets.sh` preparado para ArUco 23, 32 y 40,
+- auditor estatico `scripts/go2_lab_static_readiness.sh` preparado para la primera conexion real: red, CycloneDDS, topicos, nodos, TF, camara, lidar, estado y canales candidatos, sin publicar movimiento,
+- especificacion fisica inicial versionada en `config/lab/go2_lab_micro_area.yaml`,
+- documento de frontera sim-to-real `docs/usuario/21_Contratos_mocks_y_robot_real.md`: contratos de voz, mocks ROS, interfaces observadas del Go2, opciones manuales/graficas y criterios para micro-movimiento real,
+- nuevo enfoque de producto definido: asistente robotico generalista de laboratorio, no robot centrado en seguridad; el runtime activo usa orquestador conversacional cerrado por grafo, sin modelo real controlando el robot,
+- grafo HRI proactivo versionado en `config/hri/proactive_assistant_graph.json`, expuesto por `GET /api/assistant-graph` y consultable con `POST /api/assistant-suggestions`,
+- `DialogueManager` inicial implementado: `POST /api/dialogue-turn`, `GET /api/dialogue-state` y `POST /api/dialogue-reset` mantienen contexto de sesion, distinguen objetos y proponen o bloquean acciones sin ejecutar ROS directamente,
+- `POST /api/dialogue-execute` cierra el handoff seguro desde conversacion a runtime: exige candidato esperado y confirmacion explicita, reutiliza `/api/text-command`, consume el candidato tras ejecutar y rechaza replay accidental,
+- el dialogo ya diferencia affordances basicas: empujar botella queda bloqueado, empujar pelota se convierte en candidato acotado, tocar marcador queda bloqueado hasta validar D1 y `prepara brazo` ya no se confunde con `stop`,
+- el dialogo ya conserva candidato multi-turno: `confirmo` reevaluara la accion pendiente y `cancela` limpia estado sin ejecutar ROS,
+- el grafo HRI ya cubre objetos generales de laboratorio: caja, persona y obstaculo, con bloqueos explicitos para transporte sin D1, foto/seguimiento sin consentimiento y empuje de obstaculos,
+- endpoint `/api/assistant-capabilities` anadido como matriz viva de capacidades: cruza grupos HRI, acciones ROS, perfiles `SIMULATION/HARDWARE` y affordances por objeto,
+- smoke rapido `scripts/smoke_hri_baseline.sh` anadido para congelar la base HRI sin arrancar Gazebo/Docker: valida contrato, grafo formal, capacidades, dialogo y bloqueo de hardware seguro,
+- `scripts/smoke_hri_baseline.sh` ahora imprime progreso por paso, duracion, timeout configurable con `TFG_SMOKE_STEP_TIMEOUT` y logs bajo `var/baseline_smoke/`, evitando smokes silenciosos o aparentemente colgados,
+- `recomiendame una tarea` ya responde segun perfil activo: en simulacion propone tareas visuales/Nav2 y en `HARDWARE_SAFE_LAB` recomienda solo observabilidad, snapshot, rosbag y parada,
+- `config/hri/proactive_assistant_graph.json` ya expone los estados formales del supergrafo HRI (`asking_goal`, `understanding_task`, `object_reached`, `recovering`, `emergency_stopped`, etc.) con alias a los estados operativos estables y un `formal_state_model` validado por tests,
+- el dialogo ya distingue preguntas de capacidades y recomendaciones sobre objetos concretos: `que hago con la botella` usa affordances de botella y no cae en recomendacion generica,
+- `/api/dialogue-turn`, `/api/dialogue-state` y la UI muestran `formal_state` ademas de `graph_node`, separando estado HRI defendible de nodo operativo interno,
+- la memoria corta de sesion ya permite seguimientos pronominales seguros: `busca la botella verde` + `empujala` conserva objeto y bloquea por affordance,
+- la ontologia HRI ahora incluye zonas semanticas (`safe_zone`, `charging_station`, `inspection_zone`) con affordances propias y tests,
+- anadido `scripts/smoke_hri_contract_integrity.sh` para auditar ejemplos de voz, perfiles por modo, grupos cerrados y affordances del grafo HRI,
+- anadido `scripts/smoke_hri_dialogue_scenarios.sh` para validar flujos multi-turno del orquestador por grafo sin usar LLM real,
+- anadido `scripts/smoke_hri_dialogue_handoff.sh` para validar candidato conversacional, confirmacion explicita, consumo anti-replay y bloqueo de movimiento en `HARDWARE_SAFE_LAB`,
+- el grafo HRI ya declara contratiempos cerrados (`marker_not_visible`, `zone_occupied`, `object_unreachable`, `low_perception_confidence`, `emergency_or_user_discomfort`) y el dialogo los transforma en bloqueos explicados con alternativas seguras,
+- `emergency_or_user_discomfort` activa `safety_lock` persistente en la sesion: nuevas ordenes fisicas quedan rechazadas hasta `cancela`, `reinicia conversacion` o consulta de estado/parada de solo lectura,
+- `/api/dialogue-turn` y `/api/dialogue-state` exponen `next_step_options`: opciones estructuradas de siguiente paso con `id`, tipo, frase cargable, estado habilitado y motivo, para que la UI guie sin interpretar texto libre,
+- el dialogo entiende peticiones de alternativas (`que alternativas seguras tengo`, `que puedo hacer ahora`) y responde con opciones seguras segun objeto activo o bloqueo de emergencia,
+- la sesion HRI ya mantiene `active_task` y `recent_tasks`: una tarea como `busca la botella verde` queda viva, un seguimiento como `empujala` reutiliza el contexto y un `cancela` cierra la tarea como `cancelled`,
+- cada turno expone `semantic_frame`: frame cerrado con intencion, objeto, accion solicitada, si requiere movimiento/contacto/percepcion, riesgo y contrato de ejecucion; esto permite explicar que el runtime no depende de un LLM controlador,
+- `/api/hri-contract-audit` expone una auditoria viva de acciones por matriz completa de perfiles (`simulation`, `lab_safe`, `lab_micro`, `lab_mapped`, `lab_arm`, `lab_full`), matriz de affordances por objeto y cobertura de ejemplos/perfiles,
+- la auditoria HRI ya cubre tambien los grupos cerrados del grafo (`conversation`, `read_only`, `base_motion`, `perception`, `manipulation`, `safety`) y detecta referencias fantasma,
+- `/api/lab-interaction-kit` expone el kit fisico portable recomendado para laboratorio real: objetos, clase HRI, fase de uso, comandos de voz, acciones iniciales y acciones futuras tras validacion,
+- `/api/lab-session-checklist` expone la sesion Go2 real guiada por fases: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento habilitable con flag,
+- `/api/lab-day-brief` expone el guion compacto de sesion: comandos de lanzamiento, discurso para profesores, limites duros y primera bateria de frases de voz,
+- `/api/lab-voice-cheatsheet` separa frases seguras de laboratorio, frases reconocidas pero bloqueadas y frases solo de simulacion para no mezclar perfiles durante la sesion real,
+- `/api/project-framing` expone el reencuadre formal del TFG: asistente HRI generalista, tesis tecnica, argumento para profesores y frontera entre dialogo/control/ejecucion,
+- `/api/runtime-contract` expone la inyeccion sim-to-real activa: runtime seleccionado, frontera de seguridad, interfaces ROS mock/Go2 y requisitos pendientes antes de habilitar micro-movimientos reales,
+- `/api/semantic-frame-schema` expone el JSON Schema estricto y versionado del router offline; `smoke_hri_semantic_schema.sh` valida frames de conversacion, objetos, contingencia, micro-movimiento simulado y bloqueo hardware seguro sin dependencia externa,
+- `/api/hri-contract-audit` calcula una matriz de readiness cerrada: exige cobertura por playbook para todas las clases de objeto y contingencias, perfiles para cada accion, ejemplos de voz y grupos HRI sin referencias colgantes; `smoke_hri_coverage_matrix.sh` deja evidencia repetible,
+- `tools/export_hri_contract_audit.py --check` exporta esa auditoria sin GUI ni ROS a `var/reports/hri_contract_audit/latest.json` y `latest.md`; el smoke de cobertura la ejecuta para dejar evidencia humana y maquina-legible de acciones, perfiles, objetos y bloqueos,
+- `DialogueManager` limita sesiones activas, caduca contexto inactivo y candidatos antiguos, conserva locks de seguridad hasta reset explicito y expone telemetria agregada en `/api/dialogue-session-health`; `smoke_hri_session_lifecycle.sh` valida la politica sin robot,
+- `config/hri/non_expert_utterance_corpus.json` separa evaluacion linguistica de playbooks funcionales; `smoke_hri_utterance_eval.sh` exige tasa `1.0` y genera un informe JSON fuera del repo,
+- `validate_hri_offline_release.sh` agrupa contratos JSON, `git diff --check`, suite Python, baseline HRI y TTS en un unico gate sin robot ni GUI; deja logs y resumen JSON/TXT bajo `var/hri_offline_release/`,
+- `validate_hri_offline_release.sh` ya no lanza `pytest tests -q` a ciegas: usa scope rapido por defecto, salida `-vv`, `--maxfail=1`, `--durations=20`, `TFG_RELEASE_PYTEST_TIMEOUT`, `TFG_RELEASE_STEP_TIMEOUT` y latido configurable con `TFG_RELEASE_HEARTBEAT_SECONDS` para evitar ejecuciones silenciosas o colgadas; `TFG_RELEASE_PYTEST_SCOPE=all` queda disponible para auditoria completa,
+- `run_voice_nav2_demo.sh` compara la huella del codigo fuente con el label `io.tfg.source-fingerprint` de `tfg/robot-release:local`; reconstruye automaticamente el gateway si la imagen falta o esta obsoleta y evita respuestas ROS parciales por reutilizar contratos antiguos,
+- el rebuild automatico diario reutiliza `tfg/robot-app-dev:local` mediante `build_docker_stack.sh --release-only`, conserva el fallback a cadena completa en instalacion fria y publica latidos configurables mientras Docker trabaja,
+- `.dockerignore` excluye credenciales locales (`.env`, claves y secretos) y metadatos privados de agentes del contexto Docker release,
+- los tests del gateway quedan forzados por defecto a modo offline (`VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0`); `test_voice_gateway_api.py` completo se ha medido en Windows con 61 tests en ~4 s, evitando ejecuciones de 40+ min por heredar modo ROS,
+- `go2_lab_day.sh session` exige el gate HRI offline antes de preflight Ethernet/CycloneDDS, readiness real read-only y panel seguro; `run_go2_lab_safe_voice.sh` tambien lo ejecuta por defecto si se invoca directamente,
+- `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
+- `scripts/smoke_lab_voice_cheatsheet.sh` valida que las frases de laboratorio seguro, bloqueadas y solo-simulacion siguen alineadas con el parser y `SafetySupervisor`,
+- `scripts/smoke_runtime_contract.sh` valida sin robot los perfiles `SIMULATION`, `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y `HARDWARE_FULL_LAB`; los perfiles finales se pueden activar por flags o directamente con `TFG_TARGET_MODE=HARDWARE_FULL_LAB`, y el runtime acepta comandos auditados sin enviar hardware por defecto,
+- `UnitreeRealRuntime` blinda tambien el salto de `audit_log` a `ros2_topic`: exige `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, `TFG_GO2_GATE_REPORT_PATH` con todos los gates fisicos en `PASS` y el bridge fijo `/tfg/go2/high_level_command`; rechaza topics vendor directos,
+- `HARDWARE_FULL_LAB` arma capacidades finales para sesiones supervisadas, pero el `SafetySupervisor` sigue exigiendo confirmacion humana para movimiento base real incluso cuando la distancia sea corta y pase los limites de simulacion,
+- el contrato ROS `SubmitHighLevelCommand` transporta `confirmation_count` y los resultados devuelven `required_confirmations`/`confirmations_provided`; el brazo real requiere doble confirmacion y una unica confirmacion queda pendiente por politica,
+- la zona real inicial del Go2 pasa a un geofence manual de unos 3 x 3 m, con subzona central de 1.2 x 1.2 m para los primeros micro-movimientos; si el laboratorio permite mas espacio, se mide y se actualiza el mapa/geofence antes de activar navegacion real,
+- `scripts/go2_lab_day.sh` unifica la jornada real en subcomandos seguros: `prepare`, `rehearsal`, `assets`, `preflight`, `static-readiness`, `voice`, `session`, `status` y `stop`,
+- las recomendaciones proactivas (`que puedes hacer`, `recomiendame una tarea`) ya priorizan objetos simples del kit portable (`cubo blando`, `pelota`, `cono`) frente a tareas amplias de simulacion,
+- las referencias ambiguas (`eso`, `alli`, `cogelo`, `haz algo con eso`) ya pasan a clarificacion segura antes de cualquier accion fisica: el asistente pide objeto/color/marcador/zona y ofrece foto o etiqueta,
+- la ontologia HRI incluye `tool/herramienta` para objetos duros o cortantes: inspeccion/foto si, uso/agarre/empuje no hasta validar D1/MoveIt,
+- la ontologia HRI ya cubre un kit portable para laboratorio de robotica, sin asumir equipamiento especial del aula: `ball`, `soft_object`, `cone`, `bottle`, `cup`, `box`, `tool`, `marker`, `person` y `unknown`,
+- `soft_object` permite un candidato de empuje suave acotado como futura micro-interaccion real, mientras `cup`, `bottle`, `cone`, `tool` y `tray` bloquean contacto o desplazamiento por fragilidad, referencia visual, herramienta o carga inestable,
+- anadidas contingencias cerradas `object_fallen` y `spill_risk`: el asistente bloquea movimiento/contacto y propone foto, marcador, parada o alternativa segura,
+- anadido `config/hri/dialogue_playbooks.json` como banco ejecutable de conversaciones esperadas para usuarios no expertos; cubre capacidades, botella, pelota, boton, caja, objeto desconocido, zonas, confirmacion/cancelacion, parada, contratiempos y perfil hardware seguro,
+- los playbooks HRI cubren todas las clases de objeto declaradas en el grafo (`bottle`, `ball`, `marker`, `button`, `box`, `person`, `obstacle`, `unknown`, `charging_station`, `safe_zone`, `inspection_zone`) con al menos un turno ejecutable,
+- `/api/dialogue-playbooks` expone ese banco para que la interfaz o herramientas de presentacion puedan listar conversaciones soportadas sin leer archivos internos,
+- la consola `/demo` muestra las conversaciones probadas y permite cargar la primera frase de cada playbook en el flujo de previsualizacion,
+- `/demo` incorpora salida hablada local mediante TTS del navegador: la respuesta proactiva puede reproducirse por el altavoz del PC sin API externa ni uso del robot,
+- `/demo` incorpora modo presentacion local para compartir pantalla con menos ruido: conserva voz, decision, seguridad, runtime, capacidades y comandos criticos,
+- `/demo` incorpora selector visible de perfil (`SIMULATION`, `LAB_SAFE`, `LAB_MICRO`, `HARDWARE`) como filtro/lectura operativa; no cambia variables de entorno ni habilita hardware por si mismo,
+- roadmap final del nuevo enfoque versionado en `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
+- documento `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` preparado para explicar a profesores como el robot parece inteligente manteniendo acciones cerradas y auditables,
+- repositorio publico endurecido para revision externa: `.gitignore` bloquea tooling privado de IA/caches locales, `AGENTS.md` deja de formar parte del arbol versionado y `scripts/audit_public_repo.sh` queda como auditoria previa a invitar profesores,
+- nuevos iconos de escritorio de laboratorio: `TFG Go2 Lab Voz Segura` y `TFG Go2 Lab STOP`,
+- icono V2 adicional `V2 21 Go2 Static Readiness` para ejecutar la auditoria estatica sin movimiento desde el escritorio Ubuntu,
+- preempcion segura en el adaptador: una orden manual o un nuevo objetivo cancela el objetivo Nav2 incompatible antes de ejecutarse,
+- backend ASR opcional `openai` mediante `VOICE_GATEWAY_TRANSCRIBER=openai`,
+- salida hablada del asistente preparada con fallback de navegador y backend local Piper (`VOICE_GATEWAY_TTS_BACKEND=piper`) como opcion recomendada offline,
+- backend ASR local `faster-whisper` mediante `--backend whisper`; el backend `mock` queda para texto/smokes y la interfaz indica que no transcribe el microfono,
+- campanas mock versionadas,
+- campania `professor_voice_demo` para reunion sin robot,
+- campania `professor_visual_demo_text` para validar backends no mock sin audio sintetico,
+- contrato de acciones de voz/simulacion en `/api/action-contract`,
+- acciones nuevas: `patrol_hazardous_zones`, `emergency_abort_to_safe_zone`, `inspect_hazard_zone`, `go_to_charging_station`, `explore_environment`, `find_visual_target` y `report_status`,
+- catalogo publico de acciones en `docs/usuario/19_Catalogo_acciones_HRI.md`,
+- adaptador visible `turtlebot_hri_adapter`: HRI ejecutada -> `/cmd_vel` o Nav2 `NavigateToPose`,
+- `TaskManager` desacoplado mediante `HardwareRuntime`,
+- `validate_repo` y `validate_ghcr_release`,
+- `inventory_tfg_stack`, `doctor_tfg_host` y `collect_diagnostics`,
+- bundles `var/diagnostics/bundles/latest.zip`,
+- `source_ros_env.sh` y helpers `rosbag2`,
+- `tfg_ubuntu_workstation.sh setup|validate|smoke|all`,
+- `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
+- `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
+- `preflight_go2_ethernet.sh`,
+- `configure_ros_sim_network.sh` y `doctor_gazebo_factory_service.sh`,
+- tutorial completo de Ubuntu 22.04 Desktop nativo,
+- guia de base fria y migracion,
+- guia diaria de ROS, Gazebo y `rosbag2`,
+- guia separada de Windows + WSL2,
+- arbol comun separado de `PRIVADO/`.
 
-- `validate_ghcr_release` sigue bloqueado mientras el cliente local no tenga `read:packages` o `stable` no quede pública
-- el perfil `hw-release` sigue pendiente de homologación en Ubuntu 22.04 nativo
-- falta la validación con `Go2W + D1` reales
-- faltan contratos finales con visión, brazo y orquestación externa
+## No cerrado todavia
 
-## Observaciones técnicas
+- DDS real de laboratorio,
+- mapa real del laboratorio y geofence fisico medido,
+- adaptador de movimiento Unitree real homologado,
+- canal de parada hardware real validado con el profesor,
+- validacion visual final de GUI/GPU en la maquina que se vaya a usar en la presentacion,
+- Tailscale autenticado si no se proporciona `TAILSCALE_AUTHKEY`,
+- `run_hw_release.sh`,
+- adaptadores reales `Go2W` y `D1`,
+- contratos finales externos.
 
-- `robot-release` sigue cerca de `robot-app-dev` en tamaño y puede optimizarse en una fase posterior
+## Evidencia de validacion de simulacion
+
+Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
+
+- `doctor_bootstrap_ready.sh`: `PASS`.
+- `doctor_ubuntu_robotics_tools.sh`: `PASS` con checks graficos en `SKIP` por sesion SSH.
+- `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
+- `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
+- `run_voice_nav2_demo.sh --backend whisper --headless --no-browser`: `PASS`; Gazebo, TurtleBot, Nav2, escenario/mapa semanticos alineados, topics visuales y gateway HTTP arrancados con ASR local. Ultimo log validado: `var/voice_nav2_demo/20260527-005336`.
+- `/api/audio-preview` con audio WAV real: `PASS`; backend `faster_whisper` transcribio `Front. Center.`. La frase por microfono se valida visualmente desde el escritorio.
+- `/api/action-contract`: `PASS`; contrato HTTP expone 23 acciones auditadas, politica de seguridad, perfiles sim/lab y endpoint de parada extrema.
+- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.521 m` medidos por `/odom`.
+- `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, preempcion con retorno a zona segura y recogida ArUco mock completadas. Navegacion nominal medida: `1.616 m`.
+- `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS, con reset fisico a zona segura antes de percepcion mock y objetivo visual amarillo completado.
+- `smoke_tfg_semantic_world.sh`: `PASS`; 8 estaciones, 7 obstaculos, 4 objetos
+  interactuables SDF locales sin mallas externas y perimetro fisico alineado
+  con el geofence generables sin GUI.
+- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario con retorno medido, objetivo fuera de limite bloqueado, objetivo encerrado fallando limpiamente, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260527-005729-stress`.
+- ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
+
+La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo y el uso del microfono deben hacerse en el escritorio Ubuntu mediante `V2 00 Lanzar demo Voz real`.
+
+Para la sesion con robot real sin mapa, la ruta preparada es `TFG Go2 Lab Voz Segura`: valida voz, contrato, camara y observabilidad, pero bloquea cualquier movimiento real hasta que exista contrato Unitree/parada/mapa.
+
+Antes de esa sesion, la ruta estatica recomendada es `./scripts/go2_lab_static_readiness.sh --interface enp2s0`. Su aceptacion no exige que todos los topicos existan: exige que el host use CycloneDDS, no tenga `ROS_LOCALHOST_ONLY=1`, deje evidencia de lo exportado por el Go2 y no publique movimiento real.
+- `config/lab/go2_real_adapter_contract.json` formaliza la frontera fisica: solo lectura por defecto, canales candidatos sin publicar directamente, perfiles reales con flags explicitos y gates presenciales obligatorios; `validate_go2_real_adapter_contract.sh` impide activar un puente no revisado,
+- `go2_lab_static_readiness.sh` consume ese manifiesto como fuente unica para inspeccionar observabilidad y candidatos de control; no conserva listas Bash paralelas ni publica en el Go2,
+- `go2_lab_gate_evidence.sh` registra sesiones presenciales append-only y exige testigo + ruta existente para cualquier `PASS`; sus informes nunca habilitan publishers ni movimiento,
+- `record_go2_lab_observability.sh` construye la bag real desde los topicos visibles de solo lectura del manifiesto; excluye candidatos de control por construccion y ofrece `--dry-run`,
+- `go2_physical_stop_protocol.json` formaliza tres capas de parada y deja claro que aborto UI/script host no equivale a E-stop fisico; su checklist no publica ROS ni activa control,
+- `go2_lab_readiness_report.sh` genera un informe unico de readiness Go2 que combina contrato protegido, protocolo de parada, gates, sesiones y bloqueo explicito de movimiento fisico,
+- `config/hri/project_phase_matrix.json` deja auditado el cierre offline del HRI y mantiene las fases fisicas como `BLOCKED_PHYSICAL` hasta evidencia presencial,
+- `config/hri/non_expert_user_study_protocol.json` y `prepare_hri_user_study_pack.sh` dejan lista la evaluacion de usuarios no expertos sin robot fisico ni movimiento real,
+- `tools/analyze_hri_user_study.py` convierte resultados anonimos del estudio en metricas y umbrales reproducibles para la memoria final,
+- `docs/entrega/` contiene indice de memoria, contribuciones con evidencias y guion de defensa; `audit_final_delivery_pack.sh` lo valida dentro del baseline,
+- `docs/entrega/03_Diagramas_arquitectura_HRI.md` deja cerrada la explicacion visual de la arquitectura: flujo de voz a ROS, supergrafo de estados, frontera sim-to-real, `LLM opcional` y bloqueo `physical_motion_allowed=false`,
+- `docs/entrega/04_Cierre_simulacion_sin_robot.md` declara cerrada la fase sin robot real con evidencia actual: release offline `20260531-130114`, demo headless `20260531-130331` y rosbag stress `20260531-130742-stress`,
+- `scripts/README.md`, `docs/governance/09_script_catalog_and_layout.md` y `audit_repository_structure.sh` documentan la organizacion de scripts y evitan mover rutas publicas sin wrappers de compatibilidad,

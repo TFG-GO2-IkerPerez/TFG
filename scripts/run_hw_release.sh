@@ -14,7 +14,7 @@ tag="${1:-${TFG_RELEASE_TAG:-stable}}"
 export TFG_RELEASE_IMAGE="${TFG_RELEASE_IMAGE:-${namespace}/robot-release:${tag}}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-1}"
 
-"$repo_root/scripts/pull_ghcr_images.sh" "$tag"
+bash "$repo_root/scripts/pull_ghcr_images.sh" "$tag"
 docker compose -f "$compose_file" --profile hw-release up -d ros-hw-release voice-gateway-hw-release
 docker compose -f "$compose_file" ps
 

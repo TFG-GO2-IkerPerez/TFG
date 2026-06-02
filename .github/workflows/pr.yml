@@ -16,7 +16,7 @@ jobs:
       TFG_REPO_ROOT: ${{ github.workspace }}
       PYTHONPATH: ${{ github.workspace }}/ros2_ws/src/core/intent_parser:${{ github.workspace }}/ros2_ws/src/core/safety_supervisor:${{ github.workspace }}/ros2_ws/src/mocks/mock_hw:${{ github.workspace }}/ros2_ws/src/core/task_manager:${{ github.workspace }}/ros2_ws/src/apps/voice_gateway
       VOICE_GATEWAY_TRANSCRIBER: mock
-      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
+      VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 0
       SOURCE_REPO_URL: https://github.com/${{ github.repository }}
       VCS_REF: ${{ github.sha }}
       VERSION_TAG: pr-${{ github.event.pull_request.number }}
@@ -32,7 +32,7 @@ jobs:
       - name: Run pre-commit
         run: pre-commit run --all-files
       - name: Run pytest
-        run: python -m pytest -q
+        run: python -m pytest -ra -vv --maxfail=1 --durations=20
       - name: Compile Python sources
         run: |
           python - <<'PY'

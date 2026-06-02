@@ -17,6 +17,7 @@
         <button id="refresh-status" class="icon-button" type="button" aria-label="Actualizar estado">
           Actualizar
         </button>
+        <a class="icon-button" href="/demo">Demo visual</a>
       </header>
 
       <section class="surface-card status-card" aria-labelledby="status-heading">
@@ -196,6 +197,9 @@
           <button class="quick-action" type="button" data-quick-command="robot, retrocede medio metro">Retrocede 0.5 m</button>
           <button class="quick-action" type="button" data-quick-command="robot, gira 90 grados a la izquierda">Gira 90 izq</button>
           <button class="quick-action" type="button" data-quick-command="robot, gira 90 grados a la derecha">Gira 90 der</button>
+          <button class="quick-action" type="button" data-quick-command="robot, navega a x 1 y 2">Nav x1 y2</button>
+          <button class="quick-action" type="button" data-quick-command="robot, vuelve al origen">Origen</button>
+          <button class="quick-action" type="button" data-quick-command="robot, acercate al marcador aruco 23">Aruco 23</button>
         </div>
       </section>
       <section id="quick-category-panel-arm" class="sheet-panel" role="tabpanel" aria-labelledby="quick-category-arm" hidden>
@@ -210,6 +214,8 @@
         <div class="sheet-grid">
           <button class="quick-action" type="button" data-quick-command="robot, estado">Estado</button>
           <button class="quick-action" type="button" data-quick-command="robot, inspecciona la zona frontal">Inspeccion frontal</button>
+          <button class="quick-action" type="button" data-quick-command="robot, saca una foto">Foto frontal</button>
+          <button class="quick-action" type="button" data-quick-command="robot, inspecciona el marcador 23">Inspeccion ArUco</button>
           <button class="quick-action quick-action-danger" type="button" data-quick-command="robot, stop">STOP</button>
         </div>
       </section>

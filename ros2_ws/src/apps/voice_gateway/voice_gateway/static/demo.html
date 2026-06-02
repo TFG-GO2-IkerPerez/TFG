@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Consola HRI Go2-D1</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/demo.css?v=20260601-console">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="title-block">
+          <p class="eyebrow">TFG Go2-D1</p>
+          <h1>Consola HRI de voz para simulacion y laboratorio</h1>
+          <p class="topbar-copy">La misma logica ROS se usa en simulacion, laboratorio seguro y perfiles reales habilitables por flags; cada accion queda validada, explicada y auditada antes de tocar runtime.</p>
+        </div>
+        <div class="system-status" aria-live="polite">
+          <span id="demo-health">Gateway...</span>
+          <span id="demo-asr">ASR...</span>
+          <span id="demo-mode">Modo...</span>
+          <span id="mic-value">Micro...</span>
+          <span id="profile-value">Perfil...</span>
+        </div>
+      </header>
+
+      <section class="pipeline" aria-label="Flujo HRI">
+        <div class="pipeline-step" data-stage="audio"><span>1</span><strong>Voz</strong><small>entrada</small></div>
+        <div class="pipeline-step" data-stage="asr"><span>2</span><strong>Texto</strong><small>ASR</small></div>
+        <div class="pipeline-step" data-stage="intent"><span>3</span><strong>Intencion</strong><small>parser</small></div>
+        <div class="pipeline-step" data-stage="safety"><span>4</span><strong>Seguridad</strong><small>policy</small></div>
+        <div class="pipeline-step" data-stage="confirm"><span>5</span><strong>Confirmar</strong><small>humano</small></div>
+        <div class="pipeline-step" data-stage="runtime"><span>6</span><strong>ROS</strong><small>Nav2</small></div>
+      </section>
+
+      <section class="mode-selector" aria-label="Selector de perfil operativo">
+        <button type="button" data-mode-option="SIMULATION">
+          <strong>SIMULATION</strong>
+          <span>Gazebo, Nav2, RViz y mocks ROS</span>
+        </button>
+        <button type="button" data-mode-option="HARDWARE_SAFE_LAB">
+          <strong>LAB_SAFE</strong>
+          <span>Go2 real en lectura y parada logica</span>
+        </button>
+        <button type="button" data-mode-option="HARDWARE_MICRO_LAB">
+          <strong>LAB_MICRO</strong>
+          <span>movimiento minimo con flag presencial</span>
+        </button>
+        <button type="button" data-mode-option="HARDWARE_FULL_LAB">
+          <strong>HARDWARE</strong>
+          <span>perfil final auditado, no automatico</span>
+        </button>
+      </section>
+
+      <section class="workspace">
+        <section class="voice-console" aria-labelledby="voice-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Control principal</p>
+              <h2 id="voice-title">Orden interpretada antes de tocar ROS</h2>
+            </div>
+            <div class="toolbar">
+              <button id="hard-stop-button" class="hard-stop-button" type="button">PARADA EXTREMA</button>
+              <button id="abort-button" class="danger-button" type="button">Abort a zona segura</button>
+              <button id="presentation-mode-button" class="ghost-button" type="button">Modo presentacion</button>
+              <button id="refresh-button" class="ghost-button" type="button">Actualizar estado</button>
+              <button id="clear-button" class="ghost-button" type="button">Limpiar</button>
+            </div>
+          </div>
+
+          <div class="control-grid">
+            <button id="record-button" class="record-button" type="button">
+              Mantener pulsado y hablar
+              <span>Primero transcribe y previsualiza. La ejecucion requiere confirmacion.</span>
+            </button>
+
+            <form id="text-form" class="text-form">
+              <label for="text-command">Comando reconocido o corregido</label>
+              <div class="text-row">
+                <textarea id="text-command" rows="4">robot, navega a x 1 y 2</textarea>
+                <button id="preview-button" type="submit">Previsualizar</button>
+              </div>
+            </form>
+          </div>
+
+          <p id="recording-status" class="status-line">Usa el navegador abierto en Ubuntu con <code>http://127.0.0.1:8000/demo</code>.</p>
+          <p id="asr-notice" class="asr-notice" hidden></p>
+
+          <div class="decision-panel" aria-live="polite">
+            <article class="decision-main">
+              <span>Texto reconocido</span>
+              <strong id="transcript-value">Sin entrada.</strong>
+            </article>
+            <article>
+              <span>Accion</span>
+              <strong id="intent-value">-</strong>
+            </article>
+            <article>
+              <span>Parametros</span>
+              <strong id="params-value">-</strong>
+            </article>
+            <article>
+              <span>Seguridad</span>
+              <strong id="safety-value">-</strong>
+            </article>
+            <article class="decision-main">
+              <span>Respuesta proactiva</span>
+              <strong id="dialogue-response-value">Esperando tarea.</strong>
+            </article>
+            <article>
+              <span>Estado dialogo</span>
+              <strong id="dialogue-state-value">idle</strong>
+            </article>
+            <article class="decision-main">
+              <span>Frame semantico cerrado</span>
+              <strong id="semantic-frame-value">sin interpretacion</strong>
+            </article>
+            <article class="safety-lock-card">
+              <span>Bloqueo sesion</span>
+              <strong id="dialogue-safety-lock-value">sin bloqueo activo</strong>
+            </article>
+            <article>
+              <span>Opciones sugeridas</span>
+              <strong id="dialogue-options-value">-</strong>
+            </article>
+          </div>
+
+          <div class="speech-controls" aria-label="Salida hablada del asistente">
+            <label class="speech-toggle">
+              <input id="assistant-speech-toggle" type="checkbox" checked>
+              <span>Voz del asistente por altavoz local</span>
+            </label>
+            <button id="assistant-speech-button" class="ghost-button" type="button">Repetir respuesta</button>
+            <span id="assistant-speech-status">Comprobando Piper local / navegador...</span>
+          </div>
+
+          <div class="execution-row">
+            <button id="execute-button" class="execute-button" type="button" disabled>Confirmar y ejecutar en simulacion</button>
+            <p id="execution-status" class="status-line">En simulacion veras movimiento en Gazebo/RViz2. En laboratorio seguro solo se permiten lectura, estado y parada logica.</p>
+          </div>
+        </section>
+
+        <aside class="side-panel" aria-labelledby="side-title">
+          <div class="side-header">
+            <div>
+              <p class="eyebrow">Perfiles operativos</p>
+              <h2 id="side-title">Que se puede ejecutar ahora</h2>
+            </div>
+            <span id="outcome-badge" class="outcome-badge">esperando</span>
+          </div>
+
+          <div class="run-state">
+            <div><strong>SIMULATION</strong><span>Movimiento real en Gazebo/Nav2, vision y D1 como mocks ROS sustituibles.</span></div>
+            <div><strong>HARDWARE_SAFE_LAB</strong><span>Go2 real sin mapa: voz, estado, camara, rosbag y parada logica; movimiento desactivado por defecto.</span></div>
+            <div><strong>HARDWARE_MICRO_LAB</strong><span>20 cm, 10 cm atras y 15 grados si arrancas con <code>TFG_GO2_REAL_MOTION_ENABLE=1</code>.</span></div>
+            <div><strong>HARDWARE_MAPPED/ARM/FULL</strong><span>Navegacion y D1 reales quedan implementados por perfil explicito, con confirmacion y auditoria.</span></div>
+            <div><strong>Regla base</strong><span>No se mezclan rutas grandes de simulacion con pruebas reales del laboratorio.</span></div>
+          </div>
+
+          <details class="foldout presentation-critical" open>
+            <summary>Perfil runtime actual</summary>
+            <div id="runtime-contract-list" class="lab-plan-list">
+              <p class="status-line">Cargando contrato runtime...</p>
+            </div>
+          </details>
+
+          <details class="foldout presentation-critical" open>
+            <summary>Capacidades del asistente</summary>
+            <div id="assistant-capabilities-list" class="capability-list">
+              <p class="status-line">Cargando capacidades cerradas...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Enfoque del TFG</summary>
+            <div id="project-framing-list" class="lab-plan-list">
+              <p class="status-line">Cargando reencuadre HRI...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Plan de laboratorio real</summary>
+            <div id="lab-plan-list" class="lab-plan-list">
+              <p class="status-line">Cargando perfil de laboratorio...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Resumen sesion laboratorio</summary>
+            <div id="lab-day-brief-list" class="lab-plan-list">
+              <p class="status-line">Cargando guion operativo...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Frases por perfil</summary>
+            <div id="lab-voice-cheatsheet-list" class="lab-plan-list">
+              <p class="status-line">Cargando frases seguras...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Kit portable de interaccion</summary>
+            <div id="lab-kit-list" class="lab-plan-list">
+              <p class="status-line">Cargando objetos recomendados...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Checklist sesion Go2 real</summary>
+            <div id="lab-session-list" class="lab-plan-list">
+              <p class="status-line">Cargando checklist seguro...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Entorno conocido por HRI</summary>
+            <div id="environment-list" class="environment-list">
+              <p class="status-line">Cargando zonas...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Conversaciones probadas</summary>
+            <div id="dialogue-playbooks-list" class="playbook-list">
+              <p class="status-line">Cargando playbooks HRI...</p>
+            </div>
+          </details>
+
+          <details class="foldout" open>
+            <summary>Herramientas de reunion y laboratorio</summary>
+            <div class="tool-list">
+              <article>
+                <strong>Iconos V2 del escritorio</strong>
+                <span>Abre <code>V2 00 Lanzar demo Voz real</code> para usar el microfono.</span>
+              </article>
+              <article>
+                <strong>V2 02 Abrir RViz demo</strong>
+                <span>Mapa, TF, Nav2, trayectoria, estaciones, camaras y D1 mock.</span>
+              </article>
+              <article>
+                <strong>V2 03 Abrir Gazebo cliente</strong>
+                <span>Vista 3D del mundo con TurtleBot3 y obstaculos fisicos.</span>
+              </article>
+              <article>
+                <strong>V2 05 PARADA EXTREMA</strong>
+                <span>El mismo canal del boton rojo: stop directo sin ruta posterior.</span>
+              </article>
+              <article>
+                <strong>V2 14 Regenerar mundo/mapa</strong>
+                <span>Ejecuta el generador determinista SDF + mapa semantico.</span>
+              </article>
+              <article>
+                <strong>TFG Go2 Lab Voz Segura</strong>
+                <span>Usalo manana con el Go2: mismo panel, movimiento real bloqueado.</span>
+              </article>
+              <article>
+                <strong>V2 19 Go2 Assets laboratorio</strong>
+                <span>Genera marcadores fisicos 23/32/40 y checklist de pruebas seguras.</span>
+              </article>
+              <article>
+                <strong>Grafo asistente proactivo</strong>
+                <span>Contrato cerrado de dialogo, objetos y reacciones: <code>/api/assistant-graph</code>.</span>
+              </article>
+            </div>
+          </details>
+
+          <details class="foldout presentation-critical" open>
+            <summary>Comandos de demostracion</summary>
+            <div class="example-list">
+              <p class="example-category">Laboratorio seguro manana</p>
+              <button data-command="robot, estado">estado</button>
+              <button data-command="robot, saca una foto">saca foto</button>
+              <button data-command="robot, captura camara externa">captura camara externa</button>
+              <button data-command="robot para">parada</button>
+              <button data-command="robot, aborta emergencia a zona segura">abort seguro</button>
+              <p class="example-category">Micro-movimiento reconocido pero bloqueado</p>
+              <button data-command="robot, avanza 20 centimetros">avanza 20 cm</button>
+              <button data-command="robot, gira izquierda 15 grados">gira 15 grados</button>
+              <button data-command="robot, prepara brazo">prepara brazo</button>
+              <p class="example-category">Simulacion Gazebo/Nav2</p>
+              <button data-command="robot, avanza medio metro">avanza medio metro</button>
+              <button data-command="robot, ve a la zona de inspeccion">ve a zona inspeccion</button>
+              <button data-command="robot, patrulla la ruta de inspeccion">patrulla inspeccion</button>
+              <button data-command="robot, ve a la estacion de carga">ve a carga</button>
+              <button data-command="robot, ve al punto 32">ve a punto 32</button>
+              <button data-command="robot, explora el laboratorio">explora laboratorio</button>
+              <button data-command="robot, vuelve al origen">vuelve al origen</button>
+              <p class="example-category">Zonas de riesgo y obstaculos</p>
+              <button data-command="robot, patrulla las zonas peligrosas">patrulla riesgo</button>
+              <button data-command="robot, inspecciona el vertido peligroso">inspecciona vertido</button>
+              <button data-command="robot, ve a la zona de vertido">ve a vertido</button>
+              <button data-command="robot, navega a x 3.5 y 0">test geofence bloqueado</button>
+              <p class="example-category">Percepcion y brazo mock</p>
+              <button data-command="robot, busca el punto amarillo">busca punto amarillo</button>
+              <button data-command="robot, acercate al marcador aruco 23">acercate a ArUco 23</button>
+              <button data-command="robot, inspecciona el marcador aruco 23">inspecciona marcador</button>
+              <button data-command="robot, recoge la muestra del marcador aruco 23">recoge muestra</button>
+              <p class="example-category">Control seguro</p>
+              <button id="hard-stop-example" class="hard-stop-inline" type="button">parada extrema directa</button>
+            </div>
+          </details>
+
+          <details class="foldout">
+            <summary>Enlaces tecnicos</summary>
+            <div class="links">
+              <a href="/api/action-contract" target="_blank" rel="noreferrer">Contrato</a>
+              <a href="/api/project-framing" target="_blank" rel="noreferrer">Enfoque</a>
+              <a href="/api/hri-contract-audit" target="_blank" rel="noreferrer">Auditoria HRI</a>
+              <a href="/api/lab-interaction-kit" target="_blank" rel="noreferrer">Kit laboratorio</a>
+              <a href="/api/lab-session-checklist" target="_blank" rel="noreferrer">Checklist Go2</a>
+              <a href="/api/lab-day-brief" target="_blank" rel="noreferrer">Brief laboratorio</a>
+              <a href="/api/lab-voice-cheatsheet" target="_blank" rel="noreferrer">Frases lab</a>
+              <a href="/api/assistant-graph" target="_blank" rel="noreferrer">Grafo asistente</a>
+              <a href="/api/assistant-capabilities" target="_blank" rel="noreferrer">Capacidades</a>
+              <a href="/api/dialogue-playbooks" target="_blank" rel="noreferrer">Playbooks</a>
+              <a href="/api/activity/recent" target="_blank" rel="noreferrer">Actividad</a>
+              <a href="/api/diagnostics/summary" target="_blank" rel="noreferrer">Diagnostico</a>
+              <a href="/api/status" target="_blank" rel="noreferrer">Estado runtime</a>
+            </div>
+          </details>
+
+          <details class="foldout">
+            <summary>Checklist si no se mueve</summary>
+            <ol class="checklist">
+              <li>Ejecuta <code>./scripts/smoke_voice_nav2_motion.sh</code>.</li>
+              <li>Ejecuta <code>./scripts/smoke_voice_nav2_contract.sh</code> para vision y brazo.</li>
+              <li>Si falla <code>/odom</code>, Gazebo no tiene robot operativo.</li>
+              <li>Si falta suscriptor en <code>/cmd_vel</code>, relanza la demo.</li>
+              <li>Si <code>/odom</code> cambia, ajusta la vista de Gazebo/RViz2.</li>
+              <li>El boton <strong>PARADA EXTREMA</strong> envia <code>/api/emergency-stop</code> y no planifica ruta nueva.</li>
+            </ol>
+          </details>
+        </aside>
+      </section>
+
+      <section class="lower-grid">
+        <details class="foldout activity-panel" open>
+          <summary>Ultimos eventos</summary>
+          <div id="activity-list" class="activity-list">
+            <p class="status-line">Sin eventos cargados.</p>
+          </div>
+        </details>
+
+        <details class="foldout payload-panel">
+          <summary>Ultima respuesta tecnica</summary>
+          <pre id="payload-value">Sin datos todavia.</pre>
+        </details>
+      </section>
+    </main>
+
+    <script src="/static/demo.js?v=20260601-console" defer></script>
+  </body>
+</html>

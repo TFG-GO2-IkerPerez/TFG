@@ -22,6 +22,10 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> None:
     subprocess.run(command, cwd=REPO_ROOT, env=env, check=True)
 
 
+def docker_cli_available() -> bool:
+    return shutil.which("docker") is not None
+
+
 def docker_daemon_available(env: dict[str, str]) -> bool:
     try:
         result = subprocess.run(
@@ -38,12 +42,29 @@ def docker_daemon_available(env: dict[str, str]) -> bool:
     return result.returncode == 0
 
 
+def docker_checks_required(env: dict[str, str]) -> bool:
+    return env.get("TFG_PRE_PUSH_REQUIRE_DOCKER", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 def require_docker_daemon(env: dict[str, str]) -> None:
     if docker_daemon_available(env):
         return
     raise SystemExit(
         "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine "
         "antes de ejecutar el hook pre-push o cualquier smoke de contenedores."
+    )
+
+
+def note_docker_skip(reason: str) -> None:
+    print(
+        "Docker runtime checks omitidos en pre-push local: "
+        f"{reason}. La validacion completa de contenedores queda en GitHub Actions/PR "
+        "o en un entorno local con daemon disponible."
     )
 
 
@@ -112,6 +133,15 @@ def main() -> int:
         env=env,
     )
 
+    if not docker_cli_available():
+        if docker_checks_required(env):
+            raise SystemExit(
+                "No se encontro el CLI de Docker y TFG_PRE_PUSH_REQUIRE_DOCKER=1 exige "
+                "la validacion local de contenedores."
+            )
+        note_docker_skip("no se encontro el CLI de Docker")
+        return 0
+
     run(
         [
             "docker",
@@ -143,7 +173,12 @@ def main() -> int:
         env=env,
     )
 
-    require_docker_daemon(env)
+    if not docker_daemon_available(env):
+        if docker_checks_required(env):
+            require_docker_daemon(env)
+        note_docker_skip("no hay daemon Linux de Docker activo")
+        return 0
+
     ensure_dev_image(env)
     run(
         [

@@ -5,7 +5,9 @@ import subprocess
 import tempfile
 import wave
 from pathlib import Path
+from typing import Any
 
+import httpx
 from pydantic import BaseModel
 
 from .config import GatewaySettings
@@ -44,6 +46,63 @@ class MockTranscriber(BaseTranscriber):
         return TranscriptionResult(backend="mock", transcript=transcript, language="es")
 
 
+class OpenAITranscriber(BaseTranscriber):
+    def __init__(self, settings: GatewaySettings) -> None:
+        if not settings.openai_api_key:
+            raise RuntimeError(
+                "OPENAI_API_KEY no esta configurado. "
+                "Usa VOICE_GATEWAY_TRANSCRIBER=mock o faster_whisper para demo local."
+            )
+        self.settings = settings
+
+    def transcribe(
+        self,
+        audio_bytes: bytes,
+        *,
+        filename: str,
+        mime_type: str,
+        mock_transcript: str | None = None,
+    ) -> TranscriptionResult:
+        if mock_transcript:
+            return TranscriptionResult(
+                backend="openai_mock_override",
+                transcript=mock_transcript,
+                language=self.settings.language,
+            )
+
+        url = f"{self.settings.openai_base_url.rstrip('/')}/audio/transcriptions"
+        headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
+        data = {
+            "model": self.settings.openai_transcribe_model,
+            "language": self.settings.language,
+        }
+        files = {
+            "file": (
+                filename or "voice-command.webm",
+                audio_bytes,
+                mime_type or "application/octet-stream",
+            )
+        }
+
+        try:
+            with httpx.Client(timeout=60.0) as client:
+                response = client.post(url, headers=headers, data=data, files=files)
+                response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"OpenAI transcription failed: {exc}") from exc
+
+        payload: dict[str, Any] = response.json()
+        transcript = str(payload.get("text", "")).strip()
+        if not transcript:
+            raise RuntimeError("OpenAI transcription returned an empty transcript.")
+
+        return TranscriptionResult(
+            backend="openai",
+            transcript=transcript,
+            language=self.settings.language,
+        )
+
+
 class FasterWhisperTranscriber(BaseTranscriber):
     def __init__(self, settings: GatewaySettings) -> None:
         try:
@@ -76,7 +135,12 @@ class FasterWhisperTranscriber(BaseTranscriber):
 
         try:
             segments, info = self.model.transcribe(
-                str(temp_path), language=self.settings.language
+                str(temp_path),
+                language=self.settings.language,
+                beam_size=self.settings.faster_whisper_beam_size,
+                vad_filter=self.settings.faster_whisper_vad_filter,
+                condition_on_previous_text=False,
+                initial_prompt=self.settings.faster_whisper_initial_prompt or None,
             )
             transcript = " ".join(segment.text.strip() for segment in segments).strip()
             return TranscriptionResult(
@@ -172,6 +236,8 @@ class VoskTranscriber(BaseTranscriber):
 
 
 def build_transcriber(settings: GatewaySettings) -> BaseTranscriber:
+    if settings.transcriber_backend in {"openai", "openai_transcribe"}:
+        return OpenAITranscriber(settings)
     if settings.transcriber_backend == "faster_whisper":
         return FasterWhisperTranscriber(settings)
     if settings.transcriber_backend == "vosk":

@@ -1,10 +1,13 @@
 string text
 string source
 bool auto_confirm
+int32 confirmation_count
 ---
 bool accepted
 bool executed
 bool requires_confirmation
+int32 required_confirmations
+int32 confirmations_provided
 string action
 string target
 string normalized_text

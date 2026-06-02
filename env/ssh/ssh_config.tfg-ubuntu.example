@@ -1,0 +1,15 @@
+Host tfg-ubuntu
+  HostName ubuntu-22-04.local
+  User ubuntu-user
+  IdentityFile ~/.ssh/id_ed25519_tfg_ubuntu
+  IdentitiesOnly yes
+  ServerAliveInterval 30
+  ServerAliveCountMax 3
+
+Host tfg-ubuntu-lan
+  HostName 192.168.1.50
+  User ubuntu-user
+  IdentityFile ~/.ssh/id_ed25519_tfg_ubuntu
+  IdentitiesOnly yes
+  ServerAliveInterval 30
+  ServerAliveCountMax 3

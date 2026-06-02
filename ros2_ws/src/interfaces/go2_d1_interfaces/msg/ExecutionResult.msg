@@ -2,6 +2,8 @@ builtin_interfaces/Time stamp
 bool accepted
 bool executed
 bool requires_confirmation
+int32 required_confirmations
+int32 confirmations_provided
 string safety_level
 string reason
 string state_before

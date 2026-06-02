@@ -1,0 +1,77 @@
+{
+  "version": "2026.06.go2-physical-stop-protocol-v2",
+  "status": "DOCUMENTATION_ONLY_NO_COMMANDS",
+  "purpose": "Supervised validation protocol required before implementing or enabling Go2 micro-movement publishers.",
+  "safety_boundary": {
+    "sends_robot_commands": false,
+    "enables_publishers": false,
+    "modifies_robot_cpu": false,
+    "activation_effect": "none"
+  },
+  "stop_layers": [
+    {
+      "id": "vendor_physical_stop",
+      "priority": 1,
+      "kind": "physical",
+      "status": "REQUIRED_SUPERVISED_VALIDATION",
+      "description": "Professor-approved vendor controller or physical stop path available before any software movement test."
+    },
+    {
+      "id": "host_logical_abort",
+      "priority": 2,
+      "kind": "logical_host_only",
+      "status": "IMPLEMENTED_NOT_A_PHYSICAL_STOP",
+      "description": "Stops gateway flow and host visualizers. It must never be presented as a validated physical E-stop."
+    },
+    {
+      "id": "validated_runtime_stop",
+      "priority": 3,
+      "kind": "future_software_adapter",
+      "status": "PENDING_VENDOR_CONTRACT",
+      "description": "Future Unitree adapter stop command. Implement only after vendor contract review and physical-stop validation."
+    }
+  ],
+  "prerequisites": [
+    "professor present",
+    "shared Go2 reserved for supervised test",
+    "marked supervised area around 3 m x 3 m with central 1.2 m x 1.2 m first-test subzone",
+    "vendor physical stop identified and reachable",
+    "rosbag observability active",
+    "no large-route simulation command available in hardware profile"
+  ],
+  "supervised_steps": [
+    {
+      "id": "identify_vendor_stop",
+      "phase": "before_software_motion",
+      "description": "Identify and demonstrate the vendor physical stop path without software movement."
+    },
+    {
+      "id": "confirm_host_abort_scope",
+      "phase": "before_software_motion",
+      "description": "Show that host logical abort clears HRI flow but is not accepted as physical stop evidence."
+    },
+    {
+      "id": "record_readonly_bag",
+      "phase": "before_software_motion",
+      "description": "Capture state, odometry and TF topics using the read-only observability recorder."
+    },
+    {
+      "id": "review_vendor_control_contract",
+      "phase": "before_adapter_implementation",
+      "description": "Review exact Unitree message or SDK contract with professors. Do not infer a publisher from topic names."
+    },
+    {
+      "id": "implement_separate_validated_adapter",
+      "phase": "after_contract_review",
+      "description": "Implement and test a separate guarded micro-movement adapter with conservative limits and repeated stop pulse."
+    }
+  ],
+  "forbidden_actions": [
+    "treat host process stop as physical E-stop",
+    "publish a guessed Unitree command topic",
+    "enable micro-movement from an environment variable alone",
+    "run large Gazebo routes against HARDWARE",
+    "test movement without professor and clear marked area"
+  ],
+  "evidence_gate": "physical_stop_path_validated"
+}

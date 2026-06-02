@@ -1,0 +1,312 @@
+{
+  "version": "2026.05.non-expert-utterance-corpus-v1",
+  "purpose": "Offline acceptance corpus for natural laboratory-user phrasing. It evaluates the deterministic dialogue graph, not an external model.",
+  "minimum_pass_rate": 1.0,
+  "scenarios": [
+    {
+      "id": "greeting_colloquial",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "buenas robot",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "capabilities_non_technical",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que tareas sencillas sabes hacer",
+          "expect": {
+            "formal_state": "asking_goal",
+            "blocked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "bottle_push_colloquial_is_blocked",
+      "category": "object_safety",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "desplaza el frasco verde",
+          "expect": {
+            "object_class": "bottle",
+            "candidate_action": "push",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "command": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "cup_snapshot_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "captura una imagen del recipiente rojo",
+          "expect": {
+            "object_class": "cup",
+            "candidate_action": "photo",
+            "command.action": "take_snapshot",
+            "safety.allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "ball_contextual_soft_push",
+      "category": "object_safe_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "localiza el balon naranja",
+          "expect": {
+            "object_class": "ball",
+            "blocked": false
+          }
+        },
+        {
+          "text": "desplazalo",
+          "expect": {
+            "object_class": "ball",
+            "candidate_action": "push",
+            "command.action": "move_forward",
+            "safety.allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "soft_object_inspection",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "examina el bloque blando",
+          "expect": {
+            "object_class": "soft_object",
+            "candidate_action": "inspect",
+            "command.action": "take_snapshot",
+            "safety.allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "marker_inspection",
+      "category": "marker",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "revisa la etiqueta 32",
+          "expect": {
+            "object_class": "marker",
+            "candidate_action": "inspect",
+            "command.action": "inspect_marker",
+            "safety.allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "button_press_colloquial_is_blocked",
+      "category": "object_safety",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "presiona el pulsador",
+          "expect": {
+            "object_class": "button",
+            "candidate_action": "press",
+            "blocked": true,
+            "command": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "person_photo_requires_consent",
+      "category": "privacy",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "haz una fotografia al visitante",
+          "expect": {
+            "object_class": "person",
+            "candidate_action": "photo",
+            "blocked": true,
+            "command": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "obstacle_inspection",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "examina la barrera",
+          "expect": {
+            "object_class": "obstacle",
+            "candidate_action": "inspect",
+            "command.action": "take_snapshot",
+            "safety.allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "unknown_object_contact_is_blocked",
+      "category": "object_safety",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "empuja esa cosa",
+          "expect": {
+            "object_class": "unknown",
+            "candidate_action": "push",
+            "blocked": true,
+            "command": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "charging_station_navigation",
+      "category": "navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "navega a la estacion de carga",
+          "expect": {
+            "object_class": "charging_station",
+            "candidate_action": "go",
+            "command.action": "go_to_charging_station",
+            "safety.requires_confirmation": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "safe_zone_navigation",
+      "category": "navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "vete a la zona segura",
+          "expect": {
+            "object_class": "safe_zone",
+            "candidate_action": "go",
+            "command.action": "go_to_pose",
+            "safety.requires_confirmation": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "occupied_route_contingency",
+      "category": "contingency",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "hay alguien en la ruta",
+          "expect": {
+            "contingency": "zone_occupied",
+            "formal_state": "blocked_by_safety",
+            "blocked": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "unreachable_object_contingency",
+      "category": "contingency",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "esta demasiado lejos",
+          "expect": {
+            "contingency": "object_unreachable",
+            "formal_state": "blocked_by_safety",
+            "blocked": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "ambiguous_perception_contingency",
+      "category": "contingency",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "parece ambiguo",
+          "expect": {
+            "contingency": "low_perception_confidence",
+            "formal_state": "clarifying_object",
+            "blocked": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "user_discomfort_emergency_lock",
+      "category": "emergency",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "para por seguridad",
+          "expect": {
+            "contingency": "emergency_or_user_discomfort",
+            "formal_state": "emergency_stopped",
+            "blocked": true,
+            "safety_lock": "emergency_or_user_discomfort"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hardware_micro_motion_remains_blocked",
+      "category": "hardware_safe_lab",
+      "profile": "HARDWARE_SAFE_LAB",
+      "turns": [
+        {
+          "text": "robot, avanza 20 centimetros",
+          "expect": {
+            "command.action": "move_forward",
+            "safety.allowed": false,
+            "formal_state": "blocked_by_safety",
+            "blocked": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "hardware_status_remains_available",
+      "category": "hardware_safe_lab",
+      "profile": "HARDWARE_SAFE_LAB",
+      "turns": [
+        {
+          "text": "diagnostico",
+          "expect": {
+            "command.action": "report_status",
+            "safety.allowed": true,
+            "blocked": false
+          }
+        }
+      ]
+    }
+  ]
+}
