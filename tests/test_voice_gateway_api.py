@@ -83,6 +83,8 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "operator-launcher-list" in html
     assert "Acciones disponibles y bloqueadas ahora" in html
     assert "action-availability-list" in html
+    assert "Baseline estable de simulacion" in html
+    assert "simulation-baseline-list" in html
     assert "Confirmar y ejecutar en simulacion" in html
     assert "Bloqueo sesion" in html
     assert "PARADA EXTREMA" in html
@@ -111,7 +113,48 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "/api/lab-voice-cheatsheet" in html
     assert "/api/operator-launchers" in html
     assert "/api/action-availability" in html
+    assert "/api/simulation-baseline" in html
     assert "/api/project-framing" in html
+
+
+def test_simulation_baseline_endpoint_exposes_frozen_regression_contract(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/simulation-baseline")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.06.simulation-baseline-v1"
+    assert payload["status"] == "frozen_for_regression"
+    assert payload["summary"]["robot_real_scope"] == "excluded_from_this_baseline"
+    assert payload["summary"]["runtime_components"] >= 5
+    assert payload["summary"]["scenarios"] >= 5
+    assert payload["summary"]["regression_steps"] >= 6
+    assert payload["current"]["deployment_profile"] in {
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }
+    commands = {step["command"] for step in payload["quick_regression"]}
+    assert (
+        "./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser"
+        in commands
+    )
+    assert "./scripts/smoke_voice_nav2_motion.sh" in commands
+    assert "./scripts/smoke_voice_nav2_contract.sh" in commands
+    assert "./scripts/smoke_voice_nav2_action_catalog.sh" in commands
+    assert "./scripts/smoke_voice_nav2_stress.sh" in commands
+    assert "./scripts/validate_hri_offline_release.sh" in commands
+    assert (
+        "No se toca robot real en baseline de simulacion."
+        in payload["safety_invariants"]
+    )
+    assert payload["linked_endpoints"]["emergency_stop"] == "/api/emergency-stop"
 
 
 def test_operator_launchers_endpoint_exposes_visual_tools_and_smokes(

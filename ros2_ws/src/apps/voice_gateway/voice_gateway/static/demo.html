@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Consola HRI Go2-D1</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/demo.css?v=20260601-console">
+    <link rel="stylesheet" href="/static/demo.css?v=20260602-baseline">
   </head>
   <body>
     <main class="app-shell">
@@ -165,6 +165,13 @@
           </details>
 
           <details class="foldout presentation-critical" open>
+            <summary>Baseline estable de simulacion</summary>
+            <div id="simulation-baseline-list" class="baseline-list">
+              <p class="status-line">Cargando baseline congelada...</p>
+            </div>
+          </details>
+
+          <details class="foldout presentation-critical" open>
             <summary>Capacidades del asistente</summary>
             <div id="assistant-capabilities-list" class="capability-list">
               <p class="status-line">Cargando capacidades cerradas...</p>
@@ -281,6 +288,7 @@
             <summary>Enlaces tecnicos</summary>
             <div class="links">
               <a href="/api/action-contract" target="_blank" rel="noreferrer">Contrato</a>
+              <a href="/api/simulation-baseline" target="_blank" rel="noreferrer">Baseline simulacion</a>
               <a href="/api/project-framing" target="_blank" rel="noreferrer">Enfoque</a>
               <a href="/api/hri-contract-audit" target="_blank" rel="noreferrer">Auditoria HRI</a>
               <a href="/api/lab-interaction-kit" target="_blank" rel="noreferrer">Kit laboratorio</a>
@@ -327,6 +335,6 @@
       </section>
     </main>
 
-    <script src="/static/demo.js?v=20260601-console" defer></script>
+    <script src="/static/demo.js?v=20260602-baseline" defer></script>
   </body>
 </html>

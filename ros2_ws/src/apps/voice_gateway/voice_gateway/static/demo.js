@@ -44,6 +44,7 @@ const assistantCapabilitiesList = document.getElementById("assistant-capabilitie
 const projectFramingList = document.getElementById("project-framing-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const runtimeContractList = document.getElementById("runtime-contract-list");
+const simulationBaselineList = document.getElementById("simulation-baseline-list");
 const operatorLauncherList = document.getElementById("operator-launcher-list");
 const actionAvailabilityList = document.getElementById("action-availability-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
@@ -402,6 +403,77 @@ async function refreshRuntimeContract() {
     `;
     runtimeContractList.appendChild(item);
   });
+}
+
+async function refreshSimulationBaseline() {
+  if (!simulationBaselineList) {
+    return;
+  }
+  const response = await fetch("/api/simulation-baseline");
+  const payload = await parseJsonResponse(response);
+  simulationBaselineList.replaceChildren();
+
+  const summary = payload.summary || {};
+  const current = payload.current || {};
+  const header = document.createElement("article");
+  header.className = "baseline-item baseline-current";
+  header.innerHTML = `
+    <span>${payload.status || "baseline"} | ${payload.version || "sin version"}</span>
+    <strong>${payload.scope || "Simulacion HRI sin robot real"}</strong>
+    <small>${payload.purpose || "Contrato estable para regresion."}</small>
+    <div class="baseline-metrics">
+      <span>${summary.runtime_components || 0} stack</span>
+      <span>${summary.scenarios || 0} escenarios</span>
+      <span>${summary.regression_steps || 0} smokes</span>
+      <span>${current.deployment_profile || "SIMULATION"}</span>
+    </div>
+  `;
+  simulationBaselineList.appendChild(header);
+
+  const stack = document.createElement("section");
+  stack.className = "baseline-section";
+  const stackTitle = document.createElement("h3");
+  stackTitle.textContent = "Stack congelado";
+  stack.appendChild(stackTitle);
+  (payload.runtime_stack || []).slice(0, 5).forEach((component) => {
+    const item = document.createElement("article");
+    item.className = "baseline-item";
+    item.innerHTML = `
+      <span>${component.id || "componente"}</span>
+      <strong>${component.label || component.id || "Componente"}</strong>
+      <small>${component.contract || "Contrato no descrito."}</small>
+      <code>${component.evidence || "sin evidencia"}</code>
+    `;
+    stack.appendChild(item);
+  });
+  simulationBaselineList.appendChild(stack);
+
+  const regression = document.createElement("section");
+  regression.className = "baseline-section";
+  const regressionTitle = document.createElement("h3");
+  regressionTitle.textContent = "Checklist rapida de regresion";
+  regression.appendChild(regressionTitle);
+  (payload.quick_regression || []).slice(0, 6).forEach((step) => {
+    const item = document.createElement("article");
+    item.className = "baseline-item";
+    item.innerHTML = `
+      <span>${step.id || "step"}</span>
+      <strong>${step.label || step.id || "Validacion"}</strong>
+      <small>${step.expected || "Debe pasar sin robot real."}</small>
+      <code>${step.command || "sin comando"}</code>
+    `;
+    regression.appendChild(item);
+  });
+  simulationBaselineList.appendChild(regression);
+
+  const invariants = document.createElement("article");
+  invariants.className = "baseline-item baseline-safety";
+  invariants.innerHTML = `
+    <span>invariantes</span>
+    <strong>Seguridad por encima de inteligencia</strong>
+    <small>${(payload.safety_invariants || []).slice(0, 4).join(" | ")}</small>
+  `;
+  simulationBaselineList.appendChild(invariants);
 }
 
 
@@ -1358,6 +1430,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshLabInteractionKit();
   await refreshLabSessionChecklist();
   await refreshRuntimeContract();
+  await refreshSimulationBaseline();
   await refreshAssistantCapabilities();
   await refreshActionAvailability();
   await refreshDialoguePlaybooks();
@@ -1408,6 +1481,7 @@ refreshLabVoiceCheatsheet().catch(() => {});
 refreshLabInteractionKit().catch(() => {});
 refreshLabSessionChecklist().catch(() => {});
 refreshRuntimeContract().catch(() => {});
+refreshSimulationBaseline().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
 refreshActionAvailability().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});

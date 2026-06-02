@@ -1628,6 +1628,27 @@ def _load_dialogue_playbooks() -> dict[str, object]:
     return playbooks
 
 
+def _load_simulation_baseline() -> dict[str, object]:
+    baseline_path = _find_repo_root() / "config" / "hri" / "simulation_baseline.json"
+    try:
+        with baseline_path.open("r", encoding="utf-8") as handle:
+            baseline = json.load(handle)
+    except FileNotFoundError:
+        return {
+            "version": "missing",
+            "status": "missing",
+            "scope": "Simulacion HRI sin robot real",
+            "purpose": "simulation baseline manifest missing",
+            "path": str(baseline_path),
+            "runtime_stack": [],
+            "scenarios": [],
+            "quick_regression": [],
+            "safety_invariants": [],
+        }
+    baseline["path"] = str(baseline_path)
+    return baseline
+
+
 def _load_semantic_frame_schema() -> tuple[dict[str, object], str]:
     schema_path = _find_repo_root() / "config" / "hri" / "semantic_frame.schema.json"
     try:
@@ -2377,6 +2398,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.environment_state = environment_state
     app.state.assistant_graph = _load_proactive_assistant_graph()
     app.state.dialogue_playbooks = _load_dialogue_playbooks()
+    app.state.simulation_baseline = _load_simulation_baseline()
     (
         app.state.semantic_frame_schema,
         app.state.semantic_frame_schema_path,
@@ -2520,6 +2542,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "assistant_graph_endpoint": "/api/assistant-graph",
             "assistant_capabilities_endpoint": "/api/assistant-capabilities",
             "action_availability_endpoint": "/api/action-availability",
+            "simulation_baseline_endpoint": "/api/simulation-baseline",
             "assistant_suggestions_endpoint": "/api/assistant-suggestions",
             "dialogue_playbooks_endpoint": "/api/dialogue-playbooks",
             "dialogue_turn_endpoint": "/api/dialogue-turn",
@@ -2533,6 +2556,42 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/runtime-contract")
     async def runtime_contract() -> dict[str, object]:
         return _runtime_contract_snapshot()
+
+    @app.get("/api/simulation-baseline")
+    async def simulation_baseline() -> dict[str, object]:
+        baseline = app.state.simulation_baseline
+        quick_regression = baseline.get("quick_regression", [])
+        runtime_stack = baseline.get("runtime_stack", [])
+        scenarios = baseline.get("scenarios", [])
+        return {
+            **baseline,
+            "current": {
+                "target_mode": _current_target_mode(),
+                "deployment_profile": _current_deployment_profile(),
+                "gateway_mode": mode_name,
+                "real_motion_enabled": _real_motion_enabled(),
+                "real_navigation_enabled": _real_navigation_enabled(),
+                "real_arm_enabled": _real_arm_enabled(),
+            },
+            "summary": {
+                "runtime_components": (
+                    len(runtime_stack) if isinstance(runtime_stack, list) else 0
+                ),
+                "scenarios": len(scenarios) if isinstance(scenarios, list) else 0,
+                "regression_steps": (
+                    len(quick_regression) if isinstance(quick_regression, list) else 0
+                ),
+                "robot_real_scope": "excluded_from_this_baseline",
+            },
+            "linked_endpoints": {
+                "action_contract": "/api/action-contract",
+                "action_availability": "/api/action-availability",
+                "operator_launchers": "/api/operator-launchers",
+                "hri_contract_audit": "/api/hri-contract-audit",
+                "runtime_contract": "/api/runtime-contract",
+                "emergency_stop": "/api/emergency-stop",
+            },
+        }
 
     @app.get("/api/go2-real-adapter-contract")
     async def go2_real_adapter_contract() -> dict[str, object]:
