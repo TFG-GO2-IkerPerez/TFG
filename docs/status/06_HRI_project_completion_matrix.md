@@ -18,6 +18,20 @@ Validacion:
 ./scripts/audit_hri_project_phases.sh
 ```
 
+El auditor comprueba ahora:
+
+- politica global: runtime cerrado, CycloneDDS y movimiento hardware bloqueado por defecto;
+- existencia de fases obligatorias y estados permitidos;
+- referencias de evidencia como rutas versionadas, endpoints FastAPI, comandos con subcomando, marcadores de baseline y revisiones fisicas futuras;
+- que las fases fisicas no puedan declararse cerradas offline sin evidencia presencial.
+
+Tambien exporta evidencia repetible para auditoria:
+
+```text
+var/reports/hri_phase_audit/latest.json
+var/reports/hri_phase_audit/latest.md
+```
+
 ## Estado resumido
 
 - `CLOSED_OFFLINE`: reencuadre, baseline, grafo HRI, ontologia, router cerrado y simulacion Nav2.
