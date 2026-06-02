@@ -1937,6 +1937,97 @@ def _action_availability_bucket(
     return "documented"
 
 
+def _required_gate_flags(action: str, profile_key: str) -> list[str]:
+    if profile_key == "simulation":
+        return []
+    if action in ARM_ACTIONS:
+        return ["TFG_GO2_REAL_ARM_ENABLE=1"]
+    if action in NAVIGATION_ACTIONS:
+        return ["TFG_GO2_REAL_NAV_ENABLE=1"]
+    if action in BASE_MOTION_ACTIONS:
+        return ["TFG_GO2_REAL_MOTION_ENABLE=1"]
+    if action == "emergency_abort_to_safe_zone" and profile_key != "lab_safe":
+        return ["TFG_GO2_REAL_NAV_ENABLE=1 para navegar a zona segura real"]
+    return []
+
+
+def _action_risk_level(action: str, bucket: str) -> str:
+    if bucket == "blocked":
+        return "blocked_by_profile"
+    if action in {"stop", "report_status", "take_snapshot"}:
+        return "low_read_only"
+    if action == "emergency_abort_to_safe_zone":
+        return "priority_safety"
+    if action in ARM_ACTIONS:
+        return "high_arm"
+    if action in NAVIGATION_ACTIONS:
+        return "medium_navigation"
+    if action in BASE_MOTION_ACTIONS:
+        return "medium_motion"
+    return "documented"
+
+
+def _action_next_step(action: str, bucket: str, profile_key: str) -> str:
+    if bucket == "available":
+        if action == "emergency_abort_to_safe_zone":
+            return "Usar como corte prioritario: parar, limpiar colas y volver a estado seguro."
+        if profile_key == "simulation":
+            return "Previsualizar, confirmar y observar Gazebo/RViz."
+        if action in {"stop", "report_status", "take_snapshot"}:
+            return "Ejecutar en laboratorio seguro tras comprobar conexion y topicos."
+        return "Ejecutar solo con operador presencial y evidencia de entorno libre."
+    if bucket == "gated":
+        flags = ", ".join(_required_gate_flags(action, profile_key))
+        return f"Habilitar {flags} solo despues de smoke fisico y operador al lado."
+    if bucket == "pending":
+        return "Mantener como contrato documentado; no usar hasta entregar validacion."
+    if bucket == "blocked":
+        if action in BASE_MOTION_ACTIONS:
+            return (
+                "Usar LAB_MICRO con flag presencial o probarlo primero en simulacion."
+            )
+        if action in NAVIGATION_ACTIONS:
+            return "Crear mapa/geofence real antes de permitir esta navegacion."
+        if action in ARM_ACTIONS:
+            return "Validar D1/MoveIt real antes de permitir esta accion."
+        return "Usar una accion read-only equivalente o pedir estado."
+    return "Revisar contrato antes de usar esta accion."
+
+
+def _action_operator_guidance(
+    action: str,
+    profile_key: str,
+    bucket: str,
+    reason: object,
+    example: object,
+) -> dict[str, object]:
+    requirements = _required_gate_flags(action, profile_key)
+    if action == "take_snapshot" and profile_key != "simulation":
+        requirements = ["topic de camara visible", "rosbag/log de evidencia"]
+    elif action == "report_status":
+        requirements = ["gateway operativo"]
+    elif action == "emergency_abort_to_safe_zone":
+        requirements = ["canal de parada disponible", "colas internas reseteables"]
+    elif action == "stop":
+        requirements = ["canal de parada disponible"]
+    if profile_key == "simulation" and not requirements:
+        requirements = ["demo lanzada", "ROS_DOMAIN_ID=42", "RViz/Gazebo visibles"]
+
+    operator_prompt = str(example or "").strip()
+    if not operator_prompt:
+        operator_prompt = "robot, estado"
+
+    return {
+        "risk_level": _action_risk_level(action, bucket),
+        "next_step": _action_next_step(action, bucket, profile_key),
+        "requirements": requirements,
+        "operator_prompt": operator_prompt,
+        "profile": profile_key,
+        "decision": bucket,
+        "reason": str(reason),
+    }
+
+
 def _action_availability_matrix() -> dict[str, object]:
     current_profile_key = _profile_key_for_deployment()
     actions = _action_contract_with_profiles()
@@ -1963,13 +2054,21 @@ def _action_availability_matrix() -> dict[str, object]:
                 reason,
                 current_profile_key=current_profile_key,
             )
+            example = next(iter(action.get("examples", []) or []), None)
             buckets[bucket].append(
                 {
                     "action": action_name,
                     "target": action.get("target"),
                     "safety": action.get("safety"),
                     "reason": reason,
-                    "example": next(iter(action.get("examples", []) or []), None),
+                    "example": example,
+                    "operator_guidance": _action_operator_guidance(
+                        action_name,
+                        profile_key,
+                        bucket,
+                        reason,
+                        example,
+                    ),
                 }
             )
         profiles[profile_key] = {
@@ -1979,7 +2078,7 @@ def _action_availability_matrix() -> dict[str, object]:
         }
     current_profile = profiles[current_profile_key]
     return {
-        "version": "2026.06.action-availability-v1",
+        "version": "2026.06.action-availability-v2",
         "current": {
             "target_mode": _current_target_mode(),
             "deployment_profile": _current_deployment_profile(),

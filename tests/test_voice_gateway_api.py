@@ -186,6 +186,28 @@ def test_action_availability_endpoint_summarizes_profiles(tmp_path: Path) -> Non
     assert {"stop", "report_status", "take_snapshot"} <= lab_safe_available
     assert {"move_forward", "go_to_pose", "arm_ready"} <= lab_safe_blocked
     assert {"move_forward", "turn_left", "approach_marker"} <= lab_micro_gated
+
+    stop_guidance = next(
+        item["operator_guidance"]
+        for item in lab_safe["available"]
+        if item["action"] == "stop"
+    )
+    move_guidance = next(
+        item["operator_guidance"]
+        for item in lab_micro["gated"]
+        if item["action"] == "move_forward"
+    )
+    nav_guidance = next(
+        item["operator_guidance"]
+        for item in lab_safe["blocked"]
+        if item["action"] == "go_to_pose"
+    )
+    assert stop_guidance["risk_level"] == "low_read_only"
+    assert "canal de parada" in stop_guidance["requirements"][0]
+    assert move_guidance["requirements"] == ["TFG_GO2_REAL_MOTION_ENABLE=1"]
+    assert "smoke fisico" in move_guidance["next_step"]
+    assert nav_guidance["risk_level"] == "blocked_by_profile"
+    assert "mapa/geofence real" in nav_guidance["next_step"]
     assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
 
 
