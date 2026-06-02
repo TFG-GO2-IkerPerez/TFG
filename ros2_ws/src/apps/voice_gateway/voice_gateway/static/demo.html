@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Consola HRI Go2-D1</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/demo.css?v=20260602-baseline">
+    <link rel="stylesheet" href="/static/demo.css?v=20260602-operational-state">
   </head>
   <body>
     <main class="app-shell">
@@ -23,6 +23,14 @@
           <span id="profile-value">Perfil...</span>
         </div>
       </header>
+
+      <section id="operational-state" class="operational-state" data-state="ready" role="status" aria-live="assertive" aria-label="Estado operativo">
+        <div class="operational-state-heading">
+          <span>Estado operativo</span>
+          <strong id="operational-state-value">LISTO</strong>
+        </div>
+        <p id="operational-state-detail">Gateway preparado. Puedes hablar o previsualizar una orden escrita.</p>
+      </section>
 
       <section class="pipeline" aria-label="Flujo HRI">
         <div class="pipeline-step" data-stage="audio"><span>1</span><strong>Voz</strong><small>entrada</small></div>
@@ -335,6 +343,6 @@
       </section>
     </main>
 
-    <script src="/static/demo.js?v=20260602-baseline" defer></script>
+    <script src="/static/demo.js?v=20260602-operational-state" defer></script>
   </body>
 </html>

@@ -10,6 +10,10 @@
   --accent: #d99b2b;
   --accent-strong: #ffd27d;
   --accent-soft: #2a2112;
+  --success: #4ac4a1;
+  --success-soft: #102b27;
+  --info: #5bb4dd;
+  --info-soft: #102732;
   --warn: #ffd27d;
   --warn-soft: #2b2418;
   --danger: #ff4e45;
@@ -57,6 +61,7 @@ code {
 }
 
 .topbar,
+.operational-state,
 .pipeline,
 .voice-console,
 .side-panel,
@@ -135,6 +140,80 @@ h2 {
   color: var(--accent-strong);
   font-size: 0.83rem;
   font-weight: 850;
+}
+
+.operational-state {
+  min-height: 94px;
+  padding: 16px 20px;
+  display: grid;
+  grid-template-columns: minmax(190px, 0.28fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  border-left: 7px solid var(--success);
+  background: var(--success-soft);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.operational-state-heading {
+  display: grid;
+  gap: 5px;
+}
+
+.operational-state-heading span {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.operational-state-heading strong {
+  color: var(--success);
+  font-size: 1.72rem;
+  line-height: 1;
+}
+
+.operational-state p {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 760;
+  line-height: 1.42;
+}
+
+.operational-state[data-state="listening"],
+.operational-state[data-state="interpreting"] {
+  border-left-color: var(--info);
+  background: var(--info-soft);
+}
+
+.operational-state[data-state="listening"] .operational-state-heading strong,
+.operational-state[data-state="interpreting"] .operational-state-heading strong {
+  color: var(--info);
+}
+
+.operational-state[data-state="awaiting_confirmation"],
+.operational-state[data-state="executing"] {
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.operational-state[data-state="awaiting_confirmation"] .operational-state-heading strong,
+.operational-state[data-state="executing"] .operational-state-heading strong {
+  color: var(--warn);
+}
+
+.operational-state[data-state="blocked"],
+.operational-state[data-state="emergency"] {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.operational-state[data-state="blocked"] .operational-state-heading strong,
+.operational-state[data-state="emergency"] .operational-state-heading strong {
+  color: var(--danger);
+}
+
+.operational-state[data-state="emergency"] {
+  box-shadow: inset 0 0 0 2px rgba(255, 78, 69, 0.3), var(--shadow);
 }
 
 .pipeline {
@@ -1152,6 +1231,11 @@ body.presentation-mode #presentation-mode-button {
 
   .pipeline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operational-state {
+    grid-template-columns: 1fr;
+    gap: 8px;
   }
 
   .system-status,

@@ -83,8 +83,10 @@ En Ubuntu local, para revisar que la demo visual sigue siendo presentable:
 
 Luego comprobar:
 
-1. La web `/demo` abre y muestra modo activo, estado, texto reconocido e
-   intencion.
+1. La web `/demo` abre y muestra modo activo, texto reconocido e intencion. La
+   banda superior `Estado operativo` debe cambiar de forma visible entre
+   `LISTO`, `ESCUCHANDO`, `INTERPRETANDO`, `ESPERANDO CONFIRMACION`,
+   `EJECUTANDO`, `BLOQUEADO` y `EMERGENCIA`.
 2. El boton rojo de parada extrema esta visible.
 3. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` se ve en la parte alta
    y marca el runtime activo sin cambiar variables de entorno.

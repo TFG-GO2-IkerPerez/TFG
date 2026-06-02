@@ -85,6 +85,9 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "action-availability-list" in html
     assert "Baseline estable de simulacion" in html
     assert "simulation-baseline-list" in html
+    assert "Estado operativo" in html
+    assert 'id="operational-state"' in html
+    assert 'id="operational-state-value">LISTO' in html
     assert "Confirmar y ejecutar en simulacion" in html
     assert "Bloqueo sesion" in html
     assert "PARADA EXTREMA" in html
@@ -115,6 +118,23 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "/api/action-availability" in html
     assert "/api/simulation-baseline" in html
     assert "/api/project-framing" in html
+
+
+def test_demo_script_tracks_operator_visible_runtime_states(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/static/demo.js")
+
+    assert response.status_code == 200
+    script = response.text
+    assert 'ready: "LISTO"' in script
+    assert 'listening: "ESCUCHANDO"' in script
+    assert 'interpreting: "INTERPRETANDO"' in script
+    assert 'awaiting_confirmation: "ESPERANDO CONFIRMACION"' in script
+    assert 'executing: "EJECUTANDO"' in script
+    assert 'blocked: "BLOQUEADO"' in script
+    assert 'emergency: "EMERGENCIA"' in script
+    assert 'setOperationalState("emergency")' in script
 
 
 def test_simulation_baseline_endpoint_exposes_frozen_regression_contract(

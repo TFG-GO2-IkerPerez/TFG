@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-01**.
+Estado revisado el **2026-06-02**.
 
 ## Resumen ejecutivo
 
@@ -22,6 +22,9 @@ Estado revisado el **2026-06-01**.
 - La base se mueve realmente en Gazebo mediante `/cmd_vel` y Nav2; camaras, ArUco y D1 se representan mediante topics ROS mock sustituibles por la futura integracion hardware.
 - La simulacion incorpora geofence software, velocity clamp para comandos manuales, abort prioritario a zona segura y una ruta de zonas peligrosas con dwell-time.
 - La interfaz y los launchers incorporan parada extrema directa: `/api/emergency-stop`, boton rojo en `/demo` e icono de escritorio `V2 05 PARADA EXTREMA`, separados del abort a zona segura.
+- La consola `/demo` incorpora una banda operativa unica y prominente enlazada
+  al flujo real: `LISTO`, `ESCUCHANDO`, `INTERPRETANDO`,
+  `ESPERANDO CONFIRMACION`, `EJECUTANDO`, `BLOQUEADO` y `EMERGENCIA`.
 - La simulacion integrada usa `rmw_cyclonedds_cpp`, dominio `42` y reglas multicast UFW limitadas a la interfaz activa para que RViz y herramientas abiertas despues del launcher descubran el grafo.
 - Gazebo y Nav2 ya usan un gemelo geometrico coherente: `config/gazebo/tfg_semantic_lab.world`, SDF generado con perimetro fisico y `config/maps/tfg_semantic_demo.yaml` comparten el catalogo de zonas/geofence.
 - El gemelo incorpora objetos conversacionales simples pero reconocibles
