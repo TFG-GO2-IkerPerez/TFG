@@ -129,6 +129,15 @@ Dentro de `/demo`, el bloque `Herramientas de reunion y laboratorio` ya no es te
 
 El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ensenar a profesores que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
 
+Cada accion visible incluye ahora una guia operativa corta:
+
+- nivel de riesgo o decision (`low_read_only`, `medium_motion`, `medium_navigation`, `high_arm`, `blocked_by_profile`);
+- siguiente paso recomendado para el operador;
+- requisitos minimos antes de ejecutarla;
+- frase de voz sugerida.
+
+Esto evita tener que abrir el JSON durante la demostracion: si seleccionas `LAB_SAFE`, la consola explica por que `go_to_pose` o `move_forward` no deben usarse todavia en el Go2 real y que requisito falta para pasar a `LAB_MICRO` o a un perfil mapeado.
+
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 
 La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; las paredes del geofence, los obstaculos y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.

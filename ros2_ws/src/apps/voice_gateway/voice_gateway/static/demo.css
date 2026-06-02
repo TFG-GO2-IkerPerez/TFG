@@ -746,6 +746,31 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.availability-next-step {
+  color: var(--text) !important;
+}
+
+.availability-guidance,
+.availability-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.availability-guidance span,
+.availability-requirements span {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+  overflow-wrap: anywhere;
+}
+
 .environment-item {
   min-height: 58px;
   padding: 10px 11px;

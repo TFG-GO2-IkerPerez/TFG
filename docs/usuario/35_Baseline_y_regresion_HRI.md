@@ -69,7 +69,8 @@ Luego comprobar:
    y Go2 seguro.
 5. El bloque `Acciones disponibles y bloqueadas ahora` carga
    `/api/action-availability`; al seleccionar `LAB_SAFE` deben verse acciones
-   de lectura/parada disponibles y movimiento/navegacion/brazo bloqueados.
+   de lectura/parada disponibles y movimiento/navegacion/brazo bloqueados. Cada
+   accion debe mostrar motivo, riesgo, requisitos y siguiente paso operativo.
 6. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
    reunion: deja voz, decision, seguridad, runtime, capacidades y comandos.
 7. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.

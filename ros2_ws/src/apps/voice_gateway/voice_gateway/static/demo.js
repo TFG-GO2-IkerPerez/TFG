@@ -464,6 +464,10 @@ function appendAvailabilityActions(container, title, actions, bucket) {
   container.appendChild(titleRow);
 
   safeActions.forEach((action) => {
+    const guidance = action.operator_guidance || {};
+    const requirements = Array.isArray(guidance.requirements)
+      ? guidance.requirements.slice(0, 3)
+      : [];
     const item = document.createElement("article");
     item.className = "availability-action";
     item.dataset.bucket = bucket;
@@ -471,7 +475,14 @@ function appendAvailabilityActions(container, title, actions, bucket) {
       <span>${action.target || "accion"} | ${action.safety || "safety"}</span>
       <strong>${action.action}</strong>
       <small>${action.reason || "Sin razon documentada."}</small>
-      <small>${action.example ? `Ejemplo: ${action.example}` : "Sin ejemplo corto."}</small>
+      <small class="availability-next-step">${guidance.next_step || "Revisar contrato antes de ejecutar."}</small>
+      <div class="availability-guidance">
+        <span>${guidance.risk_level || "documented"}</span>
+        <span>${guidance.operator_prompt || action.example || "robot, estado"}</span>
+      </div>
+      <div class="availability-requirements">
+        ${requirements.map((requirement) => `<span>${requirement}</span>`).join("") || "<span>sin requisito adicional</span>"}
+      </div>
     `;
     container.appendChild(item);
   });
