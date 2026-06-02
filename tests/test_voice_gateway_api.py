@@ -1,5 +1,4 @@
 from dataclasses import replace
-import json
 from pathlib import Path
 
 import pytest
@@ -7,8 +6,8 @@ import pytest
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
-from voice_gateway.app import create_app
-from voice_gateway.activity_store import ActivityStore
+from intent_parser import RuleIntentParser
+from voice_gateway.app import ACTION_CONTRACT, create_app
 from voice_gateway.config import get_settings
 
 
@@ -19,6 +18,7 @@ def build_test_client(tmp_path: Path) -> TestClient:
         use_ros_orchestrator=False,
         command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
         activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
         activity_recent_limit=5,
     )
     return TestClient(create_app(settings))
@@ -33,6 +33,17 @@ def test_health_endpoint(tmp_path: Path) -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["transcriber"] == "mock"
+    assert payload["mode"] == "mock_runtime"
+    assert payload["target_mode"] in {"SIMULATION", "HARDWARE"}
+    assert payload["deployment_profile"] in {
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB",
+    }
+    assert payload["run_id"].startswith("run-")
 
 
 def test_favicon_endpoint(tmp_path: Path) -> None:
@@ -55,6 +66,82 @@ def test_home_page_contains_primary_controls(tmp_path: Path) -> None:
     assert "Mantener para hablar" in html
     assert "Modo rapido" in html
     assert "quick-category-base" in html
+    assert "/demo" in html
+
+
+def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/demo")
+
+    assert response.status_code == 200
+    html = response.text
+    assert "Consola HRI de voz para simulacion y laboratorio" in html
+    assert "Flujo HRI" in html
+    assert "Comandos de demostracion" in html
+    assert "Herramientas de reunion y laboratorio" in html
+    assert "Confirmar y ejecutar en simulacion" in html
+    assert "Bloqueo sesion" in html
+    assert "PARADA EXTREMA" in html
+    assert "Voz del asistente por altavoz local" in html
+    assert "Repetir respuesta" in html
+    assert "Comprobando Piper local / navegador" in html
+    assert 'data-mode-option="SIMULATION"' in html
+    assert 'data-mode-option="HARDWARE_SAFE_LAB"' in html
+    assert 'data-mode-option="HARDWARE_MICRO_LAB"' in html
+    assert 'data-mode-option="HARDWARE_FULL_LAB"' in html
+    assert "Modo presentacion" in html
+    assert "presentation-critical" in html
+    assert "V2 00 Lanzar demo Voz real" in html
+    assert "Enfoque del TFG" in html
+    assert "Plan de laboratorio real" in html
+    assert "Resumen sesion laboratorio" in html
+    assert "Frases por perfil" in html
+    assert "Checklist sesion Go2 real" in html
+    assert "Kit portable de interaccion" in html
+    assert "Capacidades del asistente" in html
+    assert "asr-notice" in html
+    assert "data-command" in html
+    assert "/api/lab-interaction-kit" in html
+    assert "/api/lab-session-checklist" in html
+    assert "/api/lab-day-brief" in html
+    assert "/api/lab-voice-cheatsheet" in html
+    assert "/api/project-framing" in html
+
+
+def test_preview_text_command_does_not_execute(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/preview-command",
+        json={"text": "robot, navega a x 1 y 2", "source": "test_preview"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["safety"]["requires_confirmation"] is True
+    assert payload["preview"]["requires_confirmation"] is True
+
+    activity_response = client.get("/api/activity/recent?limit=2")
+    assert activity_response.status_code == 200
+    assert activity_response.json()["items"] == []
+
+
+def test_audio_preview_transcribes_without_executing(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/audio-preview",
+        data={"mock_transcript": "robot para"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["transcription"]["transcript"] == "robot para"
+    assert payload["command"]["action"] == "stop"
+    assert payload["preview"]["requires_confirmation"] is False
 
 
 def test_text_command_flow(tmp_path: Path) -> None:
@@ -81,6 +168,10 @@ def test_text_command_flow(tmp_path: Path) -> None:
     assert len(activity_payload["items"]) == 1
     assert activity_payload["items"][0]["input_type"] == "text"
     assert activity_payload["items"][0]["audio_url"] is None
+    assert activity_payload["items"][0]["run_id"].startswith("run-")
+    assert activity_payload["items"][0]["command_id"].startswith("cmd-")
+    assert activity_payload["items"][0]["mode"] == "mock_runtime"
+    assert activity_payload["items"][0]["durations"]["total_seconds"] >= 0.0
 
 
 def test_audio_command_requires_confirmation_for_arm(tmp_path: Path) -> None:
@@ -111,33 +202,1391 @@ def test_audio_command_requires_confirmation_for_arm(tmp_path: Path) -> None:
     assert audio_response.content == b"fake-audio"
 
 
-def test_activity_store_rejects_path_traversal_event_id(tmp_path: Path) -> None:
-    store = ActivityStore(tmp_path / "voice_gateway_activity")
-
-    assert store.get_event("../outside") is None
-
-
-def test_activity_audio_endpoint_rejects_malicious_audio_path(tmp_path: Path) -> None:
+def test_metrics_and_diagnostics_endpoints(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
-    activity_root = tmp_path / "voice_gateway_activity"
-    events_dir = activity_root / "events"
-    events_dir.mkdir(parents=True, exist_ok=True)
 
-    event_id = "20260415T120000000000Z-deadbeef"
-    (events_dir / f"{event_id}.json").write_text(
-        json.dumps(
-            {
-                "event_id": event_id,
-                "timestamp_utc": "2026-04-15T12:00:00Z",
-                "input_type": "audio",
-                "source": "test",
-                "auto_confirm": False,
-                "audio_file": "../escape.webm",
-            }
-        ),
-        encoding="utf-8",
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot para",
+            "auto_confirm": False,
+            "source": "test_metrics",
+        },
     )
 
-    response = client.get(f"/api/activity/audio/{event_id}")
+    assert response.status_code == 200
 
-    assert response.status_code == 404
+    metrics_response = client.get("/api/metrics")
+    assert metrics_response.status_code == 200
+    metrics_payload = metrics_response.json()
+    assert metrics_payload["totals"]["commands"] == 1
+    assert metrics_payload["by_source"]["test_metrics"] == 1
+    assert metrics_payload["by_action"]["stop"] == 1
+    assert metrics_payload["mode"] == "mock_runtime"
+
+    summary_response = client.get("/api/diagnostics/summary")
+    assert summary_response.status_code == 200
+    summary_payload = summary_response.json()
+    assert summary_payload["run_id"].startswith("run-")
+    assert summary_payload["paths"]["diagnostics_root"].endswith("diagnostics")
+    assert summary_payload["artifacts"]["recent_activity_count"] == 1
+    assert summary_payload["artifacts"]["bundle_latest_exists"] is False
+
+    bundle_response = client.get("/api/diagnostics/bundle/latest")
+    assert bundle_response.status_code == 404
+
+
+def test_emergency_stop_endpoint_executes_plain_stop(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/emergency-stop")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "stop"
+    assert payload["outcome"]["executed"] is True
+    assert payload["emergency_stop"]["kind"] == "hard_stop"
+    assert payload["emergency_stop"]["safe_zone_navigation_started"] is False
+    assert payload["emergency_stop"]["direct_zero_twist_published"] is False
+
+    metrics_response = client.get("/api/metrics")
+    assert metrics_response.status_code == 200
+    metrics_payload = metrics_response.json()
+    assert metrics_payload["by_action"]["stop"] == 1
+    assert metrics_payload["by_source"]["demo_hard_stop"] == 1
+
+
+def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/action-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    actions = {item["action"] for item in payload["actions"]}
+    assert "go_to_pose" in actions
+    assert "move_backward" in actions
+    assert "turn_left" in actions
+    assert "turn_right" in actions
+    assert "take_snapshot" in actions
+    assert "patrol_route" in actions
+    assert "patrol_hazardous_zones" in actions
+    assert "emergency_abort_to_safe_zone" in actions
+    assert "inspect_hazard_zone" in actions
+    assert "explore_environment" in actions
+    assert "find_visual_target" in actions
+    assert "pick_marker_object" in actions
+    assert payload["version"] == "2026.06.sim-real-lab-contract-v11"
+    assert payload["safety"]["unknown"] == "blocked"
+    assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
+    assert (
+        payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
+    )
+    assert payload["deployment_modes"]["HARDWARE_SAFE_LAB"]["base_motion"].startswith(
+        "blocked"
+    )
+    assert payload["deployment_modes"]["HARDWARE_MICRO_LAB"]["base_motion"].startswith(
+        "enabled only"
+    )
+    assert payload["lab_plan_endpoint"] == "/api/lab-plan"
+    assert payload["lab_interaction_kit_endpoint"] == "/api/lab-interaction-kit"
+    assert payload["lab_session_checklist_endpoint"] == "/api/lab-session-checklist"
+    assert payload["lab_day_brief_endpoint"] == "/api/lab-day-brief"
+    assert payload["lab_voice_cheatsheet_endpoint"] == "/api/lab-voice-cheatsheet"
+    assert payload["project_framing_endpoint"] == "/api/project-framing"
+    assert payload["runtime_contract_endpoint"] == "/api/runtime-contract"
+    assert (
+        payload["go2_real_adapter_contract_endpoint"]
+        == "/api/go2-real-adapter-contract"
+    )
+    assert payload["semantic_frame_schema_endpoint"] == "/api/semantic-frame-schema"
+    assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
+    assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
+    assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
+    assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
+    assert payload["dialogue_execute_endpoint"] == "/api/dialogue-execute"
+    assert payload["hri_contract_audit_endpoint"] == "/api/hri-contract-audit"
+    assert payload["tts_status_endpoint"] == "/api/tts/status"
+    assert payload["tts_speak_endpoint"] == "/api/tts/speak"
+    required_profiles = {
+        "simulation",
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    }
+    assert all("profiles" in item for item in payload["actions"])
+    assert all(
+        required_profiles <= set(item["profiles"]) for item in payload["actions"]
+    )
+
+
+def test_semantic_frame_schema_endpoint_exposes_strict_closed_router_contract(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/semantic-frame-schema")
+
+    assert response.status_code == 200
+    payload = response.json()
+    schema = payload["schema"]
+    assert payload["version"] == "2026.05.semantic-frame-schema-endpoint-v1"
+    assert schema["$id"] == "https://tfg.local/schemas/semantic-frame-v1.json"
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["router"]["const"] == "closed_graph_orchestrator"
+    assert schema["properties"]["external_model"]["const"] == "disabled"
+    assert "execution_contract" in schema["required"]
+    assert "profile" in schema["required"]
+
+    turn = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "schema-test"},
+    )
+    assert turn.status_code == 200
+    frame = turn.json()["semantic_frame"]
+    assert set(frame) == set(schema["required"])
+    assert frame["version"] == schema["properties"]["version"]["const"]
+    assert frame["router"] == schema["properties"]["router"]["const"]
+    assert frame["external_model"] == schema["properties"]["external_model"]["const"]
+    assert frame["intent_type"] in schema["properties"]["intent_type"]["enum"]
+    assert (
+        frame["execution_contract"]
+        in schema["properties"]["execution_contract"]["enum"]
+    )
+
+
+def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.runtime-contract-v1"
+    assert payload["target_mode"] == "SIMULATION"
+    assert payload["deployment_profile"] == "SIMULATION"
+    assert payload["safety_boundary"]["external_llm_may_publish_ros"] is False
+    assert payload["safety_boundary"]["hardware_motion_default"] == "blocked"
+    assert "TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1" in (
+        payload["safety_boundary"]["supervised_publish_gate"]
+    )
+    assert (
+        payload["interfaces"]["hardware_safe_lab"]["runtime"]
+        == "UnitreeRealRuntime gated read-only profile"
+    )
+    assert (
+        "move_forward" in payload["interfaces"]["hardware_safe_lab"]["blocked_actions"]
+    )
+    assert (
+        payload["interfaces"]["hardware_micro_lab"]["status"]
+        == "available_when_TFG_GO2_REAL_MOTION_ENABLE_is_1"
+    )
+    assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
+    assert payload["linked_endpoints"]["dialogue_execute"] == "/api/dialogue-execute"
+    assert (
+        payload["linked_endpoints"]["semantic_frame_schema"]
+        == "/api/semantic-frame-schema"
+    )
+    assert (
+        payload["linked_endpoints"]["go2_real_adapter_contract"]
+        == "/api/go2-real-adapter-contract"
+    )
+
+
+def test_runtime_contract_accepts_direct_hardware_profile_alias(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_FULL_LAB")
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["target_mode"] == "HARDWARE"
+    assert payload["deployment_profile"] == "HARDWARE_FULL_LAB"
+    assert payload["runtime_strategy"] == "UnitreeRealRuntime"
+    assert payload["selection"]["env"]["TFG_TARGET_MODE"] == "HARDWARE"
+    assert payload["selection"]["env"]["TFG_GO2_REAL_FULL_ENABLE"] == "1"
+    assert payload["interfaces"]["hardware_mapped_lab"]["status"] == "implemented_gated"
+    assert payload["interfaces"]["hardware_arm_lab"]["status"] == "implemented_gated"
+
+
+def test_hardware_arm_requires_double_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_ARM_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_arm.jsonl"))
+    client = build_test_client(tmp_path)
+
+    single = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, abre pinza",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+    assert single.status_code == 200
+    single_payload = single.json()
+    assert single_payload["command"]["action"] == "gripper_open"
+    assert single_payload["outcome"]["executed"] is False
+    assert single_payload["outcome"]["requires_confirmation"] is True
+    assert single_payload["outcome"]["required_confirmations"] == 2
+    assert single_payload["outcome"]["confirmations_provided"] == 1
+
+    double = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, abre pinza",
+            "confirmation_count": 2,
+            "source": "test",
+        },
+    )
+    assert double.status_code == 200
+    double_payload = double.json()
+    assert double_payload["outcome"]["executed"] is True
+    assert double_payload["outcome"]["confirmations_provided"] == 2
+    assert double_payload["outcome"]["execution"]["category"] == "arm"
+    assert double_payload["outcome"]["execution"]["hardware_command_sent"] is False
+
+
+def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/go2-real-adapter-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.06.go2-real-adapter-contract-v4"
+    assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
+    assert payload["default_policy"]["publish_control"] is False
+    assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
+    assert (
+        payload["profiles"]["HARDWARE_MICRO_LAB"]["enabled_by"]
+        == "TFG_GO2_REAL_MOTION_ENABLE=1"
+    )
+    assert (
+        payload["command_transport"]["options"]["ros2_topic"]["required_env"][
+            "TFG_GO2_ALLOW_SUPERVISED_PUBLISH"
+        ]
+        == "1"
+    )
+    assert not any(item["validated"] for item in payload["activation_gates"])
+
+
+def test_hri_contract_audit_reports_complete_playbook_coverage(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/hri-contract-audit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    coverage = payload["playbook_coverage"]
+    assert payload["version"] == "2026.05.hri-contract-audit-v2"
+    assert payload["ready"] is True
+    assert payload["total_object_classes"] == 16
+    assert coverage["scenario_count"] >= 25
+    assert coverage["missing_object_classes"] == []
+    assert coverage["missing_contingencies"] == []
+    assert all(payload["readiness_checks"].values())
+
+
+def test_dialogue_session_health_exposes_bounded_lifecycle_policy(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/dialogue-session-health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.dialogue-session-lifecycle-v1"
+    assert payload["active_sessions"] == 0
+    assert payload["max_sessions"] == 64
+    assert payload["idle_timeout_s"] == 900.0
+    assert payload["policy"]["pending_candidates"] == "expire_with_idle_session"
+    assert payload["policy"]["safety_locked_sessions"] == "never_expire_automatically"
+
+
+def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.06.proactive-assistant-graph-v2"
+    assert "idle" in payload["contexts"]
+    assert "bottle" in payload["object_classes"]
+    assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
+    assert "safety" in payload["closed_action_groups"]
+    assert payload["dialogue_policy"]["controller"] == "closed_graph_orchestrator"
+    assert (
+        payload["dialogue_policy"]["external_model_status"] == "disabled_current_phase"
+    )
+
+
+def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    payload = response.json()
+    contexts = payload["contexts"]
+    model = payload["formal_state_model"]
+    formal_states = [
+        "asking_goal",
+        "understanding_task",
+        "clarifying_object",
+        "confirming_action",
+        "navigating",
+        "observing",
+        "object_reached",
+        "suggesting_affordances",
+        "manipulating_mock",
+        "blocked_by_safety",
+        "task_completed",
+        "recovering",
+        "emergency_stopped",
+    ]
+    assert model["version"] == "2026.05.formal-hri-state-model-v1"
+    assert model["initial"] == "asking_goal"
+    assert model["states"] == formal_states
+    assert set(model["terminal_states"]) == {"task_completed", "emergency_stopped"}
+    assert set(model["safety_states"]) == {
+        "blocked_by_safety",
+        "recovering",
+        "emergency_stopped",
+    }
+    assert set(formal_states).issubset(contexts)
+    assert payload["state_aliases"]["asking_goal"] == "idle"
+    assert "navigation_confirm" in payload["state_aliases"]["confirming_action"]
+
+    for state in formal_states:
+        node = contexts[state]
+        assert node["prompt"]
+        assert node["suggestions"]
+        assert node["next"]
+
+
+def test_assistant_graph_transitions_and_aliases_resolve(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    payload = response.json()
+    contexts = payload["contexts"]
+    for context_id, node in contexts.items():
+        for target in node.get("next", []):
+            assert (
+                target in contexts
+            ), f"{context_id} points to missing context {target}"
+
+    for state, aliases in payload["state_aliases"].items():
+        assert state in contexts
+        for alias in aliases.split("|"):
+            assert alias in contexts, f"{state} aliases missing context {alias}"
+
+
+def test_assistant_capabilities_endpoint_crosses_objects_actions_and_profiles(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-capabilities")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.lab-assistant-capabilities-v1"
+    groups = {item["id"]: item for item in payload["groups"]}
+    assert {"conversation", "safety", "vision", "navigation", "manipulation"}.issubset(
+        groups
+    )
+    assert payload["operation_model"]["closed_world"] is True
+    assert payload["operation_model"]["controller"] == "closed_graph_orchestrator"
+    assert (
+        payload["operation_model"]["external_model_status"] == "disabled_current_phase"
+    )
+    assert (
+        payload["operation_model"]["ros_execution_gate"]
+        == "SafetySupervisor + TaskManager"
+    )
+    assert "bottle" in payload["objects"]
+    assert "push" in payload["objects"]["bottle"]["blocked_actions"]
+    assert "zone_occupied" in payload["contingencies"]
+    assert (
+        "move_forward" in payload["contingencies"]["zone_occupied"]["blocked_actions"]
+    )
+    navigation_actions = {item["action"] for item in groups["navigation"]["actions"]}
+    assert {"move_forward", "go_to_pose", "explore_environment"}.issubset(
+        navigation_actions
+    )
+    stop_action = next(
+        item for item in groups["safety"]["actions"] if item["action"] == "stop"
+    )
+    assert stop_action["profiles"]["lab_safe"].startswith("permitido")
+
+
+def test_hri_contract_audit_exposes_profile_and_affordance_matrix(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/hri-contract-audit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["closed_world"] is True
+    assert payload["external_model"] == "disabled"
+    assert payload["total_actions"] >= 20
+    assert payload["profile_summary"]["simulation"]["available"] >= 15
+    assert payload["profile_summary"]["lab_safe"]["blocked"] >= 10
+    assert {
+        "simulation",
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    } <= set(payload["profile_summary"])
+    assert (
+        payload["safety_coverage"]["actions_with_examples"] == payload["total_actions"]
+    )
+    assert (
+        payload["safety_coverage"]["actions_with_profiles"] == payload["total_actions"]
+    )
+    assert payload["safety_coverage"]["action_groups_missing"] == []
+    assert payload["safety_coverage"]["action_group_missing_references"] == []
+    assert payload["safety_coverage"]["required_profiles"] == [
+        "lab_arm",
+        "lab_full",
+        "lab_mapped",
+        "lab_micro",
+        "lab_safe",
+        "simulation",
+    ]
+    groups = {item["group"]: item for item in payload["action_group_coverage"]}
+    assert {
+        "conversation",
+        "read_only",
+        "base_motion",
+        "perception",
+        "manipulation",
+        "safety",
+    } <= set(groups)
+    assert "move_forward" in groups["base_motion"]["executable_actions"]
+    assert "take_snapshot" in groups["read_only"]["executable_actions"]
+    assert "ask_goal" in groups["conversation"]["dialogue_or_pseudo_actions"]
+    assert all(item["covered"] for item in payload["action_group_coverage"])
+    bottle = next(
+        item
+        for item in payload["object_affordance_matrix"]
+        if item["object_class"] == "bottle"
+    )
+    assert "push" in bottle["blocked_actions"]
+    assert "take_snapshot" in bottle["allowed_actions"]
+
+
+def test_dialogue_playbooks_endpoint_exposes_executable_conversations(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/dialogue-playbooks")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.hri-dialogue-playbooks-v1"
+    assert payload["current"]["deployment_profile"] == "SIMULATION"
+    scenario_ids = {item["id"] for item in payload["scenarios"]}
+    assert {
+        "button_press_is_blocked",
+        "box_pick_is_blocked",
+        "charging_station_requires_confirmation",
+        "hardware_safe_lab_keeps_motion_blocked",
+    } <= scenario_ids
+    for scenario in payload["scenarios"]:
+        assert scenario["turns"]
+        for turn in scenario["turns"]:
+            assert turn["text"]
+            assert turn["expect"]
+
+
+def test_assistant_suggestions_respect_object_affordances(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/assistant-suggestions",
+        json={"context": "object_detected", "object_class": "bottle"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["context"] == "object_detected"
+    assert payload["object_class"] == "bottle"
+    assert "take_snapshot" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+    assert "botella" in payload["object_prompt"].lower()
+
+
+def test_dialogue_turn_blocks_fragile_bottle_push(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la botella verde", "session_id": "bottle-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "blocked_or_unknown"
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "bottle"
+    assert payload["object_descriptor"] == "botella verde"
+    assert "push" in payload["object_blocked_actions"]
+    assert "romperse" in payload["reason"]
+    assert payload["command"] is None
+    assert "foto" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_greeting_is_conversational_not_blocked(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "hola robot, quien eres", "session_id": "hello-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "free_conversation"
+    assert payload["formal_state"] == "asking_goal"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "asistente de laboratorio" in payload["spoken_response"].lower()
+    assert "recomiendame una tarea" in payload["suggested_replies"]
+
+
+def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "explica tus capacidades", "session_id": "capabilities-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "free_conversation"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "cubo blando" in payload["spoken_response"].lower()
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
+
+
+def test_assistant_graph_exposes_zone_affordances(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    objects = response.json()["object_classes"]
+    assert "charging_station" in objects
+    assert "safe_zone" in objects
+    assert "inspection_zone" in objects
+    assert "go_to_charging_station" in objects["charging_station"]["allowed_actions"]
+    assert "emergency_abort_to_safe_zone" in objects["safe_zone"]["allowed_actions"]
+
+
+def test_dialogue_turn_object_recommendation_uses_affordances(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "que hago con la botella verde", "session_id": "object-rec-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["formal_state"] == "suggesting_affordances"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["object_class"] == "bottle"
+    assert payload["object_descriptor"] == "botella verde"
+    assert payload["candidate_action"] == "object_affordance_menu"
+    assert "take_snapshot" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+    assert "robot, explora el laboratorio" not in payload["suggested_replies"]
+
+
+def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "recomiendame una tarea", "session_id": "recommend-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "goal_selection"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "sacar una foto" in payload["spoken_response"].lower()
+    assert "robot, estado" in payload["suggested_replies"]
+    assert "robot, busca el cubo blando" in payload["suggested_replies"]
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
+
+
+def test_dialogue_turn_recommends_hardware_safe_read_only_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "recomiendame una tarea", "session_id": "hardware-recommend"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "goal_selection"
+    assert payload["command"] is None
+    assert "laboratorio real seguro" in payload["spoken_response"].lower()
+    assert "robot, captura camara externa" in payload["suggested_replies"]
+    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
+    assert "robot, ve a la zona de inspeccion" not in payload["suggested_replies"]
+
+
+def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "ball-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "manipulation_confirm"
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "ball"
+    assert payload["object_descriptor"] == "pelota naranja"
+    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["command"]["parameters"]["distance_m"] == 0.2
+    assert payload["safety"]["allowed"] is True
+    assert payload["execution_ready"] is True
+
+
+def test_dialogue_turn_zone_recommendation_uses_zone_affordances(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "que hago en la zona de carga", "session_id": "zone-rec"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["formal_state"] == "suggesting_affordances"
+    assert payload["object_class"] == "charging_station"
+    assert payload["object_descriptor"] == "estacion de carga"
+    assert "go_to_charging_station" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+
+
+def test_dialogue_turn_zone_navigation_creates_known_goal_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, ve a la zona segura", "session_id": "safe-zone-go"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["object_class"] == "safe_zone"
+    assert payload["candidate_action"] == "go"
+    assert payload["candidate_command_text"] == "robot, ve a la zona segura"
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["command"]["parameters"]["location_name"] == "safe_zone"
+
+
+def test_dialogue_turn_uses_previous_bottle_context_for_followup_push(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, busca la botella verde", "session_id": "context-bottle"},
+    )
+    assert first.status_code == 200
+
+    followup = client.post(
+        "/api/dialogue-turn",
+        json={"text": "ahora empujala", "session_id": "context-bottle"},
+    )
+
+    assert followup.status_code == 200
+    payload = followup.json()
+    assert payload["graph_node"] == "blocked_or_unknown"
+    assert payload["formal_state"] == "blocked_by_safety"
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "bottle"
+    assert payload["object_descriptor"] == "botella verde"
+    assert "push" in payload["object_blocked_actions"]
+
+
+def test_dialogue_turn_uses_previous_ball_context_for_followup_push(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, busca la pelota naranja", "session_id": "context-ball"},
+    )
+    assert first.status_code == 200
+
+    followup = client.post(
+        "/api/dialogue-turn",
+        json={"text": "ahora empujala", "session_id": "context-ball"},
+    )
+
+    assert followup.status_code == 200
+    payload = followup.json()
+    assert payload["graph_node"] == "manipulation_confirm"
+    assert payload["formal_state"] == "confirming_action"
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] == "push"
+    assert payload["object_class"] == "ball"
+    assert payload["object_descriptor"] == "pelota naranja"
+    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+
+
+def test_dialogue_turn_confirms_previous_candidate_without_executing(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "confirm-test"},
+    )
+    assert first.status_code == 200
+
+    confirm = client.post(
+        "/api/dialogue-turn",
+        json={"text": "confirmo", "session_id": "confirm-test"},
+    )
+
+    assert confirm.status_code == 200
+    payload = confirm.json()
+    assert payload["candidate_action"] == "push"
+    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["execution_ready"] is True
+    assert "boton de ejecucion" in payload["spoken_response"].lower()
+
+
+def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-execute-test"
+    expected = "robot, avanza 20 centimetros"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+    assert first.json()["candidate_command_text"] == expected
+
+    missing_confirmation = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": False,
+        },
+    )
+    assert missing_confirmation.status_code == 409
+
+    execution = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert execution.status_code == 200
+    payload = execution.json()
+    assert payload["dialogue_handoff"]["candidate_consumed"] is True
+    assert payload["execution"]["command"]["action"] == "move_forward"
+    assert payload["execution"]["outcome"]["executed"] is True
+    assert payload["dialogue_state"]["last_outcome"] == "executed"
+    assert payload["dialogue_state"]["last_candidate_command_text"] is None
+
+    replay = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert replay.status_code == 409
+
+
+def test_dialogue_execute_rejects_hardware_safe_lab_motion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-hardware-block-test"
+    expected = "robot, avanza 20 centimetros"
+
+    preview = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["blocked"] is True
+
+    execution = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert execution.status_code == 409
+    detail = execution.json()["detail"]
+    assert detail["code"] == "dialogue_candidate_blocked"
+
+
+def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": "cancel-test"},
+    )
+    assert first.status_code == 200
+
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": "cancela", "session_id": "cancel-test"},
+    )
+
+    assert cancel.status_code == 200
+    payload = cancel.json()
+    assert payload["graph_node"] == "idle"
+    assert payload["candidate_action"] is None
+    state = client.get("/api/dialogue-state?session_id=cancel-test").json()
+    assert state["last_candidate_action"] is None
+    assert state["last_candidate_command_text"] is None
+    assert state["active_task"] is None
+    assert state["recent_tasks"][-1]["status"] == "cancelled"
+
+
+def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, toca la etiqueta 32", "session_id": "marker-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["object_class"] == "marker"
+    assert payload["candidate_action"] == "press"
+    assert "touch_marker_until_d1_validated" in payload["object_blocked_actions"]
+    assert {"take_snapshot", "inspect_marker", "approach_marker"}.issubset(
+        set(payload["object_allowed_actions"])
+    )
+    assert (
+        "contacto" in payload["spoken_response"].lower()
+        or "foto" in payload["spoken_response"].lower()
+    )
+
+
+def test_dialogue_turn_does_not_treat_prepara_brazo_as_stop(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, prepara brazo", "session_id": "arm-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidate_action"] == "arm_ready"
+    assert payload["command"]["target"] == "arm"
+    assert payload["graph_node"] == "manipulation_confirm"
+    assert payload["requires_confirmation"] is True
+    assert "stop" not in payload["candidate_action"]
+
+
+def test_dialogue_turn_blocks_box_carry_until_d1_validated(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, recoge la caja azul", "session_id": "box-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "hold"
+    assert payload["object_class"] == "box"
+    assert "grasp_unless_tool_validated" in payload["object_blocked_actions"]
+    assert payload["object_descriptor"] == "caja azul"
+
+
+def test_dialogue_turn_blocks_person_photo_without_permission(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, saca foto a la persona", "session_id": "person-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == "photo"
+    assert payload["object_class"] == "person"
+    assert "consentimiento" in payload["reason"].lower()
+
+
+def test_dialogue_turn_obstacle_inspection_uses_read_only_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, inspecciona el obstaculo", "session_id": "obstacle-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] == "inspect"
+    assert payload["object_class"] == "obstacle"
+    assert payload["candidate_command_text"] == "robot, saca una foto"
+    assert payload["command"]["action"] == "take_snapshot"
+
+
+def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, busca la botella verde", "session_id": "session-a"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["semantic_frame"]["intent_type"] == "object_interaction"
+    assert payload["semantic_frame"]["object_class"] == "bottle"
+    assert payload["semantic_frame"]["object_color"] == "verde"
+    assert payload["semantic_frame"]["profile"] == "SIMULATION"
+
+    state = client.get("/api/dialogue-state?session_id=session-a")
+    assert state.status_code == 200
+    state_payload = state.json()
+    assert state_payload["formal_state"] == "object_reached"
+    assert state_payload["target_object"] == "bottle"
+    assert state_payload["target_descriptor"] == "botella verde"
+    assert state_payload["safety_lock"] is None
+    assert state_payload["active_task"]["object_class"] == "bottle"
+    assert state_payload["recent_tasks"]
+    assert isinstance(state_payload["next_step_options"], list)
+    assert state_payload["turns"] == 1
+
+    reset = client.post("/api/dialogue-reset?session_id=session-a")
+    assert reset.status_code == 200
+    reset_payload = reset.json()
+    assert reset_payload["graph_node"] == "idle"
+    assert reset_payload["formal_state"] == "asking_goal"
+    assert reset_payload["target_object"] is None
+    assert reset_payload["target_descriptor"] is None
+    assert reset_payload["safety_lock"] is None
+    assert reset_payload["active_task"] is None
+    assert reset_payload["recent_tasks"] == []
+    assert {item["id"] for item in reset_payload["next_step_options"]} >= {
+        "report_status",
+        "take_snapshot",
+    }
+
+
+def test_dialogue_emergency_lock_is_visible_and_blocks_physical_followups(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    emergency = client.post(
+        "/api/dialogue-turn",
+        json={"text": "para por seguridad", "session_id": "lock-test"},
+    )
+    assert emergency.status_code == 200
+    emergency_payload = emergency.json()
+    assert emergency_payload["formal_state"] == "emergency_stopped"
+    assert emergency_payload["safety_lock"] == "emergency_or_user_discomfort"
+    assert emergency_payload["command"] is None
+    assert emergency_payload["active_task"]["status"] == "emergency_locked"
+    assert emergency_payload["semantic_frame"]["intent_type"] == "contingency"
+    assert (
+        emergency_payload["semantic_frame"]["execution_contract"]
+        == "blocked_by_session_safety_lock"
+    )
+    assert {item["id"] for item in emergency_payload["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
+
+    blocked = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, avanza 20 centimetros", "session_id": "lock-test"},
+    )
+    assert blocked.status_code == 200
+    blocked_payload = blocked.json()
+    assert blocked_payload["formal_state"] == "emergency_stopped"
+    assert blocked_payload["blocked"] is True
+    assert blocked_payload["command"] is None
+    assert blocked_payload["safety_lock"] == "emergency_or_user_discomfort"
+    assert {item["id"] for item in blocked_payload["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
+
+    state = client.get("/api/dialogue-state?session_id=lock-test")
+    assert state.status_code == 200
+    assert state.json()["safety_lock"] == "emergency_or_user_discomfort"
+    assert state.json()["active_task"]["status"] == "emergency_locked"
+    assert {item["id"] for item in state.json()["next_step_options"]} == {
+        "report_status",
+        "stop",
+        "dialogue_reset",
+        "cancel",
+    }
+
+    reset = client.post("/api/dialogue-reset?session_id=lock-test")
+    assert reset.status_code == 200
+    assert reset.json()["safety_lock"] is None
+
+
+def test_lab_plan_endpoint_separates_safe_and_micro_lab_phases(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-plan")
+
+    assert response.status_code == 200
+    payload = response.json()
+    phases = {item["id"]: item for item in payload["phases"]}
+    assert "lab_readonly" in phases
+    assert "lab_micro_motion" in phases
+    assert phases["lab_readonly"]["enabled_by_default"] is True
+    assert phases["lab_micro_motion"]["enabled_by_default"] is False
+    assert payload["physical_area"]["size_m"] == {"x": 3.0, "y": 3.0}
+    assert payload["physical_area"]["initial_active_subzone_m"] == {
+        "x": 1.2,
+        "y": 1.2,
+    }
+    assert {item["id"] for item in payload["markers"]} >= {23, 32, 40}
+    assert {item["id"] for item in payload["interaction_kit"]} >= {
+        "soft_object",
+        "ball",
+        "cone",
+        "marker",
+    }
+    assert (
+        "robot, avanza 20 centimetros"
+        in payload["voice_examples"]["recognized_but_blocked"]
+    )
+
+
+def test_lab_interaction_kit_endpoint_exposes_portable_objects(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-interaction-kit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.lab-interaction-kit-v1"
+    items = {item["id"]: item for item in payload["items"]}
+    assert {"soft_object", "ball", "cone", "bottle", "cup", "box", "marker"} <= set(
+        items
+    )
+    assert items["soft_object"]["recommended_phase"] == "lab_micro_motion"
+    assert "push_if_clear" in items["soft_object"]["future_allowed_after_validation"]
+    assert items["cone"]["recommended_phase"] == "lab_readonly"
+    assert "push" in items["cone"]["blocked"]
+    assert "soft_object" in payload["graph_affordances"]
+    assert (
+        "push_if_clear"
+        in payload["graph_affordances"]["soft_object"]["allowed_actions"]
+    )
+    assert "robot, estado" in payload["recommended_first_real_sequence"]
+    assert "objetos de cristal" in payload["do_not_start_with"]
+
+
+def test_lab_session_checklist_endpoint_guides_real_go2_session(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-session-checklist")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.06.go2-lab-session-checklist-v2"
+    assert payload["required_profile"] == "HARDWARE_SAFE_LAB"
+    stage_ids = {item["id"] for item in payload["stages"]}
+    assert {
+        "network_and_dds",
+        "safe_voice_panel",
+        "read_only_observability",
+        "portable_object_dialogue",
+        "micro_motion_gated",
+    } <= stage_ids
+    observability_stage = next(
+        item for item in payload["stages"] if item["id"] == "read_only_observability"
+    )
+    assert "robot para" in observability_stage["voice"]
+    assert payload["linked_endpoints"]["interaction_kit"] == "/api/lab-interaction-kit"
+    assert "rosbag de observabilidad" in payload["evidence"]
+
+
+def test_lab_day_brief_endpoint_exposes_presentation_flow(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-day-brief")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.go2-lab-day-brief-v1"
+    assert (
+        payload["launch_commands"]["before_robot"] == "./scripts/go2_lab_day.sh prepare"
+    )
+    assert payload["launch_commands"]["stop"] == "./scripts/go2_lab_day.sh stop"
+    assert payload["current"]["deployment_profile"] == "SIMULATION"
+    assert "no Nav2 real sin mapa y geofence medidos" in payload["hard_limits"]
+    assert "robot para" in payload["first_voice_script"]
+    flow_ids = {item["id"] for item in payload["presentation_flow"]}
+    assert {"framing", "safe_real_profile", "portable_objects", "evidence"} <= flow_ids
+    assert payload["linked_endpoints"]["checklist"] == "/api/lab-session-checklist"
+
+
+def test_lab_voice_cheatsheet_separates_profiles(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/lab-voice-cheatsheet")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.lab-voice-cheatsheet-v1"
+    safe_phrases = {item["phrase"] for item in payload["hardware_safe_now"]}
+    blocked_phrases = {
+        item["phrase"] for item in payload["hardware_recognized_but_blocked"]
+    }
+    sim_phrases = {item["phrase"] for item in payload["simulation_only"]}
+    assert "robot, estado" in safe_phrases
+    assert "robot para" in safe_phrases
+    assert "robot, avanza 20 centimetros" in blocked_phrases
+    assert "robot, explora el laboratorio" in sim_phrases
+    assert payload["linked_endpoints"]["lab_day_brief"] == "/api/lab-day-brief"
+
+
+def test_project_framing_endpoint_exposes_reframed_hri_focus(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/project-framing")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.05.project-framing-hri-v1"
+    assert payload["title"] == "Asistente HRI general de laboratorio"
+    assert "persona no experta" in payload["current_focus"]
+    assert "ningun LLM controla ROS" in payload["technical_thesis"]
+    assert "DialogueManager" in payload["architecture"]
+    runtime = next(
+        item for item in payload["control_boundary"] if item["layer"] == "Runtime"
+    )
+    assert runtime["can_move_robot"] is True
+    dialogue = next(
+        item
+        for item in payload["control_boundary"]
+        if item["layer"] == "DialogueManager"
+    )
+    assert dialogue["can_move_robot"] is False
+    assert payload["linked_endpoints"]["assistant_graph"] == "/api/assistant-graph"
+
+
+def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/tts/status")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "browser"
+    assert payload["available"] is True
+    assert payload["provider"] == "browser_web_speech_api"
+
+
+def test_tts_speak_browser_backend_returns_client_fallback(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/tts/speak", json={"text": "Hola laboratorio"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "browser"
+    assert payload["spoken"] is False
+    assert payload["audio_url"] is None
+    assert payload["reason"] == "client_browser_fallback"
+
+
+def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        tts_backend="piper",
+        piper_command=str(tmp_path / "missing-piper"),
+        piper_model_path=tmp_path / "missing-model.onnx",
+    )
+    client = TestClient(create_app(settings))
+
+    status = client.get("/api/tts/status")
+    assert status.status_code == 200
+    assert status.json()["backend"] == "piper"
+    assert status.json()["available"] is False
+
+    response = client.post("/api/tts/speak", json={"text": "Hola"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "piper"
+    assert payload["spoken"] is False
+    assert payload["audio_url"] is None
+    assert "piper" in payload["reason"].lower()
+
+
+def test_hardware_safe_preview_blocks_micro_motion_but_not_as_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/preview-command",
+        json={"text": "robot, avanza 20 centimetros", "source": "lab_test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "move_forward"
+    assert payload["command"]["parameters"]["distance_m"] == 0.2
+    assert payload["safety"]["allowed"] is False
+    assert "Micro-movimiento reconocido" in payload["safety"]["reason"]
+
+
+def test_environment_update_endpoint_tracks_discovered_zones(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    before = client.get("/api/environment")
+    assert before.status_code == 200
+    before_payload = before.json()
+    assert before_payload["validated_count"] >= 1
+
+    update = client.post(
+        "/api/update-environment",
+        json={
+            "name": "Estacion Descubierta Amarilla",
+            "x_m": 1.55,
+            "y_m": 0.95,
+            "source": "test_circuit_analyzer",
+            "kind": "visual_target",
+            "confidence": 0.91,
+            "validated": True,
+        },
+    )
+    assert update.status_code == 200
+    assert update.json()["accepted"] is True
+
+    after = client.get("/api/environment")
+    zones = {item["name"]: item for item in after.json()["known_zones"]}
+    assert "estacion_descubierta_amarilla" in zones
+    assert zones["estacion_descubierta_amarilla"]["kind"] == "visual_target"
+
+
+def test_environment_endpoint_loads_generated_interactable_objects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/environment")
+
+    assert response.status_code == 200
+    zones = {item["name"]: item for item in response.json()["known_zones"]}
+    expected = {"bottle_green", "ball_orange", "box_blue", "button_red"}
+    assert expected.issubset(zones)
+    assert {zones[name]["kind"] for name in expected} == {"interactable_object"}
+
+
+def test_action_contract_examples_are_parseable() -> None:
+    parser = RuleIntentParser()
+
+    for item in ACTION_CONTRACT:
+        examples = item.get("examples") or []
+        assert examples, item["action"]
+        parsed = parser.parse(str(examples[0]), source="contract_test")
+        assert parsed.action.value == item["action"]

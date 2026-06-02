@@ -4,20 +4,49 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
+
 source_repo_url="${SOURCE_REPO_URL:-https://github.com/TFG-GO2-IkerPerez/TFG}"
 project_image_source_label="org.opencontainers.image.source=${source_repo_url}"
 compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
-vcs_ref="${VCS_REF:-local}"
+vcs_ref="${VCS_REF:-$(git rev-parse --verify HEAD 2>/dev/null || echo local)}"
 version_tag="${VERSION_TAG:-local}"
+source_fingerprint="${TFG_SOURCE_FINGERPRINT:-$(tfg_gateway_source_fingerprint "$repo_root")}"
 host_uid="${TFG_UID:-$(id -u 2>/dev/null || echo 1000)}"
 host_gid="${TFG_GID:-$(id -g 2>/dev/null || echo 1000)}"
 compose_file="${repo_root}/compose/compose.yaml"
 stop_compose_project=0
-down_stack_script="${repo_root}/scripts/down_tfg_stack.sh"
+release_only=0
+compose_profiles=(dev voice sim hw asr-whisper asr-vosk asr-openai)
 
-if [[ "${1:-}" == "--stop-compose-project" ]]; then
-  stop_compose_project=1
-fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --stop-compose-project)
+      stop_compose_project=1
+      shift
+      ;;
+    --release-only)
+      release_only=1
+      shift
+      ;;
+    -h|--help)
+      cat <<'EOF'
+Uso:
+  ./scripts/build_docker_stack.sh [--release-only] [--stop-compose-project]
+
+Sin opciones construye toda la cadena Docker. Con --release-only reutiliza
+tfg/robot-app-dev:local y reconstruye solo la imagen release del gateway.
+Si falta esa imagen base, vuelve automaticamente al build completo.
+EOF
+      exit 0
+      ;;
+    *)
+      echo "Argumento no reconocido: $1" >&2
+      exit 2
+      ;;
+  esac
+done
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine antes de construir imagenes." >&2
@@ -32,17 +61,38 @@ mapfile -t tfg_containers < <(
 )
 if (( ${#tfg_containers[@]} > 0 )); then
   if (( stop_compose_project == 1 )); then
-    "$down_stack_script"
+    docker compose -f "$compose_file" \
+      --profile "${compose_profiles[0]}" \
+      --profile "${compose_profiles[1]}" \
+      --profile "${compose_profiles[2]}" \
+      --profile "${compose_profiles[3]}" \
+      --profile "${compose_profiles[4]}" \
+      --profile "${compose_profiles[5]}" \
+      --profile "${compose_profiles[6]}" \
+      down --remove-orphans
   else
-    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "%s" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$down_stack_script" >&2
+    printf 'Hay contenedores Docker del proyecto TFG presentes (%s). Baja el stack con "docker compose -f %s --profile dev --profile voice --profile sim --profile hw --profile asr-whisper --profile asr-vosk --profile asr-openai down --remove-orphans" o vuelve a ejecutar este script con --stop-compose-project antes de reconstruir imagenes.\n' "$(IFS=', '; echo "${tfg_containers[*]}")" "$compose_file" >&2
     exit 1
   fi
 fi
 
-docker build --file docker/base/Dockerfile --tag tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
-docker build --file docker/unitree/Dockerfile --tag tfg/robot-unitree:local --build-arg BASE_IMAGE=tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
-docker build --file docker/dev/Dockerfile --tag tfg/robot-app-dev:local --build-arg BASE_IMAGE=tfg/robot-unitree:local --build-arg HOST_UID="$host_uid" --build-arg HOST_GID="$host_gid" --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
-docker build --file docker/release/Dockerfile --tag tfg/robot-release:local --build-arg BASE_IMAGE=tfg/robot-app-dev:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+if (( release_only == 1 )) && ! docker image inspect tfg/robot-app-dev:local >/dev/null 2>&1; then
+  echo "[WARN] Falta tfg/robot-app-dev:local; se ejecutara el build completo."
+  release_only=0
+fi
+
+if (( release_only == 0 )); then
+  docker build --file docker/base/Dockerfile --tag tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+  docker build --file docker/unitree/Dockerfile --tag tfg/robot-unitree:local --build-arg BASE_IMAGE=tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+  docker build --file docker/dev/Dockerfile --tag tfg/robot-app-dev:local --build-arg BASE_IMAGE=tfg/robot-unitree:local --build-arg HOST_UID="$host_uid" --build-arg HOST_GID="$host_gid" --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+fi
+
+docker build --file docker/release/Dockerfile --tag tfg/robot-release:local --build-arg BASE_IMAGE=tfg/robot-app-dev:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" --build-arg TFG_SOURCE_FINGERPRINT="$source_fingerprint" .
 docker image prune -f --filter "label=${project_image_source_label}"
 
-echo "Cadena Docker local lista: robot-base, robot-unitree, robot-app-dev y robot-release."
+if (( release_only == 1 )); then
+  echo "Imagen Docker release del gateway actualizada sobre robot-app-dev existente."
+else
+  echo "Cadena Docker local lista: robot-base, robot-unitree, robot-app-dev y robot-release."
+fi
+echo "Huella gateway release: $source_fingerprint"

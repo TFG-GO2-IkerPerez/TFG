@@ -1,15 +1,39 @@
 from __future__ import annotations
 
+import os
+
 from pydantic import BaseModel
 
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
+
+DEFAULT_GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
+    (-2.7, -2.25),
+    (2.75, -2.25),
+    (2.75, 2.85),
+    (-2.7, 2.85),
+)
+
+HARDWARE_PROFILE_MODES = {
+    "HARDWARE",
+    "HARDWARE_SAFE_LAB",
+    "HARDWARE_MICRO_LAB",
+    "HARDWARE_MAPPED_LAB",
+    "HARDWARE_ARM_LAB",
+    "HARDWARE_FULL_LAB",
+}
 
 
 class SafetyDecision(BaseModel):
     allowed: bool
     requires_confirmation: bool = False
+    required_confirmations: int = 0
     safety_level: str = "ok"
     reason: str | None = None
+
+    def __init__(self, **data: object) -> None:
+        super().__init__(**data)
+        if self.requires_confirmation and self.required_confirmations < 1:
+            object.__setattr__(self, "required_confirmations", 1)
 
 
 class SafetySupervisor:
@@ -18,11 +42,60 @@ class SafetySupervisor:
         *,
         max_distance_m: float = 3.0,
         max_turn_deg: float = 180.0,
+        max_nav_goal_distance_m: float = 8.0,
+        geofence_polygon: tuple[tuple[float, float], ...] = DEFAULT_GEOFENCE_POLYGON,
         emergency_stop_engaged: bool = False,
+        target_mode: str | None = None,
+        real_motion_enabled: bool | None = None,
+        real_navigation_enabled: bool | None = None,
+        real_arm_enabled: bool | None = None,
+        real_full_enabled: bool | None = None,
+        real_micro_forward_m: float | None = None,
+        real_micro_backward_m: float | None = None,
+        real_micro_turn_deg: float | None = None,
     ) -> None:
         self.max_distance_m = max_distance_m
         self.max_turn_deg = max_turn_deg
+        self.max_nav_goal_distance_m = max_nav_goal_distance_m
+        self.geofence_polygon = geofence_polygon
         self.emergency_stop_engaged = emergency_stop_engaged
+        raw_target_mode = (
+            (target_mode or os.getenv("TFG_TARGET_MODE", "SIMULATION")).strip().upper()
+        )
+        self.requested_target_mode = raw_target_mode
+        self.target_mode = (
+            "HARDWARE" if raw_target_mode in HARDWARE_PROFILE_MODES else raw_target_mode
+        )
+        if real_motion_enabled is None:
+            real_motion_enabled = _env_flag(
+                "TFG_GO2_REAL_MOTION_ENABLE"
+            ) or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
+        if real_navigation_enabled is None:
+            real_navigation_enabled = _env_flag(
+                "TFG_GO2_REAL_NAV_ENABLE"
+            ) or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
+        if real_arm_enabled is None:
+            real_arm_enabled = _env_flag(
+                "TFG_GO2_REAL_ARM_ENABLE"
+            ) or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
+        if real_full_enabled is None:
+            real_full_enabled = (
+                _env_flag("TFG_GO2_REAL_FULL_ENABLE")
+                or raw_target_mode == "HARDWARE_FULL_LAB"
+            )
+        if real_micro_forward_m is None:
+            real_micro_forward_m = _env_float("TFG_GO2_REAL_MICRO_FORWARD_M", 0.20)
+        if real_micro_backward_m is None:
+            real_micro_backward_m = _env_float("TFG_GO2_REAL_MICRO_BACKWARD_M", 0.10)
+        if real_micro_turn_deg is None:
+            real_micro_turn_deg = _env_float("TFG_GO2_REAL_MICRO_TURN_DEG", 15.0)
+        self.real_motion_enabled = bool(real_motion_enabled)
+        self.real_navigation_enabled = bool(real_navigation_enabled)
+        self.real_arm_enabled = bool(real_arm_enabled)
+        self.real_full_enabled = bool(real_full_enabled)
+        self.real_micro_forward_m = float(real_micro_forward_m)
+        self.real_micro_backward_m = float(real_micro_backward_m)
+        self.real_micro_turn_deg = float(real_micro_turn_deg)
 
     def evaluate(self, command: HighLevelCommand) -> SafetyDecision:
         if command.action == CommandAction.UNKNOWN:
@@ -33,7 +106,17 @@ class SafetySupervisor:
                 reason="No se identifico una accion valida.",
             )
 
-        if command.action == CommandAction.STOP:
+        if self.target_mode == "HARDWARE":
+            hardware_decision = self._evaluate_hardware_safe_lab(command)
+            if hardware_decision is not None:
+                return hardware_decision
+
+        if command.action in {
+            CommandAction.STOP,
+            CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE,
+            CommandAction.REPORT_STATUS,
+            CommandAction.STATUS,
+        }:
             return SafetyDecision(allowed=True)
 
         if self.emergency_stop_engaged:
@@ -47,23 +130,203 @@ class SafetySupervisor:
         if command.target == CommandTarget.BASE:
             return self._evaluate_base_motion(command)
 
+        if command.target == CommandTarget.VISION:
+            return SafetyDecision(allowed=True)
+
         if command.target == CommandTarget.ARM:
+            required_confirmations = 2 if self.target_mode == "HARDWARE" else 1
             return SafetyDecision(
                 allowed=True,
                 requires_confirmation=True,
+                required_confirmations=required_confirmations,
                 safety_level="confirm",
-                reason="Las acciones del brazo requieren confirmacion humana.",
+                reason=(
+                    "Las acciones del brazo real requieren doble confirmacion humana."
+                    if required_confirmations == 2
+                    else "Las acciones del brazo requieren confirmacion humana."
+                ),
             )
 
-        if command.action == CommandAction.INSPECT:
+        if command.action in {
+            CommandAction.INSPECT,
+            CommandAction.INSPECT_MARKER,
+            CommandAction.INSPECT_HAZARD_ZONE,
+            CommandAction.PICK_MARKER_OBJECT,
+            CommandAction.FIND_VISUAL_TARGET,
+        }:
+            if "x_m" in command.parameters and "y_m" in command.parameters:
+                geofence_decision = self._evaluate_geofenced_goal(command)
+                if not geofence_decision.allowed:
+                    return geofence_decision
             return SafetyDecision(
                 allowed=True,
                 requires_confirmation=True,
                 safety_level="confirm",
-                reason="La inspeccion debe confirmarse antes de ejecutar hardware real.",
+                reason="La tarea de percepcion/manipulacion debe confirmarse antes de ejecutar hardware real.",
             )
 
         return SafetyDecision(allowed=True)
+
+    def _evaluate_hardware_safe_lab(
+        self, command: HighLevelCommand
+    ) -> SafetyDecision | None:
+        if command.action in {
+            CommandAction.STOP,
+            CommandAction.REPORT_STATUS,
+            CommandAction.STATUS,
+        }:
+            return SafetyDecision(allowed=True)
+
+        if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=False,
+                safety_level="ok",
+                reason=(
+                    "Modo hardware: se interpreta primero como parada/abort, "
+                    "sin navegar a zona segura salvo que exista mapa real validado."
+                ),
+            )
+
+        if command.action == CommandAction.TAKE_SNAPSHOT:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=False,
+                safety_level="ok",
+                reason="Lectura de camara permitida en modo hardware seguro.",
+            )
+
+        if command.action in {CommandAction.MOVE_FORWARD, CommandAction.MOVE_BACKWARD}:
+            distance = float(command.parameters.get("distance_m", 0.0))
+            micro_limit = (
+                self.real_micro_forward_m
+                if command.action == CommandAction.MOVE_FORWARD
+                else self.real_micro_backward_m
+            )
+            if 0 < distance <= micro_limit:
+                if self.real_motion_enabled or self.real_full_enabled:
+                    return SafetyDecision(
+                        allowed=True,
+                        requires_confirmation=True,
+                        safety_level="confirm",
+                        reason=(
+                            "Micro-movimiento real habilitado por perfil hardware "
+                            f"(distancia <= {micro_limit:.2f} m). Requiere confirmacion "
+                            "humana, zona despejada y parada fisica disponible."
+                        ),
+                    )
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=(
+                        "Micro-movimiento reconocido para la fase de laboratorio "
+                        f"(<= {micro_limit:.2f} m), pero bloqueado hasta activar "
+                        "TFG_GO2_REAL_MOTION_ENABLE=1 con parada real, adaptador "
+                        "Unitree y zona fisica despejada."
+                    ),
+                )
+            if self.real_full_enabled:
+                return self._require_hardware_motion_confirmation(
+                    self._evaluate_base_motion(command)
+                )
+
+        if command.action in {CommandAction.TURN_LEFT, CommandAction.TURN_RIGHT}:
+            degrees = float(command.parameters.get("degrees", 0.0))
+            if 0 < degrees <= self.real_micro_turn_deg:
+                if self.real_motion_enabled or self.real_full_enabled:
+                    return SafetyDecision(
+                        allowed=True,
+                        requires_confirmation=True,
+                        safety_level="confirm",
+                        reason=(
+                            "Giro real pequeno habilitado por perfil hardware "
+                            f"(<= {self.real_micro_turn_deg:.0f} grados). Requiere "
+                            "confirmacion humana, zona despejada y parada fisica disponible."
+                        ),
+                    )
+                return SafetyDecision(
+                    allowed=False,
+                    requires_confirmation=False,
+                    safety_level="blocked",
+                    reason=(
+                        "Giro pequeno reconocido para la fase de laboratorio "
+                        f"(<= {self.real_micro_turn_deg:.0f} grados), pero bloqueado "
+                        "hasta activar TFG_GO2_REAL_MOTION_ENABLE=1 y validar parada real."
+                    ),
+                )
+            if self.real_full_enabled:
+                return self._require_hardware_motion_confirmation(
+                    self._evaluate_base_motion(command)
+                )
+
+        if command.action in {
+            CommandAction.GO_TO_POSE,
+            CommandAction.RETURN_HOME,
+            CommandAction.GO_TO_CHARGING_STATION,
+            CommandAction.PATROL_ROUTE,
+            CommandAction.PATROL_HAZARDOUS_ZONES,
+            CommandAction.EXPLORE_ENVIRONMENT,
+            CommandAction.APPROACH_MARKER,
+        }:
+            if self.real_navigation_enabled or self.real_full_enabled:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    safety_level="confirm",
+                    reason=(
+                        "Navegacion real habilitada por perfil hardware. Requiere mapa "
+                        "real, TF estable, geofence fisico y confirmacion humana."
+                    ),
+                )
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "Navegacion real reconocida pero bloqueada hasta activar "
+                    "TFG_GO2_REAL_NAV_ENABLE=1 con mapa, TF, costmaps y geofence reales."
+                ),
+            )
+
+        if command.target == CommandTarget.ARM or command.action in {
+            CommandAction.ARM_READY,
+            CommandAction.ARM_STOW,
+            CommandAction.GRIPPER_OPEN,
+            CommandAction.GRIPPER_CLOSE,
+            CommandAction.PICK_MARKER_OBJECT,
+        }:
+            if self.real_arm_enabled or self.real_full_enabled:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    required_confirmations=2,
+                    safety_level="confirm",
+                    reason=(
+                        "Brazo real habilitado por perfil hardware. Requiere interfaz "
+                        "D1/MoveIt validada y doble confirmacion humana."
+                    ),
+                )
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "Accion de brazo real reconocida pero bloqueada hasta activar "
+                    "TFG_GO2_REAL_ARM_ENABLE=1 con contrato D1/MoveIt validado."
+                ),
+            )
+
+        return SafetyDecision(
+            allowed=False,
+            requires_confirmation=False,
+            safety_level="blocked",
+            reason=(
+                "Modo hardware seguro sin mapa: movimiento, brazo y tareas "
+                "autonomas quedan bloqueadas. Usa primero observabilidad, camara, "
+                "rosbag y validacion manual del adaptador real."
+            ),
+        )
 
     def _evaluate_base_motion(self, command: HighLevelCommand) -> SafetyDecision:
         if command.action in {CommandAction.MOVE_FORWARD, CommandAction.MOVE_BACKWARD}:
@@ -116,4 +379,108 @@ class SafetySupervisor:
                 )
             return SafetyDecision(allowed=True)
 
+        if command.action in {
+            CommandAction.GO_TO_POSE,
+            CommandAction.GO_TO_CHARGING_STATION,
+        }:
+            return self._evaluate_geofenced_goal(command)
+
+        if command.action == CommandAction.RETURN_HOME:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="Volver al origen implica navegacion autonoma.",
+            )
+
+        if command.action == CommandAction.APPROACH_MARKER:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="La aproximacion a marcador requiere confirmacion humana.",
+            )
+
+        if command.action in {
+            CommandAction.PATROL_ROUTE,
+            CommandAction.PATROL_HAZARDOUS_ZONES,
+            CommandAction.EXPLORE_ENVIRONMENT,
+        }:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="La patrulla autonoma requiere confirmacion humana.",
+            )
+
         return SafetyDecision(allowed=True)
+
+    def _evaluate_geofenced_goal(self, command: HighLevelCommand) -> SafetyDecision:
+        x_m = float(command.parameters.get("x_m", 0.0))
+        y_m = float(command.parameters.get("y_m", 0.0))
+        goal_distance = (x_m**2 + y_m**2) ** 0.5
+        if goal_distance > self.max_nav_goal_distance_m:
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "El objetivo de navegacion supera el radio maximo "
+                    f"permitido ({self.max_nav_goal_distance_m} m)."
+                ),
+            )
+        if not self._point_inside_geofence(x_m, y_m):
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason="El objetivo queda fuera del geofence software de la simulacion.",
+            )
+        return SafetyDecision(
+            allowed=True,
+            requires_confirmation=True,
+            safety_level="confirm",
+            reason="La navegacion autonoma requiere confirmacion humana.",
+        )
+
+    def _require_hardware_motion_confirmation(
+        self, decision: SafetyDecision
+    ) -> SafetyDecision:
+        if not decision.allowed:
+            return decision
+        return SafetyDecision(
+            allowed=True,
+            requires_confirmation=True,
+            safety_level="confirm",
+            reason=(
+                "Movimiento real en HARDWARE_FULL_LAB habilitado, pero requiere "
+                "confirmacion humana, zona despejada y parada fisica disponible."
+            ),
+        )
+
+    def _point_inside_geofence(self, x_m: float, y_m: float) -> bool:
+        inside = False
+        points = self.geofence_polygon
+        j = len(points) - 1
+        for i, (xi, yi) in enumerate(points):
+            xj, yj = points[j]
+            if ((yi > y_m) != (yj > y_m)) and (
+                x_m < (xj - xi) * (y_m - yi) / ((yj - yi) or 1e-9) + xi
+            ):
+                inside = not inside
+            j = i
+        return inside
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default

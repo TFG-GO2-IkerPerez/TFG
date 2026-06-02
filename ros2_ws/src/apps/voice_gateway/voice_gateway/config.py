@@ -9,9 +9,15 @@ from pathlib import Path
 class GatewaySettings:
     transcriber_backend: str
     language: str
+    openai_api_key: str
+    openai_base_url: str
+    openai_transcribe_model: str
     faster_whisper_model: str
     faster_whisper_device: str
     faster_whisper_compute_type: str
+    faster_whisper_initial_prompt: str
+    faster_whisper_vad_filter: bool
+    faster_whisper_beam_size: int
     vosk_model_path: str
     vosk_sample_rate_hz: int
     use_ros_orchestrator: bool
@@ -19,19 +25,51 @@ class GatewaySettings:
     static_dir: Path
     command_log_path: Path
     activity_root: Path
+    diagnostics_root: Path
     activity_recent_limit: int
+    tts_backend: str
+    tts_output_root: Path
+    tts_max_chars: int
+    piper_command: str
+    piper_model_path: Path
+    piper_config_path: Path
+    piper_speaker: int | None
+    piper_length_scale: float
+    piper_noise_scale: float
+    piper_noise_w: float
+    piper_timeout_seconds: float
 
 
 def get_settings() -> GatewaySettings:
     package_dir = Path(__file__).resolve().parent
     repo_root = package_dir.parents[4]
+    faster_whisper_vad_filter = os.getenv(
+        "VOICE_GATEWAY_FASTER_WHISPER_VAD_FILTER", "1"
+    ).lower() in {"1", "true", "yes"}
     return GatewaySettings(
         transcriber_backend=os.getenv("VOICE_GATEWAY_TRANSCRIBER", "mock"),
         language=os.getenv("VOICE_GATEWAY_LANGUAGE", "es"),
+        openai_api_key=os.getenv("OPENAI_API_KEY", ""),
+        openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        openai_transcribe_model=os.getenv(
+            "VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL", "gpt-4o-mini-transcribe"
+        ),
         faster_whisper_model=os.getenv("VOICE_GATEWAY_FASTER_WHISPER_MODEL", "small"),
         faster_whisper_device=os.getenv("VOICE_GATEWAY_FASTER_WHISPER_DEVICE", "auto"),
         faster_whisper_compute_type=os.getenv(
             "VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE", "int8"
+        ),
+        faster_whisper_initial_prompt=os.getenv(
+            "VOICE_GATEWAY_FASTER_WHISPER_INITIAL_PROMPT",
+            (
+                "Comandos breves en espanol para un robot movil: estado, avanza, "
+                "retrocede, gira izquierda, gira derecha, navega a x uno y dos, "
+                "vuelve al origen, acercate al marcador aruco, para."
+            ),
+        ),
+        faster_whisper_vad_filter=faster_whisper_vad_filter,
+        faster_whisper_beam_size=int(
+            os.getenv("VOICE_GATEWAY_FASTER_WHISPER_BEAM_SIZE", "5")
         ),
         vosk_model_path=os.getenv("VOICE_GATEWAY_VOSK_MODEL_PATH", ""),
         vosk_sample_rate_hz=int(
@@ -52,7 +90,51 @@ def get_settings() -> GatewaySettings:
                 str(repo_root / "var" / "voice_gateway_activity"),
             )
         ).expanduser(),
+        diagnostics_root=Path(
+            os.getenv(
+                "VOICE_GATEWAY_DIAGNOSTICS_ROOT",
+                str(repo_root / "var" / "diagnostics"),
+            )
+        ).expanduser(),
         activity_recent_limit=int(
             os.getenv("VOICE_GATEWAY_ACTIVITY_RECENT_LIMIT", "12")
+        ),
+        tts_backend=os.getenv("VOICE_GATEWAY_TTS_BACKEND", "browser").strip().lower(),
+        tts_output_root=Path(
+            os.getenv(
+                "VOICE_GATEWAY_TTS_OUTPUT_ROOT",
+                str(repo_root / "var" / "tts" / "audio"),
+            )
+        ).expanduser(),
+        tts_max_chars=int(os.getenv("VOICE_GATEWAY_TTS_MAX_CHARS", "600")),
+        piper_command=os.getenv(
+            "VOICE_GATEWAY_PIPER_COMMAND",
+            str(repo_root / ".venv" / "bin" / "piper"),
+        ),
+        piper_model_path=Path(
+            os.getenv(
+                "VOICE_GATEWAY_PIPER_MODEL",
+                str(
+                    repo_root
+                    / ".deps"
+                    / "piper"
+                    / "voices"
+                    / "es_ES-davefx-medium.onnx"
+                ),
+            )
+        ).expanduser(),
+        piper_config_path=Path(
+            os.getenv("VOICE_GATEWAY_PIPER_CONFIG", "")
+        ).expanduser(),
+        piper_speaker=(
+            int(os.getenv("VOICE_GATEWAY_PIPER_SPEAKER"))
+            if os.getenv("VOICE_GATEWAY_PIPER_SPEAKER")
+            else None
+        ),
+        piper_length_scale=float(os.getenv("VOICE_GATEWAY_PIPER_LENGTH_SCALE", "1.0")),
+        piper_noise_scale=float(os.getenv("VOICE_GATEWAY_PIPER_NOISE_SCALE", "0.667")),
+        piper_noise_w=float(os.getenv("VOICE_GATEWAY_PIPER_NOISE_W", "0.8")),
+        piper_timeout_seconds=float(
+            os.getenv("VOICE_GATEWAY_PIPER_TIMEOUT_SECONDS", "12")
         ),
     )

@@ -1,0 +1,1190 @@
+const stageOrder = ["audio", "asr", "intent", "safety", "confirm", "runtime"];
+const pipelineSteps = Array.from(document.querySelectorAll(".pipeline-step"));
+const modeOptionButtons = Array.from(document.querySelectorAll("[data-mode-option]"));
+const healthValue = document.getElementById("demo-health");
+const asrValue = document.getElementById("demo-asr");
+const modeValue = document.getElementById("demo-mode");
+const micValue = document.getElementById("mic-value");
+const profileValue = document.getElementById("profile-value");
+const refreshButton = document.getElementById("refresh-button");
+const abortButton = document.getElementById("abort-button");
+const hardStopButton = document.getElementById("hard-stop-button");
+const hardStopExample = document.getElementById("hard-stop-example");
+const presentationModeButton = document.getElementById("presentation-mode-button");
+const recordButton = document.getElementById("record-button");
+const recordingStatus = document.getElementById("recording-status");
+const asrNotice = document.getElementById("asr-notice");
+const textForm = document.getElementById("text-form");
+const textField = document.getElementById("text-command");
+const executeButton = document.getElementById("execute-button");
+const clearButton = document.getElementById("clear-button");
+const transcriptValue = document.getElementById("transcript-value");
+const intentValue = document.getElementById("intent-value");
+const paramsValue = document.getElementById("params-value");
+const safetyValue = document.getElementById("safety-value");
+const dialogueResponseValue = document.getElementById("dialogue-response-value");
+const dialogueStateValue = document.getElementById("dialogue-state-value");
+const semanticFrameValue = document.getElementById("semantic-frame-value");
+const dialogueSafetyLockValue = document.getElementById("dialogue-safety-lock-value");
+const dialogueOptionsValue = document.getElementById("dialogue-options-value");
+const assistantSpeechToggle = document.getElementById("assistant-speech-toggle");
+const assistantSpeechButton = document.getElementById("assistant-speech-button");
+const assistantSpeechStatus = document.getElementById("assistant-speech-status");
+const executionStatus = document.getElementById("execution-status");
+const payloadValue = document.getElementById("payload-value");
+const outcomeBadge = document.getElementById("outcome-badge");
+const activityList = document.getElementById("activity-list");
+const environmentList = document.getElementById("environment-list");
+const labPlanList = document.getElementById("lab-plan-list");
+const labDayBriefList = document.getElementById("lab-day-brief-list");
+const labVoiceCheatsheetList = document.getElementById("lab-voice-cheatsheet-list");
+const labKitList = document.getElementById("lab-kit-list");
+const labSessionList = document.getElementById("lab-session-list");
+const assistantCapabilitiesList = document.getElementById("assistant-capabilities-list");
+const projectFramingList = document.getElementById("project-framing-list");
+const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
+const runtimeContractList = document.getElementById("runtime-contract-list");
+const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
+
+let mediaRecorder = null;
+let audioChunks = [];
+let busy = false;
+let previewPayload = null;
+let dialoguePreviewPayload = null;
+let microphoneTranscriptionEnabled = true;
+const dialogueSessionId = `demo-${Date.now().toString(36)}`;
+let lastSpokenResponse = "";
+let assistantSpeechEnabled = localStorage.getItem("tfgAssistantSpeechEnabled") !== "false";
+let serverTtsStatus = null;
+let currentServerAudio = null;
+let presentationModeEnabled = localStorage.getItem("tfgPresentationMode") === "true";
+let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
+
+const preferredMimeTypes = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/ogg;codecs=opus",
+  "audio/ogg",
+];
+
+function selectRecorderMimeType() {
+  if (!window.MediaRecorder?.isTypeSupported) {
+    return "";
+  }
+  return preferredMimeTypes.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+function extensionForMimeType(mimeType) {
+  if (mimeType.includes("ogg")) {
+    return "ogg";
+  }
+  if (mimeType.includes("wav")) {
+    return "wav";
+  }
+  return "webm";
+}
+
+function formatToken(value) {
+  return value ? String(value).replace(/_/g, " ") : "-";
+}
+
+async function parseJsonResponse(response) {
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+function setBusy(nextBusy) {
+  busy = nextBusy;
+  recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;
+  abortButton.disabled = nextBusy;
+  if (hardStopButton) {
+    hardStopButton.disabled = false;
+  }
+  const dialogueReady = Boolean(
+    dialoguePreviewPayload?.execution_ready
+    && dialoguePreviewPayload?.candidate_command_text
+    && !dialoguePreviewPayload?.blocked
+  );
+  executeButton.disabled = nextBusy || !previewPayload || !dialogueReady;
+}
+
+function setStage(stage) {
+  pipelineSteps.forEach((step) => {
+    step.classList.toggle("is-active", step.dataset.stage === stage);
+  });
+}
+
+function setPresentationMode(enabled) {
+  presentationModeEnabled = enabled;
+  document.body.classList.toggle("presentation-mode", enabled);
+  localStorage.setItem("tfgPresentationMode", String(enabled));
+  if (presentationModeButton) {
+    presentationModeButton.textContent = enabled ? "Vista completa" : "Modo presentacion";
+    presentationModeButton.setAttribute("aria-pressed", String(enabled));
+  }
+}
+
+function normalizeModeName(value) {
+  const raw = String(value || "SIMULATION").toUpperCase();
+  if (raw === "HARDWARE") {
+    return "HARDWARE_SAFE_LAB";
+  }
+  return raw;
+}
+
+function updateModeSelector(runtimeProfile) {
+  const normalizedRuntime = normalizeModeName(runtimeProfile);
+  modeOptionButtons.forEach((button) => {
+    const option = normalizeModeName(button.dataset.modeOption);
+    button.classList.toggle("is-runtime", option === normalizedRuntime);
+    button.classList.toggle("is-selected", option === selectedModeOption);
+    const label = button.querySelector("strong")?.textContent || option;
+    if (option === normalizedRuntime) {
+      button.setAttribute("aria-label", `${label}, perfil runtime activo`);
+    } else {
+      button.setAttribute("aria-label", `${label}, filtro visual`);
+    }
+  });
+}
+
+function speechSynthesisAvailable() {
+  return "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+}
+
+function updateSpeechStatus(message) {
+  if (assistantSpeechStatus) {
+    assistantSpeechStatus.textContent = message;
+  }
+}
+
+async function refreshTtsStatus() {
+  try {
+    const response = await fetch("/api/tts/status");
+    serverTtsStatus = await parseJsonResponse(response);
+    if (serverTtsStatus.backend === "piper" && serverTtsStatus.available) {
+      updateSpeechStatus("Piper local preparado.");
+    } else if (serverTtsStatus.backend === "piper") {
+      updateSpeechStatus("Piper pendiente; se usara TTS del navegador.");
+    } else if (serverTtsStatus.backend === "disabled") {
+      updateSpeechStatus("TTS desactivado por configuracion.");
+    } else {
+      updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+    }
+  } catch (error) {
+    serverTtsStatus = null;
+    updateSpeechStatus(`Estado TTS no disponible: ${error.message}`);
+  }
+}
+
+function stopCurrentAudio() {
+  if (currentServerAudio) {
+    currentServerAudio.pause();
+    currentServerAudio.currentTime = 0;
+    currentServerAudio = null;
+  }
+  if (speechSynthesisAvailable()) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function speakWithBrowserTts(clean) {
+  if (!speechSynthesisAvailable()) {
+    updateSpeechStatus("TTS navegador no disponible en este navegador.");
+    return;
+  }
+  stopCurrentAudio();
+  const utterance = new SpeechSynthesisUtterance(clean);
+  utterance.lang = "es-ES";
+  utterance.rate = 0.96;
+  utterance.pitch = 1;
+  utterance.onstart = () => updateSpeechStatus("Hablando respuesta del asistente...");
+  utterance.onend = () => updateSpeechStatus("Respuesta hablada finalizada.");
+  utterance.onerror = () => updateSpeechStatus("No se pudo reproducir la respuesta hablada.");
+  window.speechSynthesis.speak(utterance);
+}
+
+async function speakAssistantResponse(text, options = {}) {
+  const clean = String(text || "").trim();
+  const force = Boolean(options.force);
+  lastSpokenResponse = clean || lastSpokenResponse;
+  if (!clean) {
+    updateSpeechStatus("Sin respuesta para reproducir.");
+    return;
+  }
+  if (!assistantSpeechEnabled && !force) {
+    updateSpeechStatus("Voz del asistente desactivada.");
+    return;
+  }
+  if (!serverTtsStatus) {
+    await refreshTtsStatus();
+  }
+  if (serverTtsStatus?.backend === "piper" && serverTtsStatus.available) {
+    try {
+      updateSpeechStatus("Sintetizando con Piper local...");
+      const response = await fetch("/api/tts/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean }),
+      });
+      const payload = await parseJsonResponse(response);
+      if (payload.audio_url) {
+        stopCurrentAudio();
+        currentServerAudio = new Audio(payload.audio_url);
+        currentServerAudio.onplay = () => updateSpeechStatus("Hablando con Piper local...");
+        currentServerAudio.onended = () => updateSpeechStatus("Respuesta Piper finalizada.");
+        currentServerAudio.onerror = () => {
+          updateSpeechStatus("Fallo reproduciendo Piper; usando navegador.");
+          speakWithBrowserTts(clean);
+        };
+        await currentServerAudio.play();
+        return;
+      }
+    } catch (error) {
+      updateSpeechStatus(`Piper no disponible: ${error.message}. Usando navegador.`);
+    }
+  }
+  speakWithBrowserTts(clean);
+}
+
+function initializeSpeechControls() {
+  if (assistantSpeechToggle) {
+    assistantSpeechToggle.checked = assistantSpeechEnabled;
+    assistantSpeechToggle.addEventListener("change", () => {
+      assistantSpeechEnabled = assistantSpeechToggle.checked;
+      localStorage.setItem("tfgAssistantSpeechEnabled", String(assistantSpeechEnabled));
+      if (!assistantSpeechEnabled && speechSynthesisAvailable()) {
+        stopCurrentAudio();
+      }
+      updateSpeechStatus(
+        assistantSpeechEnabled ? "Voz del asistente activada." : "Voz del asistente desactivada."
+      );
+    });
+  }
+  if (assistantSpeechButton) {
+    assistantSpeechButton.addEventListener("click", () => {
+      speakAssistantResponse(lastSpokenResponse || dialogueResponseValue?.textContent, { force: true });
+    });
+  }
+  if (!speechSynthesisAvailable()) {
+    if (assistantSpeechToggle) {
+      assistantSpeechToggle.disabled = true;
+    }
+    if (assistantSpeechButton) {
+      assistantSpeechButton.disabled = true;
+    }
+    updateSpeechStatus("TTS navegador no disponible. Revisa Piper local o navegador compatible.");
+  } else {
+    refreshTtsStatus().catch(() => {
+      updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+    });
+  }
+}
+
+async function animatePipeline(untilStage = "confirm") {
+  for (const stage of stageOrder) {
+    setStage(stage);
+    await new Promise((resolve) => window.setTimeout(resolve, 100));
+    if (stage === untilStage) {
+      break;
+    }
+  }
+  setStage("");
+}
+
+async function refreshHeader() {
+  const [healthResponse, statusResponse] = await Promise.all([
+    fetch("/api/health"),
+    fetch("/api/status"),
+  ]);
+  const health = await parseJsonResponse(healthResponse);
+  const status = await parseJsonResponse(statusResponse);
+  healthValue.textContent = `Gateway ${health.status}`;
+  asrValue.textContent = `ASR ${health.transcriber}`;
+  modeValue.textContent = `${health.target_mode || "SIMULATION"} | ${status.mode === "ros_service_proxy" ? "ROS" : "runtime local"}`;
+  if (profileValue) {
+    profileValue.textContent = `Perfil ${health.deployment_profile || "SIMULATION"}`;
+  }
+  updateModeSelector(health.deployment_profile || health.target_mode || "SIMULATION");
+  executeButton.textContent = health.target_mode === "HARDWARE"
+    ? "Confirmar en modo laboratorio seguro"
+    : "Confirmar y ejecutar en simulacion";
+  microphoneTranscriptionEnabled = health.transcriber !== "mock";
+  recordButton.disabled = busy || !microphoneTranscriptionEnabled;
+  if (!microphoneTranscriptionEnabled) {
+    micValue.textContent = "Micro desactivado en mock";
+    asrNotice.hidden = false;
+    asrNotice.textContent = "Modo tecnico mock activo: la grabacion no se transcribe y generaria una accion no reconocida. Cierra la demo y abre V2 00 Lanzar demo Voz real.";
+  } else {
+    asrNotice.hidden = true;
+    asrNotice.textContent = "";
+  }
+}
+
+async function refreshRuntimeContract() {
+  if (!runtimeContractList) {
+    return;
+  }
+  const response = await fetch("/api/runtime-contract");
+  const payload = await parseJsonResponse(response);
+  runtimeContractList.replaceChildren();
+
+  const summary = document.createElement("article");
+  summary.className = "lab-plan-item lab-plan-current";
+  summary.innerHTML = `
+    <span>${payload.deployment_profile || "SIMULATION"}</span>
+    <strong>${payload.runtime_strategy || "runtime"}</strong>
+    <small>Transporte Go2: ${payload.safety_boundary?.command_transport || "audit_log"} · movimiento real: ${payload.real_motion_enabled ? "habilitado" : "desactivado"}</small>
+  `;
+  runtimeContractList.appendChild(summary);
+
+  const interfaces = payload.interfaces || {};
+  [
+    ["hardware_safe_lab", "Seguro real"],
+    ["hardware_micro_lab", "Micro-movimiento"],
+    ["hardware_mapped_lab", "Navegacion real"],
+    ["hardware_arm_lab", "Brazo real"],
+  ].forEach(([key, label]) => {
+    const value = interfaces[key];
+    if (!value) {
+      return;
+    }
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const status = value.status || value.runtime || "documentado";
+    const required = (value.required_before_enable || []).slice(0, 3).join(" · ");
+    item.innerHTML = `
+      <span>${label}</span>
+      <strong>${status}</strong>
+      <small>${required || value.policy || "Perfil disponible en contrato."}</small>
+    `;
+    runtimeContractList.appendChild(item);
+  });
+}
+
+
+async function refreshAssistantCapabilities() {
+  if (!assistantCapabilitiesList) {
+    return;
+  }
+  const response = await fetch("/api/assistant-capabilities");
+  const payload = await parseJsonResponse(response);
+  assistantCapabilitiesList.replaceChildren();
+
+  const header = document.createElement("article");
+  header.className = "capability-item capability-current";
+  header.innerHTML = `
+    <span>${payload.deployment_profile || "SIMULATION"}</span>
+    <strong>Grafo cerrado: ${payload.operation_model?.ros_execution_gate || "SafetySupervisor"}</strong>
+    <small>${payload.operation_model?.execution_rule || "El orquestador cerrado propone; ROS ejecuta tras seguridad."}</small>
+  `;
+  assistantCapabilitiesList.appendChild(header);
+
+  (payload.groups || []).forEach((group) => {
+    const actions = (group.actions || []).map((item) => item.action).join(", ");
+    const item = document.createElement("article");
+    item.className = "capability-item";
+    item.innerHTML = `
+      <span>${group.id || "grupo"}</span>
+      <strong>${group.label || "Capacidad"}</strong>
+      <small>${group.purpose || ""}</small>
+      <small>Acciones: ${actions || "sin acciones"}</small>
+    `;
+    assistantCapabilitiesList.appendChild(item);
+  });
+
+  const objects = Object.entries(payload.objects || {}).slice(0, 8);
+  if (objects.length) {
+    const objectItem = document.createElement("article");
+    objectItem.className = "capability-item";
+    objectItem.innerHTML = `
+      <span>objetos</span>
+      <strong>${objects.map(([, item]) => item.label || "objeto").join(" | ")}</strong>
+      <small>Cada clase tiene acciones permitidas y bloqueadas por affordance.</small>
+    `;
+    assistantCapabilitiesList.appendChild(objectItem);
+  }
+}
+
+async function refreshProjectFraming() {
+  if (!projectFramingList) {
+    return;
+  }
+  const response = await fetch("/api/project-framing");
+  const payload = await parseJsonResponse(response);
+  projectFramingList.replaceChildren();
+
+  const header = document.createElement("article");
+  header.className = "lab-plan-item lab-plan-current";
+  header.innerHTML = `
+    <span>${payload.version || "project-framing"}</span>
+    <strong>${payload.title || "Asistente HRI"}</strong>
+    <small>${payload.current_focus || ""}</small>
+  `;
+  projectFramingList.appendChild(header);
+
+  const thesis = document.createElement("article");
+  thesis.className = "lab-plan-item";
+  thesis.innerHTML = `
+    <span>Frontera tecnica</span>
+    <strong>Ningun LLM controla ROS</strong>
+    <small>${payload.technical_thesis || ""}</small>
+  `;
+  projectFramingList.appendChild(thesis);
+
+  const argument = document.createElement("article");
+  argument.className = "lab-plan-item";
+  argument.innerHTML = `
+    <span>Argumentario</span>
+    <strong>${(payload.professor_argument || []).slice(0, 2).join(" | ")}</strong>
+    <small>Arquitectura: ${(payload.architecture || []).join(" -> ")}</small>
+  `;
+  projectFramingList.appendChild(argument);
+}
+
+async function refreshLabPlan() {
+  if (!labPlanList) {
+    return;
+  }
+  const response = await fetch("/api/lab-plan");
+  const payload = await parseJsonResponse(response);
+  labPlanList.replaceChildren();
+
+  const current = document.createElement("article");
+  current.className = "lab-plan-item lab-plan-current";
+  current.innerHTML = `
+    <span>Perfil activo</span>
+    <strong>${payload.current?.deployment_profile || "SIMULATION"}</strong>
+    <small>${payload.physical_area?.name || "zona_micro_pruebas"} | ${payload.physical_area?.geofence_rule || ""}</small>
+  `;
+  labPlanList.appendChild(current);
+
+  (payload.phases || []).forEach((phase) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const enabled = phase.enabled_by_default ? "activo por defecto" : "pendiente";
+    item.innerHTML = `
+      <span>${phase.id} | ${enabled}</span>
+      <strong>${phase.label}</strong>
+      <small>${Array.isArray(phase.allowed) ? `Permitido: ${phase.allowed.join(", ")}` : phase.blocked || "Ver condiciones de entrada"}</small>
+    `;
+    labPlanList.appendChild(item);
+  });
+
+  const markerRow = document.createElement("article");
+  markerRow.className = "lab-plan-item";
+  const markerLabels = (payload.markers || [])
+    .map((marker) => `${marker.id}: ${marker.physical_label}`)
+    .join(" | ");
+  markerRow.innerHTML = `
+    <span>Marcadores fisicos</span>
+    <strong>${markerLabels || "pendientes"}</strong>
+    <small>Imprimir grandes, verticales y sin pedir aproximacion autonoma hasta calibrar TF/camara.</small>
+  `;
+  labPlanList.appendChild(markerRow);
+}
+
+async function refreshLabDayBrief() {
+  if (!labDayBriefList) {
+    return;
+  }
+  const response = await fetch("/api/lab-day-brief");
+  const payload = await parseJsonResponse(response);
+  labDayBriefList.replaceChildren();
+
+  const header = document.createElement("article");
+  header.className = "lab-plan-item lab-plan-current";
+  header.innerHTML = `
+    <span>${payload.current?.deployment_profile || "SIMULATION"} | ${payload.version || "brief"}</span>
+    <strong>${payload.title || "Sesion laboratorio"}</strong>
+    <small>${payload.principle || ""}</small>
+  `;
+  labDayBriefList.appendChild(header);
+
+  const commands = payload.launch_commands || {};
+  const commandItem = document.createElement("article");
+  commandItem.className = "lab-plan-item";
+  commandItem.innerHTML = `
+    <span>Lanzamiento recomendado</span>
+    <strong>${commands.before_robot || "./scripts/go2_lab_day.sh prepare"}</strong>
+    <small>Con robot: ${commands.full_safe_session || "./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper"}</small>
+    <small>Parada: ${commands.stop || "./scripts/go2_lab_day.sh stop"}</small>
+  `;
+  labDayBriefList.appendChild(commandItem);
+
+  (payload.presentation_flow || []).slice(0, 4).forEach((step) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    item.innerHTML = `
+      <span>${step.id || "paso"}</span>
+      <strong>${step.say || "Explicar fase"}</strong>
+      <small>Mostrar: ${step.show || "panel /demo"}</small>
+      <small>Exito: ${step.success || "fase comprendida"}</small>
+    `;
+    labDayBriefList.appendChild(item);
+  });
+}
+
+async function refreshLabVoiceCheatsheet() {
+  if (!labVoiceCheatsheetList) {
+    return;
+  }
+  const response = await fetch("/api/lab-voice-cheatsheet");
+  const payload = await parseJsonResponse(response);
+  labVoiceCheatsheetList.replaceChildren();
+
+  const groups = [
+    ["Seguro ahora", payload.hardware_safe_now || []],
+    ["Reconocido pero bloqueado", payload.hardware_recognized_but_blocked || []],
+    ["Solo simulacion", payload.simulation_only || []],
+    ["Dialogo objetos", payload.object_dialogue || []],
+  ];
+
+  groups.forEach(([label, phrases]) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const preview = phrases
+      .slice(0, 4)
+      .map((entry) => entry.phrase || entry.intent || entry.expected)
+      .join(" | ");
+    item.innerHTML = `
+      <span>${payload.current?.deployment_profile || "SIMULATION"}</span>
+      <strong>${label}</strong>
+      <small>${preview || "sin frases"}</small>
+    `;
+    labVoiceCheatsheetList.appendChild(item);
+  });
+}
+
+async function refreshLabInteractionKit() {
+  if (!labKitList) {
+    return;
+  }
+  const response = await fetch("/api/lab-interaction-kit");
+  const payload = await parseJsonResponse(response);
+  labKitList.replaceChildren();
+
+  const current = document.createElement("article");
+  current.className = "lab-plan-item lab-plan-current";
+  current.innerHTML = `
+    <span>${payload.current?.deployment_profile || "SIMULATION"}</span>
+    <strong>Objetos portables para HRI real</strong>
+    <small>${payload.purpose || "Kit fisico controlado para laboratorio de robotica."}</small>
+  `;
+  labKitList.appendChild(current);
+
+  (payload.items || []).slice(0, 7).forEach((kitItem) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const examples = (kitItem.voice_examples || []).slice(0, 2).join(" | ");
+    const blocked = (kitItem.blocked || []).slice(0, 3).join(", ");
+    item.innerHTML = `
+      <span>${kitItem.recommended_phase || "lab_readonly"} | ${kitItem.hri_class}</span>
+      <strong>${kitItem.physical_item || kitItem.id}</strong>
+      <small>${kitItem.why || ""}</small>
+      <small>Voz: ${examples || "sin ejemplos"}</small>
+      <small>Bloqueado: ${blocked || "segun SafetySupervisor"}</small>
+    `;
+    labKitList.appendChild(item);
+  });
+}
+
+async function refreshLabSessionChecklist() {
+  if (!labSessionList) {
+    return;
+  }
+  const response = await fetch("/api/lab-session-checklist");
+  const payload = await parseJsonResponse(response);
+  labSessionList.replaceChildren();
+
+  const current = document.createElement("article");
+  current.className = "lab-plan-item lab-plan-current";
+  current.innerHTML = `
+    <span>${payload.current?.deployment_profile || "SIMULATION"} | ${payload.required_profile || "HARDWARE_SAFE_LAB"}</span>
+    <strong>Regla de abort</strong>
+    <small>${payload.abort_rule || "si algo falla, parar y no avanzar de fase"}</small>
+  `;
+  labSessionList.appendChild(current);
+
+  (payload.stages || []).forEach((stage) => {
+    const item = document.createElement("article");
+    item.className = "lab-plan-item";
+    const checks = (stage.checks || []).slice(0, 3).join(" | ");
+    const voice = (stage.voice || stage.commands || []).slice(0, 3).join(" | ");
+    item.innerHTML = `
+      <span>${stage.id} | ${stage.gate || "fase guiada"}</span>
+      <strong>${stage.label || stage.id}</strong>
+      <small>Checks: ${checks || "ver documento"}</small>
+      <small>Uso: ${voice || "sin comandos de voz"}</small>
+      <small>Salida: ${stage.pass_condition || "no avanzar si falla"}</small>
+    `;
+    labSessionList.appendChild(item);
+  });
+}
+
+async function refreshEnvironment() {
+  if (!environmentList) {
+    return;
+  }
+  const response = await fetch("/api/environment");
+  const payload = await parseJsonResponse(response);
+  const zones = payload.known_zones || [];
+  environmentList.replaceChildren();
+  if (!zones.length) {
+    const empty = document.createElement("p");
+    empty.className = "status-line";
+    empty.textContent = "Sin zonas registradas.";
+    environmentList.appendChild(empty);
+    return;
+  }
+  zones.slice(0, 8).forEach((zone) => {
+    const article = document.createElement("article");
+    article.className = "environment-item";
+    const title = document.createElement("strong");
+    title.textContent = zone.label || zone.name;
+    const meta = document.createElement("span");
+    const validated = zone.validated ? "validada" : "pendiente";
+    meta.textContent = `${zone.kind || "zona"} | ${validated} | (${zone.x_m}, ${zone.y_m})`;
+    article.appendChild(meta);
+    article.appendChild(title);
+    environmentList.appendChild(article);
+  });
+}
+
+async function refreshDialoguePlaybooks() {
+  if (!dialoguePlaybooksList) {
+    return;
+  }
+  const response = await fetch("/api/dialogue-playbooks");
+  const payload = await parseJsonResponse(response);
+  const scenarios = payload.scenarios || [];
+  dialoguePlaybooksList.replaceChildren();
+  if (!scenarios.length) {
+    const empty = document.createElement("p");
+    empty.className = "status-line";
+    empty.textContent = "Sin playbooks HRI cargados.";
+    dialoguePlaybooksList.appendChild(empty);
+    return;
+  }
+
+  scenarios.slice(0, 10).forEach((scenario) => {
+    const firstTurn = scenario.turns?.[0]?.text || "";
+    const article = document.createElement("article");
+    article.className = "playbook-item";
+    article.innerHTML = `
+      <span>${scenario.profile || "SIMULATION"} | ${scenario.turns?.length || 0} turno(s)</span>
+      <strong>${formatToken(scenario.id || "playbook")}</strong>
+      <small>${firstTurn || "Sin frase inicial"}</small>
+    `;
+    if (firstTurn) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Probar primera frase";
+      button.addEventListener("click", async () => {
+        textField.value = firstTurn;
+        await previewText(firstTurn);
+      });
+      article.appendChild(button);
+    }
+    dialoguePlaybooksList.appendChild(article);
+  });
+}
+
+function updateOutcomeBadge(kind, label) {
+  outcomeBadge.textContent = label;
+  outcomeBadge.dataset.tone = kind;
+}
+
+function summarizeSafety(payload) {
+  const safety = payload.safety || payload.outcome?.safety;
+  if (safety?.reason) {
+    return `${formatToken(safety.safety_level)} | ${safety.reason}`;
+  }
+  if (payload.outcome?.requires_confirmation || payload.preview?.requires_confirmation) {
+    return "confirmacion humana requerida";
+  }
+  if (payload.outcome?.executed) {
+    return "validado y ejecutado";
+  }
+  return "validado para previsualizacion";
+}
+
+function updatePreview(payload) {
+  previewPayload = payload;
+  const command = payload.command || {};
+  const params = command.parameters || {};
+  const transcript = payload.transcription?.transcript || command.raw_text || "";
+  transcriptValue.textContent = transcript || "Sin texto reconocido.";
+  intentValue.textContent = `${formatToken(command.action)} -> ${formatToken(command.target)}`;
+  paramsValue.textContent = Object.keys(params).length ? JSON.stringify(params) : "sin parametros";
+  safetyValue.textContent = summarizeSafety(payload);
+  payloadValue.textContent = JSON.stringify(payload, null, 2);
+  textField.value = transcript || textField.value;
+
+  if (command.action === "unknown") {
+    updateOutcomeBadge("unknown", "no reconocido");
+    executeButton.disabled = true;
+  } else if (payload.safety?.allowed === false) {
+    updateOutcomeBadge("blocked", "bloqueado seguridad");
+    executeButton.disabled = true;
+  } else if (payload.preview?.requires_confirmation) {
+    updateOutcomeBadge("confirm", "requiere confirmar");
+    executeButton.disabled = false;
+  } else {
+    updateOutcomeBadge("ok", "listo");
+    executeButton.disabled = false;
+  }
+}
+
+function updateDialogue(payload) {
+  if (!dialogueResponseValue || !dialogueStateValue || !dialogueOptionsValue) {
+    return;
+  }
+  dialogueResponseValue.textContent = payload.spoken_response || "Sin respuesta proactiva.";
+  lastSpokenResponse = dialogueResponseValue.textContent;
+  const formalState = payload.formal_state || payload.graph_node || "idle";
+  const graphNode = payload.graph_node && payload.graph_node !== formalState ? ` / ${payload.graph_node}` : "";
+  dialogueStateValue.textContent = `${formalState}${graphNode}`;
+  if (semanticFrameValue) {
+    const frame = payload.semantic_frame || {};
+    const bits = [
+      frame.intent_type ? `intencion=${formatToken(frame.intent_type)}` : null,
+      frame.object_descriptor || frame.object_label
+        ? `objetivo=${frame.object_descriptor || frame.object_label}` : null,
+      frame.requested_action ? `accion=${formatToken(frame.requested_action)}` : null,
+      frame.execution_contract ? `contrato=${formatToken(frame.execution_contract)}` : null,
+      frame.motion_required ? "movimiento=si" : "movimiento=no",
+      frame.contact_required ? "contacto=si" : "contacto=no",
+    ].filter(Boolean);
+    semanticFrameValue.textContent = bits.length ? bits.join(" | ") : "sin interpretacion";
+  }
+  const objectName = payload.object_descriptor || payload.object_label;
+  const objectLabel = objectName ? `Objeto: ${objectName}. ` : "";
+  const structuredOptions = payload.next_step_options || [];
+  const options = structuredOptions.length
+    ? structuredOptions.map((option) => {
+      const command = option.command_text ? ` -> ${option.command_text}` : "";
+      const disabled = option.enabled === false ? " [pendiente]" : "";
+      return `${option.label || formatToken(option.id)}${command}${disabled}`;
+    })
+    : payload.suggested_replies || payload.object_allowed_actions || [];
+  dialogueOptionsValue.textContent = `${objectLabel}${options.length ? options.join(" | ") : "sin sugerencias"}`;
+  if (dialogueSafetyLockValue) {
+    const lock = payload.safety_lock || "";
+    dialogueSafetyLockValue.textContent = lock ? `activo: ${formatToken(lock)}` : "sin bloqueo activo";
+    dialogueSafetyLockValue.parentElement.dataset.lock = lock ? "active" : "clear";
+  }
+  speakAssistantResponse(lastSpokenResponse);
+}
+
+async function previewDialogue(text) {
+  const clean = text.trim();
+  if (!clean) {
+    return null;
+  }
+  const response = await fetch("/api/dialogue-turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: clean,
+      session_id: dialogueSessionId,
+      source: "demo_dialogue",
+    }),
+  });
+  const payload = await parseJsonResponse(response);
+  dialoguePreviewPayload = payload;
+  updateDialogue(payload);
+  return payload;
+}
+
+function applyDialogueExecutionGate(dialogue) {
+  if (!dialogue || dialogue.error) {
+    executeButton.disabled = true;
+    updateOutcomeBadge("blocked", "sin candidato HRI");
+    return;
+  }
+  if (dialogue.blocked) {
+    executeButton.disabled = true;
+    updateOutcomeBadge("blocked", "bloqueo HRI");
+    if (dialogue.safety_lock) {
+      safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
+    }
+    return;
+  }
+  if (!dialogue.execution_ready || !dialogue.candidate_command_text) {
+    executeButton.disabled = true;
+    updateOutcomeBadge("confirm", "solo dialogo");
+  }
+}
+
+function updateExecution(payload) {
+  const outcome = payload.outcome || {};
+  payloadValue.textContent = JSON.stringify(payload, null, 2);
+  if (outcome.executed) {
+    updateOutcomeBadge("ok", "ejecutado");
+    executionStatus.textContent = "Ejecutado. Mira RViz/Gazebo para ver la accion del robot simulado.";
+  } else if (outcome.requires_confirmation) {
+    updateOutcomeBadge("confirm", "confirmar");
+    executionStatus.textContent = "No ejecutado: falta confirmacion humana.";
+  } else {
+    updateOutcomeBadge("blocked", "bloqueado");
+    executionStatus.textContent = outcome.message || "No ejecutado.";
+  }
+}
+
+async function previewText(text) {
+  const clean = text.trim();
+  if (!clean || busy) {
+    return;
+  }
+  setBusy(true);
+  recordingStatus.textContent = "Previsualizando comando...";
+  try {
+    await animatePipeline("confirm");
+    const response = await fetch("/api/preview-command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: clean, source: "demo_preview" }),
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview(payload);
+    const dialogue = await previewDialogue(clean).catch((error) => ({ error: error.message }));
+    if (dialogue) {
+      payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
+      applyDialogueExecutionGate(dialogue);
+    }
+    await refreshActivity();
+    recordingStatus.textContent = "Revisa la intencion y pulsa ejecutar si es correcto.";
+  } catch (error) {
+    recordingStatus.textContent = `Error: ${error.message}`;
+    updateOutcomeBadge("blocked", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function previewAudio(blob) {
+  if (busy) {
+    return;
+  }
+  const formData = new FormData();
+  const extension = extensionForMimeType(blob.type || "audio/webm");
+  formData.append("audio", blob, `voice-command.${extension}`);
+
+  setBusy(true);
+  recordingStatus.textContent = `Transcribiendo audio (${Math.round(blob.size / 1024)} KB)...`;
+  try {
+    await animatePipeline("confirm");
+    const response = await fetch("/api/audio-preview", {
+      method: "POST",
+      body: formData,
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview(payload);
+    const transcript = payload.transcription?.transcript || "";
+    const dialogue = await previewDialogue(transcript).catch((error) => ({ error: error.message }));
+    if (dialogue) {
+      payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
+      applyDialogueExecutionGate(dialogue);
+    }
+    await refreshActivity();
+    recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
+  } catch (error) {
+    recordingStatus.textContent = `Error audio: ${error.message}`;
+    updateOutcomeBadge("blocked", "error audio");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function executePreview() {
+  if (!previewPayload || !dialoguePreviewPayload?.candidate_command_text || busy) {
+    return;
+  }
+  const candidateCommandText = dialoguePreviewPayload.candidate_command_text;
+  setBusy(true);
+  executionStatus.textContent = "Confirmando candidato HRI y enviando orden acotada a ROS...";
+  try {
+    await animatePipeline("runtime");
+    const response = await fetch("/api/dialogue-execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: dialogueSessionId,
+        expected_command_text: candidateCommandText,
+        explicit_confirm: true,
+        source: "demo_dialogue_confirmed",
+      }),
+    });
+    const payload = await parseJsonResponse(response);
+    updateExecution(payload.execution || payload);
+    payloadValue.textContent = JSON.stringify(payload, null, 2);
+    dialoguePreviewPayload = null;
+    previewPayload = null;
+    executeButton.disabled = true;
+    await refreshHeader();
+    await refreshActivity();
+    await refreshEnvironment();
+  } catch (error) {
+    executionStatus.textContent = `Error ejecucion: ${error.message}`;
+    updateOutcomeBadge("blocked", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function executeImmediateCommand(text) {
+  if (busy) {
+    return;
+  }
+  setBusy(true);
+  executionStatus.textContent = "Ejecutando orden prioritaria...";
+  try {
+    await animatePipeline("runtime");
+    const response = await fetch("/api/text-command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        auto_confirm: true,
+        source: "demo_priority",
+      }),
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview({
+      transcription: payload.transcription,
+      command: payload.command,
+      outcome: payload.outcome,
+    });
+    updateExecution(payload);
+    await refreshHeader();
+    await refreshActivity();
+    await refreshEnvironment();
+  } catch (error) {
+    executionStatus.textContent = `Error orden prioritaria: ${error.message}`;
+    updateOutcomeBadge("blocked", "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function executeHardStop() {
+  executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
+  updateOutcomeBadge("blocked", "parando");
+  setBusy(true);
+  try {
+    setStage("runtime");
+    const response = await fetch("/api/emergency-stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const payload = await parseJsonResponse(response);
+    updatePreview({
+      transcription: payload.transcription,
+      command: payload.command,
+      outcome: payload.outcome,
+    });
+    updateExecution(payload);
+    executionStatus.textContent = "Parada extrema enviada. No se inicia ruta nueva; revisa que /cmd_vel quede a cero.";
+    updateOutcomeBadge("blocked", "stop enviado");
+    await refreshHeader();
+    await refreshActivity();
+    await refreshEnvironment();
+  } catch (error) {
+    executionStatus.textContent = `Fallo en parada extrema: ${error.message}`;
+    updateOutcomeBadge("blocked", "stop fallo");
+  } finally {
+    setStage("");
+    setBusy(false);
+  }
+}
+
+async function refreshActivity() {
+  const response = await fetch("/api/activity/recent?limit=6");
+  const payload = await parseJsonResponse(response);
+  const items = payload.items || [];
+  activityList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "status-line";
+    empty.textContent = "Sin eventos cargados.";
+    activityList.appendChild(empty);
+    return;
+  }
+  items.slice(0, 6).forEach((item) => {
+    const article = document.createElement("article");
+    article.className = "activity-item";
+    const title = document.createElement("strong");
+    title.textContent = item?.transcription?.transcript || item?.error || "Evento";
+    const meta = document.createElement("span");
+    const action = item?.command?.action || "sin accion";
+    const result = item?.outcome?.executed ? "ejecutado" : item?.outcome?.requires_confirmation ? "confirmar" : "bloqueado/recibido";
+    meta.textContent = `${formatToken(action)} | ${result}`;
+    article.appendChild(meta);
+    article.appendChild(title);
+    activityList.appendChild(article);
+  });
+}
+
+async function ensureRecorder() {
+  if (mediaRecorder) {
+    return mediaRecorder;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+  const audioTrack = stream.getAudioTracks()[0];
+  micValue.textContent = audioTrack?.label ? `Micro ${audioTrack.label}` : "Micro activo";
+  const mimeType = selectRecorderMimeType();
+  mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  mediaRecorder.addEventListener("dataavailable", (event) => {
+    if (event.data.size > 0) {
+      audioChunks.push(event.data);
+    }
+  });
+  mediaRecorder.addEventListener("stop", async () => {
+    const type = mediaRecorder.mimeType || audioChunks[0]?.type || "audio/webm";
+    const blob = new Blob(audioChunks, { type });
+    audioChunks = [];
+    recordButton.classList.remove("is-recording");
+    await previewAudio(blob);
+  });
+  return mediaRecorder;
+}
+
+async function startRecording() {
+  if (!microphoneTranscriptionEnabled) {
+    recordingStatus.textContent = "El backend mock no transcribe el microfono. Lanza V2 00 Lanzar demo Voz real.";
+    return;
+  }
+  try {
+    const recorder = await ensureRecorder();
+    if (recorder.state === "inactive") {
+      audioChunks = [];
+      recorder.start();
+      recordButton.classList.add("is-recording");
+      recordingStatus.textContent = "Grabando... suelta para previsualizar.";
+    }
+  } catch (error) {
+    recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    mediaRecorder.stop();
+  }
+}
+
+function clearPreview() {
+  previewPayload = null;
+  dialoguePreviewPayload = null;
+  transcriptValue.textContent = "Sin entrada.";
+  intentValue.textContent = "-";
+  paramsValue.textContent = "-";
+  safetyValue.textContent = "-";
+  if (dialogueResponseValue) {
+    dialogueResponseValue.textContent = "Esperando tarea.";
+  }
+  lastSpokenResponse = "";
+  if (dialogueStateValue) {
+    dialogueStateValue.textContent = "idle";
+  }
+  if (semanticFrameValue) {
+    semanticFrameValue.textContent = "sin interpretacion";
+  }
+  if (dialogueOptionsValue) {
+    dialogueOptionsValue.textContent = "-";
+  }
+  payloadValue.textContent = "Sin datos todavia.";
+  executionStatus.textContent = "Cuando ejecutes, mira RViz/Gazebo: el adaptador HRI publica en Nav2 o /cmd_vel.";
+  updateOutcomeBadge("", "esperando");
+  executeButton.disabled = true;
+}
+
+textForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await previewText(textField.value);
+});
+
+executeButton.addEventListener("click", executePreview);
+abortButton.addEventListener("click", () => executeImmediateCommand("robot, aborta emergencia a zona segura"));
+if (hardStopButton) {
+  hardStopButton.addEventListener("click", executeHardStop);
+}
+if (hardStopExample) {
+  hardStopExample.addEventListener("click", executeHardStop);
+}
+if (presentationModeButton) {
+  presentationModeButton.addEventListener("click", () => {
+    setPresentationMode(!presentationModeEnabled);
+  });
+}
+clearButton.addEventListener("click", clearPreview);
+refreshButton.addEventListener("click", async () => {
+  await refreshHeader();
+  await refreshActivity();
+  await refreshEnvironment();
+  await refreshLabPlan();
+  await refreshProjectFraming();
+  await refreshLabDayBrief();
+  await refreshLabVoiceCheatsheet();
+  await refreshLabInteractionKit();
+  await refreshLabSessionChecklist();
+  await refreshRuntimeContract();
+  await refreshAssistantCapabilities();
+  await refreshDialoguePlaybooks();
+});
+
+exampleButtons.forEach((button) => {
+  button.addEventListener("click", async () => {
+    textField.value = button.dataset.command || "";
+    await previewText(textField.value);
+  });
+});
+
+modeOptionButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    selectedModeOption = normalizeModeName(button.dataset.modeOption);
+    localStorage.setItem("tfgSelectedModeOption", selectedModeOption);
+    updateModeSelector(profileValue?.textContent?.replace(/^Perfil\s+/, "") || selectedModeOption);
+    recordingStatus.textContent = `Filtro visual ${button.querySelector("strong")?.textContent || selectedModeOption}: no cambia el runtime; usa el launcher/variables de entorno para activar perfiles reales.`;
+  });
+});
+
+recordButton.addEventListener("mousedown", startRecording);
+recordButton.addEventListener("mouseup", stopRecording);
+recordButton.addEventListener("mouseleave", stopRecording);
+recordButton.addEventListener("touchstart", async (event) => {
+  event.preventDefault();
+  await startRecording();
+});
+recordButton.addEventListener("touchend", (event) => {
+  event.preventDefault();
+  stopRecording();
+});
+
+clearPreview();
+setPresentationMode(presentationModeEnabled);
+refreshHeader().catch((error) => {
+  healthValue.textContent = "Gateway error";
+  recordingStatus.textContent = error.message;
+});
+refreshActivity().catch(() => {});
+refreshEnvironment().catch(() => {});
+refreshLabPlan().catch(() => {});
+refreshProjectFraming().catch(() => {});
+refreshLabDayBrief().catch(() => {});
+refreshLabVoiceCheatsheet().catch(() => {});
+refreshLabInteractionKit().catch(() => {});
+refreshLabSessionChecklist().catch(() => {});
+refreshRuntimeContract().catch(() => {});
+refreshAssistantCapabilities().catch(() => {});
+refreshDialoguePlaybooks().catch(() => {});
+initializeSpeechControls();

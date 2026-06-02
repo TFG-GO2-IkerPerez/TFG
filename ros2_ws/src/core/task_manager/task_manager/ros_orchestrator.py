@@ -71,7 +71,11 @@ class VoiceOrchestratorNode(
         self.command_publisher.publish(self._command_to_msg(command))
 
         outcome = self.task_manager.handle_command(
-            command, auto_confirm=request.auto_confirm
+            command,
+            auto_confirm=request.auto_confirm,
+            confirmation_count=(
+                request.confirmation_count if request.confirmation_count > 0 else None
+            ),
         )
         self.result_publisher.publish(self._outcome_to_msg(outcome))
         self.status_publisher.publish(
@@ -85,6 +89,8 @@ class VoiceOrchestratorNode(
         response.accepted = outcome.accepted
         response.executed = outcome.executed
         response.requires_confirmation = outcome.requires_confirmation
+        response.required_confirmations = outcome.required_confirmations
+        response.confirmations_provided = outcome.confirmations_provided
         response.action = command.action.value
         response.target = command.target.value
         response.normalized_text = command.normalized_text
@@ -111,6 +117,8 @@ class VoiceOrchestratorNode(
         msg.accepted = outcome.accepted
         msg.executed = outcome.executed
         msg.requires_confirmation = outcome.requires_confirmation
+        msg.required_confirmations = outcome.required_confirmations
+        msg.confirmations_provided = outcome.confirmations_provided
         msg.safety_level = outcome.safety.safety_level
         msg.reason = outcome.safety.reason or ""
         msg.state_before = outcome.state_before

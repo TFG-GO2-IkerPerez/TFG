@@ -12,7 +12,7 @@
 
 ## Dependencias externas fijadas
 
-El manifiesto [deps/robot.repos](C:\TFG\TFG\deps\robot.repos) bloquea commits concretos para:
+El manifiesto [deps/robot.repos](../../deps/robot.repos) bloquea commits concretos para:
 
 - `unitree_sdk2`
 - `unitree_sdk2_python`
@@ -22,13 +22,13 @@ El manifiesto [deps/robot.repos](C:\TFG\TFG\deps\robot.repos) bloquea commits co
 
 ### Soportado
 
-- Windows para `dev`, `voice`, `sim` y validacion de release
-- Ubuntu 22.04 nativo para `dev`, `voice`, `sim`, validacion de release, `hw` y `hw-release`
+- Windows para `dev`, `voice`, `sim`
+- Ubuntu 22.04 nativo para `hw`
 
 ### No homologado
 
 - hardware real sobre Docker Desktop en Windows
-- cualquier ruta de ejecucion que se salga del stack soportado documentado en este repositorio
+- depender de `WSL/Jazzy` como ruta operativa principal
 
 ## Politica de cambio
 

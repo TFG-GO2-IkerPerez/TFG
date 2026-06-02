@@ -1,0 +1,174 @@
+{
+  "version": "2026.05.hri-project-phase-matrix-v1",
+  "scope": "assistant_general_laboratorio_hri",
+  "policy": {
+    "closed_runtime": true,
+    "external_llm_controls_robot": false,
+    "cyclonedds_required": true,
+    "hardware_motion_default": "blocked"
+  },
+  "phases": [
+    {
+      "id": "F0_project_reframe",
+      "title": "Reencuadre HRI generalista",
+      "status": "CLOSED_OFFLINE",
+      "evidence": [
+        "docs/usuario/25_Reencuadre_formal_TFG_HRI.md",
+        "docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md"
+      ],
+      "validation": [
+        "./scripts/smoke_hri_baseline.sh"
+      ]
+    },
+    {
+      "id": "F1_stable_baseline",
+      "title": "Base estable ROS/Nav2/Gazebo/voz",
+      "status": "CLOSED_OFFLINE",
+      "evidence": [
+        "baseline-hri-demo-ok-2026-05-30",
+        "./scripts/validate_hri_offline_release.sh"
+      ],
+      "validation": [
+        "./scripts/validate_hri_offline_release.sh"
+      ]
+    },
+    {
+      "id": "F2_proactive_dialogue_graph",
+      "title": "Supergrafo HRI y dialogo proactivo cerrado",
+      "status": "CLOSED_OFFLINE",
+      "evidence": [
+        "config/hri/proactive_assistant_graph.json",
+        "config/hri/dialogue_playbooks.json",
+        "GET /api/assistant-graph",
+        "GET /api/dialogue-playbooks"
+      ],
+      "validation": [
+        "./scripts/smoke_hri_baseline.sh",
+        "./scripts/smoke_hri_coverage_matrix.sh"
+      ]
+    },
+    {
+      "id": "F3_object_ontology_affordances",
+      "title": "Ontologia de objetos y affordances",
+      "status": "CLOSED_OFFLINE",
+      "evidence": [
+        "config/hri/proactive_assistant_graph.json",
+        "docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md",
+        "docs/usuario/26_Kit_portable_y_pruebas_laboratorio.md"
+      ],
+      "validation": [
+        "./scripts/smoke_hri_coverage_matrix.sh",
+        "./scripts/smoke_hri_utterance_eval.sh"
+      ]
+    },
+    {
+      "id": "F4_closed_language_router",
+      "title": "Router semantico cerrado sin LLM controlador",
+      "status": "CLOSED_OFFLINE",
+      "evidence": [
+        "config/hri/semantic_frame.schema.json",
+        "config/hri/non_expert_utterance_corpus.json",
+        "GET /api/semantic-frame-schema"
+      ],
+      "validation": [
+        "./scripts/smoke_hri_semantic_schema.sh",
+        "./scripts/smoke_hri_utterance_eval.sh"
+      ]
+    },
+    {
+      "id": "F5_simulation_hri_nav2",
+      "title": "Simulacion HRI con Nav2/Gazebo/RViz",
+      "status": "CLOSED_OFFLINE",
+      "evidence": [
+        "docs/usuario/18_Demo_voz_simulacion_profesores.md",
+        "docs/usuario/19_Catalogo_acciones_HRI.md",
+        "./scripts/run_voice_nav2_demo.sh"
+      ],
+      "validation": [
+        "./scripts/smoke_voice_nav2_contract.sh",
+        "./scripts/smoke_voice_nav2_stress.sh"
+      ]
+    },
+    {
+      "id": "F6_go2_safe_lab_readonly",
+      "title": "Go2 real en modo laboratorio seguro de solo lectura",
+      "status": "READY_READ_ONLY",
+      "evidence": [
+        "config/lab/go2_real_adapter_contract.json",
+        "config/lab/go2_physical_stop_protocol.json",
+        "./scripts/go2_lab_day.sh review",
+        "./scripts/go2_lab_day.sh static-readiness",
+        "./scripts/go2_lab_day.sh record-readonly"
+      ],
+      "validation": [
+        "./scripts/smoke_go2_lab_safe_rehearsal.sh",
+        "./scripts/smoke_go2_lab_readiness_report.sh"
+      ]
+    },
+    {
+      "id": "F7_go2_micro_motion_real",
+      "title": "Micro-movimientos reales Go2",
+      "status": "BLOCKED_PHYSICAL",
+      "blocking_condition": "requires professor-supervised physical stop validation, exact Unitree control contract, clear area, rosbag evidence and a separate validated adapter",
+      "evidence": [
+        "docs/usuario/29_Evidencia_gates_Go2.md",
+        "docs/usuario/30_Protocolo_parada_fisica_Go2.md"
+      ],
+      "validation": [
+        "./scripts/go2_lab_day.sh gates-report",
+        "./scripts/go2_lab_day.sh review"
+      ]
+    },
+    {
+      "id": "F8_real_vision_aruco",
+      "title": "Vision real ArUco/camara Go2",
+      "status": "BLOCKED_PHYSICAL",
+      "blocking_condition": "requires visible camera topic, calibration/camera_info and TF from camera to robot/map",
+      "evidence": [
+        "./scripts/doctor_go2_camera_host.sh",
+        "./scripts/go2_lab_day.sh record-readonly"
+      ],
+      "validation": [
+        "rosbag2 review with /go2/front_camera/image_raw or /frontvideostream"
+      ]
+    },
+    {
+      "id": "F9_real_d1_moveit",
+      "title": "Brazo D1 real y MoveIt",
+      "status": "BLOCKED_PHYSICAL",
+      "blocking_condition": "requires external D1 interface contract and supervised no-load tests",
+      "evidence": [
+        "docs/usuario/21_Contratos_mocks_y_robot_real.md"
+      ],
+      "validation": [
+        "future D1 adapter smoke"
+      ]
+    },
+    {
+      "id": "F10_real_mapped_navigation",
+      "title": "Mapa real, geofence y Nav2 sobre laboratorio",
+      "status": "BLOCKED_PHYSICAL",
+      "blocking_condition": "requires measured map, stable map->odom->base_link, costmaps, geofence and validated physical stop",
+      "evidence": [
+        "docs/status/NEXT_STEPS.md"
+      ],
+      "validation": [
+        "future mapped lab navigation smoke"
+      ]
+    },
+    {
+      "id": "F11_user_study_and_final_report",
+      "title": "Evaluacion con usuarios no expertos y memoria final",
+      "status": "READY_PROTOCOL",
+      "blocking_condition": "requires participants and final report execution",
+      "evidence": [
+        "config/hri/non_expert_user_study_protocol.json",
+        "docs/usuario/32_Evaluacion_usuarios_no_expertos.md",
+        "./scripts/prepare_hri_user_study_pack.sh"
+      ],
+      "validation": [
+        "./scripts/smoke_hri_user_study_protocol.sh"
+      ]
+    }
+  ]
+}

@@ -6,46 +6,163 @@
 Smartphone o navegador
 -> UI web
 -> FastAPI voice_gateway
--> ASR (mock | faster-whisper | vosk)
+-> ASR (mock | faster-whisper | vosk | openai)
 -> intent_parser
 -> safety_supervisor
+-> confirmacion humana en /demo
 -> task_manager
--> ROS service o mock
+-> ROS service
+-> adaptador TurtleBot/Nav2 o adaptador hardware posterior
 ```
 
 ## Tecnologias implicadas
 
 - UI web estatica en `voice_gateway/static`
+- pantalla de demo guiada en `/demo`
 - `FastAPI` para HTTP y subida de audio
 - `httpx` para smoke tests y llamadas internas
 - `faster-whisper` y `vosk` como backends ASR opcionales
+- `openai` como backend ASR cloud opcional mediante `gpt-4o-mini-transcribe` o modelo compatible
 - parser por reglas desacoplado del hardware
 - supervisor de seguridad
 - trazabilidad de eventos y audios en `var/voice_gateway_activity`
+- adaptador ROS de simulacion `mock_hw.turtlebot_hri_adapter`
+- escenario semantico Gazebo y perfil RViz con observabilidad de navegacion
 
 ## Archivos principales
 
-- [index.html](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\static\index.html)
-- [app.js](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\static\app.js)
-- [styles.css](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\static\styles.css)
-- [app.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\app.py)
-- [config.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\config.py)
-- [asr.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\asr.py)
-- [activity_store.py](C:\TFG\TFG\ros2_ws\src\apps\voice_gateway\voice_gateway\activity_store.py)
-- [parser.py](C:\TFG\TFG\ros2_ws\src\core\intent_parser\intent_parser\parser.py)
-- [policies.py](C:\TFG\TFG\ros2_ws\src\core\safety_supervisor\safety_supervisor\policies.py)
-- [manager.py](C:\TFG\TFG\ros2_ws\src\core\task_manager\task_manager\manager.py)
-- [ros_orchestrator.py](C:\TFG\TFG\ros2_ws\src\core\task_manager\task_manager\ros_orchestrator.py)
+- [index.html](../../ros2_ws/src/apps/voice_gateway/voice_gateway/static/index.html)
+- [app.js](../../ros2_ws/src/apps/voice_gateway/voice_gateway/static/app.js)
+- [styles.css](../../ros2_ws/src/apps/voice_gateway/voice_gateway/static/styles.css)
+- [app.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/app.py)
+- [config.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/config.py)
+- [asr.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/asr.py)
+- [activity_store.py](../../ros2_ws/src/apps/voice_gateway/voice_gateway/activity_store.py)
+- [parser.py](../../ros2_ws/src/core/intent_parser/intent_parser/parser.py)
+- [policies.py](../../ros2_ws/src/core/safety_supervisor/safety_supervisor/policies.py)
+- [manager.py](../../ros2_ws/src/core/task_manager/task_manager/manager.py)
+- [ros_orchestrator.py](../../ros2_ws/src/core/task_manager/task_manager/ros_orchestrator.py)
 
 ## Variables relevantes
 
 - `VOICE_GATEWAY_TRANSCRIBER`
 - `VOICE_GATEWAY_LANGUAGE`
+- `VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL`
 - `VOICE_GATEWAY_USE_ROS_ORCHESTRATOR`
 - `VOICE_GATEWAY_ROS_SERVICE_NAME`
 - `VOICE_GATEWAY_FASTER_WHISPER_*`
 - `VOICE_GATEWAY_VOSK_*`
 - `VOICE_GATEWAY_ACTIVITY_ROOT`
+- `VOICE_GATEWAY_TTS_BACKEND`
+- `VOICE_GATEWAY_PIPER_COMMAND`
+- `VOICE_GATEWAY_PIPER_MODEL`
+- `VOICE_GATEWAY_PIPER_CONFIG`
+
+## Estrategia de modelos revisada
+
+Fecha de revision: **2026-05-26**.
+
+La estrategia recomendada es hibrida:
+
+1. `mock` para pruebas reproducibles, CI y demo sin credenciales.
+2. `faster-whisper` para ASR local cuando se quiera micro real sin depender de red.
+3. `openai` con modelo configurable para demo cloud opcional si hay clave y conectividad.
+4. Realtime speech-to-speech y Gemini Live quedan como investigacion futura, no como dependencia de la demo.
+
+Motivo: la parte critica del TFG no es hablar con un chatbot generalista, sino convertir voz en acciones roboticas validadas. Por eso cualquier ASR cloud o normalizador externo futuro nunca debe mandar comandos directos al robot; siempre debe producir texto o JSON que pase por `intent_parser`, `safety_supervisor` y `task_manager`.
+
+### Snapshot de proveedores a vigilar
+
+El listado de modelos cambia por fecha, cuenta y region. En mayo de 2026 hay que mantener los nombres como variables de entorno, no como constantes de arquitectura. Las fuentes publicas verificadas para este criterio son la documentacion de modelos de [OpenAI](https://platform.openai.com/docs/models), las guias de [speech-to-text](https://platform.openai.com/docs/guides/speech-to-text) y [Realtime transcription](https://platform.openai.com/docs/guides/realtime-transcription), y el catalogo de modelos de [Vertex AI/Gemini](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models).
+
+OpenAI:
+
+- transcripcion HTTP estable/configurable: `VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL`;
+- salida hablada local: `VOICE_GATEWAY_TTS_BACKEND=browser` como fallback cero instalacion y `VOICE_GATEWAY_TTS_BACKEND=piper` como backend offline recomendado;
+- modelos a vigilar segun disponibilidad real de cuenta/API: `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, familias `gpt-realtime*` y familias `gpt-audio*`;
+- uso recomendado en este TFG: ASR o normalizacion a JSON validado, no actuacion directa.
+
+Gemini:
+
+- modelos Live/Flash a vigilar: Gemini Flash/Live y generaciones nuevas segun disponibilidad de cuenta;
+- uso recomendado: prototipo futuro de baja latencia si se necesita streaming real, manteniendo el mismo contrato de seguridad.
+
+Local/offline:
+
+- `faster-whisper` sigue siendo la ruta de contingencia para demo, laboratorio sin internet y reproducibilidad.
+
+## Modos de demo
+
+```powershell
+.\scripts\run_voice_demo.ps1
+```
+
+Usa `mock`: valida todo de forma reproducible y abre la pantalla visual.
+
+```powershell
+.\scripts\run_voice_demo.ps1 -Backend whisper
+```
+
+Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. La primera ejecucion puede descargar el modelo. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
+
+```bash
+./scripts/run_voice_nav2_demo.sh --backend whisper
+```
+
+Ese modo abre TurtleBot3/Nav2/RViz/Gazebo y conecta la ejecucion confirmada del panel al simulador.
+
+```powershell
+$env:OPENAI_API_KEY="<clave>"
+.\scripts\run_voice_demo.ps1 -Backend openai
+```
+
+Usa transcripcion cloud OpenAI. Solo debe usarse si hay clave, red y cuota; si no, se vuelve a `mock` o `whisper`.
+
+## Contrato de acciones 2026.05
+
+Endpoint de introspeccion:
+
+```text
+/api/action-contract
+```
+
+Acciones de demo:
+
+- `stop`
+- `move_forward`, `move_backward`, `turn_left`, `turn_right`
+- `go_to_pose`
+- `return_home`
+- `patrol_route`
+- `take_snapshot`
+- `approach_marker`
+- `inspect_marker`
+- `pick_marker_object`
+- `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`
+- `status`
+
+Adaptadores previstos:
+
+- `go_to_pose`, `return_home` y `patrol_route` -> Nav2 `NavigateToPose`
+- `move_forward`, `move_backward`, `turn_left`, `turn_right`, `stop` -> `/cmd_vel` en simulacion TurtleBot3
+- `approach_marker` -> marcador simulado + Nav2; futuro ArUco + Nav2
+- `inspect_marker` -> ArUco + MoveIt/D1
+- `pick_marker_object` -> aproximacion Nav2 + agarre D1/MoveIt
+- `take_snapshot` -> camara ROS/bridge host
+
+## Contrato de simulacion visible
+
+La demostracion ROS integrada mantiene una frontera explicita:
+
+- la base TurtleBot3 se mueve realmente dentro de Gazebo y se verifica por `/odom`;
+- los movimientos basicos cierran distancia y giro por odometria, manteniendo un timeout de seguridad para no depender del rendimiento grafico;
+- Nav2 planifica y ejecuta los destinos de alto nivel;
+- el adaptador cancela un objetivo Nav2 activo antes de ejecutar una orden manual o despachar otro objetivo incompatible;
+- RViz muestra mapa, TF, laser, coste, plan y trayectoria;
+- `/tfg/sim_demo/scene` publica estaciones y objeto asociado al escenario;
+- `/tfg/sim_demo/arm_mock` representa el D1 hasta disponer del actuador integrado;
+- `/tfg/sim_demo/front_camera/image_raw` y `/tfg/sim_demo/external_camera/image_raw` representan interfaces de imagen sustituibles por los topics reales.
+
+El launcher de esta simulacion utiliza CycloneDDS con `ROS_DOMAIN_ID=42` y, por defecto, `ROS_LOCALHOST_ONLY=0` para que RViz y los smokes que se abren despues del arranque descubran el grafo. `configure_ros_sim_network.sh --auto` limita la apertura multicast DDS de UFW a la interfaz activa. No es la configuracion del robot: la fase de laboratorio carga el entorno CycloneDDS de Go2 en su interfaz Ethernet.
 
 ## Criterio de calidad
 
@@ -55,4 +172,5 @@ El stack de voz solo se considera estable cuando:
 - registra actividad reciente
 - acepta texto y audio
 - ejecuta el flujo mock completo
+- verifica movimiento real de simulacion por `/odom` y el contrato visible Nav2/camaras/D1 mock
 - mantiene la misma semantica tanto en host como en contenedor

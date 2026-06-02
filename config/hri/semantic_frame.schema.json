@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfg.local/schemas/semantic-frame-v1.json",
+  "title": "TFG closed HRI semantic frame",
+  "description": "Versioned output contract for the offline closed-graph dialogue router. It is descriptive only and never authorizes ROS execution.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "router",
+    "external_model",
+    "intent_type",
+    "target_kind",
+    "object_class",
+    "object_label",
+    "object_descriptor",
+    "object_color",
+    "marker_id",
+    "requested_action",
+    "command_action",
+    "command_target",
+    "matched_rule",
+    "confidence",
+    "contact_required",
+    "motion_required",
+    "perception_required",
+    "risk",
+    "execution_contract",
+    "safety_reason",
+    "profile",
+    "graph_node",
+    "formal_state"
+  ],
+  "properties": {
+    "version": {
+      "const": "2026.05.semantic-frame-v1"
+    },
+    "router": {
+      "const": "closed_graph_orchestrator"
+    },
+    "external_model": {
+      "const": "disabled"
+    },
+    "intent_type": {
+      "enum": [
+        "contingency",
+        "safety_lock",
+        "object_interaction",
+        "base_motion",
+        "vision_read_only",
+        "arm_or_manipulation",
+        "system_control",
+        "closed_action",
+        "conversation",
+        "blocked_unknown",
+        "dialogue"
+      ]
+    },
+    "target_kind": {
+      "enum": [
+        "semantic_zone",
+        "marker",
+        "person",
+        "object",
+        "map_or_task",
+        "camera",
+        "system",
+        "none"
+      ]
+    },
+    "object_class": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "object_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "object_descriptor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "object_color": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "marker_id": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "requested_action": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "command_action": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "command_target": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "matched_rule": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "contact_required": {
+      "type": "boolean"
+    },
+    "motion_required": {
+      "type": "boolean"
+    },
+    "perception_required": {
+      "type": "boolean"
+    },
+    "risk": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "execution_contract": {
+      "enum": [
+        "blocked_by_session_safety_lock",
+        "safety_lock_review_only",
+        "blocked_by_graph_or_safety",
+        "confirmation_required_before_execution",
+        "ready_for_execute_button",
+        "dialogue_candidate_without_runtime_command",
+        "dialogue_only"
+      ]
+    },
+    "safety_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile": {
+      "enum": [
+        "SIMULATION",
+        "HARDWARE_SAFE_LAB",
+        "HARDWARE_MICRO_LAB",
+        "HARDWARE_MAPPED_LAB",
+        "HARDWARE_ARM_LAB",
+        "HARDWARE_FULL_LAB"
+      ]
+    },
+    "graph_node": {
+      "type": "string",
+      "minLength": 1
+    },
+    "formal_state": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

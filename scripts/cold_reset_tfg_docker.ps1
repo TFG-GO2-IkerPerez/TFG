@@ -1,20 +1,16 @@
-param()
-
 $ErrorActionPreference = "Stop"
 
-$repoRoot = Split-Path -Parent $PSScriptRoot
 $composeProjectName = if ($env:TFG_COMPOSE_PROJECT) { $env:TFG_COMPOSE_PROJECT } else { "tfg-go2" }
 $sourceRepoUrl = if ($env:SOURCE_REPO_URL) { $env:SOURCE_REPO_URL } else { "https://github.com/TFG-GO2-IkerPerez/TFG" }
 $projectImageSourceLabel = "org.opencontainers.image.source=$sourceRepoUrl"
-$downStackScript = Join-Path $PSScriptRoot "down_tfg_stack.ps1"
-$volumeNames = @(
-    ("{0}_ros2_build" -f $composeProjectName),
-    ("{0}_ros2_install" -f $composeProjectName),
-    ("{0}_ros2_log" -f $composeProjectName),
-    ("{0}_pip_cache" -f $composeProjectName)
+$projectVolumes = @(
+    "${composeProjectName}_ros2_build",
+    "${composeProjectName}_ros2_install",
+    "${composeProjectName}_ros2_log",
+    "${composeProjectName}_pip_cache"
 )
 
-function Invoke-NativeChecked {
+function Invoke-DockerCommand {
     param(
         [Parameter(Mandatory = $true)]
         [string[]]$Command
@@ -26,28 +22,27 @@ function Invoke-NativeChecked {
     }
 }
 
-docker info *> $null
+& (Join-Path $PSScriptRoot "down_tfg_stack.ps1")
 if ($LASTEXITCODE -ne 0) {
-    throw "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine antes de ejecutar el reset frio."
+    throw "El teardown del stack TFG fallo con salida ${LASTEXITCODE}."
 }
 
-Invoke-NativeChecked -Command @("powershell", "-ExecutionPolicy", "Bypass", "-File", $downStackScript)
-
-$existingVolumes = @(& docker volume ls --format "{{.Name}}")
-if ($LASTEXITCODE -ne 0) {
-    throw "No se pudo consultar el inventario de volumenes Docker."
-}
-
-foreach ($volumeName in $volumeNames) {
-    if ($existingVolumes -contains $volumeName) {
-        Write-Host "Removing volume $volumeName"
-        Invoke-NativeChecked -Command @("docker", "volume", "rm", $volumeName)
-    }
-    else {
-        Write-Host "Volume not present: $volumeName"
+foreach ($volume in $projectVolumes) {
+    $null = & docker volume inspect $volume --format "{{.Name}}`t{{.Driver}}`t{{.Mountpoint}}`t{{.Scope}}`t{{.CreatedAt}}" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Removing volume $volume"
+        Invoke-DockerCommand -Command @("docker", "volume", "rm", $volume)
     }
 }
 
-Invoke-NativeChecked -Command @("docker", "image", "prune", "-f", "--filter", "label=$projectImageSourceLabel")
+$danglingImages = & docker image ls --filter "dangling=true" --filter "label=$projectImageSourceLabel" -q
+if ($LASTEXITCODE -ne 0) {
+    throw "No se pudo consultar las imagenes colgantes del proyecto TFG."
+}
 
-Write-Host "Cold reset TFG completado: stack bajado, volumenes del proyecto eliminados y residuos colgantes podados."
+if ($danglingImages) {
+    Write-Host "Pruning dangling TFG images"
+    Invoke-DockerCommand -Command @("docker", "image", "prune", "-f", "--filter", "label=$projectImageSourceLabel")
+}
+
+Write-Host "Cold reset TFG completed"

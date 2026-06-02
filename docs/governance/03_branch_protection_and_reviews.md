@@ -15,7 +15,7 @@ Para `main` e `integration`:
 
 ## Criterio
 
-El repositorio opera en modo de mantenimiento principal por una sola persona. Por eso se exige control de cambios mediante PR y CI, pero no se fuerza una aprobacion humana adicional que hoy no existe de forma estable.
+El flujo real es de mantenedor principal unico. Por eso se exige control de cambios mediante PR y CI, pero no se fuerza una aprobacion humana adicional que hoy no existe de forma estable.
 
 ## Review minima
 

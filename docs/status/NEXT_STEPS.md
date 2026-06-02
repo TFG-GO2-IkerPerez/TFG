@@ -1,9 +1,113 @@
 # Next Steps
 
-1. renovar `gh` con `read:packages` y validar consumo GHCR desde Windows
-2. decidir visibilidad pública final de `stable` en los paquetes públicos
-3. validar `validate_ghcr_release` en Windows y después en Ubuntu 22.04 nativo
-4. completar la guía final de `hw-release` para Ubuntu 22.04 nativo
-5. ejecutar `run_hw_release.sh` con hardware real
-6. cerrar contratos con visión, brazo y orquestación
-7. optimizar la separación de tamaño entre `robot-app-dev` y `robot-release`
+## Prioridad inmediata
+
+1. abrir el icono `V2 00 Lanzar demo Voz real` en el escritorio Ubuntu para la reunion sin robot,
+2. compartir navegador `http://127.0.0.1:8000/demo` junto a RViz2/Gazebo,
+3. tener visible el boton rojo `PARADA EXTREMA` y explicar que no planifica ruta nueva,
+4. ensenar `V2 14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
+5. ensenar `/api/action-contract` y `var/mock_reports/latest.json`,
+6. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
+7. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
+8. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
+9. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
+10. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
+11. ejecutar `./scripts/go2_lab_static_readiness.sh --interface <iface>` o el icono `V2 21 Go2 Static Readiness` antes de abrir voz contra hardware,
+12. abrir `TFG Go2 Lab Voz Segura` o `./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface <iface>` para probar voz/contrato sin movimiento real,
+13. generar e imprimir marcadores/checklist con `./scripts/prepare_go2_lab_safe_assets.sh --open`,
+14. explicar contratos/mocks con `docs/usuario/21_Contratos_mocks_y_robot_real.md`,
+15. explicar el nuevo enfoque generalista con `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md`, `http://127.0.0.1:8000/api/assistant-graph` y `http://127.0.0.1:8000/api/hri-contract-audit`,
+16. explicar el roadmap final con `docs/usuario/23_Roadmap_final_asistente_laboratorio.md`,
+17. activar en `/demo` la opcion `Voz del asistente por altavoz local`; si Piper esta instalado, la respuesta sale por TTS local offline, y si no, por fallback del navegador,
+18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `coge el destornillador`, `haz algo con eso`, `saca foto a la persona`, `la persona ha dado permiso`, `inspecciona el obstaculo`, `prepara brazo`,
+19. probar que los comandos de micro-movimiento se reconocen: por defecto quedan bloqueados en `HARDWARE_SAFE_LAB`, y en una sesion presencial se habilitan con `TFG_GO2_REAL_MOTION_ENABLE=1`,
+20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+
+## Bloque tecnico inmediato
+
+- seguir usando Windows para campanas mock, release y bundles,
+- usar `run_voice_demo.ps1` como demo publica de reunion,
+- usar `run_voice_nav2_demo.sh` cuando se quiera ensenar simulacion real en RViz/Gazebo,
+- ejecutar `configure_ros_sim_network.sh --auto` una vez por host o tras cambiar de interfaz para permitir descubrimiento CycloneDDS de RViz en el dominio de simulacion,
+- usar `professor_voice_demo` como campania especifica de voz/simulacion,
+- usar `professor_visual_demo_text` cuando el backend ASR sea `whisper` u `openai`,
+- conservar `validate_repo` como validacion base,
+- usar `validate_mock_campaigns` para la pasada amplia,
+- usar `doctor_bootstrap_ready.sh` como validacion Linux corta,
+- usar `rosbag_record.sh`, `rosbag_info.sh` y `rosbag_play.sh` como capa minima de evidencia ROS en Ubuntu,
+- usar `doctor_ubuntu_robotics_tools.sh` y `smoke_nav2_sim.sh` como capa minima de la fase `nav2`,
+- usar `doctor_gazebo_factory_service.sh`, `smoke_voice_nav2_motion.sh` y `smoke_voice_nav2_contract.sh` como evidencia del banco integrado,
+- usar `smoke_voice_nav2_action_catalog.sh` como auditoria del contrato completo de acciones HRI,
+- usar `scripts/emergency_stop_sim.sh` o el icono `V2 05 PARADA EXTREMA` como corte directo durante la demo,
+- usar `smoke_tfg_semantic_world.sh` como evidencia de que el SDF, el mapa semantico y el perimetro fisico del geofence se pueden regenerar de forma determinista,
+- usar `smoke_voice_nav2_stress.sh` como evidencia de hardening: geofence, abort prioritario medido por `/odom`, saturacion semantica, objetivo inalcanzable y `rosbag2`,
+- usar `doctor_ubuntu_nvidia.sh` como evidencia de GPU, aceptando `WARN/PENDING` en equipos con `nomodeset`,
+- usar `doctor_tailscale_access.sh` como evidencia VPN, aceptando `WARN/PENDING` si no hay login,
+- usar `preflight_go2_ethernet.sh` como evidencia de interfaz Ethernet, CycloneDDS y descubrimiento ROS2 del Go2,
+- usar `run_go2_lab_safe_voice.sh` como interfaz de voz en modo hardware bloqueado durante la primera sesion sin mapa,
+- usar `stop_go2_lab_safe_voice.sh` como parada del gateway seguro y bridges de camara de esa sesion,
+- usar `go2_lab_static_readiness.sh` como auditoria estatica previa a cualquier voz contra hardware; no publica movimiento y deja logs en `var/go2_lab_safe/static_readiness_*`,
+- usar `config/hri/proactive_assistant_graph.json` como fuente de verdad para dialogo proactivo, objetos, affordances, bloqueos y sugerencias;
+- usar `/api/assistant-graph`, `/api/assistant-capabilities` y `/api/assistant-suggestions` como contrato vivo del orquestador cerrado, sin modelo real en runtime;
+- usar `/api/dialogue-turn`, `/api/dialogue-state`, `/api/dialogue-reset` y `/api/dialogue-execute` como capa operativa principal del asistente proactivo; `active_task`, `recent_tasks` y `semantic_frame` son la evidencia de memoria corta, handoff confirmado y router cerrado sin LLM controlador;
+- usar `/api/semantic-frame-schema` y `smoke_hri_semantic_schema.sh` como contrato versionado estricto del frame semantico offline;
+- usar `/api/runtime-contract` y `smoke_runtime_contract.sh` para demostrar la frontera sim-to-real y el bloqueo fisico por defecto;
+- usar `/api/hri-contract-audit` como auditoria de acciones, perfiles y affordances antes de ampliar nuevas capacidades;
+- usar `smoke_hri_coverage_matrix.sh` como gate: ninguna clase de objeto, contingencia o accion entra en contrato si queda sin cobertura ejecutable;
+- usar `/api/dialogue-session-health` y `smoke_hri_session_lifecycle.sh` para vigilar TTL, capacidad y conservacion de locks durante sesiones largas;
+- usar `smoke_hri_utterance_eval.sh` como gate linguistico offline antes de declarar nuevas frases soportadas para usuarios no expertos;
+- ejecutar `validate_hri_offline_release.sh` antes de cada sesion ROS o laboratorio; es el gate agregado sin robot ni GUI y deja evidencia bajo `var/hri_offline_release/`;
+- entrar al laboratorio con `go2_lab_day.sh session --interface enp2s0`: encadena gate offline, preflight CycloneDDS, readiness solo lectura y panel `HARDWARE_SAFE_LAB` sin habilitar movimiento;
+- usar Piper como TTS local recomendado del asistente y el TTS del navegador como fallback seguro; el altavoz del Go2 queda para una fase posterior validada;
+- validar TTS con `doctor_ubuntu_tts.sh` y `smoke_tts_gateway.sh`,
+- ejecutar `scripts/smoke_hri_baseline.sh` antes de cambios grandes del asistente para asegurar que contrato/dialogo/perfiles siguen estables,
+- usar `prepare_go2_lab_safe_assets.sh` para imprimir ArUco 23, 32 y 40 y abrir el checklist de laboratorio seguro,
+- usar `doctor_go2_camera_host.sh` como evidencia de que el host Ubuntu tiene la pila Python y RViz para la camara frontal,
+- usar `probe_go2_observability.sh` como evidencia de si el host recibe o no TF, odometria, IMU, estado y video reales del Go2,
+- mantener bundle y metricas como evidencia minima.
+
+## Bloque de laboratorio inmediato
+
+- host Ubuntu nativo ya preparado y estable,
+- GUI local lanzable desde los iconos de escritorio `V2`; volver a comprobarla en la maquina/pantalla de la reunion,
+- primera bag `rosbag2` grabada y reproducida,
+- preflight DDS ejecutado,
+- interfaz de CycloneDDS fijada si hace falta,
+- `ROS_LOCALHOST_ONLY` desactivado,
+- host-only de camara Go2 preparado,
+- primera validacion real del camino nativo.
+- no activar movimiento desde voz hasta validar canal de parada real, adaptador Unitree y zona fisica despejada.
+- preparar una zona fisica marcada de unos 3 x 3 m; al principio usar solo una subzona central despejada para camara, estado, snapshot, rosbag y bloqueo de micro-movimientos reconocidos.
+- mantener separadas las rutas: `SIMULATION` para Gazebo/Nav2 amplio, `HARDWARE_SAFE_LAB` para lectura real, `HARDWARE_MICRO_LAB` para 20 cm / 15 grados con flag explicito, `HARDWARE_MAPPED_LAB` para mapa real y `HARDWARE_ARM_LAB` para D1.
+
+## Siguiente frontera tecnica tras esta simulacion
+
+- sustituir camaras mock por topicos reales `sensor_msgs/msg/Image` del Go2 o RealSense;
+- sustituir D1 mock por pipeline MoveIt/D1 cuando el otro TFG entregue interfaz estable;
+- convertir `explore_environment` de ruta semantica mock a Frontier-Based Exploration real con `slam_toolbox`;
+- convertir `find_visual_target` de objetivo amarillo mock a OpenCV/ArUco/camara real con actualizacion dinamica del entorno;
+- activar `active_exploration_node` solo cuando el mapa SLAM y los TF `map -> odom -> base_link` sean estables;
+- activar `circuit_analyzer_node` solo cuando exista camara calibrada y transformacion de camara a `map`;
+- conectar `UnitreeRealRuntime` al puente Go2/D1 validado con profesores antes de usar `TFG_GO2_COMMAND_TRANSPORT=ros2_topic` contra hardware; incluso entonces exigir `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, `TFG_GO2_GATE_REPORT_PATH` completo y `/tfg/go2/high_level_command` como bridge fijo;
+- ampliar el `DialogueManager` con mas objetos generales solo si aportan valor practico al kit portable; priorizar objetos simples y robustos (`pelota`, `cubo blando`, `cono`, `caja ligera`) frente a objetos sensibles como bandejas cargadas;
+- convertir `soft_object` y `cone` en objetivos fisicos recomendados para la primera bateria real: el primero para empuje suave futuro y el segundo como referencia visual/zona, siempre despues de validar parada real;
+- definir el adaptador TTS futuro para Piper/eSpeak/altavoz Go2 sin romper la salida actual del navegador;
+- ampliar simulacion con objetos generales de laboratorio: botella, pelota, etiqueta, boton y objeto desconocido, cada uno con affordances y bloqueos propios;
+- ampliar el router semantico determinista con mas sinonimos, objetos y escenarios multi-turno, manteniendo el grafo como unica fuente de verdad;
+- mapear la parada extrema a un canal de seguridad real del Go2/D1 antes de permitir cualquier movimiento hardware;
+- mover el geofence de demostracion a limites reales del laboratorio;
+- validar que el velocity clamp sea coherente con el centro de masas Go2 + D1 real;
+- grabar bags reales con `/tf`, `/odom`, video, estado del robot y comandos HRI.
+- revisar `config/lab/go2_real_adapter_contract.json` con profesores antes de implementar cualquier publisher real; completar gates solo con evidencia fisica supervisada,
+- declarar nuevos topicos Go2 primero en `config/lab/go2_real_adapter_contract.json`; `go2_lab_static_readiness.sh` los carga desde ese contrato y nunca mantiene una lista paralela ni publica control,
+- iniciar cada jornada fisica con `go2_lab_day.sh gates-init`, registrar evidencia mediante `go2_lab_gate_evidence.sh record` y revisar `gates-report`; incluso con todos los gates en `PASS`, el informe solo permite revisar la implementacion del adaptador y no activa publishers,
+- grabar la evidencia DDS real con `go2_lab_day.sh record-readonly`; selecciona solo observabilidad visible declarada en el manifiesto y excluye `/arm_Command` y APIs de control,
+- generar `go2_lab_day.sh stop-protocol`, identificar la parada fisica/vendor con profesores y no confundir `go2_lab_day.sh stop` con un E-stop fisico homologado,
+- ejecutar `go2_lab_day.sh review` antes de cada sesion real para confirmar `physical_motion_allowed=false`, estado de gates y siguiente paso presencial,
+- usar `audit_hri_project_phases.sh` para explicar que fases estan cerradas offline y que fases reales siguen bloqueadas por validacion fisica,
+- preparar el estudio con `prepare_hri_user_study_pack.sh` y ejecutar sesiones anonimas con 3-5 usuarios no expertos cuando la demo estable este disponible,
+- analizar resultados anonimos con `analyze_hri_user_study_results.sh` y usar `analysis.json` como evidencia cuantitativa de usabilidad HRI,
+- usar `docs/entrega/01_Contribuciones_y_evidencias.md` como checklist de defensa y mantenerlo sincronizado con `validate_hri_offline_release.sh`,
+- usar `docs/entrega/03_Diagramas_arquitectura_HRI.md` para explicar con diagramas que la simulacion puede moverse en Gazebo/Nav2, pero el Go2 real sigue en `HARDWARE_SAFE_LAB` con `physical_motion_allowed=false`,
+- usar `docs/entrega/04_Cierre_simulacion_sin_robot.md` como cierre de objetivo actual; abrir un goal separado cuando vuelva el acceso al Go2 real,
+- usar `docs/governance/09_script_catalog_and_layout.md` antes de reorganizar carpetas: primero wrappers y auditoria, despues movimiento fisico de scripts,

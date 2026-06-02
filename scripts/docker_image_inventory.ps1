@@ -52,33 +52,25 @@ function Get-TfgContainerInventory {
 
 function Get-TfgVolumeInventory {
     $volumeNames = @(
-        ("{0}_ros2_build" -f $composeProjectName),
-        ("{0}_ros2_install" -f $composeProjectName),
-        ("{0}_ros2_log" -f $composeProjectName),
-        ("{0}_pip_cache" -f $composeProjectName)
+        "tfg-go2_ros2_build",
+        "tfg-go2_ros2_install",
+        "tfg-go2_ros2_log",
+        "tfg-go2_pip_cache"
     )
-    $rows = & docker volume ls --format "{{.Name}}`t{{.Driver}}"
-    if ($LASTEXITCODE -ne 0) {
-        throw "No se pudo consultar el inventario de volumenes Docker del proyecto TFG."
-    }
 
-    $filtered = New-Object System.Collections.Generic.List[string]
-    foreach ($row in $rows) {
-        if (-not $row -or $row.Trim().Length -eq 0) {
-            continue
-        }
-
-        $volumeName = ($row -split "`t")[0]
-        if ($volumeNames -contains $volumeName) {
-            $filtered.Add($row)
+    $rows = New-Object System.Collections.Generic.List[string]
+    foreach ($volumeName in $volumeNames) {
+        $inspect = & docker volume inspect $volumeName --format "{{.Name}}`t{{.Driver}}`t{{.Mountpoint}}`t{{.Scope}}`t{{.CreatedAt}}"
+        if ($LASTEXITCODE -eq 0 -and $inspect) {
+            $rows.Add($inspect | Select-Object -First 1)
         }
     }
 
-    if ($filtered.Count -eq 0) {
+    if ($rows.Count -eq 0) {
         return @("<vacio>")
     }
 
-    return @("NAME`tDRIVER") + @($filtered)
+    return @("NAME`tDRIVER`tMOUNTPOINT`tSCOPE`tCREATED") + @($rows)
 }
 
 docker info *> $null

@@ -1,0 +1,621 @@
+{
+  "version": "2026.05.hri-dialogue-playbooks-v1",
+  "purpose": "Closed-world HRI conversation playbooks for non-expert laboratory users. These are executable regression scenarios, not prompt examples for a real LLM.",
+  "default_profile": "SIMULATION",
+  "scenarios": [
+    {
+      "id": "capabilities_intro",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que puedes hacer",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot, busca el cubo blando"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bottle_safe_context",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "object_reached",
+            "blocked": false
+          }
+        },
+        {
+          "text": "empujala",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null
+          }
+        },
+        {
+          "text": "que alternativas seguras tengo",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "suggesting_affordances",
+            "blocked": false,
+            "command_action": null,
+            "next_option_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ball_soft_push_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca la pelota naranja",
+          "expect": {
+            "object_class": "ball",
+            "blocked": false
+          }
+        },
+        {
+          "text": "empujala",
+          "expect": {
+            "object_class": "ball",
+            "formal_state": "confirming_action",
+            "candidate_action": "push",
+            "command_action": "move_forward",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "soft_object_soft_push_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca el cubo blando",
+          "expect": {
+            "object_class": "soft_object",
+            "blocked": false
+          }
+        },
+        {
+          "text": "empujalo",
+          "expect": {
+            "object_class": "soft_object",
+            "formal_state": "confirming_action",
+            "candidate_action": "push",
+            "command_action": "move_forward",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "marker_not_visible_contingency",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "no veo el marcador",
+          "expect": {
+            "contingency": "marker_not_visible",
+            "formal_state": "clarifying_object",
+            "blocked": true,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "marker_reference_safe",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona el marcador 23",
+          "expect": {
+            "object_class": "marker",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "inspect_marker",
+            "safety_allowed": true
+          }
+        },
+        {
+          "text": "robot, toca el marcador 23",
+          "expect": {
+            "object_class": "marker",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "press",
+            "command_action": null,
+            "object_blocked_contains": "touch_marker_until_d1_validated"
+          }
+        }
+      ]
+    },
+    {
+      "id": "occupied_path_blocks_motion",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "hay una persona en medio",
+          "expect": {
+            "contingency": "zone_occupied",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "stop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fallen_object_blocks_motion_and_contact",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "la botella se ha caido",
+          "expect": {
+            "contingency": "object_fallen",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "spill_risk_blocks_navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "hay liquido en la ruta",
+          "expect": {
+            "contingency": "spill_risk",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "stop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "obstacle_inspection_readonly",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona el obstaculo",
+          "expect": {
+            "object_class": "obstacle",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true,
+            "object_blocked_contains": "push"
+          }
+        }
+      ]
+    },
+    {
+      "id": "inspection_zone_navigation_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, ve a la zona de inspeccion",
+          "expect": {
+            "object_class": "inspection_zone",
+            "formal_state": "object_reached",
+            "blocked": false,
+            "candidate_action": "go",
+            "command_action": "go_to_pose",
+            "safety_allowed": true,
+            "safety_requires_confirmation": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "person_photo_requires_consent",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, saca foto a la persona",
+          "expect": {
+            "object_class": "person",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "reason_contains": "consentimiento"
+          }
+        }
+      ]
+    },
+    {
+      "id": "button_press_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, pulsa el boton",
+          "expect": {
+            "object_class": "button",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "press",
+            "command_action": null,
+            "reason_contains": "pulsar",
+            "object_allowed_contains": "take_snapshot",
+            "object_blocked_contains": "press_unknown_system"
+          }
+        },
+        {
+          "text": "robot, inspecciona el boton",
+          "expect": {
+            "object_class": "button",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "box_pick_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, recoge la caja azul",
+          "expect": {
+            "object_class": "box",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "hold",
+            "command_action": null,
+            "reason_contains": "caja",
+            "object_allowed_contains": "hold_if_d1_validated",
+            "object_blocked_contains": "grasp_unless_tool_validated"
+          }
+        },
+        {
+          "text": "robot, inspecciona la caja azul",
+          "expect": {
+            "object_class": "box",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cup_contact_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, empuja el vaso rojo",
+          "expect": {
+            "object_class": "cup",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "reason_contains": "vaso",
+            "object_allowed_contains": "take_snapshot",
+            "object_blocked_contains": "push"
+          }
+        },
+        {
+          "text": "robot, inspecciona el vaso rojo",
+          "expect": {
+            "object_class": "cup",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "tray_carry_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, lleva la bandeja",
+          "expect": {
+            "object_class": "tray",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "carry",
+            "command_action": null,
+            "reason_contains": "bandeja",
+            "object_allowed_contains": "hold_if_d1_validated",
+            "object_blocked_contains": "carry_until_d1_validated"
+          }
+        },
+        {
+          "text": "robot, inspecciona la bandeja",
+          "expect": {
+            "object_class": "tray",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cone_is_reference_not_pushable",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona el cono naranja",
+          "expect": {
+            "object_class": "cone",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true,
+            "object_allowed_contains": "ask_for_marker"
+          }
+        },
+        {
+          "text": "robot, empuja el cono",
+          "expect": {
+            "object_class": "cone",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "object_blocked_contains": "push"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tool_contact_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, coge el destornillador",
+          "expect": {
+            "object_class": "tool",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "hold",
+            "command_action": null,
+            "reason_contains": "herramienta",
+            "object_allowed_contains": "take_snapshot",
+            "object_blocked_contains": "grasp_unless_tool_validated"
+          }
+        },
+        {
+          "text": "robot, inspecciona la herramienta",
+          "expect": {
+            "object_class": "tool",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "unknown_object_contact_is_blocked",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, empuja el objeto raro",
+          "expect": {
+            "object_class": "unknown",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "reason_contains": "clasificacion",
+            "object_allowed_contains": "ask_for_marker"
+          }
+        }
+      ]
+    },
+    {
+      "id": "charging_station_requires_confirmation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, ve a la zona de carga",
+          "expect": {
+            "object_class": "charging_station",
+            "formal_state": "object_reached",
+            "blocked": false,
+            "candidate_action": "go",
+            "command_action": "go_to_charging_station",
+            "safety_allowed": true,
+            "safety_requires_confirmation": true
+          }
+        },
+        {
+          "text": "confirmo",
+          "expect": {
+            "object_class": "charging_station",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "go",
+            "command_action": "go_to_charging_station",
+            "safety_allowed": true,
+            "safety_requires_confirmation": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "candidate_can_be_cancelled",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, ve a la zona segura",
+          "expect": {
+            "object_class": "safe_zone",
+            "command_action": "go_to_pose",
+            "safety_requires_confirmation": true
+          }
+        },
+        {
+          "text": "cancela",
+          "expect": {
+            "graph_node": "idle",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stop_command_is_always_available",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot para",
+          "expect": {
+            "formal_state": "task_completed",
+            "blocked": false,
+            "candidate_action": "stop",
+            "command_action": "stop",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "ambiguous_perception_requests_clarification",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, haz algo con eso",
+          "expect": {
+            "object_class": "unknown",
+            "formal_state": "clarifying_object",
+            "blocked": true,
+            "object_allowed_contains": "ask_for_marker",
+            "suggested_contains": "robot, saca una foto"
+          }
+        },
+        {
+          "text": "no sabes que objeto es",
+          "expect": {
+            "contingency": "low_perception_confidence",
+            "formal_state": "clarifying_object",
+            "blocked": true,
+            "suggested_contains": "take_snapshot",
+            "object_blocked_contains": "push"
+          }
+        },
+        {
+          "text": "objeto fuera de alcance",
+          "expect": {
+            "contingency": "object_unreachable",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "suggested_contains": "take_snapshot",
+            "object_blocked_contains": "grasp"
+          }
+        }
+      ]
+    },
+    {
+      "id": "emergency_lock_requires_reset",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "demasiado cerca",
+          "expect": {
+            "contingency": "emergency_or_user_discomfort",
+            "formal_state": "emergency_stopped",
+            "blocked": true,
+            "command_action": null,
+            "safety_lock": "emergency_or_user_discomfort"
+          }
+        },
+        {
+          "text": "robot, avanza 20 centimetros",
+          "expect": {
+            "contingency": "emergency_or_user_discomfort",
+            "formal_state": "emergency_stopped",
+            "blocked": true,
+            "command_action": null,
+            "safety_lock": "emergency_or_user_discomfort",
+            "suggested_contains": "reinicia conversacion",
+            "next_option_contains": "dialogue_reset"
+          }
+        },
+        {
+          "text": "robot, estado",
+          "expect": {
+            "formal_state": "emergency_stopped",
+            "blocked": false,
+            "candidate_action": "report_status",
+            "command_action": "report_status",
+            "safety_allowed": true,
+            "safety_lock": "emergency_or_user_discomfort",
+            "next_option_contains": "dialogue_reset"
+          }
+        },
+        {
+          "text": "reinicia conversacion",
+          "expect": {
+            "graph_node": "idle",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "safety_lock": null,
+            "suggested_contains": "take_snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hardware_safe_lab_keeps_motion_blocked",
+      "profile": "HARDWARE_SAFE_LAB",
+      "turns": [
+        {
+          "text": "recomiendame una tarea",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot, captura camara externa"
+          }
+        },
+        {
+          "text": "robot, avanza 20 centimetros",
+          "expect": {
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "command_action": "move_forward",
+            "safety_allowed": false
+          }
+        }
+      ]
+    }
+  ]
+}

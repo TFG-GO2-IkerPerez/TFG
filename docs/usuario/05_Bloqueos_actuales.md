@@ -1,24 +1,40 @@
 # Bloqueos actuales
 
-## GitHub y GHCR
+## Fecha de corte
 
-- `gh` sirve para repos, ramas, PRs, issues y workflows con permisos normales de repositorio
-- para inspeccionar paquetes GHCR privados o autenticar `docker login ghcr.io` desde `gh auth token`, la sesión necesita `read:packages`
-- `write:packages` es útil para gestión operativa de paquetes; no hace falta `delete:packages` por defecto
-- `validate_ghcr_release` usa `stable` por defecto para validar siempre el canal estable oficial
-- si GHCR responde `unauthorized` o `denied`, el bloqueo real es visibilidad privada del paquete o falta de autenticación con `read:packages`
-- la política vigente de ramas es `PR + validate + 0 approvals`; no hay aprobación obligatoria mientras no exista un segundo revisor humano real
-- la visibilidad pública en GHCR se decide por paquete, no por tag
+Estado revisado el **2026-04-15**.
 
-## Operativa
+## Uso de esta página
 
-- Docker Windows ya está operativo en `desktop-linux`; para una validación reproducible usar `cold_reset_tfg_docker` antes de `validate_repo` o `validate_ghcr_release`
-- la validación fría TFG elimina solo `tfg-go2_ros2_build`, `tfg-go2_ros2_install`, `tfg-go2_ros2_log` y `tfg-go2_pip_cache`
-- no hacer podas globales de Docker fuera de ese flujo
-- si reaparecen imágenes Docker `<none>` del proyecto, usar `scripts\docker_image_inventory.ps1` y `scripts\prune_tfg_docker_artifacts.ps1`
+Aquí solo deben aparecer bloqueos vivos, verificables y derivados del roadmap maestro. Si un punto ya tiene evidencia de cierre, sale de esta página.
 
-## Hardware
+## Bloqueos vivos
 
-- falta homologar Ubuntu 22.04 nativo para `hw-release`
-- falta validar `Go2W + D1` reales
-- faltan contratos finales con visión, brazo y orquestación externa
+Nota operativa:
+
+- El bloqueo Git del repo oficial quedó resuelto el **2026-04-15** con la PR `#13` mergeada y la PR `#14` de sincronización también mergeada.
+- El contador `origin/main...origin/integration` puede seguir mostrando historia distinta por squash, pero el diff material entre ramas quedó limpio.
+
+### Ubuntu nativo y `hw-release`
+
+- `hw-release` sigue sin homologación real en Ubuntu 22.04 nativo.
+- Todavía no existe evidencia real de DDS funcional en host Ubuntu nativo.
+- Sigue pendiente ejecutar `run_hw_release.sh` en el host nativo con evidencia documentada.
+
+### Integración real con robot y brazo
+
+- No existen todavía adaptadores reales cerrados para `Go2W` y `D1`.
+- No hay validación real completa de `Go2W + D1`.
+- Los contratos finales con visión, brazo y orquestación externa siguen abiertos.
+
+### Validación nativa del camino auditable
+
+- La observabilidad mínima útil ya existe en Windows y en el stack contractual, pero falta su validación real en un host Ubuntu 22.04 nativo.
+- Falta ejecutar en la máquina objetivo el circuito completo `bootstrap -> doctor -> bundle -> DDS preflight`.
+- Hasta que ese circuito exista con evidencia real, el camino nativo sigue siendo un bloqueo vivo.
+
+## Criterio para sacar un bloqueo de esta página
+
+- El bloqueo `hw` sale cuando exista evidencia real en Ubuntu 22.04 nativo.
+- El bloqueo de integración real sale cuando `Go2W` y `D1` funcionen bajo el contrato HRI fijado.
+- El bloqueo del camino nativo sale cuando exista una pasada real documentada de `bootstrap`, `doctor`, `bundle` y DDS en Ubuntu 22.04.

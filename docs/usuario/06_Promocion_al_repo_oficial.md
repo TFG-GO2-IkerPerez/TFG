@@ -2,27 +2,40 @@
 
 ## Objetivo
 
-Promover cambios al repo oficial sin arrastrar historia experimental ni texto interno que no deba quedar en revision externa.
+Promover desde `LOCALTFG` a `TFG` solo el arbol comun, sin arrastrar contenido de `PRIVADO/`.
+
+## Regla
+
+La promocion correcta es:
+
+`LOCALTFG - PRIVADO - artefactos locales -> TFG`
 
 ## Flujo recomendado
 
-1. trabajar en `LOCALTFG` en una rama `feat/*`, `spike/*` o `chore/*`
-2. limpiar commits con squash o commits manuales pequenos
-3. revisar el diff tecnico y el diff documental
-4. crear una rama `promote/*` en el repo oficial
-5. pasar solo el diff curado
-6. abrir PR hacia `integration`
-7. promover `integration -> main` solo tras CI y validacion
+1. validar el cambio en `LOCALTFG`;
+2. comprobar que lo privado esta realmente dentro de `PRIVADO/`;
+3. ejecutar el helper privado de promocion;
+4. revisar el diff final en `TFG`;
+5. abrir la PR o preparar el snapshot oficial.
 
-## Gate documental antes de promover
+## Helper de promocion
 
-- retirar historia de trabajo, notas internas y referencias a herramientas de asistencia
-- dejar solo hechos, comandos y arquitectura soportada
-- comprobar que el texto tiene tono neutro y verificable
-- comprobar que los pasos manuales utiles queden en `docs/usuario`
+Windows:
 
-## No hacer
+```powershell
+cd C:\TFG\LOCAL\LOCALTFG
+.\PRIVADO\scripts\promote_common_tree.ps1
+```
 
-- no copiar carpetas manualmente al repo oficial
-- no subir ramas largas de experimentacion al oficial
-- no mezclar capturas, caches, modelos o entornos virtuales
+Linux:
+
+```bash
+cd ~/TFG/LOCAL/LOCALTFG
+./PRIVADO/scripts/promote_common_tree.sh
+```
+
+Los helpers:
+
+- copian solo los ficheros rastreados fuera de `PRIVADO/`;
+- eliminan del destino los rastreados que ya no existan en el arbol comun;
+- abortan si el origen o el destino tienen cambios locales sin confirmar.

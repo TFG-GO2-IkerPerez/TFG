@@ -20,6 +20,24 @@ def test_parse_half_meter() -> None:
     assert command.parameters["distance_m"] == 0.5
 
 
+def test_parse_lab_micro_distance_in_centimeters() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, avanza 20 centimetros")
+
+    assert command.action == CommandAction.MOVE_FORWARD
+    assert command.parameters["distance_m"] == 0.2
+
+
+def test_parse_lab_micro_distance_with_number_word() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, retrocede diez centimetros")
+
+    assert command.action == CommandAction.MOVE_BACKWARD
+    assert command.parameters["distance_m"] == 0.1
+
+
 def test_parse_inspection_target() -> None:
     parser = RuleIntentParser()
 
@@ -38,10 +56,162 @@ def test_parse_unknown_command() -> None:
     assert command.target == CommandTarget.UNKNOWN
 
 
-def test_prepare_arm_does_not_match_stop() -> None:
+def test_parse_go_to_pose() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, navega a x 1 y 2")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.target == CommandTarget.BASE
+    assert command.parameters == {"x_m": 1.0, "y_m": 2.0, "yaw_deg": 0.0}
+
+
+def test_parse_named_location_as_navigation_goal() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, ve a la zona de inspeccion")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.parameters["location_name"] == "inspection_station"
+    assert command.parameters["x_m"] == 1.0
+    assert command.parameters["y_m"] == 2.0
+
+
+def test_parse_patrol_route() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, patrulla la ruta de inspeccion")
+
+    assert command.action == CommandAction.PATROL_ROUTE
+    assert command.parameters["route_name"] == "inspection"
+
+
+def test_parse_hazardous_patrol_route() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, patrulla las zonas peligrosas")
+
+    assert command.action == CommandAction.PATROL_HAZARDOUS_ZONES
+    assert command.target == CommandTarget.BASE
+    assert command.parameters["route_name"] == "hazardous"
+
+
+def test_parse_emergency_abort_to_safe_zone() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, aborta emergencia a zona segura")
+
+    assert command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE
+    assert command.target == CommandTarget.SYSTEM
+    assert command.parameters["location_name"] == "safe_zone"
+
+
+def test_parse_charging_station() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, ve a la estacion de carga")
+
+    assert command.action == CommandAction.GO_TO_CHARGING_STATION
+    assert command.parameters["location_name"] == "charging_station"
+
+
+def test_parse_hazard_zone_inspection() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, inspecciona el vertido peligroso")
+
+    assert command.action == CommandAction.INSPECT_HAZARD_ZONE
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["location_name"] == "hazard_dump"
+
+
+def test_parse_known_point_32_as_navigation_goal() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, ve al punto 32")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.parameters["location_name"] == "checkpoint_32"
+
+
+def test_parse_visual_yellow_target_requires_search() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, busca el punto amarillo")
+
+    assert command.action == CommandAction.FIND_VISUAL_TARGET
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["target_name"] == "yellow_target"
+    assert command.parameters["color"] == "yellow"
+
+
+def test_parse_visual_portable_object_search() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, busca la pelota naranja")
+
+    assert command.action == CommandAction.FIND_VISUAL_TARGET
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["target_name"] == "orange_ball"
+    assert command.parameters["color"] == "orange"
+    assert command.parameters["object_class"] == "ball"
+
+
+def test_parse_explore_environment() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, explora el laboratorio")
+
+    assert command.action == CommandAction.EXPLORE_ENVIRONMENT
+    assert command.target == CommandTarget.BASE
+    assert command.parameters["route_name"] == "exploration"
+
+
+def test_parse_marker_workflow_actions() -> None:
+    parser = RuleIntentParser()
+
+    approach = parser.parse("acercate al marcador aruco 23")
+    inspect = parser.parse("inspecciona el marcador 23")
+
+    assert approach.action == CommandAction.APPROACH_MARKER
+    assert approach.parameters["marker_id"] == 23
+    assert inspect.action == CommandAction.INSPECT_MARKER
+    assert inspect.parameters["marker_id"] == 23
+
+
+def test_parse_pick_marker_task() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("recoge la muestra del marcador aruco 23")
+
+    assert command.action == CommandAction.PICK_MARKER_OBJECT
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["marker_id"] == 23
+
+
+def test_parse_snapshot_external_camera() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("captura camara externa")
+
+    assert command.action == CommandAction.TAKE_SNAPSHOT
+    assert command.target == CommandTarget.VISION
+    assert command.parameters["camera"] == "external"
+
+
+def test_arm_ready_is_not_misclassified_as_stop() -> None:
     parser = RuleIntentParser()
 
     command = parser.parse("prepara brazo")
 
     assert command.action == CommandAction.ARM_READY
     assert command.target == CommandTarget.ARM
+
+
+def test_parse_report_status() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("robot, estado")
+
+    assert command.action == CommandAction.REPORT_STATUS
+    assert command.target == CommandTarget.SYSTEM

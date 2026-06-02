@@ -10,7 +10,7 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument(
                 "command_log_path",
-                default_value="/tmp/tfg_command_log.jsonl",
+                default_value="/workspace/var/mock_hw/command_log.jsonl",
                 description="Ruta del log JSONL del runtime mock.",
             ),
             Node(
@@ -23,30 +23,6 @@ def generate_launch_description() -> LaunchDescription:
                         "command_log_path": command_log_path,
                     }
                 ],
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_go2_bridge",
-                name="mock_go2_bridge",
-                output="screen",
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_d1_bridge",
-                name="mock_d1_bridge",
-                output="screen",
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_robot_state",
-                name="mock_robot_state",
-                output="screen",
-            ),
-            Node(
-                package="mock_hw",
-                executable="mock_execution_feedback",
-                name="mock_execution_feedback",
-                output="screen",
             ),
         ]
     )

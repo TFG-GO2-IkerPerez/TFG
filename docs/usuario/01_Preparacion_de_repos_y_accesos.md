@@ -4,38 +4,30 @@
 
 - repo oficial local: `C:\TFG\TFG`
 - repo oficial remoto: `https://github.com/TFG-GO2-IkerPerez/TFG.git`
-- repo privado local: `C:\TFG\LOCAL\LOCALTFG`
-- repo privado remoto: `https://github.com/ikerperez12/LOCALTFG.git`
+- repo canonico local: `C:\TFG\LOCAL\LOCALTFG`
+- repo canonico remoto: `https://github.com/ikerperez12/LOCALTFG.git`
 
 ## Reglas
 
-- no subir `.venv`, `.skills`, `.playwright-mcp`, capturas, caches, modelos grandes ni material temporal
-- no guardar tokens en `.env`, `.env.example`, documentacion, issues ni commits
+- trabajar en `LOCALTFG` y promover a `TFG` solo el arbol comun
+- no subir tokens, caches, capturas, modelos grandes ni material temporal
+- no sacar contenido privado fuera de `PRIVADO/`
 - usar commits pequenos y con mensajes claros
-- trabajar en privado primero y promover al oficial solo snapshots limpios
 
-## Politica actual de ramas
+## Regla de frontera
 
-- `main` e `integration` exigen PR y `validate`
-- `required_approving_review_count = 0`
-- no hay push directo, force-push ni borrado de rama
+- `LOCALTFG` contiene arbol comun + `PRIVADO/`
+- `TFG` contiene solo el arbol comun
+- la promocion correcta es `LOCALTFG - PRIVADO -> TFG`
 
-## Remotos recomendados
+## Acceso remoto comun
 
-En el repo oficial:
+Para una Ubuntu nativa nueva, la secuencia soportada es:
 
-```powershell
-git -C C:\TFG\TFG remote -v
-```
+1. `tfg-cold-ssh.sh` localmente en la Ubuntu;
+2. conexion SSH desde el PC controlador;
+3. `tfg-cold-start-v2.sh` por SSH;
+4. `gh auth login` cuando se pida;
+5. validacion de doctors comunes.
 
-Si se quiere trabajar con ambos remotos en una sola carpeta local:
-
-```powershell
-git -C C:\TFG\TFG remote add lab https://github.com/ikerperez12/LOCALTFG.git
-```
-
-En el repo privado:
-
-```powershell
-git -C C:\TFG\LOCAL\LOCALTFG remote -v
-```
+Si existe `LOCALTFG/PRIVADO/`, el cold-start comun lanzara despues la extension privada.
