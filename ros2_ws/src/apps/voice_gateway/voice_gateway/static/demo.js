@@ -6,6 +6,9 @@ const asrValue = document.getElementById("demo-asr");
 const modeValue = document.getElementById("demo-mode");
 const micValue = document.getElementById("mic-value");
 const profileValue = document.getElementById("profile-value");
+const operationalState = document.getElementById("operational-state");
+const operationalStateValue = document.getElementById("operational-state-value");
+const operationalStateDetail = document.getElementById("operational-state-detail");
 const refreshButton = document.getElementById("refresh-button");
 const abortButton = document.getElementById("abort-button");
 const hardStopButton = document.getElementById("hard-stop-button");
@@ -70,6 +73,26 @@ const preferredMimeTypes = [
   "audio/ogg",
 ];
 
+const operationalStateLabels = {
+  ready: "LISTO",
+  listening: "ESCUCHANDO",
+  interpreting: "INTERPRETANDO",
+  awaiting_confirmation: "ESPERANDO CONFIRMACION",
+  executing: "EJECUTANDO",
+  blocked: "BLOQUEADO",
+  emergency: "EMERGENCIA",
+};
+
+const operationalStateDetails = {
+  ready: "Gateway preparado. Puedes hablar o previsualizar una orden escrita.",
+  listening: "Capturando audio local. Suelta el boton para interpretar la orden.",
+  interpreting: "Procesando texto, intencion, contexto conversacional y politica de seguridad.",
+  awaiting_confirmation: "Revisa la propuesta. No se enviara ninguna orden al runtime hasta confirmar.",
+  executing: "Orden validada. El runtime esta procesando la accion acotada.",
+  blocked: "La accion no se puede ejecutar. Revisa el motivo de seguridad o el error mostrado.",
+  emergency: "Parada extrema activa. Se ha enviado STOP directo y no se iniciara una ruta nueva.",
+};
+
 function selectRecorderMimeType() {
   if (!window.MediaRecorder?.isTypeSupported) {
     return "";
@@ -118,6 +141,16 @@ function setStage(stage) {
   pipelineSteps.forEach((step) => {
     step.classList.toggle("is-active", step.dataset.stage === stage);
   });
+}
+
+function setOperationalState(state, detail = "") {
+  if (!operationalState || !operationalStateValue || !operationalStateDetail) {
+    return;
+  }
+  const normalizedState = operationalStateLabels[state] ? state : "ready";
+  operationalState.dataset.state = normalizedState;
+  operationalStateValue.textContent = operationalStateLabels[normalizedState];
+  operationalStateDetail.textContent = detail || operationalStateDetails[normalizedState];
 }
 
 function setPresentationMode(enabled) {
@@ -1017,15 +1050,19 @@ function updatePreview(payload) {
 
   if (command.action === "unknown") {
     updateOutcomeBadge("unknown", "no reconocido");
+    setOperationalState("blocked", "No se ha reconocido una accion valida. Corrige la frase antes de continuar.");
     executeButton.disabled = true;
   } else if (payload.safety?.allowed === false) {
     updateOutcomeBadge("blocked", "bloqueado seguridad");
+    setOperationalState("blocked", summarizeSafety(payload));
     executeButton.disabled = true;
   } else if (payload.preview?.requires_confirmation) {
     updateOutcomeBadge("confirm", "requiere confirmar");
+    setOperationalState("awaiting_confirmation");
     executeButton.disabled = false;
   } else {
     updateOutcomeBadge("ok", "listo");
+    setOperationalState("awaiting_confirmation");
     executeButton.disabled = false;
   }
 }
@@ -1095,11 +1132,13 @@ function applyDialogueExecutionGate(dialogue) {
   if (!dialogue || dialogue.error) {
     executeButton.disabled = true;
     updateOutcomeBadge("blocked", "sin candidato HRI");
+    setOperationalState("blocked", "No se ha generado un candidato HRI ejecutable. Revisa el texto y el contexto.");
     return;
   }
   if (dialogue.blocked) {
     executeButton.disabled = true;
     updateOutcomeBadge("blocked", "bloqueo HRI");
+    setOperationalState("blocked", dialogue.spoken_response || "El grafo HRI ha bloqueado la accion solicitada.");
     if (dialogue.safety_lock) {
       safetyValue.textContent = `sesion bloqueada: ${formatToken(dialogue.safety_lock)}`;
     }
@@ -1108,7 +1147,10 @@ function applyDialogueExecutionGate(dialogue) {
   if (!dialogue.execution_ready || !dialogue.candidate_command_text) {
     executeButton.disabled = true;
     updateOutcomeBadge("confirm", "solo dialogo");
+    setOperationalState("ready", "Respuesta conversacional completada. No hay ninguna orden pendiente para ROS.");
+    return;
   }
+  setOperationalState("awaiting_confirmation");
 }
 
 function updateExecution(payload) {
@@ -1116,12 +1158,15 @@ function updateExecution(payload) {
   payloadValue.textContent = JSON.stringify(payload, null, 2);
   if (outcome.executed) {
     updateOutcomeBadge("ok", "ejecutado");
+    setOperationalState("ready", "Accion completada. El sistema queda preparado para la siguiente orden.");
     executionStatus.textContent = "Ejecutado. Mira RViz/Gazebo para ver la accion del robot simulado.";
   } else if (outcome.requires_confirmation) {
     updateOutcomeBadge("confirm", "confirmar");
+    setOperationalState("awaiting_confirmation");
     executionStatus.textContent = "No ejecutado: falta confirmacion humana.";
   } else {
     updateOutcomeBadge("blocked", "bloqueado");
+    setOperationalState("blocked", outcome.message || "La politica de seguridad ha rechazado la accion.");
     executionStatus.textContent = outcome.message || "No ejecutado.";
   }
 }
@@ -1132,6 +1177,7 @@ async function previewText(text) {
     return;
   }
   setBusy(true);
+  setOperationalState("interpreting");
   recordingStatus.textContent = "Previsualizando comando...";
   try {
     await animatePipeline("confirm");
@@ -1152,6 +1198,7 @@ async function previewText(text) {
   } catch (error) {
     recordingStatus.textContent = `Error: ${error.message}`;
     updateOutcomeBadge("blocked", "error");
+    setOperationalState("blocked", `No se pudo interpretar la orden: ${error.message}`);
   } finally {
     setBusy(false);
   }
@@ -1166,6 +1213,7 @@ async function previewAudio(blob) {
   formData.append("audio", blob, `voice-command.${extension}`);
 
   setBusy(true);
+  setOperationalState("interpreting", "Transcribiendo audio y validando la orden antes de tocar ROS.");
   recordingStatus.textContent = `Transcribiendo audio (${Math.round(blob.size / 1024)} KB)...`;
   try {
     await animatePipeline("confirm");
@@ -1186,6 +1234,7 @@ async function previewAudio(blob) {
   } catch (error) {
     recordingStatus.textContent = `Error audio: ${error.message}`;
     updateOutcomeBadge("blocked", "error audio");
+    setOperationalState("blocked", `No se pudo procesar el audio: ${error.message}`);
   } finally {
     setBusy(false);
   }
@@ -1197,6 +1246,7 @@ async function executePreview() {
   }
   const candidateCommandText = dialoguePreviewPayload.candidate_command_text;
   setBusy(true);
+  setOperationalState("executing");
   executionStatus.textContent = "Confirmando candidato HRI y enviando orden acotada a ROS...";
   try {
     await animatePipeline("runtime");
@@ -1222,6 +1272,7 @@ async function executePreview() {
   } catch (error) {
     executionStatus.textContent = `Error ejecucion: ${error.message}`;
     updateOutcomeBadge("blocked", "error");
+    setOperationalState("blocked", `El runtime no pudo completar la ejecucion: ${error.message}`);
   } finally {
     setBusy(false);
   }
@@ -1232,6 +1283,7 @@ async function executeImmediateCommand(text) {
     return;
   }
   setBusy(true);
+  setOperationalState("executing", "Procesando una orden prioritaria validada por la politica de seguridad.");
   executionStatus.textContent = "Ejecutando orden prioritaria...";
   try {
     await animatePipeline("runtime");
@@ -1257,6 +1309,7 @@ async function executeImmediateCommand(text) {
   } catch (error) {
     executionStatus.textContent = `Error orden prioritaria: ${error.message}`;
     updateOutcomeBadge("blocked", "error");
+    setOperationalState("blocked", `La orden prioritaria ha fallado: ${error.message}`);
   } finally {
     setBusy(false);
   }
@@ -1265,6 +1318,7 @@ async function executeImmediateCommand(text) {
 async function executeHardStop() {
   executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
   updateOutcomeBadge("blocked", "parando");
+  setOperationalState("emergency");
   setBusy(true);
   try {
     setStage("runtime");
@@ -1281,12 +1335,14 @@ async function executeHardStop() {
     updateExecution(payload);
     executionStatus.textContent = "Parada extrema enviada. No se inicia ruta nueva; revisa que /cmd_vel quede a cero.";
     updateOutcomeBadge("blocked", "stop enviado");
+    setOperationalState("emergency");
     await refreshHeader();
     await refreshActivity();
     await refreshEnvironment();
   } catch (error) {
     executionStatus.textContent = `Fallo en parada extrema: ${error.message}`;
     updateOutcomeBadge("blocked", "stop fallo");
+    setOperationalState("emergency", `Fallo al confirmar STOP: ${error.message}. Verifica /cmd_vel y usa el mando fisico.`);
   } finally {
     setStage("");
     setBusy(false);
@@ -1353,6 +1409,7 @@ async function ensureRecorder() {
 async function startRecording() {
   if (!microphoneTranscriptionEnabled) {
     recordingStatus.textContent = "El backend mock no transcribe el microfono. Lanza V2 00 Lanzar demo Voz real.";
+    setOperationalState("blocked", "El backend mock no transcribe audio. Usa texto o arranca el perfil de voz real.");
     return;
   }
   try {
@@ -1362,14 +1419,17 @@ async function startRecording() {
       recorder.start();
       recordButton.classList.add("is-recording");
       recordingStatus.textContent = "Grabando... suelta para previsualizar.";
+      setOperationalState("listening");
     }
   } catch (error) {
     recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
+    setOperationalState("blocked", `No se pudo abrir el microfono: ${error.message}`);
   }
 }
 
 function stopRecording() {
   if (mediaRecorder && mediaRecorder.state === "recording") {
+    setOperationalState("interpreting", "Audio capturado. Preparando transcripcion y validacion segura.");
     mediaRecorder.stop();
   }
 }
@@ -1397,6 +1457,7 @@ function clearPreview() {
   payloadValue.textContent = "Sin datos todavia.";
   executionStatus.textContent = "Cuando ejecutes, mira RViz/Gazebo: el adaptador HRI publica en Nav2 o /cmd_vel.";
   updateOutcomeBadge("", "esperando");
+  setOperationalState("ready");
   executeButton.disabled = true;
 }
 
@@ -1471,6 +1532,7 @@ setPresentationMode(presentationModeEnabled);
 refreshHeader().catch((error) => {
   healthValue.textContent = "Gateway error";
   recordingStatus.textContent = error.message;
+  setOperationalState("blocked", `Gateway no disponible: ${error.message}`);
 });
 refreshActivity().catch(() => {});
 refreshEnvironment().catch(() => {});
