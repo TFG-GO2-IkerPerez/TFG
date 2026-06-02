@@ -88,6 +88,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Estado operativo" in html
     assert 'id="operational-state"' in html
     assert 'id="operational-state-value">LISTO' in html
+    assert "Timeline operativo" in html
     assert "Confirmar y ejecutar en simulacion" in html
     assert "Bloqueo sesion" in html
     assert "PARADA EXTREMA" in html
@@ -135,6 +136,10 @@ def test_demo_script_tracks_operator_visible_runtime_states(tmp_path: Path) -> N
     assert 'blocked: "BLOQUEADO"' in script
     assert 'emergency: "EMERGENCIA"' in script
     assert 'setOperationalState("emergency")' in script
+    assert 'flow.className = "activity-item-flow"' in script
+    assert 'flowSteps.push("esperando confirmacion")' in script
+    assert 'flowSteps.push("bloqueada")' in script
+    assert "outcome?.safety?.allowed === false" in script
 
 
 def test_simulation_baseline_endpoint_exposes_frozen_regression_contract(
