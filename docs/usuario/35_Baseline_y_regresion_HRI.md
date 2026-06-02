@@ -101,14 +101,16 @@ Luego comprobar:
    accion debe mostrar motivo, riesgo, requisitos y siguiente paso operativo.
 7. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
    reunion: deja voz, decision, seguridad, runtime, capacidades y comandos.
-8. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
-9. Gazebo carga el laboratorio semantico.
-10. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
-11. `robot, para` detiene el robot.
-12. `robot, busca la pelota naranja` genera una tarea permitida.
-13. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
-14. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
-15. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
+8. El bloque `Timeline operativo` muestra eventos con resultado, secuencia
+   confirmada, accion, fuente, modo, hora, duracion y enlaces de evidencia.
+9. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
+10. Gazebo carga el laboratorio semantico.
+11. `robot, avanza medio metro` mueve el robot simulado y se ve en Gazebo/RViz.
+12. `robot, para` detiene el robot.
+13. `robot, busca la pelota naranja` genera una tarea permitida.
+14. `robot, empuja la botella verde` queda bloqueado por objeto fragil.
+15. `robot, captura una foto` ejecuta una accion de vision mock/lectura.
+16. `robot, vuelve a zona segura` ejecuta ruta segura o aborta si no hay Nav2.
 
 ## Tests profundos
 

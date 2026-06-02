@@ -25,6 +25,9 @@ Estado revisado el **2026-06-02**.
 - La consola `/demo` incorpora una banda operativa unica y prominente enlazada
   al flujo real: `LISTO`, `ESCUCHANDO`, `INTERPRETANDO`,
   `ESPERANDO CONFIRMACION`, `EJECUTANDO`, `BLOQUEADO` y `EMERGENCIA`.
+- El `Timeline operativo` de `/demo` presenta cada evento auditado con estado,
+  secuencia confirmada, accion, fuente, modo, hora, duracion y enlaces a
+  payload/audio cuando existen.
 - La simulacion integrada usa `rmw_cyclonedds_cpp`, dominio `42` y reglas multicast UFW limitadas a la interfaz activa para que RViz y herramientas abiertas despues del launcher descubran el grafo.
 - Gazebo y Nav2 ya usan un gemelo geometrico coherente: `config/gazebo/tfg_semantic_lab.world`, SDF generado con perimetro fisico y `config/maps/tfg_semantic_demo.yaml` comparten el catalogo de zonas/geofence.
 - El gemelo incorpora objetos conversacionales simples pero reconocibles

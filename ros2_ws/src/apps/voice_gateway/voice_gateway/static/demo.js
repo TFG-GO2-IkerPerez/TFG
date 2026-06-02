@@ -93,6 +93,14 @@ const operationalStateDetails = {
   emergency: "Parada extrema activa. Se ha enviado STOP directo y no se iniciara una ruta nueva.",
 };
 
+const activityToneLabels = {
+  received: "recibida",
+  executed: "ejecutada",
+  confirm: "confirmar",
+  blocked: "bloqueada",
+  error: "error",
+};
+
 function selectRecorderMimeType() {
   if (!window.MediaRecorder?.isTypeSupported) {
     return "";
@@ -1364,14 +1372,100 @@ async function refreshActivity() {
   items.slice(0, 6).forEach((item) => {
     const article = document.createElement("article");
     article.className = "activity-item";
+    const outcome = item?.outcome || {};
+    const executed = Boolean(outcome.executed);
+    const requiresConfirmation = Boolean(outcome.requires_confirmation);
+    const hasError = Boolean(item?.error);
+    const blocked = !executed && !requiresConfirmation && Boolean(
+      outcome.accepted === false
+      || outcome?.safety?.allowed === false
+      || outcome.message
+      || item?.error
+    );
+    const tone = hasError ? "error" : executed ? "executed" : requiresConfirmation ? "confirm" : blocked ? "blocked" : "received";
+    article.dataset.tone = tone;
+
+    const header = document.createElement("div");
+    header.className = "activity-item-header";
+
+    const state = document.createElement("span");
+    state.className = "activity-state";
+    state.textContent = activityToneLabels[tone] || formatToken(tone);
+
+    const timestamp = document.createElement("time");
+    const rawTimestamp = item?.timestamp_utc ? new Date(item.timestamp_utc) : null;
+    timestamp.dateTime = item?.timestamp_utc || "";
+    timestamp.textContent = rawTimestamp && !Number.isNaN(rawTimestamp.getTime())
+      ? rawTimestamp.toLocaleTimeString("es-ES")
+      : "sin hora";
+
+    header.appendChild(state);
+    header.appendChild(timestamp);
+
     const title = document.createElement("strong");
     title.textContent = item?.transcription?.transcript || item?.error || "Evento";
+
+    const reasonText = item?.error || outcome?.safety?.reason || outcome.message;
+    const reason = document.createElement("p");
+    reason.className = "activity-item-reason";
+    reason.textContent = reasonText || (executed ? "Accion completada por el runtime." : "Evento registrado sin resultado final.");
+
+    const flow = document.createElement("div");
+    flow.className = "activity-item-flow";
+    const flowSteps = ["recibida"];
+    if (executed || requiresConfirmation) {
+      flowSteps.push("validada");
+    }
+    if (executed) {
+      flowSteps.push("ejecutada");
+    } else if (requiresConfirmation) {
+      flowSteps.push("esperando confirmacion");
+    } else if (hasError) {
+      flowSteps.push("error");
+    } else if (blocked) {
+      flowSteps.push("bloqueada");
+    }
+    flowSteps.forEach((label) => {
+      const step = document.createElement("span");
+      step.textContent = label;
+      flow.appendChild(step);
+    });
+
+    const footer = document.createElement("div");
+    footer.className = "activity-item-footer";
+
     const meta = document.createElement("span");
     const action = item?.command?.action || "sin accion";
-    const result = item?.outcome?.executed ? "ejecutado" : item?.outcome?.requires_confirmation ? "confirmar" : "bloqueado/recibido";
-    meta.textContent = `${formatToken(action)} | ${result}`;
-    article.appendChild(meta);
+    const source = item?.source || item?.input_type || "evento";
+    const mode = item?.mode || "sin modo";
+    const duration = Number(item?.durations?.total_seconds);
+    const durationLabel = Number.isFinite(duration) ? `${duration.toFixed(3)} s` : "sin tiempo";
+    meta.textContent = `${formatToken(action)} | ${formatToken(source)} | ${formatToken(mode)} | ${durationLabel}`;
+    footer.appendChild(meta);
+
+    if (item?.audio_url) {
+      const audioLink = document.createElement("a");
+      audioLink.href = item.audio_url;
+      audioLink.textContent = "Audio";
+      audioLink.target = "_blank";
+      audioLink.rel = "noreferrer";
+      footer.appendChild(audioLink);
+    }
+
+    if (item?.event_url) {
+      const eventLink = document.createElement("a");
+      eventLink.href = item.event_url;
+      eventLink.textContent = "Payload";
+      eventLink.target = "_blank";
+      eventLink.rel = "noreferrer";
+      footer.appendChild(eventLink);
+    }
+
+    article.appendChild(header);
     article.appendChild(title);
+    article.appendChild(reason);
+    article.appendChild(flow);
+    article.appendChild(footer);
     activityList.appendChild(article);
   });
 }
