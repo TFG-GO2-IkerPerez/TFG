@@ -36,6 +36,7 @@ El panel web muestra:
 - entorno conocido por HRI;
 - bloque `Herramientas de reunion` con los iconos `V2 ...` instalados directamente en el escritorio Ubuntu;
 - lista viva de lanzadores, smokes, mapas, logs y modo Go2 seguro desde `GET /api/operator-launchers`;
+- matriz viva de acciones disponibles, habilitables y bloqueadas por perfil desde `GET /api/action-availability`;
 - boton explicito para confirmar y ejecutar;
 - boton rojo `PARADA EXTREMA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
@@ -125,6 +126,8 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 - el gateway HTTP responde.
 
 Dentro de `/demo`, el bloque `Herramientas de reunion y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada extrema y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
+
+El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ensenar a profesores que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
 
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 

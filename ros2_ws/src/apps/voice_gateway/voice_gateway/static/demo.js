@@ -45,6 +45,7 @@ const projectFramingList = document.getElementById("project-framing-list");
 const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list");
 const runtimeContractList = document.getElementById("runtime-contract-list");
 const operatorLauncherList = document.getElementById("operator-launcher-list");
+const actionAvailabilityList = document.getElementById("action-availability-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let mediaRecorder = null;
@@ -134,6 +135,29 @@ function normalizeModeName(value) {
     return "HARDWARE_SAFE_LAB";
   }
   return raw;
+}
+
+function profileKeyForModeName(value) {
+  const normalized = normalizeModeName(value);
+  if (normalized === "SIMULATION") {
+    return "simulation";
+  }
+  if (normalized === "HARDWARE_SAFE_LAB") {
+    return "lab_safe";
+  }
+  if (normalized === "HARDWARE_MICRO_LAB") {
+    return "lab_micro";
+  }
+  if (normalized === "HARDWARE_MAPPED_LAB") {
+    return "lab_mapped";
+  }
+  if (normalized === "HARDWARE_ARM_LAB") {
+    return "lab_arm";
+  }
+  if (normalized === "HARDWARE_FULL_LAB") {
+    return "lab_full";
+  }
+  return "simulation";
 }
 
 function updateModeSelector(runtimeProfile) {
@@ -422,6 +446,87 @@ async function refreshAssistantCapabilities() {
     `;
     assistantCapabilitiesList.appendChild(objectItem);
   }
+}
+
+function appendAvailabilityActions(container, title, actions, bucket) {
+  const safeActions = (actions || []).slice(0, 5);
+  if (!safeActions.length) {
+    return;
+  }
+  const titleRow = document.createElement("article");
+  titleRow.className = "availability-action";
+  titleRow.dataset.bucket = bucket;
+  titleRow.innerHTML = `
+    <span>${formatToken(bucket)}</span>
+    <strong>${title}</strong>
+    <small>${safeActions.length} acciones visibles de este grupo.</small>
+  `;
+  container.appendChild(titleRow);
+
+  safeActions.forEach((action) => {
+    const item = document.createElement("article");
+    item.className = "availability-action";
+    item.dataset.bucket = bucket;
+    item.innerHTML = `
+      <span>${action.target || "accion"} | ${action.safety || "safety"}</span>
+      <strong>${action.action}</strong>
+      <small>${action.reason || "Sin razon documentada."}</small>
+      <small>${action.example ? `Ejemplo: ${action.example}` : "Sin ejemplo corto."}</small>
+    `;
+    container.appendChild(item);
+  });
+}
+
+async function refreshActionAvailability() {
+  if (!actionAvailabilityList) {
+    return;
+  }
+  const response = await fetch("/api/action-availability");
+  const payload = await parseJsonResponse(response);
+  const current = payload.current || {};
+  const selectedProfileKey = profileKeyForModeName(selectedModeOption || current.deployment_profile);
+  const selectedProfile = (payload.profiles || {})[selectedProfileKey] || payload.current_profile || {};
+  const selectedBuckets = selectedProfile.actions_by_bucket || {};
+  actionAvailabilityList.replaceChildren();
+
+  const summary = selectedProfile.summary || {};
+  const currentCard = document.createElement("article");
+  currentCard.className = "availability-current";
+  currentCard.innerHTML = `
+    <span>Viendo ${selectedProfileKey} | runtime ${current.deployment_profile || "SIMULATION"}</span>
+    <strong>${summary.available || 0} disponibles, ${summary.gated || 0} con gate, ${summary.blocked || 0} bloqueadas</strong>
+    <small>El filtro no cambia el runtime. Flags reales: movimiento ${current.real_motion_enabled ? "ON" : "OFF"} · navegacion ${current.real_navigation_enabled ? "ON" : "OFF"} · brazo ${current.real_arm_enabled ? "ON" : "OFF"}</small>
+  `;
+  actionAvailabilityList.appendChild(currentCard);
+
+  const profileGrid = document.createElement("section");
+  profileGrid.className = "availability-profile-grid";
+  Object.entries(payload.profiles || {}).forEach(([profileKey, profile]) => {
+    const item = document.createElement("article");
+    item.className = "availability-profile";
+    item.dataset.selected = String(profileKey === selectedProfileKey);
+    const profileSummary = profile.summary || {};
+    item.innerHTML = `
+      <span>${profileKey}</span>
+      <strong>${profile.label || profileKey}</strong>
+      <div class="availability-metrics">
+        <span>A ${profileSummary.available || 0}</span>
+        <span>G ${profileSummary.gated || 0}</span>
+        <span>P ${profileSummary.pending || 0}</span>
+        <span>B ${profileSummary.blocked || 0}</span>
+        <span>D ${profileSummary.documented || 0}</span>
+      </div>
+    `;
+    profileGrid.appendChild(item);
+  });
+  actionAvailabilityList.appendChild(profileGrid);
+
+  const actionList = document.createElement("section");
+  actionList.className = "availability-actions";
+  appendAvailabilityActions(actionList, "Disponibles en este perfil", selectedBuckets.available, "available");
+  appendAvailabilityActions(actionList, "Habilitables con gate explicito", selectedBuckets.gated, "gated");
+  appendAvailabilityActions(actionList, "Bloqueadas por perfil", selectedBuckets.blocked, "blocked");
+  actionAvailabilityList.appendChild(actionList);
 }
 
 async function refreshProjectFraming() {
@@ -1243,6 +1348,7 @@ refreshButton.addEventListener("click", async () => {
   await refreshLabSessionChecklist();
   await refreshRuntimeContract();
   await refreshAssistantCapabilities();
+  await refreshActionAvailability();
   await refreshDialoguePlaybooks();
   await refreshOperatorLaunchers();
 });
@@ -1260,6 +1366,7 @@ modeOptionButtons.forEach((button) => {
     localStorage.setItem("tfgSelectedModeOption", selectedModeOption);
     updateModeSelector(profileValue?.textContent?.replace(/^Perfil\s+/, "") || selectedModeOption);
     recordingStatus.textContent = `Filtro visual ${button.querySelector("strong")?.textContent || selectedModeOption}: no cambia el runtime; usa el launcher/variables de entorno para activar perfiles reales.`;
+    refreshActionAvailability().catch(() => {});
   });
 });
 
@@ -1291,6 +1398,7 @@ refreshLabInteractionKit().catch(() => {});
 refreshLabSessionChecklist().catch(() => {});
 refreshRuntimeContract().catch(() => {});
 refreshAssistantCapabilities().catch(() => {});
+refreshActionAvailability().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
 refreshOperatorLaunchers().catch(() => {});
 initializeSpeechControls();

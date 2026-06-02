@@ -547,6 +547,7 @@ textarea {
 
 .environment-list,
 .capability-list,
+.availability-list,
 .playbook-list {
   display: grid;
   gap: 8px;
@@ -669,6 +670,80 @@ textarea {
 .capability-item strong {
   font-size: 0.92rem;
   line-height: 1.25;
+}
+
+.availability-current,
+.availability-profile,
+.availability-action {
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 6px;
+}
+
+.availability-current {
+  border-color: rgba(74, 196, 161, 0.48);
+  background: linear-gradient(135deg, rgba(74, 196, 161, 0.12), rgba(74, 196, 161, 0.02));
+}
+
+.availability-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.availability-profile[data-selected="true"] {
+  border-color: rgba(217, 155, 43, 0.62);
+}
+
+.availability-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.availability-metrics span {
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.availability-actions {
+  display: grid;
+  gap: 6px;
+}
+
+.availability-action[data-bucket="available"] {
+  border-color: rgba(74, 196, 161, 0.42);
+}
+
+.availability-action[data-bucket="gated"] {
+  border-color: rgba(217, 155, 43, 0.46);
+}
+
+.availability-action[data-bucket="blocked"] {
+  border-color: rgba(255, 78, 69, 0.4);
+}
+
+.availability-current span,
+.availability-profile span,
+.availability-action span,
+.availability-current small,
+.availability-profile small,
+.availability-action small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.availability-action strong {
+  overflow-wrap: anywhere;
 }
 
 .environment-item {
@@ -992,7 +1067,9 @@ body.presentation-mode #presentation-mode-button {
   .mode-selector,
   .text-row,
   .decision-panel,
-  .example-list {
+  .example-list,
+  .availability-profile-grid,
+  .availability-metrics {
     grid-template-columns: 1fr;
   }
 
