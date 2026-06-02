@@ -35,6 +35,7 @@ El panel web muestra:
 - decision de seguridad;
 - entorno conocido por HRI;
 - bloque `Herramientas de reunion` con los iconos `V2 ...` instalados directamente en el escritorio Ubuntu;
+- lista viva de lanzadores, smokes, mapas, logs y modo Go2 seguro desde `GET /api/operator-launchers`;
 - boton explicito para confirmar y ejecutar;
 - boton rojo `PARADA EXTREMA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
@@ -122,6 +123,8 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 - CycloneDDS esta activo en `ROS_DOMAIN_ID=42`;
 - los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states` y camaras mock publican;
 - el gateway HTTP responde.
+
+Dentro de `/demo`, el bloque `Herramientas de reunion y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada extrema y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
 
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 
