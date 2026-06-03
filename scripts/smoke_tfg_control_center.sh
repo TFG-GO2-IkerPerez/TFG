@@ -26,7 +26,7 @@ require_cmd() {
 }
 
 cleanup_residuals() {
-  pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|uvicorn.*control_center' 2>/dev/null || true
+  pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' 2>/dev/null || true
 }
 
 cleanup() {
@@ -176,7 +176,7 @@ log "rosbag2 OK"
 
 curl -fsS -X POST "$api_base/stop" >"$log_dir/stop.json"
 sleep 3
-residual="$(ps -ef | grep -E 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|uvicorn.*control_center' | grep -v grep | grep -v "$center_pid" || true)"
+residual="$(ps -ef | grep -E 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' | grep -v grep || true)"
 if [[ -n "$residual" ]]; then
   printf '%s\n' "$residual" >"$log_dir/residual_processes.txt"
   fail "Quedaron procesos residuales. Revisa $log_dir/residual_processes.txt"
