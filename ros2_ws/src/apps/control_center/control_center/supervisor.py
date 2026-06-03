@@ -250,6 +250,7 @@ class ControlCenterSupervisor:
         repo_root: Path | None = None,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         popen_factory: Callable[..., subprocess.Popen[str]] | None = None,
+        async_start_jobs: bool = True,
     ) -> None:
         self.repo_root = repo_root.expanduser().resolve() if repo_root else find_repo_root()
         self.var_dir = self.repo_root / "var" / "control_center"
@@ -261,9 +262,12 @@ class ControlCenterSupervisor:
         self.tool_registry_file = self.var_dir / "tool_processes.json"
         self._runner = runner or subprocess.run
         self._popen_factory = popen_factory or subprocess.Popen
+        self._async_start_jobs = async_start_jobs
         self._thread_lock = threading.RLock()
         self._events: deque[ControlEvent] = deque(maxlen=300)
         self._event_counter = 0
+        self._gateway_health_cache: tuple[float, dict[str, Any]] | None = None
+        self._gateway_health_ttl_s = 2.0
         self.var_dir.mkdir(parents=True, exist_ok=True)
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
@@ -546,12 +550,7 @@ class ControlCenterSupervisor:
                 real_mode_policy=None,
             )
             self.emit("info", "Arranque de simulacion solicitado.", {"run_id": run_id, "scenario": scenario})
-            thread = threading.Thread(
-                target=self._run_start_job,
-                args=(run_id, run_dir, command, "SIMULATION"),
-                daemon=True,
-            )
-            thread.start()
+            self._dispatch_start_job(run_id, run_dir, command, "SIMULATION")
             return self._read_state()
 
     def start_real_safe(
@@ -590,12 +589,7 @@ class ControlCenterSupervisor:
                 real_mode_policy=REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
             )
             self.emit("warn", "Modo Go2 seguro solicitado. Movimiento real permanece bloqueado.", {"run_id": run_id})
-            thread = threading.Thread(
-                target=self._run_start_job,
-                args=(run_id, run_dir, command, "HARDWARE_SAFE_LAB"),
-                daemon=True,
-            )
-            thread.start()
+            self._dispatch_start_job(run_id, run_dir, command, "HARDWARE_SAFE_LAB")
             return self._read_state()
 
     def configure_real_mode(
@@ -639,6 +633,17 @@ class ControlCenterSupervisor:
                 {"mode": mode, "movement": policy["movement"], "armed": armed},
             )
             return new_state
+
+    def _dispatch_start_job(self, run_id: str, run_dir: Path, command: list[str], mode: str) -> None:
+        if not self._async_start_jobs:
+            self._run_start_job(run_id, run_dir, command, mode)
+            return
+        thread = threading.Thread(
+            target=self._run_start_job,
+            args=(run_id, run_dir, command, mode),
+            daemon=True,
+        )
+        thread.start()
 
     def _run_start_job(self, run_id: str, run_dir: Path, command: list[str], mode: str) -> None:
         log_file = run_dir / "start.log"
@@ -1058,13 +1063,20 @@ class ControlCenterSupervisor:
         }
 
     def gateway_health(self) -> dict[str, Any]:
+        now = time.monotonic()
+        if self._gateway_health_cache is not None:
+            cached_at, cached_payload = self._gateway_health_cache
+            if now - cached_at <= self._gateway_health_ttl_s:
+                return dict(cached_payload)
         url = "http://127.0.0.1:8000/api/health"
         try:
-            with urllib.request.urlopen(url, timeout=1.5) as response:
+            with urllib.request.urlopen(url, timeout=0.35) as response:
                 body = response.read().decode("utf-8")
-            return {"available": True, "url": url, "body": json.loads(body)}
+            payload = {"available": True, "url": url, "body": json.loads(body)}
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            return {"available": False, "url": url, "error": str(exc)}
+            payload = {"available": False, "url": url, "error": str(exc)}
+        self._gateway_health_cache = (now, payload)
+        return dict(payload)
 
     def process_snapshot(self) -> dict[str, Any]:
         pids: list[dict[str, Any]] = []
@@ -1083,11 +1095,15 @@ class ControlCenterSupervisor:
                     pid = int(raw_pid)
                 except ValueError:
                     continue
-                pids.append({"source": source, "name": name, "pid": pid, "alive": pid_is_alive(pid)})
+                alive = pid_is_alive(pid)
+                if alive:
+                    pids.append({"source": source, "name": name, "pid": pid, "alive": True})
         tools = []
         for entry in self._read_tool_registry():
             pid = int(entry.get("pid") or 0)
-            tools.append({**entry, "alive": pid_is_alive(pid)})
+            alive = pid_is_alive(pid)
+            if alive:
+                tools.append({**entry, "alive": True})
         return {"tracked": pids, "tools": tools}
 
     def _resolve_latest_go2_pid_file(self) -> Path | None:

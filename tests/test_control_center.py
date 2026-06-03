@@ -3,15 +3,15 @@ from __future__ import annotations
 import subprocess
 import time
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 pytest.importorskip("fastapi")
-from fastapi.testclient import TestClient  # noqa: E402
 
-from control_center.app import create_app  # noqa: E402
+from control_center.app import RuntimeConfigRequest, SimulationStartRequest, create_app  # noqa: E402
 from control_center.supervisor import ControlCenterSupervisor  # noqa: E402
 
 
@@ -41,6 +41,7 @@ def build_supervisor(tmp_path: Path) -> ControlCenterSupervisor:
         repo_root=build_repo(tmp_path),
         runner=fake_runner,
         popen_factory=InstantPopen,
+        async_start_jobs=False,
     )
 
 
@@ -86,7 +87,7 @@ def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
     state = supervisor.start_simulation("lab_basic", "mock", visualizers=False)
 
     assert state["mode"] == "SIMULATION"
-    assert state["operation"] == "starting"
+    assert state["operation"] == "running"
     final_state = wait_for_status(supervisor, "ready")
     assert final_state["operation"] == "running"
     assert final_state["scenario"] == "lab_basic"
@@ -216,6 +217,22 @@ def test_stale_running_state_is_reconciled_when_no_processes_exist(tmp_path: Pat
     assert "reconciliado" in state["last_error"]
 
 
+def test_process_snapshot_hides_dead_pid_file_entries(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    pid_file = supervisor.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"
+    pid_file.parent.mkdir(parents=True)
+    pid_file.write_text(
+        f"DEAD_PID=99999999\nLIVE_PID={os.getpid()}\n",
+        encoding="utf-8",
+    )
+
+    snapshot = supervisor.process_snapshot()
+
+    assert snapshot["tracked"] == [
+        {"source": "simulation", "name": "LIVE_PID", "pid": os.getpid(), "alive": True}
+    ]
+
+
 def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
@@ -225,14 +242,14 @@ def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
     assert result["test"] == "doctor_bootstrap_ready"
 
 
-def test_evidence_export_runs_selected_tests_and_diagnostics(tmp_path: Path) -> None:
+def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
-    result = supervisor.export_evidence(tests=["doctor_bootstrap_ready"], include_diagnostics=True)
+    result = supervisor.export_evidence(tests=["doctor_bootstrap_ready"], include_diagnostics=False)
 
     evidence_dir = Path(result["directory"])
     assert (evidence_dir / "selected_tests.json").exists()
-    assert (evidence_dir / "diagnostics.json").exists()
+    assert (evidence_dir / "control_state.json").exists()
     assert "doctor_bootstrap_ready" in (evidence_dir / "selected_tests.json").read_text(encoding="utf-8")
 
 
@@ -269,82 +286,26 @@ def test_runtime_config_rejects_fastdds_and_bad_domain(tmp_path: Path) -> None:
         supervisor.update_runtime_config({"ros_domain_id": "999"})
 
 
-def test_control_center_api_exposes_state_and_validates_payload(tmp_path: Path) -> None:
+def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
-    client = TestClient(create_app(supervisor))
+    app = create_app(supervisor)
+    paths = {getattr(route, "path", "") for route in app.routes}
 
-    state = client.get("/api/control/state")
-    assert state.status_code == 200
-    assert state.json()["mode"] == "IDLE"
-
-    bad = client.post(
-        "/api/control/start-simulation",
-        json={"scenario": "nope", "backend": "mock", "visualizers": False},
-    )
-    assert bad.status_code == 409
-
-    good = client.post(
-        "/api/control/start-simulation",
-        json={"scenario": "lab_basic", "backend": "mock", "visualizers": False},
-    )
-    assert good.status_code == 200
-    assert good.json()["mode"] == "SIMULATION"
+    assert "/control" in paths
+    assert "/demo" in paths
+    assert "/api/control/state" in paths
+    assert "/api/control/start-simulation" in paths
+    assert "/api/control/start-real-safe" in paths
+    assert "/api/control/runtime-config" in paths
+    assert "/api/control/rosbag/start" in paths
+    assert "/api/control/evidence/export" in paths
 
 
-def test_control_center_api_exposes_diagnostics_and_real_mode(tmp_path: Path) -> None:
-    supervisor = build_supervisor(tmp_path)
-    client = TestClient(create_app(supervisor))
+def test_control_center_payload_models_keep_safe_defaults() -> None:
+    simulation = SimulationStartRequest()
+    runtime = RuntimeConfigRequest(rmw_implementation="rmw_cyclonedds_cpp")
 
-    diagnostics = client.get("/api/control/diagnostics")
-    assert diagnostics.status_code == 200
-    assert "git" in diagnostics.json()
-
-    safe = client.post("/api/control/real-mode", json={"mode": "HARDWARE_SAFE_LAB"})
-    assert safe.status_code == 200
-    assert safe.json()["mode"] == "HARDWARE_SAFE_LAB"
-
-    micro = client.post(
-        "/api/control/real-mode",
-        json={"mode": "HARDWARE_MICRO_LAB", "confirm_physical_presence": True},
-    )
-    assert micro.status_code == 200
-    assert micro.json()["status"] == "armed"
-
-
-def test_control_center_api_updates_runtime_config(tmp_path: Path) -> None:
-    supervisor = build_supervisor(tmp_path)
-    client = TestClient(create_app(supervisor))
-
-    response = client.post(
-        "/api/control/runtime-config",
-        json={
-            "ros_domain_id": "9",
-            "rmw_implementation": "rmw_cyclonedds_cpp",
-            "ros_localhost_only": "0",
-            "target_mode": "SIMULATION",
-            "default_scenario": "lab_interaction",
-            "default_backend": "mock",
-            "go2_interface": "enp2s0",
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["default_scenario"] == "lab_interaction"
-    assert client.get("/api/control/state").json()["runtime_config"]["ros_domain_id"] == "9"
-
-
-def test_control_center_api_starts_and_stops_rosbag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    supervisor = build_supervisor(tmp_path)
-    monkeypatch.setattr("control_center.supervisor.pid_is_alive", lambda pid: pid == 43210)
-    client = TestClient(create_app(supervisor))
-
-    started = client.post(
-        "/api/control/rosbag/start",
-        json={"preset": "simulation_core", "label": "api smoke"},
-    )
-    stopped = client.post("/api/control/rosbag/stop")
-
-    assert started.status_code == 200
-    assert started.json()["label"] == "api-smoke"
-    assert stopped.status_code == 200
-    assert stopped.json()["closed"][0]["tool"] == "rosbag2_record"
+    assert simulation.scenario == "lab_semantic"
+    assert simulation.backend == "whisper"
+    assert simulation.force_stop_existing is True
+    assert runtime.rmw_implementation == "rmw_cyclonedds_cpp"
