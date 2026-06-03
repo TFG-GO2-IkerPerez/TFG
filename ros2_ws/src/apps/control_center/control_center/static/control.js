@@ -4,6 +4,11 @@ const lastUpdate = document.getElementById("last-update");
 const modePill = document.getElementById("mode-pill");
 const operationPill = document.getElementById("operation-pill");
 const gatewayPill = document.getElementById("gateway-pill");
+const runtimeSummary = document.getElementById("runtime-summary");
+const scenarioSummary = document.getElementById("scenario-summary");
+const displaySummary = document.getElementById("display-summary");
+const rosSummary = document.getElementById("ros-summary");
+const processSummary = document.getElementById("process-summary");
 const refreshButton = document.getElementById("refresh-button");
 const emergencyButton = document.getElementById("emergency-button");
 const startSimulationButton = document.getElementById("start-simulation-button");
@@ -107,6 +112,12 @@ function formatToken(value) {
   return value ? String(value).replace(/_/g, " ") : "-";
 }
 
+function countActiveProcesses(processes) {
+  const tracked = Array.isArray(processes?.tracked) ? processes.tracked.length : 0;
+  const tools = processes?.tools && typeof processes.tools === "object" ? Object.keys(processes.tools).length : 0;
+  return tracked + tools;
+}
+
 function selectRecorderMimeType() {
   if (!window.MediaRecorder?.isTypeSupported) {
     return "";
@@ -193,6 +204,11 @@ function renderState(state) {
   setPill(modePill, `Modo: ${state.mode}`, statusTone);
   setPill(operationPill, `Estado: ${state.operation}`, statusTone);
   setPill(gatewayPill, state.gateway?.available ? "Gateway: activo" : "Gateway: parado", state.gateway?.available ? "ok" : "warn");
+  runtimeSummary.textContent = `${formatToken(state.mode)} / ${formatToken(state.operation)}`;
+  scenarioSummary.textContent = state.scenario ? formatToken(state.scenario) : "Sin escenario";
+  displaySummary.textContent = state.display?.available ? "GNOME listo" : "Sin display";
+  rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
+  processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});

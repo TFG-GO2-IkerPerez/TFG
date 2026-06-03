@@ -9,17 +9,43 @@
   <body>
     <main class="shell">
       <header class="topbar">
-        <div>
+        <div class="topbar-copy">
           <p class="eyebrow">TFG Go2-D1</p>
           <h1>Centro de Control</h1>
           <p class="subtitle">Simulacion, robot real seguro y herramientas tecnicas desde una sola consola.</p>
         </div>
-        <div class="status-strip" aria-live="polite">
-          <span id="mode-pill" class="pill">Modo: cargando</span>
-          <span id="operation-pill" class="pill">Estado: cargando</span>
-          <span id="gateway-pill" class="pill">Gateway: ...</span>
-          <button id="refresh-button" class="button secondary" type="button">Actualizar</button>
-          <button id="emergency-button" class="button danger" type="button">PARADA ROJA</button>
+        <div class="topbar-actions">
+          <div class="status-strip" aria-live="polite">
+            <span id="mode-pill" class="pill">Modo: cargando</span>
+            <span id="operation-pill" class="pill">Estado: cargando</span>
+            <span id="gateway-pill" class="pill">Gateway: ...</span>
+          </div>
+          <div class="inline-actions">
+            <button id="refresh-button" class="button secondary" type="button">Actualizar</button>
+            <button id="emergency-button" class="button danger" type="button">PARADA ROJA</button>
+          </div>
+        </div>
+        <div class="ops-dashboard" aria-label="Resumen operativo">
+          <article>
+            <span>Runtime</span>
+            <strong id="runtime-summary">Cargando</strong>
+          </article>
+          <article>
+            <span>Escenario</span>
+            <strong id="scenario-summary">Sin arrancar</strong>
+          </article>
+          <article>
+            <span>Grafica</span>
+            <strong id="display-summary">Comprobando</strong>
+          </article>
+          <article>
+            <span>ROS</span>
+            <strong id="ros-summary">Dominio 42</strong>
+          </article>
+          <article>
+            <span>Procesos</span>
+            <strong id="process-summary">0 activos</strong>
+          </article>
         </div>
       </header>
 
@@ -78,6 +104,29 @@
             <input id="rebuild-gateway-check" type="checkbox">
             <span>Reconstruir gateway si hace falta</span>
           </label>
+        </div>
+
+        <div class="sim-readiness-grid" aria-label="Flujo de simulacion">
+          <article>
+            <span>1. Preparar</span>
+            <strong>Escenario y backend</strong>
+            <p>El Centro limpia procesos anteriores antes de cambiar de mapa o modo.</p>
+          </article>
+          <article>
+            <span>2. Ordenar</span>
+            <strong>Voz o texto</strong>
+            <p>La orden se transcribe, se interpreta y queda pendiente de confirmacion.</p>
+          </article>
+          <article>
+            <span>3. Ejecutar</span>
+            <strong>ROS supervisado</strong>
+            <p>Solo se publica una accion si el gateway, el grafo HRI y seguridad lo permiten.</p>
+          </article>
+          <article>
+            <span>4. Verificar</span>
+            <strong>Gazebo y RViz2</strong>
+            <p>Las ventanas nativas muestran movimiento, etiquetas, costmaps y estado.</p>
+          </article>
         </div>
 
         <section class="panel hri-console" aria-labelledby="hri-title">
@@ -203,6 +252,24 @@
             <input id="real-preflight-check" type="checkbox" checked>
             <span>Ejecutar preflight Ethernet/CycloneDDS</span>
           </label>
+        </div>
+
+        <div class="lab-safety-grid" aria-label="Separacion entre simulacion y robot real">
+          <article>
+            <span>Regla principal</span>
+            <strong>No hereda rutas de Gazebo</strong>
+            <p>El modo real arranca su propio runtime y cierra la simulacion si esta viva.</p>
+          </article>
+          <article>
+            <span>Primera fase</span>
+            <strong>Observabilidad sin riesgo</strong>
+            <p>Conexion, camaras, topics, rosbag, voz y parada antes de cualquier movimiento.</p>
+          </article>
+          <article>
+            <span>Movimiento</span>
+            <strong>Fases explicitas</strong>
+            <p>Micro, mapeado y full requieren presencia, mapa o habilitacion segun el caso.</p>
+          </article>
         </div>
 
         <ol class="wizard-list">
