@@ -151,7 +151,7 @@ listener_pids_for_port() {
   if ! command -v ss >/dev/null 2>&1; then
     return 0
   fi
-  ss -ltnp 2>/dev/null | python3 - "$port" <<'PY'
+  ss -ltnp 2>/dev/null | python3 -c '
 import re
 import sys
 
@@ -165,7 +165,7 @@ for line in sys.stdin:
         continue
     for match in re.finditer(r"pid=(\d+)", line):
         print(match.group(1))
-PY
+' "$port"
 }
 
 stop_existing_control_center() {
