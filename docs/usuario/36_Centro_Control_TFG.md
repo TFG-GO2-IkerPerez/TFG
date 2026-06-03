@@ -19,6 +19,10 @@ http://127.0.0.1:8010/control
 La web no sustituye Gazebo, RViz2, Nav2, rqt ni las herramientas ROS nativas.
 Las lanza y las supervisa como ventanas de Ubuntu ya configuradas.
 
+El lanzador imprime un preflight no bloqueante de sesion grafica, puerto,
+Docker, ROS2, RMW/CycloneDDS, GPU/OpenGL y audio. Por SSH puede mostrar
+`WARN` en graficos aunque el Centro arranque correctamente.
+
 ## Modos
 
 ### Simulacion
