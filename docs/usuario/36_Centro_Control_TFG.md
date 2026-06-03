@@ -23,6 +23,12 @@ El lanzador imprime un preflight no bloqueante de sesion grafica, puerto,
 Docker, ROS2, RMW/CycloneDDS, GPU/OpenGL y audio. Por SSH puede mostrar
 `WARN` en graficos aunque el Centro arranque correctamente.
 
+Para abrir Gazebo/RViz2/rqt desde la web, el Centro debe estar arrancado desde
+la sesion grafica de Ubuntu. Si el icono `V2 00 Centro de Control` detecta una
+instancia previa creada por SSH sin `DISPLAY` y esta en `IDLE`, la cierra y la
+vuelve a levantar con la sesion grafica actual. Si hay una simulacion o robot
+real activo, no la cierra automaticamente.
+
 ## Modos
 
 ### Simulacion

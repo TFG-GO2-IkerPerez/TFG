@@ -138,6 +138,75 @@ wait_http_ready() {
   return 1
 }
 
+has_local_display() {
+  [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]
+}
+
+state_field() {
+  local expression="$1"
+  curl -fsS "$api_base/state" 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print($expression)" 2>/dev/null || true
+}
+
+listener_pids_for_port() {
+  if ! command -v ss >/dev/null 2>&1; then
+    return 0
+  fi
+  ss -ltnp 2>/dev/null | python3 - "$port" <<'PY'
+import re
+import sys
+
+port = sys.argv[1]
+for line in sys.stdin:
+    parts = line.split()
+    if len(parts) < 4:
+        continue
+    local_address = parts[3]
+    if not local_address.endswith(":" + port):
+        continue
+    for match in re.finditer(r"pid=(\d+)", line):
+        print(match.group(1))
+PY
+}
+
+stop_existing_control_center() {
+  local pids
+  pids="$(listener_pids_for_port | sort -u | tr '\n' ' ')"
+  if [[ -z "$pids" ]]; then
+    return 0
+  fi
+  echo "[TFG] Cerrando Centro anterior en puerto ${port}: $pids"
+  # shellcheck disable=SC2086
+  kill $pids >/dev/null 2>&1 || true
+  local deadline=$((SECONDS + 12))
+  while (( SECONDS < deadline )); do
+    if ! curl -fsS "$health_url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  # shellcheck disable=SC2086
+  kill -KILL $pids >/dev/null 2>&1 || true
+}
+
+maybe_rebind_display_instance() {
+  if ! has_local_display; then
+    return 1
+  fi
+  local remote_display mode operation
+  remote_display="$(state_field 'str(d.get("display", {}).get("available", False)).lower()')"
+  mode="$(state_field 'd.get("mode", "IDLE")')"
+  operation="$(state_field 'd.get("operation", "idle")')"
+  if [[ "$remote_display" == "false" && "$mode" == "IDLE" && "$operation" == "idle" ]]; then
+    echo "[WARN] Centro activo sin DISPLAY. Reiniciando para heredar la sesion grafica actual."
+    stop_existing_control_center
+    return 0
+  fi
+  if [[ "$remote_display" == "false" ]]; then
+    echo "[WARN] Centro activo sin DISPLAY, pero no esta idle (${mode}/${operation}); no se reinicia automaticamente."
+  fi
+  return 1
+}
+
 open_url() {
   if [[ "$open_browser" != "yes" ]]; then
     return 0
@@ -220,9 +289,13 @@ preflight_host() {
 }
 
 if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; then
-  echo "[PASS] Centro de Control ya activo: $url"
-  open_url
-  exit 0
+  if maybe_rebind_display_instance; then
+    echo "[TFG] Se arrancara una nueva instancia con DISPLAY=${DISPLAY:-<unset>} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>}."
+  elif curl -fsS "$health_url" >/dev/null 2>&1; then
+    echo "[PASS] Centro de Control ya activo: $url"
+    open_url
+    exit 0
+  fi
 fi
 
 preflight_host
