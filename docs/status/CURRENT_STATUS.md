@@ -159,6 +159,7 @@ Estado revisado el **2026-06-02**.
 - bundles `var/diagnostics/bundles/latest.zip`,
 - `source_ros_env.sh` y helpers `rosbag2`,
 - `tfg_ubuntu_workstation.sh setup|validate|smoke|all`,
+- `tfg_control_center.sh` como entrada grafica local para simulacion, modo Go2 seguro y panel tecnico,
 - `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
 - `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
 - `preflight_go2_ethernet.sh`,

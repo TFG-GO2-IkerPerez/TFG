@@ -86,6 +86,8 @@ var/hri_phase_audit/*
 !var/hri_phase_audit/.gitkeep
 var/hri_user_study/*
 !var/hri_user_study/.gitkeep
+var/control_center/*
+!var/control_center/.gitkeep
 var/reports/*
 !var/reports/.gitkeep
 var/cache/*

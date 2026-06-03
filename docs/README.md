@@ -31,10 +31,10 @@
 
 ## Ruta publica recomendada para demo sin robot
 
-1. [18 Demo voz simulacion profesores](usuario/18_Demo_voz_simulacion_profesores.md)
-2. En Ubuntu local: `./scripts/run_voice_nav2_demo.sh --backend whisper`
-3. Abrir `http://127.0.0.1:8000/demo`
-4. Compartir navegador + RViz2 + Gazebo
+1. [36 Centro de Control TFG](usuario/36_Centro_Control_TFG.md)
+2. En Ubuntu local: `./scripts/tfg_control_center.sh`
+3. Abrir `http://127.0.0.1:8010/control`
+4. Lanzar escenario y visualizadores desde la web
 5. En Windows solo validacion HRI: `.\scripts\run_voice_demo.ps1 -Backend whisper`
 
 ## Legacy

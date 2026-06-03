@@ -96,6 +96,10 @@ EOF
   gio set "$desktop_target" metadata::trusted true >/dev/null 2>&1 || true
 }
 
+write_script "00-centro-control.sh" '#!/usr/bin/env bash
+'"${terminal_launcher}"'
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/tfg_control_center.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_voice_nav2_demo.sh --backend whisper; echo; echo "Demo con microfono real local lista. Si quieres cortar movimiento usa V2 05 PARADA EXTREMA; para cerrar todo usa V2 13 Parar demo."; exec bash'"'"''
@@ -184,6 +188,7 @@ write_script "22-elegir-escenario-simulacion.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; echo "Escenarios disponibles:"; echo "  1) lab_basic       - explicacion clara y regresion visual rapida"; echo "  2) lab_semantic    - demo principal completa"; echo "  3) lab_obstacles   - Nav2, geofence y recovery"; echo "  4) lab_interaction - objetos portables y camaras mock"; echo "  5) lab_stress      - objetivo imposible y pruebas severas"; echo; read -rp "Seleccion [1-5, default 2]: " choice; case "${choice:-2}" in 1) scenario=lab_basic ;; 2) scenario=lab_semantic ;; 3) scenario=lab_obstacles ;; 4) scenario=lab_interaction ;; 5) scenario=lab_stress ;; *) echo "Seleccion no valida."; read -rp "Pulsa Enter para cerrar..." _; exit 2 ;; esac; echo; echo "Lanzando $scenario..."; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_SIM_VOICE_BACKEND:-whisper}" --scenario "$scenario"; echo; exec bash'"'"''
 
+write_entry "V2 00 Centro de Control.desktop" "V2 00 Centro de Control" "Entrada principal: simulacion, Go2 seguro, visualizadores, tests y evidencias" "$bin_dir/00-centro-control.sh" applications-engineering
 write_entry "V2 00 Lanzar demo Voz real.desktop" "V2 00 Lanzar demo Voz real" "Arranca panel, Gazebo, RViz2, Nav2 y ASR Whisper local" "$bin_dir/00-lanzar-demo-voz-nav2.sh" audio-input-microphone
 write_entry "V2 01 Abrir panel voz.desktop" "V2 01 Abrir panel voz" "Abre http://127.0.0.1:8000/demo" "$bin_dir/01-abrir-panel-voz.sh" web-browser
 write_entry "V2 02 Abrir RViz demo.desktop" "V2 02 Abrir RViz demo" "Abre RViz con mapa, Nav2, estaciones, camaras y brazo mock" "$bin_dir/02-abrir-rviz-demo.sh" applications-graphics
@@ -213,6 +218,6 @@ update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 cat <<EOF
 [PASS] Iconos V2 instalados en el escritorio Ubuntu.
 Escritorio: $desktop_root
-Lanzador principal: $desktop_root/V2 00 Lanzar demo Voz real.desktop
+Lanzador principal: $desktop_root/V2 00 Centro de Control.desktop
 Los iconos viejos de la pila anterior se han retirado del escritorio.
 EOF

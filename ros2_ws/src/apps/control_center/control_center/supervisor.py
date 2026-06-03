@@ -1,0 +1,650 @@
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from collections import deque
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+SIMULATION_SCENARIOS = {
+    "lab_basic": "Basico",
+    "lab_semantic": "Semantico",
+    "lab_obstacles": "Obstaculos",
+    "lab_interaction": "Interaccion",
+    "lab_stress": "Stress",
+}
+
+VOICE_BACKENDS = {"mock", "whisper", "openai"}
+PRODUCT_MODES = {
+    "IDLE",
+    "SIMULATION",
+    "HARDWARE_SAFE_LAB",
+    "HARDWARE_MICRO_LAB",
+    "HARDWARE_MAPPED_LAB",
+    "HARDWARE_FULL_LAB",
+}
+
+TECHNICAL_TESTS = {
+    "doctor_bootstrap_ready": {
+        "label": "Doctor base",
+        "command": ["bash", "scripts/doctor_bootstrap_ready.sh"],
+        "timeout": 120,
+    },
+    "doctor_robotics_tools": {
+        "label": "Doctor ROS/Nav2/Gazebo",
+        "command": ["bash", "scripts/doctor_ubuntu_robotics_tools.sh"],
+        "timeout": 180,
+    },
+    "doctor_go2_network": {
+        "label": "Doctor red laboratorio",
+        "command": ["bash", "scripts/doctor_ros_lab_network.sh"],
+        "timeout": 120,
+    },
+    "smoke_contract": {
+        "label": "Smoke contrato voz/Nav2",
+        "command": ["bash", "scripts/smoke_voice_nav2_contract.sh"],
+        "timeout": 180,
+    },
+    "smoke_motion": {
+        "label": "Smoke movimiento voz/Nav2",
+        "command": ["bash", "scripts/smoke_voice_nav2_motion.sh"],
+        "timeout": 240,
+    },
+    "smoke_stress": {
+        "label": "Smoke stress voz/Nav2",
+        "command": ["bash", "scripts/smoke_voice_nav2_stress.sh"],
+        "timeout": 360,
+    },
+    "validate_offline_release": {
+        "label": "Gate HRI offline",
+        "command": ["bash", "scripts/validate_hri_offline_release.sh"],
+        "timeout": 300,
+    },
+}
+
+OPEN_TOOLS = {
+    "voice_gateway": {
+        "label": "Abrir panel voz",
+        "command": ["xdg-open", "http://127.0.0.1:8000/demo"],
+        "requires_display": True,
+    },
+    "rviz_sim": {
+        "label": "Abrir RViz simulacion",
+        "command": [
+            "bash",
+            "-lc",
+            "source scripts/source_ros_env.sh && rviz2 -d config/rviz/voice_nav2_sim_demo.rviz --ros-args -p use_sim_time:=true",
+        ],
+        "requires_display": True,
+    },
+    "rviz_sim_software": {
+        "label": "Abrir RViz perfil software",
+        "command": [
+            "bash",
+            "-lc",
+            "source scripts/source_ros_env.sh && rviz2 -d config/rviz/voice_nav2_sim_demo_software.rviz --ros-args -p use_sim_time:=true",
+        ],
+        "requires_display": True,
+    },
+    "gazebo_client": {
+        "label": "Abrir Gazebo client",
+        "command": ["gzclient"],
+        "requires_display": True,
+    },
+    "rqt_graph": {
+        "label": "Abrir rqt_graph",
+        "command": ["bash", "-lc", "source scripts/source_ros_env.sh && rqt_graph"],
+        "requires_display": True,
+    },
+    "rqt_image_view": {
+        "label": "Abrir rqt_image_view",
+        "command": ["bash", "-lc", "source scripts/source_ros_env.sh && rqt_image_view"],
+        "requires_display": True,
+    },
+    "logs": {
+        "label": "Abrir carpeta de logs",
+        "command": ["xdg-open", "var/control_center"],
+        "requires_display": True,
+    },
+}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def find_repo_root(start: Path | None = None) -> Path:
+    if os.environ.get("TFG_REPO_ROOT"):
+        return Path(os.environ["TFG_REPO_ROOT"]).expanduser().resolve()
+    cursor = (start or Path(__file__).resolve()).resolve()
+    for candidate in [cursor, *cursor.parents]:
+        if (candidate / "scripts").is_dir() and (candidate / "ros2_ws").is_dir():
+            return candidate
+    raise RuntimeError("No se pudo resolver TFG_REPO_ROOT.")
+
+
+def command_exists(command: str) -> bool:
+    return shutil.which(command) is not None
+
+
+def pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@dataclass
+class ControlEvent:
+    id: int
+    time: str
+    level: str
+    message: str
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "time": self.time,
+            "level": self.level,
+            "message": self.message,
+            "detail": self.detail,
+        }
+
+
+class ControlCenterSupervisor:
+    """Small host-side supervisor for launching fixed TFG workflows."""
+
+    def __init__(
+        self,
+        repo_root: Path | None = None,
+        runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+        popen_factory: Callable[..., subprocess.Popen[str]] | None = None,
+    ) -> None:
+        self.repo_root = repo_root.expanduser().resolve() if repo_root else find_repo_root()
+        self.var_dir = self.repo_root / "var" / "control_center"
+        self.runs_dir = self.var_dir / "runs"
+        self.evidence_dir = self.var_dir / "evidence"
+        self.state_file = self.var_dir / "state.json"
+        self.lock_file = self.var_dir / "control.lock"
+        self._runner = runner or subprocess.run
+        self._popen_factory = popen_factory or subprocess.Popen
+        self._thread_lock = threading.RLock()
+        self._events: deque[ControlEvent] = deque(maxlen=300)
+        self._event_counter = 0
+        self.var_dir.mkdir(parents=True, exist_ok=True)
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        self.evidence_dir.mkdir(parents=True, exist_ok=True)
+        if not self.state_file.exists():
+            self._write_state(self._default_state())
+        self.emit("info", "Centro de Control inicializado.", {"repo_root": str(self.repo_root)})
+
+    def _default_state(self) -> dict[str, Any]:
+        return {
+            "mode": "IDLE",
+            "operation": "idle",
+            "status": "ready",
+            "run_id": None,
+            "scenario": None,
+            "backend": None,
+            "interface": None,
+            "visualizers": False,
+            "last_error": None,
+            "started_at": None,
+            "updated_at": utc_now(),
+            "gateway_url": "http://127.0.0.1:8000/demo",
+        }
+
+    def emit(self, level: str, message: str, detail: dict[str, Any] | None = None) -> ControlEvent:
+        with self._thread_lock:
+            self._event_counter += 1
+            event = ControlEvent(
+                id=self._event_counter,
+                time=utc_now(),
+                level=level,
+                message=message,
+                detail=detail or {},
+            )
+            self._events.append(event)
+            return event
+
+    def events_after(self, last_id: int) -> list[dict[str, Any]]:
+        with self._thread_lock:
+            return [event.as_dict() for event in self._events if event.id > last_id]
+
+    def _read_state(self) -> dict[str, Any]:
+        try:
+            return json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return self._default_state()
+
+    def _write_state(self, state: dict[str, Any]) -> None:
+        state["updated_at"] = utc_now()
+        self.var_dir.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+
+    def _set_state(self, **changes: Any) -> dict[str, Any]:
+        with self._thread_lock:
+            state = self._read_state()
+            state.update(changes)
+            self._write_state(state)
+            return state
+
+    @contextmanager
+    def operation_lock(self) -> Any:
+        with self._thread_lock:
+            if self.lock_file.exists():
+                try:
+                    data = json.loads(self.lock_file.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    data = {}
+                lock_pid = int(data.get("pid") or 0)
+                if lock_pid and pid_is_alive(lock_pid) and lock_pid != os.getpid():
+                    raise RuntimeError(f"Operacion bloqueada por PID {lock_pid}.")
+                self.lock_file.unlink(missing_ok=True)
+            self.lock_file.write_text(
+                json.dumps({"pid": os.getpid(), "time": utc_now()}, indent=2),
+                encoding="utf-8",
+            )
+        try:
+            yield
+        finally:
+            with self._thread_lock:
+                self.lock_file.unlink(missing_ok=True)
+
+    def build_simulation_command(
+        self,
+        scenario: str,
+        backend: str,
+        visualizers: bool,
+        rebuild_gateway: bool = False,
+    ) -> list[str]:
+        if scenario not in SIMULATION_SCENARIOS:
+            raise ValueError(f"Escenario no soportado: {scenario}")
+        if backend not in VOICE_BACKENDS:
+            raise ValueError(f"Backend de voz no soportado: {backend}")
+        command = [
+            "bash",
+            "scripts/run_voice_nav2_demo.sh",
+            "--backend",
+            backend,
+            "--scenario",
+            scenario,
+            "--no-browser",
+        ]
+        if not visualizers:
+            command.append("--headless")
+        if rebuild_gateway:
+            command.append("--rebuild-gateway")
+        return command
+
+    def build_real_safe_command(
+        self,
+        backend: str,
+        interface: str,
+        visualizers: bool,
+        run_preflight: bool = True,
+    ) -> list[str]:
+        if backend not in VOICE_BACKENDS:
+            raise ValueError(f"Backend de voz no soportado: {backend}")
+        command = [
+            "bash",
+            "scripts/run_go2_lab_safe_voice.sh",
+            "--backend",
+            backend,
+            "--interface",
+            interface,
+            "--no-browser",
+        ]
+        if not visualizers:
+            command.append("--headless")
+        if not run_preflight:
+            command.append("--no-preflight")
+        return command
+
+    def start_simulation(
+        self,
+        scenario: str = "lab_semantic",
+        backend: str = "whisper",
+        visualizers: bool = True,
+        rebuild_gateway: bool = False,
+        force_stop_existing: bool = True,
+    ) -> dict[str, Any]:
+        command = self.build_simulation_command(scenario, backend, visualizers, rebuild_gateway)
+        with self.operation_lock():
+            state = self._read_state()
+            if state.get("mode") != "IDLE":
+                if not force_stop_existing or state.get("mode") != "SIMULATION":
+                    raise RuntimeError("Hay un runtime activo. Paralo antes de cambiar de modo.")
+                self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], "stop_before_simulation", 90)
+            run_id = f"sim-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+            run_dir = self.runs_dir / run_id
+            run_dir.mkdir(parents=True, exist_ok=True)
+            self._set_state(
+                mode="SIMULATION",
+                operation="starting",
+                status="starting",
+                run_id=run_id,
+                scenario=scenario,
+                backend=backend,
+                interface=None,
+                visualizers=visualizers,
+                last_error=None,
+                started_at=utc_now(),
+            )
+            self.emit("info", "Arranque de simulacion solicitado.", {"run_id": run_id, "scenario": scenario})
+            thread = threading.Thread(
+                target=self._run_start_job,
+                args=(run_id, run_dir, command, "SIMULATION"),
+                daemon=True,
+            )
+            thread.start()
+            return self._read_state()
+
+    def start_real_safe(
+        self,
+        backend: str = "whisper",
+        interface: str = "enp2s0",
+        visualizers: bool = True,
+        run_preflight: bool = True,
+    ) -> dict[str, Any]:
+        command = self.build_real_safe_command(backend, interface, visualizers, run_preflight)
+        with self.operation_lock():
+            state = self._read_state()
+            if state.get("mode") != "IDLE":
+                raise RuntimeError("Hay un runtime activo. Paralo antes de iniciar robot real.")
+            run_id = f"go2-safe-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+            run_dir = self.runs_dir / run_id
+            run_dir.mkdir(parents=True, exist_ok=True)
+            self._set_state(
+                mode="HARDWARE_SAFE_LAB",
+                operation="starting",
+                status="starting",
+                run_id=run_id,
+                scenario=None,
+                backend=backend,
+                interface=interface,
+                visualizers=visualizers,
+                last_error=None,
+                started_at=utc_now(),
+            )
+            self.emit("warn", "Modo Go2 seguro solicitado. Movimiento real permanece bloqueado.", {"run_id": run_id})
+            thread = threading.Thread(
+                target=self._run_start_job,
+                args=(run_id, run_dir, command, "HARDWARE_SAFE_LAB"),
+                daemon=True,
+            )
+            thread.start()
+            return self._read_state()
+
+    def _run_start_job(self, run_id: str, run_dir: Path, command: list[str], mode: str) -> None:
+        log_file = run_dir / "start.log"
+        self.emit("info", "Ejecutando arranque.", {"run_id": run_id, "command": command})
+        with log_file.open("w", encoding="utf-8") as handle:
+            proc = self._popen_factory(
+                command,
+                cwd=self.repo_root,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+            (run_dir / "wrapper_pid.txt").write_text(str(proc.pid), encoding="utf-8")
+            return_code = proc.wait()
+        if return_code == 0:
+            self._set_state(operation="running", status="ready", last_error=None)
+            self.emit("pass", "Runtime listo.", {"run_id": run_id, "mode": mode, "log": str(log_file)})
+            return
+        self._set_state(operation="error", status="error", last_error=f"Arranque fallo con codigo {return_code}")
+        self.emit("error", "El arranque fallo.", {"run_id": run_id, "return_code": return_code, "log": str(log_file)})
+
+    def stop_runtime(self) -> dict[str, Any]:
+        with self.operation_lock():
+            state = self._read_state()
+            mode = state.get("mode")
+            self._set_state(operation="stopping", status="stopping")
+            self.emit("warn", "Parando runtime activo.", {"mode": mode})
+            errors: list[str] = []
+            if mode == "SIMULATION":
+                errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], "stop_simulation", 120))
+            elif str(mode).startswith("HARDWARE"):
+                errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], "stop_go2_safe", 120))
+            else:
+                self.emit("info", "No habia runtime activo.")
+            if errors:
+                state = self._set_state(operation="error", status="error", last_error="; ".join(errors))
+            else:
+                state = self._default_state()
+                self._write_state(state)
+                self.emit("pass", "Runtime parado y estado limpiado.")
+            return state
+
+    def emergency_stop(self) -> dict[str, Any]:
+        self.emit("error", "PARADA EXTREMA solicitada desde Centro de Control.")
+        errors = self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], "emergency_stop", 30)
+        state = self._set_state(operation="emergency_stop", status="blocked")
+        if errors:
+            self.emit("warn", "Parada extrema parcial.", {"errors": errors})
+        return {"state": state, "errors": errors}
+
+    def open_tool(self, tool_id: str) -> dict[str, Any]:
+        if tool_id not in OPEN_TOOLS:
+            raise ValueError(f"Herramienta no permitida: {tool_id}")
+        tool = OPEN_TOOLS[tool_id]
+        if tool.get("requires_display") and not self.display_status()["available"]:
+            raise RuntimeError("No hay sesion grafica local disponible para abrir ventanas nativas.")
+        run_id = f"tool-{tool_id}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        run_dir = self.runs_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        log_file = run_dir / "tool.log"
+        with log_file.open("w", encoding="utf-8") as handle:
+            proc = self._popen_factory(
+                tool["command"],
+                cwd=self.repo_root,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+        self.emit("info", f"Herramienta abierta: {tool['label']}", {"pid": proc.pid, "tool": tool_id})
+        return {"tool": tool_id, "pid": proc.pid, "log": str(log_file)}
+
+    def run_test(self, test_id: str) -> dict[str, Any]:
+        if test_id not in TECHNICAL_TESTS:
+            raise ValueError(f"Test no permitido: {test_id}")
+        test = TECHNICAL_TESTS[test_id]
+        run_id = f"test-{test_id}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        run_dir = self.runs_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        self.emit("info", f"Test tecnico iniciado: {test['label']}", {"run_id": run_id})
+        log_file = run_dir / "test.log"
+        started = time.monotonic()
+        with log_file.open("w", encoding="utf-8") as handle:
+            try:
+                result = self._runner(
+                    test["command"],
+                    cwd=self.repo_root,
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    timeout=int(test["timeout"]),
+                    check=False,
+                )
+                return_code = result.returncode
+                status = "PASS" if return_code == 0 else "FAIL"
+            except subprocess.TimeoutExpired:
+                return_code = 124
+                status = "TIMEOUT"
+                handle.write(f"\n[TIMEOUT] Superado timeout de {test['timeout']}s\n")
+        duration_s = round(time.monotonic() - started, 2)
+        payload = {
+            "run_id": run_id,
+            "test": test_id,
+            "label": test["label"],
+            "status": status,
+            "return_code": return_code,
+            "duration_s": duration_s,
+            "log": str(log_file),
+        }
+        self.emit("pass" if status == "PASS" else "warn", f"Test tecnico terminado: {status}", payload)
+        return payload
+
+    def export_evidence(self) -> dict[str, Any]:
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        target_dir = self.evidence_dir / timestamp
+        target_dir.mkdir(parents=True, exist_ok=True)
+        state = self._read_state()
+        (target_dir / "control_state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
+        (target_dir / "events.json").write_text(
+            json.dumps([event.as_dict() for event in self._events], indent=2),
+            encoding="utf-8",
+        )
+        summary = [
+            "# Evidencia Centro de Control TFG",
+            "",
+            f"- Fecha UTC: {utc_now()}",
+            f"- Modo: {state.get('mode')}",
+            f"- Estado: {state.get('status')}",
+            f"- Run ID: {state.get('run_id')}",
+            f"- Gateway voz: {state.get('gateway_url')}",
+            "",
+            "La evidencia de ventanas nativas se obtiene por logs, rosbag y capturas locales; GNOME/Wayland puede bloquear capturas por SSH.",
+        ]
+        (target_dir / "SUMMARY.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
+        for source in [
+            self.repo_root / "var" / "voice_nav2_demo" / "latest",
+            self.repo_root / "var" / "go2_lab_safe" / "latest_path.txt",
+        ]:
+            self._copy_evidence_pointer(source, target_dir)
+        zip_path = target_dir.with_suffix(".zip")
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for file_path in target_dir.rglob("*"):
+                if file_path.is_file():
+                    bundle.write(file_path, file_path.relative_to(target_dir))
+        self.emit("pass", "Paquete de evidencia generado.", {"zip": str(zip_path)})
+        return {"directory": str(target_dir), "zip": str(zip_path)}
+
+    def _copy_evidence_pointer(self, source: Path, target_dir: Path) -> None:
+        try:
+            if source.is_symlink():
+                resolved = source.resolve()
+                if resolved.is_dir():
+                    dest = target_dir / source.name
+                    shutil.copytree(resolved, dest, dirs_exist_ok=True)
+            elif source.is_file() and source.name == "latest_path.txt":
+                path_text = source.read_text(encoding="utf-8").strip()
+                if path_text:
+                    resolved = Path(path_text)
+                    if resolved.is_dir():
+                        shutil.copytree(resolved, target_dir / resolved.name, dirs_exist_ok=True)
+        except OSError as exc:
+            self.emit("warn", "No se pudo copiar evidencia auxiliar.", {"source": str(source), "error": str(exc)})
+
+    def _run_fixed_command(self, command: list[str], name: str, timeout: int) -> list[str]:
+        run_id = f"{name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        run_dir = self.runs_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        log_file = run_dir / f"{name}.log"
+        with log_file.open("w", encoding="utf-8") as handle:
+            try:
+                result = self._runner(
+                    command,
+                    cwd=self.repo_root,
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    timeout=timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                handle.write(f"\n[TIMEOUT] {command} supero {timeout}s\n")
+                self.emit("warn", f"{name} supero timeout.", {"log": str(log_file)})
+                return [f"{name}: timeout"]
+        if result.returncode != 0:
+            self.emit("warn", f"{name} termino con error.", {"return_code": result.returncode, "log": str(log_file)})
+            return [f"{name}: rc={result.returncode}"]
+        self.emit("pass", f"{name} completado.", {"log": str(log_file)})
+        return []
+
+    def display_status(self) -> dict[str, Any]:
+        env = {
+            "DISPLAY": os.environ.get("DISPLAY"),
+            "WAYLAND_DISPLAY": os.environ.get("WAYLAND_DISPLAY"),
+            "XDG_CURRENT_DESKTOP": os.environ.get("XDG_CURRENT_DESKTOP"),
+            "XDG_SESSION_TYPE": os.environ.get("XDG_SESSION_TYPE"),
+        }
+        available = bool(env["DISPLAY"] or env["WAYLAND_DISPLAY"])
+        return {
+            "available": available,
+            "env": env,
+            "message": "Sesion grafica detectada." if available else "Sin DISPLAY/WAYLAND_DISPLAY; abre desde escritorio Ubuntu local.",
+        }
+
+    def gateway_health(self) -> dict[str, Any]:
+        url = "http://127.0.0.1:8000/api/health"
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as response:
+                body = response.read().decode("utf-8")
+            return {"available": True, "url": url, "body": json.loads(body)}
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            return {"available": False, "url": url, "error": str(exc)}
+
+    def process_snapshot(self) -> dict[str, Any]:
+        latest_pid_file = self.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"
+        pids: list[dict[str, Any]] = []
+        if latest_pid_file.exists():
+            for line in latest_pid_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if "=" not in line:
+                    continue
+                name, raw_pid = line.split("=", 1)
+                try:
+                    pid = int(raw_pid)
+                except ValueError:
+                    continue
+                pids.append({"name": name, "pid": pid, "alive": pid_is_alive(pid)})
+        return {"tracked": pids}
+
+    def state(self) -> dict[str, Any]:
+        data = self._read_state()
+        data["display"] = self.display_status()
+        data["gateway"] = self.gateway_health()
+        data["processes"] = self.process_snapshot()
+        data["commands"] = {
+            "scenarios": SIMULATION_SCENARIOS,
+            "voice_backends": sorted(VOICE_BACKENDS),
+            "modes": sorted(PRODUCT_MODES),
+            "tools": {key: {"label": value["label"]} for key, value in OPEN_TOOLS.items()},
+            "tests": {
+                key: {"label": value["label"], "timeout": value["timeout"]}
+                for key, value in TECHNICAL_TESTS.items()
+            },
+        }
+        data["host"] = {
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "commands": {
+                "bash": command_exists("bash"),
+                "docker": command_exists("docker"),
+                "ros2": command_exists("ros2"),
+                "rviz2": command_exists("rviz2"),
+                "gzclient": command_exists("gzclient"),
+                "xdg-open": command_exists("xdg-open"),
+            },
+        }
+        return data

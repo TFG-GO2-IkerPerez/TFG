@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+host="${TFG_CONTROL_CENTER_HOST:-127.0.0.1}"
+port="${TFG_CONTROL_CENTER_PORT:-8010}"
+open_browser="yes"
+start_simulation="no"
+scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
+backend="${TFG_SIM_VOICE_BACKEND:-whisper}"
+visualizers="yes"
+
+usage() {
+  cat <<'EOF'
+Uso:
+  ./scripts/tfg_control_center.sh [opciones]
+
+Opciones:
+  --host HOST                 Host local. Default: 127.0.0.1.
+  --port PORT                 Puerto local. Default: 8010.
+  --no-browser                No abre navegador.
+  --start-simulation          Lanza simulacion tras arrancar el Centro.
+  --scenario lab_*            Escenario inicial si se usa --start-simulation.
+  --backend mock|whisper|openai
+  --headless                  No abre Gazebo/RViz desde el arranque inicial.
+  -h, --help                  Muestra esta ayuda.
+
+El Centro de Control es la entrada principal:
+  - Simulacion: lanza Gazebo, RViz2, Nav2 y gateway de voz.
+  - Robot real seguro: preflight, camaras, topics, rosbag y parada.
+  - Panel tecnico: doctors, smokes, logs, procesos y evidencias.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --host)
+      host="${2:?Falta host}"
+      shift 2
+      ;;
+    --port)
+      port="${2:?Falta puerto}"
+      shift 2
+      ;;
+    --no-browser)
+      open_browser="no"
+      shift
+      ;;
+    --start-simulation)
+      start_simulation="yes"
+      shift
+      ;;
+    --scenario)
+      scenario="${2:?Falta escenario}"
+      shift 2
+      ;;
+    --backend)
+      backend="${2:?Falta backend}"
+      shift 2
+      ;;
+    --headless)
+      visualizers="no"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Argumento no reconocido: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$port" in
+  ''|*[!0-9]*)
+    echo "Puerto no valido: $port" >&2
+    exit 2
+    ;;
+esac
+
+url="http://${host}:${port}/control"
+api_base="http://${host}:${port}/api/control"
+health_url="http://${host}:${port}/api/control/health"
+log_dir="$repo_root/var/control_center/launcher"
+mkdir -p "$log_dir"
+log_file="$log_dir/control_center_latest.log"
+
+python_bin="${PYTHON:-python3}"
+
+check_python_deps() {
+  "$python_bin" - <<'PY'
+import importlib.util
+missing = [name for name in ("fastapi", "uvicorn", "pydantic") if importlib.util.find_spec(name) is None]
+if missing:
+    raise SystemExit("Faltan modulos Python en host: " + ", ".join(missing))
+PY
+}
+
+wait_http_ready() {
+  local deadline=$((SECONDS + 45))
+  while (( SECONDS < deadline )); do
+    if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+open_url() {
+  if [[ "$open_browser" != "yes" ]]; then
+    return 0
+  fi
+  if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+    echo "[WARN] Sin DISPLAY/WAYLAND_DISPLAY. Abre manualmente: $url"
+    return 0
+  fi
+  if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 || true
+  else
+    echo "[WARN] xdg-open no disponible. Abre manualmente: $url"
+  fi
+}
+
+if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; then
+  echo "[PASS] Centro de Control ya activo: $url"
+  open_url
+  exit 0
+fi
+
+check_python_deps || {
+  echo "[FAIL] No se puede arrancar el Centro de Control en host nativo." >&2
+  echo "Ejecuta primero: ./scripts/tfg_ubuntu_workstation.sh setup" >&2
+  exit 1
+}
+
+export TFG_REPO_ROOT="$repo_root"
+export PYTHONPATH="$repo_root/ros2_ws/src/apps/control_center${PYTHONPATH:+:$PYTHONPATH}"
+
+echo "[TFG] Arrancando Centro de Control"
+echo "[TFG] URL:  $url"
+echo "[TFG] Logs: $log_file"
+echo "[TFG] No se lanza simulacion automaticamente salvo --start-simulation."
+
+: >"$log_file"
+"$python_bin" -m uvicorn control_center.app:create_app \
+  --factory \
+  --host "$host" \
+  --port "$port" \
+  >>"$log_file" 2>&1 &
+server_pid="$!"
+
+cleanup() {
+  if kill -0 "$server_pid" >/dev/null 2>&1; then
+    echo
+    echo "[TFG] Cerrando Centro de Control ($server_pid)"
+    kill "$server_pid" >/dev/null 2>&1 || true
+    wait "$server_pid" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup INT TERM
+
+if ! wait_http_ready; then
+  echo "[FAIL] Centro de Control no respondio en $health_url" >&2
+  echo "Ultimas lineas:"
+  tail -n 80 "$log_file" || true
+  cleanup
+  exit 1
+fi
+
+echo "[PASS] Centro de Control listo: $url"
+open_url
+
+if [[ "$start_simulation" == "yes" ]]; then
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "[WARN] curl no disponible; no se puede solicitar --start-simulation."
+  else
+    payload="{\"scenario\":\"$scenario\",\"backend\":\"$backend\",\"visualizers\":$([[ "$visualizers" == "yes" ]] && echo true || echo false),\"force_stop_existing\":true}"
+    echo "[TFG] Solicitando simulacion inicial: $scenario / $backend"
+    curl -fsS -X POST "$api_base/start-simulation" \
+      -H 'Content-Type: application/json' \
+      -d "$payload" >/dev/null || echo "[WARN] No se pudo solicitar simulacion inicial."
+  fi
+fi
+
+echo "[TFG] Manteniendo proceso del Centro activo. Pulsa Ctrl+C para cerrar solo la API de control."
+wait "$server_pid"

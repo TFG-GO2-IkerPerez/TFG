@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Centro de Control TFG</title>
+    <link rel="stylesheet" href="/static/control.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">TFG Go2-D1</p>
+          <h1>Centro de Control</h1>
+          <p class="subtitle">Simulacion, robot real seguro y herramientas tecnicas desde una sola consola.</p>
+        </div>
+        <div class="status-strip" aria-live="polite">
+          <span id="mode-pill" class="pill">Modo: cargando</span>
+          <span id="operation-pill" class="pill">Estado: cargando</span>
+          <span id="gateway-pill" class="pill">Gateway: ...</span>
+          <button id="refresh-button" class="button secondary" type="button">Actualizar</button>
+          <button id="emergency-button" class="button danger" type="button">PARADA ROJA</button>
+        </div>
+      </header>
+
+      <section class="home-grid" aria-label="Modos principales">
+        <button class="mode-card is-active" type="button" data-view="simulation">
+          <strong>Usar simulador</strong>
+          <span>Gazebo, RViz2, Nav2, voz y objetos mock.</span>
+        </button>
+        <button class="mode-card" type="button" data-view="real">
+          <strong>Usar robot real</strong>
+          <span>Conexion, camaras, topics y rosbag sin movimiento por defecto.</span>
+        </button>
+        <button class="mode-card" type="button" data-view="technical">
+          <strong>Panel tecnico</strong>
+          <span>Doctors, smokes, logs, procesos y evidencias.</span>
+        </button>
+      </section>
+
+      <section id="simulation-view" class="view is-visible" aria-labelledby="simulation-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Modo usuario</p>
+            <h2 id="simulation-title">Simulacion HRI</h2>
+            <p>Arranca el escenario y usa voz o texto. Gazebo y RViz2 se abren como ventanas nativas de Ubuntu.</p>
+          </div>
+          <div class="inline-actions">
+            <button id="start-simulation-button" class="button primary" type="button">Lanzar simulacion</button>
+            <button id="stop-button" class="button secondary" type="button">Parar runtime</button>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <label>
+            Escenario
+            <select id="scenario-select">
+              <option value="lab_basic">Basico</option>
+              <option value="lab_semantic" selected>Semantico</option>
+              <option value="lab_obstacles">Obstaculos</option>
+              <option value="lab_interaction">Interaccion</option>
+              <option value="lab_stress">Stress</option>
+            </select>
+          </label>
+          <label>
+            Voz
+            <select id="backend-select">
+              <option value="whisper" selected>Whisper local</option>
+              <option value="mock">Mock texto</option>
+              <option value="openai">OpenAI API</option>
+            </select>
+          </label>
+          <label class="check-line">
+            <input id="visualizers-check" type="checkbox" checked>
+            <span>Abrir Gazebo y RViz2</span>
+          </label>
+          <label class="check-line">
+            <input id="rebuild-gateway-check" type="checkbox">
+            <span>Reconstruir gateway si hace falta</span>
+          </label>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <h3>Orden al robot simulado</h3>
+            <a href="http://127.0.0.1:8000/demo" target="_blank" rel="noreferrer">Abrir consola HRI completa</a>
+          </div>
+          <form id="text-command-form" class="command-form">
+            <input id="text-command" type="text" autocomplete="off" placeholder="Ejemplo: robot, ve a la estacion de carga">
+            <button class="button primary" type="submit">Enviar</button>
+          </form>
+          <div class="quick-grid" aria-label="Comandos sugeridos">
+            <button type="button" data-command="robot, estado">Estado</button>
+            <button type="button" data-command="robot, ve a la estacion de carga">Ir a carga</button>
+            <button type="button" data-command="robot, inspecciona el marcador 23">Inspeccionar 23</button>
+            <button type="button" data-command="robot, patrulla las zonas peligrosas">Patrulla</button>
+            <button type="button" data-command="robot, aborta emergencia a zona segura">Abortar seguro</button>
+            <button type="button" data-command="robot para">Stop</button>
+          </div>
+          <pre id="command-result" class="output-box">Esperando orden.</pre>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <h3>Visualizadores nativos</h3>
+            <span id="display-message">Comprobando sesion grafica...</span>
+          </div>
+          <div class="tool-grid">
+            <button type="button" data-tool="voice_gateway">Panel voz</button>
+            <button type="button" data-tool="rviz_sim">RViz2</button>
+            <button type="button" data-tool="rviz_sim_software">RViz2 software</button>
+            <button type="button" data-tool="gazebo_client">Gazebo client</button>
+            <button type="button" data-tool="rqt_graph">rqt_graph</button>
+            <button type="button" data-tool="rqt_image_view">rqt_image_view</button>
+          </div>
+        </section>
+      </section>
+
+      <section id="real-view" class="view" aria-labelledby="real-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Laboratorio</p>
+            <h2 id="real-title">Robot real seguro</h2>
+            <p>Primero conexion, camaras, topics, rosbag y parada. Los micro-movimientos no se activan aqui.</p>
+          </div>
+          <button id="start-real-button" class="button primary" type="button">Iniciar modo Go2 seguro</button>
+        </div>
+
+        <div class="form-grid">
+          <label>
+            Interfaz red Go2
+            <input id="go2-interface" type="text" value="enp2s0">
+          </label>
+          <label>
+            Voz
+            <select id="real-backend-select">
+              <option value="whisper" selected>Whisper local</option>
+              <option value="mock">Mock texto</option>
+              <option value="openai">OpenAI API</option>
+            </select>
+          </label>
+          <label class="check-line">
+            <input id="real-visualizers-check" type="checkbox" checked>
+            <span>Abrir panel y RViz Go2</span>
+          </label>
+          <label class="check-line">
+            <input id="real-preflight-check" type="checkbox" checked>
+            <span>Ejecutar preflight Ethernet/CycloneDDS</span>
+          </label>
+        </div>
+
+        <ol class="wizard-list">
+          <li><strong>Conexion:</strong> IP en rango Go2, ping y multicast DDS.</li>
+          <li><strong>Observabilidad:</strong> topics, camaras, RViz y rosbag.</li>
+          <li><strong>Voz segura:</strong> parsing, respuesta y parada sin publicar movimiento.</li>
+          <li><strong>Siguiente fase:</strong> micro-movimientos solo con flags presenciales.</li>
+        </ol>
+      </section>
+
+      <section id="technical-view" class="view" aria-labelledby="technical-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Desarrollador</p>
+            <h2 id="technical-title">Panel tecnico</h2>
+            <p>Validaciones, procesos, logs, ROS, Docker y evidencias sin usar terminales sueltas.</p>
+          </div>
+          <button id="export-evidence-button" class="button primary" type="button">Generar evidencia</button>
+        </div>
+
+        <div class="technical-grid">
+          <section class="panel">
+            <h3>Tests y doctors</h3>
+            <div id="tests-grid" class="tool-grid"></div>
+          </section>
+          <section class="panel">
+            <h3>Host</h3>
+            <pre id="host-output" class="output-box">Cargando host.</pre>
+          </section>
+          <section class="panel">
+            <h3>Procesos</h3>
+            <pre id="process-output" class="output-box">Cargando procesos.</pre>
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <h3>Logs</h3>
+              <button id="open-logs-button" class="button secondary small" type="button">Abrir carpeta</button>
+            </div>
+            <pre id="logs-output" class="output-box">Cargando logs.</pre>
+          </section>
+        </div>
+      </section>
+
+      <section class="timeline-panel" aria-label="Actividad">
+        <div class="panel-heading">
+          <h3>Actividad en directo</h3>
+          <span id="last-update">Sin eventos.</span>
+        </div>
+        <ul id="event-list" class="event-list"></ul>
+      </section>
+    </main>
+    <script src="/static/control.js"></script>
+  </body>
+</html>

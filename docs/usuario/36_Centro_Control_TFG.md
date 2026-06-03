@@ -1,0 +1,117 @@
+# Centro de Control TFG
+
+## Objetivo
+
+El Centro de Control es la entrada recomendada para usar el TFG sin recordar
+comandos sueltos:
+
+```bash
+cd ~/TFG/TFG
+./scripts/tfg_control_center.sh
+```
+
+Abre una web local en:
+
+```text
+http://127.0.0.1:8010/control
+```
+
+La web no sustituye Gazebo, RViz2, Nav2, rqt ni las herramientas ROS nativas.
+Las lanza y las supervisa como ventanas de Ubuntu ya configuradas.
+
+## Modos
+
+### Simulacion
+
+Uso normal sin robot real.
+
+Permite elegir escenario:
+
+- `lab_basic`
+- `lab_semantic`
+- `lab_obstacles`
+- `lab_interaction`
+- `lab_stress`
+
+Permite elegir backend de voz:
+
+- `whisper`: microfono local con ASR offline;
+- `mock`: comandos escritos y smokes;
+- `openai`: API externa si existe clave configurada.
+
+Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
+Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
+ordenes sugeridas y acceso a la consola HRI completa.
+
+### Robot real seguro
+
+Uso presencial en laboratorio.
+
+El modo inicial es `HARDWARE_SAFE_LAB`:
+
+- preflight Ethernet/WiFi;
+- CycloneDDS;
+- deteccion de topics Go2;
+- camara;
+- rosbag;
+- panel de voz;
+- parada;
+- sin movimiento real habilitado por defecto.
+
+Los micro-movimientos y navegacion real quedan preparados como modos separados,
+pero no se activan desde el arranque seguro.
+
+### Panel tecnico
+
+Zona para desarrollo y auditoria:
+
+- doctors;
+- smokes;
+- procesos vivos;
+- logs;
+- estado Docker/ROS;
+- apertura de RViz2, Gazebo y rqt;
+- exportacion de evidencias.
+
+Los botones tecnicos no ejecutan shell libre. Cada accion esta allowlistada.
+
+## Parada roja
+
+El boton `PARADA ROJA` llama al endpoint del Centro y este ejecuta la parada de
+emergencia logica disponible en el stack. En simulacion publica `Twist` cero y
+llama al gateway HRI si esta activo.
+
+En robot real, la parada software no sustituye el mando/vendor stop fisico. Es
+una capa adicional para cortar el flujo HRI y dejar evidencia.
+
+## Evidencias
+
+El boton `Generar evidencia` crea:
+
+```text
+var/control_center/evidence/<timestamp>/
+```
+
+Incluye estado del Centro, eventos, resumen Markdown y logs disponibles. La
+captura de ventanas nativas no es obligatoria por SSH porque GNOME/Wayland puede
+bloquear capturas remotas; para presentacion se priorizan UI, logs, rosbag y
+salida de smokes.
+
+## Uso recomendado
+
+1. Ejecutar `./scripts/tfg_control_center.sh`.
+2. Entrar en `Usar simulador`.
+3. Elegir `lab_semantic` o `lab_interaction`.
+4. Pulsar `Lanzar simulacion`.
+5. Esperar estado `ready`.
+6. Usar comandos sugeridos o escribir ordenes.
+7. Abrir RViz2/Gazebo desde la propia web si no se abrieron.
+8. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
+
+Para laboratorio:
+
+1. Entrar en `Usar robot real`.
+2. Confirmar interfaz de red.
+3. Mantener preflight activado.
+4. Iniciar `Go2 seguro`.
+5. Validar camara/topics/rosbag antes de cualquier fase de movimiento.

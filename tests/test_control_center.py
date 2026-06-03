@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from control_center.app import create_app  # noqa: E402
+from control_center.supervisor import ControlCenterSupervisor  # noqa: E402
+
+
+class InstantPopen:
+    pid = 43210
+
+    def __init__(self, command: list[str], **_: Any) -> None:
+        self.command = command
+
+    def wait(self) -> int:
+        return 0
+
+
+def build_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "ros2_ws").mkdir(parents=True)
+    return repo
+
+
+def fake_runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(command, 0, "", "")
+
+
+def build_supervisor(tmp_path: Path) -> ControlCenterSupervisor:
+    return ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+    )
+
+
+def wait_for_status(supervisor: ControlCenterSupervisor, status: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        state = supervisor.state()
+        if state["status"] == status:
+            return state
+        time.sleep(0.02)
+    return supervisor.state()
+
+
+def test_simulation_command_is_allowlisted(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    command = supervisor.build_simulation_command("lab_semantic", "mock", visualizers=False)
+
+    assert command == [
+        "bash",
+        "scripts/run_voice_nav2_demo.sh",
+        "--backend",
+        "mock",
+        "--scenario",
+        "lab_semantic",
+        "--no-browser",
+        "--headless",
+    ]
+
+
+def test_simulation_command_rejects_unknown_scenario(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    with pytest.raises(ValueError, match="Escenario no soportado"):
+        supervisor.build_simulation_command("robot_real_total", "mock", visualizers=True)
+
+
+def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    state = supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+
+    assert state["mode"] == "SIMULATION"
+    assert state["operation"] == "starting"
+    final_state = wait_for_status(supervisor, "ready")
+    assert final_state["operation"] == "running"
+    assert final_state["scenario"] == "lab_basic"
+
+
+def test_real_safe_cannot_start_while_simulation_is_active(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+    wait_for_status(supervisor, "ready")
+
+    with pytest.raises(RuntimeError, match="runtime activo"):
+        supervisor.start_real_safe("mock", "enp2s0", visualizers=False)
+
+
+def test_open_tool_rejects_unknown_id(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    with pytest.raises(ValueError, match="Herramienta no permitida"):
+        supervisor.open_tool("shell_libre")
+
+
+def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    result = supervisor.run_test("doctor_bootstrap_ready")
+
+    assert result["status"] == "PASS"
+    assert result["test"] == "doctor_bootstrap_ready"
+
+
+def test_control_center_api_exposes_state_and_validates_payload(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    state = client.get("/api/control/state")
+    assert state.status_code == 200
+    assert state.json()["mode"] == "IDLE"
+
+    bad = client.post(
+        "/api/control/start-simulation",
+        json={"scenario": "nope", "backend": "mock", "visualizers": False},
+    )
+    assert bad.status_code == 409
+
+    good = client.post(
+        "/api/control/start-simulation",
+        json={"scenario": "lab_basic", "backend": "mock", "visualizers": False},
+    )
+    assert good.status_code == 200
+    assert good.json()["mode"] == "SIMULATION"

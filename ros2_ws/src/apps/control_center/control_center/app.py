@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .supervisor import ControlCenterSupervisor
+
+
+class SimulationStartRequest(BaseModel):
+    scenario: str = "lab_semantic"
+    backend: str = "whisper"
+    visualizers: bool = True
+    rebuild_gateway: bool = False
+    force_stop_existing: bool = True
+
+
+class RealSafeStartRequest(BaseModel):
+    backend: str = "whisper"
+    interface: str = "enp2s0"
+    visualizers: bool = True
+    run_preflight: bool = True
+
+
+class OpenToolRequest(BaseModel):
+    tool: str
+
+
+class RunTestRequest(BaseModel):
+    test: str = Field(..., min_length=1)
+
+
+def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
+    resolved_supervisor = supervisor or ControlCenterSupervisor()
+    app = FastAPI(title="TFG Control Center", version="0.1.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    static_dir = Path(__file__).resolve().parent / "static"
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    @app.get("/")
+    async def root() -> FileResponse:
+        return FileResponse(static_dir / "control.html")
+
+    @app.get("/control")
+    async def control() -> FileResponse:
+        return FileResponse(static_dir / "control.html")
+
+    @app.get("/demo")
+    async def demo_alias() -> FileResponse:
+        return FileResponse(static_dir / "control.html")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> FileResponse:
+        return FileResponse(static_dir / "favicon.svg")
+
+    @app.get("/api/control/health")
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "repo_root": str(resolved_supervisor.repo_root),
+            "control_url": "http://127.0.0.1:8010/control",
+        }
+
+    @app.get("/api/control/state")
+    async def state() -> dict[str, Any]:
+        return resolved_supervisor.state()
+
+    @app.get("/api/control/events")
+    async def events(last_id: int = 0) -> StreamingResponse:
+        async def stream() -> Any:
+            cursor = last_id
+            while True:
+                new_events = resolved_supervisor.events_after(cursor)
+                for event in new_events:
+                    cursor = max(cursor, int(event["id"]))
+                    yield f"id: {event['id']}\ndata: {json.dumps(event)}\n\n"
+                await asyncio.sleep(1.0)
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.post("/api/control/start-simulation")
+    async def start_simulation(payload: SimulationStartRequest) -> dict[str, Any]:
+        try:
+            return resolved_supervisor.start_simulation(
+                scenario=payload.scenario,
+                backend=payload.backend,
+                visualizers=payload.visualizers,
+                rebuild_gateway=payload.rebuild_gateway,
+                force_stop_existing=payload.force_stop_existing,
+            )
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/control/start-real-safe")
+    async def start_real_safe(payload: RealSafeStartRequest) -> dict[str, Any]:
+        try:
+            return resolved_supervisor.start_real_safe(
+                backend=payload.backend,
+                interface=payload.interface,
+                visualizers=payload.visualizers,
+                run_preflight=payload.run_preflight,
+            )
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/control/stop")
+    async def stop() -> dict[str, Any]:
+        return resolved_supervisor.stop_runtime()
+
+    @app.post("/api/control/emergency-stop")
+    async def emergency_stop() -> dict[str, Any]:
+        return resolved_supervisor.emergency_stop()
+
+    @app.post("/api/control/open-tool")
+    async def open_tool(payload: OpenToolRequest) -> dict[str, Any]:
+        try:
+            return resolved_supervisor.open_tool(payload.tool)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/api/control/processes")
+    async def processes() -> dict[str, Any]:
+        return resolved_supervisor.process_snapshot()
+
+    @app.get("/api/control/logs")
+    async def logs() -> dict[str, Any]:
+        runs_dir = resolved_supervisor.runs_dir
+        entries = []
+        for path in sorted(runs_dir.glob("*"), reverse=True)[:30]:
+            if path.is_dir():
+                entries.append(
+                    {
+                        "run": path.name,
+                        "files": [
+                            {"name": file.name, "path": str(file)}
+                            for file in sorted(path.glob("*.log"))
+                        ],
+                    }
+                )
+        return {"runs": entries}
+
+    @app.post("/api/control/tests/run")
+    async def run_test(payload: RunTestRequest) -> dict[str, Any]:
+        try:
+            return resolved_supervisor.run_test(payload.test)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/control/evidence/export")
+    async def export_evidence() -> dict[str, Any]:
+        return resolved_supervisor.export_evidence()
+
+    return app
+
+
+app = create_app()

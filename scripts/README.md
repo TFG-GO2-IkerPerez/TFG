@@ -8,6 +8,7 @@ escritorio y smokes llaman a rutas como `scripts/run_voice_nav2_demo.sh`.
 
 Usar estos como comandos estables:
 
+- `tfg_control_center.sh`: entrada grafica principal para simulacion, robot real seguro y panel tecnico.
 - `tfg_ubuntu_workstation.sh`: orquestador caliente de workstation Ubuntu.
 - `run_voice_nav2_demo.sh`: demo HRI con voz/texto, Gazebo, Nav2 y RViz2.
 - `stop_voice_nav2_demo.sh`: parada ordenada de la demo de simulacion.
@@ -56,6 +57,19 @@ versionados:
 Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
 `lab_interaction` y `lab_stress`. El default estable sigue siendo
 `lab_semantic`.
+
+## Centro de Control
+
+El uso recomendado para presentacion y operacion diaria es:
+
+```bash
+./scripts/tfg_control_center.sh
+```
+
+Este lanzador abre `http://127.0.0.1:8010/control` y desde ahi se pueden iniciar
+simulaciones, abrir Gazebo/RViz2/rqt, activar modo Go2 seguro, lanzar doctors,
+consultar logs, parar procesos y generar evidencias. Los scripts existentes
+siguen siendo compatibles y pasan a funcionar como backend interno del Centro.
 
 ## Regla de layout
 

@@ -30,6 +30,7 @@ Esta carpeta contiene la documentacion publica y operativa vigente del TFG.
 - [33 Auditoria manual simulacion HRI](33_Auditoria_manual_simulacion_HRI.md): recorrido guiado para arrancar, observar y probar manualmente voz, Gazebo, RViz2, Nav2, seguridad y mocks sin robot fisico.
 - [34 Plan desarrollo final asistente HRI](34_Plan_desarrollo_final_asistente_HRI.md): fases completas hasta simulacion, Go2 seguro, micro-movimiento, navegacion real, vision, D1 y perfil full-lab.
 - [35 Baseline y regresion HRI](35_Baseline_y_regresion_HRI.md): base estable sin robot, checklist rapida, smokes profundos y politica de no mezclar simulacion con robot real.
+- [36 Centro de Control TFG](36_Centro_Control_TFG.md): entrada grafica unica para simulacion, robot real seguro, visualizadores nativos, panel tecnico y evidencias.
 
 ## Entrega y defensa
 
