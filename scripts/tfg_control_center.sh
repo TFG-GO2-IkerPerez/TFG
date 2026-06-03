@@ -153,11 +153,79 @@ open_url() {
   fi
 }
 
+preflight_host() {
+  echo
+  echo "[TFG] Preflight host nativo"
+  if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+    echo "[PASS] Sesion grafica detectada: DISPLAY=${DISPLAY:-<unset>} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>}"
+  else
+    echo "[WARN] Sin DISPLAY/WAYLAND_DISPLAY: la web arrancara, pero no se abriran ventanas nativas por SSH."
+  fi
+
+  if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":${port} "; then
+    echo "[WARN] Puerto ${port} ocupado. Si no responde health, libera el proceso antes de arrancar."
+  else
+    echo "[PASS] Puerto ${port} libre o no listado como ocupado."
+  fi
+
+  if command -v docker >/dev/null 2>&1; then
+    if docker info >/dev/null 2>&1; then
+      echo "[PASS] Docker responde."
+    else
+      echo "[WARN] Docker instalado pero daemon no responde."
+    fi
+  else
+    echo "[WARN] Docker no encontrado."
+  fi
+
+  if bash -lc "cd '$repo_root'; source scripts/source_ros_env.sh >/dev/null 2>&1 && command -v ros2 >/dev/null 2>&1"; then
+    echo "[PASS] ROS2 disponible tras source_ros_env.sh."
+  else
+    echo "[WARN] ROS2 no disponible en el entorno actual."
+  fi
+
+  if [[ "${RMW_IMPLEMENTATION:-}" == "rmw_cyclonedds_cpp" ]]; then
+    echo "[PASS] RMW_IMPLEMENTATION=rmw_cyclonedds_cpp."
+  else
+    echo "[WARN] RMW_IMPLEMENTATION actual: ${RMW_IMPLEMENTATION:-<unset>}. El Centro aplicara los scripts de entorno al lanzar flujos."
+  fi
+
+  if [[ -n "${CYCLONEDDS_URI:-}" ]]; then
+    echo "[PASS] CYCLONEDDS_URI=${CYCLONEDDS_URI}"
+  else
+    echo "[INFO] CYCLONEDDS_URI no fijado globalmente; los scripts de Go2/simulacion configuran su perfil cuando procede."
+  fi
+
+  if command -v glxinfo >/dev/null 2>&1; then
+    renderer="$(timeout 4 glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ {print $2; exit}' || true)"
+    if [[ -n "$renderer" ]]; then
+      echo "[PASS] Renderer OpenGL: $renderer"
+    else
+      echo "[WARN] glxinfo existe pero no devolvio renderer; puede ser normal por SSH."
+    fi
+  elif command -v nvidia-smi >/dev/null 2>&1; then
+    echo "[PASS] NVIDIA visible: $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n1)"
+  else
+    echo "[INFO] Sin glxinfo/nvidia-smi en este contexto; revisa desde Panel tecnico si hace falta."
+  fi
+
+  if command -v pactl >/dev/null 2>&1 && pactl info >/dev/null 2>&1; then
+    echo "[PASS] Audio Pulse/PipeWire disponible."
+  elif command -v wpctl >/dev/null 2>&1 && wpctl status >/dev/null 2>&1; then
+    echo "[PASS] Audio WirePlumber disponible."
+  else
+    echo "[WARN] Audio no verificado en este contexto; el microfono se valida desde la web."
+  fi
+  echo
+}
+
 if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; then
   echo "[PASS] Centro de Control ya activo: $url"
   open_url
   exit 0
 fi
+
+preflight_host
 
 ensure_python_runtime || {
   echo "[FAIL] No se puede arrancar el Centro de Control en host nativo." >&2
