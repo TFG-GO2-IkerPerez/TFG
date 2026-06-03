@@ -111,6 +111,15 @@ for key in ("git", "docker", "ros", "environment"):
 PY
 log "Diagnostico OK"
 
+curl -fsS "$api_base/contracts" >"$log_dir/contracts_initial.json"
+python3 - "$log_dir/contracts_initial.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+for key in ("action_contract", "runtime_contract", "go2_real_adapter_contract", "hri_contract_audit"):
+    assert key in d["contracts"], key
+PY
+log "Contratos iniciales OK"
+
 post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"0","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
 python3 - "$log_dir/runtime_config.json" <<'PY'
 import json, sys
@@ -139,7 +148,9 @@ python3 - "$log_dir/evidence.json" <<'PY'
 import json, os, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 zip_path = d.get("zip")
+contracts_path = os.path.join(d.get("directory", ""), "contracts.json")
 assert zip_path and os.path.exists(zip_path), zip_path
+assert os.path.exists(contracts_path), contracts_path
 PY
 log "Evidencia OK"
 
@@ -163,6 +174,16 @@ for index in $(seq 1 150); do
 done
 [[ "$ready" == "yes" ]] || fail "La simulacion no llego a ready/running."
 log "Start simulation OK"
+
+curl -fsS "$api_base/contracts" >"$log_dir/contracts_runtime.json"
+python3 - "$log_dir/contracts_runtime.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+action = d["contracts"]["action_contract"]
+assert action["available"] is True, action
+assert d["summary"]["actions"] > 0, d["summary"]
+PY
+log "Contratos runtime OK"
 
 post_json "rosbag/start" '{"preset":"simulation_core","label":"control-center-smoke"}' "$log_dir/rosbag_start.json"
 sleep 4
