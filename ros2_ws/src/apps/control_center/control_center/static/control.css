@@ -276,6 +276,188 @@ select {
   margin-bottom: 12px;
 }
 
+.hri-console {
+  background: linear-gradient(180deg, #fbfcfc 0%, #f3f7f6 100%);
+}
+
+.voice-workspace {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr);
+  gap: 18px;
+  align-items: stretch;
+  margin: 14px 0;
+}
+
+.microphone-zone {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 280px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101412;
+  color: #e9f4f0;
+  text-align: center;
+}
+
+.microphone-zone p {
+  max-width: 340px;
+  margin: 0;
+  color: #c6d7d1;
+}
+
+.microphone-zone .check-line {
+  width: 100%;
+  max-width: 360px;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e9f4f0;
+}
+
+.record-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  width: min(220px, 70vw);
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #16a195, #0d766e 62%, #064b47);
+  color: white;
+  box-shadow: 0 22px 60px rgba(13, 118, 110, 0.38);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.record-orb::before,
+.record-orb::after {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+}
+
+.record-orb::after {
+  inset: -8px;
+  border-color: rgba(255, 255, 255, 0.12);
+  opacity: 0;
+}
+
+.record-orb.is-recording {
+  background: radial-gradient(circle at 50% 35%, #f25555, #c92525 62%, #7d1515);
+}
+
+.record-orb.is-recording::after {
+  animation: pulse-ring 1.15s ease-out infinite;
+}
+
+.record-icon {
+  width: 42px;
+  height: 62px;
+  border-radius: 24px;
+  background: #ffffff;
+  position: relative;
+}
+
+.record-icon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -20px;
+  width: 54px;
+  height: 28px;
+  transform: translateX(-50%);
+  border: 5px solid #ffffff;
+  border-top: 0;
+  border-radius: 0 0 32px 32px;
+}
+
+.record-orb strong {
+  z-index: 1;
+  max-width: 150px;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+}
+
+.conversation-zone {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.robot-reply {
+  min-height: 128px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+
+.robot-reply span,
+.interpretation-grid span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.robot-reply p {
+  margin-bottom: 12px;
+  font-size: 1.15rem;
+  line-height: 1.45;
+}
+
+.interpretation-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.interpretation-grid article {
+  min-height: 94px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+
+.interpretation-grid strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.execution-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #eef6f4;
+}
+
+.execution-bar span {
+  color: var(--muted);
+  font-weight: 700;
+}
+
 .tool-grid button,
 .quick-grid button {
   min-height: 38px;
@@ -344,7 +526,9 @@ select {
   .topbar,
   .home-grid,
   .form-grid,
-  .technical-grid {
+  .technical-grid,
+  .voice-workspace,
+  .interpretation-grid {
     grid-template-columns: 1fr;
   }
 

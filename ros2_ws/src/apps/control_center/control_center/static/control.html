@@ -80,23 +80,76 @@
           </label>
         </div>
 
-        <section class="panel">
+        <section class="panel hri-console" aria-labelledby="hri-title">
           <div class="panel-heading">
-            <h3>Orden al robot simulado</h3>
-            <a href="http://127.0.0.1:8000/demo" target="_blank" rel="noreferrer">Abrir consola HRI completa</a>
+            <div>
+              <h3 id="hri-title">Consola de voz HRI</h3>
+              <span>Habla, revisa lo entendido y confirma antes de tocar ROS.</span>
+            </div>
+            <a href="http://127.0.0.1:8000/demo" target="_blank" rel="noreferrer">Consola HRI avanzada</a>
           </div>
-          <form id="text-command-form" class="command-form">
-            <input id="text-command" type="text" autocomplete="off" placeholder="Ejemplo: robot, ve a la estacion de carga">
-            <button class="button primary" type="submit">Enviar</button>
-          </form>
-          <div class="quick-grid" aria-label="Comandos sugeridos">
-            <button type="button" data-command="robot, estado">Estado</button>
-            <button type="button" data-command="robot, ve a la estacion de carga">Ir a carga</button>
-            <button type="button" data-command="robot, inspecciona el marcador 23">Inspeccionar 23</button>
-            <button type="button" data-command="robot, patrulla las zonas peligrosas">Patrulla</button>
-            <button type="button" data-command="robot, aborta emergencia a zona segura">Abortar seguro</button>
-            <button type="button" data-command="robot para">Stop</button>
+
+          <div class="voice-workspace">
+            <div class="microphone-zone">
+              <button id="record-button" class="record-orb" type="button" aria-label="Mantener para grabar orden">
+                <span class="record-icon"></span>
+                <strong>Mantener para hablar</strong>
+              </button>
+              <p id="recording-status">Pulsa y habla. El audio se previsualiza antes de ejecutar.</p>
+              <label class="check-line">
+                <input id="assistant-speech-check" type="checkbox" checked>
+                <span>Reproducir respuesta del robot por altavoz</span>
+              </label>
+            </div>
+
+            <div class="conversation-zone">
+              <div class="robot-reply">
+                <span>Respuesta del robot</span>
+                <p id="robot-response">Esperando la primera orden.</p>
+                <button id="repeat-response-button" class="button secondary small" type="button">Repetir voz</button>
+              </div>
+
+              <form id="text-command-form" class="command-form">
+                <input id="text-command" type="text" autocomplete="off" placeholder="Ejemplo: robot, ve a la estacion de carga">
+                <button class="button primary" type="submit">Previsualizar</button>
+              </form>
+
+              <div class="quick-grid" aria-label="Comandos sugeridos">
+                <button type="button" data-command="robot, estado">Estado</button>
+                <button type="button" data-command="robot, ve a la estacion de carga">Ir a carga</button>
+                <button type="button" data-command="robot, inspecciona el marcador 23">Inspeccionar 23</button>
+                <button type="button" data-command="robot, busca la pelota naranja">Buscar pelota</button>
+                <button type="button" data-command="robot, patrulla las zonas peligrosas">Patrulla</button>
+                <button type="button" data-command="robot para">Stop</button>
+              </div>
+            </div>
           </div>
+
+          <div class="interpretation-grid">
+            <article>
+              <span>Texto reconocido</span>
+              <strong id="transcript-value">Sin entrada.</strong>
+            </article>
+            <article>
+              <span>Intencion</span>
+              <strong id="intent-value">-</strong>
+            </article>
+            <article>
+              <span>Seguridad</span>
+              <strong id="safety-value">-</strong>
+            </article>
+            <article>
+              <span>Candidato ROS</span>
+              <strong id="candidate-value">Sin candidato.</strong>
+            </article>
+          </div>
+
+          <div class="execution-bar">
+            <button id="execute-candidate-button" class="button primary" type="button" disabled>Ejecutar orden confirmada</button>
+            <button id="abort-safe-button" class="button secondary" type="button">Abortar a zona segura</button>
+            <span id="execution-status">Sin ejecucion pendiente.</span>
+          </div>
+
           <pre id="command-result" class="output-box">Esperando orden.</pre>
         </section>
 

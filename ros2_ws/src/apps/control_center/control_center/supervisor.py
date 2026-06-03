@@ -330,9 +330,11 @@ class ControlCenterSupervisor:
         with self.operation_lock():
             state = self._read_state()
             if state.get("mode") != "IDLE":
-                if not force_stop_existing or state.get("mode") != "SIMULATION":
+                if not force_stop_existing:
                     raise RuntimeError("Hay un runtime activo. Paralo antes de cambiar de modo.")
-                self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], "stop_before_simulation", 90)
+                errors = self._teardown_active_runtime(state, "transition_to_simulation")
+                if errors:
+                    raise RuntimeError("No se pudo limpiar el runtime anterior: " + "; ".join(errors))
             run_id = f"sim-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
             run_dir = self.runs_dir / run_id
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -363,12 +365,17 @@ class ControlCenterSupervisor:
         interface: str = "enp2s0",
         visualizers: bool = True,
         run_preflight: bool = True,
+        force_stop_existing: bool = True,
     ) -> dict[str, Any]:
         command = self.build_real_safe_command(backend, interface, visualizers, run_preflight)
         with self.operation_lock():
             state = self._read_state()
             if state.get("mode") != "IDLE":
-                raise RuntimeError("Hay un runtime activo. Paralo antes de iniciar robot real.")
+                if not force_stop_existing:
+                    raise RuntimeError("Hay un runtime activo. Paralo antes de iniciar robot real.")
+                errors = self._teardown_active_runtime(state, "transition_to_go2_safe")
+                if errors:
+                    raise RuntimeError("No se pudo limpiar el runtime anterior: " + "; ".join(errors))
             run_id = f"go2-safe-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
             run_dir = self.runs_dir / run_id
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -420,13 +427,7 @@ class ControlCenterSupervisor:
             mode = state.get("mode")
             self._set_state(operation="stopping", status="stopping")
             self.emit("warn", "Parando runtime activo.", {"mode": mode})
-            errors: list[str] = []
-            if mode == "SIMULATION":
-                errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], "stop_simulation", 120))
-            elif str(mode).startswith("HARDWARE"):
-                errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], "stop_go2_safe", 120))
-            else:
-                self.emit("info", "No habia runtime activo.")
+            errors = self._teardown_active_runtime(state, "manual_stop")
             if errors:
                 state = self._set_state(operation="error", status="error", last_error="; ".join(errors))
             else:
@@ -581,6 +582,37 @@ class ControlCenterSupervisor:
             return [f"{name}: rc={result.returncode}"]
         self.emit("pass", f"{name} completado.", {"log": str(log_file)})
         return []
+
+    def _teardown_active_runtime(self, state: dict[str, Any], reason: str) -> list[str]:
+        mode = str(state.get("mode") or "IDLE")
+        if mode == "IDLE":
+            self.emit("info", "No habia runtime activo.", {"reason": reason})
+            return []
+        self.emit("warn", "Teardown transaccional iniciado.", {"reason": reason, "previous_mode": mode})
+        errors: list[str] = []
+        if mode == "SIMULATION":
+            self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], f"{reason}_emergency_stop", 30)
+            errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_simulation", 120))
+        elif mode.startswith("HARDWARE"):
+            errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_go2_safe", 120))
+            errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_sim_residual", 90))
+        else:
+            errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_unknown_sim", 90))
+            errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_unknown_go2", 90))
+        if command_exists("docker"):
+            errors.extend(
+                self._run_fixed_command(
+                    ["docker", "compose", "-f", "compose/compose.yaml", "down"],
+                    f"{reason}_docker_down",
+                    90,
+                )
+            )
+        if command_exists("ros2"):
+            self._run_fixed_command(["bash", "-lc", "source scripts/source_ros_env.sh && ros2 daemon stop"], f"{reason}_ros_daemon_stop", 30)
+        if not errors:
+            self._write_state(self._default_state())
+            self.emit("pass", "Teardown transaccional completado.", {"reason": reason})
+        return errors
 
     def display_status(self) -> dict[str, Any]:
         env = {

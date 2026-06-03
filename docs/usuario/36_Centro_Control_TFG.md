@@ -43,6 +43,18 @@ Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
 Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
 ordenes sugeridas y acceso a la consola HRI completa.
 
+La consola integrada permite:
+
+- grabar audio manteniendo pulsado el boton de microfono;
+- ver el texto reconocido antes de ejecutar;
+- ver intencion, seguridad y candidato ROS;
+- escuchar y leer la respuesta del robot;
+- confirmar explicitamente la ejecucion.
+
+Los comandos sugeridos no ejecutan directamente acciones normales: primero se
+previsualizan y solo pasan al runtime tras pulsar `Ejecutar orden confirmada`.
+La parada y el aborto siguen siendo acciones prioritarias.
+
 ### Robot real seguro
 
 Uso presencial en laboratorio.
@@ -60,6 +72,11 @@ El modo inicial es `HARDWARE_SAFE_LAB`:
 
 Los micro-movimientos y navegacion real quedan preparados como modos separados,
 pero no se activan desde el arranque seguro.
+
+Si hay una simulacion activa y se inicia robot real seguro, el Centro ejecuta
+teardown transaccional: intenta parada logica, cierra Gazebo/RViz2/Nav2/gateway
+y limpia Docker/ROS antes de configurar el perfil de laboratorio. La transicion
+inversa tambien pasa por limpieza; no se mezclan dominios ni procesos.
 
 ### Panel tecnico
 
@@ -107,6 +124,8 @@ salida de smokes.
 6. Usar comandos sugeridos o escribir ordenes.
 7. Abrir RViz2/Gazebo desde la propia web si no se abrieron.
 8. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
+9. Para cambiar de escenario o pasar a robot real, usar la propia web; no hace
+   falta cerrar procesos manualmente.
 
 Para laboratorio:
 

@@ -27,6 +27,7 @@ class RealSafeStartRequest(BaseModel):
     interface: str = "enp2s0"
     visualizers: bool = True
     run_preflight: bool = True
+    force_stop_existing: bool = True
 
 
 class OpenToolRequest(BaseModel):
@@ -112,6 +113,7 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
                 interface=payload.interface,
                 visualizers=payload.visualizers,
                 run_preflight=payload.run_preflight,
+                force_stop_existing=payload.force_stop_existing,
             )
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -89,13 +89,31 @@ def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
     assert final_state["scenario"] == "lab_basic"
 
 
-def test_real_safe_cannot_start_while_simulation_is_active(tmp_path: Path) -> None:
+def test_real_safe_transition_stops_simulation_first(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = build_supervisor(tmp_path)
+    supervisor._runner = runner
+    supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+    wait_for_status(supervisor, "ready")
+
+    state = supervisor.start_real_safe("mock", "enp2s0", visualizers=False)
+
+    assert state["mode"] == "HARDWARE_SAFE_LAB"
+    assert ["bash", "scripts/stop_voice_nav2_demo.sh"] in calls
+
+
+def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.start_simulation("lab_basic", "mock", visualizers=False)
     wait_for_status(supervisor, "ready")
 
     with pytest.raises(RuntimeError, match="runtime activo"):
-        supervisor.start_real_safe("mock", "enp2s0", visualizers=False)
+        supervisor.start_real_safe("mock", "enp2s0", visualizers=False, force_stop_existing=False)
 
 
 def test_open_tool_rejects_unknown_id(tmp_path: Path) -> None:

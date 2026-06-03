@@ -27,8 +27,34 @@ const testsGrid = document.getElementById("tests-grid");
 const displayMessage = document.getElementById("display-message");
 const exportEvidenceButton = document.getElementById("export-evidence-button");
 const openLogsButton = document.getElementById("open-logs-button");
+const recordButton = document.getElementById("record-button");
+const recordingStatus = document.getElementById("recording-status");
+const robotResponse = document.getElementById("robot-response");
+const assistantSpeechCheck = document.getElementById("assistant-speech-check");
+const repeatResponseButton = document.getElementById("repeat-response-button");
+const transcriptValue = document.getElementById("transcript-value");
+const intentValue = document.getElementById("intent-value");
+const safetyValue = document.getElementById("safety-value");
+const candidateValue = document.getElementById("candidate-value");
+const executeCandidateButton = document.getElementById("execute-candidate-button");
+const abortSafeButton = document.getElementById("abort-safe-button");
+const executionStatus = document.getElementById("execution-status");
 
 let currentState = null;
+let mediaRecorder = null;
+let audioChunks = [];
+let hriBusy = false;
+let candidateCommandText = "";
+let dialogueSessionId = `control-${Date.now().toString(36)}`;
+let lastRobotResponse = "";
+let currentAudio = null;
+const gatewayBase = "http://127.0.0.1:8000";
+const preferredMimeTypes = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/ogg;codecs=opus",
+  "audio/ogg",
+];
 
 function showView(name) {
   document.querySelectorAll(".mode-card").forEach((button) => {
@@ -52,6 +78,27 @@ function formatJson(data) {
   return JSON.stringify(data, null, 2);
 }
 
+function formatToken(value) {
+  return value ? String(value).replace(/_/g, " ") : "-";
+}
+
+function selectRecorderMimeType() {
+  if (!window.MediaRecorder?.isTypeSupported) {
+    return "";
+  }
+  return preferredMimeTypes.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+function extensionForMimeType(mimeType) {
+  if (mimeType.includes("ogg")) {
+    return "ogg";
+  }
+  if (mimeType.includes("wav")) {
+    return "wav";
+  }
+  return "webm";
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -60,6 +107,16 @@ async function api(path, options = {}) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(payload.detail || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+async function gatewayJson(path, options = {}) {
+  const response = await fetch(`${gatewayBase}${path}`, options);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = typeof payload.detail === "object" ? JSON.stringify(payload.detail) : payload.detail;
+    throw new Error(detail || payload.error || `HTTP ${response.status}`);
   }
   return payload;
 }
@@ -153,6 +210,7 @@ async function startRealSafe() {
         interface: go2Interface.value.trim() || "enp2s0",
         visualizers: realVisualizersCheck.checked,
         run_preflight: realPreflightCheck.checked,
+        force_stop_existing: true,
       }),
     });
     commandResult.textContent = formatJson(result);
@@ -197,21 +255,323 @@ async function openTool(tool) {
   }
 }
 
-async function sendTextCommand(text) {
-  commandResult.textContent = "Enviando orden al gateway de voz...";
+function setHriBusy(value) {
+  hriBusy = value;
+  recordButton.disabled = value;
+  executeCandidateButton.disabled = value || !candidateCommandText;
+}
+
+function resetCandidate() {
+  candidateCommandText = "";
+  candidateValue.textContent = "Sin candidato.";
+  executeCandidateButton.disabled = true;
+}
+
+function summarizeSafety(payload) {
+  const safety = payload.safety || payload.outcome?.safety || {};
+  if (safety.allowed === false) {
+    return safety.reason || "Bloqueado por seguridad.";
+  }
+  if (payload.preview?.requires_confirmation || safety.requires_confirmation) {
+    return "Requiere confirmacion humana.";
+  }
+  if (safety.safety_level) {
+    return formatToken(safety.safety_level);
+  }
+  return "Validacion correcta.";
+}
+
+function isGatewayAvailable() {
+  return Boolean(currentState?.gateway?.available);
+}
+
+function requireGatewayForHri() {
+  if (isGatewayAvailable()) {
+    return true;
+  }
+  resetCandidate();
+  recordingStatus.textContent = "Gateway de voz parado. Lanza simulacion o modo Go2 seguro primero.";
+  commandResult.textContent = "El Centro esta activo, pero el gateway HRI de voz todavia no responde en http://127.0.0.1:8000.";
+  setRobotResponse("Primero necesito que lances una simulacion o el modo Go2 seguro para activar el gateway de voz.");
+  return false;
+}
+
+function updateHriPreview(payload, dialogue = null) {
+  const transcript = payload.transcription?.transcript || dialogue?.input_text || "Sin transcripcion.";
+  const command = payload.command || {};
+  transcriptValue.textContent = transcript;
+  intentValue.textContent = formatToken(command.action || dialogue?.semantic_frame?.intent_type);
+  safetyValue.textContent = dialogue?.safety_lock
+    ? `Bloqueo: ${formatToken(dialogue.safety_lock)}`
+    : summarizeSafety(payload);
+  commandResult.textContent = formatJson(dialogue ? { preview: payload, dialogue } : payload);
+  if (dialogue?.spoken_response) {
+    setRobotResponse(dialogue.spoken_response);
+  }
+  if (dialogue?.blocked) {
+    resetCandidate();
+    executionStatus.textContent = dialogue.spoken_response || "Orden bloqueada por el grafo HRI.";
+    return;
+  }
+  if (dialogue?.execution_ready && dialogue?.candidate_command_text) {
+    candidateCommandText = dialogue.candidate_command_text;
+    candidateValue.textContent = candidateCommandText;
+    executeCandidateButton.disabled = false;
+    executionStatus.textContent = "Candidato listo. Confirma para ejecutar.";
+    return;
+  }
+  resetCandidate();
+  executionStatus.textContent = "Respuesta conversacional sin accion ROS pendiente.";
+}
+
+function setRobotResponse(text) {
+  const clean = String(text || "").trim() || "Sin respuesta del robot.";
+  lastRobotResponse = clean;
+  robotResponse.textContent = clean;
+  speakRobotResponse(clean);
+}
+
+async function speakRobotResponse(text, force = false) {
+  const clean = String(text || "").trim();
+  if (!clean || (!assistantSpeechCheck.checked && !force)) {
+    return;
+  }
+  if (isGatewayAvailable()) {
+    try {
+      const payload = await gatewayJson("/api/tts/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean }),
+      });
+      if (payload.audio_url) {
+        if (currentAudio) {
+          currentAudio.pause();
+        }
+        currentAudio = new Audio(`${gatewayBase}${payload.audio_url}`);
+        await currentAudio.play();
+        return;
+      }
+    } catch {
+      /* Browser TTS fallback below. */
+    }
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = "es-ES";
+    utterance.rate = 0.96;
+    window.speechSynthesis.speak(utterance);
+  }
+}
+
+async function previewDialogue(text) {
+  return gatewayJson("/api/dialogue-turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text,
+      session_id: dialogueSessionId,
+      source: "control_center",
+    }),
+  });
+}
+
+async function previewTextCommand(text) {
+  const clean = text.trim();
+  if (!clean || hriBusy) {
+    return;
+  }
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  setHriBusy(true);
+  resetCandidate();
+  recordingStatus.textContent = "Interpretando texto...";
+  executionStatus.textContent = "Previsualizando antes de ejecutar.";
   try {
-    const response = await fetch("http://127.0.0.1:8000/api/text-command", {
+    const payload = await gatewayJson("/api/preview-command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, auto_confirm: false }),
+      body: JSON.stringify({ text: clean, source: "control_center_preview" }),
     });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(payload.detail || `HTTP ${response.status}`);
-    }
-    commandResult.textContent = formatJson(payload);
+    const dialogue = await previewDialogue(clean).catch((error) => ({
+      error: error.message,
+      spoken_response: `No puedo completar el dialogo ahora: ${error.message}`,
+      blocked: true,
+    }));
+    updateHriPreview(payload, dialogue);
+    recordingStatus.textContent = "Revisa lo entendido y confirma si es correcto.";
   } catch (error) {
+    resetCandidate();
+    recordingStatus.textContent = `Error: ${error.message}`;
     commandResult.textContent = `Gateway de voz no disponible o rechazo la orden: ${error.message}`;
+    setRobotResponse("No he podido procesar la orden. Revisa que el gateway de voz este activo.");
+  } finally {
+    setHriBusy(false);
+  }
+}
+
+async function previewAudio(blob) {
+  if (hriBusy) {
+    return;
+  }
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  const formData = new FormData();
+  const extension = extensionForMimeType(blob.type || "audio/webm");
+  formData.append("audio", blob, `control-center-command.${extension}`);
+  setHriBusy(true);
+  resetCandidate();
+  recordingStatus.textContent = `Transcribiendo audio (${Math.round(blob.size / 1024)} KB)...`;
+  try {
+    const payload = await gatewayJson("/api/audio-preview", {
+      method: "POST",
+      body: formData,
+    });
+    const transcript = payload.transcription?.transcript || "";
+    const dialogue = transcript
+      ? await previewDialogue(transcript).catch((error) => ({
+        error: error.message,
+        spoken_response: `He transcrito el audio, pero no puedo completar el dialogo: ${error.message}`,
+        blocked: true,
+      }))
+      : null;
+    updateHriPreview(payload, dialogue);
+    recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
+  } catch (error) {
+    resetCandidate();
+    recordingStatus.textContent = `Error audio: ${error.message}`;
+    commandResult.textContent = `No se pudo procesar el audio: ${error.message}`;
+    setRobotResponse("No he podido transcribir el audio. Puedes escribir la orden en el campo de texto.");
+  } finally {
+    setHriBusy(false);
+  }
+}
+
+async function executeCandidate() {
+  if (!candidateCommandText || hriBusy) {
+    return;
+  }
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  setHriBusy(true);
+  executionStatus.textContent = "Ejecutando candidato confirmado...";
+  try {
+    const payload = await gatewayJson("/api/dialogue-execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: dialogueSessionId,
+        expected_command_text: candidateCommandText,
+        explicit_confirm: true,
+        source: "control_center_confirmed",
+      }),
+    });
+    commandResult.textContent = formatJson(payload);
+    const outcome = payload.execution?.outcome || {};
+    executionStatus.textContent = outcome.executed
+      ? "Ejecutado. Mira Gazebo/RViz2 para ver el resultado."
+      : outcome.message || "No ejecutado.";
+    const dialogueState = payload.dialogue_state || {};
+    setRobotResponse(dialogueState.spoken_response || "Accion procesada. Estoy listo para la siguiente orden.");
+    resetCandidate();
+    await refreshState();
+  } catch (error) {
+    executionStatus.textContent = `Error ejecucion: ${error.message}`;
+    commandResult.textContent = `ERROR: ${error.message}`;
+    setRobotResponse("No he ejecutado la accion porque el runtime no ha confirmado seguridad.");
+  } finally {
+    setHriBusy(false);
+  }
+}
+
+async function executeImmediateText(text, label) {
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  setHriBusy(true);
+  executionStatus.textContent = label || "Ejecutando orden prioritaria...";
+  try {
+    const payload = await gatewayJson("/api/text-command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        auto_confirm: true,
+        confirmation_count: 1,
+        source: "control_center_priority",
+      }),
+    });
+    commandResult.textContent = formatJson(payload);
+    updateHriPreview({
+      transcription: payload.transcription,
+      command: payload.command,
+      outcome: payload.outcome,
+    });
+    executionStatus.textContent = payload.outcome?.executed ? "Orden prioritaria enviada." : payload.outcome?.message || "Orden prioritaria procesada.";
+  } catch (error) {
+    commandResult.textContent = `ERROR: ${error.message}`;
+    executionStatus.textContent = `Error prioridad: ${error.message}`;
+  } finally {
+    setHriBusy(false);
+  }
+}
+
+async function ensureRecorder() {
+  if (mediaRecorder) {
+    return mediaRecorder;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("El navegador no permite capturar microfono.");
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+  const mimeType = selectRecorderMimeType();
+  mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  mediaRecorder.addEventListener("dataavailable", (event) => {
+    if (event.data.size > 0) {
+      audioChunks.push(event.data);
+    }
+  });
+  mediaRecorder.addEventListener("stop", async () => {
+    const type = mediaRecorder.mimeType || audioChunks[0]?.type || "audio/webm";
+    const blob = new Blob(audioChunks, { type });
+    audioChunks = [];
+    recordButton.classList.remove("is-recording");
+    await previewAudio(blob);
+  });
+  return mediaRecorder;
+}
+
+async function startRecording() {
+  if (hriBusy) {
+    return;
+  }
+  try {
+    const recorder = await ensureRecorder();
+    if (recorder.state === "inactive") {
+      audioChunks = [];
+      recorder.start();
+      recordButton.classList.add("is-recording");
+      recordingStatus.textContent = "Grabando... suelta para interpretar.";
+    }
+  } catch (error) {
+    recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
+    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.");
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    recordingStatus.textContent = "Audio capturado. Interpretando...";
+    mediaRecorder.stop();
   }
 }
 
@@ -262,7 +622,7 @@ document.querySelectorAll("[data-tool]").forEach((button) => {
 document.querySelectorAll("[data-command]").forEach((button) => {
   button.addEventListener("click", () => {
     textCommand.value = button.dataset.command;
-    sendTextCommand(button.dataset.command);
+    previewTextCommand(button.dataset.command);
   });
 });
 
@@ -270,7 +630,7 @@ textCommandForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = textCommand.value.trim();
   if (text) {
-    sendTextCommand(text);
+    previewTextCommand(text);
   }
 });
 
@@ -281,6 +641,20 @@ stopButton.addEventListener("click", stopRuntime);
 emergencyButton.addEventListener("click", emergencyStop);
 exportEvidenceButton.addEventListener("click", exportEvidence);
 openLogsButton.addEventListener("click", () => openTool("logs"));
+executeCandidateButton.addEventListener("click", executeCandidate);
+abortSafeButton.addEventListener("click", () => executeImmediateText("robot, aborta emergencia a zona segura", "Abortando a zona segura..."));
+repeatResponseButton.addEventListener("click", () => speakRobotResponse(lastRobotResponse || robotResponse.textContent, true));
+recordButton.addEventListener("pointerdown", startRecording);
+recordButton.addEventListener("pointerup", stopRecording);
+recordButton.addEventListener("pointerleave", stopRecording);
+recordButton.addEventListener("touchstart", (event) => {
+  event.preventDefault();
+  startRecording();
+});
+recordButton.addEventListener("touchend", (event) => {
+  event.preventDefault();
+  stopRecording();
+});
 
 showView("simulation");
 connectEvents();
