@@ -139,6 +139,16 @@ Desde el panel tecnico se pueden marcar doctors/smokes para incluirlos en el
 paquete de evidencia. El Centro ejecuta solo los tests seleccionados y guarda
 tambien `diagnostics.json` con Git, Docker, ROS y entorno.
 
+El smoke oficial del Centro es:
+
+```bash
+./scripts/smoke_tfg_control_center.sh
+```
+
+Valida health/UI, diagnostico, fases reales, exportacion de evidencia,
+arranque de simulacion `lab_basic` en backend `mock`, parada por API y limpieza
+de procesos Gazebo/RViz/Nav2/control-center.
+
 ## Uso recomendado
 
 1. Ejecutar `./scripts/tfg_control_center.sh`.

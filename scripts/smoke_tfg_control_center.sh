@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+port="${TFG_CONTROL_CENTER_SMOKE_PORT:-18110}"
+host="127.0.0.1"
+base_url="http://${host}:${port}"
+api_base="${base_url}/api/control"
+timestamp="$(date +%Y%m%d-%H%M%S)"
+log_dir="$repo_root/var/control_center/smokes/$timestamp"
+mkdir -p "$log_dir"
+
+center_pid=""
+
+log() {
+  printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"
+}
+
+fail() {
+  log "FAIL: $*"
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || fail "Comando requerido no disponible: $1"
+}
+
+cleanup_residuals() {
+  pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|uvicorn.*control_center' 2>/dev/null || true
+}
+
+cleanup() {
+  log "Limpieza final del smoke"
+  curl -fsS -X POST "$api_base/stop" >"$log_dir/final_stop.json" 2>"$log_dir/final_stop.err" || true
+  if [[ -n "$center_pid" ]] && kill -0 "$center_pid" >/dev/null 2>&1; then
+    kill "$center_pid" >/dev/null 2>&1 || true
+    wait "$center_pid" >/dev/null 2>&1 || true
+  fi
+  cleanup_residuals
+}
+trap cleanup EXIT
+
+wait_http() {
+  local deadline=$((SECONDS + 70))
+  while (( SECONDS < deadline )); do
+    if curl -fsS "$api_base/health" >"$log_dir/health.json" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+json_get() {
+  local expression="$1"
+  python3 -c "import json,sys; d=json.load(sys.stdin); print($expression)"
+}
+
+post_json() {
+  local path="$1"
+  local payload="$2"
+  local out="$3"
+  curl -fsS -X POST -H 'Content-Type: application/json' -d "$payload" "$api_base/$path" >"$out"
+}
+
+require_cmd curl
+require_cmd python3
+require_cmd bash
+
+cd "$repo_root"
+
+if ss -ltn 2>/dev/null | grep -q ":${port} "; then
+  fail "Puerto $port ocupado. Exporta TFG_CONTROL_CENTER_SMOKE_PORT para usar otro."
+fi
+
+log "Smoke Centro de Control TFG"
+log "Puerto: $port"
+log "Logs: $log_dir"
+
+./scripts/tfg_control_center.sh --host "$host" --port "$port" --no-browser \
+  >"$log_dir/control_center.out.log" 2>"$log_dir/control_center.err.log" &
+center_pid="$!"
+
+wait_http || {
+  tail -n 80 "$log_dir/control_center.out.log" || true
+  tail -n 80 "$log_dir/control_center.err.log" || true
+  fail "El Centro de Control no respondio en $api_base/health"
+}
+log "Health OK"
+
+curl -fsS "$base_url/control" >"$log_dir/control.html"
+grep -q 'Centro de Control' "$log_dir/control.html" || fail "La UI no contiene titulo esperado."
+grep -q 'Consola de voz HRI' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
+log "HTML /control OK"
+
+curl -fsS "$api_base/state" >"$log_dir/state_initial.json"
+python3 - "$log_dir/state_initial.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d["mode"] in {"IDLE", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB", "HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB", "SIMULATION"}
+assert "real_mode_policies" in d["commands"]
+PY
+log "State inicial OK"
+
+curl -fsS "$api_base/diagnostics" >"$log_dir/diagnostics.json"
+python3 - "$log_dir/diagnostics.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+for key in ("git", "docker", "ros", "environment"):
+    assert key in d, key
+PY
+log "Diagnostico OK"
+
+post_json "real-mode" '{"mode":"HARDWARE_SAFE_LAB"}' "$log_dir/real_safe.json"
+safe_mode="$(json_get 'd.get("mode")' <"$log_dir/real_safe.json")"
+[[ "$safe_mode" == "HARDWARE_SAFE_LAB" ]] || fail "Modo seguro inesperado: $safe_mode"
+
+micro_status="$(curl -s -o "$log_dir/real_micro_rejected.json" -w '%{http_code}' \
+  -X POST -H 'Content-Type: application/json' \
+  -d '{"mode":"HARDWARE_MICRO_LAB"}' "$api_base/real-mode")"
+[[ "$micro_status" == "409" ]] || fail "Micro sin confirmacion debia rechazar 409 y devolvio $micro_status"
+
+post_json "real-mode" '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$log_dir/real_micro_armed.json"
+micro_mode="$(json_get 'd.get("mode")' <"$log_dir/real_micro_armed.json")"
+[[ "$micro_mode" == "HARDWARE_MICRO_LAB" ]] || fail "Micro armado inesperado: $micro_mode"
+log "Modos reales OK"
+
+post_json "evidence/export" '{"tests":[],"include_diagnostics":true}' "$log_dir/evidence.json"
+python3 - "$log_dir/evidence.json" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+zip_path = d.get("zip")
+assert zip_path and os.path.exists(zip_path), zip_path
+PY
+log "Evidencia OK"
+
+post_json "start-simulation" '{"scenario":"lab_basic","backend":"mock","visualizers":false,"rebuild_gateway":false,"force_stop_existing":true}' "$log_dir/start_simulation.json"
+ready="no"
+for index in $(seq 1 150); do
+  curl -fsS "$api_base/state" >"$log_dir/state_runtime.json"
+  mode="$(json_get 'd.get("mode")' <"$log_dir/state_runtime.json")"
+  operation="$(json_get 'd.get("operation")' <"$log_dir/state_runtime.json")"
+  status="$(json_get 'd.get("status")' <"$log_dir/state_runtime.json")"
+  log "Runtime $index: $mode / $operation / $status"
+  if [[ "$mode" == "SIMULATION" && "$operation" == "running" && "$status" == "ready" ]]; then
+    ready="yes"
+    break
+  fi
+  if [[ "$status" == "error" ]]; then
+    cat "$log_dir/state_runtime.json"
+    fail "La simulacion entro en error."
+  fi
+  sleep 2
+done
+[[ "$ready" == "yes" ]] || fail "La simulacion no llego a ready/running."
+log "Start simulation OK"
+
+curl -fsS -X POST "$api_base/stop" >"$log_dir/stop.json"
+sleep 3
+residual="$(ps -ef | grep -E 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|uvicorn.*control_center' | grep -v grep | grep -v "$center_pid" || true)"
+if [[ -n "$residual" ]]; then
+  printf '%s\n' "$residual" >"$log_dir/residual_processes.txt"
+  fail "Quedaron procesos residuales. Revisa $log_dir/residual_processes.txt"
+fi
+log "Stop limpio OK"
+
+cat >"$log_dir/summary.json" <<EOF
+{
+  "status": "PASS",
+  "port": $port,
+  "log_dir": "$log_dir",
+  "timestamp": "$timestamp"
+}
+EOF
+
+log "PASS smoke_tfg_control_center"
