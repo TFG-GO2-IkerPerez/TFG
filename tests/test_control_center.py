@@ -128,6 +128,15 @@ def test_open_tool_rejects_unknown_id(tmp_path: Path) -> None:
         supervisor.open_tool("shell_libre")
 
 
+def test_open_tool_requires_graphical_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor = build_supervisor(tmp_path)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+    with pytest.raises(RuntimeError, match="sesion grafica"):
+        supervisor.open_tool("rviz_sim")
+
+
 def test_open_tool_registry_can_be_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor = build_supervisor(tmp_path)
     monkeypatch.setenv("DISPLAY", ":0")
@@ -299,6 +308,7 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/api/control/runtime-config" in paths
     assert "/api/control/rosbag/start" in paths
     assert "/api/control/evidence/export" in paths
+    assert supervisor.state()["commands"]["tools"]["rviz_sim"]["requires_display"] is True
 
 
 def test_control_center_payload_models_keep_safe_defaults() -> None:

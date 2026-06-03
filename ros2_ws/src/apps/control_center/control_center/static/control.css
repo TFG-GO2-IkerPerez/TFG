@@ -163,6 +163,23 @@ h3 {
   background: var(--danger-strong);
 }
 
+.button:disabled,
+.tool-grid button:disabled,
+.tool-grid button.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+  filter: grayscale(0.4);
+}
+
+#display-message[data-tone="warn"] {
+  color: var(--warn);
+  font-weight: 800;
+}
+
+#display-message[data-tone="ok"] {
+  color: var(--ok);
+}
+
 .button.small {
   min-height: 34px;
   padding: 0 10px;

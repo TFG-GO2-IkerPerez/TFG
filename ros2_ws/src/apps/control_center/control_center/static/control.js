@@ -63,6 +63,7 @@ const candidateValue = document.getElementById("candidate-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
 const abortSafeButton = document.getElementById("abort-safe-button");
 const executionStatus = document.getElementById("execution-status");
+const nativeToolButtons = Array.from(document.querySelectorAll("[data-tool]"));
 
 let currentState = null;
 let mediaRecorder = null;
@@ -192,7 +193,7 @@ function renderState(state) {
   setPill(modePill, `Modo: ${state.mode}`, statusTone);
   setPill(operationPill, `Estado: ${state.operation}`, statusTone);
   setPill(gatewayPill, state.gateway?.available ? "Gateway: activo" : "Gateway: parado", state.gateway?.available ? "ok" : "warn");
-  displayMessage.textContent = state.display?.message || "Estado grafico desconocido.";
+  renderDisplayAvailability(state);
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
@@ -204,6 +205,40 @@ function renderState(state) {
     });
   }
   renderTests(state.commands);
+}
+
+function renderDisplayAvailability(state) {
+  const displayAvailable = Boolean(state.display?.available);
+  const displayText = state.display?.message || "Estado grafico desconocido.";
+  displayMessage.textContent = displayAvailable
+    ? displayText
+    : `${displayText} Para abrir Gazebo, RViz2 o rqt usa el icono V2 00 Centro de Control desde GNOME.`;
+  displayMessage.dataset.tone = displayAvailable ? "ok" : "warn";
+
+  const toolMeta = state.commands?.tools || {};
+  nativeToolButtons.forEach((button) => {
+    const toolId = button.dataset.tool;
+    const requiresDisplay = Boolean(toolMeta[toolId]?.requires_display);
+    const disabled = requiresDisplay && !displayAvailable;
+    button.disabled = disabled;
+    button.classList.toggle("is-disabled", disabled);
+    button.title = disabled
+      ? "Requiere sesion grafica. Abre V2 00 Centro de Control desde el escritorio Ubuntu."
+      : toolMeta[toolId]?.label || "";
+  });
+
+  [visualizersCheck, realVisualizersCheck].forEach((checkbox) => {
+    if (!checkbox) {
+      return;
+    }
+    checkbox.disabled = !displayAvailable;
+    checkbox.title = displayAvailable
+      ? ""
+      : "Sin sesion grafica: el runtime puede arrancar headless, pero no abrir ventanas nativas.";
+    if (!displayAvailable) {
+      checkbox.checked = false;
+    }
+  });
 }
 
 function setSelectValue(select, value) {
@@ -310,6 +345,11 @@ async function emergencyStop() {
 }
 
 async function openTool(tool) {
+  const button = nativeToolButtons.find((item) => item.dataset.tool === tool);
+  if (button?.disabled) {
+    commandResult.textContent = "Esta herramienta requiere sesion grafica. Abre V2 00 Centro de Control desde el escritorio Ubuntu.";
+    return;
+  }
   commandResult.textContent = `Abriendo ${tool}...`;
   try {
     const result = await api("/api/control/open-tool", {

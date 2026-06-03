@@ -1128,7 +1128,13 @@ class ControlCenterSupervisor:
             "rmw_implementations": sorted(RMW_IMPLEMENTATIONS),
             "rosbag_presets": {key: list(value) for key, value in ROSBAG_PRESETS.items()},
             "real_mode_policies": REAL_MODE_POLICIES,
-            "tools": {key: {"label": value["label"]} for key, value in OPEN_TOOLS.items()},
+            "tools": {
+                key: {
+                    "label": value["label"],
+                    "requires_display": bool(value.get("requires_display")),
+                }
+                for key, value in OPEN_TOOLS.items()
+            },
             "tests": {
                 key: {"label": value["label"], "timeout": value["timeout"]}
                 for key, value in TECHNICAL_TESTS.items()
