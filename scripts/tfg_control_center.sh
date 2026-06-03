@@ -88,15 +88,43 @@ log_dir="$repo_root/var/control_center/launcher"
 mkdir -p "$log_dir"
 log_file="$log_dir/control_center_latest.log"
 
-python_bin="${PYTHON:-python3}"
+system_python="${PYTHON:-python3}"
+venv_dir="$repo_root/.venv"
+python_bin="$system_python"
 
-check_python_deps() {
-  "$python_bin" - <<'PY'
+python_has_deps() {
+  "$1" - <<'PY'
 import importlib.util
 missing = [name for name in ("fastapi", "uvicorn", "pydantic") if importlib.util.find_spec(name) is None]
 if missing:
-    raise SystemExit("Faltan modulos Python en host: " + ", ".join(missing))
+    raise SystemExit(1)
 PY
+}
+
+ensure_python_runtime() {
+  if python_has_deps "$python_bin"; then
+    return 0
+  fi
+  if [[ -x "$venv_dir/bin/python" ]] && python_has_deps "$venv_dir/bin/python"; then
+    python_bin="$venv_dir/bin/python"
+    echo "[TFG] Usando runtime Python existente: $python_bin"
+    return 0
+  fi
+  echo "[WARN] FastAPI/Uvicorn no estan disponibles en el Python host."
+  echo "[TFG] Preparando runtime local en $venv_dir"
+  "$system_python" -m venv "$venv_dir" || {
+    echo "[FAIL] No se pudo crear .venv. Instala python3-venv o ejecuta ./scripts/tfg_ubuntu_workstation.sh setup." >&2
+    return 1
+  }
+  "$venv_dir/bin/python" -m pip install --upgrade pip >/dev/null
+  "$venv_dir/bin/python" -m pip install \
+    'fastapi>=0.110,<1.0' \
+    'uvicorn>=0.29,<1.0' \
+    'pydantic>=2.7,<3.0' \
+    'httpx>=0.27,<1.0' \
+    >/dev/null
+  python_bin="$venv_dir/bin/python"
+  python_has_deps "$python_bin"
 }
 
 wait_http_ready() {
@@ -131,7 +159,7 @@ if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; t
   exit 0
 fi
 
-check_python_deps || {
+ensure_python_runtime || {
   echo "[FAIL] No se puede arrancar el Centro de Control en host nativo." >&2
   echo "Ejecuta primero: ./scripts/tfg_ubuntu_workstation.sh setup" >&2
   exit 1
