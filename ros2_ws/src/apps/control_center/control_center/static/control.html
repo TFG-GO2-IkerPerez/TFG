@@ -400,6 +400,21 @@
             <pre id="diagnostics-output" class="output-box">Diagnostico bajo demanda.</pre>
           </section>
           <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>Contratos HRI y robot</h3>
+                <span>Acciones, perfiles sim-to-real, auditoria HRI y contrato Go2/D1 desde endpoints cerrados.</span>
+              </div>
+              <button id="refresh-contracts-button" class="button secondary small" type="button">Actualizar contratos</button>
+            </div>
+            <div id="contracts-summary" class="contract-summary-grid">
+              <article><span>Acciones</span><strong>-</strong></article>
+              <article><span>Perfiles</span><strong>-</strong></article>
+              <article><span>Auditoria</span><strong>-</strong></article>
+            </div>
+            <pre id="contracts-output" class="output-box">Lanza simulacion o modo Go2 seguro para activar el gateway HRI y consultar contratos vivos.</pre>
+          </section>
+          <section class="panel">
             <h3>Host</h3>
             <pre id="host-output" class="output-box">Cargando host.</pre>
           </section>

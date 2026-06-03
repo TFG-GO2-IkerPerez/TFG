@@ -41,6 +41,9 @@ const rosbagOutput = document.getElementById("rosbag-output");
 const closeToolsButton = document.getElementById("close-tools-button");
 const refreshDiagnosticsButton = document.getElementById("refresh-diagnostics-button");
 const diagnosticsOutput = document.getElementById("diagnostics-output");
+const refreshContractsButton = document.getElementById("refresh-contracts-button");
+const contractsSummary = document.getElementById("contracts-summary");
+const contractsOutput = document.getElementById("contracts-output");
 const saveRuntimeConfigButton = document.getElementById("save-runtime-config-button");
 const configRosDomain = document.getElementById("config-ros-domain");
 const configRmw = document.getElementById("config-rmw");
@@ -420,6 +423,40 @@ async function refreshDiagnostics() {
     diagnosticsOutput.textContent = formatJson(result);
   } catch (error) {
     diagnosticsOutput.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+function renderContracts(payload) {
+  const summary = payload.summary || {};
+  const gatewayAvailable = Boolean(payload.gateway?.available);
+  const actionContract = payload.contracts?.action_contract || {};
+  const unavailableText = gatewayAvailable
+    ? "Gateway activo, pero algun contrato no respondio."
+    : "Gateway parado. Lanza simulacion o modo Go2 seguro para consultar contratos vivos.";
+  contractsSummary.innerHTML = "";
+  [
+    ["Acciones", actionContract.available ? `${summary.actions || 0} acciones` : "No disponible"],
+    ["Perfiles", summary.profiles?.length ? summary.profiles.join(", ") : "Sin datos"],
+    ["Auditoria", summary.audit_status || (gatewayAvailable ? "Consultar detalle" : "Gateway parado")],
+  ].forEach(([label, value]) => {
+    const item = document.createElement("article");
+    const title = document.createElement("span");
+    const body = document.createElement("strong");
+    title.textContent = label;
+    body.textContent = value;
+    item.append(title, body);
+    contractsSummary.appendChild(item);
+  });
+  contractsOutput.textContent = actionContract.available ? formatJson(payload) : `${unavailableText}\n\n${formatJson(payload)}`;
+}
+
+async function refreshContracts() {
+  contractsOutput.textContent = "Consultando contratos HRI...";
+  try {
+    const result = await api("/api/control/contracts");
+    renderContracts(result);
+  } catch (error) {
+    contractsOutput.textContent = `ERROR: ${error.message}`;
   }
 }
 
@@ -874,6 +911,7 @@ startRosbagButton.addEventListener("click", startRosbag);
 stopRosbagButton.addEventListener("click", stopRosbag);
 closeToolsButton.addEventListener("click", closeTools);
 refreshDiagnosticsButton.addEventListener("click", refreshDiagnostics);
+refreshContractsButton.addEventListener("click", refreshContracts);
 saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 armRealModeButton.addEventListener("click", configureRealMode);
 executeCandidateButton.addEventListener("click", executeCandidate);
@@ -894,4 +932,5 @@ recordButton.addEventListener("touchend", (event) => {
 showView("simulation");
 connectEvents();
 refreshState();
+refreshContracts();
 setInterval(refreshState, 10000);

@@ -262,6 +262,27 @@ def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:
     assert "doctor_bootstrap_ready" in (evidence_dir / "selected_tests.json").read_text(encoding="utf-8")
 
 
+def test_evidence_export_includes_contract_snapshot_when_diagnostics_enabled(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    result = supervisor.export_evidence(tests=[], include_diagnostics=True)
+
+    evidence_dir = Path(result["directory"])
+    assert (evidence_dir / "contracts.json").exists()
+    assert "action_contract" in (evidence_dir / "contracts.json").read_text(encoding="utf-8")
+
+
+def test_contract_snapshot_uses_gateway_allowlist_and_handles_unavailable_gateway(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    snapshot = supervisor.contract_snapshot()
+
+    assert snapshot["summary"]["actions"] == 0
+    assert snapshot["contracts"]["action_contract"]["available"] is False
+    with pytest.raises(ValueError, match="Endpoint gateway no permitido"):
+        supervisor._fetch_gateway_json("/api/not-allowed")
+
+
 def test_runtime_config_validates_and_builds_environment(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
@@ -307,6 +328,7 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/api/control/start-real-safe" in paths
     assert "/api/control/runtime-config" in paths
     assert "/api/control/rosbag/start" in paths
+    assert "/api/control/contracts" in paths
     assert "/api/control/evidence/export" in paths
     assert supervisor.state()["commands"]["tools"]["rviz_sim"]["requires_display"] is True
 

@@ -688,6 +688,40 @@ input::placeholder {
   margin: 12px 0;
 }
 
+.contract-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.contract-summary-grid article {
+  min-height: 84px;
+  padding: 12px;
+  background: var(--surface-3);
+}
+
+.contract-summary-grid span {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.contract-summary-grid strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  line-height: 1.25;
+}
+
 .interpretation-grid article {
   min-height: 96px;
   padding: 14px;
@@ -831,6 +865,7 @@ input::placeholder {
   .technical-grid,
   .voice-workspace,
   .interpretation-grid,
+  .contract-summary-grid,
   .sim-readiness-grid,
   .lab-safety-grid,
   .ops-dashboard {

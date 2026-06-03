@@ -57,6 +57,12 @@ ROSBAG_PRESETS = {
     ],
     "all": [],
 }
+GATEWAY_CONTRACT_ENDPOINTS = {
+    "action_contract": "/api/action-contract",
+    "runtime_contract": "/api/runtime-contract",
+    "go2_real_adapter_contract": "/api/go2-real-adapter-contract",
+    "hri_contract_audit": "/api/hri-contract-audit",
+}
 PRODUCT_MODES = {
     "IDLE",
     "SIMULATION",
@@ -879,6 +885,10 @@ class ControlCenterSupervisor:
                 json.dumps(self.diagnostics_snapshot(), indent=2, sort_keys=True),
                 encoding="utf-8",
             )
+            (target_dir / "contracts.json").write_text(
+                json.dumps(self.contract_snapshot(), indent=2, sort_keys=True),
+                encoding="utf-8",
+            )
         (target_dir / "control_state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
         (target_dir / "selected_tests.json").write_text(json.dumps(test_results, indent=2), encoding="utf-8")
         (target_dir / "events.json").write_text(
@@ -894,6 +904,7 @@ class ControlCenterSupervisor:
             f"- Run ID: {state.get('run_id')}",
             f"- Gateway voz: {state.get('gateway_url')}",
             f"- Tests seleccionados: {len(test_results)}",
+            f"- Contratos HRI: {'incluidos' if include_diagnostics else 'omitidos'}",
             "",
             "La evidencia de ventanas nativas se obtiene por logs, rosbag y capturas locales; GNOME/Wayland puede bloquear capturas por SSH.",
         ]
@@ -962,6 +973,40 @@ class ControlCenterSupervisor:
                 "nodes": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 node list"], timeout=6),
                 "daemon": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 daemon status"], timeout=6),
             },
+        }
+
+    def _fetch_gateway_json(self, path: str, timeout: float = 1.0) -> dict[str, Any]:
+        if path not in GATEWAY_CONTRACT_ENDPOINTS.values():
+            raise ValueError(f"Endpoint gateway no permitido: {path}")
+        url = f"http://127.0.0.1:8000{path}"
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
+                body = response.read().decode("utf-8")
+            return {"available": True, "url": url, "data": json.loads(body)}
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            return {"available": False, "url": url, "error": str(exc)}
+
+    def contract_snapshot(self) -> dict[str, Any]:
+        contracts = {
+            key: self._fetch_gateway_json(path)
+            for key, path in GATEWAY_CONTRACT_ENDPOINTS.items()
+        }
+        action_data = contracts["action_contract"].get("data") if contracts["action_contract"].get("available") else {}
+        audit_data = contracts["hri_contract_audit"].get("data") if contracts["hri_contract_audit"].get("available") else {}
+        actions = action_data.get("actions", []) if isinstance(action_data, dict) else []
+        profiles = action_data.get("profiles", {}) if isinstance(action_data, dict) else {}
+        return {
+            "time": utc_now(),
+            "gateway": self.gateway_health(),
+            "endpoints": GATEWAY_CONTRACT_ENDPOINTS,
+            "summary": {
+                "actions": len(actions) if isinstance(actions, list) else 0,
+                "profiles": list(profiles) if isinstance(profiles, dict) else [],
+                "action_version": action_data.get("version") if isinstance(action_data, dict) else None,
+                "audit_version": audit_data.get("version") if isinstance(audit_data, dict) else None,
+                "audit_status": audit_data.get("status") if isinstance(audit_data, dict) else None,
+            },
+            "contracts": contracts,
         }
 
     def _copy_evidence_pointer(self, source: Path, target_dir: Path) -> None:

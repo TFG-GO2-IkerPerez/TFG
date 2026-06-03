@@ -227,6 +227,10 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     async def diagnostics() -> dict[str, Any]:
         return resolved_supervisor.diagnostics_snapshot()
 
+    @app.get("/api/control/contracts")
+    async def contracts() -> dict[str, Any]:
+        return resolved_supervisor.contract_snapshot()
+
     @app.post("/api/control/tests/run")
     async def run_test(payload: RunTestRequest) -> dict[str, Any]:
         try:
