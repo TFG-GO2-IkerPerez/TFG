@@ -13,6 +13,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     -h|--help)
       echo "Uso: ./scripts/smoke_moveit_basic.sh [--timeout segundos]"
+      echo "Por defecto usa TFG_MOVEIT_SMOKE_TIMEOUT=25. Usa 0 para dejarlo abierto."
       exit 0
       ;;
     *)
@@ -24,6 +25,33 @@ done
 
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
+
+if [[ -z "$timeout_seconds" ]]; then
+  timeout_seconds="${TFG_MOVEIT_SMOKE_TIMEOUT:-25}"
+fi
+if [[ "$timeout_seconds" == "0" ]]; then
+  timeout_seconds=""
+fi
+
+cleanup_moveit_demo() {
+  local patterns=(
+    "moveit_ros_move_group/move_group"
+    "moveit_resources_panda_moveit_config"
+    "ros2_control_node"
+    "spawner_panda"
+    "spawner_joint_state_broadcaster"
+  )
+  local pattern
+  for pattern in "${patterns[@]}"; do
+    pkill -TERM -f "$pattern" >/dev/null 2>&1 || true
+  done
+  sleep 0.5
+  for pattern in "${patterns[@]}"; do
+    pkill -KILL -f "$pattern" >/dev/null 2>&1 || true
+  done
+}
+
+trap cleanup_moveit_demo EXIT
 
 if ! ros2 pkg prefix moveit_setup_assistant >/dev/null 2>&1; then
   echo "Falta el paquete moveit_setup_assistant. Ejecuta ./scripts/bootstrap_ubuntu_robotics_tools.sh" >&2

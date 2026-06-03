@@ -19,6 +19,10 @@ Ejemplos:
   ./scripts/smoke_nav2_sim.sh
   ./scripts/smoke_nav2_sim.sh --gui
   ./scripts/smoke_nav2_sim.sh --gui --slam
+
+Notas:
+  Por defecto el smoke se autolimita con TFG_NAV2_SMOKE_TIMEOUT=45.
+  Usa TFG_NAV2_SMOKE_TIMEOUT=0 para dejar el launch abierto manualmente.
 EOF
 }
 
@@ -77,6 +81,13 @@ done
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 
+if [[ -z "$timeout_seconds" ]]; then
+  timeout_seconds="${TFG_NAV2_SMOKE_TIMEOUT:-45}"
+fi
+if [[ "$timeout_seconds" == "0" ]]; then
+  timeout_seconds=""
+fi
+
 write_local_cyclonedds_profile() {
   local target_file="$1"
   cat >"$target_file" <<'EOF'
@@ -117,6 +128,10 @@ done
 if [[ "$headless" == "False" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
   echo "El modo --gui requiere una sesion grafica local en Ubuntu." >&2
   exit 1
+fi
+
+if [[ "$headless" == "False" || "$slam_mode" == "True" ]]; then
+  timeout_signal="TERM"
 fi
 
 if [[ "$localhost_mode" == "yes" ]]; then
@@ -167,7 +182,11 @@ cleanup_background_jobs() {
   fi
 }
 
-trap cleanup_background_jobs EXIT
+cleanup_nav2_launch() {
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+}
+
+trap 'cleanup_background_jobs; cleanup_nav2_launch' EXIT
 
 if [[ "$localhost_mode" == "yes" ]]; then
   cyclonedds_file="$repo_root/var/nav2_logs/${timestamp}-cyclonedds-local.xml"
@@ -202,8 +221,6 @@ if [[ "$headless" == "True" ]]; then
     "use_rviz:=False"
     "use_composition:=False"
   )
-else
-  timeout_signal="TERM"
 fi
 
 launch_args+=("${extra_args[@]}")
