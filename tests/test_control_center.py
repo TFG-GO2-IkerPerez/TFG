@@ -48,7 +48,9 @@ def wait_for_status(supervisor: ControlCenterSupervisor, status: str) -> dict[st
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
         state = supervisor.state()
-        if state["status"] == status:
+        if state["status"] == status and not (
+            status == "ready" and state["mode"] == "IDLE" and state["operation"] == "idle"
+        ):
             return state
         time.sleep(0.02)
     return supervisor.state()
