@@ -27,9 +27,24 @@ const testsGrid = document.getElementById("tests-grid");
 const displayMessage = document.getElementById("display-message");
 const exportEvidenceButton = document.getElementById("export-evidence-button");
 const openLogsButton = document.getElementById("open-logs-button");
+const openRosbagsButton = document.getElementById("open-rosbags-button");
+const startRosbagButton = document.getElementById("start-rosbag-button");
+const stopRosbagButton = document.getElementById("stop-rosbag-button");
+const rosbagPresetSelect = document.getElementById("rosbag-preset-select");
+const rosbagLabelInput = document.getElementById("rosbag-label-input");
+const rosbagOutput = document.getElementById("rosbag-output");
 const closeToolsButton = document.getElementById("close-tools-button");
 const refreshDiagnosticsButton = document.getElementById("refresh-diagnostics-button");
 const diagnosticsOutput = document.getElementById("diagnostics-output");
+const saveRuntimeConfigButton = document.getElementById("save-runtime-config-button");
+const configRosDomain = document.getElementById("config-ros-domain");
+const configRmw = document.getElementById("config-rmw");
+const configLocalhost = document.getElementById("config-localhost");
+const configTargetMode = document.getElementById("config-target-mode");
+const configDefaultScenario = document.getElementById("config-default-scenario");
+const configDefaultBackend = document.getElementById("config-default-backend");
+const configGo2Interface = document.getElementById("config-go2-interface");
+const runtimeConfigOutput = document.getElementById("runtime-config-output");
 const armRealModeButton = document.getElementById("arm-real-mode-button");
 const realModeSelect = document.getElementById("real-mode-select");
 const realPresenceCheck = document.getElementById("real-presence-check");
@@ -180,6 +195,7 @@ function renderState(state) {
   displayMessage.textContent = state.display?.message || "Estado grafico desconocido.";
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
+  renderRuntimeConfig(state.runtime_config || {});
   if (state.real_mode_policy) {
     realModeOutput.textContent = formatJson({
       mode: state.mode,
@@ -188,6 +204,27 @@ function renderState(state) {
     });
   }
   renderTests(state.commands);
+}
+
+function setSelectValue(select, value) {
+  if (select && value !== undefined && value !== null) {
+    select.value = String(value);
+  }
+}
+
+function renderRuntimeConfig(config) {
+  if (!config || Object.keys(config).length === 0) {
+    runtimeConfigOutput.textContent = "Configuracion no disponible.";
+    return;
+  }
+  configRosDomain.value = config.ros_domain_id || "42";
+  setSelectValue(configRmw, config.rmw_implementation || "rmw_cyclonedds_cpp");
+  setSelectValue(configLocalhost, config.ros_localhost_only ?? "0");
+  setSelectValue(configTargetMode, config.target_mode || "SIMULATION");
+  setSelectValue(configDefaultScenario, config.default_scenario || "lab_semantic");
+  setSelectValue(configDefaultBackend, config.default_backend || "whisper");
+  configGo2Interface.value = config.go2_interface || "enp2s0";
+  runtimeConfigOutput.textContent = formatJson(config);
 }
 
 async function refreshLogs() {
@@ -327,6 +364,59 @@ async function refreshDiagnostics() {
     diagnosticsOutput.textContent = formatJson(result);
   } catch (error) {
     diagnosticsOutput.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function startRosbag() {
+  rosbagOutput.textContent = "Iniciando rosbag2...";
+  try {
+    const result = await api("/api/control/rosbag/start", {
+      method: "POST",
+      body: JSON.stringify({
+        preset: rosbagPresetSelect.value,
+        label: rosbagLabelInput.value.trim() || "control-center",
+      }),
+    });
+    rosbagOutput.textContent = formatJson(result);
+    await refreshState();
+  } catch (error) {
+    rosbagOutput.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function stopRosbag() {
+  rosbagOutput.textContent = "Parando rosbag2...";
+  try {
+    const result = await api("/api/control/rosbag/stop", { method: "POST" });
+    rosbagOutput.textContent = formatJson(result);
+    await refreshState();
+  } catch (error) {
+    rosbagOutput.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function saveRuntimeConfig() {
+  commandResult.textContent = "Guardando configuracion runtime...";
+  try {
+    const payload = {
+      ros_domain_id: String(configRosDomain.value || "42"),
+      rmw_implementation: configRmw.value,
+      ros_localhost_only: configLocalhost.value,
+      target_mode: configTargetMode.value,
+      default_scenario: configDefaultScenario.value,
+      default_backend: configDefaultBackend.value,
+      go2_interface: configGo2Interface.value.trim() || "enp2s0",
+    };
+    const result = await api("/api/control/runtime-config", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    runtimeConfigOutput.textContent = formatJson(result);
+    commandResult.textContent = "Configuracion guardada. Se aplicara a nuevos procesos.";
+    await refreshState();
+  } catch (error) {
+    runtimeConfigOutput.textContent = `ERROR: ${error.message}`;
+    commandResult.textContent = `ERROR: ${error.message}`;
   }
 }
 
@@ -723,8 +813,12 @@ stopButton.addEventListener("click", stopRuntime);
 emergencyButton.addEventListener("click", emergencyStop);
 exportEvidenceButton.addEventListener("click", exportEvidence);
 openLogsButton.addEventListener("click", () => openTool("logs"));
+openRosbagsButton.addEventListener("click", () => openTool("rosbags"));
+startRosbagButton.addEventListener("click", startRosbag);
+stopRosbagButton.addEventListener("click", stopRosbag);
 closeToolsButton.addEventListener("click", closeTools);
 refreshDiagnosticsButton.addEventListener("click", refreshDiagnostics);
+saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 armRealModeButton.addEventListener("click", configureRealMode);
 executeCandidateButton.addEventListener("click", executeCandidate);
 abortSafeButton.addEventListener("click", () => executeImmediateText("robot, aborta emergencia a zona segura", "Abortando a zona segura..."));

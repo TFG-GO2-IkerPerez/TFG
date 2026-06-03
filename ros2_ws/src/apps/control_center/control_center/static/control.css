@@ -222,11 +222,21 @@ h3 {
   gap: 8px;
 }
 
+.form-actions {
+  align-content: end;
+  align-items: end;
+  min-height: 44px;
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin: 20px 0;
+}
+
+.compact-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 label {

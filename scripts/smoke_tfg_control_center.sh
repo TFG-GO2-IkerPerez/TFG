@@ -111,6 +111,15 @@ for key in ("git", "docker", "ros", "environment"):
 PY
 log "Diagnostico OK"
 
+post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"0","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
+python3 - "$log_dir/runtime_config.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d["ros_domain_id"] == "42"
+assert d["rmw_implementation"] == "rmw_cyclonedds_cpp"
+PY
+log "Configuracion runtime OK"
+
 post_json "real-mode" '{"mode":"HARDWARE_SAFE_LAB"}' "$log_dir/real_safe.json"
 safe_mode="$(json_get 'd.get("mode")' <"$log_dir/real_safe.json")"
 [[ "$safe_mode" == "HARDWARE_SAFE_LAB" ]] || fail "Modo seguro inesperado: $safe_mode"
@@ -154,6 +163,16 @@ for index in $(seq 1 150); do
 done
 [[ "$ready" == "yes" ]] || fail "La simulacion no llego a ready/running."
 log "Start simulation OK"
+
+post_json "rosbag/start" '{"preset":"simulation_core","label":"control-center-smoke"}' "$log_dir/rosbag_start.json"
+sleep 4
+curl -fsS -X POST "$api_base/rosbag/stop" >"$log_dir/rosbag_stop.json"
+python3 - "$log_dir/rosbag_stop.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert "closed" in d
+PY
+log "rosbag2 OK"
 
 curl -fsS -X POST "$api_base/stop" >"$log_dir/stop.json"
 sleep 3

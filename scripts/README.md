@@ -68,7 +68,8 @@ El uso recomendado para presentacion y operacion diaria es:
 ```
 
 Este lanzador abre `http://127.0.0.1:8010/control` y desde ahi se pueden iniciar
-simulaciones, abrir Gazebo/RViz2/rqt, activar modo Go2 seguro, lanzar doctors,
+simulaciones, abrir Gazebo/RViz2/rqt, activar modo Go2 seguro, configurar
+`ROS_DOMAIN_ID`/CycloneDDS/perfil hardware, lanzar doctors, grabar `rosbag2`,
 consultar logs, parar procesos y generar evidencias. Los scripts existentes
 siguen siendo compatibles y pasan a funcionar como backend interno del Centro.
 

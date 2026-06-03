@@ -54,6 +54,21 @@ class EvidenceExportRequest(BaseModel):
     include_diagnostics: bool = True
 
 
+class RuntimeConfigRequest(BaseModel):
+    ros_domain_id: str | None = None
+    rmw_implementation: str | None = None
+    ros_localhost_only: str | None = None
+    target_mode: str | None = None
+    default_scenario: str | None = None
+    default_backend: str | None = None
+    go2_interface: str | None = None
+
+
+class RosbagStartRequest(BaseModel):
+    preset: str = "simulation_core"
+    label: str = "control-center"
+
+
 def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     resolved_supervisor = supervisor or ControlCenterSupervisor()
     app = FastAPI(title="TFG Control Center", version="0.1.0")
@@ -94,6 +109,17 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     @app.get("/api/control/state")
     async def state() -> dict[str, Any]:
         return resolved_supervisor.state()
+
+    @app.post("/api/control/runtime-config")
+    async def runtime_config(payload: RuntimeConfigRequest) -> dict[str, Any]:
+        if hasattr(payload, "model_dump"):
+            updates = payload.model_dump(exclude_none=True)
+        else:
+            updates = payload.dict(exclude_none=True)
+        try:
+            return resolved_supervisor.update_runtime_config(updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.get("/api/control/events")
     async def events(last_id: int = 0) -> StreamingResponse:
@@ -168,6 +194,17 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     @app.get("/api/control/processes")
     async def processes() -> dict[str, Any]:
         return resolved_supervisor.process_snapshot()
+
+    @app.post("/api/control/rosbag/start")
+    async def start_rosbag(payload: RosbagStartRequest) -> dict[str, Any]:
+        try:
+            return resolved_supervisor.start_rosbag(preset=payload.preset, label=payload.label)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/control/rosbag/stop")
+    async def stop_rosbag() -> dict[str, Any]:
+        return resolved_supervisor.stop_rosbag()
 
     @app.get("/api/control/logs")
     async def logs() -> dict[str, Any]:

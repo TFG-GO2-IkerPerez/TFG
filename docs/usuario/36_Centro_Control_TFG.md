@@ -103,10 +103,15 @@ Zona para desarrollo y auditoria:
 
 - doctors;
 - smokes;
+- configuracion runtime (`ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`,
+  `ROS_LOCALHOST_ONLY`, `TFG_TARGET_MODE`, escenario/backend por defecto e
+  interfaz Go2);
 - procesos vivos;
 - logs;
 - estado Docker/ROS;
 - diagnostico bajo demanda de Git, Docker, ROS graph y variables clave;
+- `rosbag2` con presets cerrados (`simulation_core`, `go2_observability`,
+  `all`) y parada supervisada;
 - apertura de RViz2, Gazebo y rqt;
 - cierre de herramientas nativas abiertas desde el Centro;
 - exportacion de evidencias.
@@ -146,8 +151,9 @@ El smoke oficial del Centro es:
 ```
 
 Valida health/UI, diagnostico, fases reales, exportacion de evidencia,
-arranque de simulacion `lab_basic` en backend `mock`, parada por API y limpieza
-de procesos Gazebo/RViz/Nav2/control-center.
+configuracion runtime, arranque de simulacion `lab_basic` en backend `mock`,
+grabacion `rosbag2` corta, parada por API y limpieza de procesos
+Gazebo/RViz/Nav2/control-center.
 
 ## Uso recomendado
 

@@ -165,6 +165,8 @@ Estado revisado el **2026-06-03**.
 - el Centro registra las herramientas nativas abiertas desde la UI y permite cerrarlas desde la misma interfaz o durante teardown al cambiar entre simulacion y robot real,
 - el panel real del Centro permite armar `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` y `HARDWARE_FULL_LAB` con confirmaciones explicitas; los modos con movimiento no se activan por defecto y siguen dependiendo de las barreras del runtime,
 - el paquete de evidencia del Centro puede incluir doctors/smokes seleccionados y un `diagnostics.json` de Git, Docker, ROS graph y variables clave,
+- el panel tecnico del Centro permite editar de forma allowlistada `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`, `ROS_LOCALHOST_ONLY`, `TFG_TARGET_MODE`, escenario/backend por defecto e interfaz Go2; esa configuracion se aplica a nuevos procesos lanzados por el Centro,
+- el Centro ya puede iniciar/parar `rosbag2` con presets cerrados (`simulation_core`, `go2_observability`, `all`) y registra la grabacion como proceso supervisado,
 - `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
 - `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
 - `preflight_go2_ethernet.sh`,

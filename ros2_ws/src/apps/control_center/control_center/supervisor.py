@@ -29,6 +29,34 @@ SIMULATION_SCENARIOS = {
 }
 
 VOICE_BACKENDS = {"mock", "whisper", "openai"}
+RMW_IMPLEMENTATIONS = {"rmw_cyclonedds_cpp"}
+ROS_LOCALHOST_VALUES = {"0", "1", ""}
+
+ROSBAG_PRESETS = {
+    "simulation_core": [
+        "/tf",
+        "/tf_static",
+        "/odom",
+        "/cmd_vel",
+        "/scan",
+        "/map",
+        "/plan",
+        "/go2/front_camera/image_raw",
+        "/tfg/hri/status",
+    ],
+    "go2_observability": [
+        "/tf",
+        "/tf_static",
+        "/utlidar/robot_odom",
+        "/utlidar/robot_pose",
+        "/utlidar/cloud",
+        "/frontvideostream",
+        "/sportmodestate",
+        "/lowstate",
+        "/rosout",
+    ],
+    "all": [],
+}
 PRODUCT_MODES = {
     "IDLE",
     "SIMULATION",
@@ -160,6 +188,11 @@ OPEN_TOOLS = {
         "command": ["xdg-open", "var/control_center"],
         "requires_display": True,
     },
+    "rosbags": {
+        "label": "Abrir carpeta de rosbags",
+        "command": ["xdg-open", "var/rosbags"],
+        "requires_display": True,
+    },
 }
 
 
@@ -223,6 +256,7 @@ class ControlCenterSupervisor:
         self.runs_dir = self.var_dir / "runs"
         self.evidence_dir = self.var_dir / "evidence"
         self.state_file = self.var_dir / "state.json"
+        self.config_file = self.var_dir / "runtime_config.json"
         self.lock_file = self.var_dir / "control.lock"
         self.tool_registry_file = self.var_dir / "tool_processes.json"
         self._runner = runner or subprocess.run
@@ -235,6 +269,8 @@ class ControlCenterSupervisor:
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
         if not self.state_file.exists():
             self._write_state(self._default_state())
+        if not self.config_file.exists():
+            self._write_runtime_config(self._default_runtime_config())
         self.reconcile_stale_state()
         self.emit("info", "Centro de Control inicializado.", {"repo_root": str(self.repo_root)})
 
@@ -255,6 +291,86 @@ class ControlCenterSupervisor:
             "real_mode_armed": False,
             "real_mode_policy": REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
         }
+
+    def _default_runtime_config(self) -> dict[str, Any]:
+        return {
+            "ros_domain_id": "42",
+            "rmw_implementation": "rmw_cyclonedds_cpp",
+            "ros_localhost_only": "0",
+            "target_mode": "SIMULATION",
+            "default_scenario": "lab_semantic",
+            "default_backend": "whisper",
+            "go2_interface": "enp2s0",
+        }
+
+    def _read_runtime_config(self) -> dict[str, Any]:
+        try:
+            raw = json.loads(self.config_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            raw = {}
+        config = {**self._default_runtime_config(), **{k: v for k, v in raw.items() if v is not None}}
+        return self._validate_runtime_config(config)
+
+    def _write_runtime_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        validated = self._validate_runtime_config(config)
+        self.var_dir.mkdir(parents=True, exist_ok=True)
+        self.config_file.write_text(json.dumps(validated, indent=2, sort_keys=True), encoding="utf-8")
+        return validated
+
+    def _validate_runtime_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        domain = str(config.get("ros_domain_id", "42")).strip()
+        if not domain.isdigit() or not 0 <= int(domain) <= 232:
+            raise ValueError("ROS_DOMAIN_ID debe ser un entero entre 0 y 232.")
+        rmw = str(config.get("rmw_implementation", "rmw_cyclonedds_cpp")).strip()
+        if rmw not in RMW_IMPLEMENTATIONS:
+            raise ValueError(f"RMW no soportado: {rmw}")
+        localhost = str(config.get("ros_localhost_only", "0")).strip()
+        if localhost not in ROS_LOCALHOST_VALUES:
+            raise ValueError("ROS_LOCALHOST_ONLY debe ser 0, 1 o vacio.")
+        target_mode = str(config.get("target_mode", "SIMULATION")).strip()
+        if target_mode not in PRODUCT_MODES or target_mode == "IDLE":
+            raise ValueError(f"TFG_TARGET_MODE no soportado: {target_mode}")
+        scenario = str(config.get("default_scenario", "lab_semantic")).strip()
+        if scenario not in SIMULATION_SCENARIOS:
+            raise ValueError(f"Escenario por defecto no soportado: {scenario}")
+        backend = str(config.get("default_backend", "whisper")).strip()
+        if backend not in VOICE_BACKENDS:
+            raise ValueError(f"Backend por defecto no soportado: {backend}")
+        interface = str(config.get("go2_interface", "enp2s0")).strip()
+        if not interface or any(char.isspace() for char in interface) or "/" in interface:
+            raise ValueError("Interfaz Go2 no valida.")
+        return {
+            "ros_domain_id": domain,
+            "rmw_implementation": rmw,
+            "ros_localhost_only": localhost,
+            "target_mode": target_mode,
+            "default_scenario": scenario,
+            "default_backend": backend,
+            "go2_interface": interface,
+        }
+
+    def update_runtime_config(self, updates: dict[str, Any]) -> dict[str, Any]:
+        allowed = set(self._default_runtime_config())
+        unknown = sorted(set(updates) - allowed)
+        if unknown:
+            raise ValueError("Claves de configuracion no permitidas: " + ", ".join(unknown))
+        current = self._read_runtime_config()
+        current.update(updates)
+        config = self._write_runtime_config(current)
+        self.emit("info", "Configuracion runtime actualizada.", {"config": config})
+        return config
+
+    def _runtime_env(self, target_mode: str | None = None) -> dict[str, str]:
+        env = os.environ.copy()
+        config = self._read_runtime_config()
+        env["ROS_DOMAIN_ID"] = config["ros_domain_id"]
+        env["RMW_IMPLEMENTATION"] = config["rmw_implementation"]
+        if config["ros_localhost_only"]:
+            env["ROS_LOCALHOST_ONLY"] = config["ros_localhost_only"]
+        else:
+            env.pop("ROS_LOCALHOST_ONLY", None)
+        env["TFG_TARGET_MODE"] = target_mode or config["target_mode"]
+        return env
 
     def emit(self, level: str, message: str, detail: dict[str, Any] | None = None) -> ControlEvent:
         with self._thread_lock:
@@ -531,6 +647,7 @@ class ControlCenterSupervisor:
             proc = self._popen_factory(
                 command,
                 cwd=self.repo_root,
+                env=self._runtime_env(mode),
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -640,6 +757,50 @@ class ControlCenterSupervisor:
             self.emit("warn", "Herramientas nativas cerradas.", {"closed": closed})
         return {"closed": closed, "remaining": remaining}
 
+    def start_rosbag(self, preset: str = "simulation_core", label: str = "control-center") -> dict[str, Any]:
+        if preset not in ROSBAG_PRESETS:
+            raise ValueError(f"Preset rosbag no permitido: {preset}")
+        safe_label = self._sanitize_label(label or "control-center")
+        if not safe_label:
+            safe_label = "control-center"
+        active = [
+            entry
+            for entry in self._read_tool_registry()
+            if entry.get("tool") == "rosbag2_record" and pid_is_alive(int(entry.get("pid") or 0))
+        ]
+        if active:
+            raise RuntimeError("Ya hay una grabacion rosbag activa desde el Centro.")
+        command = ["bash", "scripts/rosbag_record.sh", "--label", safe_label]
+        if preset == "all":
+            command.append("--all")
+        else:
+            command.extend(ROSBAG_PRESETS[preset])
+        run_id = f"rosbag-{preset}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        run_dir = self.runs_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        log_file = run_dir / "rosbag.log"
+        with log_file.open("w", encoding="utf-8") as handle:
+            proc = self._popen_factory(
+                command,
+                cwd=self.repo_root,
+                env=self._runtime_env(),
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+        self._register_tool_process("rosbag2_record", int(proc.pid), run_id, log_file)
+        self.emit("info", "Grabacion rosbag iniciada.", {"preset": preset, "pid": proc.pid, "label": safe_label})
+        return {"preset": preset, "pid": proc.pid, "label": safe_label, "log": str(log_file)}
+
+    def stop_rosbag(self) -> dict[str, Any]:
+        result = self.close_tools("rosbag2_record")
+        self.emit("warn", "Solicitud de parada rosbag procesada.", result)
+        return result
+
+    def _sanitize_label(self, value: str) -> str:
+        return "".join(char if char.isalnum() or char in "_.-" else "-" for char in value.strip())[:80]
+
     def _terminate_process_group(self, pid: int) -> None:
         try:
             os.killpg(pid, signal.SIGTERM)
@@ -666,6 +827,7 @@ class ControlCenterSupervisor:
                 result = self._runner(
                     test["command"],
                     cwd=self.repo_root,
+                    env=self._runtime_env(),
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -746,6 +908,7 @@ class ControlCenterSupervisor:
             result = self._runner(
                 command,
                 cwd=self.repo_root,
+                env=self._runtime_env(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -774,6 +937,7 @@ class ControlCenterSupervisor:
         return {
             "time": utc_now(),
             "state": self._read_state(),
+            "runtime_config": self._read_runtime_config(),
             "environment": {key: os.environ.get(key) for key in env_keys},
             "git": {
                 "status": self._capture_command(["git", "status", "--short", "--branch"], timeout=3),
@@ -816,6 +980,7 @@ class ControlCenterSupervisor:
                 result = self._runner(
                     command,
                     cwd=self.repo_root,
+                    env=self._runtime_env(),
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -936,6 +1101,7 @@ class ControlCenterSupervisor:
 
     def state(self) -> dict[str, Any]:
         data = self.reconcile_stale_state()
+        data["runtime_config"] = self._read_runtime_config()
         data["display"] = self.display_status()
         data["gateway"] = self.gateway_health()
         data["processes"] = self.process_snapshot()
@@ -943,6 +1109,8 @@ class ControlCenterSupervisor:
             "scenarios": SIMULATION_SCENARIOS,
             "voice_backends": sorted(VOICE_BACKENDS),
             "modes": sorted(PRODUCT_MODES),
+            "rmw_implementations": sorted(RMW_IMPLEMENTATIONS),
+            "rosbag_presets": {key: list(value) for key, value in ROSBAG_PRESETS.items()},
             "real_mode_policies": REAL_MODE_POLICIES,
             "tools": {key: {"label": value["label"]} for key, value in OPEN_TOOLS.items()},
             "tests": {

@@ -259,6 +259,68 @@
 
         <div class="technical-grid">
           <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>Configuracion runtime</h3>
+                <span>Se aplica a los procesos lanzados desde el Centro. No ejecuta shell libre.</span>
+              </div>
+              <button id="save-runtime-config-button" class="button primary small" type="button">Guardar configuracion</button>
+            </div>
+            <div class="form-grid compact-grid">
+              <label>
+                ROS_DOMAIN_ID
+                <input id="config-ros-domain" type="number" min="0" max="232" value="42">
+              </label>
+              <label>
+                RMW
+                <select id="config-rmw">
+                  <option value="rmw_cyclonedds_cpp">CycloneDDS</option>
+                </select>
+              </label>
+              <label>
+                ROS_LOCALHOST_ONLY
+                <select id="config-localhost">
+                  <option value="0">0 - red/DDS</option>
+                  <option value="1">1 - solo localhost</option>
+                  <option value="">unset</option>
+                </select>
+              </label>
+              <label>
+                TFG_TARGET_MODE
+                <select id="config-target-mode">
+                  <option value="SIMULATION">SIMULATION</option>
+                  <option value="HARDWARE_SAFE_LAB">HARDWARE_SAFE_LAB</option>
+                  <option value="HARDWARE_MICRO_LAB">HARDWARE_MICRO_LAB</option>
+                  <option value="HARDWARE_MAPPED_LAB">HARDWARE_MAPPED_LAB</option>
+                  <option value="HARDWARE_FULL_LAB">HARDWARE_FULL_LAB</option>
+                </select>
+              </label>
+              <label>
+                Escenario por defecto
+                <select id="config-default-scenario">
+                  <option value="lab_basic">Basico</option>
+                  <option value="lab_semantic">Semantico</option>
+                  <option value="lab_obstacles">Obstaculos</option>
+                  <option value="lab_interaction">Interaccion</option>
+                  <option value="lab_stress">Stress</option>
+                </select>
+              </label>
+              <label>
+                Backend voz por defecto
+                <select id="config-default-backend">
+                  <option value="mock">Mock</option>
+                  <option value="whisper">Whisper local</option>
+                  <option value="openai">OpenAI API</option>
+                </select>
+              </label>
+              <label>
+                Interfaz Go2
+                <input id="config-go2-interface" type="text" value="enp2s0">
+              </label>
+            </div>
+            <pre id="runtime-config-output" class="output-box">Configuracion pendiente de cargar.</pre>
+          </section>
+          <section class="panel">
             <h3>Tests y doctors</h3>
             <p class="panel-note">Marca tests para incluirlos en el paquete de evidencia. Ejecutar un smoke largo puede tardar.</p>
             <div id="tests-grid" class="tool-grid"></div>
@@ -284,6 +346,34 @@
               <button id="open-logs-button" class="button secondary small" type="button">Abrir carpeta</button>
             </div>
             <pre id="logs-output" class="output-box">Cargando logs.</pre>
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>rosbag2</h3>
+                <span>Grabacion supervisada. Usa presets cerrados para evitar comandos libres.</span>
+              </div>
+              <button id="open-rosbags-button" class="button secondary small" type="button">Abrir rosbags</button>
+            </div>
+            <div class="form-grid compact-grid">
+              <label>
+                Preset
+                <select id="rosbag-preset-select">
+                  <option value="simulation_core">simulation_core</option>
+                  <option value="go2_observability">go2_observability</option>
+                  <option value="all">all</option>
+                </select>
+              </label>
+              <label>
+                Etiqueta
+                <input id="rosbag-label-input" type="text" value="control-center">
+              </label>
+              <div class="inline-actions form-actions">
+                <button id="start-rosbag-button" class="button primary small" type="button">Iniciar rosbag</button>
+                <button id="stop-rosbag-button" class="button secondary small" type="button">Parar rosbag</button>
+              </div>
+            </div>
+            <pre id="rosbag-output" class="output-box">Sin grabacion iniciada desde el Centro.</pre>
           </section>
         </div>
       </section>
