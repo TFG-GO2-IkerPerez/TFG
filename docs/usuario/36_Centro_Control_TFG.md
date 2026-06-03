@@ -73,10 +73,25 @@ El modo inicial es `HARDWARE_SAFE_LAB`:
 Los micro-movimientos y navegacion real quedan preparados como modos separados,
 pero no se activan desde el arranque seguro.
 
+El bloque `Fase real habilitada` permite armar de forma explicita:
+
+- `HARDWARE_SAFE_LAB`: solo lectura, camaras, topics, rosbag y parada;
+- `HARDWARE_MICRO_LAB`: micro-movimientos cortos con confirmacion presencial;
+- `HARDWARE_MAPPED_LAB`: navegacion real solo con mapa validado;
+- `HARDWARE_FULL_LAB`: modo futuro completo con habilitacion adicional.
+
+El Centro rechaza `MICRO`, `MAPPED` o `FULL` si faltan las confirmaciones
+necesarias. Esta configuracion no elimina las barreras del runtime: solo deja
+claro que el operador esta armando la fase correspondiente.
+
 Si hay una simulacion activa y se inicia robot real seguro, el Centro ejecuta
 teardown transaccional: intenta parada logica, cierra Gazebo/RViz2/Nav2/gateway
 y limpia Docker/ROS antes de configurar el perfil de laboratorio. La transicion
 inversa tambien pasa por limpieza; no se mezclan dominios ni procesos.
+
+Al arrancar, el Centro reconcilia `state.json`: si ve un modo antiguo marcado
+como activo pero no hay procesos, herramientas ni gateway vivos, vuelve a
+`IDLE`. Esto evita bloqueos tras cierres bruscos, reinicios o pruebas antiguas.
 
 ### Panel tecnico
 
@@ -87,7 +102,9 @@ Zona para desarrollo y auditoria:
 - procesos vivos;
 - logs;
 - estado Docker/ROS;
+- diagnostico bajo demanda de Git, Docker, ROS graph y variables clave;
 - apertura de RViz2, Gazebo y rqt;
+- cierre de herramientas nativas abiertas desde el Centro;
 - exportacion de evidencias.
 
 Los botones tecnicos no ejecutan shell libre. Cada accion esta allowlistada.
@@ -113,6 +130,10 @@ Incluye estado del Centro, eventos, resumen Markdown y logs disponibles. La
 captura de ventanas nativas no es obligatoria por SSH porque GNOME/Wayland puede
 bloquear capturas remotas; para presentacion se priorizan UI, logs, rosbag y
 salida de smokes.
+
+Desde el panel tecnico se pueden marcar doctors/smokes para incluirlos en el
+paquete de evidencia. El Centro ejecuta solo los tests seleccionados y guarda
+tambien `diagnostics.json` con Git, Docker, ROS y entorno.
 
 ## Uso recomendado
 

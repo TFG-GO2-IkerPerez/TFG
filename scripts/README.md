@@ -71,6 +71,13 @@ simulaciones, abrir Gazebo/RViz2/rqt, activar modo Go2 seguro, lanzar doctors,
 consultar logs, parar procesos y generar evidencias. Los scripts existentes
 siguen siendo compatibles y pasan a funcionar como backend interno del Centro.
 
+El Centro mantiene registro de procesos y herramientas nativas abiertas desde la
+web, las cierra al parar o cambiar de modo, reconcilia estados antiguos que
+hayan quedado en `var/control_center/state.json` y permite generar paquetes de
+evidencia con tests seleccionados mas diagnostico Git/Docker/ROS. Los modos
+reales avanzados se arman desde la UI con confirmaciones explicitas; el modo por
+defecto sigue siendo `HARDWARE_SAFE_LAB`.
+
 ## Regla de layout
 
 No mover scripts publicos sin wrapper de compatibilidad. Antes de reorganizar

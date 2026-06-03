@@ -155,8 +155,11 @@
 
         <section class="panel">
           <div class="panel-heading">
-            <h3>Visualizadores nativos</h3>
-            <span id="display-message">Comprobando sesion grafica...</span>
+            <div>
+              <h3>Visualizadores nativos</h3>
+              <span id="display-message">Comprobando sesion grafica...</span>
+            </div>
+            <button id="close-tools-button" class="button secondary small" type="button">Cerrar herramientas abiertas</button>
           </div>
           <div class="tool-grid">
             <button type="button" data-tool="voice_gateway">Panel voz</button>
@@ -208,6 +211,40 @@
           <li><strong>Voz segura:</strong> parsing, respuesta y parada sin publicar movimiento.</li>
           <li><strong>Siguiente fase:</strong> micro-movimientos solo con flags presenciales.</li>
         </ol>
+
+        <section class="panel real-mode-panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Fase real habilitada</h3>
+              <span>La simulacion nunca se mezcla con el robot real. Las fases con movimiento exigen confirmacion tecnica.</span>
+            </div>
+            <button id="arm-real-mode-button" class="button primary" type="button">Aplicar fase</button>
+          </div>
+          <div class="form-grid">
+            <label>
+              Fase
+              <select id="real-mode-select">
+                <option value="HARDWARE_SAFE_LAB" selected>Safe lab: sin movimiento</option>
+                <option value="HARDWARE_MICRO_LAB">Micro lab: movimientos cortos</option>
+                <option value="HARDWARE_MAPPED_LAB">Mapped lab: navegacion con mapa</option>
+                <option value="HARDWARE_FULL_LAB">Full lab: futuro completo</option>
+              </select>
+            </label>
+            <label class="check-line">
+              <input id="real-presence-check" type="checkbox">
+              <span>Estoy presencialmente con parada fisica y entorno despejado</span>
+            </label>
+            <label class="check-line">
+              <input id="real-map-check" type="checkbox">
+              <span>Mapa real validado</span>
+            </label>
+            <label class="check-line">
+              <input id="real-full-check" type="checkbox">
+              <span>Habilitar modo completo futuro</span>
+            </label>
+          </div>
+          <pre id="real-mode-output" class="output-box">Modo real todavia no armado.</pre>
+        </section>
       </section>
 
       <section id="technical-view" class="view" aria-labelledby="technical-title">
@@ -223,7 +260,15 @@
         <div class="technical-grid">
           <section class="panel">
             <h3>Tests y doctors</h3>
+            <p class="panel-note">Marca tests para incluirlos en el paquete de evidencia. Ejecutar un smoke largo puede tardar.</p>
             <div id="tests-grid" class="tool-grid"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <h3>Diagnostico Git, Docker y ROS</h3>
+              <button id="refresh-diagnostics-button" class="button secondary small" type="button">Actualizar diagnostico</button>
+            </div>
+            <pre id="diagnostics-output" class="output-box">Diagnostico bajo demanda.</pre>
           </section>
           <section class="panel">
             <h3>Host</h3>

@@ -34,8 +34,24 @@ class OpenToolRequest(BaseModel):
     tool: str
 
 
+class CloseToolRequest(BaseModel):
+    tool: str | None = None
+
+
 class RunTestRequest(BaseModel):
     test: str = Field(..., min_length=1)
+
+
+class RealModeRequest(BaseModel):
+    mode: str
+    confirm_physical_presence: bool = False
+    map_validated: bool = False
+    allow_full: bool = False
+
+
+class EvidenceExportRequest(BaseModel):
+    tests: list[str] = Field(default_factory=list)
+    include_diagnostics: bool = True
 
 
 def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
@@ -133,6 +149,22 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @app.post("/api/control/close-tool")
+    async def close_tool(payload: CloseToolRequest) -> dict[str, Any]:
+        return resolved_supervisor.close_tools(payload.tool)
+
+    @app.post("/api/control/real-mode")
+    async def configure_real_mode(payload: RealModeRequest) -> dict[str, Any]:
+        try:
+            return resolved_supervisor.configure_real_mode(
+                mode=payload.mode,
+                confirm_physical_presence=payload.confirm_physical_presence,
+                map_validated=payload.map_validated,
+                allow_full=payload.allow_full,
+            )
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     @app.get("/api/control/processes")
     async def processes() -> dict[str, Any]:
         return resolved_supervisor.process_snapshot()
@@ -154,6 +186,10 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
                 )
         return {"runs": entries}
 
+    @app.get("/api/control/diagnostics")
+    async def diagnostics() -> dict[str, Any]:
+        return resolved_supervisor.diagnostics_snapshot()
+
     @app.post("/api/control/tests/run")
     async def run_test(payload: RunTestRequest) -> dict[str, Any]:
         try:
@@ -162,8 +198,12 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/control/evidence/export")
-    async def export_evidence() -> dict[str, Any]:
-        return resolved_supervisor.export_evidence()
+    async def export_evidence(payload: EvidenceExportRequest | None = None) -> dict[str, Any]:
+        request = payload or EvidenceExportRequest()
+        return resolved_supervisor.export_evidence(
+            tests=request.tests,
+            include_diagnostics=request.include_diagnostics,
+        )
 
     return app
 

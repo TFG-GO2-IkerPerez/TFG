@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import signal
 import shutil
 import subprocess
 import threading
@@ -35,6 +36,41 @@ PRODUCT_MODES = {
     "HARDWARE_MICRO_LAB",
     "HARDWARE_MAPPED_LAB",
     "HARDWARE_FULL_LAB",
+}
+
+REAL_MODE_POLICIES = {
+    "HARDWARE_SAFE_LAB": {
+        "label": "Go2 seguro",
+        "movement": "blocked",
+        "requires_presence": False,
+        "requires_map": False,
+        "requires_full_enable": False,
+        "description": "Conexion, camaras, topics, rosbag y parada. No publica movimiento real.",
+    },
+    "HARDWARE_MICRO_LAB": {
+        "label": "Go2 micro-movimientos",
+        "movement": "micro",
+        "requires_presence": True,
+        "requires_map": False,
+        "requires_full_enable": False,
+        "description": "Permite pasos muy cortos y acciones presenciales con confirmacion tecnica.",
+    },
+    "HARDWARE_MAPPED_LAB": {
+        "label": "Go2 navegacion con mapa",
+        "movement": "mapped",
+        "requires_presence": True,
+        "requires_map": True,
+        "requires_full_enable": False,
+        "description": "Permite navegacion real solo si existe mapa de laboratorio validado.",
+    },
+    "HARDWARE_FULL_LAB": {
+        "label": "Go2 completo",
+        "movement": "full",
+        "requires_presence": True,
+        "requires_map": True,
+        "requires_full_enable": True,
+        "description": "Modo final futuro. Requiere habilitacion explicita y no es el modo por defecto.",
+    },
 }
 
 TECHNICAL_TESTS = {
@@ -183,6 +219,7 @@ class ControlCenterSupervisor:
         self.evidence_dir = self.var_dir / "evidence"
         self.state_file = self.var_dir / "state.json"
         self.lock_file = self.var_dir / "control.lock"
+        self.tool_registry_file = self.var_dir / "tool_processes.json"
         self._runner = runner or subprocess.run
         self._popen_factory = popen_factory or subprocess.Popen
         self._thread_lock = threading.RLock()
@@ -193,6 +230,7 @@ class ControlCenterSupervisor:
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
         if not self.state_file.exists():
             self._write_state(self._default_state())
+        self.reconcile_stale_state()
         self.emit("info", "Centro de Control inicializado.", {"repo_root": str(self.repo_root)})
 
     def _default_state(self) -> dict[str, Any]:
@@ -209,6 +247,8 @@ class ControlCenterSupervisor:
             "started_at": None,
             "updated_at": utc_now(),
             "gateway_url": "http://127.0.0.1:8000/demo",
+            "real_mode_armed": False,
+            "real_mode_policy": REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
         }
 
     def emit(self, level: str, message: str, detail: dict[str, Any] | None = None) -> ControlEvent:
@@ -245,6 +285,37 @@ class ControlCenterSupervisor:
             state.update(changes)
             self._write_state(state)
             return state
+
+    def reconcile_stale_state(self) -> dict[str, Any]:
+        state = self._read_state()
+        mode = str(state.get("mode") or "IDLE")
+        operation = str(state.get("operation") or "idle")
+        if mode == "IDLE" or operation in {"starting", "stopping"}:
+            return state
+        if self._state_age_seconds(state) < 30:
+            return state
+        snapshot = self.process_snapshot()
+        has_alive_pid = any(item.get("alive") for item in snapshot.get("tracked", []))
+        has_alive_tool = any(item.get("alive") for item in snapshot.get("tools", []))
+        if not has_alive_pid and not has_alive_tool and not self.gateway_health().get("available"):
+            stale = self._default_state()
+            stale["last_error"] = f"Estado anterior {mode}/{operation} reconciliado: no habia procesos vivos."
+            self._write_state(stale)
+            self.emit("warn", "Estado activo obsoleto limpiado automaticamente.", {"previous_mode": mode})
+            return stale
+        return state
+
+    def _state_age_seconds(self, state: dict[str, Any]) -> float:
+        raw_time = str(state.get("updated_at") or "")
+        if not raw_time:
+            return 0.0
+        try:
+            updated = datetime.fromisoformat(raw_time)
+        except ValueError:
+            return 0.0
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=timezone.utc)
+        return max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
 
     @contextmanager
     def operation_lock(self) -> Any:
@@ -328,6 +399,7 @@ class ControlCenterSupervisor:
     ) -> dict[str, Any]:
         command = self.build_simulation_command(scenario, backend, visualizers, rebuild_gateway)
         with self.operation_lock():
+            self.reconcile_stale_state()
             state = self._read_state()
             if state.get("mode") != "IDLE":
                 if not force_stop_existing:
@@ -349,6 +421,8 @@ class ControlCenterSupervisor:
                 visualizers=visualizers,
                 last_error=None,
                 started_at=utc_now(),
+                real_mode_armed=False,
+                real_mode_policy=None,
             )
             self.emit("info", "Arranque de simulacion solicitado.", {"run_id": run_id, "scenario": scenario})
             thread = threading.Thread(
@@ -369,6 +443,7 @@ class ControlCenterSupervisor:
     ) -> dict[str, Any]:
         command = self.build_real_safe_command(backend, interface, visualizers, run_preflight)
         with self.operation_lock():
+            self.reconcile_stale_state()
             state = self._read_state()
             if state.get("mode") != "IDLE":
                 if not force_stop_existing:
@@ -390,6 +465,8 @@ class ControlCenterSupervisor:
                 visualizers=visualizers,
                 last_error=None,
                 started_at=utc_now(),
+                real_mode_armed=False,
+                real_mode_policy=REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
             )
             self.emit("warn", "Modo Go2 seguro solicitado. Movimiento real permanece bloqueado.", {"run_id": run_id})
             thread = threading.Thread(
@@ -399,6 +476,48 @@ class ControlCenterSupervisor:
             )
             thread.start()
             return self._read_state()
+
+    def configure_real_mode(
+        self,
+        mode: str,
+        confirm_physical_presence: bool = False,
+        map_validated: bool = False,
+        allow_full: bool = False,
+    ) -> dict[str, Any]:
+        if mode not in REAL_MODE_POLICIES:
+            raise ValueError(f"Modo real no soportado: {mode}")
+        policy = REAL_MODE_POLICIES[mode]
+        with self.operation_lock():
+            self.reconcile_stale_state()
+            state = self._read_state()
+            current_mode = str(state.get("mode") or "IDLE")
+            if current_mode == "SIMULATION":
+                raise RuntimeError("No se puede armar robot real mientras la simulacion esta activa.")
+            if current_mode == "IDLE" and mode != "HARDWARE_SAFE_LAB":
+                raise RuntimeError("Primero inicia HARDWARE_SAFE_LAB para verificar conexion, camaras y parada.")
+            if not current_mode.startswith("HARDWARE") and current_mode != "IDLE":
+                raise RuntimeError(f"Modo actual incompatible: {current_mode}")
+            if policy["requires_presence"] and not confirm_physical_presence:
+                raise RuntimeError("Este modo requiere confirmacion presencial tecnica.")
+            if policy["requires_map"] and not map_validated:
+                raise RuntimeError("Este modo requiere mapa real validado.")
+            if policy["requires_full_enable"] and not allow_full:
+                raise RuntimeError("HARDWARE_FULL_LAB requiere habilitacion explicita.")
+            armed = mode != "HARDWARE_SAFE_LAB"
+            new_state = self._set_state(
+                mode=mode,
+                operation="configured" if current_mode == "IDLE" else state.get("operation", "running"),
+                status="ready" if mode == "HARDWARE_SAFE_LAB" else "armed",
+                real_mode_armed=armed,
+                real_mode_policy=policy,
+                last_error=None,
+            )
+            self.emit(
+                "warn" if armed else "info",
+                f"Modo real configurado: {policy['label']}.",
+                {"mode": mode, "movement": policy["movement"], "armed": armed},
+            )
+            return new_state
 
     def _run_start_job(self, run_id: str, run_dir: Path, command: list[str], mode: str) -> None:
         log_file = run_dir / "start.log"
@@ -428,6 +547,7 @@ class ControlCenterSupervisor:
             self._set_state(operation="stopping", status="stopping")
             self.emit("warn", "Parando runtime activo.", {"mode": mode})
             errors = self._teardown_active_runtime(state, "manual_stop")
+            self.close_tools()
             if errors:
                 state = self._set_state(operation="error", status="error", last_error="; ".join(errors))
             else:
@@ -439,6 +559,7 @@ class ControlCenterSupervisor:
     def emergency_stop(self) -> dict[str, Any]:
         self.emit("error", "PARADA EXTREMA solicitada desde Centro de Control.")
         errors = self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], "emergency_stop", 30)
+        self.close_tools()
         state = self._set_state(operation="emergency_stop", status="blocked")
         if errors:
             self.emit("warn", "Parada extrema parcial.", {"errors": errors})
@@ -463,8 +584,67 @@ class ControlCenterSupervisor:
                 text=True,
                 start_new_session=True,
             )
+        self._register_tool_process(tool_id, int(proc.pid), run_id, log_file)
         self.emit("info", f"Herramienta abierta: {tool['label']}", {"pid": proc.pid, "tool": tool_id})
         return {"tool": tool_id, "pid": proc.pid, "log": str(log_file)}
+
+    def _read_tool_registry(self) -> list[dict[str, Any]]:
+        try:
+            payload = json.loads(self.tool_registry_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return []
+        if not isinstance(payload, list):
+            return []
+        return [entry for entry in payload if isinstance(entry, dict)]
+
+    def _write_tool_registry(self, entries: list[dict[str, Any]]) -> None:
+        self.tool_registry_file.write_text(json.dumps(entries, indent=2, sort_keys=True), encoding="utf-8")
+
+    def _register_tool_process(self, tool_id: str, pid: int, run_id: str, log_file: Path) -> None:
+        with self._thread_lock:
+            entries = self._read_tool_registry()
+            entries.append(
+                {
+                    "tool": tool_id,
+                    "pid": pid,
+                    "run_id": run_id,
+                    "log": str(log_file),
+                    "started_at": utc_now(),
+                }
+            )
+            self._write_tool_registry(entries[-100:])
+
+    def close_tools(self, tool_id: str | None = None) -> dict[str, Any]:
+        closed: list[dict[str, Any]] = []
+        remaining: list[dict[str, Any]] = []
+        with self._thread_lock:
+            for entry in self._read_tool_registry():
+                entry_tool = str(entry.get("tool") or "")
+                pid = int(entry.get("pid") or 0)
+                should_close = tool_id is None or entry_tool == tool_id
+                if should_close:
+                    if pid_is_alive(pid):
+                        self._terminate_process_group(pid)
+                        closed.append({"tool": entry_tool, "pid": pid})
+                    else:
+                        closed.append({"tool": entry_tool, "pid": pid, "already_dead": True})
+                elif pid_is_alive(pid):
+                    remaining.append(entry)
+            self._write_tool_registry(remaining)
+        if closed:
+            self.emit("warn", "Herramientas nativas cerradas.", {"closed": closed})
+        return {"closed": closed, "remaining": remaining}
+
+    def _terminate_process_group(self, pid: int) -> None:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+            return
+        except (AttributeError, ProcessLookupError, PermissionError, OSError):
+            pass
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            return
 
     def run_test(self, test_id: str) -> dict[str, Any]:
         if test_id not in TECHNICAL_TESTS:
@@ -506,12 +686,24 @@ class ControlCenterSupervisor:
         self.emit("pass" if status == "PASS" else "warn", f"Test tecnico terminado: {status}", payload)
         return payload
 
-    def export_evidence(self) -> dict[str, Any]:
+    def export_evidence(self, tests: list[str] | None = None, include_diagnostics: bool = True) -> dict[str, Any]:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         target_dir = self.evidence_dir / timestamp
         target_dir.mkdir(parents=True, exist_ok=True)
         state = self._read_state()
+        test_results = []
+        for test_id in tests or []:
+            if test_id not in TECHNICAL_TESTS:
+                self.emit("warn", "Test de evidencia ignorado por no estar permitido.", {"test": test_id})
+                continue
+            test_results.append(self.run_test(test_id))
+        if include_diagnostics:
+            (target_dir / "diagnostics.json").write_text(
+                json.dumps(self.diagnostics_snapshot(), indent=2, sort_keys=True),
+                encoding="utf-8",
+            )
         (target_dir / "control_state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
+        (target_dir / "selected_tests.json").write_text(json.dumps(test_results, indent=2), encoding="utf-8")
         (target_dir / "events.json").write_text(
             json.dumps([event.as_dict() for event in self._events], indent=2),
             encoding="utf-8",
@@ -524,6 +716,7 @@ class ControlCenterSupervisor:
             f"- Estado: {state.get('status')}",
             f"- Run ID: {state.get('run_id')}",
             f"- Gateway voz: {state.get('gateway_url')}",
+            f"- Tests seleccionados: {len(test_results)}",
             "",
             "La evidencia de ventanas nativas se obtiene por logs, rosbag y capturas locales; GNOME/Wayland puede bloquear capturas por SSH.",
         ]
@@ -540,6 +733,57 @@ class ControlCenterSupervisor:
                     bundle.write(file_path, file_path.relative_to(target_dir))
         self.emit("pass", "Paquete de evidencia generado.", {"zip": str(zip_path)})
         return {"directory": str(target_dir), "zip": str(zip_path)}
+
+    def _capture_command(self, command: list[str], timeout: int = 4) -> dict[str, Any]:
+        if command and not command_exists(command[0]):
+            return {"available": False, "command": command, "return_code": None, "output": ""}
+        try:
+            result = self._runner(
+                command,
+                cwd=self.repo_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            return {
+                "available": True,
+                "command": command,
+                "return_code": result.returncode,
+                "output": (result.stdout or "")[-6000:],
+            }
+        except subprocess.TimeoutExpired:
+            return {"available": True, "command": command, "return_code": 124, "output": f"TIMEOUT {timeout}s"}
+
+    def diagnostics_snapshot(self) -> dict[str, Any]:
+        env_keys = [
+            "ROS_DOMAIN_ID",
+            "RMW_IMPLEMENTATION",
+            "ROS_LOCALHOST_ONLY",
+            "CYCLONEDDS_URI",
+            "TFG_TARGET_MODE",
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+        ]
+        return {
+            "time": utc_now(),
+            "state": self._read_state(),
+            "environment": {key: os.environ.get(key) for key in env_keys},
+            "git": {
+                "status": self._capture_command(["git", "status", "--short", "--branch"], timeout=3),
+                "head": self._capture_command(["git", "log", "-1", "--oneline"], timeout=3),
+            },
+            "docker": {
+                "version": self._capture_command(["docker", "--version"], timeout=3),
+                "ps": self._capture_command(["docker", "ps", "--format", "{{.Names}}\t{{.Status}}\t{{.Ports}}"], timeout=5),
+            },
+            "ros": {
+                "topics": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 topic list"], timeout=6),
+                "nodes": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 node list"], timeout=6),
+                "daemon": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 daemon status"], timeout=6),
+            },
+        }
 
     def _copy_evidence_pointer(self, source: Path, target_dir: Path) -> None:
         try:
@@ -593,12 +837,15 @@ class ControlCenterSupervisor:
         if mode == "SIMULATION":
             self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], f"{reason}_emergency_stop", 30)
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_simulation", 120))
+            self.close_tools()
         elif mode.startswith("HARDWARE"):
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_go2_safe", 120))
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_sim_residual", 90))
+            self.close_tools()
         else:
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_unknown_sim", 90))
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_unknown_go2", 90))
+            self.close_tools()
         if command_exists("docker"):
             errors.extend(
                 self._run_fixed_command(
@@ -638,9 +885,14 @@ class ControlCenterSupervisor:
             return {"available": False, "url": url, "error": str(exc)}
 
     def process_snapshot(self) -> dict[str, Any]:
-        latest_pid_file = self.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"
         pids: list[dict[str, Any]] = []
-        if latest_pid_file.exists():
+        pid_files = [
+            ("simulation", self.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"),
+            ("go2_safe", self._resolve_latest_go2_pid_file()),
+        ]
+        for source, latest_pid_file in pid_files:
+            if not latest_pid_file or not latest_pid_file.exists():
+                continue
             for line in latest_pid_file.read_text(encoding="utf-8", errors="ignore").splitlines():
                 if "=" not in line:
                     continue
@@ -649,11 +901,24 @@ class ControlCenterSupervisor:
                     pid = int(raw_pid)
                 except ValueError:
                     continue
-                pids.append({"name": name, "pid": pid, "alive": pid_is_alive(pid)})
-        return {"tracked": pids}
+                pids.append({"source": source, "name": name, "pid": pid, "alive": pid_is_alive(pid)})
+        tools = []
+        for entry in self._read_tool_registry():
+            pid = int(entry.get("pid") or 0)
+            tools.append({**entry, "alive": pid_is_alive(pid)})
+        return {"tracked": pids, "tools": tools}
+
+    def _resolve_latest_go2_pid_file(self) -> Path | None:
+        latest_path = self.repo_root / "var" / "go2_lab_safe" / "latest_path.txt"
+        try:
+            target = Path(latest_path.read_text(encoding="utf-8").strip())
+        except OSError:
+            return None
+        candidate = target / "pids.env"
+        return candidate if candidate.exists() else None
 
     def state(self) -> dict[str, Any]:
-        data = self._read_state()
+        data = self.reconcile_stale_state()
         data["display"] = self.display_status()
         data["gateway"] = self.gateway_health()
         data["processes"] = self.process_snapshot()
@@ -661,6 +926,7 @@ class ControlCenterSupervisor:
             "scenarios": SIMULATION_SCENARIOS,
             "voice_backends": sorted(VOICE_BACKENDS),
             "modes": sorted(PRODUCT_MODES),
+            "real_mode_policies": REAL_MODE_POLICIES,
             "tools": {key: {"label": value["label"]} for key, value in OPEN_TOOLS.items()},
             "tests": {
                 key: {"label": value["label"], "timeout": value["timeout"]}

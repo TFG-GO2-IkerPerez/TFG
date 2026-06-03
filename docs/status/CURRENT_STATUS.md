@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-02**.
+Estado revisado el **2026-06-03**.
 
 ## Resumen ejecutivo
 
@@ -160,6 +160,11 @@ Estado revisado el **2026-06-02**.
 - `source_ros_env.sh` y helpers `rosbag2`,
 - `tfg_ubuntu_workstation.sh setup|validate|smoke|all`,
 - `tfg_control_center.sh` como entrada grafica local para simulacion, modo Go2 seguro y panel tecnico,
+- Centro de Control Web local disponible en `http://127.0.0.1:8010/control`: selecciona escenarios `lab_*`, lanza/parar simulacion, abre Gazebo/RViz2/rqt como ventanas nativas, controla modo Go2 seguro, muestra consola HRI con microfono/transcripcion/respuesta hablada y centraliza parada roja, logs, procesos, doctors, smokes, diagnostico y evidencias,
+- el Centro de Control reconcilia estados obsoletos al arrancar: si `state.json` dice que habia runtime activo pero no hay procesos/gateway/herramientas vivas, vuelve a `IDLE` para evitar bloqueos tras reinicios o cierres bruscos,
+- el Centro registra las herramientas nativas abiertas desde la UI y permite cerrarlas desde la misma interfaz o durante teardown al cambiar entre simulacion y robot real,
+- el panel real del Centro permite armar `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` y `HARDWARE_FULL_LAB` con confirmaciones explicitas; los modos con movimiento no se activan por defecto y siguen dependiendo de las barreras del runtime,
+- el paquete de evidencia del Centro puede incluir doctors/smokes seleccionados y un `diagnostics.json` de Git, Docker, ROS graph y variables clave,
 - `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
 - `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
 - `preflight_go2_ethernet.sh`,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+import json
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,73 @@ def test_open_tool_rejects_unknown_id(tmp_path: Path) -> None:
         supervisor.open_tool("shell_libre")
 
 
+def test_open_tool_registry_can_be_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor = build_supervisor(tmp_path)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr("control_center.supervisor.pid_is_alive", lambda pid: pid == 43210)
+    killed: list[int] = []
+    monkeypatch.setattr("control_center.supervisor.os.killpg", lambda pid, sig: killed.append(pid), raising=False)
+
+    opened = supervisor.open_tool("voice_gateway")
+    closed = supervisor.close_tools()
+
+    assert opened["pid"] == 43210
+    assert killed == [43210]
+    assert closed["closed"][0]["tool"] == "voice_gateway"
+
+
+def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+
+    with pytest.raises(RuntimeError, match="confirmacion presencial"):
+        supervisor.configure_real_mode("HARDWARE_MICRO_LAB")
+
+    state = supervisor.configure_real_mode("HARDWARE_MICRO_LAB", confirm_physical_presence=True)
+
+    assert state["mode"] == "HARDWARE_MICRO_LAB"
+    assert state["status"] == "armed"
+    assert state["real_mode_armed"] is True
+
+
+def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+
+    with pytest.raises(RuntimeError, match="mapa real validado"):
+        supervisor.configure_real_mode("HARDWARE_MAPPED_LAB", confirm_physical_presence=True)
+
+    state = supervisor.configure_real_mode(
+        "HARDWARE_MAPPED_LAB",
+        confirm_physical_presence=True,
+        map_validated=True,
+    )
+
+    assert state["mode"] == "HARDWARE_MAPPED_LAB"
+
+
+def test_stale_running_state_is_reconciled_when_no_processes_exist(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.state_file.write_text(
+        json.dumps(
+            {
+                **supervisor._default_state(),
+                "mode": "SIMULATION",
+                "operation": "running",
+                "status": "ready",
+                "run_id": "old-run",
+                "updated_at": "2000-01-01T00:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    state = supervisor.state()
+
+    assert state["mode"] == "IDLE"
+    assert "reconciliado" in state["last_error"]
+
+
 def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
@@ -130,6 +198,17 @@ def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
 
     assert result["status"] == "PASS"
     assert result["test"] == "doctor_bootstrap_ready"
+
+
+def test_evidence_export_runs_selected_tests_and_diagnostics(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    result = supervisor.export_evidence(tests=["doctor_bootstrap_ready"], include_diagnostics=True)
+
+    evidence_dir = Path(result["directory"])
+    assert (evidence_dir / "selected_tests.json").exists()
+    assert (evidence_dir / "diagnostics.json").exists()
+    assert "doctor_bootstrap_ready" in (evidence_dir / "selected_tests.json").read_text(encoding="utf-8")
 
 
 def test_control_center_api_exposes_state_and_validates_payload(tmp_path: Path) -> None:
@@ -152,3 +231,23 @@ def test_control_center_api_exposes_state_and_validates_payload(tmp_path: Path) 
     )
     assert good.status_code == 200
     assert good.json()["mode"] == "SIMULATION"
+
+
+def test_control_center_api_exposes_diagnostics_and_real_mode(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    diagnostics = client.get("/api/control/diagnostics")
+    assert diagnostics.status_code == 200
+    assert "git" in diagnostics.json()
+
+    safe = client.post("/api/control/real-mode", json={"mode": "HARDWARE_SAFE_LAB"})
+    assert safe.status_code == 200
+    assert safe.json()["mode"] == "HARDWARE_SAFE_LAB"
+
+    micro = client.post(
+        "/api/control/real-mode",
+        json={"mode": "HARDWARE_MICRO_LAB", "confirm_physical_presence": True},
+    )
+    assert micro.status_code == 200
+    assert micro.json()["status"] == "armed"

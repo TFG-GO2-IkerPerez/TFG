@@ -27,6 +27,15 @@ const testsGrid = document.getElementById("tests-grid");
 const displayMessage = document.getElementById("display-message");
 const exportEvidenceButton = document.getElementById("export-evidence-button");
 const openLogsButton = document.getElementById("open-logs-button");
+const closeToolsButton = document.getElementById("close-tools-button");
+const refreshDiagnosticsButton = document.getElementById("refresh-diagnostics-button");
+const diagnosticsOutput = document.getElementById("diagnostics-output");
+const armRealModeButton = document.getElementById("arm-real-mode-button");
+const realModeSelect = document.getElementById("real-mode-select");
+const realPresenceCheck = document.getElementById("real-presence-check");
+const realMapCheck = document.getElementById("real-map-check");
+const realFullCheck = document.getElementById("real-full-check");
+const realModeOutput = document.getElementById("real-mode-output");
 const recordButton = document.getElementById("record-button");
 const recordingStatus = document.getElementById("recording-status");
 const robotResponse = document.getElementById("robot-response");
@@ -126,8 +135,21 @@ function renderTests(commands) {
     testsGrid.textContent = "Tests no disponibles.";
     return;
   }
+  const selected = new Set(Array.from(document.querySelectorAll(".evidence-test:checked")).map((input) => input.value));
   testsGrid.innerHTML = "";
   Object.entries(commands.tests).forEach(([id, meta]) => {
+    const card = document.createElement("div");
+    card.className = "test-card";
+    const checkLabel = document.createElement("label");
+    checkLabel.className = "evidence-check";
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "evidence-test";
+    check.value = id;
+    check.checked = selected.has(id);
+    const text = document.createElement("span");
+    text.textContent = "Incluir en evidencia";
+    checkLabel.append(check, text);
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = `${meta.label} (${meta.timeout}s)`;
@@ -144,7 +166,8 @@ function renderTests(commands) {
         commandResult.textContent = `ERROR: ${error.message}`;
       }
     });
-    testsGrid.appendChild(button);
+    card.append(button, checkLabel);
+    testsGrid.appendChild(card);
   });
 }
 
@@ -157,6 +180,13 @@ function renderState(state) {
   displayMessage.textContent = state.display?.message || "Estado grafico desconocido.";
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
+  if (state.real_mode_policy) {
+    realModeOutput.textContent = formatJson({
+      mode: state.mode,
+      armed: state.real_mode_armed,
+      policy: state.real_mode_policy,
+    });
+  }
   renderTests(state.commands);
 }
 
@@ -252,6 +282,51 @@ async function openTool(tool) {
     commandResult.textContent = formatJson(result);
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function closeTools() {
+  commandResult.textContent = "Cerrando herramientas nativas abiertas desde el Centro...";
+  try {
+    const result = await api("/api/control/close-tool", {
+      method: "POST",
+      body: JSON.stringify({ tool: null }),
+    });
+    commandResult.textContent = formatJson(result);
+    await refreshState();
+  } catch (error) {
+    commandResult.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function configureRealMode() {
+  commandResult.textContent = "Configurando fase real...";
+  try {
+    const result = await api("/api/control/real-mode", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: realModeSelect.value,
+        confirm_physical_presence: realPresenceCheck.checked,
+        map_validated: realMapCheck.checked,
+        allow_full: realFullCheck.checked,
+      }),
+    });
+    realModeOutput.textContent = formatJson(result);
+    commandResult.textContent = formatJson(result);
+    await refreshState();
+  } catch (error) {
+    realModeOutput.textContent = `ERROR: ${error.message}`;
+    commandResult.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function refreshDiagnostics() {
+  diagnosticsOutput.textContent = "Consultando Git, Docker y ROS...";
+  try {
+    const result = await api("/api/control/diagnostics");
+    diagnosticsOutput.textContent = formatJson(result);
+  } catch (error) {
+    diagnosticsOutput.textContent = `ERROR: ${error.message}`;
   }
 }
 
@@ -578,7 +653,14 @@ function stopRecording() {
 async function exportEvidence() {
   commandResult.textContent = "Generando paquete de evidencia...";
   try {
-    const result = await api("/api/control/evidence/export", { method: "POST" });
+    const selectedTests = Array.from(document.querySelectorAll(".evidence-test:checked")).map((input) => input.value);
+    const result = await api("/api/control/evidence/export", {
+      method: "POST",
+      body: JSON.stringify({
+        tests: selectedTests,
+        include_diagnostics: true,
+      }),
+    });
     commandResult.textContent = formatJson(result);
     await refreshState();
   } catch (error) {
@@ -641,6 +723,9 @@ stopButton.addEventListener("click", stopRuntime);
 emergencyButton.addEventListener("click", emergencyStop);
 exportEvidenceButton.addEventListener("click", exportEvidence);
 openLogsButton.addEventListener("click", () => openTool("logs"));
+closeToolsButton.addEventListener("click", closeTools);
+refreshDiagnosticsButton.addEventListener("click", refreshDiagnostics);
+armRealModeButton.addEventListener("click", configureRealMode);
 executeCandidateButton.addEventListener("click", executeCandidate);
 abortSafeButton.addEventListener("click", () => executeImmediateText("robot, aborta emergencia a zona segura", "Abortando a zona segura..."));
 repeatResponseButton.addEventListener("click", () => speakRobotResponse(lastRobotResponse || robotResponse.textContent, true));
