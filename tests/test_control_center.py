@@ -108,6 +108,7 @@ def test_real_safe_transition_stops_simulation_first(tmp_path: Path) -> None:
 
     assert state["mode"] == "HARDWARE_SAFE_LAB"
     assert ["bash", "scripts/stop_voice_nav2_demo.sh"] in calls
+    assert any("cleanup_sim_residuals" in event.message or "cleanup_sim_residuals" in str(event.detail) for event in supervisor._events)
 
 
 def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(tmp_path: Path) -> None:

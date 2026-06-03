@@ -827,6 +827,15 @@ class ControlCenterSupervisor:
         self.emit("pass", f"{name} completado.", {"log": str(log_file)})
         return []
 
+    def _cleanup_simulation_residuals(self, reason: str) -> None:
+        # Keep this allowlist narrow: only simulator/visualizer processes from the TFG demo.
+        command = [
+            "bash",
+            "-lc",
+            "pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|ros2 launch nav2_bringup|robot_state_publisher.*turtlebot3' 2>/dev/null || true",
+        ]
+        self._run_fixed_command(command, f"{reason}_cleanup_sim_residuals", 20)
+
     def _teardown_active_runtime(self, state: dict[str, Any], reason: str) -> list[str]:
         mode = str(state.get("mode") or "IDLE")
         if mode == "IDLE":
@@ -837,14 +846,17 @@ class ControlCenterSupervisor:
         if mode == "SIMULATION":
             self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], f"{reason}_emergency_stop", 30)
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_simulation", 120))
+            self._cleanup_simulation_residuals(reason)
             self.close_tools()
         elif mode.startswith("HARDWARE"):
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_go2_safe", 120))
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_sim_residual", 90))
+            self._cleanup_simulation_residuals(reason)
             self.close_tools()
         else:
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_unknown_sim", 90))
             errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_unknown_go2", 90))
+            self._cleanup_simulation_residuals(reason)
             self.close_tools()
         if command_exists("docker"):
             errors.extend(
