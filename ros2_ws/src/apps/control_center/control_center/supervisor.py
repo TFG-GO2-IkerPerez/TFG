@@ -142,6 +142,11 @@ TECHNICAL_TESTS = {
         "command": ["bash", "scripts/smoke_tfg_control_center.sh"],
         "timeout": 420,
     },
+    "smoke_control_center_graphical": {
+        "label": "Smoke grafico Centro",
+        "command": ["bash", "scripts/smoke_tfg_control_center_graphical.sh"],
+        "timeout": 600,
+    },
 }
 
 OPEN_TOOLS = {

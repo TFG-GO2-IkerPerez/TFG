@@ -161,6 +161,18 @@ configuracion runtime, arranque de simulacion `lab_basic` en backend `mock`,
 grabacion `rosbag2` corta, parada por API y limpieza de procesos
 Gazebo/RViz/Nav2/control-center.
 
+El smoke grafico del Centro es:
+
+```bash
+./scripts/smoke_tfg_control_center_graphical.sh
+```
+
+Este smoke debe ejecutarse desde la sesion grafica Ubuntu, no por SSH. Arranca
+el Centro en un puerto temporal, lanza simulacion con visualizadores, comprueba
+que `gzclient` y `rviz2` aparecen como procesos nativos y despues limpia el
+runtime. Tambien esta disponible desde el panel tecnico como `Smoke grafico
+Centro`.
+
 ## Uso recomendado
 
 1. Ejecutar `./scripts/tfg_control_center.sh`.

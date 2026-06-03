@@ -18,6 +18,7 @@ Usar estos como comandos estables:
 - `stop_go2_lab_safe_voice.sh`: cierre del panel Go2 seguro.
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion y limpieza de procesos.
+- `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
 
