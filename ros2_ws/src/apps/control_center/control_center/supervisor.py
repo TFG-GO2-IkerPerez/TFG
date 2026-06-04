@@ -207,6 +207,13 @@ OPEN_TOOLS = {
     },
 }
 
+VISUAL_EVIDENCE_COMMANDS = {
+    "gnome-screenshot": lambda output: ["gnome-screenshot", "-f", str(output)],
+    "grim": lambda output: ["grim", str(output)],
+    "scrot": lambda output: ["scrot", str(output)],
+    "import": lambda output: ["import", "-window", "root", str(output)],
+}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -911,6 +918,7 @@ class ControlCenterSupervisor:
             json.dumps([event.as_dict() for event in self._events], indent=2),
             encoding="utf-8",
         )
+        visual_evidence = self._capture_visual_evidence(target_dir)
         summary = [
             "# Evidencia Centro de Control TFG",
             "",
@@ -921,6 +929,15 @@ class ControlCenterSupervisor:
             f"- Gateway voz: {state.get('gateway_url')}",
             f"- Tests seleccionados: {len(test_results)}",
             f"- Contratos HRI: {'incluidos' if include_diagnostics else 'omitidos'}",
+            f"- Evidencia visual: {visual_evidence.get('status')}",
+            "",
+            "Archivos clave:",
+            "",
+            "- `control_state.json`: modo, escenario, gateway y runtime.",
+            "- `events.json`: eventos recientes del supervisor.",
+            "- `selected_tests.json`: smokes/doctors ejecutados desde el paquete.",
+            "- `visual_capture.json`: snapshot de UI y resultado de captura grafica.",
+            "- `screenshots/`: capturas PNG si la sesion grafica permite captura.",
             "",
             "La evidencia de ventanas nativas se obtiene por logs, rosbag y capturas locales; GNOME/Wayland puede bloquear capturas por SSH.",
         ]
@@ -936,7 +953,99 @@ class ControlCenterSupervisor:
                 if file_path.is_file():
                     bundle.write(file_path, file_path.relative_to(target_dir))
         self.emit("pass", "Paquete de evidencia generado.", {"zip": str(zip_path)})
-        return {"directory": str(target_dir), "zip": str(zip_path)}
+        return {
+            "directory": str(target_dir),
+            "zip": str(zip_path),
+            "visual_evidence": {
+                "status": visual_evidence.get("status"),
+                "screenshots": visual_evidence.get("screenshots", []),
+            },
+        }
+
+    def _capture_visual_evidence(self, target_dir: Path) -> dict[str, Any]:
+        screenshots_dir = target_dir / "screenshots"
+        screenshots_dir.mkdir(parents=True, exist_ok=True)
+        static_dir = Path(__file__).resolve().parent / "static"
+        ui_static_dir = target_dir / "ui_static"
+        copied_static: list[str] = []
+        if static_dir.is_dir():
+            ui_static_dir.mkdir(parents=True, exist_ok=True)
+            for name in ("control.html", "control.css", "control.js", "favicon.svg"):
+                source = static_dir / name
+                if source.is_file():
+                    shutil.copy2(source, ui_static_dir / name)
+                    copied_static.append(name)
+
+        snapshot = {
+            "time": utc_now(),
+            "control_url": "http://127.0.0.1:8010/control",
+            "display": self.display_status(),
+            "state": self.state(),
+            "static_files": copied_static,
+            "screenshots": [],
+            "attempts": [],
+            "status": "static_snapshot_only",
+        }
+
+        display_available = bool(
+            os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        )
+        if not display_available:
+            snapshot["status"] = "no_graphical_session"
+            (target_dir / "visual_capture.json").write_text(
+                json.dumps(snapshot, indent=2, sort_keys=True),
+                encoding="utf-8",
+            )
+            return snapshot
+
+        for tool, builder in VISUAL_EVIDENCE_COMMANDS.items():
+            if not command_exists(tool):
+                snapshot["attempts"].append(
+                    {"tool": tool, "available": False, "status": "missing"}
+                )
+                continue
+            output = screenshots_dir / f"desktop-{tool}.png"
+            command = builder(output)
+            attempt: dict[str, Any] = {
+                "tool": tool,
+                "available": True,
+                "command": command,
+                "output": str(output),
+            }
+            try:
+                result = self._runner(
+                    command,
+                    cwd=self.repo_root,
+                    env=self._runtime_env(),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    timeout=8,
+                    check=False,
+                )
+                attempt["return_code"] = result.returncode
+                attempt["stdout"] = (result.stdout or "")[-2000:]
+            except subprocess.TimeoutExpired:
+                attempt["return_code"] = 124
+                attempt["stdout"] = "TIMEOUT 8s"
+            except OSError as exc:
+                attempt["return_code"] = None
+                attempt["stdout"] = str(exc)
+
+            if output.exists() and output.stat().st_size > 0 and attempt.get("return_code") == 0:
+                attempt["status"] = "captured"
+                snapshot["screenshots"].append(str(output))
+                snapshot["status"] = "captured"
+                snapshot["attempts"].append(attempt)
+                break
+            attempt["status"] = "failed"
+            snapshot["attempts"].append(attempt)
+
+        (target_dir / "visual_capture.json").write_text(
+            json.dumps(snapshot, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        return snapshot
 
     def _capture_command(self, command: list[str], timeout: int = 4) -> dict[str, Any]:
         if command and not command_exists(command[0]):

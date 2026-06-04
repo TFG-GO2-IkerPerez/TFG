@@ -174,10 +174,25 @@ El boton `Generar evidencia` crea:
 var/control_center/evidence/<timestamp>/
 ```
 
-Incluye estado del Centro, eventos, resumen Markdown y logs disponibles. La
-captura de ventanas nativas no es obligatoria por SSH porque GNOME/Wayland puede
-bloquear capturas remotas; para presentacion se priorizan UI, logs, rosbag y
-salida de smokes.
+Incluye:
+
+- `control_state.json`: modo, escenario, gateway y runtime;
+- `events.json`: eventos recientes del supervisor;
+- `selected_tests.json`: doctors/smokes ejecutados desde el paquete;
+- `diagnostics.json`: Git, Docker, ROS y entorno, si se pidio diagnostico;
+- `contracts.json`: contratos HRI vivos, si el gateway responde;
+- `visual_capture.json`: sesion grafica, estado de UI, intentos de captura y
+  resultado;
+- `ui_static/`: copia local de `control.html`, `control.css`, `control.js` y
+  favicon para revisar la interfaz usada aunque el servidor ya no este vivo;
+- `screenshots/`: capturas PNG si la sesion grafica permite usar
+  `gnome-screenshot`, `grim`, `scrot` o `import`;
+- `SUMMARY.md`: resumen para entrega o reunion.
+
+La captura de ventanas nativas es best-effort y usa solo comandos cerrados.
+SSH o GNOME/Wayland pueden bloquear capturas remotas; en ese caso el paquete
+sigue siendo valido porque conserva snapshot de UI, contratos, estado, logs,
+rosbag y salidas de validacion.
 
 Desde el panel tecnico se pueden marcar doctors/smokes para incluirlos en el
 paquete de evidencia. El Centro ejecuta solo los tests seleccionados y guarda

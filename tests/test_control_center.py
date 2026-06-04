@@ -295,6 +295,28 @@ def test_evidence_export_includes_contract_snapshot_when_diagnostics_enabled(tmp
     evidence_dir = Path(result["directory"])
     assert (evidence_dir / "contracts.json").exists()
     assert "action_contract" in (evidence_dir / "contracts.json").read_text(encoding="utf-8")
+    assert (evidence_dir / "visual_capture.json").exists()
+    assert (evidence_dir / "ui_static" / "control.html").exists()
+    assert result["visual_evidence"]["status"] in {
+        "no_graphical_session",
+        "static_snapshot_only",
+        "captured",
+    }
+
+
+def test_evidence_export_records_visual_capture_attempts_when_display_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DISPLAY", ":0")
+    supervisor = build_supervisor(tmp_path)
+
+    result = supervisor.export_evidence(tests=[], include_diagnostics=False)
+
+    evidence_dir = Path(result["directory"])
+    capture = json.loads((evidence_dir / "visual_capture.json").read_text(encoding="utf-8"))
+    assert "display" in capture
+    assert "attempts" in capture
+    assert capture["status"] in {"static_snapshot_only", "captured"}
 
 
 def test_contract_snapshot_uses_gateway_allowlist_and_handles_unavailable_gateway(tmp_path: Path) -> None:
