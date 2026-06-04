@@ -98,6 +98,7 @@ var/wheels/*
 !var/wheels/.gitkeep
 
 # Material operativo local entre Codex y usuario; no forma parte del paquete publico.
+privado/
 docs/usuario/38_Guia_grabacion_simulacion.md
 .env
 .env.local
