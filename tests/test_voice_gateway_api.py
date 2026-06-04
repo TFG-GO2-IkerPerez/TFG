@@ -46,6 +46,8 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert payload["run_id"].startswith("run-")
 
 
+
+
 def test_favicon_endpoint(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -79,7 +81,7 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert "Consola HRI de voz para simulacion y laboratorio" in html
     assert "Flujo HRI" in html
     assert "Comandos de demostracion" in html
-    assert "Herramientas de reunion y laboratorio" in html
+    assert "Herramientas operativas y laboratorio" in html
     assert "operator-launcher-list" in html
     assert "Acciones disponibles y bloqueadas ahora" in html
     assert "action-availability-list" in html
@@ -99,14 +101,14 @@ def test_demo_page_contains_visual_presentation(tmp_path: Path) -> None:
     assert 'data-mode-option="HARDWARE_SAFE_LAB"' in html
     assert 'data-mode-option="HARDWARE_MICRO_LAB"' in html
     assert 'data-mode-option="HARDWARE_FULL_LAB"' in html
-    assert "Modo presentacion" in html
+    assert "Modo exposicion" in html
     assert "presentation-critical" in html
     assert "Cargando lanzadores, comandos, smokes y rutas de evidencia" in html
     assert "Enfoque del TFG" in html
     assert "Plan de laboratorio real" in html
-    assert "Resumen sesion laboratorio" in html
+    assert "Resumen operativo de laboratorio" in html
     assert "Frases por perfil" in html
-    assert "Checklist sesion Go2 real" in html
+    assert "Checklist Go2 real" in html
     assert "Kit portable de interaccion" in html
     assert "Capacidades del asistente" in html
     assert "asr-notice" in html

@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-El repositorio `TFG` debe poder abrirse a profesores sin arrastrar credenciales, caches, historiales privados de agentes, logs locales, artefactos pesados ni reparaciones especificas de una maquina.
+El repositorio `TFG` debe poder abrirse a revision externa sin arrastrar credenciales, caches, historiales privados de agentes, logs locales, artefactos pesados ni reparaciones especificas de una maquina.
 
 La regla de publicacion es:
 
@@ -27,7 +27,7 @@ entorno local = credenciales + logs + sesiones privadas + tooling personal ignor
 - Configuracion reproducible de ROS/Gazebo/Nav2/RViz/DDS sin credenciales.
 - Plantillas `.env.example` sin valores reales.
 - Catalogos de acciones, contratos HRI, mapas de simulacion, perfiles RViz y launchers.
-- Documentacion publica de instalacion, uso, estado, riesgos, validacion y defensa.
+- Documentacion publica de instalacion, uso, estado, riesgos, validacion y entrega tecnica.
 
 ## Auditoria local antes de invitar revisores
 
@@ -56,7 +56,7 @@ Las herramientas locales de desarrollo pueden usarse para acelerar el proyecto, 
 
 ## Antes de abrir el repositorio a revisores
 
-Antes de invitar profesores o revisores externos:
+Antes de invitar revision externa o revisores externos:
 
 1. Ejecutar la auditoria publica.
 2. Comprobar que los scripts no contienen rutas absolutas personales.

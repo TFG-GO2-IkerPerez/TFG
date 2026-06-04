@@ -111,7 +111,7 @@
     "var/rosbags/"
   ],
   "linked_docs": [
-    "docs/usuario/18_Demo_voz_simulacion_profesores.md",
+    "docs/usuario/18_Demo_voz_simulacion.md",
     "docs/usuario/19_Catalogo_acciones_HRI.md",
     "docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md",
     "docs/usuario/35_Baseline_y_regresion_HRI.md"

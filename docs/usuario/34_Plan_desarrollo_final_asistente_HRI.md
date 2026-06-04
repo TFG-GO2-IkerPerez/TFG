@@ -26,7 +26,7 @@ No hay un LLM controlando ROS. Si se usa un modelo externo en el futuro, queda l
 | `HARDWARE_ARM_LAB` | brazo D1 real | contrato implementado | `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_ARM_ENABLE=1` |
 | `HARDWARE_FULL_LAB` | perfil final supervisado | contrato implementado | `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_FULL_ENABLE=1` |
 
-El transporte real por defecto es `audit_log`: acepta la accion, genera evidencia JSONL y no envia hardware. La publicacion ROS real exige simultaneamente `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, `TFG_GO2_GATE_REPORT_PATH` con todos los gates presenciales en `PASS`, el bridge fijo `/tfg/go2/high_level_command` y una capa puente revisada con profesores. El runtime rechaza topics vendor directos.
+El transporte real por defecto es `audit_log`: acepta la accion, genera evidencia JSONL y no envia hardware. La publicacion ROS real exige simultaneamente `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, `TFG_GO2_GATE_REPORT_PATH` con todos los gates presenciales en `PASS`, el bridge fijo `/tfg/go2/high_level_command` y una capa puente revisada con revision tecnica. El runtime rechaza topics vendor directos.
 
 Los perfiles finales pueden activarse directamente con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` o `HARDWARE_FULL_LAB`. Internamente siguen apareciendo como modo base `HARDWARE`, pero el `deployment_profile` documenta que capacidades quedan armadas. Esto evita depender de varias variables sueltas en una sesion de laboratorio avanzada.
 
@@ -134,7 +134,7 @@ Objetivo: probar movimiento fisico minimo, no navegacion autonoma.
 
 Condiciones:
 
-- profesor presente;
+- supervisor presente;
 - mando fisico/vendor controller disponible;
 - zona marcada de unos 3 x 3 m, usando al principio solo una subzona central de 1.2 x 1.2 m;
 - parada fisica identificada;

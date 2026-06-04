@@ -44,7 +44,7 @@ Objetivo: cambiar el discurso del TFG.
 Entregables:
 
 - resumen tecnico actualizado;
-- argumentario para profesores;
+- argumento tecnico;
 - diagrama de arquitectura HRI;
 - tabla de frontera entre inteligencia aparente y control cerrado;
 - documentos `22_Asistente_proactivo_y_grafo_HRI.md` y este roadmap.
@@ -295,7 +295,7 @@ Regla:
 
 Criterio de exito:
 
-- en una reunion se entiende el sistema sin terminal.
+- en una sesion tecnica se entiende el sistema sin terminal.
 
 ## Fase 8. Simulacion V3 rica y semantica
 
@@ -388,7 +388,7 @@ Objetivo: primeros movimientos controlados.
 
 Condiciones:
 
-- profesor presente;
+- supervisor presente;
 - mando fisico disponible;
 - parada real validada;
 - zona despejada;
@@ -528,9 +528,9 @@ Criterio de exito:
 
 - la memoria puede defender mejoras en usabilidad y seguridad.
 
-## Fase 19. Presentacion final
+## Fase 19. Exposicion tecnica final
 
-Guion ideal:
+Secuencia ideal:
 
 1. el asistente saluda;
 2. el usuario pide una tarea abierta;
@@ -564,4 +564,4 @@ El TFG queda completo cuando existen:
 - rosbag;
 - documentacion;
 - metricas;
-- guion de defensa.
+- pauta de entrega tecnica.

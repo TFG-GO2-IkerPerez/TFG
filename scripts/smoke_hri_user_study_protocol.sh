@@ -10,7 +10,7 @@ export TFG_HRI_USER_STUDY_ROOT="$tmp_root"
 "$repo_root/scripts/audit_hri_user_study_protocol.sh"
 "$repo_root/scripts/prepare_hri_user_study_pack.sh" >/tmp/tfg_hri_user_study_pack.log
 
-test -s "$tmp_root/latest/guion_usuario_no_experto.md"
+test -s "$tmp_root/latest/pauta_usuario_no_experto.md"
 test -s "$tmp_root/latest/hoja_metricas_usuario_no_experto.md"
 "${PYTHON:-$repo_root/.venv/bin/python}" - "$tmp_root/latest/summary.json" <<'PY'
 from __future__ import annotations

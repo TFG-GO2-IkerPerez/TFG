@@ -60,7 +60,7 @@ phases:
     max_backward_m: 0.10
     max_turn_deg: 15.0
     required_before_enable:
-      - "profesor presente"
+      - "supervisor presente"
       - "parada real validada"
       - "zona fisica despejada"
       - "adaptador Unitree revisado"

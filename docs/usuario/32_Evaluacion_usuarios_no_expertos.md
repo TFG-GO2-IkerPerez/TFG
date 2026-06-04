@@ -20,7 +20,7 @@ cd ~/TFG/TFG
 Genera:
 
 ```text
-var/hri_user_study/latest/guion_usuario_no_experto.md
+var/hri_user_study/latest/pauta_usuario_no_experto.md
 var/hri_user_study/latest/hoja_metricas_usuario_no_experto.md
 var/hri_user_study/latest/summary.json
 ```

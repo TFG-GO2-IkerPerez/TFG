@@ -1,8 +1,8 @@
-# Banco funcional de voz, navegacion y simulacion para reunion
+# Banco funcional de voz, navegacion y simulacion
 
 ## Objetivo
 
-Demostrar graficamente, compartiendo pantalla en la llamada, que el sistema ya tiene una cadena HRI conectada a una ejecucion ROS real en simulacion. La pantalla web no sustituye al simulador: es el panel de voz, interpretacion, seguridad y confirmacion. La actuacion se ejecuta y se observa en `RViz2` y `Gazebo` con TurtleBot3/Nav2.
+Validar graficamente que el sistema ya tiene una cadena HRI conectada a una ejecucion ROS real en simulacion. La pantalla web no sustituye al simulador: es el panel de voz, interpretacion, seguridad y confirmacion. La actuacion se ejecuta y se observa en `RViz2` y `Gazebo` con TurtleBot3/Nav2.
 
 ```text
 microfono o texto
@@ -34,7 +34,7 @@ El panel web muestra:
 - parametros extraidos;
 - decision de seguridad;
 - entorno conocido por HRI;
-- bloque `Herramientas de reunion` con los iconos `V2 ...` instalados directamente en el escritorio Ubuntu;
+- bloque `Herramientas operativas` con los iconos `V2 ...` instalados directamente en el escritorio Ubuntu;
 - lista viva de lanzadores, smokes, mapas, logs y modo Go2 seguro desde `GET /api/operator-launchers`;
 - matriz viva de acciones disponibles, habilitables y bloqueadas por perfil desde `GET /api/action-availability`;
 - boton explicito para confirmar y ejecutar;
@@ -56,7 +56,7 @@ RViz2/Gazebo muestran:
 
 RViz usa etiquetas cortas (`Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40`) para evitar solapes. Los nombres largos y la semantica completa quedan en el panel web, `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`.
 
-## Donde hacerla
+## Entorno recomendado
 
 Ruta recomendada para casa si tienes la Ubuntu nativa encendida:
 
@@ -64,11 +64,11 @@ Ruta recomendada para casa si tienes la Ubuntu nativa encendida:
 - Ejecutar `run_voice_nav2_demo.sh` desde el escritorio Ubuntu local.
 - Compartir pantalla con navegador + RViz2 + Gazebo.
 
-Ruta de contingencia si solo tienes Windows:
+Ruta de contingencia si solo esta disponible Windows:
 
 - Windows + Docker Desktop.
 - `run_voice_demo.ps1` para validar HRI y panel, pero sin RViz/Gazebo real.
-- Esta ruta sirve para desarrollar voz, no como demo principal a profesores si quieres ensenar simulacion.
+- Esta ruta sirve para desarrollar voz y contrato HRI, pero no sustituye la ruta de simulacion con Gazebo/RViz.
 
 ## Lanzamiento recomendado en Ubuntu
 
@@ -125,9 +125,9 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 - los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states` y camaras mock publican;
 - el gateway HTTP responde.
 
-Dentro de `/demo`, el bloque `Herramientas de reunion y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada extrema y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
+Dentro de `/demo`, el bloque `Herramientas operativas y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada extrema y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
 
-El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ensenar a profesores que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
+El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ver que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
 
 Cada accion visible incluye ahora una guia operativa corta:
 
@@ -214,7 +214,7 @@ La herramienta de generacion no es una aplicacion grafica. Es el script reproduc
 
 ## Iconos `V2` en el escritorio Ubuntu
 
-Para la reunion, la ruta mas simple es instalar los accesos directos preparados:
+La ruta mas simple es instalar los accesos directos preparados:
 
 ```bash
 cd ~/TFG/TFG
@@ -251,7 +251,7 @@ Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu 
 
 Los accesos se colocan directamente en el escritorio porque GNOME Files puede abrir como texto un `.desktop` que se encuentre dentro de una subcarpeta incluso estando marcado como confiable.
 
-Orden recomendado durante la presentacion:
+Secuencia recomendada:
 
 1. abrir `V2 00 Lanzar demo Voz real`;
 2. esperar literalmente a `[PASS] Demo lista`;
@@ -261,8 +261,8 @@ Orden recomendado durante la presentacion:
 6. si quieres cortar una accion sin apagar todo, pulsar `V2 05 PARADA EXTREMA` o el boton rojo de la web;
 7. si algo no se ve, ejecutar `06 Smoke movimiento` y `07 Smoke contrato visual`;
 8. si quieres evidencia fuerte de seguridad, ejecutar `08 Smoke stress seguridad`;
-9. si quieres ensenar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
-10. si quieres ensenar la herramienta de generacion, abrir `14 Regenerar mundo y mapa`;
+9. si quieres mostrar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
+10. si quieres mostrar la herramienta de generacion, abrir `14 Regenerar mundo y mapa`;
 11. cerrar con `13 Parar demo`.
 
 Para cambiar de mapa durante una sesion de pruebas, cerrar primero con
@@ -287,11 +287,11 @@ El script:
 
 1. levanta `ros-mock-stack`,
 2. levanta `voice-gateway-mock`,
-3. ejecuta la campania `professor_voice_demo`,
+3. ejecuta la campania `voice_simulation_audio_demo`,
 4. abre `http://127.0.0.1:8000/demo`,
 5. deja el informe en `var/mock_reports/latest.json`.
 
-Esta ruta no abre RViz/Gazebo. Es util para validar el contrato, pero la demo visual completa debe hacerse en Ubuntu.
+Esta ruta no abre RViz/Gazebo. Es util para validar el contrato, pero la validacion visual completa debe hacerse en Ubuntu.
 
 Para no abrir navegador:
 
@@ -305,7 +305,7 @@ Para no abrir navegador:
 .\scripts\run_voice_demo.ps1 -Backend whisper
 ```
 
-Este modo mantiene la misma pantalla visual, pero el boton de microfono usa `faster-whisper` dentro del contenedor. La primera ejecucion puede tardar mas porque descarga o prepara el modelo. La campania automatica usada para precargar actividad es `professor_visual_demo_text`, porque los audios sinteticos del runner solo son validos para `mock`.
+Este modo mantiene la misma pantalla visual, pero el boton de microfono usa `faster-whisper` dentro del contenedor. La primera ejecucion puede tardar mas porque descarga o prepara el modelo. La campania automatica usada para precargar actividad es `voice_visual_demo_text`, porque los audios sinteticos del runner solo son validos para `mock`.
 
 ### Modo OpenAI opcional
 
@@ -329,7 +329,7 @@ cd ~/TFG/TFG
 bash ./scripts/run_voice_demo.sh
 ```
 
-Este comando es equivalente a la ruta Windows y solo valida HRI. Para la reunion con RViz/Gazebo usa:
+Este comando es equivalente a la ruta Windows y solo valida HRI. Para simulacion con RViz/Gazebo usa:
 
 ```bash
 ./scripts/run_voice_nav2_demo.sh --backend whisper
@@ -372,7 +372,7 @@ Acciones ya contempladas:
 - `report_status`: lectura de estado sin movimiento.
 - `take_snapshot`: captura de camara, accion de solo lectura.
 - `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
-- `inspect_marker`: inspeccion asociada a marcador y representacion D1 mock; futuro brazo/MoveIt.
+- `inspect_marker`: inspeccion asociada a marcador y estado visual D1 mock; futuro brazo/MoveIt.
 - `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador.
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`: acciones basicas de brazo.
 - `status`: alias historico; la accion nueva expuesta es `report_status`.
@@ -389,7 +389,7 @@ Politica de seguridad:
 - camara/snapshot: permitido por ser lectura;
 - stop: permitido siempre.
 
-## Flujo de uso en la reunion
+## Flujo de uso
 
 1. Abre el lanzador de escritorio `V2 00 Lanzar demo Voz real` o ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper`.
 2. Espera a que aparezcan Gazebo, RViz2 y el navegador.
@@ -411,7 +411,7 @@ Nota practica de audio:
 Nombre:
 
 ```text
-professor_voice_demo
+voice_simulation_audio_demo
 ```
 
 Incluye:
@@ -428,13 +428,13 @@ Incluye:
 Ejecutar solo la campania:
 
 ```powershell
-.\scripts\run_mock_scenarios.ps1 -Campaign professor_voice_demo
+.\scripts\run_mock_scenarios.ps1 -Campaign voice_simulation_audio_demo
 ```
 
 Para backends de micro real o cloud, usar la variante sin audio sintetico:
 
 ```powershell
-.\scripts\run_mock_scenarios.ps1 -Campaign professor_visual_demo_text
+.\scripts\run_mock_scenarios.ps1 -Campaign voice_visual_demo_text
 ```
 
 ## Backends de voz
@@ -474,7 +474,7 @@ Instalacion y validacion:
 
 En la interfaz `/demo`, la opcion `Voz del asistente por altavoz local` intenta usar Piper si esta disponible y cae al TTS del navegador si no lo esta. El altavoz interno del Go2 no se usa en esta fase.
 
-Este backend usa la API de transcripcion de OpenAI. No es obligatorio para la reunion. Si falla por red, cuota o credenciales, la demo vuelve a `mock` o `faster_whisper`.
+Este backend usa la API de transcripcion de OpenAI. No es obligatorio para la simulacion. Si falla por red, cuota o credenciales, la demo vuelve a `mock` o `faster_whisper`.
 
 ### Cuenta y API key
 
@@ -521,32 +521,32 @@ Referencias publicas a revisar antes de cambiar proveedor:
 - OpenAI realtime transcription: <https://platform.openai.com/docs/guides/realtime-transcription>
 - Vertex AI/Gemini models: <https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models>
 
-## Guion visual de reunion
+## Recorrido visual recomendado
 
 Antes de empezar:
 
 1. Ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper` en Ubuntu local.
 2. Coloca en pantalla navegador, RViz2 y Gazebo.
-3. Ten abierto `/api/action-contract` en otra pestana si quieres ensenar el contrato.
+3. Ten abierto `/api/action-contract` en otra pestana si quieres mostrar el contrato.
 
 Secuencia recomendada:
 
-1. Di "robot, estado" y ensena que se reconoce texto sin movimiento.
+1. Di "robot, estado" y verifica que se reconoce texto sin movimiento.
 2. Di "robot, avanza medio metro", revisa la intencion y pulsa ejecutar; Gazebo debe mostrar movimiento por `/cmd_vel`.
 3. Di "robot, ve a la zona de inspeccion", confirma; la base navega al punto semantico visible en Gazebo y RViz.
 4. Di "robot, ve al punto 32"; explica que es destino conocido de mapa y que el smoke lo verifica como `checkpoint_32`.
 5. Di "robot, busca el punto amarillo"; explica que es percepcion mock sustituible por OpenCV/ArUco/camara real y que el panel ya tiene estado de entorno vivo.
 6. Di "robot, patrulla las zonas peligrosas", confirma; Nav2 ejecuta una secuencia con inspeccion, vertido, laberinto y zona segura.
-7. Di "robot, inspecciona el vertido peligroso"; ensena que la base llega y la inspeccion sigue mock.
-8. Di "robot, captura camara externa"; ensena el topic mock que mantiene estable la interfaz de percepcion.
+7. Di "robot, inspecciona el vertido peligroso"; verifica que la base llega y la inspeccion sigue mock.
+8. Di "robot, captura camara externa"; revisa el topic mock que mantiene estable la interfaz de percepcion.
 9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
-10. Di "robot, aborta emergencia a zona segura" durante una patrulla para ensenar preempcion.
-11. Pulsa `PARADA EXTREMA` para ensenar el canal de corte inmediato sin ruta posterior.
+10. Di "robot, aborta emergencia a zona segura" durante una patrulla para mostrar preempcion.
+11. Pulsa `PARADA EXTREMA` para mostrar el canal de corte inmediato sin ruta posterior.
 12. Di "robot para" para cerrar con una orden segura.
 
-## Guion para explicar a profesores
+## Explicacion tecnica resumida
 
-1. "Hoy no estoy usando el robot real; estoy ensenando la capa HRI conectada a una simulacion ROS con TurtleBot3/Nav2."
+1. "Hoy no estoy usando el robot real; estoy validando la capa HRI conectada a una simulacion ROS con TurtleBot3/Nav2."
 2. "La voz entra por navegador/FastAPI, se transcribe y se convierte en una accion de alto nivel."
 3. "Antes de ejecutar, el sistema muestra el texto reconocido, la accion interpretada y la decision de seguridad."
 4. "Nada autonomo se ejecuta sin confirmacion humana desde el panel."
@@ -555,7 +555,7 @@ Secuencia recomendada:
 7. "El movimiento que se ve no es una animacion de la web: se ejecuta en Gazebo y se mide por odometria ROS."
 8. "Las camaras y el brazo se presentan hoy como interfaces mock porque dependen del hardware/otro TFG; el siguiente paso es sustituir sus publicadores y actuadores manteniendo el contrato."
 
-## Que no prometer
+## Limites que se mantienen claros
 
 - No decir que el brazo D1 ya se mueve.
 - No decir que Nav2 ya gobierna el Go2 real.

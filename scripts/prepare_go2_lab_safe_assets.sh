@@ -57,7 +57,7 @@ Fecha: $(date '+%Y-%m-%d %H:%M:%S')
 - Marcar zona aproximada: 3.0 m x 3.0 m, con subzona central inicial de 1.2 m x 1.2 m.
 - Robot centrado y quieto.
 - Persona lista para intervenir fisicamente.
-- Profesor informado de que el primer modo bloquea movimiento.
+- Supervisor informado de que el primer modo bloquea movimiento.
 
 ## Marcadores preparados
 

@@ -28,8 +28,8 @@ flowchart LR
   gateway --> router["Router semantico cerrado"]
   router --> schema["semantic_frame.schema.json"]
   schema --> dialogue["DialogueManager"]
-  dialogue --> graph["Grafo HRI y affordances"]
-  dialogue --> confirm["Confirmacion explicita"]
+  dialogue --> hri_graph["Grafo HRI y affordances"]
+  hri_graph --> confirm["Confirmacion explicita"]
   confirm --> safety["SafetySupervisor"]
   safety --> task["TaskManager"]
   task --> runtime{"Runtime seleccionado"}
@@ -87,7 +87,7 @@ flowchart TB
   lab_mode --> evidence["Readiness, bags read-only y gates"]
   no_publish --> hard_block["physical_motion_allowed=false"]
 
-  micro_mode --> gates["Profesor, zona medida, parada fisica y evidencia"]
+  micro_mode --> gates["Supervisor, zona medida, parada fisica y evidencia"]
   mapped_mode --> gates
   arm_mode --> gates
   gates --> adapter["UnitreeRealRuntime con transporte auditado"]
@@ -118,6 +118,6 @@ La parte sin robot real se considera cerrable cuando pasan:
 - smokes de simulacion `voice_nav2` cuando se validan en Ubuntu con GUI/ROS,
 - auditoria de paquete de entrega.
 
-La parte fisica queda en otro objetivo: validar con profesor, zona real,
+La parte fisica queda en otro objetivo: validar con supervisor, zona real,
 parada fisica, mapa/geofence y adaptador Unitree antes de permitir cualquier
 publisher de movimiento.

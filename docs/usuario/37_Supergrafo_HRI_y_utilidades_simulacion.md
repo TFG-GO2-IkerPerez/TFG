@@ -1,6 +1,6 @@
 # Supergrafo HRI y utilidades de simulacion
 
-Estado: material de explicacion para profesores y defensa tecnica.
+Estado: material de explicacion tecnica y revision tecnica.
 
 Este documento resume el cambio de perspectiva del TFG:
 
@@ -38,8 +38,8 @@ flowchart LR
 
   hri --> asr["ASR: whisper / mock / openai"]
   hri --> dm["DialogueManager"]
-  dm --> graph["Supergrafo HRI cerrado"]
-  graph --> parser["IntentParser + contrato de acciones"]
+  dm --> hri_graph["Supergrafo HRI cerrado"]
+  hri_graph --> parser["IntentParser + contrato de acciones"]
   parser --> safety["SafetySupervisor"]
   safety --> tm["TaskManager"]
   tm --> runtime{"Runtime"}
@@ -187,7 +187,7 @@ flowchart TB
 
 ### Escenarios
 
-| Escenario | Para que sirve | Que se puede ensenar |
+| Escenario | Para que sirve | Que se puede mostrar |
 |---|---|---|
 | `lab_basic` | arrancar rapido y comprobar que el stack funciona | gateway, movimiento simple, RViz/Gazebo |
 | `lab_semantic` | escenario principal | zonas, objetos, etiquetas, navegacion y dialogo |
@@ -353,11 +353,11 @@ Reglas que se pueden explicar:
 - Un futuro LLM solo podria emitir candidatos validados por schema, nunca
   publicar ROS ni saltarse `SafetySupervisor`.
 
-## Como ensenarlo en la reunion
+## Recorrido recomendado
 
 1. Abrir el Centro de Control.
 2. Lanzar `lab_semantic` con Gazebo y RViz2.
-3. Ensenar que la web no es una demo falsa: abre herramientas ROS nativas.
+3. Verificar que la web no es una demo aislada: abre herramientas ROS nativas.
 4. Decir: `que puedes hacer`.
 5. Decir: `busca la pelota naranja`.
 6. Mostrar que el sistema propone foto, aproximacion o empuje suave.
@@ -366,7 +366,7 @@ Reglas que se pueden explicar:
 9. Decir: `busca la botella verde` y despues `empujala`.
 10. Mostrar bloqueo razonado y alternativa segura.
 11. Decir: `ve al punto 32` y comparar con `busca el punto amarillo`.
-12. Pulsar parada roja y ensenar que corta flujo y runtime.
+12. Pulsar parada roja y mostrar que corta flujo y runtime.
 13. Abrir Panel tecnico -> contratos HRI.
 14. Mostrar que todo sale de `/api/action-contract`, `/api/runtime-contract` y
     `/api/hri-contract-audit`.

@@ -158,7 +158,7 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
                         "physical_stop_path_validated",
                         "rosbag_observability_active",
                         "clear_micro_area_marked",
-                        "professor_present",
+                        "supervisor_present",
                     )
                 ],
             }

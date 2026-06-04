@@ -144,7 +144,7 @@ report = {
     "next_required_steps": [
         "connect Go2 by Ethernet and run go2_lab_day.sh static-readiness",
         "record read-only observability with go2_lab_day.sh record-readonly",
-        "validate physical/vendor stop with professor present",
+        "validate physical/vendor stop with supervisor present",
         "record supervised gate evidence",
         "only then switch UnitreeRealRuntime from audit_log to a validated ros2_topic bridge",
     ],

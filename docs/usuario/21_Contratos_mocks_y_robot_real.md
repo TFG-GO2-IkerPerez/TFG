@@ -138,9 +138,9 @@ Interpretacion correcta:
 - `sportmodestate`, `lowstate` y equivalentes `lf/*` son **lectura/estado**.
 - El mando fisico/vendor controller sigue siendo la forma manual segura para primera prueba de movimiento.
 - RViz no mueve el robot por si mismo; solo visualiza. El boton "2D Nav Goal" solo seria movimiento real si existe Nav2 real, mapa, TF, costmaps y adaptador activo.
-- `rqt` sirve para inspeccionar grafo/topicos/servicios. No se debe usar para publicar movimiento real salvo prueba guiada por profesor.
+- `rqt` sirve para inspeccionar grafo/topicos/servicios. No se debe usar para publicar movimiento real salvo prueba guiada por supervisor.
 
-La clase `UnitreeRealRuntime` ya es el punto de inyeccion real. Por defecto usa transporte `audit_log`: acepta la orden, registra un JSONL en `var/go2_real_commands/commands.jsonl` y no envia hardware. Para publicar hacia ROS se requiere `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, flags del perfil real, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, un `TFG_GO2_GATE_REPORT_PATH` completo y una capa puente revisada con profesores. El runtime solo publica envelopes JSON sobre `/tfg/go2/high_level_command`; nunca publica directamente sobre `/api/sport/request`, `/arm_Command` u otros topics vendor.
+La clase `UnitreeRealRuntime` ya es el punto de inyeccion real. Por defecto usa transporte `audit_log`: acepta la orden, registra un JSONL en `var/go2_real_commands/commands.jsonl` y no envia hardware. Para publicar hacia ROS se requiere `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, flags del perfil real, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, un `TFG_GO2_GATE_REPORT_PATH` completo y una capa puente revisada con revision tecnica. El runtime solo publica envelopes JSON sobre `/tfg/go2/high_level_command`; nunca publica directamente sobre `/api/sport/request`, `/arm_Command` u otros topics vendor.
 
 ## Contratos de vision
 
@@ -191,7 +191,7 @@ El brazo D1 se representa como mock visible en RViz:
 
 | Accion | Topic/tipo mock | Uso |
 |---|---|---|
-| `arm_ready`, `arm_stow` | estado visual + `sensor_msgs/msg/JointState` | ensenar contrato de postura |
+| `arm_ready`, `arm_stow` | estado visual + `sensor_msgs/msg/JointState` | mostrar contrato de postura |
 | `gripper_open`, `gripper_close` | estado mock | contrato de pinza |
 | `pick_marker_object` | Nav2 + estado mock de agarre | flujo compuesto de navegacion/manipulacion |
 
@@ -315,7 +315,7 @@ Graba solo topicos que existan:
 ./scripts/rosbag_record.sh --label go2-readonly /tf /tf_static /sportmodestate /lf/sportmodestate /lowstate /lf/lowstate /utlidar/robot_odom /frontvideostream /go2/front_camera/image_raw
 ```
 
-## Como explicarlo a profesores
+## Como explicarlo a revision tecnica
 
 Frase corta:
 
@@ -341,7 +341,7 @@ No se debe prometer que manana el robot navega por el laboratorio. Lo que si se 
 - camara/estado/TF/topicos inspeccionables si el robot los exporta;
 - voz funcionando con contrato comun;
 - movimiento real bloqueado por defecto;
-- micro-movimiento listo para activarse con flag y transporte auditado cuando el profesor lo autorice;
+- micro-movimiento listo para activarse con flag y transporte auditado cuando el supervisor lo autorice;
 - migracion sim-to-real estructurada, no improvisada.
 ## Manifiesto de activacion Go2 real
 

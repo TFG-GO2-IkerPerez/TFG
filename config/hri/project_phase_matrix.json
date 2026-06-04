@@ -80,7 +80,7 @@
       "title": "Simulacion HRI con Nav2/Gazebo/RViz",
       "status": "CLOSED_OFFLINE",
       "evidence": [
-        "docs/usuario/18_Demo_voz_simulacion_profesores.md",
+        "docs/usuario/18_Demo_voz_simulacion.md",
         "docs/usuario/19_Catalogo_acciones_HRI.md",
         "./scripts/run_voice_nav2_demo.sh"
       ],
@@ -109,7 +109,7 @@
       "id": "F7_go2_micro_motion_real",
       "title": "Micro-movimientos reales Go2",
       "status": "BLOCKED_PHYSICAL",
-      "blocking_condition": "requires professor-supervised physical stop validation, exact Unitree control contract, clear area, rosbag evidence and a separate validated adapter",
+      "blocking_condition": "requires supervisor-supervised physical stop validation, exact Unitree control contract, clear area, rosbag evidence and a separate validated adapter",
       "evidence": [
         "docs/usuario/29_Evidencia_gates_Go2.md",
         "docs/usuario/30_Protocolo_parada_fisica_Go2.md"

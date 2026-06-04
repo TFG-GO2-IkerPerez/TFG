@@ -248,7 +248,7 @@ Si necesitas cortar una accion durante la demo sin apagar Gazebo/Nav2:
 ./scripts/emergency_stop_sim.sh
 ```
 
-El endpoint del gateway intenta publicar `Twist` cero en `/cmd_vel` y enviar `stop` al orquestador HRI. El script llama a ese endpoint y ademas repite varios pulsos `Twist` cero desde fuera del contenedor dentro de `ROS_DOMAIN_ID=42`. Es un mecanismo de demostracion/simulacion; antes de usarlo como parada hardware real debe mapearse al canal de seguridad validado del Go2/D1 con los profesores.
+El endpoint del gateway intenta publicar `Twist` cero en `/cmd_vel` y enviar `stop` al orquestador HRI. El script llama a ese endpoint y ademas repite varios pulsos `Twist` cero desde fuera del contenedor dentro de `ROS_DOMAIN_ID=42`. Es un mecanismo de demostracion/simulacion; antes de usarlo como parada hardware real debe mapearse al canal de seguridad validado del Go2/D1 con los revision externa.
 
 Tras cambiar codigo del gateway, reconstruye la imagen una vez:
 

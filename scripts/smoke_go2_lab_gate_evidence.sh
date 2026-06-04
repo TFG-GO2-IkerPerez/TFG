@@ -15,10 +15,10 @@ script="$repo_root/scripts/go2_lab_gate_evidence.sh"
 
 "$script" record \
   --session offline-rehearsal \
-  --gate professor_present \
+  --gate supervisor_present \
   --status PENDING \
   --operator smoke \
-  --note "No professor and no robot in offline smoke." >/dev/null
+  --note "No supervisor and no robot in offline smoke." >/dev/null
 
 if "$script" record \
   --session offline-rehearsal \
@@ -47,7 +47,7 @@ assert report["ready_for_adapter_implementation_review"] is False
 assert report["control_publish_remains_disabled"] is True
 assert report["activation_effect"] == "none"
 status_by_id = {item["id"]: item["status"] for item in report["gates"]}
-assert status_by_id["professor_present"] == "PENDING"
+assert status_by_id["supervisor_present"] == "PENDING"
 assert all(status != "PASS" for status in status_by_id.values())
 print("[PASS] workflow de evidencia Go2: append-only, sin auto-PASS y sin activacion fisica")
 PY

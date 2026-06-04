@@ -1,4 +1,4 @@
-# Guion de defensa tecnica
+# Guia de exposicion tecnica
 
 ## Apertura
 
@@ -15,7 +15,7 @@ si puede ejecutarse y `TaskManager` la envia al runtime correspondiente:
 `SIMULATION`, `HARDWARE_SAFE_LAB` o un perfil fisico mas avanzado si ha sido
 habilitado.
 
-## Puntos que conviene ensenar
+## Puntos clave a mostrar
 
 1. Centro de Control: arranque unico, escenarios, visualizadores nativos,
    consola HRI, parada roja, logs, smokes y evidencias.

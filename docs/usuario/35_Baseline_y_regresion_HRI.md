@@ -90,7 +90,7 @@ Luego comprobar:
 2. El boton rojo de parada extrema esta visible.
 3. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` se ve en la parte alta
    y marca el runtime activo sin cambiar variables de entorno.
-4. El bloque `Herramientas de reunion y laboratorio` carga lanzadores desde
+4. El bloque `Herramientas operativas y laboratorio` carga lanzadores desde
    `/api/operator-launchers`: RViz, Gazebo, parada extrema, mapas, smokes, logs
    y Go2 seguro.
 5. El bloque `Baseline estable de simulacion` carga `/api/simulation-baseline`
@@ -99,8 +99,8 @@ Luego comprobar:
    `/api/action-availability`; al seleccionar `LAB_SAFE` deben verse acciones
    de lectura/parada disponibles y movimiento/navegacion/brazo bloqueados. Cada
    accion debe mostrar motivo, riesgo, requisitos y siguiente paso operativo.
-7. El boton `Modo presentacion` simplifica la pantalla para compartirla en una
-   reunion: deja voz, decision, seguridad, runtime, capacidades y comandos.
+7. El boton `Modo exposicion` simplifica la pantalla para compartirla en una
+   sesion tecnica: deja voz, decision, seguridad, runtime, capacidades y comandos.
 8. El bloque `Timeline operativo` muestra eventos con resultado, secuencia
    confirmada, accion, fuente, modo, hora, duracion y enlaces de evidencia.
 9. RViz2 abre con robot, TF, odom, marcadores, zonas y camaras mock.
@@ -140,7 +140,7 @@ var/reports/hri_contract_audit/latest.json
 var/reports/hri_contract_audit/latest.md
 ```
 
-Ese informe se puede abrir antes de una reunion para demostrar que el sistema no
+Ese informe se puede abrir antes de una sesion tecnica para demostrar que el sistema no
 depende de un LLM operativo ni de decisiones improvisadas: todas las acciones
 ejecutables tienen ejemplos, perfiles y adapter, y cada objeto tiene acciones
 permitidas/bloqueadas.

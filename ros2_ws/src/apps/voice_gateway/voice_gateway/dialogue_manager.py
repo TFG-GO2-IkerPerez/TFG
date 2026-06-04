@@ -119,7 +119,7 @@ class DialogueManager:
             "llave",
             "tool",
         ),
-        "person": ("persona", "usuario", "humano", "profesor", "visitante", "person"),
+        "person": ("persona", "usuario", "humano", "visitante", "operador", "person"),
         "obstacle": (
             "obstaculo",
             "obstaculos",

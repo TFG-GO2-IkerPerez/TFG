@@ -73,4 +73,4 @@ fi
 if command -v ros2 >/dev/null 2>&1; then
   ros2 daemon stop >/dev/null 2>&1 || true
 fi
-echo "[PASS] Demo parada"
+echo "[PASS] Demo detenida"

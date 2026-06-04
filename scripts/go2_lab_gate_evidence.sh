@@ -80,7 +80,7 @@ evidence_root.mkdir(parents=True, exist_ok=True)
 
 def session_dir(session_id: str) -> Path:
     if not SESSION_PATTERN.fullmatch(session_id):
-        fail("session debe usar solo letras, numeros, punto, guion o guion bajo")
+        fail("session debe usar solo letras, numeros, punto, punto medio, subrayado o separador corto")
     return evidence_root / session_id
 
 
@@ -180,7 +180,7 @@ elif args.command == "report":
         "control_publish_remains_disabled": True,
         "activation_effect": "none",
         "next_step": (
-            "review evidence with professors before implementing a validated adapter"
+            "review evidence with supervisors before implementing a validated adapter"
             if all_pass
             else "complete supervised physical evidence"
         ),

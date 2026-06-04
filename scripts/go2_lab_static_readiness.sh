@@ -131,7 +131,7 @@ logs=$log_dir
 Notas:
 - Script solo lectura: no envia movimiento real.
 - Si algun topico falta, no implica fallo del robot; indica que esa capacidad no esta exportada en esta sesion.
-- La fase de micro-movimientos reales requiere otro paso de habilitacion y validacion con profesor.
+- La fase de micro-movimientos reales requiere otro paso de habilitacion y validacion con supervisor.
 EOF
 }
 
@@ -305,7 +305,7 @@ Permitido:
 - snapshot/camara si el bridge host-only esta activo.
 
 Para micro-movimiento real futuro:
-- usar TFG_GO2_REAL_MOTION_ENABLE=1 solo con profesor presente.
+- usar TFG_GO2_REAL_MOTION_ENABLE=1 solo con supervisor presente.
 - mantener TFG_GO2_COMMAND_TRANSPORT=audit_log hasta validar el puente ROS.
 EOF
 

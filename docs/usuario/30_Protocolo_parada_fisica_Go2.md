@@ -12,7 +12,7 @@ detienen flujo HRI, gateway y bridges del host. No son una parada fisica
 homologada del Go2.
 
 Antes de programar o probar micro-movimientos debe existir una parada
-fisica/vendor identificada, revisada presencialmente con profesores y
+fisica/vendor identificada, revisada presencialmente con revision externa y
 registrada como evidencia.
 
 ## Preparar checklist
@@ -38,9 +38,9 @@ config/lab/go2_physical_stop_protocol.json
 
 | Capa | Estado | Uso |
 |---|---|---|
-| Parada fisica/vendor | validacion presencial obligatoria | primera defensa antes de mover |
+| Parada fisica/vendor | validacion presencial obligatoria | primera entrega tecnica antes de mover |
 | Aborto logico del host | implementado | limpia flujo HRI y procesos host |
-| Parada runtime Unitree | pendiente de contrato vendor | futura defensa software del adaptador validado |
+| Parada runtime Unitree | pendiente de contrato vendor | futura entrega tecnica software del adaptador validado |
 
 ## Lo que no hace este protocolo
 

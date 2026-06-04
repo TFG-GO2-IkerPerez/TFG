@@ -50,9 +50,9 @@ done
 
 if [[ -z "$campaign" ]]; then
   if [[ "$backend" == "mock" ]]; then
-    campaign="professor_voice_demo"
+    campaign="voice_simulation_audio_demo"
   else
-    campaign="professor_visual_demo_text"
+    campaign="voice_visual_demo_text"
   fi
 fi
 

@@ -23,7 +23,7 @@ Esto significa:
 - el flujo HRI temprano ya es repetible;
 - el stack produce campanas mock, metricas y bundles;
 - el cierre serio inmediato del host nativo ya esta hecho y es migrable;
-- el siguiente cierre serio esta en la presentacion visual local y, despues, en laboratorio, DDS real y robot.
+- el siguiente cierre serio esta en la exposicion visual local y, despues, en laboratorio, DDS real y robot.
 
 ## Matriz por host
 
@@ -42,14 +42,14 @@ Esto significa:
 ### F1. Flujo HRI temprano
 
 - Estado: **usable e integrado con navegacion real en simulacion**
-- Evidencia: parser, supervisor, `TaskManager`, gateway de texto/audio, endpoint `/api/action-contract`, campania `professor_voice_demo`, tests en verde.
+- Evidencia: parser, supervisor, `TaskManager`, gateway de texto/audio, endpoint `/api/action-contract`, campania `voice_simulation_audio_demo`, tests en verde.
 - Acciones nuevas: `go_to_pose`, `return_home`, `patrol_route`, `take_snapshot`, `approach_marker`, `inspect_marker`, `pick_marker_object` y comandos basicos D1 mock.
 
 ### F2. Simulador contractual inmediato
 
 - Estado: **usable y ampliado**
 - Ya implementado:
-  - campanas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`, `professor_voice_demo`
+  - campanas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`, `voice_simulation_audio_demo`
   - informes `var/mock_reports/latest.json`
   - validacion de `command_log.jsonl`
   - validacion de actividad persistida

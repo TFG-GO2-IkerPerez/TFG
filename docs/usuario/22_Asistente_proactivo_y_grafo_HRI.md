@@ -1,6 +1,6 @@
 # Asistente proactivo y grafo HRI cerrado
 
-Estado: nuevo enfoque acordado tras reunion del **2026-05-29**.
+Estado: nuevo enfoque acordado tras sesion tecnica del **2026-05-29**.
 
 Roadmap completo asociado: [23_Roadmap_final_asistente_laboratorio.md](23_Roadmap_final_asistente_laboratorio.md).
 
@@ -232,9 +232,9 @@ En `HARDWARE_SAFE_LAB`, el grafo debe comportarse como asistente, pero con menos
 - puede reconocer "avanza 20 cm" como intencion futura;
 - debe bloquear movimiento, navegacion y brazo real.
 
-El valor para profesores es claro: el mismo sistema entiende tareas generales, pero adapta lo ejecutable al perfil real.
+El valor para revision tecnica es claro: el mismo sistema entiende tareas generales, pero adapta lo ejecutable al perfil real.
 
-## Nuevo guion de demostracion
+## Nuevo recorrido de demostracion
 
 ### 1. Encendido conversacional
 
@@ -344,7 +344,7 @@ Pero tecnicamente sigue siendo seguro porque:
 
 Los estados formales anteriores conviven con nombres operativos ya usados por la implementacion. El campo `state_aliases` del grafo documenta esa correspondencia para no romper la demo estable mientras se amplian los flujos.
 
-El campo `formal_state_model` fija el contrato que debe respetar cualquier ampliacion: estado inicial `asking_goal`, terminales `task_completed` y `emergency_stopped`, estados de seguridad `blocked_by_safety/recovering/emergency_stopped`, y transiciones que siempre deben resolver a nodos existentes. Esto permite ensenar a los profesores un flujo de dialogo vivo sin abrir la puerta a acciones inventadas.
+El campo `formal_state_model` fija el contrato que debe respetar cualquier ampliacion: estado inicial `asking_goal`, terminales `task_completed` y `emergency_stopped`, estados de seguridad `blocked_by_safety/recovering/emergency_stopped`, y transiciones que siempre deben resolver a nodos existentes. Esto permite mostrar a los revision tecnica un flujo de dialogo vivo sin abrir la puerta a acciones inventadas.
 
 Tambien se tratan como conversacion segura las preguntas de capacidades (`que puedes hacer`, `explica tus capacidades`) y las recomendaciones sobre un objeto concreto (`que hago con la botella`). En ese caso el asistente no devuelve una recomendacion generica: abre el menu de affordances del objeto y conserva sus bloqueos de seguridad.
 
@@ -508,23 +508,23 @@ Tambien estan disponibles desde el gateway:
 curl http://127.0.0.1:8000/api/dialogue-playbooks
 ```
 
-Ese endpoint permite que la interfaz, una presentacion o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
+Ese endpoint permite que la interfaz, una exposicion o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
 
 La consola `/demo` consume ese endpoint en el bloque **Conversaciones probadas**. Cada playbook muestra perfil, numero de turnos y primera frase, con un boton para cargarla en el flujo normal de previsualizacion.
 ## Contrato versionado del router semantico
 
 El router cerrado publica un `semantic_frame` por turno. Su forma no queda
-implícita en el código: se valida con
+implÃ­cita en el cÃ³digo: se valida con
 `config/hri/semantic_frame.schema.json` y se expone en
 `GET /api/semantic-frame-schema`.
 
 El schema bloquea propiedades adicionales, fija
 `router=closed_graph_orchestrator` y `external_model=disabled`, y enumera los
-contratos de ejecución posibles. Describir una intención nunca autoriza ROS:
-el handoff físico sigue pasando por `/api/dialogue-execute`,
+contratos de ejecuciÃ³n posibles. Describir una intenciÃ³n nunca autoriza ROS:
+el handoff fÃ­sico sigue pasando por `/api/dialogue-execute`,
 `SafetySupervisor` y el runtime inyectado.
 
-Validación:
+ValidaciÃ³n:
 
 ```bash
 ./scripts/smoke_hri_semantic_schema.sh
@@ -535,13 +535,13 @@ Validación:
 `GET /api/hri-contract-audit` no es solo un listado informativo. Calcula un
 estado `ready` a partir de condiciones verificables:
 
-- cada acción ejecutable tiene perfiles `simulation`, `lab_safe` y `lab_micro`;
-- cada acción tiene al menos un ejemplo de voz parseable;
+- cada acciÃ³n ejecutable tiene perfiles `simulation`, `lab_safe` y `lab_micro`;
+- cada acciÃ³n tiene al menos un ejemplo de voz parseable;
 - no hay referencias colgantes en los grupos HRI;
 - cada clase de objeto tiene un playbook ejecutable;
 - cada contingencia tiene un playbook ejecutable.
 
-La evidencia rápida se genera con:
+La evidencia rÃ¡pida se genera con:
 
 ```bash
 ./scripts/smoke_hri_coverage_matrix.sh
@@ -560,7 +560,7 @@ La memoria corta no es ilimitada. `DialogueManager` aplica:
 La telemetria agregada, sin texto ni identificadores de conversacion, queda en
 `GET /api/dialogue-session-health`.
 
-Validación:
+ValidaciÃ³n:
 
 ```bash
 ./scripts/smoke_hri_session_lifecycle.sh
@@ -568,13 +568,13 @@ Validación:
 
 ## Evaluacion de frases no expertas
 
-Los playbooks validan flujos canónicos. El corpus
+Los playbooks validan flujos canÃ³nicos. El corpus
 `config/hri/non_expert_utterance_corpus.json` valida parafrasis coloquiales y
-genera métricas repetibles sin API externa:
+genera mÃ©tricas repetibles sin API externa:
 
 ```bash
 ./scripts/smoke_hri_utterance_eval.sh
 ```
 
-La guía de interpretación está en
+La guÃ­a de interpretaciÃ³n estÃ¡ en
 `docs/usuario/27_Evaluacion_lenguaje_no_experto.md`.

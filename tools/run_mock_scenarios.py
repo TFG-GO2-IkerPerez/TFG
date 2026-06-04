@@ -264,10 +264,10 @@ def _campaigns() -> dict[str, Campaign]:
             tags=("expanded",),
         ),
         Campaign(
-            name="professor_visual_demo_text",
+            name="voice_visual_demo_text",
             version="2026.05.26",
             description=(
-                "Demo visual de reunion sin audio sintetico: texto, seguridad, "
+                "Demo visual sin audio sintetico: texto, seguridad, "
                 "navegacion simulada, vision y tareas con marcador."
             ),
             steps=(
@@ -359,13 +359,13 @@ def _campaigns() -> dict[str, Campaign]:
                     expect_target="base",
                 ),
             ),
-            tags=("demo", "professors", "visual", "simulation"),
+            tags=("demo", "visual", "simulation"),
         ),
         Campaign(
-            name="professor_voice_demo",
+            name="voice_simulation_audio_demo",
             version="2026.05.26",
             description=(
-                "Demo de reunion sin robot: voz/texto, seguridad, navegacion "
+                "Demo sin robot: voz/texto, seguridad, navegacion "
                 "simulada, vision y tareas con marcador."
             ),
             steps=(
@@ -465,7 +465,7 @@ def _campaigns() -> dict[str, Campaign]:
                     expect_transcription_backend="mock",
                 ),
             ),
-            tags=("demo", "professors", "voice", "simulation"),
+            tags=("demo", "voice", "simulation"),
         ),
     )
     return {campaign.name: campaign for campaign in campaigns}

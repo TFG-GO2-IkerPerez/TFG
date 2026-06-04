@@ -675,7 +675,7 @@ LAB_REAL_PLAN: dict[str, object] = {
             "label": "Micro-movimiento supervisado",
             "enabled_by_default": False,
             "entry_conditions": [
-                "profesor presente",
+                "supervisor presente",
                 "canal real de parada validado",
                 "zona fisica despejada y marcada de unos 3 x 3 m",
                 "adaptador Unitree revisado",
@@ -807,7 +807,7 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
             "label": "Micro-movimiento gated",
             "gate": "ejecutar solo con flag explicito y supervision",
             "checks": [
-                "profesor presente",
+                "supervisor presente",
                 "parada real validada",
                 "zona 3m x 3m despejada y subzona central marcada",
                 "rosbag grabando",
@@ -838,7 +838,7 @@ LAB_SESSION_CHECKLIST: dict[str, object] = {
 OPERATOR_LAUNCHERS: dict[str, object] = {
     "version": "2026.06.operator-launchers-v1",
     "purpose": (
-        "Accesos operativos visibles desde /demo para relanzar visualizadores, "
+        "Accesos operativos visibles en /demo: relanzar visualizadores, "
         "smokes, logs, mapas y modo Go2 seguro sin mezclar perfiles."
     ),
     "browser_execution_policy": (
@@ -1257,7 +1257,7 @@ PROJECT_FRAMING: dict[str, object] = {
         "TaskManager",
         "runtime SIMULATION/HARDWARE",
     ],
-    "professor_argument": [
+    "review_argument": [
         "el valor no es reconocer voz, sino mediar interacciones humano-robot no expertas",
         "el usuario recibe propuestas, aclaraciones y bloqueos explicados",
         "las acciones estan cerradas, testeadas y separadas por perfil",
@@ -1512,7 +1512,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 ],
                 "policy": (
                     "Los topicos candidatos no se publican desde HRI hasta tener "
-                    "contrato real, parada homologada y prueba con profesor; el "
+                    "contrato real, parada homologada y prueba con supervisor; el "
                     "runtime queda preparado para emitir por audit_log o por "
                     "ros2_topic solo con gate supervisado e informe presencial completo."
                 ),
@@ -1534,7 +1534,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                     "adaptador Unitree revisado",
                     "rosbag activo",
                     "zona despejada",
-                    "profesor presente",
+                    "supervisor presente",
                 ],
                 "command_transport": _go2_command_transport(),
             },

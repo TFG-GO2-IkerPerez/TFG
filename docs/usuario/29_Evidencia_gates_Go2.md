@@ -28,7 +28,7 @@ y una ruta de evidencia existente.
   --gate rosbag_observability_active \
   --status PASS \
   --operator "$USER" \
-  --witness "profesor-presente" \
+  --witness "supervisor-presente" \
   --evidence "$PWD/var/rosbags/<bag-validada>" \
   --note "Bag de estado, odometria y TF revisada presencialmente."
 ```
@@ -54,7 +54,7 @@ Go2 protegido. No incluye candidatos de control.
 - `physical_stop_path_validated`
 - `rosbag_observability_active`
 - `clear_micro_area_marked`
-- `professor_present`
+- `supervisor_present`
 
 Aunque todos figuren en `PASS`, el resultado solo habilita una revision de
 implementacion. `publish_control` sigue siendo `false`: el adaptador validado,
@@ -63,7 +63,7 @@ la parada real y sus smokes forman una fase posterior separada.
 ## Activacion posterior del bridge host
 
 El informe presencial no publica nada por si mismo. Cuando el bridge Unitree
-host-only haya sido revisado con profesores, `UnitreeRealRuntime` exige todas
+host-only haya sido revisado con revision tecnica, `UnitreeRealRuntime` exige todas
 estas condiciones para emitir un envelope ROS:
 
 ```bash

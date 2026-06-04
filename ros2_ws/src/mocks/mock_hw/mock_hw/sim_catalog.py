@@ -296,7 +296,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "station_keys": ["safe_zone", "inspection_station", "checkpoint_32"],
         "interactable_keys": ["ball_orange", "bottle_green"],
         "obstacle_short_labels": ["CAJA"],
-        "recommended_use": "presentacion inicial y regresion visual rapida",
+        "recommended_use": "exposicion tecnica inicial y regresion visual rapida",
     },
     "lab_semantic": {
         "label": "Laboratorio semantico completo",

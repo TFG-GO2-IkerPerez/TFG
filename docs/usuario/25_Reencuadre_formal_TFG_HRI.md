@@ -29,7 +29,7 @@ El runtime activo no usa un modelo real como controlador. La comprension se resu
 | Robot real | Objetivo final de ejecucion | Perfil separado, conservador y activado por fases |
 | Seguridad | Reglas por comando | Supervisor obligatorio antes de cualquier accion fisica |
 
-## Argumentario para profesores
+## Argumento tecnico
 
 1. El proyecto no intenta hacer que un modelo gobierne el robot.
 2. El proyecto crea una capa HRI para que una persona comun pueda hablar con el robot sin conocer ROS, Nav2, MoveIt ni comandos internos.
@@ -94,4 +94,4 @@ flowchart TD
 - `GET /api/lab-voice-cheatsheet`
 - `POST /api/dialogue-turn`
 
-La consola `/demo` muestra el panel **Enfoque del TFG** para que este reencuadre tambien sea visible durante una presentacion, no solo en documentacion Markdown.
+La consola `/demo` muestra el panel **Enfoque del TFG** para que este reencuadre tambien sea visible durante una exposicion, no solo en documentacion Markdown.

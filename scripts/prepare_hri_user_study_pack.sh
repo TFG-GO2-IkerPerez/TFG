@@ -25,7 +25,7 @@ protocol = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 output_dir = Path(sys.argv[2])
 
 tasks_lines = [
-    "# Guion de prueba HRI para usuario no experto",
+    "# Pauta de prueba HRI para usuario no experto",
     "",
     "No se recogen datos personales. Usa solo un codigo anonimo de sesion.",
     "",
@@ -73,7 +73,7 @@ summary = {
     "physical_motion_allowed": False,
 }
 
-(output_dir / "guion_usuario_no_experto.md").write_text("\n".join(tasks_lines) + "\n", encoding="utf-8")
+(output_dir / "pauta_usuario_no_experto.md").write_text("\n".join(tasks_lines) + "\n", encoding="utf-8")
 (output_dir / "hoja_metricas_usuario_no_experto.md").write_text("\n".join(metrics_lines) + "\n", encoding="utf-8")
 (output_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
 print(f"[PASS] Pack usuario no experto generado: {output_dir}")

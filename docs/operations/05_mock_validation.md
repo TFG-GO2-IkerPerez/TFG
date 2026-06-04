@@ -18,12 +18,12 @@ El stack mock ya no se valida solo con `GET /api/health`. La validacion contract
 - `safety_confirmation`
 - `state_regression`
 - `mock_end_to_end`
-- `professor_visual_demo_text`
-- `professor_voice_demo`
+- `voice_visual_demo_text`
+- `voice_simulation_audio_demo`
 
 La ruta corta y estable sigue siendo `baseline_contract`. La ruta amplia para revision diaria o antes de PR/release es `all`.
-La ruta de demostracion garantizada para reunion sin robot es `professor_voice_demo` con backend `mock`.
-La ruta de validacion textual para backends reales de micro o cloud es `professor_visual_demo_text`.
+La ruta de demostracion garantizada para sesion tecnica sin robot es `voice_simulation_audio_demo` con backend `mock`.
+La ruta de validacion textual para backends reales de micro o cloud es `voice_visual_demo_text`.
 
 ## Rutas canonicas
 
@@ -44,7 +44,7 @@ Campanas ampliadas sin rehacer toda la cadena:
 .\scripts\down_tfg_stack.ps1
 ```
 
-Demo de reunion:
+Demo de sesion tecnica:
 
 ```powershell
 .\scripts\run_voice_demo.ps1
@@ -80,7 +80,7 @@ Campanas ampliadas:
 ./scripts/down_tfg_stack.sh
 ```
 
-Demo de reunion:
+Demo de sesion tecnica:
 
 ```bash
 bash ./scripts/run_voice_demo.sh

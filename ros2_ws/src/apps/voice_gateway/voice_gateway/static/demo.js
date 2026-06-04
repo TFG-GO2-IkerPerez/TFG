@@ -166,7 +166,7 @@ function setPresentationMode(enabled) {
   document.body.classList.toggle("presentation-mode", enabled);
   localStorage.setItem("tfgPresentationMode", String(enabled));
   if (presentationModeButton) {
-    presentationModeButton.textContent = enabled ? "Vista completa" : "Modo presentacion";
+    presentationModeButton.textContent = enabled ? "Vista completa" : "Modo exposicion";
     presentationModeButton.setAttribute("aria-pressed", String(enabled));
   }
 }
@@ -683,7 +683,7 @@ async function refreshProjectFraming() {
   argument.className = "lab-plan-item";
   argument.innerHTML = `
     <span>Argumentario</span>
-    <strong>${(payload.professor_argument || []).slice(0, 2).join(" | ")}</strong>
+    <strong>${(payload.review_argument || payload.supervisor_argument || []).slice(0, 2).join(" | ")}</strong>
     <small>Arquitectura: ${(payload.architecture || []).join(" -> ")}</small>
   `;
   projectFramingList.appendChild(argument);

@@ -310,7 +310,7 @@ def _write_complete_go2_gate_report(path: Path) -> None:
         "physical_stop_path_validated",
         "rosbag_observability_active",
         "clear_micro_area_marked",
-        "professor_present",
+        "supervisor_present",
     )
     path.write_text(
         json.dumps(

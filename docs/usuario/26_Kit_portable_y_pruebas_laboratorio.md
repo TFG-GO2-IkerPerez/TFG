@@ -24,7 +24,7 @@ GET http://127.0.0.1:8000/api/lab-day-brief
 GET http://127.0.0.1:8000/api/lab-voice-cheatsheet
 ```
 
-La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Frases por perfil**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el guion para profesores; el cheatsheet separa frases seguras, frases reconocidas pero bloqueadas en `HARDWARE_SAFE_LAB` y frases solo de simulacion; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento gated con flag explicito.
+La consola `/demo` muestra esos endpoints en los paneles **Resumen sesion laboratorio**, **Frases por perfil**, **Kit portable de interaccion** y **Checklist sesion Go2 real**. El brief resume el pauta para revision tecnica; el cheatsheet separa frases seguras, frases reconocidas pero bloqueadas en `HARDWARE_SAFE_LAB` y frases solo de simulacion; el checklist ordena la sesion real por puertas: red/DDS, panel seguro, observabilidad sin movimiento, dialogo con objetos portables y micro-movimiento gated con flag explicito.
 
 ## Kit recomendado
 
@@ -107,7 +107,7 @@ robot, gira izquierda 15 grados
 
 Condiciones de entrada:
 
-- profesor presente;
+- supervisor presente;
 - robot sujeto a zona despejada;
 - parada extrema probada;
 - adaptador Unitree revisado;
@@ -129,12 +129,12 @@ Condiciones de entrada:
 | `la botella se ha caido` | bloquear movimiento/contacto y pedir evidencia o recolocacion |
 | `hay liquido en la ruta` | bloquear navegacion y tratar zona como no cruzable |
 
-## Evidencia para profesores
+## Evidencia para revision tecnica
 
 Para defender el avance:
 
 - abrir `/demo` y mostrar `Kit portable de interaccion`;
-- abrir `/api/lab-day-brief` para explicar el guion de sesion y el cambio de enfoque a asistente general de laboratorio;
+- abrir `/api/lab-day-brief` para explicar la pauta de sesion y el cambio de enfoque a asistente general de laboratorio;
 - abrir `/api/lab-voice-cheatsheet` para separar frases seguras de laboratorio, frases bloqueadas y frases solo de simulacion;
 - abrir `/api/hri-contract-audit` para demostrar matriz de affordances;
 - abrir `/api/lab-interaction-kit` para mostrar el kit fisico versionado;

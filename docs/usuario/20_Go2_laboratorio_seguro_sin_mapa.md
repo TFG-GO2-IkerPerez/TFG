@@ -59,7 +59,7 @@ Icono de escritorio:
 TFG Go2 Lab Voz Segura
 ```
 
-Iconos V2 equivalentes si reinstalas la vista de presentacion:
+Iconos V2 equivalentes si reinstalas la vista de exposicion:
 
 ```text
 V2 18 Go2 Lab Voz Segura
@@ -102,7 +102,7 @@ cd ~/TFG/TFG
 ./scripts/install_ubuntu_desktop_launchers.sh
 ```
 
-Tambien puedes reinstalar los iconos V2 de presentacion:
+Tambien puedes reinstalar los iconos V2 de exposicion:
 
 ```bash
 ./scripts/install_v2_visualizacion_desktop.sh
@@ -191,7 +191,7 @@ robot, busca el punto amarillo
 robot, prepara brazo
 ```
 
-Las ordenes de micro-movimiento (`20 centimetros`, `15 grados`) tambien deben quedar bloqueadas en `HARDWARE_SAFE_LAB`. La diferencia es que el panel indicara que son comandos reconocidos para una fase posterior, no comandos desconocidos. Eso permite ensenar a los profesores que la bateria real esta preparada pero no se ejecuta sin parada/adaptador/zona validada.
+Las ordenes de micro-movimiento (`20 centimetros`, `15 grados`) tambien deben quedar bloqueadas en `HARDWARE_SAFE_LAB`. La diferencia es que el panel indicara que son comandos reconocidos para una fase posterior, no comandos desconocidos. Eso permite mostrar a los revision tecnica que la bateria real esta preparada pero no se ejecuta sin parada/adaptador/zona validada.
 
 La frontera tecnica completa entre mocks, contratos de voz y robot real esta en:
 
@@ -223,7 +223,7 @@ Secuencia fisica recomendada:
 4. Comprobar camara/RViz/rosbag.
 5. Probar voz de solo lectura.
 6. Probar que `avanza 20 centimetros` se reconoce y se bloquea.
-7. Solo despues de revisar parada real con el profesor, plantear activar micro-movimiento dentro de la subzona central.
+7. Solo despues de revisar parada real con el supervisor, plantear activar micro-movimiento dentro de la subzona central.
 
 ## Comandos: simulacion frente a robot real
 
@@ -293,7 +293,7 @@ Colocacion:
 
 Solo cuando se cumplan todos estos puntos:
 
-1. Hay canal de parada real validado con el profesor.
+1. Hay canal de parada real validado con el supervisor.
 2. El adaptador `UnitreeRealRuntime` publica comandos correctos al Go2.
 3. La orden `robot para` se prueba primero con el robot elevado o asegurado.
 4. Hay limites de velocidad conservadores.

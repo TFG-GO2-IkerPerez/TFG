@@ -62,7 +62,7 @@ Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
 
 ## Centro de Control
 
-El uso recomendado para presentacion y operacion diaria es:
+El uso recomendado para exposicion tecnica y operacion diaria es:
 
 ```bash
 ./scripts/tfg_control_center.sh

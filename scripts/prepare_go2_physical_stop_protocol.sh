@@ -23,13 +23,13 @@ Este documento NO habilita movimiento ni publica ROS.
 
 ## Antes de cualquier publisher real
 
-- [ ] Profesor presente.
+- [ ] Supervisor presente.
 - [ ] Go2 reservado para la prueba compartida.
 - [ ] Area despejada y marcada de unos 3 x 3 m, con subzona central inicial.
 - [ ] Parada fisica/vendor identificada y al alcance.
 - [ ] Se demuestra la parada fisica/vendor sin movimiento enviado por software.
 - [ ] Bag read-only activa mediante `./scripts/go2_lab_day.sh record-readonly`.
-- [ ] Contrato Unitree exacto revisado con profesores.
+- [ ] Contrato Unitree exacto revisado con supervisores.
 
 ## Diferencia obligatoria
 
@@ -47,7 +47,7 @@ Solo despues de evidencia presencial se registra:
   --gate physical_stop_path_validated \
   --status PASS \
   --operator "$USER" \
-  --witness "profesor-presente" \
+  --witness "supervisor-presente" \
   --evidence "<ruta-evidencia>" \
   --note "Parada fisica/vendor revisada presencialmente."
 ```

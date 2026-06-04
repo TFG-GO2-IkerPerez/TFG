@@ -32,7 +32,7 @@ seguridad.
 11. Evaluacion con usuarios no expertos.
 12. Limitaciones, trabajo futuro y conclusiones.
 
-## Mensaje principal para defensa
+## Mensaje principal
 
 El resultado no es un robot que obedece frases sueltas. Es una capa HRI
 controlada que permite a una persona sin ROS interactuar con el robot, entender

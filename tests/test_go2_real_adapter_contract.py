@@ -47,7 +47,7 @@ def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> N
         "physical_stop_path_validated",
         "rosbag_observability_active",
         "clear_micro_area_marked",
-        "professor_present",
+        "supervisor_present",
     } <= set(gates)
     assert all(item["required"] for item in gates.values())
     assert not any(item["validated"] for item in gates.values())

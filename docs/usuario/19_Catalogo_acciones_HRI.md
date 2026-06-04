@@ -35,7 +35,7 @@ Ese endpoint devuelve:
 
 La regla de aceptacion es que toda accion ejecutable tenga ejemplos, perfiles y adapter; que toda clase de objeto tenga affordances seguras antes de aparecer como opcion de voz; y que ningun grupo cerrado del grafo apunte a una accion fantasma.
 
-Para defensa, revision o CI tambien existe exportacion offline sin abrir ROS ni GUI:
+Para entrega tecnica, revision o CI tambien existe exportacion offline sin abrir ROS ni GUI:
 
 ```bash
 python tools/export_hri_contract_audit.py --check
@@ -51,7 +51,7 @@ var/reports/hri_contract_audit/latest.md
 El JSON conserva los payloads completos de `/api/action-contract`,
 `/api/hri-contract-audit` y `/api/assistant-capabilities`. El Markdown resume la
 matriz de perfiles por accion y la matriz de affordances por objeto para poder
-ensenarla sin depender del navegador.
+mostrarla sin depender del navegador.
 
 El catalogo no presupone que el laboratorio tenga objetos especiales. La fase real se plantea como un **kit portable de interaccion** que se puede llevar al laboratorio de robotica: pelota, cubo blando/espuma, cono o baliza, botella vacia, caja ligera, vaso/taza vacio, herramienta visible y marcadores ArUco. Cada objeto entra en una clase cerrada con affordances conocidas antes de permitir movimiento o contacto.
 
@@ -163,7 +163,7 @@ Para que cualquier persona pueda interactuar con el robot sin conocer robotica, 
 | Herramienta visible | `tool` | inspeccion sin contacto | no usar ni agarrar |
 | ArUco 23/32/40 | `marker` | referencia visual y destino seguro | no tocar fisicamente |
 
-Este kit permite ensenar inteligencia aparente sin inventar capacidades: el robot diferencia que una pelota o un cubo blando pueden aceptar un empuje futuro, que un vaso no, que un cono sirve como referencia, que una herramienta no se usa sola y que un marcador sirve como objetivo visual.
+Este kit permite mostrar inteligencia aparente sin inventar capacidades: el robot diferencia que una pelota o un cubo blando pueden aceptar un empuje futuro, que un vaso no, que un cono sirve como referencia, que una herramienta no se usa sola y que un marcador sirve como objetivo visual.
 
 ## Brazo D1 mock
 
@@ -192,7 +192,7 @@ En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada
 
 | Modo | Movimiento base | Vision | Brazo | Uso |
 |---|---|---|---|---|
-| `SIMULATION` | real en Gazebo/Nav2 | mock ROS sustituible | mock ROS sustituible | presentacion y smokes |
+| `SIMULATION` | real en Gazebo/Nav2 | mock ROS sustituible | mock ROS sustituible | exposicion y smokes |
 | `HARDWARE` seguro | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
 | `HARDWARE` micro | preparado, no activado | ArUco/snapshot primero | bloqueado | 20 cm / 15 grados tras parada validada |
 | `HARDWARE` operativo | pendiente | pendiente | pendiente | solo tras validar Unitree/D1 reales |

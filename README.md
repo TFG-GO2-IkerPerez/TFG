@@ -101,7 +101,7 @@ Los entrypoints publicos de `scripts/` se mantienen estables por compatibilidad.
 - acceso remoto SSH: [docs/usuario/12_Acceso_remoto_SSH.md](docs/usuario/12_Acceso_remoto_SSH.md)
 - uso diario ROS/Gazebo/rosbag: [docs/usuario/13_ROS2_Gazebo_rosbag.md](docs/usuario/13_ROS2_Gazebo_rosbag.md)
 - nav2 y simulacion local: [docs/usuario/14_Nav2_y_simulacion_local.md](docs/usuario/14_Nav2_y_simulacion_local.md)
-- entrega y defensa: [docs/entrega/00_Indice_memoria_TFG_HRI.md](docs/entrega/00_Indice_memoria_TFG_HRI.md)
+- entrega tecnica: [docs/entrega/00_Indice_memoria_TFG_HRI.md](docs/entrega/00_Indice_memoria_TFG_HRI.md)
 - higiene del repo publico: [docs/governance/10_public_repo_hygiene.md](docs/governance/10_public_repo_hygiene.md)
 
 Antes de invitar revisores externos:

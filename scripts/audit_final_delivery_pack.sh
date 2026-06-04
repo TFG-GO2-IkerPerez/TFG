@@ -7,7 +7,7 @@ cd "$repo_root"
 required_files=(
   "docs/entrega/00_Indice_memoria_TFG_HRI.md"
   "docs/entrega/01_Contribuciones_y_evidencias.md"
-  "docs/entrega/02_Guion_defensa_profesores.md"
+  "docs/entrega/02_Guia_exposicion_tecnica.md"
   "docs/entrega/03_Diagramas_arquitectura_HRI.md"
   "docs/entrega/04_Cierre_simulacion_sin_robot.md"
   "docs/usuario/25_Reencuadre_formal_TFG_HRI.md"
@@ -35,7 +35,7 @@ done
 
 grep -Fq "physical_motion_allowed=false" docs/entrega/01_Contribuciones_y_evidencias.md
 grep -Fq "No se delega el control del robot a un LLM" docs/entrega/00_Indice_memoria_TFG_HRI.md
-grep -Fq "Limitaciones honestas" docs/entrega/02_Guion_defensa_profesores.md
+grep -Fq "Limitaciones honestas" docs/entrega/02_Guia_exposicion_tecnica.md
 grep -Eq "flowchart|graph TD" docs/entrega/03_Diagramas_arquitectura_HRI.md
 grep -Fq "LLM opcional" docs/entrega/03_Diagramas_arquitectura_HRI.md
 grep -Fq "SafetySupervisor" docs/entrega/03_Diagramas_arquitectura_HRI.md

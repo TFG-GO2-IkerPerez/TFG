@@ -15,7 +15,7 @@ La fase cerrada corresponde al sistema HRI sin robot fisico:
 - smokes y evidencia repetible.
 
 No se declara cerrado el Go2 real. El robot fisico queda para un goal futuro
-con acceso al laboratorio, profesor, zona medida, parada fisica y adaptador
+con acceso al laboratorio, supervisor, zona medida, parada fisica y adaptador
 Unitree homologado.
 
 ## Evidencia ejecutada

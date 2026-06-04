@@ -7,7 +7,7 @@
 | Ontologia y affordances | `docs/usuario/22_Asistente_proactivo_y_grafo_HRI.md` | `smoke_hri_coverage_matrix.sh` |
 | Router semantico versionado | `config/hri/semantic_frame.schema.json` | `smoke_hri_semantic_schema.sh` |
 | Evaluacion de frases no expertas | `config/hri/non_expert_utterance_corpus.json` | `smoke_hri_utterance_eval.sh` |
-| Demo ROS/Nav2/Gazebo | `docs/usuario/18_Demo_voz_simulacion_profesores.md` | `smoke_voice_nav2_contract.sh` |
+| Demo ROS/Nav2/Gazebo | `docs/usuario/18_Demo_voz_simulacion.md` | `smoke_voice_nav2_contract.sh` |
 | Separacion sim-to-real | `config/hri/project_phase_matrix.json` | `audit_hri_project_phases.sh` |
 | Go2 seguro read-only | `config/lab/go2_real_adapter_contract.json` | `go2_lab_day.sh review` |
 | Evidencia presencial Go2 | `docs/usuario/29_Evidencia_gates_Go2.md` | `smoke_go2_lab_gate_evidence.sh` |

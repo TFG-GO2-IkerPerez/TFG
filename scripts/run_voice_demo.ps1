@@ -14,9 +14,9 @@ $demoUrl = "$BaseUrl/demo"
 $resolvedCampaign = if ($Campaign) {
     $Campaign
 } elseif ($Backend -eq "mock") {
-    "professor_voice_demo"
+    "voice_simulation_audio_demo"
 } else {
-    "professor_visual_demo_text"
+    "voice_visual_demo_text"
 }
 
 Write-Host ""

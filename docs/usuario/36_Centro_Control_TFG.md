@@ -189,7 +189,7 @@ Incluye:
   favicon para revisar la interfaz usada aunque el servidor ya no este vivo;
 - `screenshots/`: capturas PNG si la sesion grafica permite usar
   `gnome-screenshot`, `grim`, `scrot` o `import`;
-- `SUMMARY.md`: resumen para entrega o reunion.
+- `SUMMARY.md`: resumen para entrega o sesion tecnica.
 
 La captura de ventanas nativas es best-effort y usa solo comandos cerrados.
 SSH o GNOME/Wayland pueden bloquear capturas remotas; en ese caso el paquete
