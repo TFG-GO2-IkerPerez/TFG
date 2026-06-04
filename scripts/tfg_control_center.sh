@@ -87,6 +87,7 @@ health_url="http://${host}:${port}/api/control/health"
 log_dir="$repo_root/var/control_center/launcher"
 mkdir -p "$log_dir"
 log_file="$log_dir/control_center_latest.log"
+pid_file="$repo_root/var/control_center/control_center.pid"
 
 system_python="${PYTHON:-python3}"
 venv_dir="$repo_root/.venv"
@@ -321,6 +322,7 @@ echo "[TFG] No se lanza simulacion automaticamente salvo --start-simulation."
   --port "$port" \
   >>"$log_file" 2>&1 &
 server_pid="$!"
+printf '%s\n' "$server_pid" >"$pid_file"
 
 cleanup() {
   if kill -0 "$server_pid" >/dev/null 2>&1; then
@@ -328,6 +330,9 @@ cleanup() {
     echo "[TFG] Cerrando Centro de Control ($server_pid)"
     kill "$server_pid" >/dev/null 2>&1 || true
     wait "$server_pid" >/dev/null 2>&1 || true
+  fi
+  if [[ -f "$pid_file" ]] && [[ "$(cat "$pid_file" 2>/dev/null || true)" == "$server_pid" ]]; then
+    rm -f "$pid_file"
   fi
 }
 trap cleanup INT TERM

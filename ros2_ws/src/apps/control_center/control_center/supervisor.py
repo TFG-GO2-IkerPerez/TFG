@@ -31,6 +31,7 @@ SIMULATION_SCENARIOS = {
 VOICE_BACKENDS = {"mock", "whisper", "openai"}
 RMW_IMPLEMENTATIONS = {"rmw_cyclonedds_cpp"}
 ROS_LOCALHOST_VALUES = {"0", "1", ""}
+TRANSITION_OPERATIONS = {"starting", "stopping", "emergency_stop"}
 
 ROSBAG_PRESETS = {
     "simulation_core": [
@@ -233,6 +234,10 @@ def pid_is_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
+
+
+def is_transitioning(state: dict[str, Any]) -> bool:
+    return str(state.get("operation") or "") in TRANSITION_OPERATIONS
 
 
 @dataclass
@@ -537,6 +542,8 @@ class ControlCenterSupervisor:
         with self.operation_lock():
             self.reconcile_stale_state()
             state = self._read_state()
+            if is_transitioning(state):
+                raise RuntimeError("El runtime esta cambiando de estado. Espera a que termine antes de lanzar otra simulacion.")
             if state.get("mode") != "IDLE":
                 if not force_stop_existing:
                     raise RuntimeError("Hay un runtime activo. Paralo antes de cambiar de modo.")
@@ -576,6 +583,8 @@ class ControlCenterSupervisor:
         with self.operation_lock():
             self.reconcile_stale_state()
             state = self._read_state()
+            if is_transitioning(state):
+                raise RuntimeError("El runtime esta cambiando de estado. Espera a que termine antes de pasar a robot real.")
             if state.get("mode") != "IDLE":
                 if not force_stop_existing:
                     raise RuntimeError("Hay un runtime activo. Paralo antes de iniciar robot real.")
@@ -616,6 +625,8 @@ class ControlCenterSupervisor:
         with self.operation_lock():
             self.reconcile_stale_state()
             state = self._read_state()
+            if is_transitioning(state):
+                raise RuntimeError("No se puede cambiar la fase real mientras el runtime esta arrancando o parando.")
             current_mode = str(state.get("mode") or "IDLE")
             if current_mode == "SIMULATION":
                 raise RuntimeError("No se puede armar robot real mientras la simulacion esta activa.")
@@ -706,6 +717,9 @@ class ControlCenterSupervisor:
     def open_tool(self, tool_id: str) -> dict[str, Any]:
         if tool_id not in OPEN_TOOLS:
             raise ValueError(f"Herramienta no permitida: {tool_id}")
+        state = self._read_state()
+        if is_transitioning(state):
+            raise RuntimeError("Espera a que el runtime termine de arrancar o parar antes de abrir herramientas.")
         tool = OPEN_TOOLS[tool_id]
         if tool.get("requires_display") and not self.display_status()["available"]:
             raise RuntimeError("No hay sesion grafica local disponible para abrir ventanas nativas.")
@@ -776,6 +790,8 @@ class ControlCenterSupervisor:
     def start_rosbag(self, preset: str = "simulation_core", label: str = "control-center") -> dict[str, Any]:
         if preset not in ROSBAG_PRESETS:
             raise ValueError(f"Preset rosbag no permitido: {preset}")
+        if is_transitioning(self._read_state()):
+            raise RuntimeError("No se inicia rosbag mientras el runtime esta arrancando o parando.")
         safe_label = self._sanitize_label(label or "control-center")
         if not safe_label:
             safe_label = "control-center"
@@ -1202,4 +1218,30 @@ class ControlCenterSupervisor:
                 "xdg-open": command_exists("xdg-open"),
             },
         }
+        data["ui_locks"] = self.ui_locks(data)
         return data
+
+    def ui_locks(self, state: dict[str, Any]) -> dict[str, Any]:
+        mode = str(state.get("mode") or "IDLE")
+        operation = str(state.get("operation") or "idle")
+        transitioning = operation in TRANSITION_OPERATIONS
+        display_available = bool(state.get("display", {}).get("available"))
+        gateway_available = bool(state.get("gateway", {}).get("available"))
+        active_runtime = mode != "IDLE"
+        if transitioning:
+            message = "Operacion en curso. Espera a que termine antes de cambiar escenario o modo."
+        elif active_runtime:
+            message = "Runtime estable. Puedes parar, abrir herramientas o cambiar de modo mediante parada limpia."
+        else:
+            message = "Centro listo. Puedes lanzar simulacion o preparar robot real seguro."
+        return {
+            "transitioning": transitioning,
+            "active_runtime": active_runtime,
+            "can_start_simulation": not transitioning,
+            "can_start_real_safe": not transitioning,
+            "can_stop": active_runtime and operation != "stopping",
+            "can_open_tools": display_available and not transitioning,
+            "can_start_rosbag": active_runtime and not transitioning,
+            "can_use_hri": gateway_available and not transitioning,
+            "message": message,
+        }

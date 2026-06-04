@@ -98,7 +98,7 @@ EOF
 
 write_script "00-centro-control.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/tfg_control_center.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/tfg_control_center.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[FAIL] El Centro de Control se cerro con codigo $status. Revisa var/control_center/launcher/control_center_latest.log"; else echo "[INFO] El Centro de Control se ha cerrado. La pagina abierta ya no podra consultar la API hasta relanzar este icono."; fi; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
 
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'

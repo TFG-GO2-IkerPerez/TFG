@@ -1,6 +1,9 @@
 const stateUrl = "/api/control/state";
 const eventList = document.getElementById("event-list");
 const lastUpdate = document.getElementById("last-update");
+const connectionBanner = document.getElementById("connection-banner");
+const connectionBannerText = document.getElementById("connection-banner-text");
+const connectionRetryButton = document.getElementById("connection-retry-button");
 const modePill = document.getElementById("mode-pill");
 const operationPill = document.getElementById("operation-pill");
 const gatewayPill = document.getElementById("gateway-pill");
@@ -71,12 +74,19 @@ const candidateValue = document.getElementById("candidate-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
 const abortSafeButton = document.getElementById("abort-safe-button");
 const executionStatus = document.getElementById("execution-status");
+const runtimeLockMessage = document.getElementById("runtime-lock-message");
+const nextActionSummary = document.getElementById("next-action-summary");
+const runtimeEventList = document.getElementById("runtime-event-list");
 const nativeToolButtons = Array.from(document.querySelectorAll("[data-tool]"));
+const modeCards = Array.from(document.querySelectorAll(".mode-card"));
+const quickCommandButtons = Array.from(document.querySelectorAll("[data-command]"));
 
 let currentState = null;
 let mediaRecorder = null;
 let audioChunks = [];
 let hriBusy = false;
+let centerOnline = false;
+let clientBusy = false;
 let candidateCommandText = "";
 let dialogueSessionId = `control-${Date.now().toString(36)}`;
 let lastRobotResponse = "";
@@ -119,6 +129,88 @@ function countActiveProcesses(processes) {
   const tracked = Array.isArray(processes?.tracked) ? processes.tracked.length : 0;
   const tools = processes?.tools && typeof processes.tools === "object" ? Object.keys(processes.tools).length : 0;
   return tracked + tools;
+}
+
+function setClientBusy(value, message = "") {
+  clientBusy = value;
+  if (message) {
+    commandResult.textContent = message;
+    runtimeLockMessage.textContent = message;
+  }
+  renderUiLocks(currentState);
+}
+
+function setConnectionStatus(online, error = null) {
+  centerOnline = online;
+  connectionBanner.hidden = online;
+  if (!online) {
+    const detail = error?.message || String(error || "La API local no responde.");
+    connectionBannerText.textContent = `Reabre V2 00 Centro de Control o pulsa Reintentar. Detalle: ${detail}`;
+    setPill(modePill, "Modo: error", "danger");
+    setPill(operationPill, "Estado: desconectado", "danger");
+    setPill(gatewayPill, "Gateway: desconocido", "warn");
+    runtimeSummary.textContent = "Centro desconectado";
+    scenarioSummary.textContent = "Sin datos";
+    displaySummary.textContent = "Sin API";
+    processSummary.textContent = "-";
+  }
+  renderUiLocks(currentState);
+}
+
+function lockButton(button, disabled, reason = "") {
+  if (!button) {
+    return;
+  }
+  button.disabled = disabled;
+  button.classList.toggle("is-disabled", disabled);
+  button.title = disabled ? reason : "";
+}
+
+function renderUiLocks(state) {
+  const locks = state?.ui_locks || {};
+  const online = centerOnline && Boolean(state);
+  const transitioning = Boolean(locks.transitioning);
+  const transitionReason = locks.message || "Operacion en curso.";
+  const offlineReason = "Centro de Control desconectado. Reabre el icono o pulsa Reintentar.";
+  const busyReason = clientBusy ? "Solicitud enviada. Esperando respuesta del Centro." : "";
+  const reason = !online ? offlineReason : busyReason || transitionReason;
+  const canStartSimulation = online && !clientBusy && locks.can_start_simulation !== false;
+  const canStartReal = online && !clientBusy && locks.can_start_real_safe !== false;
+  const canStop = online && !clientBusy && locks.can_stop !== false;
+  const canOpenTools = online && !clientBusy && locks.can_open_tools !== false;
+  const canUseHri = online && !clientBusy && locks.can_use_hri === true && !hriBusy;
+  const canRosbag = online && !clientBusy && locks.can_start_rosbag === true;
+
+  lockButton(startSimulationButton, !canStartSimulation, reason);
+  lockButton(startRealButton, !canStartReal, reason);
+  lockButton(stopButton, !canStop, reason);
+  lockButton(closeToolsButton, !canOpenTools, reason);
+  lockButton(startRosbagButton, !canRosbag, reason);
+  lockButton(stopRosbagButton, !online || clientBusy, reason);
+  lockButton(exportEvidenceButton, !online || clientBusy || transitioning, reason);
+  lockButton(saveRuntimeConfigButton, !online || clientBusy || transitioning, reason);
+  lockButton(armRealModeButton, !online || clientBusy || transitioning, reason);
+  lockButton(executeCandidateButton, !canUseHri || !candidateCommandText, reason);
+  lockButton(abortSafeButton, !online || clientBusy || !state?.gateway?.available, reason);
+  lockButton(recordButton, !canUseHri, reason);
+  quickCommandButtons.forEach((button) => lockButton(button, !canUseHri, reason));
+
+  runtimeLockMessage.textContent = online ? transitionReason : offlineReason;
+  if (!online) {
+    nextActionSummary.textContent = "Reintentar conexion";
+  } else if (transitioning) {
+    nextActionSummary.textContent = "Espera: cambio en curso";
+  } else if (state.mode === "IDLE") {
+    nextActionSummary.textContent = "Listo para lanzar";
+  } else {
+    nextActionSummary.textContent = "Runtime estable";
+  }
+
+  nativeToolButtons.forEach((button) => {
+    if (!button.dataset.displayDisabled) {
+      lockButton(button, !canOpenTools, reason);
+    }
+  });
 }
 
 function selectRecorderMimeType() {
@@ -183,7 +275,11 @@ function renderTests(commands) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = `${meta.label} (${meta.timeout}s)`;
+    button.disabled = clientBusy || !centerOnline || Boolean(currentState?.ui_locks?.transitioning);
     button.addEventListener("click", async () => {
+      if (button.disabled) {
+        return;
+      }
       commandResult.textContent = `Ejecutando ${meta.label}...`;
       try {
         const result = await api("/api/control/tests/run", {
@@ -203,6 +299,7 @@ function renderTests(commands) {
 
 function renderState(state) {
   currentState = state;
+  setConnectionStatus(true);
   const statusTone = state.status === "ready" ? "ok" : state.status === "error" || state.status === "blocked" ? "danger" : "warn";
   setPill(modePill, `Modo: ${state.mode}`, statusTone);
   setPill(operationPill, `Estado: ${state.operation}`, statusTone);
@@ -224,6 +321,7 @@ function renderState(state) {
     });
   }
   renderTests(state.commands);
+  renderUiLocks(state);
 }
 
 function renderDisplayAvailability(state) {
@@ -239,11 +337,13 @@ function renderDisplayAvailability(state) {
     const toolId = button.dataset.tool;
     const requiresDisplay = Boolean(toolMeta[toolId]?.requires_display);
     const disabled = requiresDisplay && !displayAvailable;
-    button.disabled = disabled;
-    button.classList.toggle("is-disabled", disabled);
-    button.title = disabled
-      ? "Requiere sesion grafica. Abre V2 00 Centro de Control desde el escritorio Ubuntu."
-      : toolMeta[toolId]?.label || "";
+    if (disabled) {
+      button.dataset.displayDisabled = "1";
+      lockButton(button, true, "Requiere sesion grafica. Abre V2 00 Centro de Control desde el escritorio Ubuntu.");
+    } else {
+      delete button.dataset.displayDisabled;
+      button.title = toolMeta[toolId]?.label || "";
+    }
   });
 
   [visualizersCheck, realVisualizersCheck].forEach((checkbox) => {
@@ -296,13 +396,16 @@ async function refreshState() {
     renderState(state);
     await refreshLogs();
   } catch (error) {
-    setPill(modePill, "Modo: error", "danger");
+    setConnectionStatus(false, error);
     commandResult.textContent = `No se pudo consultar el Centro de Control: ${error.message}`;
   }
 }
 
 async function startSimulation() {
-  commandResult.textContent = "Solicitando arranque de simulacion...";
+  if (startSimulationButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Solicitando arranque de simulacion...");
   try {
     const result = await api("/api/control/start-simulation", {
       method: "POST",
@@ -318,11 +421,16 @@ async function startSimulation() {
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
 async function startRealSafe() {
-  commandResult.textContent = "Solicitando modo Go2 seguro...";
+  if (startRealButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Solicitando modo Go2 seguro...");
   try {
     const result = await api("/api/control/start-real-safe", {
       method: "POST",
@@ -338,17 +446,24 @@ async function startRealSafe() {
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
 async function stopRuntime() {
-  commandResult.textContent = "Parando runtime...";
+  if (stopButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Parando runtime...");
   try {
     const result = await api("/api/control/stop", { method: "POST" });
     commandResult.textContent = formatJson(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
@@ -366,7 +481,7 @@ async function emergencyStop() {
 async function openTool(tool) {
   const button = nativeToolButtons.find((item) => item.dataset.tool === tool);
   if (button?.disabled) {
-    commandResult.textContent = "Esta herramienta requiere sesion grafica. Abre V2 00 Centro de Control desde el escritorio Ubuntu.";
+    commandResult.textContent = button.title || "Herramienta bloqueada por el estado actual.";
     return;
   }
   commandResult.textContent = `Abriendo ${tool}...`;
@@ -382,7 +497,10 @@ async function openTool(tool) {
 }
 
 async function closeTools() {
-  commandResult.textContent = "Cerrando herramientas nativas abiertas desde el Centro...";
+  if (closeToolsButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Cerrando herramientas nativas abiertas desde el Centro...");
   try {
     const result = await api("/api/control/close-tool", {
       method: "POST",
@@ -392,11 +510,16 @@ async function closeTools() {
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
 async function configureRealMode() {
-  commandResult.textContent = "Configurando fase real...";
+  if (armRealModeButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Configurando fase real...");
   try {
     const result = await api("/api/control/real-mode", {
       method: "POST",
@@ -413,6 +536,8 @@ async function configureRealMode() {
   } catch (error) {
     realModeOutput.textContent = `ERROR: ${error.message}`;
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
@@ -461,6 +586,10 @@ async function refreshContracts() {
 }
 
 async function startRosbag() {
+  if (startRosbagButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Iniciando rosbag2...");
   rosbagOutput.textContent = "Iniciando rosbag2...";
   try {
     const result = await api("/api/control/rosbag/start", {
@@ -474,10 +603,16 @@ async function startRosbag() {
     await refreshState();
   } catch (error) {
     rosbagOutput.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
 async function stopRosbag() {
+  if (stopRosbagButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Parando rosbag2...");
   rosbagOutput.textContent = "Parando rosbag2...";
   try {
     const result = await api("/api/control/rosbag/stop", { method: "POST" });
@@ -485,11 +620,16 @@ async function stopRosbag() {
     await refreshState();
   } catch (error) {
     rosbagOutput.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
 async function saveRuntimeConfig() {
-  commandResult.textContent = "Guardando configuracion runtime...";
+  if (saveRuntimeConfigButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Guardando configuracion runtime...");
   try {
     const payload = {
       ros_domain_id: String(configRosDomain.value || "42"),
@@ -510,13 +650,14 @@ async function saveRuntimeConfig() {
   } catch (error) {
     runtimeConfigOutput.textContent = `ERROR: ${error.message}`;
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
 function setHriBusy(value) {
   hriBusy = value;
-  recordButton.disabled = value;
-  executeCandidateButton.disabled = value || !candidateCommandText;
+  renderUiLocks(currentState);
 }
 
 function resetCandidate() {
@@ -834,7 +975,10 @@ function stopRecording() {
 }
 
 async function exportEvidence() {
-  commandResult.textContent = "Generando paquete de evidencia...";
+  if (exportEvidenceButton.disabled) {
+    return;
+  }
+  setClientBusy(true, "Generando paquete de evidencia...");
   try {
     const selectedTests = Array.from(document.querySelectorAll(".evidence-test:checked")).map((input) => input.value);
     const result = await api("/api/control/evidence/export", {
@@ -848,6 +992,8 @@ async function exportEvidence() {
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
   }
 }
 
@@ -862,6 +1008,11 @@ function addEvent(event) {
   while (eventList.children.length > 12) {
     eventList.lastElementChild.remove();
   }
+  const compactItem = item.cloneNode(true);
+  runtimeEventList.prepend(compactItem);
+  while (runtimeEventList.children.length > 6) {
+    runtimeEventList.lastElementChild.remove();
+  }
   lastUpdate.textContent = event.message;
 }
 
@@ -869,9 +1020,16 @@ function connectEvents() {
   const source = new EventSource("/api/control/events");
   source.onmessage = (message) => {
     try {
+      setConnectionStatus(true);
       addEvent(JSON.parse(message.data));
     } catch {
       /* ignore malformed event */
+    }
+  };
+  source.onerror = () => {
+    if (centerOnline) {
+      connectionBanner.hidden = false;
+      connectionBannerText.textContent = "Canal de eventos reconectando. Si los botones no responden, pulsa Reintentar.";
     }
   };
 }
@@ -900,6 +1058,7 @@ textCommandForm.addEventListener("submit", (event) => {
 });
 
 refreshButton.addEventListener("click", refreshState);
+connectionRetryButton.addEventListener("click", refreshState);
 startSimulationButton.addEventListener("click", startSimulation);
 startRealButton.addEventListener("click", startRealSafe);
 stopButton.addEventListener("click", stopRuntime);

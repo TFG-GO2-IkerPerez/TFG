@@ -93,6 +93,14 @@ def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
     assert final_state["scenario"] == "lab_basic"
 
 
+def test_start_simulation_rejects_transition_state(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(mode="SIMULATION", operation="starting", status="starting")
+
+    with pytest.raises(RuntimeError, match="cambiando de estado"):
+        supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+
+
 def test_real_safe_transition_stops_simulation_first(tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
@@ -137,6 +145,15 @@ def test_open_tool_requires_graphical_session(tmp_path: Path, monkeypatch: pytes
         supervisor.open_tool("rviz_sim")
 
 
+def test_open_tool_rejects_transition_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(mode="SIMULATION", operation="starting", status="starting")
+    monkeypatch.setenv("DISPLAY", ":0")
+
+    with pytest.raises(RuntimeError, match="arrancar o parar"):
+        supervisor.open_tool("rviz_sim")
+
+
 def test_open_tool_registry_can_be_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor = build_supervisor(tmp_path)
     monkeypatch.setenv("DISPLAY", ":0")
@@ -172,6 +189,14 @@ def test_rosbag_rejects_unknown_preset(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Preset rosbag"):
         supervisor.start_rosbag("shell", "bad")
+
+
+def test_rosbag_rejects_transition_state(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(mode="SIMULATION", operation="starting", status="starting")
+
+    with pytest.raises(RuntimeError, match="arrancando o parando"):
+        supervisor.start_rosbag("simulation_core", "demo")
 
 
 def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None:
@@ -341,3 +366,15 @@ def test_control_center_payload_models_keep_safe_defaults() -> None:
     assert simulation.backend == "whisper"
     assert simulation.force_stop_existing is True
     assert runtime.rmw_implementation == "rmw_cyclonedds_cpp"
+
+
+def test_state_exposes_ui_locks(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    idle = supervisor.state()
+    supervisor._set_state(mode="SIMULATION", operation="starting", status="starting")
+    starting = supervisor.state()
+
+    assert idle["ui_locks"]["can_start_simulation"] is True
+    assert idle["ui_locks"]["can_stop"] is False
+    assert starting["ui_locks"]["transitioning"] is True
+    assert starting["ui_locks"]["can_start_real_safe"] is False

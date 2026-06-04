@@ -49,6 +49,12 @@
         </div>
       </header>
 
+      <section id="connection-banner" class="connection-banner" hidden>
+        <strong>Centro desconectado</strong>
+        <span id="connection-banner-text">La pagina esta abierta, pero la API local no responde.</span>
+        <button id="connection-retry-button" class="button secondary small" type="button">Reintentar</button>
+      </section>
+
       <section class="home-grid" aria-label="Modos principales">
         <button class="mode-card is-active" type="button" data-view="simulation">
           <strong>Usar simulador</strong>
@@ -105,6 +111,17 @@
             <span>Reconstruir gateway si hace falta</span>
           </label>
         </div>
+
+        <section class="panel runtime-monitor" aria-labelledby="runtime-monitor-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="runtime-monitor-title">Progreso del runtime</h3>
+              <span id="runtime-lock-message">Cargando estado operativo...</span>
+            </div>
+            <strong id="next-action-summary" class="runtime-next-action">Esperando estado</strong>
+          </div>
+          <ul id="runtime-event-list" class="compact-event-list"></ul>
+        </section>
 
         <div class="sim-readiness-grid" aria-label="Flujo de simulacion">
           <article>

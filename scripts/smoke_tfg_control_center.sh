@@ -87,10 +87,12 @@ wait_http || {
   fail "El Centro de Control no respondio en $api_base/health"
 }
 log "Health OK"
+[[ -s "$repo_root/var/control_center/control_center.pid" ]] || fail "No existe PID file del Centro de Control."
 
 curl -fsS "$base_url/control" >"$log_dir/control.html"
 grep -q 'Centro de Control' "$log_dir/control.html" || fail "La UI no contiene titulo esperado."
 grep -q 'Consola de voz HRI' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
+grep -q 'Progreso del runtime' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
 log "HTML /control OK"
 
 curl -fsS "$api_base/state" >"$log_dir/state_initial.json"
@@ -99,6 +101,8 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d["mode"] in {"IDLE", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB", "HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB", "SIMULATION"}
 assert "real_mode_policies" in d["commands"]
+assert d["ui_locks"]["can_start_simulation"] is True
+assert d["ui_locks"]["can_stop"] is False
 PY
 log "State inicial OK"
 
