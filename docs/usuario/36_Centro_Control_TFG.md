@@ -23,11 +23,26 @@ El lanzador imprime un preflight no bloqueante de sesion grafica, puerto,
 Docker, ROS2, RMW/CycloneDDS, GPU/OpenGL y audio. Por SSH puede mostrar
 `WARN` en graficos aunque el Centro arranque correctamente.
 
+Mientras el Centro esta vivo escribe:
+
+```text
+var/control_center/control_center.pid
+```
+
+Ese PID permite que los smokes, scripts de limpieza y diagnosticos distingan
+entre una pagina antigua abierta en el navegador y una API real escuchando.
+
 Para abrir Gazebo/RViz2/rqt desde la web, el Centro debe estar arrancado desde
 la sesion grafica de Ubuntu. Si el icono `V2 00 Centro de Control` detecta una
 instancia previa creada por SSH sin `DISPLAY` y esta en `IDLE`, la cierra y la
 vuelve a levantar con la sesion grafica actual. Si hay una simulacion o robot
 real activo, no la cierra automaticamente.
+
+Si la web muestra `NetworkError when attempting to fetch resource`, significa
+que la pestana sigue abierta pero la API local se ha cerrado o ha sido parada
+por un smoke. La solucion correcta es relanzar `V2 00 Centro de Control` o
+ejecutar de nuevo `./scripts/tfg_control_center.sh`; la UI nueva muestra un
+banner de desconexion y bloquea las acciones hasta reconectar.
 
 ## Modos
 
@@ -53,6 +68,15 @@ Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
 Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
 ordenes sugeridas y acceso a la consola HRI completa.
 
+La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
+`lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
+`Parar runtime` o pulsa directamente `Lanzar simulacion` con
+`force_stop_existing`: el backend ejecuta una parada transaccional antes de
+arrancar el nuevo escenario. Durante `starting`, `stopping` o
+`emergency_stop`, la UI y el API bloquean nuevos arranques, apertura de
+herramientas y rosbag hasta que el estado sea estable. Esto evita dobles
+Gazebo/RViz2 o mezclar simulacion con robot real.
+
 La consola integrada permite:
 
 - grabar audio manteniendo pulsado el boton de microfono;
@@ -64,6 +88,10 @@ La consola integrada permite:
 Los comandos sugeridos no ejecutan directamente acciones normales: primero se
 previsualizan y solo pasan al runtime tras pulsar `Ejecutar orden confirmada`.
 La parada y el aborto siguen siendo acciones prioritarias.
+
+El bloque `Progreso del runtime` muestra el mensaje de bloqueo actual y los
+eventos recientes del supervisor. Cuando diga `Runtime estable`, se puede abrir
+herramientas nativas, grabar rosbag o cambiar de modo usando la propia web.
 
 ### Robot real seguro
 
@@ -116,6 +144,11 @@ Zona para desarrollo y auditoria:
 - logs;
 - estado Docker/ROS;
 - diagnostico bajo demanda de Git, Docker, ROS graph y variables clave;
+- contratos HRI y robot desde endpoints cerrados:
+  - `/api/action-contract`,
+  - `/api/runtime-contract`,
+  - `/api/go2-real-adapter-contract`,
+  - `/api/hri-contract-audit`;
 - `rosbag2` con presets cerrados (`simulation_core`, `go2_observability`,
   `all`) y parada supervisada;
 - apertura de RViz2, Gazebo y rqt;
@@ -157,9 +190,11 @@ El smoke oficial del Centro es:
 ```
 
 Valida health/UI, diagnostico, fases reales, exportacion de evidencia,
-configuracion runtime, arranque de simulacion `lab_basic` en backend `mock`,
+contratos HRI iniciales, configuracion runtime, arranque de simulacion
+`lab_basic` en backend `mock`, contratos HRI vivos tras arrancar el gateway,
 grabacion `rosbag2` corta, parada por API y limpieza de procesos
-Gazebo/RViz/Nav2/control-center.
+Gazebo/RViz/Nav2/control-center. Tambien comprueba que la UI expone
+`Progreso del runtime` y que `state` incluye `ui_locks`.
 
 El smoke grafico del Centro es:
 
@@ -173,6 +208,17 @@ que `gzclient` y `rviz2` aparecen como procesos nativos y despues limpia el
 runtime. Tambien esta disponible desde el panel tecnico como `Smoke grafico
 Centro`.
 
+Evidencia ya observada en GNOME para la IP de casa:
+
+```text
+DISPLAY=:0 WAYLAND_DISPLAY=wayland-0
+Visualizadores nativos detectados
+PASS smoke_tfg_control_center_graphical
+```
+
+Esto valida la decision arquitectonica: Gazebo y RViz2 se lanzan como ventanas
+nativas desde el Centro; no estan embebidos en el navegador.
+
 ## Uso recomendado
 
 1. Ejecutar `./scripts/tfg_control_center.sh`.
@@ -185,6 +231,17 @@ Centro`.
 8. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
 9. Para cambiar de escenario o pasar a robot real, usar la propia web; no hace
    falta cerrar procesos manualmente.
+
+Mientras el runtime no este estable:
+
+- `Lanzar simulacion` queda bloqueado;
+- `Usar robot real` queda bloqueado;
+- los visualizadores nativos quedan bloqueados;
+- `rosbag2` queda bloqueado;
+- los comandos HRI quedan bloqueados si el gateway esta parado.
+
+Si algo queda incoherente, primero pulsa `Parar runtime`. Si la pagina indica
+desconexion, relanza el icono `V2 00 Centro de Control`.
 
 Para laboratorio:
 

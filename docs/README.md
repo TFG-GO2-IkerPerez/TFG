@@ -17,9 +17,10 @@
 2. [Estado actual](status/CURRENT_STATUS.md)
 3. [Catalogo de acciones HRI](usuario/19_Catalogo_acciones_HRI.md)
 4. [Asistente proactivo y grafo HRI](usuario/22_Asistente_proactivo_y_grafo_HRI.md)
-5. [Contratos, mocks y robot real](usuario/21_Contratos_mocks_y_robot_real.md)
-6. [Demo voz simulacion profesores](usuario/18_Demo_voz_simulacion_profesores.md)
-7. [Indice de memoria y defensa](entrega/00_Indice_memoria_TFG_HRI.md)
+5. [Supergrafo HRI y utilidades de simulacion](usuario/37_Supergrafo_HRI_y_utilidades_simulacion.md)
+6. [Contratos, mocks y robot real](usuario/21_Contratos_mocks_y_robot_real.md)
+7. [Demo voz simulacion profesores](usuario/18_Demo_voz_simulacion_profesores.md)
+8. [Indice de memoria y defensa](entrega/00_Indice_memoria_TFG_HRI.md)
 
 ## Ruta publica recomendada para Ubuntu nativo
 
