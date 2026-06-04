@@ -1117,7 +1117,7 @@ LAB_DAY_BRIEF: dict[str, object] = {
         {
             "id": "safe_real_profile",
             "say": "En robot real empezamos en HARDWARE_SAFE_LAB: observabilidad y dialogo, movimiento bloqueado.",
-            "show": "Checklist sesion Go2 real y boton PARADA EXTREMA",
+            "show": "Checklist Go2 real y boton PARADA EXTREMA",
             "success": "micro-movimientos reconocidos pero bloqueados",
         },
         {

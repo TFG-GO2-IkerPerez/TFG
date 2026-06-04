@@ -135,7 +135,7 @@ kit_ids = {item["id"] for item in kit["items"]}
 expect({"soft_object", "ball", "cone", "bottle", "cup", "marker"} <= kit_ids, "kit portable incompleto")
 
 demo_html = client.get("/demo").text
-expect("Checklist sesion Go2 real" in demo_html, "demo sin panel checklist")
+expect("Checklist Go2 real" in demo_html, "demo sin panel checklist")
 expect("Kit portable de interaccion" in demo_html, "demo sin panel kit portable")
 
 micro_preview = client.post(
