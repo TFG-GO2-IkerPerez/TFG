@@ -72,10 +72,12 @@ La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
 `lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
 `Parar runtime` o pulsa directamente `Lanzar simulacion` con
 `force_stop_existing`: el backend ejecuta una parada transaccional antes de
-arrancar el nuevo escenario. Durante `starting`, `stopping` o
-`emergency_stop`, la UI y el API bloquean nuevos arranques, apertura de
-herramientas y rosbag hasta que el estado sea estable. Esto evita dobles
-Gazebo/RViz2 o mezclar simulacion con robot real.
+arrancar el nuevo escenario. Durante `starting` o `stopping`, la UI y el API
+bloquean nuevos arranques, apertura de herramientas y rosbag hasta que el
+estado sea estable. Si queda un estado `emergency_stop`, la parada ya fue
+aplicada: se puede usar `Parar runtime` o lanzar un nuevo modo con limpieza
+transaccional. Esto evita dobles Gazebo/RViz2 o mezclar simulacion con robot
+real.
 
 La consola integrada permite:
 

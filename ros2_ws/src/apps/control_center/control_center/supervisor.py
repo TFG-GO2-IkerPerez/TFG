@@ -31,7 +31,7 @@ SIMULATION_SCENARIOS = {
 VOICE_BACKENDS = {"mock", "whisper", "openai"}
 RMW_IMPLEMENTATIONS = {"rmw_cyclonedds_cpp"}
 ROS_LOCALHOST_VALUES = {"0", "1", ""}
-TRANSITION_OPERATIONS = {"starting", "stopping", "emergency_stop"}
+TRANSITION_OPERATIONS = {"starting", "stopping"}
 
 ROSBAG_PRESETS = {
     "simulation_core": [
@@ -438,9 +438,26 @@ class ControlCenterSupervisor:
         state = self._read_state()
         mode = str(state.get("mode") or "IDLE")
         operation = str(state.get("operation") or "idle")
-        if mode == "IDLE" or operation in {"starting", "stopping"}:
+        age_seconds = self._state_age_seconds(state)
+        if mode == "IDLE":
+            if operation != "idle" or str(state.get("status") or "") != "ready":
+                if age_seconds >= 30:
+                    stale = self._default_state()
+                    stale["last_error"] = (
+                        f"Estado IDLE anterior {operation}/{state.get('status')} "
+                        "reconciliado: no habia runtime activo."
+                    )
+                    self._write_state(stale)
+                    self.emit(
+                        "warn",
+                        "Estado IDLE obsoleto limpiado automaticamente.",
+                        {"previous_operation": operation},
+                    )
+                    return stale
             return state
-        if self._state_age_seconds(state) < 30:
+        if operation in {"starting", "stopping"}:
+            return state
+        if age_seconds < 30:
             return state
         snapshot = self.process_snapshot()
         has_alive_pid = any(item.get("alive") for item in snapshot.get("tracked", []))

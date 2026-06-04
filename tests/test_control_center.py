@@ -251,6 +251,39 @@ def test_stale_running_state_is_reconciled_when_no_processes_exist(tmp_path: Pat
     assert "reconciliado" in state["last_error"]
 
 
+def test_stale_idle_emergency_state_does_not_block_next_start(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.state_file.write_text(
+        json.dumps(
+            {
+                **supervisor._default_state(),
+                "mode": "IDLE",
+                "operation": "emergency_stop",
+                "status": "blocked",
+                "updated_at": "2000-01-01T00:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    state = supervisor.state()
+
+    assert state["mode"] == "IDLE"
+    assert state["operation"] == "idle"
+    assert state["ui_locks"]["can_start_simulation"] is True
+    assert "reconciliado" in state["last_error"]
+
+
+def test_emergency_stop_state_is_not_treated_as_transition(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(mode="SIMULATION", operation="emergency_stop", status="blocked")
+
+    state = supervisor.state()
+
+    assert state["ui_locks"]["transitioning"] is False
+    assert state["ui_locks"]["can_stop"] is True
+
+
 def test_process_snapshot_hides_dead_pid_file_entries(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     pid_file = supervisor.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"
