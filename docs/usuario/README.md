@@ -40,7 +40,6 @@ Esta carpeta contiene la documentacion publica y operativa vigente del TFG.
 - [Guia de exposicion tecnica](../entrega/02_Guia_exposicion_tecnica.md): discurso tecnico y limitaciones honestas.
 - [Diagramas arquitectura HRI](../entrega/03_Diagramas_arquitectura_HRI.md): flujo HRI, estados, frontera sim-to-real e inteligencia controlada.
 - [Cierre simulacion sin robot](../entrega/04_Cierre_simulacion_sin_robot.md): evidencia de fase cerrada offline/simulacion y frontera del robot real.
-- [Guia de grabacion de simulacion](../entrega/05_Guia_grabacion_simulacion.md): narracion, comandos por escenario, bloqueos y cierre de videos.
 
 ## Referencias complementarias
 

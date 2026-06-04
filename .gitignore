@@ -96,6 +96,9 @@ var/tmp/*
 !var/tmp/.gitkeep
 var/wheels/*
 !var/wheels/.gitkeep
+
+# Material operativo local entre Codex y usuario; no forma parte del paquete publico.
+docs/usuario/38_Guia_grabacion_simulacion.md
 .env
 .env.local
 compose/.env

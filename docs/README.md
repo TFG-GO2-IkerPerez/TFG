@@ -20,8 +20,7 @@
 5. [Supergrafo HRI y utilidades de simulacion](usuario/37_Supergrafo_HRI_y_utilidades_simulacion.md)
 6. [Contratos, mocks y robot real](usuario/21_Contratos_mocks_y_robot_real.md)
 7. [Demo voz simulacion](usuario/18_Demo_voz_simulacion.md)
-8. [Guia de grabacion de simulacion](entrega/05_Guia_grabacion_simulacion.md)
-9. [Indice de memoria](entrega/00_Indice_memoria_TFG_HRI.md)
+8. [Indice de memoria](entrega/00_Indice_memoria_TFG_HRI.md)
 
 ## Ruta publica recomendada para Ubuntu nativo
 
