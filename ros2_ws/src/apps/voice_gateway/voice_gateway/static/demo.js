@@ -65,6 +65,51 @@ let serverTtsStatus = null;
 let currentServerAudio = null;
 let presentationModeEnabled = localStorage.getItem("tfgPresentationMode") === "true";
 let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
+let runtimeActionInProgress = null;
+
+const longRunningActionNames = new Set([
+  "move_forward",
+  "move_backward",
+  "turn_left",
+  "turn_right",
+  "go_to_pose",
+  "return_home",
+  "go_to_charging_station",
+  "patrol_route",
+  "patrol_hazardous_zones",
+  "explore_environment",
+  "approach_marker",
+  "inspect_marker",
+  "inspect_hazard_zone",
+  "find_visual_target",
+  "pick_marker_object",
+  "emergency_abort_to_safe_zone",
+]);
+
+const actionSpeechLabels = {
+  move_forward: "avance acotado",
+  move_backward: "retroceso acotado",
+  turn_left: "giro a la izquierda",
+  turn_right: "giro a la derecha",
+  go_to_pose: "navegacion al destino",
+  return_home: "regreso al origen",
+  go_to_charging_station: "navegacion a la zona de carga",
+  patrol_route: "patrulla",
+  patrol_hazardous_zones: "patrulla de zonas de riesgo",
+  explore_environment: "exploracion del entorno",
+  approach_marker: "aproximacion al marcador",
+  inspect_marker: "inspeccion del marcador",
+  inspect_hazard_zone: "inspeccion de zona de riesgo",
+  find_visual_target: "busqueda visual simulada",
+  pick_marker_object: "recogida mock del objeto",
+  take_snapshot: "captura de imagen",
+  arm_ready: "preparacion del brazo mock",
+  arm_stow: "repliegue del brazo mock",
+  gripper_open: "apertura de pinza mock",
+  gripper_close: "cierre de pinza mock",
+  stop: "parada",
+  report_status: "consulta de estado",
+};
 
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -132,7 +177,7 @@ async function parseJsonResponse(response) {
 
 function setBusy(nextBusy) {
   busy = nextBusy;
-  recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;
+  recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled || Boolean(runtimeActionInProgress);
   abortButton.disabled = nextBusy;
   if (hardStopButton) {
     hardStopButton.disabled = false;
@@ -143,6 +188,77 @@ function setBusy(nextBusy) {
     && !dialoguePreviewPayload?.blocked
   );
   executeButton.disabled = nextBusy || !previewPayload || !dialogueReady;
+}
+
+function normalizeCommandText(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\w\s.-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isPriorityWhileRunning(text) {
+  const normalized = normalizeCommandText(text);
+  if (!normalized) {
+    return false;
+  }
+  return [
+    "para",
+    "stop",
+    "detente",
+    "emergencia",
+    "aborta",
+    "abort",
+    "estado",
+    "status",
+    "cancela",
+    "cancel",
+  ].some((word) => normalized.includes(word));
+}
+
+function runtimeActionLabel(action) {
+  return actionSpeechLabels[action] || formatToken(action || "accion");
+}
+
+function beginRuntimeAction(payload) {
+  const action = payload.command?.action || "";
+  if (!payload.outcome?.executed || !actionNeedsRuntimeCompletion(action)) {
+    return;
+  }
+  runtimeActionInProgress = {
+    action,
+    label: runtimeActionLabel(action),
+    startedAt: Date.now(),
+  };
+  setBusy(false);
+}
+
+function clearRuntimeAction(reason = "manual") {
+  const hadAction = Boolean(runtimeActionInProgress);
+  runtimeActionInProgress = null;
+  setBusy(false);
+  if (reason === "manual" && hadAction) {
+    recordingStatus.textContent = "Accion marcada como revisada. Ya puedes enviar la siguiente orden.";
+  }
+}
+
+function blockIfRuntimeActionInProgress(text, channel = "orden") {
+  if (!runtimeActionInProgress || isPriorityWhileRunning(text)) {
+    return false;
+  }
+  const label = runtimeActionInProgress.label || "accion en curso";
+  updateOutcomeBadge("confirm", "espera");
+  setOperationalState(
+    "executing",
+    `Hay una tarea en curso (${label}). Espera a verla terminar en Gazebo/RViz o usa parada/abort/estado.`
+  );
+  recordingStatus.textContent = `Bloqueada ${channel}: ${label} sigue en curso. Usa parada, emergencia o marca limpiar cuando haya terminado visualmente.`;
+  executionStatus.textContent = `No envio otra orden para no cancelar la tarea activa: ${label}.`;
+  executeButton.disabled = true;
+  return true;
 }
 
 function setStage(stage) {
@@ -249,11 +365,11 @@ async function refreshTtsStatus() {
     if (serverTtsStatus.backend === "piper" && serverTtsStatus.available) {
       updateSpeechStatus("Piper local preparado.");
     } else if (serverTtsStatus.backend === "piper") {
-      updateSpeechStatus("Piper pendiente; se usara TTS del navegador.");
+      updateSpeechStatus("Piper no disponible. Voz automatica omitida para evitar voces no controladas.");
     } else if (serverTtsStatus.backend === "disabled") {
       updateSpeechStatus("TTS desactivado por configuracion.");
     } else {
-      updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
+      updateSpeechStatus("TTS navegador detectado, pero no se usa automaticamente.");
     }
   } catch (error) {
     serverTtsStatus = null;
@@ -318,17 +434,17 @@ async function speakAssistantResponse(text, options = {}) {
         currentServerAudio.onplay = () => updateSpeechStatus("Hablando con Piper local...");
         currentServerAudio.onended = () => updateSpeechStatus("Respuesta Piper finalizada.");
         currentServerAudio.onerror = () => {
-          updateSpeechStatus("Fallo reproduciendo Piper; usando navegador.");
-          speakWithBrowserTts(clean);
+          updateSpeechStatus("Fallo reproduciendo Piper. No se activa voz del navegador.");
         };
         await currentServerAudio.play();
         return;
       }
     } catch (error) {
-      updateSpeechStatus(`Piper no disponible: ${error.message}. Usando navegador.`);
+      updateSpeechStatus(`Piper no disponible: ${error.message}. Voz automatica omitida.`);
+      return;
     }
   }
-  speakWithBrowserTts(clean);
+  updateSpeechStatus("Piper local no disponible. No se usa voz del navegador automaticamente.");
 }
 
 function initializeSpeechControls() {
@@ -350,19 +466,9 @@ function initializeSpeechControls() {
       speakAssistantResponse(lastSpokenResponse || dialogueResponseValue?.textContent, { force: true });
     });
   }
-  if (!speechSynthesisAvailable()) {
-    if (assistantSpeechToggle) {
-      assistantSpeechToggle.disabled = true;
-    }
-    if (assistantSpeechButton) {
-      assistantSpeechButton.disabled = true;
-    }
-    updateSpeechStatus("TTS navegador no disponible. Revisa Piper local o navegador compatible.");
-  } else {
-    refreshTtsStatus().catch(() => {
-      updateSpeechStatus(assistantSpeechEnabled ? "TTS navegador preparado." : "Voz del asistente desactivada.");
-    });
-  }
+  refreshTtsStatus().catch(() => {
+    updateSpeechStatus("Estado TTS no disponible. Revisa Piper local.");
+  });
 }
 
 async function animatePipeline(untilStage = "confirm") {
@@ -1113,7 +1219,41 @@ function updateDialogue(payload) {
     dialogueSafetyLockValue.textContent = lock ? `activo: ${formatToken(lock)}` : "sin bloqueo activo";
     dialogueSafetyLockValue.parentElement.dataset.lock = lock ? "active" : "clear";
   }
-  speakAssistantResponse(lastSpokenResponse);
+}
+
+function actionNeedsRuntimeCompletion(action) {
+  return longRunningActionNames.has(String(action || ""));
+}
+
+function executionNarration(payload) {
+  const outcome = payload.outcome || {};
+  const command = payload.command || {};
+  const action = command.action || "accion";
+  const actionLabel = actionSpeechLabels[action] || formatToken(action);
+  if (outcome.executed) {
+    if (actionNeedsRuntimeCompletion(action)) {
+      return `Orden aceptada. He iniciado ${actionLabel}. Observa Gazebo y RViz hasta que el robot termine; no doy la tarea por completada en la voz hasta ver el resultado.`;
+    }
+    return `Accion completada: ${actionLabel}.`;
+  }
+  if (outcome.requires_confirmation) {
+    return "La orden necesita confirmacion humana antes de ejecutarse.";
+  }
+  return outcome.message || "No puedo ejecutar esa orden con la politica de seguridad actual.";
+}
+
+function updateDialogueAfterExecution(payload) {
+  const message = executionNarration(payload);
+  lastSpokenResponse = message;
+  if (dialogueResponseValue) {
+    dialogueResponseValue.textContent = message;
+  }
+  if (dialogueOptionsValue) {
+    const action = payload.command?.action || "";
+    dialogueOptionsValue.textContent = actionNeedsRuntimeCompletion(action)
+      ? "Espera el resultado visual | estado | parada de emergencia"
+      : "estado | nueva tarea | repetir respuesta";
+  }
 }
 
 async function previewDialogue(text) {
@@ -1163,11 +1303,27 @@ function applyDialogueExecutionGate(dialogue) {
 
 function updateExecution(payload) {
   const outcome = payload.outcome || {};
+  const action = payload.command?.action || "";
   payloadValue.textContent = JSON.stringify(payload, null, 2);
   if (outcome.executed) {
-    updateOutcomeBadge("ok", "ejecutado");
-    setOperationalState("ready", "Accion completada. El sistema queda preparado para la siguiente orden.");
-    executionStatus.textContent = "Ejecutado. Mira RViz/Gazebo para ver la accion del robot simulado.";
+    if (actionNeedsRuntimeCompletion(action)) {
+      beginRuntimeAction(payload);
+      updateOutcomeBadge("ok", "iniciado");
+      setOperationalState("executing", "Orden aceptada por el runtime. La finalizacion se confirma observando Gazebo/RViz y el estado ROS.");
+      executionStatus.textContent = "Orden enviada. Espera a que Gazebo/RViz muestren el resultado antes de encadenar otra tarea.";
+    } else {
+      updateOutcomeBadge("ok", "ejecutado");
+      if (runtimeActionInProgress && action !== "stop") {
+        setOperationalState("executing", `Consulta ejecutada. Sigue activa la tarea: ${runtimeActionInProgress.label}.`);
+        executionStatus.textContent = `Consulta ejecutada. No se libera la tarea en curso: ${runtimeActionInProgress.label}.`;
+      } else {
+        if (action === "stop") {
+          clearRuntimeAction("stop");
+        }
+        setOperationalState("ready", "Accion instantanea completada. El sistema queda preparado para la siguiente orden.");
+        executionStatus.textContent = "Ejecutado.";
+      }
+    }
   } else if (outcome.requires_confirmation) {
     updateOutcomeBadge("confirm", "confirmar");
     setOperationalState("awaiting_confirmation");
@@ -1182,6 +1338,9 @@ function updateExecution(payload) {
 async function previewText(text) {
   const clean = text.trim();
   if (!clean || busy) {
+    return;
+  }
+  if (blockIfRuntimeActionInProgress(clean, "orden escrita")) {
     return;
   }
   setBusy(true);
@@ -1230,8 +1389,12 @@ async function previewAudio(blob) {
       body: formData,
     });
     const payload = await parseJsonResponse(response);
-    updatePreview(payload);
     const transcript = payload.transcription?.transcript || "";
+    if (blockIfRuntimeActionInProgress(transcript, "orden de voz")) {
+      updatePreview(payload);
+      return;
+    }
+    updatePreview(payload);
     const dialogue = await previewDialogue(transcript).catch((error) => ({ error: error.message }));
     if (dialogue) {
       payloadValue.textContent = JSON.stringify({ ...payload, dialogue }, null, 2);
@@ -1270,6 +1433,8 @@ async function executePreview() {
     });
     const payload = await parseJsonResponse(response);
     updateExecution(payload.execution || payload);
+    updateDialogueAfterExecution(payload.execution || payload);
+    await speakAssistantResponse(lastSpokenResponse);
     payloadValue.textContent = JSON.stringify(payload, null, 2);
     dialoguePreviewPayload = null;
     previewPayload = null;
@@ -1288,6 +1453,9 @@ async function executePreview() {
 
 async function executeImmediateCommand(text) {
   if (busy) {
+    return;
+  }
+  if (blockIfRuntimeActionInProgress(text, "orden prioritaria")) {
     return;
   }
   setBusy(true);
@@ -1311,6 +1479,8 @@ async function executeImmediateCommand(text) {
       outcome: payload.outcome,
     });
     updateExecution(payload);
+    updateDialogueAfterExecution(payload);
+    await speakAssistantResponse(lastSpokenResponse);
     await refreshHeader();
     await refreshActivity();
     await refreshEnvironment();
@@ -1341,7 +1511,10 @@ async function executeHardStop() {
       outcome: payload.outcome,
     });
     updateExecution(payload);
+    updateDialogueAfterExecution(payload);
     executionStatus.textContent = "Parada extrema enviada. No se inicia ruta nueva; revisa que /cmd_vel quede a cero.";
+    clearRuntimeAction("hard_stop");
+    await speakAssistantResponse("Parada extrema enviada. Revisa visualmente que el robot queda detenido.");
     updateOutcomeBadge("blocked", "stop enviado");
     setOperationalState("emergency");
     await refreshHeader();
@@ -1501,6 +1674,10 @@ async function ensureRecorder() {
 }
 
 async function startRecording() {
+  if (runtimeActionInProgress) {
+    blockIfRuntimeActionInProgress("orden por microfono", "microfono");
+    return;
+  }
   if (!microphoneTranscriptionEnabled) {
     recordingStatus.textContent = "El backend mock no transcribe el microfono. Lanza V2 00 Lanzar demo Voz real.";
     setOperationalState("blocked", "El backend mock no transcribe audio. Usa texto o arranca el perfil de voz real.");
@@ -1531,6 +1708,7 @@ function stopRecording() {
 function clearPreview() {
   previewPayload = null;
   dialoguePreviewPayload = null;
+  clearRuntimeAction("manual");
   transcriptValue.textContent = "Sin entrada.";
   intentValue.textContent = "-";
   paramsValue.textContent = "-";

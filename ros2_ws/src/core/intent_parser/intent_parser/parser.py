@@ -197,6 +197,8 @@ class RuleIntentParser:
             "estacion de carga",
             "zona de carga",
             "cargador",
+            "bateria",
+            "punto de bateria",
             "recarga bateria",
             "carga bateria",
         )
@@ -690,21 +692,40 @@ class RuleIntentParser:
     def _extract_named_location(self, normalized: str) -> dict[str, float | str] | None:
         locations: tuple[tuple[tuple[str, ...], str, float, float, float], ...] = (
             (
-                ("zona de inspeccion", "estacion de inspeccion"),
+                (
+                    "zona de inspeccion",
+                    "zona inspeccion",
+                    "estacion de inspeccion",
+                    "inspeccion critica",
+                    "estacion critica",
+                    "objetivo critico",
+                ),
                 "inspection_station",
                 1.0,
                 2.0,
                 0.0,
             ),
             (
-                ("punto de recogida", "zona de recogida"),
+                (
+                    "punto de recogida",
+                    "zona de recogida",
+                    "recogida de muestra",
+                    "punto de muestra",
+                    "muestra",
+                ),
                 "pickup_station",
                 -0.4,
                 1.2,
                 90.0,
             ),
             (
-                ("estacion de carga", "zona de carga", "cargador"),
+                (
+                    "estacion de carga",
+                    "zona de carga",
+                    "cargador",
+                    "bateria",
+                    "punto de bateria",
+                ),
                 "charging_station",
                 -1.5,
                 -1.2,

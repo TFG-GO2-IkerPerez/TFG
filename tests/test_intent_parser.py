@@ -77,6 +77,21 @@ def test_parse_named_location_as_navigation_goal() -> None:
     assert command.parameters["y_m"] == 2.0
 
 
+def test_parse_demo_friendly_named_locations() -> None:
+    parser = RuleIntentParser()
+
+    critical = parser.parse("robot, ve a inspeccion critica")
+    battery = parser.parse("robot, ve al punto de bateria")
+    sample = parser.parse("robot, ve a la recogida de muestra")
+
+    assert critical.action == CommandAction.GO_TO_POSE
+    assert critical.parameters["location_name"] == "inspection_station"
+    assert battery.action == CommandAction.GO_TO_CHARGING_STATION
+    assert battery.parameters["location_name"] == "charging_station"
+    assert sample.action == CommandAction.GO_TO_POSE
+    assert sample.parameters["location_name"] == "pickup_station"
+
+
 def test_parse_patrol_route() -> None:
     parser = RuleIntentParser()
 

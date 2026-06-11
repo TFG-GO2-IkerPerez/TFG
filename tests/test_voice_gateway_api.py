@@ -1661,6 +1661,21 @@ def test_tts_speak_browser_backend_returns_client_fallback(tmp_path: Path) -> No
     assert payload["reason"] == "client_browser_fallback"
 
 
+def test_demo_ui_does_not_auto_fallback_to_browser_tts() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root
+        / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    update_dialogue_body = demo_js.split("function updateDialogue(payload) {", 1)[
+        1
+    ].split("async function previewDialogue", 1)[0]
+
+    assert "Fallo reproduciendo Piper; usando navegador" not in demo_js
+    assert "Piper local no disponible. No se usa voz del navegador automaticamente." in demo_js
+    assert "speakAssistantResponse" not in update_dialogue_body
+
+
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
     settings = replace(
         get_settings(),
