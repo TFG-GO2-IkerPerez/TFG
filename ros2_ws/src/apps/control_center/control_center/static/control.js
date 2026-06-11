@@ -1054,8 +1054,9 @@ async function executeCandidate() {
     });
     commandResult.textContent = formatJson(payload);
     const outcome = payload.execution?.outcome || {};
+    const runtimeFeedback = payload.runtime_feedback || {};
     const executed = Boolean(outcome.executed);
-    const waitsForRuntime = executed && isLongRunningAction(executingAction);
+    const waitsForRuntime = Boolean(runtimeFeedback.long_running) || (executed && isLongRunningAction(executingAction));
     executionStatus.textContent = outcome.executed
       ? waitsForRuntime
         ? "Orden enviada. Esperando estado real de ROS..."
@@ -1064,7 +1065,7 @@ async function executeCandidate() {
     const dialogueState = payload.dialogue_state || {};
     setRobotResponse(
       waitsForRuntime
-        ? "Orden enviada, estoy ejecutandola."
+        ? runtimeFeedback.initial_spoken_response || "Orden enviada, estoy ejecutandola."
         : dialogueState.spoken_response || "Accion procesada. Estoy listo para la siguiente orden.",
       { speak: executed },
     );

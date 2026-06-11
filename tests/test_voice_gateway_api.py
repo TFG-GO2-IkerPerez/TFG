@@ -1223,6 +1223,7 @@ def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
     assert payload["dialogue_handoff"]["candidate_consumed"] is True
     assert payload["execution"]["command"]["action"] == "move_forward"
     assert payload["execution"]["outcome"]["executed"] is True
+    assert payload["runtime_feedback"]["long_running"] is False
     assert payload["dialogue_state"]["last_outcome"] == "executed"
     assert payload["dialogue_state"]["last_candidate_command_text"] is None
 
@@ -1235,6 +1236,33 @@ def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
         },
     )
     assert replay.status_code == 409
+
+
+def test_dialogue_execute_marks_long_running_runtime_feedback(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-long-running-test"
+    expected = "robot, ve a la estacion de carga"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert first.status_code == 200
+    assert first.json()["candidate_command_text"] == expected
+
+    execution = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert execution.status_code == 200
+    feedback = execution.json()["runtime_feedback"]
+    assert feedback["long_running"] is True
+    assert feedback["initial_spoken_response"] == "Orden enviada, estoy ejecutandola."
+    assert feedback["final_state_source"] == "/api/runtime/events"
 
 
 def test_dialogue_execute_rejects_hardware_safe_lab_motion(
@@ -1833,3 +1861,36 @@ def test_runtime_events_route_is_registered(tmp_path: Path) -> None:
     paths = {getattr(route, "path", "") for route in client.app.routes}
 
     assert "/api/runtime/events" in paths
+    assert "/api/runtime/events-snapshot" in paths
+
+
+def test_runtime_events_snapshot_returns_buffered_updates(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "sim-000101",
+            "action": "go_to_charging_station",
+            "target": "base",
+            "phase": "dispatching",
+            "message": "Enviando objetivo a Nav2.",
+        }
+    )
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "sim-000101",
+            "action": "go_to_charging_station",
+            "target": "base",
+            "phase": "completed",
+            "message": "Objetivo alcanzado.",
+        }
+    )
+
+    response = client.get("/api/runtime/events-snapshot")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["count"] == 2
+    assert [event["state"]["phase"] for event in payload["events"]] == [
+        "dispatching",
+        "completed",
+    ]

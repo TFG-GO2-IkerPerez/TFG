@@ -99,6 +99,12 @@ La fuente principal de estado de accion es el topico ROS:
 /tfg/hri/action_state   std_msgs/msg/String con JSON tfg.hri.action_state.v1
 ```
 
+El gateway escucha ese topico con QoS compatible con el adaptador y, como
+respaldo, tambien acepta el `action_state` publicado dentro de
+`/tfg/sim_demo/status`. La UI debe ver las mismas fases aunque el navegador o el
+gateway se conecten despues de que el adaptador ya haya publicado el primer
+estado.
+
 La orden que llega al adaptador de simulacion por `/hri/high_level_command` ya
 ha pasado por `SafetySupervisor` y `TaskManager`. Es un comando ejecutable
 post-seguridad; por eso el adaptador puede iniciar Nav2/Gazebo al recibirlo. El
@@ -112,12 +118,16 @@ El adaptador de simulacion publica fases como `accepted`, `dispatching`,
 ```text
 GET /api/runtime/action-state
 GET /api/runtime/events
+GET /api/runtime/events-snapshot
 ```
 
 El Centro usa esos eventos para no anunciar una accion como terminada antes de
 que Nav2/HRI la cierre realmente. Durante `navigating` o `dwell`, las ordenes
 normales quedan bloqueadas; siguen permitidas ordenes de prioridad como
 `estado`, `stop`, `interrumpe` o `aborta emergencia a zona segura`.
+El endpoint `events-snapshot` se reserva para smokes, auditoria y paquetes de
+evidencia, porque permite leer el buffer de eventos sin mantener abierto un
+stream SSE.
 
 La respuesta hablada automatica del Centro usa Piper local. Si Piper no genera
 audio, la respuesta se queda como texto visible y no se activa `speechSynthesis`

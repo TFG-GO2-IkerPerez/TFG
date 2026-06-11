@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 ACTION_STATE_TOPIC = "/tfg/hri/action_state"
+SIM_STATUS_TOPIC = "/tfg/sim_demo/status"
 BUSY_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
 
 
@@ -99,9 +100,16 @@ class RuntimeActionStateStore:
 
 
 class RuntimeActionStateMonitor:
-    def __init__(self, store: RuntimeActionStateStore, *, topic: str = ACTION_STATE_TOPIC) -> None:
+    def __init__(
+        self,
+        store: RuntimeActionStateStore,
+        *,
+        topic: str = ACTION_STATE_TOPIC,
+        status_topic: str = SIM_STATUS_TOPIC,
+    ) -> None:
         self.store = store
         self.topic = topic
+        self.status_topic = status_topic
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._node: Any | None = None
@@ -135,6 +143,7 @@ class RuntimeActionStateMonitor:
     def _run(self) -> None:
         try:
             import rclpy  # type: ignore
+            from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # type: ignore
             from std_msgs.msg import String  # type: ignore
         except Exception as exc:  # pragma: no cover - depends on ROS env.
             self.error = f"ROS no disponible para action_state: {exc}"
@@ -144,7 +153,11 @@ class RuntimeActionStateMonitor:
                 rclpy.init()
                 self._init_here = True
             self._node = rclpy.create_node("voice_gateway_action_state_monitor")
-            self._node.create_subscription(String, self.topic, self._handle_msg, 10)
+            qos = QoSProfile(depth=1)
+            qos.reliability = ReliabilityPolicy.RELIABLE
+            qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+            self._node.create_subscription(String, self.topic, self._handle_action_msg, qos)
+            self._node.create_subscription(String, self.status_topic, self._handle_status_msg, qos)
             self.available = True
             while not self._stop.is_set():
                 rclpy.spin_once(self._node, timeout_sec=0.2)
@@ -152,7 +165,7 @@ class RuntimeActionStateMonitor:
         except Exception as exc:  # pragma: no cover - depends on DDS runtime.
             self.error = f"Monitor action_state detenido: {exc}"
 
-    def _handle_msg(self, msg: Any) -> None:
+    def _handle_action_msg(self, msg: Any) -> None:
         try:
             payload = json.loads(str(msg.data or "{}"))
         except json.JSONDecodeError:
@@ -160,3 +173,15 @@ class RuntimeActionStateMonitor:
         if isinstance(payload, dict):
             self.store.update(payload)
 
+    def _handle_status_msg(self, msg: Any) -> None:
+        try:
+            payload = json.loads(str(msg.data or "{}"))
+        except json.JSONDecodeError:
+            return
+        if not isinstance(payload, dict):
+            return
+        action_state = payload.get("action_state")
+        if isinstance(action_state, dict):
+            state = dict(action_state)
+            state.setdefault("source", "sim_status.action_state")
+            self.store.update(state)

@@ -1395,6 +1395,45 @@ def _request_confirmation_count(
     return 1 if auto_confirm else 0
 
 
+LONG_RUNNING_RUNTIME_ACTIONS = {
+    "go_to_pose",
+    "return_home",
+    "approach_marker",
+    "find_visual_target",
+    "patrol_route",
+    "patrol_hazardous_zones",
+    "explore_environment",
+    "emergency_abort_to_safe_zone",
+    "inspect_hazard_zone",
+    "go_to_charging_station",
+}
+
+
+def _runtime_feedback_for_execution(
+    execution_payload: dict[str, object]
+) -> dict[str, object]:
+    command = execution_payload.get("command")
+    outcome = execution_payload.get("outcome")
+    command_data = command if isinstance(command, dict) else {}
+    outcome_data = outcome if isinstance(outcome, dict) else {}
+    action = str(_label_value(command_data.get("action")) or "")
+    executed = bool(outcome_data.get("executed"))
+    long_running = executed and action in LONG_RUNNING_RUNTIME_ACTIONS
+    return {
+        "long_running": long_running,
+        "initial_spoken_response": (
+            "Orden enviada, estoy ejecutandola."
+            if long_running
+            else str(
+                outcome_data.get("message")
+                or "Accion procesada. Estoy listo para la siguiente orden."
+            )
+        ),
+        "final_state_source": "/api/runtime/events" if long_running else "immediate",
+        "completion_requires_action_state": long_running,
+    }
+
+
 def _action_contract_with_profiles() -> tuple[dict[str, object], ...]:
     enriched: list[dict[str, object]] = []
     for item in ACTION_CONTRACT:
@@ -2491,6 +2530,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 
+    @app.get("/api/runtime/events-snapshot")
+    async def runtime_events_snapshot(last_id: int = 0) -> dict[str, object]:
+        events = runtime_action_store.events_after(int(last_id))
+        return {
+            "last_id": int(last_id),
+            "count": len(events),
+            "events": events,
+        }
+
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
         return {
@@ -2822,6 +2870,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        runtime_feedback = _runtime_feedback_for_execution(execution_payload)
         return {
             "dialogue_handoff": {
                 "session_id": request.session_id,
@@ -2830,6 +2879,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "source": request.source,
             },
             "execution": execution_payload,
+            "runtime_feedback": runtime_feedback,
             "dialogue_state": dialogue_snapshot,
         }
 

@@ -1,6 +1,11 @@
 from mock_hw.action_state import action_state_payload
 from mock_hw.turtlebot_sim_adapter import command_payload_from_execution_result
-from voice_gateway.runtime_events import RuntimeActionStateStore, normalize_runtime_state
+from voice_gateway.runtime_events import RuntimeActionStateMonitor, RuntimeActionStateStore, normalize_runtime_state
+
+
+class _StringMsg:
+    def __init__(self, data: str) -> None:
+        self.data = data
 
 
 def test_action_state_payload_blocks_normal_commands_during_navigation() -> None:
@@ -58,6 +63,42 @@ def test_runtime_state_normalizer_keeps_priority_commands_on_bad_payload() -> No
     assert state["phase"] == "unknown"
     assert state["can_accept_normal_command"] is True
     assert "emergency_abort_to_safe_zone" in state["allowed_priority_commands"]
+
+
+def test_runtime_monitor_updates_from_action_state_topic_payload() -> None:
+    store = RuntimeActionStateStore()
+    monitor = RuntimeActionStateMonitor(store)
+
+    monitor._handle_action_msg(
+        _StringMsg(
+            '{"action_id":"sim-000004","action":"go_to_charging_station",'
+            '"target":"base","phase":"navigating","message":"Nav2 en marcha."}'
+        )
+    )
+
+    snapshot = store.snapshot()
+    assert snapshot["phase"] == "navigating"
+    assert snapshot["action"] == "go_to_charging_station"
+    assert snapshot["source"] == "ros_topic"
+
+
+def test_runtime_monitor_falls_back_to_sim_status_action_state() -> None:
+    store = RuntimeActionStateStore()
+    monitor = RuntimeActionStateMonitor(store)
+
+    monitor._handle_status_msg(
+        _StringMsg(
+            '{"ok":true,"action_state":{"action_id":"sim-000005",'
+            '"action":"inspect_marker","target":"marker_23","phase":"completed",'
+            '"message":"Inspeccion terminada."}}'
+        )
+    )
+
+    snapshot = store.snapshot()
+    assert snapshot["phase"] == "completed"
+    assert snapshot["action"] == "inspect_marker"
+    assert snapshot["target"] == "marker_23"
+    assert snapshot["source"] == "sim_status.action_state"
 
 
 def test_execution_result_payload_can_rebuild_hri_command() -> None:

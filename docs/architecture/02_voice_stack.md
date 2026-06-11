@@ -25,6 +25,9 @@ publica `/hri/high_level_command` cuando el resultado es ejecutable. El topico
 para decidir que una tarea ha terminado. La finalizacion real llega desde
 `/tfg/hri/action_state`, que emite `dispatching`, `navigating`, `completed`,
 `failed`, `blocked` o `emergency_stopped` desde el adaptador de simulacion.
+El gateway tambien lee el `action_state` embebido en `/tfg/sim_demo/status`
+como respaldo de compatibilidad para que la UI no se quede en `idle` si un
+cliente DDS entra tarde o pierde el ultimo evento directo.
 
 ## Tecnologias implicadas
 
