@@ -32,15 +32,33 @@ flowchart LR
   hri_graph --> confirm["Confirmacion explicita"]
   confirm --> safety["SafetySupervisor"]
   safety --> task["TaskManager"]
-  task --> runtime{"Runtime seleccionado"}
+  task --> service["ROS service /hri/submit_high_level_command"]
+  service --> executable["/hri/high_level_command post-seguridad"]
+  service --> result["/hri/execution_result telemetria"]
+  executable --> runtime{"Runtime seleccionado"}
   runtime --> sim["SIMULATION: Gazebo, Nav2, RViz2, mocks ROS"]
   runtime --> lab["HARDWARE_SAFE_LAB: Go2 read-only"]
   lab --> blocked["physical_motion_allowed=false"]
+  sim --> action_state["/tfg/hri/action_state"]
+  action_state --> runtime_api["GET /api/runtime/action-state y SSE"]
+  runtime_api --> control_center["Centro de Control"]
+  control_center --> user
 ```
 
 La ruta `SIMULATION` puede ejecutar movimiento real dentro de Gazebo. La ruta
 `HARDWARE_SAFE_LAB` mantiene observabilidad, voz, camara y contratos, pero no
 habilita movimiento fisico.
+
+El topico `/hri/high_level_command` se trata como orden ejecutable
+post-seguridad: el orquestador solo lo publica despues de que
+`SafetySupervisor` y `TaskManager` acepten la accion. El topico
+`/hri/execution_result` queda para trazabilidad, diagnostico y compatibilidad,
+pero el adaptador de simulacion ya no depende de recibirlo para iniciar Nav2.
+
+`/tfg/hri/action_state` es la fuente de verdad de la consola para saber si una
+accion esta aceptada, navegando, en espera, completada, fallida, bloqueada,
+preemptada, cancelada o en parada extrema. La UI no debe inferir finalizacion
+por tiempo ni por una respuesta textual del gateway.
 
 ## Estados del asistente
 
@@ -52,15 +70,15 @@ stateDiagram-v2
   understanding_task --> clarifying_object: referencia ambigua
   understanding_task --> confirming_action: accion candidata segura
   confirming_action --> executing: confirmacion explicita
-  executing --> object_reached: objetivo alcanzado
+  executing --> object_reached: action_state completed
   object_reached --> suggesting_affordances: proponer opciones
   suggesting_affordances --> confirming_action: usuario elige opcion
   understanding_task --> blocked_by_safety: affordance prohibida
-  executing --> recovering: contingencia o fallo limpio
+  executing --> recovering: action_state failed o blocked
   recovering --> asking_goal: alternativas seguras
   confirming_action --> idle: cancelacion
   blocked_by_safety --> asking_goal: explicar bloqueo
-  executing --> emergency_stopped: parada extrema
+  executing --> emergency_stopped: action_state emergency_stopped
   emergency_stopped --> idle: reset seguro
 ```
 

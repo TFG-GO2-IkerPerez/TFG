@@ -14,7 +14,7 @@ El orquestador ejecuta:
 2. `git diff --check`;
 3. suite Python completa;
 4. baseline HRI encadenado;
-5. TTS local o fallback de navegador.
+5. TTS local Piper o fallback textual.
 
 Dentro del baseline se valida tambien la matriz de fases del proyecto con:
 

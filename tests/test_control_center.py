@@ -433,3 +433,57 @@ def test_state_exposes_ui_locks(tmp_path: Path) -> None:
     assert idle["ui_locks"]["can_stop"] is False
     assert starting["ui_locks"]["transitioning"] is True
     assert starting["ui_locks"]["can_start_real_safe"] is False
+
+
+def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.gateway_runtime_action_state = lambda: {
+        "available": True,
+        "state": {
+            "phase": "completed",
+            "action": "go_to_pose",
+            "can_accept_normal_command": True,
+        },
+    }
+
+    state = supervisor.state()
+
+    assert state["runtime_action"]["available"] is True
+    assert state["runtime_action"]["state"]["phase"] == "completed"
+    assert "/tfg/hri/action_state" in state["commands"]["rosbag_presets"]["simulation_core"]
+
+
+def test_ui_locks_block_normal_hri_when_runtime_is_busy(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    state = {
+        **supervisor._default_state(),
+        "mode": "SIMULATION",
+        "operation": "running",
+        "display": {"available": True},
+        "gateway": {"available": True},
+        "runtime_action": {
+            "state": {
+                "phase": "navigating",
+                "can_accept_normal_command": False,
+            }
+        },
+    }
+
+    locks = supervisor.ui_locks(state)
+
+    assert locks["action_phase"] == "navigating"
+    assert locks["action_can_accept_normal_command"] is False
+    assert "Accion ROS en curso" in locks["message"]
+
+
+def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    static_root = repo_root / "ros2_ws/src/apps/control_center/control_center/static"
+    html = (static_root / "control.html").read_text(encoding="utf-8")
+    js = (static_root / "control.js").read_text(encoding="utf-8")
+
+    assert 'id="runtime-action-value"' in html
+    assert 'id="runtime-phase-value"' in html
+    assert "/api/runtime/events" in js
+    assert "SpeechSynthesisUtterance" not in js
+    assert ".speechSynthesis.speak" not in js

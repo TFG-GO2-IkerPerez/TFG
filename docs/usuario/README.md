@@ -18,7 +18,7 @@ Esta carpeta contiene la documentacion publica y operativa vigente del TFG.
 - [21 Contratos, mocks y robot real](21_Contratos_mocks_y_robot_real.md): frontera sim-to-real, contratos ROS, mocks, interfaces reales observadas y plan de micro-movimientos.
 - [22 Asistente proactivo y grafo HRI](22_Asistente_proactivo_y_grafo_HRI.md): nuevo enfoque generalista, grafo cerrado de dialogo, affordances por objeto y orquestador sin modelo real.
 - [23 Roadmap final asistente laboratorio](23_Roadmap_final_asistente_laboratorio.md): plan completo por fases hasta el sistema HRI profesional, usable y portable a robot real.
-- [24 TTS asistente laboratorio](24_TTS_asistente_laboratorio.md): Piper local, fallback de navegador, endpoints y validacion de salida hablada.
+- [24 TTS asistente laboratorio](24_TTS_asistente_laboratorio.md): Piper local, fallback textual, endpoints y validacion de salida hablada.
 - [25 Reencuadre formal TFG HRI](25_Reencuadre_formal_TFG_HRI.md): resumen tecnico, argumentario y arquitectura del nuevo enfoque generalista.
 - [26 Kit portable y pruebas laboratorio](26_Kit_portable_y_pruebas_laboratorio.md): objetos fisicos simples, secuencia de pruebas reales y frontera segura antes de micro-movimiento.
 - [27 Evaluacion lenguaje no experto](27_Evaluacion_lenguaje_no_experto.md): corpus offline de parafrasis, metricas y gate del router cerrado sin LLM.

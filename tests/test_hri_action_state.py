@@ -1,0 +1,71 @@
+from mock_hw.action_state import action_state_payload
+from mock_hw.turtlebot_sim_adapter import command_payload_from_execution_result
+from voice_gateway.runtime_events import RuntimeActionStateStore, normalize_runtime_state
+
+
+def test_action_state_payload_blocks_normal_commands_during_navigation() -> None:
+    payload = action_state_payload(
+        action_id="sim-000001",
+        action="go_to_pose",
+        target="charging_station",
+        phase="navigating",
+        message="Objetivo aceptado; Nav2 esta navegando.",
+        goal_label="Zona de carga",
+    )
+
+    assert payload["schema"] == "tfg.hri.action_state.v1"
+    assert payload["phase"] == "navigating"
+    assert payload["can_accept_normal_command"] is False
+    assert "stop" in payload["allowed_priority_commands"]
+
+
+def test_action_state_payload_allows_new_commands_after_completion() -> None:
+    payload = action_state_payload(
+        action_id="sim-000002",
+        action="take_snapshot",
+        target="front_camera",
+        phase="completed",
+        message="Captura registrada.",
+    )
+
+    assert payload["can_accept_normal_command"] is True
+    assert "take_snapshot" in payload["suggested_next_actions"]
+
+
+def test_runtime_store_normalizes_and_replays_events() -> None:
+    store = RuntimeActionStateStore()
+    event = store.update(
+        {
+            "action_id": "sim-000003",
+            "action": "return_home",
+            "target": "safe_zone",
+            "phase": "emergency_stopped",
+            "message": "STOP aplicado.",
+        }
+    )
+
+    snapshot = store.snapshot()
+    assert event["id"] == 1
+    assert snapshot["phase"] == "emergency_stopped"
+    assert snapshot["can_accept_normal_command"] is False
+    assert store.events_after(0)[0]["state"]["action"] == "return_home"
+    assert store.events_after(event["id"]) == []
+
+
+def test_runtime_state_normalizer_keeps_priority_commands_on_bad_payload() -> None:
+    state = normalize_runtime_state({"phase": "unknown", "message": "raw"})
+
+    assert state["phase"] == "unknown"
+    assert state["can_accept_normal_command"] is True
+    assert "emergency_abort_to_safe_zone" in state["allowed_priority_commands"]
+
+
+def test_execution_result_payload_can_rebuild_hri_command() -> None:
+    payload = command_payload_from_execution_result(
+        '{"action":"go_to_charging_station","target":"base",'
+        '"parameters":{"x_m":1.0,"y_m":-1.0}}'
+    )
+
+    assert payload["action"] == "go_to_charging_station"
+    assert payload["target"] == "base"
+    assert '"x_m": 1.0' in payload["parameters_json"]

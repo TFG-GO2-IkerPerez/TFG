@@ -19,7 +19,7 @@
 - asistente HRI generalista con grafo cerrado, ontologia, affordances, contingencias y perfiles sim-to-real,
 - handoff dialogo a runtime con confirmacion y anti-replay,
 - JSON Schema del frame semantico, lifecycle acotado de sesiones y corpus offline de lenguaje no experto,
-- Piper local opcional con fallback de navegador,
+- Piper local con fallback textual en la interfaz,
 - gate agregado `validate_hri_offline_release.sh` con logs y evidencia JSON/TXT.
 
 ## Pendiente

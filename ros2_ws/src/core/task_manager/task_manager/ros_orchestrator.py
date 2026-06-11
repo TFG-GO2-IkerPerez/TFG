@@ -68,7 +68,6 @@ class VoiceOrchestratorNode(
     def _handle_submit_high_level_command(self, request, response):
         source = request.source or "ros_service"
         command = self.parser.parse(request.text, source=source)
-        self.command_publisher.publish(self._command_to_msg(command))
 
         outcome = self.task_manager.handle_command(
             command,
@@ -77,6 +76,8 @@ class VoiceOrchestratorNode(
                 request.confirmation_count if request.confirmation_count > 0 else None
             ),
         )
+        if outcome.executed:
+            self.command_publisher.publish(self._command_to_msg(command))
         self.result_publisher.publish(self._outcome_to_msg(outcome))
         self.status_publisher.publish(
             String(

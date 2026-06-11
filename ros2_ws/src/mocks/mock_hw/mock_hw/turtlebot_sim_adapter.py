@@ -40,6 +40,7 @@ from .sim_catalog import (
     point_inside_geofence,
     scenario_visual_catalog,
 )
+from .action_state import ACTION_STATE_TOPIC, action_state_payload, utc_now_iso
 
 
 def _safe_loads(payload: str) -> dict[str, object]:
@@ -50,6 +51,27 @@ def _safe_loads(payload: str) -> dict[str, object]:
     except json.JSONDecodeError:
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def command_payload_from_execution_result(payload: str) -> dict[str, object]:
+    execution = _safe_loads(payload)
+    action = str(execution.get("action") or "").strip()
+    target = str(execution.get("target") or "").strip()
+    parameters = execution.get("parameters")
+    if not action or not target:
+        return {}
+    if not isinstance(parameters, dict):
+        parameters = {}
+    return {
+        "source": "execution_result_fallback",
+        "raw_text": action,
+        "normalized_text": action,
+        "action": action,
+        "target": target,
+        "parameters_json": json.dumps(parameters, ensure_ascii=False, sort_keys=True),
+        "confidence": 1.0,
+        "requires_confirmation": False,
+    }
 
 
 def _yaw_to_quaternion(yaw_deg: float) -> tuple[float, float, float, float]:
@@ -135,6 +157,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
 
         self.last_command: HighLevelCommandMsg | None = None
+        self.last_command_received_at = 0.0
+        self.last_command_execution_at = 0.0
+        self.pending_execution_result: ExecutionResult | None = None
+        self.pending_execution_deadline = 0.0
         self.last_pose: tuple[float, float] | None = None
         self.current_pose: tuple[float, float] | None = None
         self.current_yaw: float | None = None
@@ -161,6 +187,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.geofence_stop_engaged = False
         self.last_snapshot_camera: str | None = None
         self.frame_sequence = 0
+        self.action_sequence = 0
+        self.active_action_id = "none"
+        self.active_action_started_at = utc_now_iso()
+        self.active_action = "none"
+        self.active_target = "system"
+        self.current_action_state = action_state_payload(
+            action_id="none",
+            action="none",
+            target="system",
+            phase="idle",
+            message="Runtime HRI sin accion activa.",
+        )
         self.arm_state = {"pose": "stowed", "gripper": "open", "held_object": None}
         self.vision_state = {
             "mode": "mock_ready",
@@ -205,6 +243,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.status_pub = self.create_publisher(
             String, "/tfg/sim_demo/status", transient
         )
+        self.action_state_pub = self.create_publisher(
+            String, ACTION_STATE_TOPIC, transient
+        )
         self.legacy_marker_pub = self.create_publisher(
             Marker, "/tfg/sim_demo/markers", transient
         )
@@ -245,10 +286,85 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "vision y brazo mock visibles."
         )
 
+    def _begin_action(self, command: HighLevelCommandMsg) -> None:
+        self.action_sequence += 1
+        self.active_action_id = f"sim-{self.action_sequence:06d}"
+        self.active_action_started_at = utc_now_iso()
+        self.active_action = str(command.action or "unknown")
+        self.active_target = str(command.target or "system")
+
+    def _goal_label(self, goal: dict[str, object] | None) -> str | None:
+        if not goal:
+            return None
+        for key in ("label", "short_label", "location_name", "zone_type", "marker_id"):
+            value = goal.get(key)
+            if value:
+                return str(value).replace("\n", " ")
+        x_m = goal.get("x_m")
+        y_m = goal.get("y_m")
+        if x_m is not None and y_m is not None:
+            return f"x={float(x_m):.2f}, y={float(y_m):.2f}"
+        return None
+
+    def _set_action_state(
+        self,
+        phase: str,
+        message: str,
+        *,
+        action: str | None = None,
+        target: str | None = None,
+        goal: dict[str, object] | None = None,
+        nav2_status: int | str | None = None,
+        suggested_next_actions: list[str] | None = None,
+    ) -> None:
+        self.current_action_state = action_state_payload(
+            action_id=self.active_action_id,
+            action=action or self.active_action,
+            target=target or self.active_target,
+            phase=phase,
+            message=message,
+            goal_label=self._goal_label(goal),
+            nav2_status=nav2_status,
+            started_at=self.active_action_started_at,
+            updated_at=utc_now_iso(),
+            suggested_next_actions=suggested_next_actions,
+            extra={
+                "scenario": self.scenario_name,
+                "route_name": self.nav_route_name,
+                "route_remaining": len(self.nav_queue),
+            },
+        )
+        self._publish_action_state()
+
+    def _publish_action_state(self) -> None:
+        self.action_state_pub.publish(
+            String(data=json.dumps(self.current_action_state, sort_keys=True))
+        )
+
     def _handle_command(self, msg: HighLevelCommandMsg) -> None:
         self.last_command = msg
+        self.last_command_received_at = time.monotonic()
+        self.get_logger().info(
+            f"Comando HRI recibido: action={msg.action} target={msg.target}"
+        )
+        if self.pending_execution_result is not None:
+            self.pending_execution_result = None
+            self.pending_execution_deadline = 0.0
+            self.get_logger().info(
+                "Emparejando resultado HRI pendiente con comando recibido tarde."
+            )
+        self._execute(msg)
+        self.last_command_execution_at = time.monotonic()
+        self.last_command = None
+        self.last_command_received_at = 0.0
 
     def _handle_result(self, msg: ExecutionResult) -> None:
+        recent_command = (
+            self.last_command
+            if self.last_command is not None
+            and time.monotonic() - self.last_command_received_at <= 1.5
+            else None
+        )
         if not msg.executed:
             self.status.update(
                 {
@@ -257,10 +373,102 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     or "Orden recibida, pero no ejecutada por seguridad.",
                 }
             )
+            self._set_action_state(
+                "blocked",
+                self.status["last_message"],
+                action=recent_command.action if recent_command is not None else "unknown",
+                target=recent_command.target if recent_command is not None else "system",
+            )
+            self.last_command = None
+            self.last_command_received_at = 0.0
             self._publish_status()
             return
-        if self.last_command is not None:
-            self._execute(self.last_command)
+        if time.monotonic() - self.last_command_execution_at <= 1.5:
+            self.get_logger().info(
+                "ExecutionResult ejecutado recibido tras comando ya despachado."
+            )
+            return
+        if recent_command is not None:
+            self._execute(recent_command)
+            self.last_command_execution_at = time.monotonic()
+            self.last_command = None
+            self.last_command_received_at = 0.0
+            return
+
+        self.pending_execution_result = msg
+        self.pending_execution_deadline = time.monotonic() + 0.45
+        self.status.update(
+            {
+                "mode": "pending_hri_pairing",
+                "last_message": (
+                    "Resultado ejecutado recibido; esperando comando HRI emparejado."
+                ),
+            }
+        )
+        self._set_action_state(
+            "dispatching",
+            self.status["last_message"],
+            action="unknown",
+            target="system",
+        )
+        self.get_logger().warn(
+            "ExecutionResult ejecutado llego antes que HighLevelCommand; "
+            "se esperara brevemente antes del fallback."
+        )
+        self._publish_status()
+
+    def _fallback_command_from_result(
+        self, msg: ExecutionResult
+    ) -> HighLevelCommandMsg | None:
+        payload = command_payload_from_execution_result(msg.execution_json)
+        if not payload:
+            return None
+        command = HighLevelCommandMsg()
+        command.stamp = msg.stamp
+        command.source = str(payload["source"])
+        command.raw_text = str(payload["raw_text"])
+        command.normalized_text = str(payload["normalized_text"])
+        command.action = str(payload["action"])
+        command.target = str(payload["target"])
+        command.parameters_json = str(payload["parameters_json"])
+        command.confidence = float(payload["confidence"])
+        command.requires_confirmation = bool(payload["requires_confirmation"])
+        return command
+
+    def _tick_pending_execution_result(self) -> None:
+        if self.pending_execution_result is None:
+            return
+        if time.monotonic() < self.pending_execution_deadline:
+            return
+
+        pending = self.pending_execution_result
+        self.pending_execution_result = None
+        self.pending_execution_deadline = 0.0
+        fallback_command = self._fallback_command_from_result(pending)
+        if fallback_command is None:
+            self.status.update(
+                {
+                    "mode": "hri_pairing_failed",
+                    "last_message": (
+                        "Resultado HRI ejecutado sin comando emparejable; "
+                        "accion abortada de forma limpia."
+                    ),
+                }
+            )
+            self._set_action_state("failed", self.status["last_message"])
+            self._publish_status()
+            self.get_logger().error(self.status["last_message"])
+            return
+
+        self.get_logger().warn(
+            "Ejecutando comando reconstruido desde execution_json tras carrera DDS."
+        )
+        self.last_command = fallback_command
+        self.last_command_received_at = time.monotonic()
+        self._execute(fallback_command)
+        self.last_command_execution_at = time.monotonic()
+        self.last_command = None
+        self.last_command_received_at = 0.0
 
     def _handle_odom(self, msg: Odometry) -> None:
         x_m = float(msg.pose.pose.position.x)
@@ -302,8 +510,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
         action = command.action
+        self._begin_action(command)
         self.status["last_action"] = action
         self.status["last_message"] = f"Ejecutando {action}."
+        self._set_action_state("accepted", f"Orden aceptada: {action}.")
 
         if action == "move_forward":
             self._cancel_navigation()
@@ -320,6 +530,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         elif action == "stop":
             self._stop()
             self.status["last_message"] = "Parada publicada en /cmd_vel."
+            self._set_action_state("emergency_stopped", self.status["last_message"])
         elif action == "emergency_abort_to_safe_zone":
             self._emergency_abort_to_safe_zone()
         elif action == "go_to_pose":
@@ -429,23 +640,29 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.vision_state[key] = int(self.vision_state[key]) + 1
             self.vision_state["mode"] = f"snapshot_{camera}"
             self.status["last_message"] = f"Captura mock registrada: camara {camera}."
+            self._set_action_state("completed", self.status["last_message"])
         elif action == "arm_ready":
             self.arm_state["pose"] = "ready"
             self.status["last_message"] = "Brazo D1 mock situado en pose preparada."
+            self._set_action_state("completed", self.status["last_message"])
         elif action == "arm_stow":
             self.arm_state["pose"] = "stowed"
             self.status["last_message"] = "Brazo D1 mock replegado."
+            self._set_action_state("completed", self.status["last_message"])
         elif action == "gripper_open":
             self.arm_state["gripper"] = "open"
             self.arm_state["held_object"] = None
             self.status["last_message"] = "Pinza mock abierta."
+            self._set_action_state("completed", self.status["last_message"])
         elif action == "gripper_close":
             self.arm_state["gripper"] = "closed"
             self.status["last_message"] = "Pinza mock cerrada."
+            self._set_action_state("completed", self.status["last_message"])
         elif action in {"inspect", "status", "report_status"}:
             self.status["last_message"] = (
                 f"Accion {action} registrada; estado publicado en /tfg/sim_demo/status."
             )
+            self._set_action_state("completed", self.status["last_message"])
 
         self._publish_dynamic_outputs()
         self._publish_status()
@@ -459,6 +676,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     "last_message": "Movimiento manual bloqueado por geofence predictivo.",
                 }
             )
+            self._set_action_state("blocked", self.status["last_message"])
             self._publish_status()
             return
         speed = self.linear_speed if distance_m >= 0 else -self.linear_speed
@@ -474,6 +692,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.status["last_message"] = (
             f"Publicando avance {distance_m:.2f} m en /cmd_vel."
         )
+        self._set_action_state("dispatching", self.status["last_message"])
 
     def _turn(self, degrees: float) -> None:
         speed = self.angular_speed if degrees >= 0 else -self.angular_speed
@@ -489,6 +708,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.status["last_message"] = (
             f"Publicando giro {degrees:.1f} grados en /cmd_vel."
         )
+        self._set_action_state("dispatching", self.status["last_message"])
 
     def _tick_motion(self) -> None:
         if self.motion_twist is None:
@@ -504,10 +724,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.status["last_message"] = (
                 f"Movimiento detenido por timeout de seguridad: progreso {progress:.2f}."
             )
+            self._set_action_state("failed", self.status["last_message"])
         else:
             self.status["last_message"] = (
                 f"Movimiento base finalizado por odometria: progreso {progress:.2f}."
             )
+            self._set_action_state("completed", self.status["last_message"])
         self._publish_status()
 
     def _motion_progress(self) -> float:
@@ -546,6 +768,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "last_message": "Abort prioritario: STOP y ruta a zona segura.",
             }
         )
+        self._set_action_state("preempting", self.status["last_message"])
         self._send_nav_goal(deepcopy(self.stations["safe_zone"]))
 
     def _publish_zero_twist(self) -> None:
@@ -588,6 +811,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.motion_kind = None
         self._publish_zero_twist()
         self.status.update({"mode": "geofence_stop", "last_message": message})
+        self._set_action_state("emergency_stopped", message)
         self._publish_status()
 
     def _cancel_navigation(self, clear_workflow: bool = True) -> None:
@@ -597,6 +821,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_cancel_pending = True
             self.active_nav_goal.cancel_goal_async()
             self.active_nav_goal = None
+            self._set_action_state("canceled", "Cancelando navegacion activa.")
         if clear_workflow:
             self.nav_queue.clear()
             self.pending_task = None
@@ -611,6 +836,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_route_name = None
             self.status["mode"] = "ready"
             self.status["last_message"] = "Patrulla Nav2 completada."
+            self._set_action_state(
+                "completed",
+                self.status["last_message"],
+                suggested_next_actions=[
+                    "report_status",
+                    "take_snapshot",
+                    "return_home",
+                    "new_task",
+                ],
+            )
             self._publish_status()
 
     def _send_nav_goal(self, goal: dict[str, object]) -> None:
@@ -624,6 +859,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             )
             self.nav_queue.clear()
             self.pending_task = None
+            self._set_action_state("blocked", self.status["last_message"], goal=goal)
             self._publish_status()
             return
         if self.motion_twist is not None:
@@ -648,6 +884,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     "last_message": "Cancelando objetivo anterior antes de enviar el nuevo a Nav2.",
                 }
             )
+            self._set_action_state("preempting", self.status["last_message"], goal=goal)
             self._publish_status()
             return
         self._dispatch_nav_goal(goal)
@@ -680,8 +917,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         if not self.nav_client.wait_for_server(timeout_sec=2.0):
             self.status["last_message"] = "Nav2 NavigateToPose no disponible."
+            self._set_action_state("failed", self.status["last_message"], goal=goal)
             self.get_logger().warn(str(self.status["last_message"]))
             return
+        self._set_action_state("dispatching", self.status["last_message"], goal=goal)
         nav_goal = NavigateToPose.Goal()
         nav_goal.pose = pose
         self.nav_request_pending = True
@@ -701,6 +940,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_request_pending = False
             self.status["mode"] = "nav_error"
             self.status["last_message"] = f"Error enviando objetivo a Nav2: {exc}"
+            self._set_action_state("failed", self.status["last_message"])
             self._publish_status()
             return
         if generation != self.nav_generation:
@@ -722,10 +962,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         if not goal_handle.accepted:
             self.status["mode"] = "nav_rejected"
             self.status["last_message"] = "Nav2 rechazo el objetivo solicitado."
+            self._set_action_state("failed", self.status["last_message"])
             self._publish_status()
             return
         self.active_nav_goal = goal_handle
         self.status["last_message"] = "Objetivo aceptado; Nav2 esta navegando."
+        self._set_action_state(
+            "navigating",
+            self.status["last_message"],
+            goal=self.status.get("last_goal") if isinstance(self.status.get("last_goal"), dict) else None,
+        )
         goal_handle.get_result_async().add_done_callback(
             lambda result, target_generation=generation: self._goal_result_callback(
                 result, target_generation
@@ -751,6 +997,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.status["last_message"] = f"Error recibiendo resultado Nav2: {exc}"
             self.nav_queue.clear()
             self.pending_task = None
+            self._set_action_state("failed", self.status["last_message"])
             self._publish_status()
             return
         if status != 4:
@@ -758,6 +1005,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.status["last_message"] = f"Nav2 termino con estado {status}."
             self.nav_queue.clear()
             self.pending_task = None
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                nav2_status=status,
+            )
             self._publish_status()
             return
         if self.pending_task:
@@ -804,6 +1056,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.status["last_message"] = (
                     f"Esperando {self.nav_dwell_time_s:.1f}s antes del siguiente waypoint."
                 )
+                self._set_action_state("dwell", self.status["last_message"])
                 self._publish_status()
             else:
                 self._send_next_goal()
@@ -811,10 +1064,22 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         else:
             self.status["last_message"] = "Objetivo Nav2 alcanzado."
         self.status["mode"] = "ready"
+        self._set_action_state(
+            "completed",
+            self.status["last_message"],
+            nav2_status=status,
+            suggested_next_actions=[
+                "report_status",
+                "take_snapshot",
+                "return_home",
+                "new_task",
+            ],
+        )
         self._publish_dynamic_outputs()
         self._publish_status()
 
     def _tick_workflow(self) -> None:
+        self._tick_pending_execution_result()
         if self.nav_dwell_until and time.monotonic() >= self.nav_dwell_until:
             self.nav_dwell_until = 0.0
             self._send_next_goal()
@@ -1174,7 +1439,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "max_linear_mps": self.max_linear_speed,
             "max_angular_radps": self.max_angular_speed,
         }
+        payload["action_state"] = deepcopy(self.current_action_state)
         self.status_pub.publish(String(data=json.dumps(payload, sort_keys=True)))
+        self._publish_action_state()
 
 
 def main() -> None:  # pragma: no cover - ROS integration only

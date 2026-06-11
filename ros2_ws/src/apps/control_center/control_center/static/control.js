@@ -67,6 +67,7 @@ const recordingStatus = document.getElementById("recording-status");
 const robotResponse = document.getElementById("robot-response");
 const assistantSpeechCheck = document.getElementById("assistant-speech-check");
 const repeatResponseButton = document.getElementById("repeat-response-button");
+const recordLabel = document.getElementById("record-label");
 const transcriptValue = document.getElementById("transcript-value");
 const intentValue = document.getElementById("intent-value");
 const safetyValue = document.getElementById("safety-value");
@@ -77,6 +78,10 @@ const executionStatus = document.getElementById("execution-status");
 const runtimeLockMessage = document.getElementById("runtime-lock-message");
 const nextActionSummary = document.getElementById("next-action-summary");
 const runtimeEventList = document.getElementById("runtime-event-list");
+const runtimeActionValue = document.getElementById("runtime-action-value");
+const runtimePhaseValue = document.getElementById("runtime-phase-value");
+const runtimeGoalValue = document.getElementById("runtime-goal-value");
+const runtimeNextOptionsValue = document.getElementById("runtime-next-options-value");
 const nativeToolButtons = Array.from(document.querySelectorAll("[data-tool]"));
 const modeCards = Array.from(document.querySelectorAll(".mode-card"));
 const quickCommandButtons = Array.from(document.querySelectorAll("[data-command]"));
@@ -88,10 +93,43 @@ let hriBusy = false;
 let centerOnline = false;
 let clientBusy = false;
 let candidateCommandText = "";
+let candidateActionName = "";
 let dialogueSessionId = `control-${Date.now().toString(36)}`;
 let lastRobotResponse = "";
 let currentAudio = null;
+let robotSpeaking = false;
+let runtimeActionState = null;
+let runtimeEventSource = null;
+let lastRuntimeSpeechKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
+const busyRuntimePhases = new Set(["accepted", "dispatching", "navigating", "dwell", "preempting"]);
+const terminalRuntimePhases = new Set(["completed", "failed", "blocked", "canceled", "emergency_stopped"]);
+const priorityActions = new Set([
+  "report_status",
+  "status",
+  "stop",
+  "emergency_stop",
+  "emergency_abort_to_safe_zone",
+  "cancel",
+  "interrupt",
+]);
+const longRunningActions = new Set([
+  "move_forward",
+  "move_backward",
+  "turn_left",
+  "turn_right",
+  "go_to_pose",
+  "return_home",
+  "approach_marker",
+  "patrol_route",
+  "patrol_hazardous_zones",
+  "inspect_marker",
+  "inspect_hazard_zone",
+  "go_to_charging_station",
+  "explore_environment",
+  "follow_object",
+  "push_object",
+]);
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
   "audio/webm",
@@ -123,6 +161,52 @@ function formatJson(data) {
 
 function formatToken(value) {
   return value ? String(value).replace(/_/g, " ") : "-";
+}
+
+function runtimeStateFromControlState(state) {
+  return state?.runtime_action?.state || runtimeActionState || {};
+}
+
+function isRuntimeBusy(state = runtimeStateFromControlState(currentState)) {
+  return busyRuntimePhases.has(String(state?.phase || "idle"));
+}
+
+function isRuntimeEmergency(state = runtimeStateFromControlState(currentState)) {
+  return String(state?.phase || "") === "emergency_stopped";
+}
+
+function isPriorityCommandText(text = "") {
+  const clean = String(text).toLowerCase();
+  return [
+    "estado",
+    "status",
+    "para",
+    "stop",
+    "detente",
+    "emergencia",
+    "aborta",
+    "abort",
+    "cancela",
+    "cancel",
+    "interrumpe",
+    "interrupt",
+  ].some((token) => clean.includes(token));
+}
+
+function isPriorityAction(action = "") {
+  return priorityActions.has(String(action || "").toLowerCase());
+}
+
+function isLongRunningAction(action = "") {
+  return longRunningActions.has(String(action || "").toLowerCase());
+}
+
+function updateRecordLabel() {
+  const text = robotSpeaking ? "Cortar voz y hablar" : "Mantener para hablar";
+  if (recordLabel) {
+    recordLabel.textContent = text;
+  }
+  recordButton?.setAttribute("aria-label", text);
 }
 
 function countActiveProcesses(processes) {
@@ -168,17 +252,27 @@ function lockButton(button, disabled, reason = "") {
 
 function renderUiLocks(state) {
   const locks = state?.ui_locks || {};
+  const actionState = runtimeStateFromControlState(state);
   const online = centerOnline && Boolean(state);
   const transitioning = Boolean(locks.transitioning);
   const transitionReason = locks.message || "Operacion en curso.";
   const offlineReason = "Centro de Control desconectado. Reabre el icono o pulsa Reintentar.";
   const busyReason = clientBusy ? "Solicitud enviada. Esperando respuesta del Centro." : "";
-  const reason = !online ? offlineReason : busyReason || transitionReason;
+  const runtimeBusy = isRuntimeBusy(actionState);
+  const runtimeEmergency = isRuntimeEmergency(actionState);
+  const runtimeReason = runtimeBusy
+    ? "Accion ROS en curso: solo se aceptan estado, stop o interrupciones."
+    : runtimeEmergency
+      ? "Parada extrema activa: prepara de nuevo antes de enviar ordenes normales."
+      : "";
+  const reason = !online ? offlineReason : busyReason || runtimeReason || transitionReason;
   const canStartSimulation = online && !clientBusy && locks.can_start_simulation !== false;
   const canStartReal = online && !clientBusy && locks.can_start_real_safe !== false;
   const canStop = online && !clientBusy && locks.can_stop !== false;
   const canOpenTools = online && !clientBusy && locks.can_open_tools !== false;
   const canUseHri = online && !clientBusy && locks.can_use_hri === true && !hriBusy;
+  const candidatePriority = isPriorityCommandText(candidateCommandText) || isPriorityAction(candidateActionName);
+  const candidateBlockedByRuntime = (runtimeBusy || runtimeEmergency) && !candidatePriority;
   const canRosbag = online && !clientBusy && locks.can_start_rosbag === true;
 
   lockButton(startSimulationButton, !canStartSimulation, reason);
@@ -190,16 +284,23 @@ function renderUiLocks(state) {
   lockButton(exportEvidenceButton, !online || clientBusy || transitioning, reason);
   lockButton(saveRuntimeConfigButton, !online || clientBusy || transitioning, reason);
   lockButton(armRealModeButton, !online || clientBusy || transitioning, reason);
-  lockButton(executeCandidateButton, !canUseHri || !candidateCommandText, reason);
+  lockButton(executeCandidateButton, !canUseHri || !candidateCommandText || candidateBlockedByRuntime, reason);
   lockButton(abortSafeButton, !online || clientBusy || !state?.gateway?.available, reason);
   lockButton(recordButton, !canUseHri, reason);
-  quickCommandButtons.forEach((button) => lockButton(button, !canUseHri, reason));
+  quickCommandButtons.forEach((button) => {
+    const priority = isPriorityCommandText(button.dataset.command || "");
+    lockButton(button, !canUseHri || ((runtimeBusy || runtimeEmergency) && !priority), reason);
+  });
 
-  runtimeLockMessage.textContent = online ? transitionReason : offlineReason;
+  runtimeLockMessage.textContent = online ? (runtimeReason || transitionReason) : offlineReason;
   if (!online) {
     nextActionSummary.textContent = "Reintentar conexion";
   } else if (transitioning) {
     nextActionSummary.textContent = "Espera: cambio en curso";
+  } else if (runtimeBusy) {
+    nextActionSummary.textContent = "En ejecucion: estado, stop o interrupcion";
+  } else if (runtimeEmergency) {
+    nextActionSummary.textContent = "Parada extrema: revisar y preparar";
   } else if (state.mode === "IDLE") {
     nextActionSummary.textContent = "Listo para lanzar";
   } else {
@@ -211,6 +312,51 @@ function renderUiLocks(state) {
       lockButton(button, !canOpenTools, reason);
     }
   });
+}
+
+function formatNextActions(actions) {
+  if (!Array.isArray(actions) || actions.length === 0) {
+    return "-";
+  }
+  return actions.map((item) => formatToken(item)).join(", ");
+}
+
+function buildRuntimeSpokenResponse(state) {
+  const message = String(state?.message || "").trim();
+  const fallback = state?.phase === "completed"
+    ? "Accion completada."
+    : state?.phase === "blocked"
+      ? "Accion bloqueada por seguridad."
+      : state?.phase === "failed"
+        ? "La accion ha fallado de forma controlada."
+        : state?.phase === "emergency_stopped"
+          ? "Parada extrema aplicada."
+          : "Estado actualizado.";
+  const next = formatNextActions(state?.suggested_next_actions);
+  return next && next !== "-" ? `${message || fallback} Opciones: ${next}.` : (message || fallback);
+}
+
+function renderRuntimeAction(state, options = {}) {
+  const normalized = state && typeof state === "object" ? state : {};
+  runtimeActionState = normalized;
+  const phase = String(normalized.phase || "idle");
+  runtimeActionValue.textContent = normalized.action && normalized.action !== "none"
+    ? formatToken(normalized.action)
+    : "Sin accion";
+  runtimePhaseValue.textContent = formatToken(phase);
+  runtimeGoalValue.textContent = normalized.goal_label || normalized.target || "-";
+  runtimeNextOptionsValue.textContent = formatNextActions(normalized.suggested_next_actions);
+  if (normalized.message && !clientBusy) {
+    runtimeLockMessage.textContent = normalized.message;
+  }
+  if (terminalRuntimePhases.has(phase) && options.fromEvent) {
+    const speechKey = `${normalized.action_id || "none"}:${phase}:${normalized.updated_at || ""}`;
+    if (speechKey !== lastRuntimeSpeechKey) {
+      lastRuntimeSpeechKey = speechKey;
+      setRobotResponse(buildRuntimeSpokenResponse(normalized), { speak: true });
+    }
+  }
+  renderUiLocks(currentState);
 }
 
 function selectRecorderMimeType() {
@@ -310,6 +456,7 @@ function renderState(state) {
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
+  renderRuntimeAction(state.runtime_action?.state || {});
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
@@ -468,6 +615,7 @@ async function stopRuntime() {
 }
 
 async function emergencyStop() {
+  stopRobotSpeech();
   commandResult.textContent = "PARADA ROJA solicitada...";
   try {
     const result = await api("/api/control/emergency-stop", { method: "POST" });
@@ -662,6 +810,7 @@ function setHriBusy(value) {
 
 function resetCandidate() {
   candidateCommandText = "";
+  candidateActionName = "";
   candidateValue.textContent = "Sin candidato.";
   executeCandidateButton.disabled = true;
 }
@@ -705,7 +854,7 @@ function updateHriPreview(payload, dialogue = null) {
     : summarizeSafety(payload);
   commandResult.textContent = formatJson(dialogue ? { preview: payload, dialogue } : payload);
   if (dialogue?.spoken_response) {
-    setRobotResponse(dialogue.spoken_response);
+    setRobotResponse(dialogue.spoken_response, { speak: false });
   }
   if (dialogue?.blocked) {
     resetCandidate();
@@ -714,20 +863,39 @@ function updateHriPreview(payload, dialogue = null) {
   }
   if (dialogue?.execution_ready && dialogue?.candidate_command_text) {
     candidateCommandText = dialogue.candidate_command_text;
+    candidateActionName = command.action || dialogue?.semantic_frame?.intent_type || "";
     candidateValue.textContent = candidateCommandText;
     executeCandidateButton.disabled = false;
-    executionStatus.textContent = "Candidato listo. Confirma para ejecutar.";
+    executionStatus.textContent = isRuntimeBusy() && !isPriorityCommandText(candidateCommandText)
+      ? "Candidato listo, pero hay una accion ROS en curso. Usa stop/interrupcion o espera a que termine."
+      : "Candidato listo. Confirma para ejecutar.";
+    renderUiLocks(currentState);
     return;
   }
   resetCandidate();
   executionStatus.textContent = "Respuesta conversacional sin accion ROS pendiente.";
 }
 
-function setRobotResponse(text) {
+function setRobotResponse(text, options = {}) {
   const clean = String(text || "").trim() || "Sin respuesta del robot.";
   lastRobotResponse = clean;
   robotResponse.textContent = clean;
-  speakRobotResponse(clean);
+  if (options.speak !== false) {
+    speakRobotResponse(clean, Boolean(options.forceSpeech));
+  }
+}
+
+function stopRobotSpeech() {
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    currentAudio = null;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  robotSpeaking = false;
+  updateRecordLabel();
 }
 
 async function speakRobotResponse(text, force = false) {
@@ -735,6 +903,7 @@ async function speakRobotResponse(text, force = false) {
   if (!clean || (!assistantSpeechCheck.checked && !force)) {
     return;
   }
+  stopRobotSpeech();
   if (isGatewayAvailable()) {
     try {
       const payload = await gatewayJson("/api/tts/speak", {
@@ -743,24 +912,27 @@ async function speakRobotResponse(text, force = false) {
         body: JSON.stringify({ text: clean }),
       });
       if (payload.audio_url) {
-        if (currentAudio) {
-          currentAudio.pause();
-        }
         currentAudio = new Audio(`${gatewayBase}${payload.audio_url}`);
+        robotSpeaking = true;
+        updateRecordLabel();
+        currentAudio.addEventListener("ended", () => {
+          robotSpeaking = false;
+          updateRecordLabel();
+        }, { once: true });
+        currentAudio.addEventListener("error", () => {
+          robotSpeaking = false;
+          updateRecordLabel();
+        }, { once: true });
         await currentAudio.play();
         return;
       }
     } catch {
-      /* Browser TTS fallback below. */
+      /* Piper unavailable: keep text visible without browser TTS fallback. */
+      robotSpeaking = false;
+      updateRecordLabel();
     }
   }
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = "es-ES";
-    utterance.rate = 0.96;
-    window.speechSynthesis.speak(utterance);
-  }
+  robotResponse.title = "Piper no ha devuelto audio; respuesta solo en texto.";
 }
 
 async function previewDialogue(text) {
@@ -855,9 +1027,21 @@ async function executeCandidate() {
   if (!requireGatewayForHri()) {
     return;
   }
+  const actionState = runtimeStateFromControlState(currentState);
+  const candidatePriority = isPriorityCommandText(candidateCommandText) || isPriorityAction(candidateActionName);
+  if ((isRuntimeBusy(actionState) || isRuntimeEmergency(actionState)) && !candidatePriority) {
+    executionStatus.textContent = "No envio una orden normal mientras hay una accion ROS en curso.";
+    setRobotResponse(
+      "Estoy ejecutando una accion. Puedes pedirme estado, parar o interrumpir; para otra tarea espera a que termine.",
+      { speak: false },
+    );
+    renderUiLocks(currentState);
+    return;
+  }
   setHriBusy(true);
   executionStatus.textContent = "Ejecutando candidato confirmado...";
   try {
+    const executingAction = candidateActionName;
     const payload = await gatewayJson("/api/dialogue-execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -870,11 +1054,20 @@ async function executeCandidate() {
     });
     commandResult.textContent = formatJson(payload);
     const outcome = payload.execution?.outcome || {};
+    const executed = Boolean(outcome.executed);
+    const waitsForRuntime = executed && isLongRunningAction(executingAction);
     executionStatus.textContent = outcome.executed
-      ? "Ejecutado. Mira Gazebo/RViz2 para ver el resultado."
+      ? waitsForRuntime
+        ? "Orden enviada. Esperando estado real de ROS..."
+        : "Ejecutado. Mira Gazebo/RViz2 para ver el resultado."
       : outcome.message || "No ejecutado.";
     const dialogueState = payload.dialogue_state || {};
-    setRobotResponse(dialogueState.spoken_response || "Accion procesada. Estoy listo para la siguiente orden.");
+    setRobotResponse(
+      waitsForRuntime
+        ? "Orden enviada, estoy ejecutandola."
+        : dialogueState.spoken_response || "Accion procesada. Estoy listo para la siguiente orden.",
+      { speak: executed },
+    );
     resetCandidate();
     await refreshState();
   } catch (error) {
@@ -953,6 +1146,7 @@ async function startRecording() {
   if (hriBusy) {
     return;
   }
+  stopRobotSpeech();
   try {
     const recorder = await ensureRecorder();
     if (recorder.state === "inactive") {
@@ -1034,6 +1228,40 @@ function connectEvents() {
   };
 }
 
+function addRuntimeActionEvent(state) {
+  const item = document.createElement("li");
+  const time = document.createElement("time");
+  time.textContent = String(state.updated_at || "").slice(11, 19) || "--:--:--";
+  const body = document.createElement("span");
+  body.textContent = `[${formatToken(state.phase)}] ${state.message || state.action || "Estado HRI actualizado"}`;
+  item.append(time, body);
+  runtimeEventList.prepend(item);
+  while (runtimeEventList.children.length > 6) {
+    runtimeEventList.lastElementChild.remove();
+  }
+}
+
+function connectRuntimeEvents() {
+  if (runtimeEventSource) {
+    return;
+  }
+  runtimeEventSource = new EventSource(`${gatewayBase}/api/runtime/events`);
+  runtimeEventSource.onmessage = (message) => {
+    try {
+      const payload = JSON.parse(message.data);
+      if (payload.state) {
+        renderRuntimeAction(payload.state, { fromEvent: true });
+        addRuntimeActionEvent(payload.state);
+      }
+    } catch {
+      /* ignore malformed runtime event */
+    }
+  };
+  runtimeEventSource.onerror = () => {
+    runtimeActionState = runtimeActionState || {};
+  };
+}
+
 document.querySelectorAll(".mode-card").forEach((button) => {
   button.addEventListener("click", () => showView(button.dataset.view));
 });
@@ -1088,8 +1316,10 @@ recordButton.addEventListener("touchend", (event) => {
   stopRecording();
 });
 
+updateRecordLabel();
 showView("simulation");
 connectEvents();
+connectRuntimeEvents();
 refreshState();
 refreshContracts();
 setInterval(refreshState, 10000);

@@ -159,7 +159,7 @@
             <div class="microphone-zone">
               <button id="record-button" class="record-orb" type="button" aria-label="Mantener para grabar orden">
                 <span class="record-icon"></span>
-                <strong>Mantener para hablar</strong>
+                <strong id="record-label">Mantener para hablar</strong>
               </button>
               <p id="recording-status">Pulsa y habla. El audio se previsualiza antes de ejecutar.</p>
               <label class="check-line">
@@ -207,6 +207,25 @@
             <article>
               <span>Candidato ROS</span>
               <strong id="candidate-value">Sin candidato.</strong>
+            </article>
+          </div>
+
+          <div class="action-state-grid" aria-label="Estado real de la accion ROS">
+            <article>
+              <span>Accion actual</span>
+              <strong id="runtime-action-value">Sin accion</strong>
+            </article>
+            <article>
+              <span>Fase real</span>
+              <strong id="runtime-phase-value">idle</strong>
+            </article>
+            <article>
+              <span>Destino</span>
+              <strong id="runtime-goal-value">-</strong>
+            </article>
+            <article>
+              <span>Siguientes opciones</span>
+              <strong id="runtime-next-options-value">-</strong>
             </article>
           </div>
 

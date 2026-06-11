@@ -44,6 +44,7 @@ ROSBAG_PRESETS = {
         "/plan",
         "/go2/front_camera/image_raw",
         "/tfg/hri/status",
+        "/tfg/hri/action_state",
     ],
     "go2_observability": [
         "/tf",
@@ -133,6 +134,11 @@ TECHNICAL_TESTS = {
         "label": "Smoke movimiento voz/Nav2",
         "command": ["bash", "scripts/smoke_voice_nav2_motion.sh"],
         "timeout": 240,
+    },
+    "smoke_hri_action_lifecycle": {
+        "label": "Smoke ciclo accion HRI",
+        "command": ["bash", "scripts/smoke_hri_action_lifecycle.sh"],
+        "timeout": 180,
     },
     "smoke_stress": {
         "label": "Smoke stress voz/Nav2",
@@ -1270,6 +1276,17 @@ class ControlCenterSupervisor:
         self._gateway_health_cache = (now, payload)
         return dict(payload)
 
+    def gateway_runtime_action_state(self) -> dict[str, Any]:
+        url = "http://127.0.0.1:8000/api/runtime/action-state"
+        try:
+            with urllib.request.urlopen(url, timeout=0.45) as response:
+                body = response.read().decode("utf-8")
+            payload = json.loads(body)
+            state = payload.get("state") if isinstance(payload, dict) else {}
+            return {"available": True, "url": url, "body": payload, "state": state or {}}
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            return {"available": False, "url": url, "error": str(exc), "state": {}}
+
     def process_snapshot(self) -> dict[str, Any]:
         pids: list[dict[str, Any]] = []
         pid_files = [
@@ -1312,6 +1329,7 @@ class ControlCenterSupervisor:
         data["runtime_config"] = self._read_runtime_config()
         data["display"] = self.display_status()
         data["gateway"] = self.gateway_health()
+        data["runtime_action"] = self.gateway_runtime_action_state()
         data["processes"] = self.process_snapshot()
         data["commands"] = {
             "scenarios": SIMULATION_SCENARIOS,
@@ -1353,9 +1371,19 @@ class ControlCenterSupervisor:
         transitioning = operation in TRANSITION_OPERATIONS
         display_available = bool(state.get("display", {}).get("available"))
         gateway_available = bool(state.get("gateway", {}).get("available"))
+        runtime_action = state.get("runtime_action", {}).get("state", {})
+        action_phase = str(runtime_action.get("phase") or "idle")
+        action_can_accept = bool(runtime_action.get("can_accept_normal_command", True))
         active_runtime = mode != "IDLE"
         if transitioning:
             message = "Operacion en curso. Espera a que termine antes de cambiar escenario o modo."
+        elif action_phase in {"accepted", "dispatching", "navigating", "dwell", "preempting"}:
+            message = (
+                "Accion ROS en curso. Se bloquean ordenes normales; "
+                "siguen disponibles estado, stop e interrupciones."
+            )
+        elif action_phase == "emergency_stopped":
+            message = "Parada extrema activa. Revisa estado y prepara de nuevo antes de continuar."
         elif active_runtime:
             message = "Runtime estable. Puedes parar, abrir herramientas o cambiar de modo mediante parada limpia."
         else:
@@ -1369,5 +1397,7 @@ class ControlCenterSupervisor:
             "can_open_tools": display_available and not transitioning,
             "can_start_rosbag": active_runtime and not transitioning,
             "can_use_hri": gateway_available and not transitioning,
+            "action_phase": action_phase,
+            "action_can_accept_normal_command": action_can_accept,
             "message": message,
         }

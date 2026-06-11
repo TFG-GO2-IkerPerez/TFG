@@ -2,18 +2,18 @@
 
 ## Decision tecnica
 
-El asistente usa dos niveles de salida hablada:
+El asistente usa salida hablada local controlada:
 
-1. **Piper local** como backend recomendado para el TFG.
+- **Piper local** como backend recomendado para el TFG.
    - Funciona offline en Ubuntu.
    - No consume tokens.
    - Es reproducible en simulacion y laboratorio.
    - Evita depender de cuentas cloud durante una prueba con el robot.
 
-2. **TTS del navegador** como fallback seguro.
-   - No requiere instalacion.
-   - Sirve para desarrollo rapido y para maquinas donde Piper aun no este preparado.
-   - No es el objetivo final, pero evita que la interfaz quede muda.
+- **Texto visible** como fallback operativo.
+  - Si Piper no esta instalado o falla, la respuesta permanece en pantalla.
+  - El Centro de Control no reproduce `speechSynthesis` automaticamente.
+  - Esto evita voces duplicadas, acentos incorrectos y respuestas habladas fuera de fase con ROS.
 
 Los TTS cloud de OpenAI o Gemini quedan como opcion futura de calidad, no como dependencia base. Para el TFG interesa que el robot pueda hablar aunque no haya internet ni cuota de API.
 
@@ -32,7 +32,7 @@ El bootstrap instala `piper-tts` en `.venv` y descarga una voz espanola en:
 .deps/piper/voices/es_ES-davefx-medium.onnx.json
 ```
 
-Si la descarga falla, no se bloquea el stack: el gateway sigue usando el TTS del navegador.
+Si la descarga falla, no se bloquea el stack: el gateway conserva la respuesta textual y el Centro sigue operando sin voz automatica.
 
 ## Variables de configuracion
 
@@ -60,7 +60,7 @@ POST /api/tts/speak
 GET  /api/tts/audio/{filename}
 ```
 
-`/api/tts/speak` devuelve `audio_url` cuando Piper genera un WAV. Si el backend activo es `browser`, devuelve `client_browser_fallback` y la interfaz reproduce la frase con `speechSynthesis`.
+`/api/tts/speak` devuelve `audio_url` cuando Piper genera un WAV. En el Centro de Control la voz automatica es Piper-only: si no hay `audio_url`, la respuesta queda visible en texto y no se dispara `speechSynthesis`. Esto evita voces duplicadas y respuestas habladas fuera de sincronizacion con el estado real de ROS.
 
 ## Validacion
 

@@ -11,7 +11,7 @@ La fase cerrada corresponde al sistema HRI sin robot fisico:
 - `SafetySupervisor`,
 - simulacion ROS2 Humble con Gazebo, Nav2 y RViz2,
 - mocks ROS sustituibles de camaras, ArUco y brazo D1,
-- TTS local o fallback de navegador,
+- TTS local Piper o fallback textual,
 - smokes y evidencia repetible.
 
 No se declara cerrado el Go2 real. El robot fisico queda para un goal futuro

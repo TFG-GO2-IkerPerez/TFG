@@ -82,14 +82,46 @@ real.
 La consola integrada permite:
 
 - grabar audio manteniendo pulsado el boton de microfono;
+- cortar la voz activa del robot al empezar a grabar una nueva orden;
 - ver el texto reconocido antes de ejecutar;
 - ver intencion, seguridad y candidato ROS;
+- ver accion actual, fase real, destino y siguientes opciones;
 - escuchar y leer la respuesta del robot;
 - confirmar explicitamente la ejecucion.
 
 Los comandos sugeridos no ejecutan directamente acciones normales: primero se
 previsualizan y solo pasan al runtime tras pulsar `Ejecutar orden confirmada`.
 La parada y el aborto siguen siendo acciones prioritarias.
+
+La fuente principal de estado de accion es el topico ROS:
+
+```text
+/tfg/hri/action_state   std_msgs/msg/String con JSON tfg.hri.action_state.v1
+```
+
+La orden que llega al adaptador de simulacion por `/hri/high_level_command` ya
+ha pasado por `SafetySupervisor` y `TaskManager`. Es un comando ejecutable
+post-seguridad; por eso el adaptador puede iniciar Nav2/Gazebo al recibirlo. El
+resultado `/hri/execution_result` se mantiene como telemetria y diagnostico para
+auditar aceptacion, confirmaciones y bloqueos.
+
+El adaptador de simulacion publica fases como `accepted`, `dispatching`,
+`navigating`, `dwell`, `completed`, `failed`, `blocked`, `preempting`,
+`canceled` y `emergency_stopped`. El gateway las expone en:
+
+```text
+GET /api/runtime/action-state
+GET /api/runtime/events
+```
+
+El Centro usa esos eventos para no anunciar una accion como terminada antes de
+que Nav2/HRI la cierre realmente. Durante `navigating` o `dwell`, las ordenes
+normales quedan bloqueadas; siguen permitidas ordenes de prioridad como
+`estado`, `stop`, `interrumpe` o `aborta emergencia a zona segura`.
+
+La respuesta hablada automatica del Centro usa Piper local. Si Piper no genera
+audio, la respuesta se queda como texto visible y no se activa `speechSynthesis`
+del navegador, para evitar voces duplicadas o acentos incorrectos.
 
 El bloque `Progreso del runtime` muestra el mensaje de bloqueo actual y los
 eventos recientes del supervisor. Cuando diga `Runtime estable`, se puede abrir
@@ -218,6 +250,17 @@ El smoke grafico del Centro es:
 ```bash
 ./scripts/smoke_tfg_control_center_graphical.sh
 ```
+
+El smoke de ciclo de vida HRI es:
+
+```bash
+./scripts/smoke_hri_action_lifecycle.sh
+```
+
+Requiere que la simulacion este arrancada. Envia una orden al gateway, observa
+`/api/runtime/action-state` y valida que se vea una fase de envio/navegacion,
+una fase terminal `completed`, liberacion de nuevas ordenes y siguientes
+acciones sugeridas.
 
 Este smoke debe ejecutarse desde la sesion grafica Ubuntu, no por SSH. Arranca
 el Centro en un puerto temporal, lanza simulacion con visualizadores, comprueba

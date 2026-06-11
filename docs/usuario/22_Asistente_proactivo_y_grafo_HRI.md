@@ -122,7 +122,7 @@ Gateway: POST /api/dialogue-execute
 Runtime: ejecuta el micro-avance simulado o lo bloquea en HARDWARE_SAFE_LAB
 ```
 
-En la consola `/demo`, esa respuesta se muestra como **Respuesta proactiva** y puede reproducirse por altavoz local. El backend recomendado es Piper local offline; si no esta disponible, la interfaz cae al TTS del navegador. Ninguna de las dos rutas toca la CPU ni el altavoz del Go2.
+En el Centro de Control, esa respuesta se muestra como respuesta del robot y puede reproducirse por altavoz local mediante Piper offline. Si Piper no esta disponible, la respuesta queda como texto visible. Esta ruta no toca la CPU ni el altavoz del Go2.
 
 Frases conversacionales ya cerradas:
 

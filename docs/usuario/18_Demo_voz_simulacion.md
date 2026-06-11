@@ -462,7 +462,7 @@ Parametros utiles de `faster_whisper`:
 La voz de respuesta no es una demo separada: forma parte del flujo HRI. La configuracion recomendada es:
 
 - `VOICE_GATEWAY_TTS_BACKEND=piper`: Piper local offline en Ubuntu.
-- `VOICE_GATEWAY_TTS_BACKEND=browser`: fallback del navegador si Piper no esta instalado.
+- Si Piper no esta disponible, el Centro de Control muestra la respuesta como texto y no reproduce voz automatica del navegador.
 
 Instalacion y validacion:
 
@@ -472,7 +472,7 @@ Instalacion y validacion:
 ./scripts/smoke_tts_gateway.sh
 ```
 
-En la interfaz `/demo`, la opcion `Voz del asistente por altavoz local` intenta usar Piper si esta disponible y cae al TTS del navegador si no lo esta. El altavoz interno del Go2 no se usa en esta fase.
+En el Centro de Control, la voz automatica intenta usar Piper si esta disponible. Si no hay audio generado, la respuesta queda visible como texto y no se dispara el TTS del navegador. El altavoz interno del Go2 no se usa en esta fase.
 
 Este backend usa la API de transcripcion de OpenAI. No es obligatorio para la simulacion. Si falla por red, cuota o credenciales, la demo vuelve a `mock` o `faster_whisper`.
 

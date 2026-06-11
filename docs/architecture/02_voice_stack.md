@@ -12,8 +12,19 @@ Smartphone o navegador
 -> confirmacion humana en /demo
 -> task_manager
 -> ROS service
+-> /hri/high_level_command post-seguridad
 -> adaptador TurtleBot/Nav2 o adaptador hardware posterior
+-> /tfg/hri/action_state
+-> Centro de Control
 ```
+
+El servicio `/hri/submit_high_level_command` es el limite entre lenguaje y ROS.
+El orquestador evalua la frase, ejecuta `SafetySupervisor + TaskManager` y solo
+publica `/hri/high_level_command` cuando el resultado es ejecutable. El topico
+`/hri/execution_result` queda como telemetria de auditoria; la consola no lo usa
+para decidir que una tarea ha terminado. La finalizacion real llega desde
+`/tfg/hri/action_state`, que emite `dispatching`, `navigating`, `completed`,
+`failed`, `blocked` o `emergency_stopped` desde el adaptador de simulacion.
 
 ## Tecnologias implicadas
 
@@ -26,6 +37,7 @@ Smartphone o navegador
 - parser por reglas desacoplado del hardware
 - supervisor de seguridad
 - trazabilidad de eventos y audios en `var/voice_gateway_activity`
+- monitor de runtime `/api/runtime/action-state` y `/api/runtime/events`
 - adaptador ROS de simulacion `mock_hw.turtlebot_hri_adapter`
 - escenario semantico Gazebo y perfil RViz con observabilidad de navegacion
 
@@ -78,7 +90,7 @@ El listado de modelos cambia por fecha, cuenta y region. En mayo de 2026 hay que
 OpenAI:
 
 - transcripcion HTTP estable/configurable: `VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL`;
-- salida hablada local: `VOICE_GATEWAY_TTS_BACKEND=browser` como fallback cero instalacion y `VOICE_GATEWAY_TTS_BACKEND=piper` como backend offline recomendado;
+- salida hablada local recomendada: `VOICE_GATEWAY_TTS_BACKEND=piper`; el Centro de Control no usa `speechSynthesis` como fallback automatico para evitar voces duplicadas o no controladas;
 - modelos a vigilar segun disponibilidad real de cuenta/API: `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, familias `gpt-realtime*` y familias `gpt-audio*`;
 - uso recomendado en este TFG: ASR o normalizacion a JSON validado, no actuacion directa.
 

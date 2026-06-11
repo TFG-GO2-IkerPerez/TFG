@@ -244,7 +244,7 @@ Objetivo: que el robot responda por voz.
 Capas:
 
 - Piper local en Ubuntu como backend recomendado del producto;
-- TTS del navegador como fallback cero instalacion;
+- respuesta textual si Piper no esta disponible, sin fallback automatico del navegador;
 - TTS cloud solo como opcion futura, nunca como dependencia base;
 - altavoz Go2 solo si el canal real se valida;
 - fallback textual.

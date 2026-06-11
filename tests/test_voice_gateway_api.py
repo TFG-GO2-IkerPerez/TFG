@@ -1792,3 +1792,44 @@ def test_action_contract_examples_are_parseable() -> None:
         assert examples, item["action"]
         parsed = parser.parse(str(examples[0]), source="contract_test")
         assert parsed.action.value == item["action"]
+
+
+def test_runtime_action_state_endpoint_defaults_to_idle(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime/action-state")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["topic"] == "/tfg/hri/action_state"
+    assert payload["state"]["schema"] == "tfg.hri.action_state.v1"
+    assert payload["state"]["phase"] == "idle"
+    assert payload["state"]["can_accept_normal_command"] is True
+
+
+def test_runtime_action_state_endpoint_reads_store_updates(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "sim-000100",
+            "action": "go_to_pose",
+            "target": "charging_station",
+            "phase": "navigating",
+            "message": "Objetivo aceptado; Nav2 esta navegando.",
+        }
+    )
+
+    response = client.get("/api/runtime/action-state")
+
+    assert response.status_code == 200
+    state = response.json()["state"]
+    assert state["action_id"] == "sim-000100"
+    assert state["phase"] == "navigating"
+    assert state["can_accept_normal_command"] is False
+
+
+def test_runtime_events_route_is_registered(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    paths = {getattr(route, "path", "") for route in client.app.routes}
+
+    assert "/api/runtime/events" in paths

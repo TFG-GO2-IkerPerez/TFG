@@ -3,12 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from time import perf_counter
 from typing import Annotated
+import asyncio
 import json
 import os
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -27,6 +28,7 @@ from .observability import (
     diagnostics_bundle_path,
 )
 from .ros_client import RosOrchestratorClient
+from .runtime_events import RuntimeActionStateMonitor, RuntimeActionStateStore
 from .tts import TTSService
 
 
@@ -2374,6 +2376,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     run_id = build_run_id()
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
     tts_service = TTSService(resolved_settings)
+    runtime_action_store = RuntimeActionStateStore()
+    runtime_action_monitor = (
+        RuntimeActionStateMonitor(runtime_action_store)
+        if resolved_settings.use_ros_orchestrator
+        else None
+    )
     environment_state = _load_environment_state()
     ros_client = (
         RosOrchestratorClient(
@@ -2393,6 +2401,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.activity_store = activity_store
     app.state.metrics_store = metrics_store
     app.state.tts_service = tts_service
+    app.state.runtime_action_store = runtime_action_store
+    app.state.runtime_action_monitor = runtime_action_monitor
     app.state.run_id = run_id
     app.state.mode_name = mode_name
     app.state.environment_state = environment_state
@@ -2412,6 +2422,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parser=parser,
         safety_supervisor=safety_supervisor,
     )
+
+    @app.on_event("startup")
+    async def _start_runtime_action_monitor() -> None:
+        if runtime_action_monitor is not None:
+            runtime_action_monitor.start()
+
+    @app.on_event("shutdown")
+    async def _stop_runtime_action_monitor() -> None:
+        if runtime_action_monitor is not None:
+            runtime_action_monitor.stop()
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -2441,7 +2461,35 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "deployment_profile": _current_deployment_profile(),
             "real_motion_enabled": _real_motion_enabled(),
             "tts": tts_service.status().__dict__,
+            "runtime_action_state": runtime_action_store.snapshot(),
         }
+
+    @app.get("/api/runtime/action-state")
+    async def runtime_action_state() -> dict[str, object]:
+        monitor_payload = {}
+        if runtime_action_monitor is not None:
+            monitor_payload = {
+                "monitor_available": runtime_action_monitor.available,
+                "monitor_error": runtime_action_monitor.error,
+            }
+        return {
+            "topic": "/tfg/hri/action_state",
+            "state": runtime_action_store.snapshot(),
+            **monitor_payload,
+        }
+
+    @app.get("/api/runtime/events")
+    async def runtime_events(last_id: int = 0) -> StreamingResponse:
+        async def stream() -> object:
+            cursor = int(last_id)
+            while True:
+                events = runtime_action_store.events_after(cursor)
+                for event in events:
+                    cursor = max(cursor, int(event["id"]))
+                    yield f"id: {event['id']}\ndata: {json.dumps(event)}\n\n"
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
 
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
