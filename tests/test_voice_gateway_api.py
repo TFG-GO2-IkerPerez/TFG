@@ -1676,6 +1676,21 @@ def test_demo_ui_does_not_auto_fallback_to_browser_tts() -> None:
     assert "speakAssistantResponse" not in update_dialogue_body
 
 
+def test_demo_ui_uses_soft_runtime_guard_for_long_actions() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root
+        / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+
+    assert "recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;" in demo_js
+    assert "function runtimeGuardMs(action)" in demo_js
+    assert "function expireRuntimeActionIfNeeded()" in demo_js
+    assert '"interrumpe"' in demo_js
+    assert 'blockIfRuntimeActionInProgress(transcript, "orden de voz")' in demo_js
+    assert 'blockIfRuntimeActionInProgress("orden por microfono", "microfono")' not in demo_js
+
+
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
     settings = replace(
         get_settings(),

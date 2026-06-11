@@ -177,7 +177,7 @@ async function parseJsonResponse(response) {
 
 function setBusy(nextBusy) {
   busy = nextBusy;
-  recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled || Boolean(runtimeActionInProgress);
+  recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;
   abortButton.disabled = nextBusy;
   if (hardStopButton) {
     hardStopButton.disabled = false;
@@ -216,7 +216,38 @@ function isPriorityWhileRunning(text) {
     "status",
     "cancela",
     "cancel",
+    "interrumpe",
+    "interrumpir",
+    "cambia",
+    "cambio",
+    "nuevo objetivo",
+    "otra tarea",
   ].some((word) => normalized.includes(word));
+}
+
+function runtimeGuardMs(action) {
+  if (["move_forward", "move_backward", "turn_left", "turn_right"].includes(action)) {
+    return 15000;
+  }
+  if (
+    [
+      "go_to_pose",
+      "return_home",
+      "go_to_charging_station",
+      "approach_marker",
+      "inspect_marker",
+      "inspect_hazard_zone",
+      "find_visual_target",
+      "pick_marker_object",
+      "emergency_abort_to_safe_zone",
+    ].includes(action)
+  ) {
+    return 90000;
+  }
+  if (["patrol_route", "patrol_hazardous_zones", "explore_environment"].includes(action)) {
+    return 180000;
+  }
+  return 30000;
 }
 
 function runtimeActionLabel(action) {
@@ -232,6 +263,7 @@ function beginRuntimeAction(payload) {
     action,
     label: runtimeActionLabel(action),
     startedAt: Date.now(),
+    guardUntil: Date.now() + runtimeGuardMs(action),
   };
   setBusy(false);
 }
@@ -245,18 +277,39 @@ function clearRuntimeAction(reason = "manual") {
   }
 }
 
+function expireRuntimeActionIfNeeded() {
+  if (!runtimeActionInProgress) {
+    return false;
+  }
+  if (Date.now() <= runtimeActionInProgress.guardUntil) {
+    return false;
+  }
+  const label = runtimeActionInProgress.label || "accion en curso";
+  runtimeActionInProgress = null;
+  setBusy(false);
+  recordingStatus.textContent = `Guard de ${label} liberado por tiempo. Si el resultado visual no es correcto, usa parada o reenvia la orden.`;
+  executionStatus.textContent = "La UI vuelve a aceptar ordenes. El estado real debe confirmarse visualmente en Gazebo/RViz.";
+  setOperationalState("ready", "Guard temporal finalizado. Puedes enviar otra orden o consultar estado.");
+  return true;
+}
+
 function blockIfRuntimeActionInProgress(text, channel = "orden") {
+  expireRuntimeActionIfNeeded();
   if (!runtimeActionInProgress || isPriorityWhileRunning(text)) {
     return false;
   }
   const label = runtimeActionInProgress.label || "accion en curso";
+  const remainingSeconds = Math.max(
+    0,
+    Math.ceil((runtimeActionInProgress.guardUntil - Date.now()) / 1000)
+  );
   updateOutcomeBadge("confirm", "espera");
   setOperationalState(
     "executing",
-    `Hay una tarea en curso (${label}). Espera a verla terminar en Gazebo/RViz o usa parada/abort/estado.`
+    `Hay una tarea en curso (${label}). Espera a verla terminar en Gazebo/RViz o usa parada, estado o interrumpe.`
   );
-  recordingStatus.textContent = `Bloqueada ${channel}: ${label} sigue en curso. Usa parada, emergencia o marca limpiar cuando haya terminado visualmente.`;
-  executionStatus.textContent = `No envio otra orden para no cancelar la tarea activa: ${label}.`;
+  recordingStatus.textContent = `Bloqueada ${channel}: ${label} sigue en curso (~${remainingSeconds}s de guard). Di "estado", "para" o "interrumpe y ..." para priorizar.`;
+  executionStatus.textContent = `No envio otra orden normal para no cancelar la tarea activa: ${label}.`;
   executeButton.disabled = true;
   return true;
 }
@@ -1674,10 +1727,6 @@ async function ensureRecorder() {
 }
 
 async function startRecording() {
-  if (runtimeActionInProgress) {
-    blockIfRuntimeActionInProgress("orden por microfono", "microfono");
-    return;
-  }
   if (!microphoneTranscriptionEnabled) {
     recordingStatus.textContent = "El backend mock no transcribe el microfono. Lanza V2 00 Lanzar demo Voz real.";
     setOperationalState("blocked", "El backend mock no transcribe audio. Usa texto o arranca el perfil de voz real.");
