@@ -17,7 +17,20 @@ source "$repo_root/scripts/source_ros_env.sh"
 
 echo "[TFG] Smoke capas de seguridad Nav2"
 
-if ! timeout 10 ros2 node list 2>/dev/null | grep -q "collision_monitor"; then
+# El daemon de ros2 CLI tarda en descubrir el grafo en una shell nueva:
+# reintenta antes de declarar ausente un nodo.
+node_present() {
+  local name="$1"
+  for _ in 1 2 3 4 5 6; do
+    if timeout 10 ros2 node list 2>/dev/null | grep -q "$name"; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+if ! node_present "collision_monitor"; then
   echo "[FAIL] collision_monitor no esta en el grafo ROS." >&2
   exit 1
 fi
