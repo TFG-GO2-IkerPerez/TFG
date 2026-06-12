@@ -468,9 +468,10 @@ start_background KEEPOUT_MASK_PID "$log_dir/keepout_mask.log"   ros2 run nav2_ma
 
 start_background FILTER_INFO_PID "$log_dir/costmap_filter_info.log"   ros2 run nav2_map_server costmap_filter_info_server --ros-args -r __node:=costmap_filter_info_server   -p use_sim_time:=true -p type:=0 -p filter_info_topic:=/costmap_filter_info   -p mask_topic:=/keepout_filter_mask -p base:=0.0 -p multiplier:=1.0
 
-start_background FILTER_LIFECYCLE_PID "$log_dir/filters_lifecycle.log"   ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_filters   -p use_sim_time:=true -p autostart:=true   -p "node_names:=['keepout_mask_server','costmap_filter_info_server']"
+start_background COLLISION_MONITOR_PID "$log_dir/collision_monitor.log"   ros2 run nav2_collision_monitor collision_monitor --ros-args   --params-file "$repo_root/config/nav2/collision_monitor_tfg.yaml"   -p use_sim_time:=true
 
-start_background COLLISION_MONITOR_PID "$log_dir/collision_monitor.log"   ros2 launch nav2_collision_monitor collision_monitor_node.launch.py   params_file:="$repo_root/config/nav2/collision_monitor_tfg.yaml" use_sim_time:=true
+start_background FILTER_LIFECYCLE_PID "$log_dir/filters_lifecycle.log"   ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_filters   -p use_sim_time:=true -p autostart:=true   -p "node_names:=['keepout_mask_server','costmap_filter_info_server','collision_monitor']"
+
 
 
 echo "[TFG] Publicando pose inicial para activar localizacion AMCL..."
