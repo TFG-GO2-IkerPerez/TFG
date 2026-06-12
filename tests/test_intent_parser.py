@@ -114,6 +114,27 @@ def test_parse_para_imperative_still_stops() -> None:
     assert trailing.action == CommandAction.STOP
 
 
+def test_parse_conversational_motion_modifiers() -> None:
+    parser = RuleIntentParser()
+
+    short = parser.parse("robot, avanza un poco")
+    away = parser.parse("robot, alejate un poco")
+    big = parser.parse("robot, retrocede bastante")
+    soft_turn = parser.parse("robot, gira izquierda un poco")
+    half_turn = parser.parse("robot, gira derecha media vuelta")
+
+    assert short.action == CommandAction.MOVE_FORWARD
+    assert short.parameters["distance_m"] == 0.2
+    assert away.action == CommandAction.MOVE_BACKWARD
+    assert away.parameters["distance_m"] == 0.2
+    assert big.action == CommandAction.MOVE_BACKWARD
+    assert big.parameters["distance_m"] == 1.2
+    assert soft_turn.action == CommandAction.TURN_LEFT
+    assert soft_turn.parameters["degrees"] == 30.0
+    assert half_turn.action == CommandAction.TURN_RIGHT
+    assert half_turn.parameters["degrees"] == 180.0
+
+
 def test_parse_patrol_route() -> None:
     parser = RuleIntentParser()
 

@@ -74,6 +74,7 @@ let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
 let runtimeActionInProgress = null;
 let runtimeEventsSource = null;
 let pendingCandidateText = "";
+let lastExecutedCommandText = "";
 
 const longRunningActionNames = new Set([
   "move_forward",
@@ -1623,11 +1624,26 @@ function updateExecution(payload) {
   }
 }
 
+function resolveRepeatRequest(clean) {
+  const normalized = normalizeCommandText(clean);
+  if (!/(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(normalized)) {
+    return clean;
+  }
+  if (!lastExecutedCommandText) {
+    recordingStatus.textContent = "No hay una orden anterior que repetir todavia.";
+    return clean;
+  }
+  recordingStatus.textContent = `Repitiendo la ultima orden: "${lastExecutedCommandText}". Revisa y confirma.`;
+  textField.value = lastExecutedCommandText;
+  return lastExecutedCommandText;
+}
+
 async function previewText(text) {
-  const clean = text.trim();
+  let clean = text.trim();
   if (!clean || busy) {
     return;
   }
+  clean = resolveRepeatRequest(clean);
   if (blockIfRuntimeActionInProgress(clean, "orden escrita")) {
     return;
   }
@@ -1720,6 +1736,7 @@ async function executePreview() {
       }),
     });
     const payload = await parseJsonResponse(response);
+    lastExecutedCommandText = candidateCommandText;
     updateExecution(payload.execution || payload);
     updateDialogueAfterExecution(payload.execution || payload);
     await speakAssistantResponse(lastSpokenResponse);

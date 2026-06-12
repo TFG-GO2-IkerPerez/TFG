@@ -614,7 +614,7 @@ class RuleIntentParser:
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
         forward_words = ("avanza", "adelante", "acercate", "acerca", "forward")
-        backward_words = ("retrocede", "atras", "backward")
+        backward_words = ("retrocede", "atras", "alejate", "aleja", "backward")
 
         if any(word in normalized for word in forward_words):
             action = CommandAction.MOVE_FORWARD
@@ -685,11 +685,24 @@ class RuleIntentParser:
         for word, value in self._NUMBER_WORDS.items():
             if re.search(rf"\b{word}\s+metros?\b", normalized):
                 return value
+        # Modificadores conversacionales (sin numero explicito).
+        if re.search(r"\b(?:un\s+)?(?:poquito|poco|pelin)\b|\bligeramente\b", normalized):
+            return 0.2
+        if re.search(r"\b(?:mucho|bastante)\b", normalized):
+            return 1.2
         return 1.0
 
     def _extract_degrees(self, normalized: str) -> float:
         match = re.search(r"(\d+(?:[.,]\d+)?)\s*grados?\b", normalized)
-        return float(match.group(1).replace(",", ".")) if match else 90.0
+        if match:
+            return float(match.group(1).replace(",", "."))
+        if "media vuelta" in normalized:
+            return 180.0
+        if re.search(r"\b(?:un\s+)?(?:poquito|poco|pelin)\b|\bligeramente\b", normalized):
+            return 30.0
+        if re.search(r"\b(?:mucho|bastante)\b", normalized):
+            return 120.0
+        return 90.0
 
     def _extract_pose(self, normalized: str) -> dict[str, float] | None:
         x_match = re.search(r"\bx\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)", normalized)

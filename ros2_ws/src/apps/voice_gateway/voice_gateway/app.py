@@ -7,7 +7,7 @@ import asyncio
 import json
 import os
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -2565,14 +2565,29 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         }
 
     @app.get("/api/runtime/events")
-    async def runtime_events(last_id: int = 0) -> StreamingResponse:
+    async def runtime_events(request: Request, last_id: int = 0) -> StreamingResponse:
+        # Reanudacion sin perdida: EventSource reenvia Last-Event-ID al reconectar.
+        header_value = str(request.headers.get("last-event-id") or "").strip()
+        start_id = max(
+            int(last_id), int(header_value) if header_value.isdigit() else 0
+        )
+
         async def stream() -> object:
-            cursor = int(last_id)
+            cursor = start_id
+            idle_ticks = 0
             while True:
                 events = runtime_action_store.events_after(cursor)
                 for event in events:
                     cursor = max(cursor, int(event["id"]))
                     yield f"id: {event['id']}\ndata: {json.dumps(event)}\n\n"
+                if events:
+                    idle_ticks = 0
+                else:
+                    idle_ticks += 1
+                    if idle_ticks >= 30:
+                        idle_ticks = 0
+                        # Comentario SSE: mantiene vivo el stream tras proxies.
+                        yield ": keepalive\n\n"
                 await asyncio.sleep(0.5)
 
         return StreamingResponse(stream(), media_type="text/event-stream")
