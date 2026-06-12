@@ -55,6 +55,7 @@ def action_state_payload(
     action: str | None,
     target: str | None,
     phase: str,
+    command_id: str | None = None,
     message: str,
     goal_label: str | None = None,
     nav2_status: int | str | None = None,
@@ -68,6 +69,7 @@ def action_state_payload(
     payload: dict[str, Any] = {
         "schema": "tfg.hri.action_state.v1",
         "action_id": str(action_id or "none"),
+        "command_id": str(command_id) if command_id else None,
         "action": str(action or "none"),
         "target": str(target or "system"),
         "phase": normalized_phase,

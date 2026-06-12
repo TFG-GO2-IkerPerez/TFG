@@ -77,7 +77,12 @@ class VoiceOrchestratorNode(
             ),
         )
         if outcome.executed:
-            self.command_publisher.publish(self._command_to_msg(command))
+            command_msg = self._command_to_msg(command)
+            if hasattr(command_msg, "command_id"):
+                command_msg.command_id = str(
+                    getattr(request, "command_id", "") or ""
+                )
+            self.command_publisher.publish(command_msg)
         self.result_publisher.publish(self._outcome_to_msg(outcome))
         self.status_publisher.publish(
             String(

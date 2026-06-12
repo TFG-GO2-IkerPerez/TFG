@@ -151,3 +151,15 @@ def test_soft_stop_releases_runtime_for_normal_commands() -> None:
 
     assert state["phase"] == "canceled"
     assert state["can_accept_normal_command"] is True
+
+
+def test_action_state_payload_carries_command_id() -> None:
+    payload = action_state_payload(
+        action_id="sim-000003",
+        command_id="run-20260612-abc",
+        action="go_to_pose",
+        target="base",
+        phase="navigating",
+        message="Nav2 navegando.",
+    )
+    assert payload["command_id"] == "run-20260612-abc"

@@ -144,3 +144,29 @@ def test_queue_endpoints_track_reject_reoffer_and_cancel(tmp_path: Path) -> None
 
     cleared = client.post("/api/hri/queue/clear").json()
     assert cleared["removed"] >= 2
+
+
+def test_runtime_settles_by_exact_command_id_over_recency() -> None:
+    """FASE 7: con command_id presente la correlacion es exacta, no temporal."""
+    ledger = HriCommandLedger()
+    older = ledger.record(
+        command_id="cmd-old", text="robot, patrulla", action="patrol_route"
+    )
+    newer = ledger.record(
+        command_id="cmd-new", text="robot, aborta emergencia", action="emergency_abort_to_safe_zone"
+    )
+
+    settled = ledger.settle_from_runtime(
+        {
+            "phase": "completed",
+            "command_id": "cmd-old",
+            "action_id": "sim-000042",
+            "message": "Patrulla cerrada.",
+        }
+    )
+
+    assert settled is not None and settled["command_id"] == "cmd-old"
+    assert settled["entry_id"] == older["entry_id"]
+    states = {e["command_id"]: e["state"] for e in ledger.snapshot()}
+    assert states["cmd-old"] == "completed"
+    assert states["cmd-new"] == "executing"

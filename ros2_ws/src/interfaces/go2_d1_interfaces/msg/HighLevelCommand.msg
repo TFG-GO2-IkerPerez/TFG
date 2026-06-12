@@ -1,5 +1,6 @@
 builtin_interfaces/Time stamp
 string source
+string command_id
 string raw_text
 string normalized_text
 string action

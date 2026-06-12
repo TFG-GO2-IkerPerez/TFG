@@ -189,6 +189,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.frame_sequence = 0
         self.action_sequence = 0
         self.active_action_id = "none"
+        self.active_command_id = ""
         self.active_action_started_at = utc_now_iso()
         self.active_action = "none"
         self.active_target = "system"
@@ -289,6 +290,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _begin_action(self, command: HighLevelCommandMsg) -> None:
         self.action_sequence += 1
         self.active_action_id = f"sim-{self.action_sequence:06d}"
+        self.active_command_id = str(getattr(command, "command_id", "") or "")
         self.active_action_started_at = utc_now_iso()
         self.active_action = str(command.action or "unknown")
         self.active_target = str(command.target or "system")
@@ -319,6 +321,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     ) -> None:
         self.current_action_state = action_state_payload(
             action_id=self.active_action_id,
+            command_id=self.active_command_id or None,
             action=action or self.active_action,
             target=target or self.active_target,
             phase=phase,

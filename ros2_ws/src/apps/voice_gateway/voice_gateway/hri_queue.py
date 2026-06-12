@@ -153,16 +153,30 @@ class HriCommandLedger:
         queue_state = RUNTIME_PHASE_TO_QUEUE_STATE.get(phase)
         if queue_state is None:
             return None
+        incoming_command_id = str(state_payload.get("command_id") or "")
         with self._lock:
-            for entry in self._entries:
-                if entry["state"] == "executing":
-                    entry["linked_action_id"] = state_payload.get("action_id")
-                    self._transition(
-                        entry,
-                        queue_state,
-                        str(state_payload.get("message") or ""),
-                    )
-                    return dict(entry)
+            candidates = [e for e in self._entries if e["state"] == "executing"]
+            match = None
+            if incoming_command_id:
+                match = next(
+                    (
+                        e
+                        for e in candidates
+                        if e["command_id"] == incoming_command_id
+                    ),
+                    None,
+                )
+            if match is None and candidates:
+                # Fallback temporal: entrada en ejecucion mas reciente.
+                match = candidates[0]
+            if match is not None:
+                match["linked_action_id"] = state_payload.get("action_id")
+                self._transition(
+                    match,
+                    queue_state,
+                    str(state_payload.get("message") or ""),
+                )
+                return dict(match)
         return None
 
     def reoffer_after_busy(self) -> list[dict[str, Any]]:

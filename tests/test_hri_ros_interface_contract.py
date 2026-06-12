@@ -64,3 +64,24 @@ def test_ros_client_and_orchestrator_forward_confirmation_counter() -> None:
     assert "response.confirmations_provided = outcome.confirmations_provided" in (
         orchestrator_source
     )
+
+
+def test_contract_carries_command_id_end_to_end() -> None:
+    """FASE 7: el command_id del gateway viaja por el contrato ROS completo."""
+    srv_request, _ = SERVICE_PATH.read_text(encoding="utf-8").split("---", maxsplit=1)
+    command_msg = (INTERFACES_ROOT / "msg/HighLevelCommand.msg").read_text(
+        encoding="utf-8"
+    )
+    client_source = ROS_CLIENT_PATH.read_text(encoding="utf-8")
+    orchestrator_source = ORCHESTRATOR_PATH.read_text(encoding="utf-8")
+    adapter_source = (
+        REPO_ROOT / "ros2_ws/src/mocks/mock_hw/mock_hw/turtlebot_sim_adapter.py"
+    ).read_text(encoding="utf-8")
+
+    assert "string command_id" in srv_request
+    assert "string command_id" in command_msg
+    assert 'request.command_id = str(command_id or "")' in client_source
+    assert 'command_msg.command_id = str(' in orchestrator_source
+    assert 'self.active_command_id = str(getattr(command, "command_id", "") or "")' in (
+        adapter_source
+    )

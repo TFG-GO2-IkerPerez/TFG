@@ -3341,6 +3341,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 payload = ros_client.submit_text_command(
                     text=request.text,
                     source=request.source,
+                    command_id=command_id,
                     auto_confirm=request.auto_confirm,
                     confirmation_count=_request_confirmation_count(
                         auto_confirm=request.auto_confirm,
