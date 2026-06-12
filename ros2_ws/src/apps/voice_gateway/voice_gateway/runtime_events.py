@@ -126,44 +126,71 @@ class RuntimeActionStateMonitor:
     def stop(self) -> None:
         self._stop.set()
         if self._thread:
-            self._thread.join(timeout=2.0)
-        try:
-            if self._node is not None:
-                self._node.destroy_node()
-        except Exception:
-            pass
-        try:
-            import rclpy  # type: ignore
-
-            if self._init_here and rclpy.ok():
-                rclpy.shutdown()
-        except Exception:
-            pass
+            self._thread.join(timeout=4.0)
 
     def _run(self) -> None:
         try:
             import rclpy  # type: ignore
-            from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # type: ignore
-            from std_msgs.msg import String  # type: ignore
         except Exception as exc:  # pragma: no cover - depends on ROS env.
             self.error = f"ROS no disponible para action_state: {exc}"
             return
+        # El monitor vive en su propio contexto rclpy: asi ningun otro uso de
+        # rclpy en el proceso (p.ej. el cliente del servicio HRI, que crea y
+        # destruye nodos por peticion) puede corromper su wait set ni tirarlo.
+        while not self._stop.is_set():
+            try:
+                self._spin_session()
+            except Exception as exc:  # pragma: no cover - depends on DDS runtime.
+                self.error = f"Monitor action_state detenido: {exc}"
+                self.available = False
+            if self._stop.is_set():
+                return
+            # Reinicio automatico tras un fallo de sesion DDS.
+            time.sleep(2.0)
+
+    def _spin_session(self) -> None:
+        import rclpy  # type: ignore
+        from rclpy.executors import SingleThreadedExecutor  # type: ignore
+        from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy  # type: ignore
+        from std_msgs.msg import String  # type: ignore
+
+        context = rclpy.Context()
+        rclpy.init(context=context)
+        node = None
+        executor = None
         try:
-            if not rclpy.ok():
-                rclpy.init()
-                self._init_here = True
-            self._node = rclpy.create_node("voice_gateway_action_state_monitor")
+            node = rclpy.create_node(
+                "voice_gateway_action_state_monitor", context=context
+            )
+            self._node = node
+            executor = SingleThreadedExecutor(context=context)
+            executor.add_node(node)
             qos = QoSProfile(depth=1)
             qos.reliability = ReliabilityPolicy.RELIABLE
             qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
-            self._node.create_subscription(String, self.topic, self._handle_action_msg, qos)
-            self._node.create_subscription(String, self.status_topic, self._handle_status_msg, qos)
+            node.create_subscription(String, self.topic, self._handle_action_msg, qos)
+            node.create_subscription(
+                String, self.status_topic, self._handle_status_msg, qos
+            )
             self.available = True
+            self.error = None
             while not self._stop.is_set():
-                rclpy.spin_once(self._node, timeout_sec=0.2)
-                time.sleep(0.02)
-        except Exception as exc:  # pragma: no cover - depends on DDS runtime.
-            self.error = f"Monitor action_state detenido: {exc}"
+                executor.spin_once(timeout_sec=0.2)
+        finally:
+            self.available = False
+            try:
+                if executor is not None and node is not None:
+                    executor.remove_node(node)
+                if node is not None:
+                    node.destroy_node()
+            except Exception:
+                pass
+            self._node = None
+            try:
+                if context.ok():
+                    rclpy.shutdown(context=context)
+            except Exception:
+                pass
 
     def _handle_action_msg(self, msg: Any) -> None:
         try:

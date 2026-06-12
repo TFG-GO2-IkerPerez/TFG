@@ -32,11 +32,16 @@ class RosOrchestratorClient:
                 "ROS mode requested but rclpy/go2_d1_interfaces are not available in this environment."
             ) from _ROS_IMPORT_ERROR
 
-        init_here = not rclpy.ok()
-        if init_here:
-            rclpy.init()
+        # Contexto rclpy propio por llamada: el cliente no debe compartir
+        # contexto con el monitor de action_state (su spin concurrente desde
+        # otro hilo corrompe el wait set compartido).
+        from rclpy.executors import SingleThreadedExecutor
 
-        node = rclpy.create_node("voice_gateway_service_client")
+        context = rclpy.Context()
+        rclpy.init(context=context)
+        node = rclpy.create_node("voice_gateway_service_client", context=context)
+        executor = SingleThreadedExecutor(context=context)
+        executor.add_node(node)
         try:
             client = node.create_client(SubmitHighLevelCommand, self.service_name)
             if not client.wait_for_service(timeout_sec=3.0):
@@ -53,7 +58,7 @@ class RosOrchestratorClient:
             )
 
             future = client.call_async(request)
-            rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
+            executor.spin_until_future_complete(future, timeout_sec=10.0)
             if not future.done() or future.result() is None:
                 raise RuntimeError(
                     f"ROS service call to {self.service_name} timed out."
@@ -96,9 +101,13 @@ class RosOrchestratorClient:
                 },
             }
         finally:
-            node.destroy_node()
-            if init_here and rclpy.ok():
-                rclpy.shutdown()
+            try:
+                executor.remove_node(node)
+                node.destroy_node()
+            except Exception:
+                pass
+            if context.ok():
+                rclpy.shutdown(context=context)
 
     def publish_zero_twist(self, *, topic: str = "/cmd_vel", pulses: int = 5) -> bool:
         if rclpy is None:
@@ -106,20 +115,22 @@ class RosOrchestratorClient:
                 "ROS mode requested but rclpy/geometry_msgs are not available in this environment."
             ) from _ROS_IMPORT_ERROR
 
-        init_here = not rclpy.ok()
-        if init_here:
-            rclpy.init()
-
-        node = rclpy.create_node("voice_gateway_hard_stop_publisher")
+        # Contexto propio tambien para la parada dura: publicar no requiere
+        # spin y no debe interferir con el monitor de runtime.
+        context = rclpy.Context()
+        rclpy.init(context=context)
+        node = rclpy.create_node("voice_gateway_hard_stop_publisher", context=context)
         try:
             publisher = node.create_publisher(Twist, topic, 10)
             time.sleep(0.15)
             for _ in range(max(1, pulses)):
                 publisher.publish(Twist())
-                rclpy.spin_once(node, timeout_sec=0.02)
-                time.sleep(0.04)
+                time.sleep(0.05)
             return True
         finally:
-            node.destroy_node()
-            if init_here and rclpy.ok():
-                rclpy.shutdown()
+            try:
+                node.destroy_node()
+            except Exception:
+                pass
+            if context.ok():
+                rclpy.shutdown(context=context)
