@@ -12,17 +12,33 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Preambulo ROS canonico (identico a smoke_voice_nav2_motion.sh): mismo
+# dominio, mismo RMW y MISMO transporte CycloneDDS que el stack de demo.
+if [[ -f "$repo_root/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$repo_root/.env"
+  set +a
+fi
+set +u
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
-export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
+set -u
 export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
+export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
+  export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
+else
+  unset CYCLONEDDS_URI
+fi
+unset ROS2CLI_NO_DAEMON
+ros2 daemon stop >/dev/null 2>&1 || true
+ros2 daemon start >/dev/null 2>&1 || true
+sleep 2
 
 echo "[TFG] Smoke capas de seguridad Nav2 (ROS_DOMAIN_ID=$ROS_DOMAIN_ID)"
-
-# Un daemon de ros2 CLI rancio (de una sesion previa con otro entorno)
-# devuelve un grafo viejo: reiniciarlo garantiza descubrimiento real.
-ros2 daemon stop >/dev/null 2>&1 || true
-sleep 2
 
 # Liveliness por topics (ros2 node list es poco fiable aqui; los demas
 # smokes usan descubrimiento por topics). El monitor activo es el UNICO
