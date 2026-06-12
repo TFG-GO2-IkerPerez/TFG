@@ -1,0 +1,36 @@
+# Playbook HRI: navegacion basica para grabacion repetible.
+# Ejecutar con: ./scripts/run_hri_playbook.sh config/hri_playbooks/basic_navigation.yaml
+# Requiere el stack de simulacion levantado (run_voice_nav2_demo.sh).
+# Cada frase esta verificada offline contra el parser por
+# tests/test_hri_recording_playbooks.py: si el parser cambia y una frase
+# deja de mapear a su accion, el test falla antes de llegar a grabar.
+name: basic_navigation
+description: >
+  Secuencia de demo nominal: estado, micro-movimientos con modificadores
+  conversacionales y navegacion a estaciones nombradas. Pensada para
+  grabar un video corto sin sorpresas.
+steps:
+  - say: "robot, estado"
+    expect_action: report_status
+    narration: "El robot responde con su estado sin moverse."
+  - say: "robot, avanza un poco"
+    expect_action: move_forward
+    wait_terminal: true
+    narration: "Avance corto (0.2 m) visible en Gazebo."
+  - say: "robot, gira izquierda un poco"
+    expect_action: turn_left
+    wait_terminal: true
+    narration: "Giro suave de 30 grados."
+  - say: "robot, ve a la zona de inspeccion"
+    expect_action: go_to_pose
+    wait_terminal: true
+    expect_phase: completed
+    narration: "Nav2 planifica y llega a la estacion de inspeccion."
+  - say: "robot, captura camara externa"
+    expect_action: take_snapshot
+    narration: "Captura mock instantanea; no bloquea el runtime."
+  - say: "robot, ve a la zona segura"
+    expect_action: go_to_pose
+    wait_terminal: true
+    expect_phase: completed
+    narration: "Regreso a zona segura para cerrar la toma."

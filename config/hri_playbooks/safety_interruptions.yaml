@@ -1,0 +1,27 @@
+# Playbook HRI: interrupciones y seguridad durante navegacion.
+# Ejecutar con: ./scripts/run_hri_playbook.sh config/hri_playbooks/safety_interruptions.yaml
+# Demuestra el contrato de serializacion: una orden normal durante una
+# navegacion activa recibe 409 runtime_busy; estado y parada pasan siempre.
+name: safety_interruptions
+description: >
+  Guion de seguridad para ensenar que el sistema no permite pisar una
+  navegacion activa, que el estado siempre responde y que la parada
+  prioritaria interrumpe de verdad.
+steps:
+  - say: "robot, patrulla la ruta de inspeccion"
+    expect_action: patrol_route
+    narration: "Arranca una patrulla larga."
+  - say: "robot, ve al punto de bateria"
+    expect_action: go_to_charging_station
+    expect_runtime_busy: true
+    narration: "Orden normal durante patrulla: rechazada con 409 runtime_busy."
+  - say: "robot, estado"
+    expect_action: report_status
+    narration: "El estado pasa siempre, incluso con el runtime ocupado."
+  - say: "robot, aborta emergencia a zona segura"
+    expect_action: emergency_abort_to_safe_zone
+    wait_terminal: true
+    narration: "La orden prioritaria preempta la patrulla y lleva a zona segura."
+  - say: "robot, estado"
+    expect_action: report_status
+    narration: "Cierre: estado limpio tras el abort."

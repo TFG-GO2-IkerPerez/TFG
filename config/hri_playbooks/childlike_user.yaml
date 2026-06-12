@@ -1,0 +1,32 @@
+# Playbook HRI: usuario no experto / infantil.
+# Ejecutar con: ./scripts/run_hri_playbook.sh config/hri_playbooks/childlike_user.yaml
+# Frases con muletillas, cortesia y formas coloquiales que el parser debe
+# entender sin romperse. Verificado offline por tests/test_hri_recording_playbooks.py.
+name: childlike_user
+description: >
+  Demuestra que el lenguaje natural espontaneo (cortesia, muletillas,
+  subjuntivos, diminutivos) se interpreta de forma segura y predecible.
+steps:
+  - say: "hola robot, estado"
+    expect_action: report_status
+    narration: "Saludo + orden: la muletilla se ignora."
+  - say: "oye robot, puedes avanzar un poquito por favor"
+    expect_action: move_forward
+    wait_terminal: true
+    narration: "Cortesia completa: avance corto de 0.2 m."
+  - say: "porfa gira a la derecha un poco"
+    expect_action: turn_right
+    wait_terminal: true
+    narration: "Diminutivo coloquial: giro suave."
+  - say: "quiero que vayas a la zona segura"
+    expect_action: go_to_pose
+    wait_terminal: true
+    expect_phase: completed
+    narration: "Subjuntivo natural: navegacion normal con confirmacion."
+  - say: "robot, gira para la derecha"
+    expect_action: turn_right
+    wait_terminal: true
+    narration: "'para' preposicional NO es parada."
+  - say: "robot para"
+    expect_action: stop
+    narration: "'para' imperativo SI es parada, siempre."
