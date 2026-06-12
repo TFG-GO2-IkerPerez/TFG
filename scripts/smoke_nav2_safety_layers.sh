@@ -24,30 +24,26 @@ echo "[TFG] Smoke capas de seguridad Nav2 (ROS_DOMAIN_ID=$ROS_DOMAIN_ID)"
 ros2 daemon stop >/dev/null 2>&1 || true
 sleep 2
 
-# El daemon de ros2 CLI tarda en descubrir el grafo en una shell nueva:
-# reintenta antes de declarar ausente un nodo.
-node_present() {
-  local name="$1"
-  for _ in 1 2 3 4 5 6; do
-    if timeout 10 ros2 node list 2>/dev/null | grep -q "$name"; then
-      return 0
-    fi
-    sleep 2
-  done
-  return 1
+# Liveliness por topics (ros2 node list es poco fiable aqui; los demas
+# smokes usan descubrimiento por topics). El monitor activo es el UNICO
+# publicador de /cmd_vel_safe: esa es la senal que importa.
+monitor_in_chain() {
+  timeout 10 ros2 topic info /cmd_vel_safe 2>/dev/null | grep -q "Publisher count: [1-9]"
 }
 
-if ! node_present "collision_monitor"; then
-  echo "[FAIL] collision_monitor no esta en el grafo ROS." >&2
+monitor_ok=0
+for _ in 1 2 3 4 5 6 7 8; do
+  if monitor_in_chain; then
+    monitor_ok=1
+    break
+  fi
+  sleep 3
+done
+if [[ "$monitor_ok" != "1" ]]; then
+  echo "[FAIL] /cmd_vel_safe sin publicador: collision_monitor inactivo o cadena rota." >&2
   exit 1
 fi
-echo "[PASS] collision_monitor vivo en el grafo."
-
-if ! timeout 10 ros2 topic info /cmd_vel_safe 2>/dev/null | grep -q "Publisher count: [1-9]"; then
-  echo "[FAIL] /cmd_vel_safe sin publicador (cadena de velocidad rota)." >&2
-  exit 1
-fi
-echo "[PASS] /cmd_vel_safe tiene publicador (monitor en la cadena)."
+echo "[PASS] collision_monitor activo y en la cadena (/cmd_vel_safe con publicador)."
 
 for topic in /keepout_filter_mask /costmap_filter_info; do
   if ! timeout 12 ros2 topic info "$topic" 2>/dev/null | grep -q "Publisher count: [1-9]"; then
