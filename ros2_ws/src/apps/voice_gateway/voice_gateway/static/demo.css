@@ -179,6 +179,89 @@ h2 {
   line-height: 1.42;
 }
 
+.live-action-card {
+  padding: 14px 20px;
+  display: grid;
+  grid-template-columns: minmax(190px, 0.28fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  border-left: 7px solid var(--info);
+  background: var(--info-soft);
+}
+
+.live-action-card[data-phase="completed"] {
+  border-left-color: var(--success);
+  background: var(--success-soft);
+}
+
+.live-action-card[data-phase="failed"],
+.live-action-card[data-phase="blocked"],
+.live-action-card[data-phase="emergency_stopped"] {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.live-action-heading {
+  display: grid;
+  gap: 5px;
+}
+
+.live-action-heading span {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.live-action-heading strong {
+  color: var(--info);
+  font-size: 1.34rem;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.live-action-body {
+  display: grid;
+  gap: 8px;
+}
+
+.live-action-body p {
+  color: var(--ink);
+  font-size: 0.98rem;
+  font-weight: 740;
+  line-height: 1.4;
+}
+
+.live-action-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.live-action-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-action-suggestions button {
+  border: 1px solid var(--info);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 760;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.live-action-suggestions button:hover {
+  background: var(--info-soft);
+}
+
 .operational-state[data-state="listening"],
 .operational-state[data-state="interpreting"] {
   border-left-color: var(--info);

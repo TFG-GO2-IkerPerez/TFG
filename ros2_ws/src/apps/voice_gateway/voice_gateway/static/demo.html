@@ -32,6 +32,21 @@
         <p id="operational-state-detail">Gateway preparado. Puedes hablar o previsualizar una orden escrita.</p>
       </section>
 
+      <section id="live-action-card" class="live-action-card" hidden aria-live="polite" aria-label="Accion en curso">
+        <div class="live-action-heading">
+          <span>Accion actual</span>
+          <strong id="live-action-phase">-</strong>
+        </div>
+        <div class="live-action-body">
+          <p id="live-action-summary">-</p>
+          <div class="live-action-meta">
+            <span id="live-action-goal">destino: -</span>
+            <span id="live-action-elapsed">0 s</span>
+          </div>
+          <div id="live-action-suggestions" class="live-action-suggestions" aria-label="Siguientes opciones sugeridas"></div>
+        </div>
+      </section>
+
       <section class="pipeline" aria-label="Flujo HRI">
         <div class="pipeline-step" data-stage="audio"><span>1</span><strong>Voz</strong><small>entrada</small></div>
         <div class="pipeline-step" data-stage="asr"><span>2</span><strong>Texto</strong><small>ASR</small></div>

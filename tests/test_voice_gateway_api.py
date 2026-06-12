@@ -1809,6 +1809,20 @@ def test_demo_ui_consumes_runtime_events_with_pending_candidate() -> None:
     assert "Confirmado por estado ROS real, no por temporizador." in demo_js
 
 
+def test_demo_ui_shows_live_action_card() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    static_dir = repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static"
+    demo_html = (static_dir / "demo.html").read_text(encoding="utf-8")
+    demo_js = (static_dir / "demo.js").read_text(encoding="utf-8")
+    demo_css = (static_dir / "demo.css").read_text(encoding="utf-8")
+
+    assert 'id="live-action-card"' in demo_html
+    assert 'id="live-action-suggestions"' in demo_html
+    assert "function updateLiveActionCard(state, phase, label" in demo_js
+    assert "renderLiveActionSuggestions(state.suggested_next_actions)" in demo_js
+    assert ".live-action-card" in demo_css
+
+
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
     settings = replace(
         get_settings(),

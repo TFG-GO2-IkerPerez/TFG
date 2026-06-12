@@ -49,6 +49,12 @@ const dialoguePlaybooksList = document.getElementById("dialogue-playbooks-list")
 const runtimeContractList = document.getElementById("runtime-contract-list");
 const simulationBaselineList = document.getElementById("simulation-baseline-list");
 const operatorLauncherList = document.getElementById("operator-launcher-list");
+const liveActionCard = document.getElementById("live-action-card");
+const liveActionPhase = document.getElementById("live-action-phase");
+const liveActionSummary = document.getElementById("live-action-summary");
+const liveActionGoal = document.getElementById("live-action-goal");
+const liveActionElapsed = document.getElementById("live-action-elapsed");
+const liveActionSuggestions = document.getElementById("live-action-suggestions");
 const actionAvailabilityList = document.getElementById("action-availability-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
@@ -376,6 +382,85 @@ const runtimePhaseMessages = {
   idle: (label) => `Runtime libre de nuevo tras ${label}.`,
 };
 
+const SUGGESTION_PHRASES = {
+  report_status: "robot, estado",
+  stop: "robot para",
+  emergency_abort_to_safe_zone: "robot, aborta emergencia a zona segura",
+  take_snapshot: "robot, captura camara externa",
+  go_to_safe_zone: "robot, ve a la zona segura",
+  return_home: "robot, vuelve al origen",
+  ask_goal: "robot, ve a la zona de inspeccion",
+};
+
+let liveActionStartedAt = null;
+let liveActionTicker = null;
+
+function ensureLiveActionTicker() {
+  if (liveActionTicker) {
+    return;
+  }
+  liveActionTicker = window.setInterval(() => {
+    if (!liveActionStartedAt || !liveActionCard || liveActionCard.hidden) {
+      return;
+    }
+    const seconds = Math.max(0, Math.round((Date.now() - liveActionStartedAt) / 1000));
+    liveActionElapsed.textContent = `${seconds} s`;
+  }, 1000);
+}
+
+function renderLiveActionSuggestions(names) {
+  if (!liveActionSuggestions) {
+    return;
+  }
+  liveActionSuggestions.replaceChildren();
+  (names || []).slice(0, 4).forEach((name) => {
+    const phrase = SUGGESTION_PHRASES[String(name)];
+    if (!phrase) {
+      return;
+    }
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.textContent = phrase;
+    chip.addEventListener("click", () => {
+      textField.value = phrase;
+      textField.focus();
+      recordingStatus.textContent = `Sugerencia cargada: "${phrase}". Previsualiza y confirma para enviarla.`;
+    });
+    liveActionSuggestions.appendChild(chip);
+  });
+}
+
+function updateLiveActionCard(state, phase, label, { terminal = false } = {}) {
+  if (!liveActionCard) {
+    return;
+  }
+  if (phase === "idle") {
+    liveActionCard.hidden = true;
+    liveActionStartedAt = null;
+    return;
+  }
+  liveActionCard.hidden = false;
+  liveActionCard.dataset.phase = phase;
+  liveActionPhase.textContent = `${formatToken(phase)} · ${label}`;
+  liveActionSummary.textContent = String(state.message || "-");
+  const goal = state.goal_label ? String(state.goal_label) : "-";
+  liveActionGoal.textContent = `destino: ${goal}`;
+  renderLiveActionSuggestions(state.suggested_next_actions);
+  if (terminal) {
+    if (liveActionStartedAt) {
+      const seconds = Math.max(0, Math.round((Date.now() - liveActionStartedAt) / 1000));
+      liveActionElapsed.textContent = `${seconds} s (final)`;
+    }
+    liveActionStartedAt = null;
+    return;
+  }
+  if (!liveActionStartedAt) {
+    liveActionStartedAt = Date.now();
+    liveActionElapsed.textContent = "0 s";
+  }
+  ensureLiveActionTicker();
+}
+
 function restorePendingCandidateIfAny() {
   if (!pendingCandidateText) {
     return;
@@ -400,10 +485,12 @@ function handleRuntimeStateEvent(state) {
         startedAt: Date.now(),
         guardUntil: Date.now() + runtimeGuardMs(action),
       };
+      liveActionStartedAt = Date.now();
     } else {
       runtimeActionInProgress.guardUntil = Date.now() + runtimeGuardMs(action);
     }
     setOperationalState("executing", `Estado ROS real: ${label} en fase ${formatToken(phase)}.`);
+    updateLiveActionCard(state, phase, label);
     return;
   }
   if (!TERMINAL_RUNTIME_PHASES.has(phase)) {
@@ -421,6 +508,7 @@ function handleRuntimeStateEvent(state) {
   const message = buildMessage(label);
   executionStatus.textContent = `${message} Confirmado por estado ROS real, no por temporizador.`;
   setOperationalState(phase === "emergency_stopped" ? "emergency" : "ready", message);
+  updateLiveActionCard(state, phase, label, { terminal: true });
   if (wasTracking && ["completed", "failed", "blocked"].includes(phase)) {
     speakAssistantResponse(message).catch(() => {});
   }
