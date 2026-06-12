@@ -92,6 +92,28 @@ def test_parse_demo_friendly_named_locations() -> None:
     assert sample.parameters["location_name"] == "pickup_station"
 
 
+def test_parse_para_preposition_is_not_stop() -> None:
+    parser = RuleIntentParser()
+
+    turn = parser.parse("robot, gira para la derecha")
+    forward = parser.parse("robot, avanza para adelante")
+
+    assert turn.action == CommandAction.TURN_RIGHT
+    assert forward.action == CommandAction.MOVE_FORWARD
+
+
+def test_parse_para_imperative_still_stops() -> None:
+    parser = RuleIntentParser()
+
+    bare = parser.parse("robot para")
+    with_task = parser.parse("robot, para la patrulla")
+    trailing = parser.parse("para")
+
+    assert bare.action == CommandAction.STOP
+    assert with_task.action == CommandAction.STOP
+    assert trailing.action == CommandAction.STOP
+
+
 def test_parse_patrol_route() -> None:
     parser = RuleIntentParser()
 

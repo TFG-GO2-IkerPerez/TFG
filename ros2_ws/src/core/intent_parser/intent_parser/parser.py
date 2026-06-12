@@ -60,6 +60,37 @@ class RuleIntentParser:
             matched_rule="unknown",
         )
 
+    _PARA_DIRECTIONAL_FOLLOWERS = (
+        "adelante",
+        "delante",
+        "atras",
+        "detras",
+        "alla",
+        "alli",
+        "arriba",
+        "abajo",
+    )
+    _PARA_DIRECTIONAL_ARTICLE_TARGETS = ("derecha", "izquierda", "frente")
+
+    def _is_stop_para(self, normalized: str) -> bool:
+        # "para" imperativo (STOP) vs preposicional ("gira para la derecha").
+        # Ante la duda se mantiene STOP (fail-safe).
+        tokens = [token.strip(".,;:!?") for token in normalized.split()]
+        for index, token in enumerate(tokens):
+            if token != "para":
+                continue
+            follower = tokens[index + 1] if index + 1 < len(tokens) else ""
+            second = tokens[index + 2] if index + 2 < len(tokens) else ""
+            if follower in self._PARA_DIRECTIONAL_FOLLOWERS:
+                continue
+            if (
+                follower in ("la", "el")
+                and second in self._PARA_DIRECTIONAL_ARTICLE_TARGETS
+            ):
+                continue
+            return True
+        return False
+
     def _parse_stop(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
@@ -67,13 +98,14 @@ class RuleIntentParser:
             "stop",
             "deten",
             "detente",
-            "para",
             "parar",
             "cancela",
             "aborta",
             "quieto",
         )
-        if any(self._contains_phrase(normalized, word) for word in stop_words):
+        if any(
+            self._contains_phrase(normalized, word) for word in stop_words
+        ) or self._is_stop_para(normalized):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
