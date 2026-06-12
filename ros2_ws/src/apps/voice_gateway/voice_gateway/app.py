@@ -1414,11 +1414,12 @@ LONG_RUNNING_RUNTIME_ACTIONS = {
 }
 
 
+# Solo prioridad explicita puede saltarse el guard de runtime ocupado.
+# Una orden desconocida NUNCA esquiva el guard (revision 2026-06-12).
 PRIORITY_RUNTIME_ACTIONS = {
     "stop",
     "report_status",
     "emergency_abort_to_safe_zone",
-    "unknown",
 }
 
 
@@ -2597,7 +2598,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         return {
             "version": "2026.06.runtime-policy-v1",
             "long_running_actions": sorted(LONG_RUNNING_RUNTIME_ACTIONS),
-            "priority_actions": sorted(PRIORITY_RUNTIME_ACTIONS - {"unknown"}),
+            "priority_actions": sorted(PRIORITY_RUNTIME_ACTIONS),
             "busy_phases": sorted(BUSY_PHASES),
             "server_guard": (
                 "El gateway rechaza con 409 runtime_busy las ordenes normales "
