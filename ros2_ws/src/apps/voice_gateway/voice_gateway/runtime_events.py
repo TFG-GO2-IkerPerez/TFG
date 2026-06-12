@@ -70,11 +70,12 @@ def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 class RuntimeActionStateStore:
-    def __init__(self, max_events: int = 300) -> None:
+    def __init__(self, max_events: int = 300, on_event=None) -> None:
         self._lock = threading.RLock()
         self._state = default_action_state()
         self._events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self._counter = 0
+        self._on_event = on_event
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -105,7 +106,12 @@ class RuntimeActionStateStore:
             }
             self._state = state
             self._events.append(event)
-            return dict(event)
+        if self._on_event is not None:
+            try:
+                self._on_event(dict(state))
+            except Exception:  # pragma: no cover - el ledger nunca tumba el stream.
+                pass
+        return dict(event)
 
     def events_after(self, last_id: int = 0) -> list[dict[str, Any]]:
         with self._lock:

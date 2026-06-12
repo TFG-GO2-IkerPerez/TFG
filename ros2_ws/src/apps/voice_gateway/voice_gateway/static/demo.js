@@ -461,10 +461,41 @@ function pushCommandTimeline(text, status, reason = "") {
     text: String(text || "").trim() || "(sin texto)",
     status,
     reason: String(reason || ""),
+    local: true,
   });
-  if (commandTimeline.length > 6) {
+  if (commandTimeline.length > 10) {
     commandTimeline.pop();
   }
+  renderCommandTimeline();
+}
+
+const SERVER_QUEUE_STATE_MAP = {
+  executing: "ejecutando",
+  completed: "completada",
+  failed: "fallida",
+  blocked: "bloqueada",
+  canceled: "cancelada",
+  emergency_cleared: "emergencia",
+  rejected_runtime_busy: "rechazada",
+  queued_after_busy: "pendiente",
+  previewed: "pendiente",
+  awaiting_confirmation: "pendiente",
+};
+
+async function refreshServerQueue() {
+  const response = await fetch("/api/hri/queue");
+  const payload = await parseJsonResponse(response);
+  const locals = commandTimeline.filter((entry) => entry.local);
+  commandTimeline.length = 0;
+  locals.slice(0, 3).forEach((entry) => commandTimeline.push(entry));
+  (payload.entries || []).slice(0, 7).forEach((entry) => {
+    commandTimeline.push({
+      text: String(entry.text || ""),
+      status: SERVER_QUEUE_STATE_MAP[String(entry.state)] || String(entry.state),
+      reason: String(entry.reason || ""),
+      local: false,
+    });
+  });
   renderCommandTimeline();
 }
 
@@ -609,16 +640,7 @@ function handleRuntimeStateEvent(state) {
   executionStatus.textContent = `${message} Confirmado por estado ROS real, no por temporizador.`;
   setOperationalState(phase === "emergency_stopped" ? "emergency" : "ready", message);
   updateLiveActionCard(state, phase, label, { terminal: true });
-  const settleMap = {
-    completed: "completada",
-    failed: "fallida",
-    blocked: "bloqueada",
-    canceled: "cancelada",
-    emergency_stopped: "emergencia",
-  };
-  if (settleMap[phase]) {
-    settleRunningTimelineEntry(settleMap[phase], String(state.message || ""));
-  }
+  refreshServerQueue().catch(() => {});
   if (wasTracking && ["completed", "failed", "blocked"].includes(phase)) {
     speakAssistantResponse(message).catch(() => {});
   }
@@ -1878,15 +1900,7 @@ async function executePreview() {
     });
     const payload = await parseJsonResponse(response);
     lastExecutedCommandText = candidateCommandText;
-    if (payload.runtime_feedback?.long_running) {
-      pushCommandTimeline(candidateCommandText, "ejecutando", "Esperando confirmacion del estado ROS real.");
-    } else {
-      pushCommandTimeline(
-        candidateCommandText,
-        "completada",
-        String(payload.execution?.outcome?.message || "Accion inmediata procesada."),
-      );
-    }
+    refreshServerQueue().catch(() => {});
     updateExecution(payload.execution || payload);
     updateDialogueAfterExecution(payload.execution || payload);
     await speakAssistantResponse(lastSpokenResponse);
@@ -1900,7 +1914,7 @@ async function executePreview() {
   } catch (error) {
     if (error.detail?.code === "runtime_busy") {
       pendingCandidateText = candidateCommandText;
-      pushCommandTimeline(candidateCommandText, "rechazada", String(error.detail.reason || "Runtime ocupado."));
+      refreshServerQueue().catch(() => {});
       executionStatus.textContent = `${error.detail.reason} Guardo tu orden y te la ofrezco al terminar.`;
       updateOutcomeBadge("confirm", "espera");
       setOperationalState("executing", "El runtime sigue ocupado; tu orden queda pendiente.");
@@ -1959,7 +1973,6 @@ async function executeImmediateCommand(text) {
 async function executeHardStop() {
   stopCurrentAudio();
   pendingCandidateText = "";
-  settleRunningTimelineEntry("cancelada", "Interrumpida por parada extrema.");
   pushCommandTimeline("PARADA EXTREMA", "emergencia", "Stop directo enviado al runtime.");
   executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
   updateOutcomeBadge("blocked", "parando");
@@ -2303,5 +2316,7 @@ refreshActionAvailability().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
 refreshOperatorLaunchers().catch(() => {});
 refreshRuntimePolicy().catch(() => {});
+refreshServerQueue().catch(() => {});
+window.setInterval(() => refreshServerQueue().catch(() => {}), 12000);
 connectRuntimeEvents();
 initializeSpeechControls();

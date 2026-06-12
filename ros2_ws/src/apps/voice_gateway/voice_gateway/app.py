@@ -27,6 +27,7 @@ from .observability import (
     build_run_id,
     diagnostics_bundle_path,
 )
+from .hri_queue import HriCommandLedger, InvalidTransition
 from .ros_client import RosOrchestratorClient
 from .runtime_events import (
     BUSY_PHASES,
@@ -42,6 +43,10 @@ class TextCommandRequest(BaseModel):
     confirmation_count: int | None = None
     source: str = "text"
     allow_preempt: bool = False
+
+
+class QueueCancelRequest(BaseModel):
+    entry_id: int
 
 
 class PreviewTextRequest(BaseModel):
@@ -2463,7 +2468,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     run_id = build_run_id()
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
     tts_service = TTSService(resolved_settings)
-    runtime_action_store = RuntimeActionStateStore()
+    hri_ledger = HriCommandLedger()
+
+    def _ledger_runtime_hook(state: dict[str, object]) -> None:
+        hri_ledger.settle_from_runtime(state)
+        if state.get("can_accept_normal_command"):
+            hri_ledger.reoffer_after_busy()
+
+    runtime_action_store = RuntimeActionStateStore(on_event=_ledger_runtime_hook)
     runtime_action_monitor = (
         RuntimeActionStateMonitor(runtime_action_store)
         if resolved_settings.use_ros_orchestrator
@@ -2489,6 +2501,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.metrics_store = metrics_store
     app.state.tts_service = tts_service
     app.state.runtime_action_store = runtime_action_store
+    app.state.hri_ledger = hri_ledger
     app.state.runtime_action_monitor = runtime_action_monitor
     app.state.run_id = run_id
     app.state.mode_name = mode_name
@@ -2606,6 +2619,31 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "prioritarias (estado, para, emergencia) pasan siempre."
             ),
         }
+
+    @app.get("/api/hri/queue")
+    async def hri_queue_snapshot() -> dict[str, object]:
+        return {
+            "entries": hri_ledger.snapshot(),
+            "runtime_state": runtime_action_store.snapshot(),
+            "note": (
+                "Cola server-side: registra y correlaciona; NUNCA ejecuta "
+                "por si misma. Reofertas requieren confirmacion humana."
+            ),
+        }
+
+    @app.post("/api/hri/queue/cancel")
+    async def hri_queue_cancel(request: QueueCancelRequest) -> dict[str, object]:
+        try:
+            entry = hri_ledger.cancel(request.entry_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except InvalidTransition as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"canceled": True, "entry": entry}
+
+    @app.post("/api/hri/queue/clear")
+    async def hri_queue_clear() -> dict[str, object]:
+        return {"removed": hri_ledger.clear_settled()}
 
     @app.get("/api/runtime/events-snapshot")
     async def runtime_events_snapshot(last_id: int = 0) -> dict[str, object]:
@@ -3267,7 +3305,36 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 runtime_action_store.snapshot(), guard_action
             )
             if busy_rejection is not None:
+                hri_ledger.record(
+                    command_id=command_id,
+                    text=request.text,
+                    action=guard_action,
+                    source=request.source,
+                    state="rejected_runtime_busy",
+                    reason=str(busy_rejection.get("reason") or ""),
+                )
                 raise HTTPException(status_code=409, detail=busy_rejection)
+
+        def _record_in_ledger(payload_dict: dict[str, object]) -> None:
+            command_data = payload_dict.get("command") or {}
+            outcome_data = payload_dict.get("outcome") or {}
+            if not bool(outcome_data.get("executed")):
+                return
+            action_label = str(_label_value(command_data.get("action")) or "")
+            hri_ledger.record(
+                command_id=command_id,
+                text=request.text,
+                action=action_label,
+                target=str(_label_value(command_data.get("target")) or ""),
+                source=request.source,
+                state=(
+                    "executing"
+                    if action_label in LONG_RUNNING_RUNTIME_ACTIONS
+                    else "completed"
+                ),
+                reason=str(outcome_data.get("message") or ""),
+            )
+
         if ros_client is not None:
             try:
                 execution_started_at = perf_counter()
@@ -3336,6 +3403,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 error_code=None,
                 durations=durations,
             )
+            _record_in_ledger(payload)
             return payload
 
         parsing_started_at = perf_counter()
@@ -3387,6 +3455,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             error_code=None,
             durations=durations,
         )
+        _record_in_ledger(payload)
         return payload
 
     @app.post("/api/emergency-stop")

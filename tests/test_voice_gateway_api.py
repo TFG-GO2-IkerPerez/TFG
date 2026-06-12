@@ -1843,7 +1843,8 @@ def test_demo_ui_has_command_queue_and_duplex_indicator() -> None:
     assert "function setDuplexState(state)" in demo_js
     assert "function pushCommandTimeline(" in demo_js
     assert "function maybeHandleShortReply(" in demo_js
-    assert 'settleRunningTimelineEntry("cancelada", "Interrumpida por parada extrema.")' in demo_js
+    assert "async function refreshServerQueue()" in demo_js
+    assert 'fetch("/api/hri/queue")' in demo_js
     assert '.command-timeline li[data-status="ejecutando"]' in demo_css
     # Cancelar por voz descarta SOLO el candidato; nunca limpia el guard ROS.
     assert "function discardCandidate()" in demo_js
