@@ -1719,6 +1719,86 @@ def test_demo_ui_uses_soft_runtime_guard_for_long_actions() -> None:
     assert 'blockIfRuntimeActionInProgress("orden por microfono", "microfono")' not in demo_js
 
 
+def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    store = client.app.state.runtime_action_store
+    store.update(
+        {
+            "phase": "navigating",
+            "action": "go_to_pose",
+            "goal_label": "inspection_station",
+        }
+    )
+
+    blocked = client.post(
+        "/api/text-command",
+        json={"text": "robot, avanza medio metro", "auto_confirm": True},
+    )
+    status_ok = client.post(
+        "/api/text-command",
+        json={"text": "robot, estado", "auto_confirm": True},
+    )
+    stop_ok = client.post(
+        "/api/text-command",
+        json={"text": "robot para", "auto_confirm": True},
+    )
+
+    assert blocked.status_code == 409
+    detail = blocked.json()["detail"]
+    assert detail["code"] == "runtime_busy"
+    assert detail["current_action"] == "go_to_pose"
+    assert "allowed_priority_commands" in detail
+    assert status_ok.status_code == 200
+    assert stop_ok.status_code == 200
+
+    store.update({"phase": "completed", "action": "go_to_pose"})
+    released = client.post(
+        "/api/text-command",
+        json={"text": "robot, avanza medio metro", "auto_confirm": True},
+    )
+    assert released.status_code == 200
+
+
+def test_runtime_policy_endpoint_aligns_ui_and_server(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime/policy")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "go_to_pose" in payload["long_running_actions"]
+    assert "stop" in payload["priority_actions"]
+    assert "navigating" in payload["busy_phases"]
+
+
+def test_gateway_cors_is_restricted_by_default() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    app_source = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/app.py"
+    ).read_text(encoding="utf-8")
+
+    assert 'allow_origins=["*"]' not in app_source
+    assert "resolved_settings.allowed_origins" in app_source
+
+    default_origins = get_settings().allowed_origins
+    assert "http://127.0.0.1:8010" in default_origins
+    assert "*" not in default_origins
+
+
+def test_demo_ui_consumes_runtime_events_with_pending_candidate() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root
+        / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+
+    assert 'new EventSource("/api/runtime/events")' in demo_js
+    assert "function handleRuntimeStateEvent(state)" in demo_js
+    assert "function restorePendingCandidateIfAny()" in demo_js
+    assert "function requestsStopWithPara(normalized)" in demo_js
+    assert "Confirmado por estado ROS real, no por temporizador." in demo_js
+
+
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
     settings = replace(
         get_settings(),

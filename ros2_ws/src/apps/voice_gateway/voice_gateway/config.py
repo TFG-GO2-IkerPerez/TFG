@@ -38,6 +38,17 @@ class GatewaySettings:
     piper_noise_scale: float
     piper_noise_w: float
     piper_timeout_seconds: float
+    allowed_origins: tuple[str, ...] = (
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8010",
+        "http://localhost:8010",
+    )
+
+
+def _parse_allowed_origins(raw: str) -> tuple[str, ...]:
+    origins = tuple(origin.strip() for origin in raw.split(",") if origin.strip())
+    return origins or GatewaySettings.allowed_origins
 
 
 def get_settings() -> GatewaySettings:
@@ -136,5 +147,11 @@ def get_settings() -> GatewaySettings:
         piper_noise_w=float(os.getenv("VOICE_GATEWAY_PIPER_NOISE_W", "0.8")),
         piper_timeout_seconds=float(
             os.getenv("VOICE_GATEWAY_PIPER_TIMEOUT_SECONDS", "12")
+        ),
+        allowed_origins=_parse_allowed_origins(
+            os.getenv(
+                "VOICE_GATEWAY_ALLOWED_ORIGINS",
+                ",".join(GatewaySettings.allowed_origins),
+            )
         ),
     )

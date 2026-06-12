@@ -28,7 +28,11 @@ from .observability import (
     diagnostics_bundle_path,
 )
 from .ros_client import RosOrchestratorClient
-from .runtime_events import RuntimeActionStateMonitor, RuntimeActionStateStore
+from .runtime_events import (
+    BUSY_PHASES,
+    RuntimeActionStateMonitor,
+    RuntimeActionStateStore,
+)
 from .tts import TTSService
 
 
@@ -1409,6 +1413,47 @@ LONG_RUNNING_RUNTIME_ACTIONS = {
 }
 
 
+PRIORITY_RUNTIME_ACTIONS = {
+    "stop",
+    "report_status",
+    "emergency_abort_to_safe_zone",
+    "unknown",
+}
+
+
+def _runtime_busy_rejection(
+    state: dict[str, object], action: str
+) -> dict[str, object] | None:
+    if not state.get("available"):
+        return None
+    if state.get("can_accept_normal_command", True):
+        return None
+    if action in PRIORITY_RUNTIME_ACTIONS:
+        return None
+    current_action = str(state.get("action") or "accion en curso")
+    phase = str(state.get("phase") or "busy")
+    goal_label = state.get("goal_label")
+    target = f" hacia {goal_label}" if goal_label else ""
+    return {
+        "code": "runtime_busy",
+        "reason": (
+            f"El runtime sigue ocupado con {current_action}{target} "
+            f"(fase {phase}). No acepto otra orden normal para no "
+            "cancelar la tarea activa."
+        ),
+        "current_action": current_action,
+        "phase": phase,
+        "goal_label": goal_label,
+        "allowed_priority_commands": list(
+            state.get("allowed_priority_commands") or []
+        ),
+        "retry_hint": (
+            "Espera al evento completed/failed/blocked en /api/runtime/events "
+            "o usa una orden prioritaria: estado, para o emergencia."
+        ),
+    }
+
+
 def _runtime_feedback_for_execution(
     execution_payload: dict[str, object]
 ) -> dict[str, object]:
@@ -2399,10 +2444,11 @@ def _label_value(value: object | None) -> str | None:
 def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
     app = FastAPI(title="TFG Voice Gateway", version="0.1.0")
+    allowed_origins = list(resolved_settings.allowed_origins)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
+        allow_origins=allowed_origins,
+        allow_credentials="*" not in allowed_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -2529,6 +2575,20 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 await asyncio.sleep(0.5)
 
         return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.get("/api/runtime/policy")
+    async def runtime_policy() -> dict[str, object]:
+        return {
+            "version": "2026.06.runtime-policy-v1",
+            "long_running_actions": sorted(LONG_RUNNING_RUNTIME_ACTIONS),
+            "priority_actions": sorted(PRIORITY_RUNTIME_ACTIONS - {"unknown"}),
+            "busy_phases": sorted(BUSY_PHASES),
+            "server_guard": (
+                "El gateway rechaza con 409 runtime_busy las ordenes normales "
+                "mientras el estado runtime real este ocupado; las ordenes "
+                "prioritarias (estado, para, emergencia) pasan siempre."
+            ),
+        }
 
     @app.get("/api/runtime/events-snapshot")
     async def runtime_events_snapshot(last_id: int = 0) -> dict[str, object]:
@@ -3181,6 +3241,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
         command_id = build_command_id()
         total_started_at = perf_counter()
+        guard_action = str(
+            _label_value(parser.parse(request.text, source=request.source).action)
+            or ""
+        )
+        busy_rejection = _runtime_busy_rejection(
+            runtime_action_store.snapshot(), guard_action
+        )
+        if busy_rejection is not None:
+            raise HTTPException(status_code=409, detail=busy_rejection)
         if ros_client is not None:
             try:
                 execution_started_at = perf_counter()

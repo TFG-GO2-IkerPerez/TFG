@@ -66,6 +66,8 @@ let currentServerAudio = null;
 let presentationModeEnabled = localStorage.getItem("tfgPresentationMode") === "true";
 let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
 let runtimeActionInProgress = null;
+let runtimeEventsSource = null;
+let pendingCandidateText = "";
 
 const longRunningActionNames = new Set([
   "move_forward",
@@ -170,7 +172,15 @@ function formatToken(value) {
 async function parseJsonResponse(response) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+    const detail = payload.detail;
+    if (detail && typeof detail === "object") {
+      const error = new Error(
+        detail.reason || detail.code || `HTTP ${response.status}`
+      );
+      error.detail = detail;
+      throw error;
+    }
+    throw new Error(detail || payload.error || `HTTP ${response.status}`);
   }
   return payload;
 }
@@ -200,29 +210,64 @@ function normalizeCommandText(text) {
     .trim();
 }
 
+const PRIORITY_WHILE_RUNNING_PHRASES = [
+  "stop",
+  "detente",
+  "deten",
+  "emergencia",
+  "aborta",
+  "abort",
+  "estado",
+  "status",
+  "cancela",
+  "cancel",
+  "interrumpe",
+  "interrumpir",
+  "cambia",
+  "cambio",
+  "nuevo objetivo",
+  "otra tarea",
+];
+
+function containsWholePhrase(normalized, phrase) {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|\\s)${escaped}($|\\s)`).test(normalized);
+}
+
+function requestsStopWithPara(normalized) {
+  // "para" imperativo (STOP) vs preposicional ("gira para la derecha").
+  const directional = new Set([
+    "adelante", "delante", "atras", "detras", "alla", "alli", "arriba", "abajo",
+  ]);
+  const articleTargets = new Set(["derecha", "izquierda", "frente"]);
+  const tokens = normalized.split(" ");
+  return tokens.some((token, index) => {
+    if (token !== "para") {
+      return false;
+    }
+    const follower = tokens[index + 1] || "";
+    const second = tokens[index + 2] || "";
+    if (directional.has(follower)) {
+      return false;
+    }
+    if ((follower === "la" || follower === "el") && articleTargets.has(second)) {
+      return false;
+    }
+    return true;
+  });
+}
+
 function isPriorityWhileRunning(text) {
   const normalized = normalizeCommandText(text);
   if (!normalized) {
     return false;
   }
-  return [
-    "para",
-    "stop",
-    "detente",
-    "emergencia",
-    "aborta",
-    "abort",
-    "estado",
-    "status",
-    "cancela",
-    "cancel",
-    "interrumpe",
-    "interrumpir",
-    "cambia",
-    "cambio",
-    "nuevo objetivo",
-    "otra tarea",
-  ].some((word) => normalized.includes(word));
+  if (requestsStopWithPara(normalized)) {
+    return true;
+  }
+  return PRIORITY_WHILE_RUNNING_PHRASES.some((phrase) =>
+    containsWholePhrase(normalized, phrase)
+  );
 }
 
 function runtimeGuardMs(action) {
@@ -309,9 +354,111 @@ function blockIfRuntimeActionInProgress(text, channel = "orden") {
     `Hay una tarea en curso (${label}). Espera a verla terminar en Gazebo/RViz o usa parada, estado o interrumpe.`
   );
   recordingStatus.textContent = `Bloqueada ${channel}: ${label} sigue en curso (~${remainingSeconds}s de guard). Di "estado", "para" o "interrumpe y ..." para priorizar.`;
-  executionStatus.textContent = `No envio otra orden normal para no cancelar la tarea activa: ${label}.`;
+  pendingCandidateText = String(text || "").trim();
+  executionStatus.textContent = `No envio otra orden normal para no cancelar la tarea activa: ${label}. Guardo tu orden y te la ofrezco al terminar.`;
   executeButton.disabled = true;
   return true;
+}
+
+const BUSY_RUNTIME_PHASES = new Set([
+  "accepted", "dispatching", "navigating", "dwell", "preempting",
+]);
+const TERMINAL_RUNTIME_PHASES = new Set([
+  "completed", "failed", "blocked", "canceled", "emergency_stopped", "idle",
+]);
+
+const runtimePhaseMessages = {
+  completed: (label) => `He terminado: ${label}. Puedes enviar la siguiente orden.`,
+  failed: (label) => `La accion ${label} ha fallado segun el runtime ROS. Revisa el estado antes de continuar.`,
+  blocked: (label) => `La accion ${label} quedo bloqueada por seguridad.`,
+  canceled: (label) => `La accion ${label} fue cancelada.`,
+  emergency_stopped: () => "Parada de emergencia confirmada por el runtime.",
+  idle: (label) => `Runtime libre de nuevo tras ${label}.`,
+};
+
+function restorePendingCandidateIfAny() {
+  if (!pendingCandidateText) {
+    return;
+  }
+  textField.value = pendingCandidateText;
+  recordingStatus.textContent = `Orden pendiente recuperada: "${pendingCandidateText}". Previsualiza y confirma para ejecutarla.`;
+  pendingCandidateText = "";
+}
+
+function handleRuntimeStateEvent(state) {
+  if (!state || !state.available) {
+    return;
+  }
+  const phase = String(state.phase || "");
+  const action = String(state.action || "");
+  if (BUSY_RUNTIME_PHASES.has(phase)) {
+    const label = runtimeActionLabel(action);
+    if (!runtimeActionInProgress || runtimeActionInProgress.action !== action) {
+      runtimeActionInProgress = {
+        action,
+        label,
+        startedAt: Date.now(),
+        guardUntil: Date.now() + runtimeGuardMs(action),
+      };
+    } else {
+      runtimeActionInProgress.guardUntil = Date.now() + runtimeGuardMs(action);
+    }
+    setOperationalState("executing", `Estado ROS real: ${label} en fase ${formatToken(phase)}.`);
+    return;
+  }
+  if (!TERMINAL_RUNTIME_PHASES.has(phase)) {
+    return;
+  }
+  if (!runtimeActionInProgress && phase === "idle") {
+    return;
+  }
+  const label = runtimeActionInProgress?.label || runtimeActionLabel(action);
+  const wasTracking = Boolean(runtimeActionInProgress);
+  runtimeActionInProgress = null;
+  setBusy(false);
+  const buildMessage = runtimePhaseMessages[phase]
+    || ((fallbackLabel) => `Estado runtime: ${formatToken(phase)} (${fallbackLabel}).`);
+  const message = buildMessage(label);
+  executionStatus.textContent = `${message} Confirmado por estado ROS real, no por temporizador.`;
+  setOperationalState(phase === "emergency_stopped" ? "emergency" : "ready", message);
+  if (wasTracking && ["completed", "failed", "blocked"].includes(phase)) {
+    speakAssistantResponse(message).catch(() => {});
+  }
+  restorePendingCandidateIfAny();
+}
+
+function connectRuntimeEvents() {
+  if (!window.EventSource || runtimeEventsSource) {
+    return;
+  }
+  try {
+    runtimeEventsSource = new EventSource("/api/runtime/events");
+  } catch {
+    runtimeEventsSource = null;
+    return;
+  }
+  runtimeEventsSource.onmessage = (event) => {
+    let payload = null;
+    try {
+      payload = JSON.parse(event.data || "{}");
+    } catch {
+      return;
+    }
+    handleRuntimeStateEvent(payload?.state || null);
+  };
+  runtimeEventsSource.onerror = () => {
+    runtimeEventsSource?.close();
+    runtimeEventsSource = null;
+    window.setTimeout(connectRuntimeEvents, 5000);
+  };
+}
+
+async function refreshRuntimePolicy() {
+  const response = await fetch("/api/runtime/policy");
+  const payload = await parseJsonResponse(response);
+  (payload.long_running_actions || []).forEach((action) => {
+    longRunningActionNames.add(String(action));
+  });
 }
 
 function setStage(stage) {
@@ -1869,4 +2016,6 @@ refreshAssistantCapabilities().catch(() => {});
 refreshActionAvailability().catch(() => {});
 refreshDialoguePlaybooks().catch(() => {});
 refreshOperatorLaunchers().catch(() => {});
+refreshRuntimePolicy().catch(() => {});
+connectRuntimeEvents();
 initializeSpeechControls();
