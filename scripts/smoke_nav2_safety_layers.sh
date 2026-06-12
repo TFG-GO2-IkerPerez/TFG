@@ -14,8 +14,10 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
+export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
+export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
 
-echo "[TFG] Smoke capas de seguridad Nav2"
+echo "[TFG] Smoke capas de seguridad Nav2 (ROS_DOMAIN_ID=$ROS_DOMAIN_ID)"
 
 # Un daemon de ros2 CLI rancio (de una sesion previa con otro entorno)
 # devuelve un grafo viejo: reiniciarlo garantiza descubrimiento real.
