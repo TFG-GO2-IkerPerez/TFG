@@ -130,9 +130,11 @@ require_topic_type() {
 
 record_stress_bag() {
   local bag_dir="$repo_root/var/rosbags/$(date '+%Y%m%d-%H%M%S')-stress"
+  local storage="${TFG_ROSBAG_STORAGE:-mcap}"
   mkdir -p "$(dirname "$bag_dir")"
   timeout --foreground -s INT 7 ros2 bag record \
     -o "$bag_dir" \
+    --storage "$storage" \
     /odom \
     /cmd_vel \
     /tfg/sim_demo/status \
@@ -141,13 +143,28 @@ record_stress_bag() {
     /tfg/sim_demo/external_camera/image_raw \
     /tfg/sim_demo/d1_mock/joint_states \
     >/tmp/tfg_stress_rosbag.log 2>&1 || true
+  if [[ ! -d "$bag_dir" && "$storage" != "sqlite3" ]]; then
+    echo "[WARN] Storage '$storage' no disponible; reintento con sqlite3." >&2
+    storage="sqlite3"
+    timeout --foreground -s INT 7 ros2 bag record \
+      -o "$bag_dir" \
+      --storage "$storage" \
+      /odom \
+      /cmd_vel \
+      /tfg/sim_demo/status \
+      /tfg/sim_demo/scene \
+      /tfg/sim_demo/front_camera/image_raw \
+      /tfg/sim_demo/external_camera/image_raw \
+      /tfg/sim_demo/d1_mock/joint_states \
+      >/tmp/tfg_stress_rosbag.log 2>&1 || true
+  fi
   if [[ ! -d "$bag_dir" ]]; then
     cat /tmp/tfg_stress_rosbag.log >&2 || true
     echo "[FAIL] rosbag2 no creo la grabacion de stress." >&2
     exit 1
   fi
   ros2 bag info "$bag_dir" >/dev/null
-  echo "[PASS] rosbag2 stress grabado: $bag_dir"
+  echo "[PASS] rosbag2 stress grabado ($storage): $bag_dir"
 }
 
 echo "[TFG] Smoke stress voz/Nav2/geofence/preempcion"

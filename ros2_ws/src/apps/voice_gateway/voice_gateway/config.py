@@ -17,6 +17,8 @@ class GatewaySettings:
     faster_whisper_compute_type: str
     faster_whisper_initial_prompt: str
     faster_whisper_vad_filter: bool
+    faster_whisper_vad_min_silence_ms: int
+    faster_whisper_vad_speech_pad_ms: int
     faster_whisper_beam_size: int
     vosk_model_path: str
     vosk_sample_rate_hz: int
@@ -79,6 +81,12 @@ def get_settings() -> GatewaySettings:
             ),
         ),
         faster_whisper_vad_filter=faster_whisper_vad_filter,
+        faster_whisper_vad_min_silence_ms=int(
+            os.getenv("VOICE_GATEWAY_FASTER_WHISPER_VAD_MIN_SILENCE_MS", "350")
+        ),
+        faster_whisper_vad_speech_pad_ms=int(
+            os.getenv("VOICE_GATEWAY_FASTER_WHISPER_VAD_SPEECH_PAD_MS", "280")
+        ),
         faster_whisper_beam_size=int(
             os.getenv("VOICE_GATEWAY_FASTER_WHISPER_BEAM_SIZE", "5")
         ),

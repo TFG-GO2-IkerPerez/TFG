@@ -139,6 +139,18 @@ class FasterWhisperTranscriber(BaseTranscriber):
                 language=self.settings.language,
                 beam_size=self.settings.faster_whisper_beam_size,
                 vad_filter=self.settings.faster_whisper_vad_filter,
+                vad_parameters=(
+                    {
+                        "min_silence_duration_ms": (
+                            self.settings.faster_whisper_vad_min_silence_ms
+                        ),
+                        "speech_pad_ms": (
+                            self.settings.faster_whisper_vad_speech_pad_ms
+                        ),
+                    }
+                    if self.settings.faster_whisper_vad_filter
+                    else None
+                ),
                 condition_on_previous_text=False,
                 initial_prompt=self.settings.faster_whisper_initial_prompt or None,
             )
