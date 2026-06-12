@@ -55,6 +55,11 @@ const liveActionSummary = document.getElementById("live-action-summary");
 const liveActionGoal = document.getElementById("live-action-goal");
 const liveActionElapsed = document.getElementById("live-action-elapsed");
 const liveActionSuggestions = document.getElementById("live-action-suggestions");
+const duplexIndicator = document.getElementById("duplex-indicator");
+const duplexLabel = document.getElementById("duplex-label");
+const commandTimelineCard = document.getElementById("command-timeline-card");
+const commandTimelineList = document.getElementById("command-timeline");
+const commandTimelineClear = document.getElementById("command-timeline-clear");
 const actionAvailabilityList = document.getElementById("action-availability-list");
 const exampleButtons = Array.from(document.querySelectorAll("[data-command]"));
 
@@ -362,6 +367,7 @@ function blockIfRuntimeActionInProgress(text, channel = "orden") {
   );
   recordingStatus.textContent = `Bloqueada ${channel}: ${label} sigue en curso (~${remainingSeconds}s de guard). Di "estado", "para" o "interrumpe y ..." para priorizar.`;
   pendingCandidateText = String(text || "").trim();
+  pushCommandTimeline(pendingCandidateText, "pendiente", `Runtime ocupado con ${label}; se reofertara al terminar.`);
   executionStatus.textContent = `No envio otra orden normal para no cancelar la tarea activa: ${label}. Guardo tu orden y te la ofrezco al terminar.`;
   executeButton.disabled = true;
   return true;
@@ -395,6 +401,98 @@ const SUGGESTION_PHRASES = {
 
 let liveActionStartedAt = null;
 let liveActionTicker = null;
+let lastPreviewedText = "";
+let lastPreviewAt = 0;
+const commandTimeline = [];
+
+const DUPLEX_LABELS = {
+  ready: "Listo para escuchar",
+  listening: "Escuchando",
+  speaking: "Robot hablando",
+};
+
+function setDuplexState(state) {
+  if (!duplexIndicator) {
+    return;
+  }
+  duplexIndicator.dataset.duplex = state;
+  duplexLabel.textContent = DUPLEX_LABELS[state] || DUPLEX_LABELS.ready;
+}
+
+const TIMELINE_STATUS_LABELS = {
+  ejecutando: "Ejecutando",
+  pendiente: "Pendiente",
+  completada: "Completada",
+  fallida: "Fallida",
+  bloqueada: "Bloqueada",
+  rechazada: "Rechazada",
+  cancelada: "Cancelada",
+  emergencia: "Emergencia",
+};
+
+function renderCommandTimeline() {
+  if (!commandTimelineList) {
+    return;
+  }
+  commandTimelineCard.hidden = commandTimeline.length === 0;
+  commandTimelineList.replaceChildren();
+  commandTimeline.forEach((entry) => {
+    const item = document.createElement("li");
+    item.dataset.status = entry.status;
+    const status = document.createElement("span");
+    status.className = "timeline-status";
+    status.textContent = TIMELINE_STATUS_LABELS[entry.status] || entry.status;
+    const body = document.createElement("span");
+    body.className = "timeline-text";
+    body.textContent = entry.text;
+    if (entry.reason) {
+      const reason = document.createElement("span");
+      reason.className = "timeline-reason";
+      reason.textContent = entry.reason;
+      body.appendChild(reason);
+    }
+    item.append(status, body);
+    commandTimelineList.appendChild(item);
+  });
+}
+
+function pushCommandTimeline(text, status, reason = "") {
+  commandTimeline.unshift({
+    text: String(text || "").trim() || "(sin texto)",
+    status,
+    reason: String(reason || ""),
+  });
+  if (commandTimeline.length > 6) {
+    commandTimeline.pop();
+  }
+  renderCommandTimeline();
+}
+
+function settleRunningTimelineEntry(status, reason = "") {
+  const running = commandTimeline.find((entry) => entry.status === "ejecutando");
+  if (!running) {
+    return;
+  }
+  running.status = status;
+  running.reason = String(reason || "");
+  renderCommandTimeline();
+}
+
+function settlePendingTimelineEntry(reason) {
+  const pending = commandTimeline.find((entry) => entry.status === "pendiente");
+  if (!pending) {
+    return;
+  }
+  pending.reason = String(reason || "");
+  renderCommandTimeline();
+}
+
+if (commandTimelineClear) {
+  commandTimelineClear.addEventListener("click", () => {
+    commandTimeline.length = 0;
+    renderCommandTimeline();
+  });
+}
 
 function ensureLiveActionTicker() {
   if (liveActionTicker) {
@@ -468,6 +566,7 @@ function restorePendingCandidateIfAny() {
   }
   textField.value = pendingCandidateText;
   recordingStatus.textContent = `Orden pendiente recuperada: "${pendingCandidateText}". Previsualiza y confirma para ejecutarla.`;
+  settlePendingTimelineEntry("Recuperada en la caja de texto; previsualiza y confirma para ejecutarla.");
   pendingCandidateText = "";
 }
 
@@ -510,6 +609,16 @@ function handleRuntimeStateEvent(state) {
   executionStatus.textContent = `${message} Confirmado por estado ROS real, no por temporizador.`;
   setOperationalState(phase === "emergency_stopped" ? "emergency" : "ready", message);
   updateLiveActionCard(state, phase, label, { terminal: true });
+  const settleMap = {
+    completed: "completada",
+    failed: "fallida",
+    blocked: "bloqueada",
+    canceled: "cancelada",
+    emergency_stopped: "emergencia",
+  };
+  if (settleMap[phase]) {
+    settleRunningTimelineEntry(settleMap[phase], String(state.message || ""));
+  }
   if (wasTracking && ["completed", "failed", "blocked"].includes(phase)) {
     speakAssistantResponse(message).catch(() => {});
   }
@@ -675,23 +784,9 @@ function stopCurrentAudio() {
   if (speechSynthesisAvailable()) {
     window.speechSynthesis.cancel();
   }
+  setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
 }
 
-function speakWithBrowserTts(clean) {
-  if (!speechSynthesisAvailable()) {
-    updateSpeechStatus("TTS navegador no disponible en este navegador.");
-    return;
-  }
-  stopCurrentAudio();
-  const utterance = new SpeechSynthesisUtterance(clean);
-  utterance.lang = "es-ES";
-  utterance.rate = 0.96;
-  utterance.pitch = 1;
-  utterance.onstart = () => updateSpeechStatus("Hablando respuesta del asistente...");
-  utterance.onend = () => updateSpeechStatus("Respuesta hablada finalizada.");
-  utterance.onerror = () => updateSpeechStatus("No se pudo reproducir la respuesta hablada.");
-  window.speechSynthesis.speak(utterance);
-}
 
 async function speakAssistantResponse(text, options = {}) {
   const clean = String(text || "").trim();
@@ -720,10 +815,17 @@ async function speakAssistantResponse(text, options = {}) {
       if (payload.audio_url) {
         stopCurrentAudio();
         currentServerAudio = new Audio(payload.audio_url);
-        currentServerAudio.onplay = () => updateSpeechStatus("Hablando con Piper local...");
-        currentServerAudio.onended = () => updateSpeechStatus("Respuesta Piper finalizada.");
+        currentServerAudio.onplay = () => {
+          updateSpeechStatus("Hablando con Piper local...");
+          setDuplexState("speaking");
+        };
+        currentServerAudio.onended = () => {
+          updateSpeechStatus("Respuesta Piper finalizada.");
+          setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
+        };
         currentServerAudio.onerror = () => {
           updateSpeechStatus("Fallo reproduciendo Piper. No se activa voz del navegador.");
+          setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
         };
         await currentServerAudio.play();
         return;
@@ -1624,6 +1726,33 @@ function updateExecution(payload) {
   }
 }
 
+function maybeHandleShortReply(clean) {
+  const normalized = normalizeCommandText(clean);
+  const confirmWords = /^(si|vale|dale|ok|okey|confirmo|confirmar|adelante|hazlo)$/;
+  const cancelWords = /^(no|cancela|cancelar|dejalo|olvidalo|nada)$/;
+  if (confirmWords.test(normalized)) {
+    const ready = Boolean(
+      dialoguePreviewPayload?.execution_ready
+      && dialoguePreviewPayload?.candidate_command_text
+      && !executeButton.disabled
+    );
+    if (ready) {
+      recordingStatus.textContent = "Confirmacion por voz aceptada. Ejecutando la orden previsualizada.";
+      executePreview();
+    } else {
+      recordingStatus.textContent = "No hay ninguna orden previsualizada que confirmar. Dime que quieres que haga.";
+    }
+    return true;
+  }
+  if (cancelWords.test(normalized)) {
+    pendingCandidateText = "";
+    discardCandidate();
+    recordingStatus.textContent = "Orden descartada. Puedes pedirme otra cosa cuando quieras.";
+    return true;
+  }
+  return false;
+}
+
 function resolveRepeatRequest(clean) {
   const normalized = normalizeCommandText(clean);
   if (!/(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(normalized)) {
@@ -1643,7 +1772,16 @@ async function previewText(text) {
   if (!clean || busy) {
     return;
   }
+  if (maybeHandleShortReply(clean)) {
+    return;
+  }
   clean = resolveRepeatRequest(clean);
+  if (clean === lastPreviewedText && Date.now() - lastPreviewAt < 2500) {
+    recordingStatus.textContent = "Ya estoy procesando esa misma orden. Dame un segundo.";
+    return;
+  }
+  lastPreviewedText = clean;
+  lastPreviewAt = Date.now();
   if (blockIfRuntimeActionInProgress(clean, "orden escrita")) {
     return;
   }
@@ -1694,6 +1832,9 @@ async function previewAudio(blob) {
     });
     const payload = await parseJsonResponse(response);
     const transcript = payload.transcription?.transcript || "";
+    if (maybeHandleShortReply(transcript)) {
+      return;
+    }
     if (blockIfRuntimeActionInProgress(transcript, "orden de voz")) {
       updatePreview(payload);
       return;
@@ -1737,6 +1878,15 @@ async function executePreview() {
     });
     const payload = await parseJsonResponse(response);
     lastExecutedCommandText = candidateCommandText;
+    if (payload.runtime_feedback?.long_running) {
+      pushCommandTimeline(candidateCommandText, "ejecutando", "Esperando confirmacion del estado ROS real.");
+    } else {
+      pushCommandTimeline(
+        candidateCommandText,
+        "completada",
+        String(payload.execution?.outcome?.message || "Accion inmediata procesada."),
+      );
+    }
     updateExecution(payload.execution || payload);
     updateDialogueAfterExecution(payload.execution || payload);
     await speakAssistantResponse(lastSpokenResponse);
@@ -1748,9 +1898,17 @@ async function executePreview() {
     await refreshActivity();
     await refreshEnvironment();
   } catch (error) {
-    executionStatus.textContent = `Error ejecucion: ${error.message}`;
-    updateOutcomeBadge("blocked", "error");
-    setOperationalState("blocked", `El runtime no pudo completar la ejecucion: ${error.message}`);
+    if (error.detail?.code === "runtime_busy") {
+      pendingCandidateText = candidateCommandText;
+      pushCommandTimeline(candidateCommandText, "rechazada", String(error.detail.reason || "Runtime ocupado."));
+      executionStatus.textContent = `${error.detail.reason} Guardo tu orden y te la ofrezco al terminar.`;
+      updateOutcomeBadge("confirm", "espera");
+      setOperationalState("executing", "El runtime sigue ocupado; tu orden queda pendiente.");
+    } else {
+      executionStatus.textContent = `Error ejecucion: ${error.message}`;
+      updateOutcomeBadge("blocked", "error");
+      setOperationalState("blocked", `El runtime no pudo completar la ejecucion: ${error.message}`);
+    }
   } finally {
     setBusy(false);
   }
@@ -1801,6 +1959,8 @@ async function executeImmediateCommand(text) {
 async function executeHardStop() {
   stopCurrentAudio();
   pendingCandidateText = "";
+  settleRunningTimelineEntry("cancelada", "Interrumpida por parada extrema.");
+  pushCommandTimeline("PARADA EXTREMA", "emergencia", "Stop directo enviado al runtime.");
   executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
   updateOutcomeBadge("blocked", "parando");
   setOperationalState("emergency");
@@ -1998,6 +2158,7 @@ async function startRecording() {
       recordButton.classList.add("is-recording");
       recordingStatus.textContent = "Grabando... suelta para previsualizar.";
       setOperationalState("listening");
+      setDuplexState("listening");
     }
   } catch (error) {
     recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
@@ -2009,13 +2170,15 @@ function stopRecording() {
   if (mediaRecorder && mediaRecorder.state === "recording") {
     setOperationalState("interpreting", "Audio capturado. Preparando transcripcion y validacion segura.");
     mediaRecorder.stop();
+    setDuplexState("ready");
   }
 }
 
-function clearPreview() {
+function discardCandidate() {
+  // Descarta SOLO el candidato previsualizado. Nunca toca el guard de
+  // accion ROS: cancelar una previsualizacion no cancela una navegacion.
   previewPayload = null;
   dialoguePreviewPayload = null;
-  clearRuntimeAction("manual");
   transcriptValue.textContent = "Sin entrada.";
   intentValue.textContent = "-";
   paramsValue.textContent = "-";
@@ -2034,10 +2197,22 @@ function clearPreview() {
     dialogueOptionsValue.textContent = "-";
   }
   payloadValue.textContent = "Sin datos todavia.";
-  executionStatus.textContent = "Cuando ejecutes, mira RViz/Gazebo: el adaptador HRI publica en Nav2 o /cmd_vel.";
   updateOutcomeBadge("", "esperando");
-  setOperationalState("ready");
   executeButton.disabled = true;
+  if (runtimeActionInProgress) {
+    setOperationalState(
+      "executing",
+      `Candidato descartado. Sigue activa la tarea: ${runtimeActionInProgress.label}.`
+    );
+  } else {
+    executionStatus.textContent = "Cuando ejecutes, mira RViz/Gazebo: el adaptador HRI publica en Nav2 o /cmd_vel.";
+    setOperationalState("ready");
+  }
+}
+
+function clearPreview() {
+  clearRuntimeAction("manual");
+  discardCandidate();
 }
 
 textForm.addEventListener("submit", async (event) => {

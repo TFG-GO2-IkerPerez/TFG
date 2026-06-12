@@ -1743,11 +1743,19 @@ def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
         json={"text": "robot para", "auto_confirm": True},
     )
 
+    unknown_blocked = client.post(
+        "/api/text-command",
+        json={"text": "xyzzy galimatias sin sentido", "auto_confirm": True},
+    )
+
     assert blocked.status_code == 409
     detail = blocked.json()["detail"]
     assert detail["code"] == "runtime_busy"
     assert detail["current_action"] == "go_to_pose"
     assert "allowed_priority_commands" in detail
+    # Una orden desconocida tampoco esquiva el guard de runtime ocupado.
+    assert unknown_blocked.status_code == 409
+    assert unknown_blocked.json()["detail"]["code"] == "runtime_busy"
     assert status_ok.status_code == 200
     assert stop_ok.status_code == 200
 
@@ -1821,6 +1829,32 @@ def test_demo_ui_shows_live_action_card() -> None:
     assert "function updateLiveActionCard(state, phase, label" in demo_js
     assert "renderLiveActionSuggestions(state.suggested_next_actions)" in demo_js
     assert ".live-action-card" in demo_css
+
+
+def test_demo_ui_has_command_queue_and_duplex_indicator() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    static_dir = repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static"
+    demo_html = (static_dir / "demo.html").read_text(encoding="utf-8")
+    demo_js = (static_dir / "demo.js").read_text(encoding="utf-8")
+    demo_css = (static_dir / "demo.css").read_text(encoding="utf-8")
+
+    assert 'id="duplex-indicator"' in demo_html
+    assert 'id="command-timeline"' in demo_html
+    assert "function setDuplexState(state)" in demo_js
+    assert "function pushCommandTimeline(" in demo_js
+    assert "function maybeHandleShortReply(" in demo_js
+    assert 'settleRunningTimelineEntry("cancelada", "Interrumpida por parada extrema.")' in demo_js
+    assert '.command-timeline li[data-status="ejecutando"]' in demo_css
+    # Cancelar por voz descarta SOLO el candidato; nunca limpia el guard ROS.
+    assert "function discardCandidate()" in demo_js
+    cancel_branch = demo_js.split("if (cancelWords.test(normalized))", 1)[1].split(
+        "return true;", 1
+    )[0]
+    assert "discardCandidate();" in cancel_branch
+    assert "clearPreview" not in cancel_branch
+    assert "clearRuntimeAction" not in cancel_branch
+    # El TTS del navegador no existe ni como funcion latente.
+    assert "speakWithBrowserTts" not in demo_js
 
 
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:

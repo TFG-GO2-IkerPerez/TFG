@@ -47,6 +47,14 @@
         </div>
       </section>
 
+      <section id="command-timeline-card" class="command-timeline-card presentation-critical" hidden aria-label="Cola de ordenes">
+        <div class="command-timeline-heading">
+          <span>Cola de ordenes (historial local de esta pestana)</span>
+          <button id="command-timeline-clear" type="button">Limpiar historial</button>
+        </div>
+        <ol id="command-timeline" class="command-timeline"></ol>
+      </section>
+
       <section class="pipeline" aria-label="Flujo HRI">
         <div class="pipeline-step" data-stage="audio"><span>1</span><strong>Voz</strong><small>entrada</small></div>
         <div class="pipeline-step" data-stage="asr"><span>2</span><strong>Texto</strong><small>ASR</small></div>
@@ -89,6 +97,11 @@
               <button id="refresh-button" class="ghost-button" type="button">Actualizar estado</button>
               <button id="clear-button" class="ghost-button" type="button">Limpiar</button>
             </div>
+          </div>
+
+          <div id="duplex-indicator" class="duplex-indicator" data-duplex="ready" role="status" aria-live="polite">
+            <span class="duplex-dot" aria-hidden="true"></span>
+            <strong id="duplex-label">Listo para escuchar</strong>
           </div>
 
           <div class="control-grid">
