@@ -470,7 +470,7 @@ start_background FILTER_INFO_PID "$log_dir/costmap_filter_info.log"   ros2 run n
 
 start_background COLLISION_MONITOR_PID "$log_dir/collision_monitor.log"   ros2 run nav2_collision_monitor collision_monitor --ros-args   --params-file "$repo_root/config/nav2/collision_monitor_tfg.yaml"   -p use_sim_time:=true
 
-start_background FILTER_LIFECYCLE_PID "$log_dir/filters_lifecycle.log"   ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_filters   -p use_sim_time:=true -p autostart:=true   -p "node_names:=['keepout_mask_server','costmap_filter_info_server','collision_monitor']"
+start_background FILTER_LIFECYCLE_PID "$log_dir/filters_lifecycle.log"   ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_filters   -p use_sim_time:=true -p autostart:=true -p bond_timeout:=0.0   -p "node_names:=['keepout_mask_server','costmap_filter_info_server','collision_monitor']"
 
 
 
