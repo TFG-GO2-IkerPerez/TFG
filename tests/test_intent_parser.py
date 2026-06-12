@@ -114,6 +114,22 @@ def test_parse_para_imperative_still_stops() -> None:
     assert trailing.action == CommandAction.STOP
 
 
+def test_parse_strips_courtesy_fillers() -> None:
+    parser = RuleIntentParser()
+
+    polite = parser.parse("oye robot, puedes avanzar un poco por favor")
+    childlike = parser.parse("porfa gira a la izquierda")
+    wish = parser.parse("quiero que vayas a la zona segura")
+    greeting = parser.parse("hola robot, estado")
+
+    assert polite.action == CommandAction.MOVE_FORWARD
+    assert polite.parameters["distance_m"] == 0.2
+    assert childlike.action == CommandAction.TURN_LEFT
+    assert wish.action == CommandAction.GO_TO_POSE
+    assert wish.parameters["location_name"] == "safe_zone"
+    assert greeting.action == CommandAction.REPORT_STATUS
+
+
 def test_parse_conversational_motion_modifiers() -> None:
     parser = RuleIntentParser()
 

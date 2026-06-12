@@ -416,6 +416,10 @@ class RuleIntentParser:
                 "vete a",
                 "navega a",
                 "ir a",
+                "vayas a",
+                "vaya a",
+                "llevame a",
+                "vamos a la",
                 "go to",
                 "go-to",
             )
@@ -659,6 +663,36 @@ class RuleIntentParser:
             matched_rule="inspect",
         )
 
+    # Muletillas y cortesia que un hablante natural (o un nino) intercala y
+    # que no aportan semantica de accion. Se eliminan como frase completa,
+    # de mas larga a mas corta, antes de aplicar los sub-parsers.
+    _FILLER_PHRASES = (
+        "me gustaria que",
+        "me gustaria",
+        "necesito que",
+        "quiero que",
+        "por favor",
+        "podrias",
+        "puedes",
+        "porfis",
+        "porfa",
+        "porfi",
+        "gracias",
+        "venga",
+        "hola",
+        "oye",
+        "hey",
+        "ey",
+    )
+
+    def _strip_fillers(self, normalized: str) -> str:
+        stripped = normalized
+        for phrase in self._FILLER_PHRASES:
+            stripped = re.sub(
+                rf"(^|\s){re.escape(phrase)}(?=$|[\s,.!?])", r"\1", stripped
+            )
+        return re.sub(r"\s+", " ", stripped).strip()
+
     def _normalize(self, text: str) -> str:
         lowered = text.strip().lower()
         without_accents = "".join(
@@ -666,7 +700,8 @@ class RuleIntentParser:
             for char in unicodedata.normalize("NFD", lowered)
             if unicodedata.category(char) != "Mn"
         )
-        return re.sub(r"\s+", " ", without_accents)
+        collapsed = re.sub(r"\s+", " ", without_accents)
+        return self._strip_fillers(collapsed)
 
     def _extract_distance(self, normalized: str) -> float:
         if "medio metro" in normalized:
