@@ -19,10 +19,52 @@
   --danger: #ff4e45;
   --danger-soft: #321716;
   --shadow: 0 20px 56px rgba(0, 0, 0, 0.32);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-pill: 999px;
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+button:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 body {
@@ -98,8 +140,10 @@ p {
 h1 {
   margin-top: 4px;
   max-width: 760px;
-  font-size: 2.3rem;
-  line-height: 1.04;
+  font-size: clamp(1.7rem, 1.1rem + 1.3vw, 2.2rem);
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 h2 {
@@ -135,11 +179,12 @@ h2 {
   align-items: center;
   justify-content: center;
   padding: 0 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-size: 0.83rem;
   font-weight: 850;
+  font-variant-numeric: tabular-nums;
 }
 
 .operational-state {
@@ -260,6 +305,14 @@ h2 {
 
 .live-action-suggestions button:hover {
   background: var(--info-soft);
+}
+
+@media (max-width: 760px) {
+  .live-action-card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px 16px;
+  }
 }
 
 .operational-state[data-state="listening"],
