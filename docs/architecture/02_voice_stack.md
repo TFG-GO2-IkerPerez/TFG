@@ -29,6 +29,24 @@ El gateway tambien lee el `action_state` embebido en `/tfg/sim_demo/status`
 como respaldo de compatibilidad para que la UI no se quede en `idle` si un
 cliente DDS entra tarde o pierde el ultimo evento directo.
 
+Ademas del guard de la UI, el gateway aplica un guard de servidor: mientras el
+estado runtime real este en una fase ocupada (`accepted`, `dispatching`,
+`navigating`, `dwell`, `preempting`), `/api/text-command` rechaza las ordenes
+normales con `409 runtime_busy` (motivo, accion en curso y ordenes prioritarias
+permitidas en el payload). `estado`, `para` y `emergencia` pasan siempre. Esto
+serializa ordenes aunque haya varios clientes web abiertos. El contrato de
+listas (acciones largas, prioritarias y fases ocupadas) se publica en
+`/api/runtime/policy` y la UI lo consume al cargar para no divergir del
+servidor. La UI `/demo` se suscribe al SSE `/api/runtime/events` y libera la
+accion en curso por estado ROS real (el guard temporal queda solo como
+respaldo); si una orden normal quedo bloqueada por `runtime_busy`, se guarda
+como candidata pendiente y se reoferta al terminar, exigiendo previsualizacion
+y confirmacion de nuevo.
+
+CORS del gateway: los origenes permitidos se controlan con
+`VOICE_GATEWAY_ALLOWED_ORIGINS` (por defecto solo `127.0.0.1`/`localhost` en
+los puertos 8000 y 8010); ya no se usa `*` con credenciales.
+
 ## Tecnologias implicadas
 
 - UI web estatica en `voice_gateway/static`

@@ -25,5 +25,9 @@ explicar por que una orden quedo pendiente.
 
 ## Estado
 
-Contratos iniciales definidos. Compilacion real pendiente de entorno ROS 2
-Humble cuando se ejecute en Ubuntu nativo.
+Contratos definidos, compilados y en uso en Ubuntu 22.04 nativo con ROS 2
+Humble. El servicio `/hri/submit_high_level_command` y los topics
+`/hri/high_level_command` y `/hri/execution_result` están protegidos por
+`tests/test_hri_ros_interface_contract.py`. Desde 2026-06, `HighLevelCommand`
+publicado en el topic representa una orden ya validada por seguridad
+(ejecutable post-supervisor), y `/hri/execution_result` queda como telemetría.

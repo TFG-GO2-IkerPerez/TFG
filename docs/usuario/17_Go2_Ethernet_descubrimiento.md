@@ -64,7 +64,7 @@ Comando recomendado para este laboratorio:
 
 ```bash
 cd ~/TFG/TFG
-TFG_SUDO_PASSWORD=0000 ./scripts/preflight_go2_ethernet.sh --interface enp2s0
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface enp2s0
 ```
 
 Aceptacion minima:
