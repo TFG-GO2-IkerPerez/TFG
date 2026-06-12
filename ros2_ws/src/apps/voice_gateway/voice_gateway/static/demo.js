@@ -1694,6 +1694,8 @@ async function executeImmediateCommand(text) {
 }
 
 async function executeHardStop() {
+  stopCurrentAudio();
+  pendingCandidateText = "";
   executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
   updateOutcomeBadge("blocked", "parando");
   setOperationalState("emergency");
@@ -1880,6 +1882,10 @@ async function startRecording() {
     return;
   }
   try {
+    if (currentServerAudio) {
+      stopCurrentAudio();
+      updateSpeechStatus("Voz del asistente cortada para escucharte (half-duplex).");
+    }
     const recorder = await ensureRecorder();
     if (recorder.state === "inactive") {
       audioChunks = [];
