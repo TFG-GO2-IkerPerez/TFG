@@ -320,3 +320,14 @@ Para laboratorio:
 3. Mantener preflight activado.
 4. Iniciar `Go2 seguro`.
 5. Validar camara/topics/rosbag antes de cualquier fase de movimiento.
+
+## Interfaz renovada (2026-06-13)
+
+- Diseno minimalista: sin paneles explicativos redundantes; tres vistas
+  (simulador, robot real, panel tecnico) y estado vivo arriba.
+- Microfono por pulsacion: un clic graba, otro clic envia (ya no hay que
+  mantener pulsado). Si el robot esta hablando, el primer clic corta su voz.
+- El lanzador de escritorio "V2 00 Centro de Control" abre esta interfaz;
+  "V2 01 Abrir panel voz" abre la consola HRI avanzada (cola de ordenes
+  global, tarjeta de accion en vivo y chips de siguientes acciones).
+

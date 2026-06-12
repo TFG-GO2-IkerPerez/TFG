@@ -12,7 +12,7 @@
         <div class="topbar-copy">
           <p class="eyebrow">TFG Go2-D1</p>
           <h1>Centro de Control</h1>
-          <p class="subtitle">Simulacion, robot real seguro y herramientas tecnicas desde una sola consola.</p>
+          <p class="subtitle">Simulador, robot real y herramientas. Una consola.</p>
         </div>
         <div class="topbar-actions">
           <div class="status-strip" aria-live="polite">
@@ -73,7 +73,6 @@
       <section id="simulation-view" class="view is-visible" aria-labelledby="simulation-title">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">Modo usuario</p>
             <h2 id="simulation-title">Simulacion HRI</h2>
             <p>Arranca el escenario y usa voz o texto. Gazebo y RViz2 se abren como ventanas nativas de Ubuntu.</p>
           </div>
@@ -123,28 +122,7 @@
           <ul id="runtime-event-list" class="compact-event-list"></ul>
         </section>
 
-        <div class="sim-readiness-grid" aria-label="Flujo de simulacion">
-          <article>
-            <span>1. Preparar</span>
-            <strong>Escenario y backend</strong>
-            <p>El Centro limpia procesos anteriores antes de cambiar de mapa o modo.</p>
-          </article>
-          <article>
-            <span>2. Ordenar</span>
-            <strong>Voz o texto</strong>
-            <p>La orden se transcribe, se interpreta y queda pendiente de confirmacion.</p>
-          </article>
-          <article>
-            <span>3. Ejecutar</span>
-            <strong>ROS supervisado</strong>
-            <p>Solo se publica una accion si el gateway, el grafo HRI y seguridad lo permiten.</p>
-          </article>
-          <article>
-            <span>4. Verificar</span>
-            <strong>Gazebo y RViz2</strong>
-            <p>Las ventanas nativas muestran movimiento, etiquetas, costmaps y estado.</p>
-          </article>
-        </div>
+        
 
         <section class="panel hri-console" aria-labelledby="hri-title">
           <div class="panel-heading">
@@ -157,11 +135,11 @@
 
           <div class="voice-workspace">
             <div class="microphone-zone">
-              <button id="record-button" class="record-orb" type="button" aria-label="Mantener para grabar orden">
+              <button id="record-button" class="record-orb" type="button" aria-label="Pulsar para grabar; pulsar de nuevo para enviar">
                 <span class="record-icon"></span>
-                <strong id="record-label">Mantener para hablar</strong>
+                <strong id="record-label">Pulsar para hablar</strong>
               </button>
-              <p id="recording-status">Pulsa y habla. El audio se previsualiza antes de ejecutar.</p>
+              <p id="recording-status">Un clic graba, otro envia. Todo se previsualiza antes de ejecutar.</p>
               <label class="check-line">
                 <input id="assistant-speech-check" type="checkbox" checked>
                 <span>Reproducir respuesta del robot por altavoz</span>
@@ -260,7 +238,6 @@
       <section id="real-view" class="view" aria-labelledby="real-title">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">Laboratorio</p>
             <h2 id="real-title">Robot real seguro</h2>
             <p>Primero conexion, camaras, topics, rosbag y parada. Los micro-movimientos no se activan aqui.</p>
           </div>
@@ -290,23 +267,7 @@
           </label>
         </div>
 
-        <div class="lab-safety-grid" aria-label="Separacion entre simulacion y robot real">
-          <article>
-            <span>Regla principal</span>
-            <strong>No hereda rutas de Gazebo</strong>
-            <p>El modo real arranca su propio runtime y cierra la simulacion si esta viva.</p>
-          </article>
-          <article>
-            <span>Primera fase</span>
-            <strong>Observabilidad sin riesgo</strong>
-            <p>Conexion, camaras, topics, rosbag, voz y parada antes de cualquier movimiento.</p>
-          </article>
-          <article>
-            <span>Movimiento</span>
-            <strong>Fases explicitas</strong>
-            <p>Micro, mapeado y full requieren presencia, mapa o habilitacion segun el caso.</p>
-          </article>
-        </div>
+        <p class="panel-note">Sin herencia de Gazebo. Primero observabilidad (camaras, topics, rosbag, parada); movimiento solo por fases explicitas con presencia, mapa o flags.</p>
 
         <ol class="wizard-list">
           <li><strong>Conexion:</strong> IP en rango Go2, ping y multicast DDS.</li>
@@ -353,7 +314,6 @@
       <section id="technical-view" class="view" aria-labelledby="technical-title">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">Desarrollador</p>
             <h2 id="technical-title">Panel tecnico</h2>
             <p>Validaciones, procesos, logs, ROS, Docker y evidencias sin usar terminales sueltas.</p>
           </div>

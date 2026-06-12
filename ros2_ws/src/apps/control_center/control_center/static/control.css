@@ -1016,3 +1016,68 @@ input::placeholder {
     flex: 1 1 160px;
   }
 }
+
+/* === Pasada de elegancia 2026-06-13: estados, foco y disciplina visual === */
+:root {
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-pill: 999px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+::selection {
+  background: rgba(143, 207, 132, 0.25);
+  color: var(--text-strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary-strong);
+  outline-offset: 2px;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+h1 {
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.pill,
+.mode-card span,
+.panel-note {
+  font-variant-numeric: tabular-nums;
+}
+
+.record-orb.is-recording {
+  box-shadow: 0 0 0 4px rgba(224, 82, 82, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

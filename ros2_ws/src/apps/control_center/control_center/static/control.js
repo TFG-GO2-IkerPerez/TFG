@@ -202,7 +202,7 @@ function isLongRunningAction(action = "") {
 }
 
 function updateRecordLabel() {
-  const text = robotSpeaking ? "Cortar voz y hablar" : "Mantener para hablar";
+  const text = robotSpeaking ? "Cortar voz y hablar" : "Pulsar para hablar";
   if (recordLabel) {
     recordLabel.textContent = text;
   }
@@ -1154,7 +1154,7 @@ async function startRecording() {
       audioChunks = [];
       recorder.start();
       recordButton.classList.add("is-recording");
-      recordingStatus.textContent = "Grabando... suelta para interpretar.";
+      recordingStatus.textContent = "Grabando... pulsa de nuevo para interpretar.";
     }
   } catch (error) {
     recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
@@ -1305,16 +1305,17 @@ armRealModeButton.addEventListener("click", configureRealMode);
 executeCandidateButton.addEventListener("click", executeCandidate);
 abortSafeButton.addEventListener("click", () => executeImmediateText("robot, aborta emergencia a zona segura", "Abortando a zona segura..."));
 repeatResponseButton.addEventListener("click", () => speakRobotResponse(lastRobotResponse || robotResponse.textContent, true));
-recordButton.addEventListener("pointerdown", startRecording);
-recordButton.addEventListener("pointerup", stopRecording);
-recordButton.addEventListener("pointerleave", stopRecording);
+async function toggleRecording() {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    stopRecording();
+  } else {
+    await startRecording();
+  }
+}
+recordButton.addEventListener("click", toggleRecording);
 recordButton.addEventListener("touchstart", (event) => {
   event.preventDefault();
-  startRecording();
-});
-recordButton.addEventListener("touchend", (event) => {
-  event.preventDefault();
-  stopRecording();
+  toggleRecording();
 });
 
 updateRecordLabel();

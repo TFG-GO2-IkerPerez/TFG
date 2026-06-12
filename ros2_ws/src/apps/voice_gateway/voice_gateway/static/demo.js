@@ -2169,7 +2169,7 @@ async function startRecording() {
       audioChunks = [];
       recorder.start();
       recordButton.classList.add("is-recording");
-      recordingStatus.textContent = "Grabando... suelta para previsualizar.";
+      recordingStatus.textContent = "Grabando... pulsa de nuevo para enviar.";
       setOperationalState("listening");
       setDuplexState("listening");
     }
@@ -2282,17 +2282,14 @@ modeOptionButtons.forEach((button) => {
   });
 });
 
-recordButton.addEventListener("mousedown", startRecording);
-recordButton.addEventListener("mouseup", stopRecording);
-recordButton.addEventListener("mouseleave", stopRecording);
-recordButton.addEventListener("touchstart", async (event) => {
-  event.preventDefault();
-  await startRecording();
-});
-recordButton.addEventListener("touchend", (event) => {
-  event.preventDefault();
-  stopRecording();
-});
+async function toggleRecording() {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    stopRecording();
+  } else {
+    await startRecording();
+  }
+}
+recordButton.addEventListener("click", toggleRecording);
 
 clearPreview();
 setPresentationMode(presentationModeEnabled);
