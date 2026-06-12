@@ -19,7 +19,7 @@ robot_y="-0.5"
 robot_yaw="0.0"
 rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
-nav_params="/opt/ros/humble/share/nav2_bringup/params/nav2_params.yaml"
+nav_params="$repo_root/config/nav2/nav2_params_tfg.yaml"
 gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
 
 usage() {
@@ -153,7 +153,7 @@ if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
 fi
 
 robot_name="turtlebot3_${TURTLEBOT3_MODEL}"
-robot_sdf="/opt/ros/humble/share/nav2_bringup/worlds/waffle.model"
+robot_sdf="$repo_root/config/gazebo/waffle_tfg.model"
 if [[ "$TURTLEBOT3_MODEL" != "waffle" ]]; then
   candidate_sdf="/opt/ros/humble/share/turtlebot3_gazebo/models/turtlebot3_${TURTLEBOT3_MODEL}/model.sdf"
   if [[ -f "$candidate_sdf" ]]; then
@@ -463,6 +463,15 @@ start_background NAV2_PID "$log_dir/nav2.log" ros2 launch nav2_bringup bringup_l
   autostart:=true \
   use_composition:=False \
   slam:=False
+
+start_background KEEPOUT_MASK_PID "$log_dir/keepout_mask.log"   ros2 run nav2_map_server map_server --ros-args -r __node:=keepout_mask_server   -p use_sim_time:=true -p yaml_filename:="$repo_root/config/maps/tfg_semantic_demo_keepout.yaml"   -p topic_name:=/keepout_filter_mask -p frame_id:=map
+
+start_background FILTER_INFO_PID "$log_dir/costmap_filter_info.log"   ros2 run nav2_map_server costmap_filter_info_server --ros-args -r __node:=costmap_filter_info_server   -p use_sim_time:=true -p type:=0 -p filter_info_topic:=/costmap_filter_info   -p mask_topic:=/keepout_filter_mask -p base:=0.0 -p multiplier:=1.0
+
+start_background FILTER_LIFECYCLE_PID "$log_dir/filters_lifecycle.log"   ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_filters   -p use_sim_time:=true -p autostart:=true   -p "node_names:=['keepout_mask_server','costmap_filter_info_server']"
+
+start_background COLLISION_MONITOR_PID "$log_dir/collision_monitor.log"   ros2 launch nav2_collision_monitor collision_monitor_node.launch.py   params_file:="$repo_root/config/nav2/collision_monitor_tfg.yaml" use_sim_time:=true
+
 
 echo "[TFG] Publicando pose inicial para activar localizacion AMCL..."
 sleep 2
