@@ -41,6 +41,7 @@ class TextCommandRequest(BaseModel):
     auto_confirm: bool = False
     confirmation_count: int | None = None
     source: str = "text"
+    allow_preempt: bool = False
 
 
 class PreviewTextRequest(BaseModel):
@@ -3241,15 +3242,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
         command_id = build_command_id()
         total_started_at = perf_counter()
-        guard_action = str(
-            _label_value(parser.parse(request.text, source=request.source).action)
-            or ""
-        )
-        busy_rejection = _runtime_busy_rejection(
-            runtime_action_store.snapshot(), guard_action
-        )
-        if busy_rejection is not None:
-            raise HTTPException(status_code=409, detail=busy_rejection)
+        if not request.allow_preempt:
+            guard_action = str(
+                _label_value(parser.parse(request.text, source=request.source).action)
+                or ""
+            )
+            busy_rejection = _runtime_busy_rejection(
+                runtime_action_store.snapshot(), guard_action
+            )
+            if busy_rejection is not None:
+                raise HTTPException(status_code=409, detail=busy_rejection)
         if ros_client is not None:
             try:
                 execution_started_at = perf_counter()

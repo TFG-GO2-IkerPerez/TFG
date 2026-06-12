@@ -35,6 +35,7 @@ payload = json.dumps(
     {
         "text": os.environ["COMMAND_TEXT"],
         "auto_confirm": True,
+        "allow_preempt": True,
         "source": "smoke_voice_nav2_stress",
     }
 ).encode()
@@ -198,11 +199,15 @@ COMMAND_BURST="$COMMAND_BURST" VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
 import json
 import os
 import time
+import urllib.error
 import urllib.request
 
 base = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
 started = time.monotonic()
-for text in json.loads(os.environ["COMMAND_BURST"]):
+orders = json.loads(os.environ["COMMAND_BURST"])
+busy_rejections = 0
+for index, text in enumerate(orders):
+    final = index == len(orders) - 1
     payload = json.dumps(
         {"text": text, "auto_confirm": True, "source": "smoke_voice_nav2_stress_burst"}
     ).encode()
@@ -211,14 +216,31 @@ for text in json.loads(os.environ["COMMAND_BURST"]):
         data=payload,
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        body = json.loads(response.read().decode())
-    if not body.get("outcome", {}).get("executed"):
-        raise SystemExit(f"[FAIL] Orden de saturacion no ejecutada: {body}")
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            body = json.loads(response.read().decode())
+        if not body.get("outcome", {}).get("executed"):
+            raise SystemExit(f"[FAIL] Orden de saturacion no ejecutada: {body}")
+    except urllib.error.HTTPError as error:
+        try:
+            detail = json.loads(error.read().decode()).get("detail", {})
+        except Exception:
+            detail = {}
+        if final or error.code != 409 or detail.get("code") != "runtime_busy":
+            raise SystemExit(
+                f"[FAIL] Respuesta inesperada en racha ({error.code}): {detail}"
+            )
+        # Contrato actual: una orden normal no pisa una navegacion activa;
+        # el guard de servidor la rechaza de forma estructurada.
+        busy_rejections += 1
 elapsed = time.monotonic() - started
 if elapsed > 2.0:
     print(f"[WARN] Racha semantica tardo {elapsed:.2f}s; aceptado por latencia de host.")
-print("[PASS] Racha de 5 ordenes contradictorias procesada sin error HTTP.")
+print(
+    "[PASS] Racha contradictoria sin error HTTP: "
+    f"{busy_rejections} ordenes normales rechazadas con 409 runtime_busy "
+    "y la orden prioritaria final ejecutada."
+)
 PY
 wait_odom_near -2.0 -0.5 0.45 90
 echo "[PASS] La ultima orden prioritaria dejo la mision en zona segura."

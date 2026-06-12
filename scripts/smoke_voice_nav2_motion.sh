@@ -76,6 +76,7 @@ base = "http://127.0.0.1:" + os.environ["VOICE_GATEWAY_PORT"]
 payload = {
     "text": os.environ["COMMAND_TEXT"],
     "auto_confirm": True,
+    "allow_preempt": True,
     "source": "smoke_voice_nav2_motion",
 }
 request = urllib.request.Request(

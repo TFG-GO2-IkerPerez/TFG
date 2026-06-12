@@ -32,6 +32,7 @@ payload = json.dumps(
     {
         "text": os.environ["COMMAND_TEXT"],
         "auto_confirm": True,
+        "allow_preempt": True,
         "source": "smoke_voice_nav2_contract",
     }
 ).encode()

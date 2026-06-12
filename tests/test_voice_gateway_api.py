@@ -1751,6 +1751,16 @@ def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
     assert status_ok.status_code == 200
     assert stop_ok.status_code == 200
 
+    preempt_ok = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, ve a la zona segura",
+            "auto_confirm": True,
+            "allow_preempt": True,
+        },
+    )
+    assert preempt_ok.status_code == 200
+
     store.update({"phase": "completed", "action": "go_to_pose"})
     released = client.post(
         "/api/text-command",
