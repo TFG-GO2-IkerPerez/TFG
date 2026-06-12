@@ -72,6 +72,18 @@ def wait_terminal(baseline, expect_phase, deadline_s):
     return None, seen
 
 
+def wait_can_accept(deadline_s=12.0):
+    # Tras la fase terminal, espera a que el runtime acepte ordenes normales
+    # (absorbe eventos tardios del status embebido y settles del adaptador).
+    deadline = time.monotonic() + deadline_s
+    while time.monotonic() < deadline:
+        _, payload = http_json("/api/runtime/action-state")
+        if payload.get("state", {}).get("can_accept_normal_command", True):
+            return True
+        time.sleep(0.5)
+    return False
+
+
 with open(os.environ["PLAYBOOK_PATH"], encoding="utf-8") as handle:
     playbook = yaml.safe_load(handle)
 
@@ -130,6 +142,8 @@ for index, step in enumerate(steps, start=1):
             print(f"[FAIL] {label}: '{say}' termino en {phase}, esperaba {expected_phase}.")
             failures += 1
             continue
+        if not wait_can_accept():
+            print(f"[WARN] {label}: runtime aun ocupado tras fase terminal {phase}.")
         print(f"[PASS] {label}: '{say}' -> {action} -> {phase}. {narration}")
     else:
         print(f"[PASS] {label}: '{say}' -> {action}. {narration}")

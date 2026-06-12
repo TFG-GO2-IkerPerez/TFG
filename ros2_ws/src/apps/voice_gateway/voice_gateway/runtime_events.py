@@ -80,9 +80,22 @@ class RuntimeActionStateStore:
         with self._lock:
             return dict(self._state)
 
-    def update(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def update(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         state = normalize_runtime_state(payload)
         with self._lock:
+            # Guard de frescura: el action_state embebido en el status (1 Hz)
+            # puede llegar DESPUES de un evento directo mas nuevo llevando una
+            # fase antigua (p.ej. dispatching tras completed). Un estado con
+            # updated_at anterior al actual nunca debe pisar al vigente.
+            current_updated = str(self._state.get("updated_at") or "")
+            incoming_updated = str(state.get("updated_at") or "")
+            if (
+                self._state.get("available")
+                and current_updated
+                and incoming_updated
+                and incoming_updated < current_updated
+            ):
+                return None
             self._counter += 1
             event = {
                 "id": self._counter,

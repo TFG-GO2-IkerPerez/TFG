@@ -110,3 +110,44 @@ def test_execution_result_payload_can_rebuild_hri_command() -> None:
     assert payload["action"] == "go_to_charging_station"
     assert payload["target"] == "base"
     assert '"x_m": 1.0' in payload["parameters_json"]
+
+
+def test_store_ignores_stale_updates_from_lagging_sources() -> None:
+    store = RuntimeActionStateStore()
+
+    fresh = store.update(
+        {
+            "phase": "completed",
+            "action": "move_forward",
+            "updated_at": "2026-06-12T10:00:05+00:00",
+            "source": "ros_topic",
+        }
+    )
+    stale = store.update(
+        {
+            "phase": "dispatching",
+            "action": "move_forward",
+            "updated_at": "2026-06-12T10:00:01+00:00",
+            "source": "sim_status.action_state",
+        }
+    )
+
+    assert fresh is not None
+    assert stale is None
+    snapshot = store.snapshot()
+    assert snapshot["phase"] == "completed"
+    assert snapshot["can_accept_normal_command"] is True
+
+
+def test_soft_stop_releases_runtime_for_normal_commands() -> None:
+    payload = action_state_payload(
+        action_id="sim-000002",
+        action="stop",
+        target="system",
+        phase="canceled",
+        message="Parada publicada en /cmd_vel.",
+    )
+    state = normalize_runtime_state(payload)
+
+    assert state["phase"] == "canceled"
+    assert state["can_accept_normal_command"] is True

@@ -530,7 +530,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         elif action == "stop":
             self._stop()
             self.status["last_message"] = "Parada publicada en /cmd_vel."
-            self._set_action_state("emergency_stopped", self.status["last_message"])
+            # Parada suave: cancela la tarea activa y LIBERA el runtime.
+            # 'emergency_stopped' queda reservado para una emergencia real
+            # con reset explicito; si el stop dejara esa fase, ninguna orden
+            # normal posterior pasaria el guard (candado permanente).
+            self._set_action_state(
+                "canceled",
+                self.status["last_message"],
+                action="stop",
+                suggested_next_actions=["report_status", "ask_goal"],
+            )
         elif action == "emergency_abort_to_safe_zone":
             self._emergency_abort_to_safe_zone()
         elif action == "go_to_pose":
