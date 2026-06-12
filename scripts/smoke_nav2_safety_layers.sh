@@ -17,6 +17,11 @@ source "$repo_root/scripts/source_ros_env.sh"
 
 echo "[TFG] Smoke capas de seguridad Nav2"
 
+# Un daemon de ros2 CLI rancio (de una sesion previa con otro entorno)
+# devuelve un grafo viejo: reiniciarlo garantiza descubrimiento real.
+ros2 daemon stop >/dev/null 2>&1 || true
+sleep 2
+
 # El daemon de ros2 CLI tarda en descubrir el grafo en una shell nueva:
 # reintenta antes de declarar ausente un nodo.
 node_present() {
