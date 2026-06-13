@@ -66,6 +66,22 @@ produce `PerceptionObservation` inmutables (objetos + confianza); `to_command()`
 lanza siempre. El `ObservationGate` filtra por confianza minima y solo emite
 observaciones. El grafo HRI cerrado DECIDE y el SafetySupervisor valida.
 
+## Contrato del bridge (stub testeable)
+
+`ros2_ws/src/bridges/go2_bridge` es ya un paquete ROS2 Python con el contrato del
+bridge implementado y testeado, pero SIN conexion real. `EnvelopeTranslator` mapea
+el envelope que emite el runtime (topic fijo `/tfg/go2/high_level_command`) a un
+`VendorCommand`: Sport (`rt/api/sport/request` con api_id) o uSLAM
+(`rt/uslam/client_command`). Re-valida de forma independiente (topic fijo,
+`vendor_routing` presente, acrobacias bloqueadas: defensa en profundidad).
+
+No publica por defecto: `UnimplementedBridgePublisher.publish()` lanza a proposito.
+El dia de laboratorio solo hay que implementar un `AbstractBridgePublisher` cuyo
+`publish()` abra el DataChannel WebRTC/AES y envie el `VendorCommand` (credenciales
+fuera de git). `DryRunBridge` prueba el flujo completo sin robot. Validado en
+`tests/test_go2_bridge_translator.py`, que traduce el envelope REAL del runtime
+(end-to-end runtime -> bridge).
+
 ## Lo que NO se hace (decision firme)
 
 - No firmware/root/jailbreak del Go2.

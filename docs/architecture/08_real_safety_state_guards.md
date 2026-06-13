@@ -27,6 +27,19 @@ Intervalo minimo por tipo de comando para no saturar el buffer del DataChannel
 WebRTC (lo que degradaria la latencia, incluida la de la parada). La parada
 (`StopMove`) esta EXENTA: nunca se limita; su anti-rafaga es el dedupe del runtime.
 
+## D. Guards diferidos (P5)
+
+- **Geofence sobre odom** (`odom_geofence.py`): comprueba la posicion ACTUAL del
+  robot (odometria real) y bloquea el movimiento que saldria del area marcada; si
+  ya esta fuera, solo permite recuperar. Distinto del geofence del SafetySupervisor
+  (que valida el objetivo de navegacion en simulacion).
+- **Precondicion de modo** (`motion_mode_gate.py`): exige el modo Sport correcto
+  (p. ej. "ai", `ai_mode_required` del bridge) antes de permitir `Move`; modo
+  desconocido -> bloquea (fail-safe).
+- **Gate de calidad de localizacion** (`localization_quality_gate.py`): bloquea la
+  navegacion mapeada si la calidad de localizacion cae por debajo del umbral o es
+  desconocida.
+
 ## Composicion en el nodo real (cadena fail-closed)
 
 El nodo de laboratorio que traduce `/cmd_vel` a `Move` capado debe dejar pasar un
@@ -38,6 +51,9 @@ Move permitido  <=  freshness(odom) OK
                 AND robot_health_guard.allows_motion()
                 AND link_watchdog.allows_motion()
                 AND command_rate_limiter.allow("Move")
+                AND odom_geofence.allows_move(x, y, dx, dy)
+                AND motion_mode_gate.allows_motion()
+Navegacion      <= ademas localization_quality_gate.allows_navigation()
 StopMove        =>  SIEMPRE permitido (nunca bloqueado por estas barreras)
 ```
 
@@ -48,6 +64,8 @@ explicito del operador: no hay auto-resume.
 `tests/test_go2_real_state_guards.py` (15): salud (bateria/temp/fault, histeresis,
 sin auto-resume), enlace (connected/degraded/lost, latch, sin auto-resume) y rate
 limiter (throttle de Move, StopMove exento, intervalos por tipo).
+`tests/test_go2_real_deferred_guards.py` (7): geofence sobre odom (dentro/fuera,
+bloqueo de salida, recuperacion), precondicion de modo y gate de localizacion.
 
 ## Creditos
 - `legion1581/unitree_webrtc_connect` (MIT), `abizovnuralem/go2_ros2_sdk` (BSD-2):
