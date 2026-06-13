@@ -20,9 +20,11 @@ migracion por wrappers. La limpieza profesional se hace por fases:
 
 ## Entry points que no se deben romper
 
+- `scripts/tfg_control_center.sh` (entrada canonica: UI principal del producto)
 - `scripts/tfg_ubuntu_workstation.sh`
 - `scripts/run_voice_nav2_demo.sh`
 - `scripts/stop_voice_nav2_demo.sh`
+- `scripts/smoke_nav2_safety_layers.sh` (verifica la cadena fail-closed `/cmd_vel_safe` + keepout)
 - `scripts/go2_lab_day.sh`
 - `scripts/run_go2_lab_safe_voice.sh`
 - `scripts/validate_hri_offline_release.sh`

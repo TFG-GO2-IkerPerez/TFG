@@ -55,3 +55,16 @@ representada en `required_confirmations=2`. Un cliente no debe convertir
 ## Regla
 
 Si una interfaz existe, debe existir tambien un mock que la implemente con la misma firma y el mismo comportamiento contractual basico.
+
+## Interfaces runtime y de seguridad (estado 2026-06-13)
+
+Ademas del contrato HRI minimo, el sistema expone estas interfaces, todas usadas por la UI canonica (Centro de Control, `/control`):
+
+- `GET /api/action-contract`: catalogo auditado de 23 acciones ejecutables y perfiles.
+- `GET /api/runtime/action-state` y `GET /api/runtime/events` (SSE): estado de la accion en curso publicado por ROS en el topic `/tfg/hri/action_state` (fases `accepted -> dispatching -> navigating -> dwell -> completed/failed/blocked/canceled/emergency_stopped`). Cada evento lleva el `command_id` trazable extremo a extremo (servicio -> orquestador -> topic -> adaptador -> action_state).
+- `GET /api/runtime/policy`: listas canonicas de acciones largas, prioritarias y fases ocupadas, que la UI fusiona para no divergir del servidor.
+- Cola HRI server-side: `GET /api/hri/queue`, `POST /api/hri/queue/cancel`, `POST /api/hri/queue/clear`. Registra cada orden con una FSM de ciclo de vida (previewed / awaiting_confirmation / rejected_runtime_busy / queued_after_busy / executing / completed / failed / blocked / canceled / emergency_cleared); NUNCA auto-ejecuta.
+- Guard de serializacion: `POST /api/text-command` rechaza una orden normal con `409 runtime_busy` mientras el runtime real esta ocupado; `estado`, `para` y `emergencia` pasan siempre. `allow_preempt` permite el bypass explicito y auditable.
+- Cadena de velocidad fail-closed (simulacion): `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`; el robot solo se suscribe a `/cmd_vel_safe`. Un keepout de costmap replica el geofence del SafetySupervisor dentro de Nav2.
+
+Todas estas interfaces tienen su equivalente verificable: tests Python (`tests/test_voice_gateway_api.py`, `test_hri_command_ledger.py`, `test_hri_action_state.py`, `test_nav2_safety_config.py`) y smokes en vivo (`smoke_hri_action_lifecycle.sh`, `smoke_nav2_safety_layers.sh`).

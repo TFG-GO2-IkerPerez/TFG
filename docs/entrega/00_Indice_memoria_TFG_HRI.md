@@ -27,7 +27,7 @@ seguridad.
 6. Ontologia de objetos, affordances y sentido comun operativo.
 7. Simulacion con Gazebo, RViz2, Nav2 y mocks sustituibles.
 8. Separacion sim-to-real y perfil Go2 `HARDWARE_SAFE_LAB`.
-9. Seguridad: geofence, parada logica, protocolo de parada fisica y gates.
+9. Seguridad: geofence software, capa Nav2 fail-closed (collision_monitor con cadena `/cmd_vel -> /cmd_vel_safe` y keepout de costmap que replica el geofence), guard de serializacion `409 runtime_busy`, parada logica, protocolo de parada fisica y gates por perfil.
 10. Evaluacion tecnica y pruebas automaticas.
 11. Evaluacion con usuarios no expertos.
 12. Limitaciones, trabajo futuro y conclusiones.
