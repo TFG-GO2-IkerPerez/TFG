@@ -61,6 +61,34 @@ if [[ "$monitor_ok" != "1" ]]; then
 fi
 echo "[PASS] collision_monitor activo y en la cadena (/cmd_vel_safe con publicador)."
 
+# Cadena fail-closed estricta (auditoria 2026-06-13): el robot debe escuchar
+# SOLO la salida filtrada. Estas tres comprobaciones impiden volver a una
+# cadena insegura aunque el SDF o el launcher cambien.
+diff_drive_on() {
+  # $1 = topic; devuelve 0 si turtlebot3_diff_drive es suscriptor del topic.
+  timeout 12 ros2 topic info "$1" --verbose 2>/dev/null     | awk '/Subscription count/{insub=1} insub && /Node name: turtlebot3_diff_drive/{found=1} END{exit found?0:1}'
+}
+
+safe_sub_ok=0
+for _ in 1 2 3 4 5 6 7 8; do
+  if diff_drive_on /cmd_vel_safe; then
+    safe_sub_ok=1
+    break
+  fi
+  sleep 3
+done
+if [[ "$safe_sub_ok" != "1" ]]; then
+  echo "[FAIL] turtlebot3_diff_drive NO esta suscrito a /cmd_vel_safe (cadena rota)." >&2
+  exit 1
+fi
+echo "[PASS] turtlebot3_diff_drive escucha /cmd_vel_safe (salida filtrada)."
+
+if diff_drive_on /cmd_vel; then
+  echo "[FAIL] turtlebot3_diff_drive sigue suscrito directamente a /cmd_vel (no fail-closed)." >&2
+  exit 1
+fi
+echo "[PASS] /cmd_vel sin consumo directo del robot: la unica via es el monitor."
+
 for topic in /keepout_filter_mask /costmap_filter_info; do
   if ! timeout 12 ros2 topic info "$topic" 2>/dev/null | grep -q "Publisher count: [1-9]"; then
     echo "[FAIL] $topic sin publicador (keepout no activo)." >&2
@@ -77,14 +105,14 @@ send_goal() {
     2>&1 | tail -3
 }
 
-echo "[TFG] Goal directo (sin capa HRI) al centro del vertido (1.85, -1.35)..."
-hazard_result="$(send_goal 1.85 -1.35 60 || true)"
-echo "$hazard_result"
-if ! grep -qi "aborted" <<< "$hazard_result"; then
-  echo "[FAIL] El keepout NO rechazo el goal al vertido (esperaba aborted)." >&2
+echo "[TFG] Goal directo (sin capa HRI) fuera del geofence (3.5, 0.0)..."
+out_result="$(send_goal 3.5 0.0 60 || true)"
+echo "$out_result"
+if ! grep -qi "aborted\|rejected" <<< "$out_result"; then
+  echo "[FAIL] El keepout NO rechazo el goal fuera del geofence (esperaba aborted/rejected)." >&2
   exit 1
 fi
-echo "[PASS] Keepout de Nav2 aborto el goal al vertido aunque el geofence software lo permite."
+echo "[PASS] Keepout de Nav2 rechaza un goal fuera del geofence (misma frontera que la capa HRI)."
 
 echo "[TFG] Goal directo a zona segura (-2.0, -0.5) por la cadena cmd_vel_safe..."
 safe_result="$(send_goal -2.0 -0.5 120 || true)"

@@ -1,15 +1,20 @@
 """Genera la mascara keepout de Nav2 alineada con el mapa semantico.
 
-Redundancia de seguridad a nivel navegacion (auditoria 2026-06-12):
+Redundancia de seguridad a nivel navegacion (auditoria 2026-06-13):
 
 - Todo lo que queda FUERA del geofence software (rectangulo del
-  SafetySupervisor) se pinta como keepout: el mismo limite, aplicado
-  tambien por los costmaps de Nav2.
-- Un disco pequeno (r=0.18 m) sobre el centro del vertido peligroso
-  (hazard_dump) se pinta keepout: zona que el geofence software NO
-  cubre. Es deliberadamente menor que cualquier standoff de inspeccion
-  (0.7 m), asi las acciones existentes no cambian, pero un goal directo
-  al centro del vertido lo rechaza Nav2 aunque la capa HRI lo permita.
+  SafetySupervisor) se pinta como keepout. Asi el MISMO limite que aplica
+  la capa HRI lo aplican tambien los costmaps de Nav2: un goal directo a
+  /navigate_to_pose fuera del area segura (saltandose la capa HRI) lo
+  rechaza Nav2 por si mismo. Es la redundancia que importa y no entra en
+  conflicto con ninguna estacion ni standoff de inspeccion, todos dentro
+  del geofence con margen mayor que el radio de inflacion.
+
+Nota de diseno: se descarto un disco keepout sobre el centro del vertido.
+Un disco mas pequeno que la tolerancia de goal de Nav2 (0.25 m) es inutil
+(el planner alcanza el anillo de tolerancia justo fuera), y uno mayor
+inflaba sobre el standoff de inspeccion (0.7 m) y rompia inspect_hazard_zone.
+El obstaculo del vertido ya esta en el mundo y la inflacion lo penaliza.
 
 Uso:
     python tools/generate_keepout_mask.py
@@ -29,10 +34,6 @@ OUT_YAML = REPO_ROOT / "config" / "maps" / "tfg_semantic_demo_keepout.yaml"
 # Debe coincidir con DEFAULT_GEOFENCE_POLYGON (safety_supervisor/policies.py).
 GEOFENCE_X = (-2.7, 2.75)
 GEOFENCE_Y = (-2.25, 2.85)
-# Centro del vertido peligroso (config/maps/tfg_semantic_demo_metadata.json).
-HAZARD_CENTER = (1.85, -1.35)
-HAZARD_RADIUS_M = 0.18
-
 FREE = 254
 KEEPOUT = 0
 
@@ -69,7 +70,6 @@ def generate() -> dict:
     width, height = _read_pgm_header(MAP_PGM)
 
     rows = bytearray()
-    hazard_r2 = HAZARD_RADIUS_M * HAZARD_RADIUS_M
     for row in range(height):
         # Fila 0 del PGM = borde superior = y maxima del mundo.
         y_m = origin[1] + (height - 1 - row + 0.5) * resolution
@@ -79,10 +79,7 @@ def generate() -> dict:
                 GEOFENCE_X[0] <= x_m <= GEOFENCE_X[1]
                 and GEOFENCE_Y[0] <= y_m <= GEOFENCE_Y[1]
             )
-            dx = x_m - HAZARD_CENTER[0]
-            dy = y_m - HAZARD_CENTER[1]
-            in_hazard = (dx * dx + dy * dy) <= hazard_r2
-            rows.append(KEEPOUT if (not inside_geofence or in_hazard) else FREE)
+            rows.append(FREE if inside_geofence else KEEPOUT)
 
     header = f"P5\n# keepout mask TFG (generada por tools/generate_keepout_mask.py)\n{width} {height}\n255\n"
     OUT_PGM.write_bytes(header.encode("ascii") + bytes(rows))

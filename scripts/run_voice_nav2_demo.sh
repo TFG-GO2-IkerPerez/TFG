@@ -10,6 +10,7 @@ model="${TURTLEBOT3_MODEL:-waffle}"
 open_browser="yes"
 gui="yes"
 rebuild_gateway="no"
+force_clean="no"
 scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
 port="8000"
 gateway_build_heartbeat="${TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS:-15}"
@@ -25,7 +26,7 @@ gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress] [--headless] [--no-browser] [--rebuild-gateway]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean]
 
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
@@ -61,6 +62,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --rebuild-gateway)
       rebuild_gateway="yes"
+      shift
+      ;;
+    --force-clean)
+      force_clean="yes"
       shift
       ;;
     -h|--help)
@@ -323,18 +328,21 @@ wait_for_topic_publisher() {
   return 1
 }
 
-wait_for_cmd_vel_subscription() {
+wait_for_safe_cmd_vel_subscription() {
+  # El robot (diff_drive) se suscribe a /cmd_vel_safe, la salida filtrada por
+  # collision_monitor. Confirmar esa suscripcion valida que el spawn y el
+  # plugin estan vivos en la cadena fail-closed correcta.
   local timeout_seconds="${1:-45}"
   local deadline=$((SECONDS + timeout_seconds))
   local topic_info=""
   while (( SECONDS < deadline )); do
-    topic_info="$(timeout --kill-after=1s 4 ros2 topic info /cmd_vel 2>/dev/null || true)"
+    topic_info="$(timeout --kill-after=1s 4 ros2 topic info /cmd_vel_safe 2>/dev/null || true)"
     if grep -Eq 'Subscription count: [1-9]' <<<"$topic_info"; then
       return 0
     fi
     sleep 1
   done
-  echo "Gazebo no esta suscrito a /cmd_vel; el robot no recibira movimiento." >&2
+  echo "El robot no esta suscrito a /cmd_vel_safe; revisa el remapeo del diff_drive." >&2
   if [[ -n "$topic_info" ]]; then
     echo "$topic_info" >&2
   fi
@@ -362,8 +370,8 @@ spawn_turtlebot() {
     tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
     return 1
   fi
-  if ! wait_for_topic_publisher /odom 75 || ! wait_for_cmd_vel_subscription 75; then
-    echo "[FAIL] TurtleBot fue insertado, pero no publica /odom o no consume /cmd_vel." >&2
+  if ! wait_for_topic_publisher /odom 75 || ! wait_for_safe_cmd_vel_subscription 75; then
+    echo "[FAIL] TurtleBot fue insertado, pero no publica /odom o no consume /cmd_vel_safe." >&2
     tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
     tail -120 "$log_dir/gazebo_server.log" >&2 || true
     return 1
@@ -371,7 +379,7 @@ spawn_turtlebot() {
   if ! wait_for_ros_topic_once /odom 12; then
     echo "[WARN] /odom tiene publisher activo, pero no se recibio muestra antes del timeout corto; se continua porque Gazebo ya anuncio odometria." >&2
   fi
-  echo "[PASS] TurtleBot publica /odom y recibe /cmd_vel."
+  echo "[PASS] TurtleBot publica /odom y recibe /cmd_vel_safe (cadena fail-closed)."
 }
 
 spawn_semantic_props() {
@@ -430,6 +438,17 @@ echo "[TFG] CYCLONEDDS_URI: ${CYCLONEDDS_URI:-<CycloneDDS por defecto>}"
 echo "[TFG] TTS: $VOICE_GATEWAY_TTS_BACKEND"
 echo "[TFG] GAZEBO_MODEL_PATH: $GAZEBO_MODEL_PATH"
 echo
+
+# Lock anti-paralelismo (auditoria 2026-06-13): dos arranques simultaneos
+# chocan en Gazebo con "Entity [turtlebot3_waffle] already exists". Si ya hay
+# un gzserver vivo, fallar limpio con diagnostico en vez de pisar la sesion
+# existente. --force-clean reaprovecha el host parando lo anterior.
+if [[ "$force_clean" != "yes" ]] && pgrep -x gzserver >/dev/null 2>&1; then
+  echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
+  echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
+  echo "       o relanza con --force-clean para reaprovechar el host." >&2
+  exit 3
+fi
 
 "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
 
