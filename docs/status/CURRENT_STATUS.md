@@ -154,7 +154,7 @@ Estado revisado el **2026-06-03**.
 - contrato de acciones de voz/simulacion en `/api/action-contract`,
 - acciones nuevas: `patrol_hazardous_zones`, `emergency_abort_to_safe_zone`, `inspect_hazard_zone`, `go_to_charging_station`, `explore_environment`, `find_visual_target` y `report_status`,
 - catalogo publico de acciones en `docs/usuario/19_Catalogo_acciones_HRI.md`,
-- adaptador visible `turtlebot_hri_adapter`: HRI ejecutada -> `/cmd_vel` o Nav2 `NavigateToPose`,
+- adaptador visible `turtlebot_hri_adapter`: HRI ejecutada -> `/cmd_vel` (filtrado por `nav2_collision_monitor` a `/cmd_vel_safe`, lo unico que escucha el robot) o Nav2 `NavigateToPose`,
 - `TaskManager` desacoplado mediante `HardwareRuntime`,
 - `validate_repo` y `validate_ghcr_release`,
 - `inventory_tfg_stack`, `doctor_tfg_host` y `collect_diagnostics`,

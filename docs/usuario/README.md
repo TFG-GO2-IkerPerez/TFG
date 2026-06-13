@@ -2,6 +2,13 @@
 
 Esta carpeta contiene la documentacion publica y operativa vigente del TFG.
 
+> Interfaz principal: el **Centro de Control** (`/control`, puerto 8010, icono
+> `V2 00 Centro de Control`) es la UI canonica unica para simulacion y robot
+> real seguro. Empieza por
+> [36 Centro de Control TFG](36_Centro_Control_TFG.md). El panel `/demo`
+> (puerto 8000) descrito en [18 Demo voz simulacion](18_Demo_voz_simulacion.md)
+> es un panel HRI avanzado interno, no la interfaz principal.
+
 ## Rutas principales
 
 - [10 Ubuntu 22.04 Desktop nativo](10_Ubuntu_22_04_Desktop_nativo.md): maquina nueva, USB, SSH y cold-start.
