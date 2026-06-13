@@ -40,9 +40,29 @@ sleep 2
 
 echo "[TFG] Smoke capas de seguridad Nav2 (ROS_DOMAIN_ID=$ROS_DOMAIN_ID)"
 
-# Liveliness por topics (ros2 node list es poco fiable aqui; los demas
-# smokes usan descubrimiento por topics). El monitor activo es el UNICO
-# publicador de /cmd_vel_safe: esa es la senal que importa.
+# Warmup de descubrimiento: tras reiniciar el daemon, ros2 topic info refleja
+# el grafo solo cuando el daemon ha descubierto los nodos. Esperamos primero a
+# ver /collision_monitor en la lista de nodos antes de fiarnos de topic info
+# (el smoke de motion no sufre esto porque usa topic echo, suscripcion directa).
+monitor_node_present() {
+  timeout 10 ros2 node list 2>/dev/null | grep -q "/collision_monitor"
+}
+
+node_ok=0
+for _ in $(seq 1 20); do
+  if monitor_node_present; then
+    node_ok=1
+    break
+  fi
+  sleep 3
+done
+if [[ "$node_ok" != "1" ]]; then
+  echo "[FAIL] /collision_monitor no aparece en el grafo ROS (monitor inactivo)." >&2
+  exit 1
+fi
+
+# Con el grafo descubierto, el monitor activo es el UNICO publicador de
+# /cmd_vel_safe: esa es la senal de que la cadena fail-closed esta cerrada.
 monitor_in_chain() {
   timeout 10 ros2 topic info /cmd_vel_safe 2>/dev/null | grep -q "Publisher count: [1-9]"
 }
