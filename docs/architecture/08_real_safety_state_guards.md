@@ -1,0 +1,56 @@
+# Guards de estado del robot real (P4)
+
+Capa de seguridad adicional a P0-P3 ([06](06_real_movement_safety.md),
+[07](07_real_safety_phases.md)). Tres guards de estado, logica pura validada
+offline, que el nodo real consulta antes de dejar pasar movimiento. Ninguno toca
+la simulacion ni publica al robot; son building blocks que el bridge/nodo de
+laboratorio compone. La parada (StopMove) nunca depende de ellos.
+
+## A. Guard de salud (`robot_health_guard.py`)
+A partir de un `lowstate` parseado (bateria %, temperatura maxima de motor, flag
+de fallo): bloquea el movimiento si la bateria cae por debajo de `min_battery_soc`,
+la temperatura supera `max_motor_temp_c` o hay `fault`. LATCHED (sin auto-resume):
+rearme con `acknowledge_recovery()` solo si las lecturas vuelven a zona segura
+(histeresis con los umbrales de aviso). Valores ausentes no bloquean por si mismos
+(eso es del gate de freshness).
+
+## B. Watchdog de enlace (`link_watchdog.py`)
+Modela el estado del enlace WebRTC/DDS por heartbeats (llegada de
+sportmodestate/lowstate) y un reloj inyectable: `CONNECTED` -> `DEGRADED`
+(> `degraded_after_s`) -> `LOST` (> `lost_after_s`). En `LOST`: emergencia
+(StopMove) y LATCH; no se rearma solo al volver el enlace, requiere heartbeat
+fresco + `acknowledge_reconnect()`. Complementa el `command_timeout` del propio
+bridge (que ya frena el robot si dejan de llegar comandos).
+
+## C. Rate limiter de comandos (`command_rate_limiter.py`)
+Intervalo minimo por tipo de comando para no saturar el buffer del DataChannel
+WebRTC (lo que degradaria la latencia, incluida la de la parada). La parada
+(`StopMove`) esta EXENTA: nunca se limita; su anti-rafaga es el dedupe del runtime.
+
+## Composicion en el nodo real (cadena fail-closed)
+
+El nodo de laboratorio que traduce `/cmd_vel` a `Move` capado debe dejar pasar un
+movimiento SOLO si todas las barreras lo permiten; la parada pasa siempre:
+
+```
+Move permitido  <=  freshness(odom) OK
+                AND obstacle_interlock.allows_forward()  (si es avance)
+                AND robot_health_guard.allows_motion()
+                AND link_watchdog.allows_motion()
+                AND command_rate_limiter.allow("Move")
+StopMove        =>  SIEMPRE permitido (nunca bloqueado por estas barreras)
+```
+
+Cualquier barrera en estado latched (interlock/health/link) exige acknowledge
+explicito del operador: no hay auto-resume.
+
+## Validacion offline
+`tests/test_go2_real_state_guards.py` (15): salud (bateria/temp/fault, histeresis,
+sin auto-resume), enlace (connected/degraded/lost, latch, sin auto-resume) y rate
+limiter (throttle de Move, StopMove exento, intervalos por tipo).
+
+## Creditos
+- `legion1581/unitree_webrtc_connect` (MIT), `abizovnuralem/go2_ros2_sdk` (BSD-2):
+  catalogo de lowstate y gestion de conexion.
+- `roy4222/PawAI` (idea): seguridad ante perdida de enlace y backpressure del
+  DataChannel.
