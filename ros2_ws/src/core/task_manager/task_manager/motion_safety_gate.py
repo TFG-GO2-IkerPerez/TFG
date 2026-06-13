@@ -20,6 +20,7 @@ compone ademas interlock/salud/enlace/geofence/modo, que viven fuera del runtime
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -158,3 +159,79 @@ class MotionSafetyGate:
             },
             "stop_always_allowed": True,
         }
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def build_motion_safety_gate(
+    *,
+    odom_freshness_provider: Callable[[], float | None] | None = None,
+    clock: Callable[[], float] | None = None,
+) -> MotionSafetyGate:
+    """Construye un MotionSafetyGate con TODAS las barreras cableadas desde env.
+
+    Una sola llamada para el nodo de laboratorio; los umbrales se pueden ajustar
+    por entorno sin tocar codigo (defaults conservadores). Las barreras se crean
+    "vacias": el nodo las alimenta con datos de sensores en cada ciclo (update()).
+
+    Umbrales (env / default):
+      TFG_GO2_OBSTACLE_STOP_M (0.40), TFG_GO2_OBSTACLE_CLEAR_M (0.60),
+      TFG_GO2_BATTERY_MIN (0.15), TFG_GO2_BATTERY_WARN (0.25),
+      TFG_GO2_MOTOR_TEMP_MAX (80), TFG_GO2_MOTOR_TEMP_WARN (70),
+      TFG_GO2_LINK_DEGRADED_S (0.5), TFG_GO2_LINK_LOST_S (1.0),
+      TFG_GO2_CMD_MIN_INTERVAL_S (0.1), TFG_GO2_GEOFENCE_HALF_M (1.5),
+      TFG_GO2_REQUIRED_MODE (ai), TFG_GO2_LOC_MIN_QUALITY (0.6),
+      TFG_GO2_REQUIRE_FRESH_ODOM (0), TFG_GO2_ODOM_MAX_AGE_S (0.5).
+    """
+    from task_manager.command_rate_limiter import CommandRateLimiter
+    from task_manager.link_watchdog import LinkWatchdog
+    from task_manager.localization_quality_gate import LocalizationQualityGate
+    from task_manager.motion_mode_gate import MotionModeGate
+    from task_manager.obstacle_interlock import ObstacleInterlock
+    from task_manager.odom_geofence import OdomGeofence
+    from task_manager.robot_health_guard import RobotHealthGuard
+
+    return MotionSafetyGate(
+        obstacle_interlock=ObstacleInterlock(
+            stop_distance_m=_env_float("TFG_GO2_OBSTACLE_STOP_M", 0.40),
+            clear_distance_m=_env_float("TFG_GO2_OBSTACLE_CLEAR_M", 0.60),
+        ),
+        health_guard=RobotHealthGuard(
+            min_battery_soc=_env_float("TFG_GO2_BATTERY_MIN", 0.15),
+            warn_battery_soc=_env_float("TFG_GO2_BATTERY_WARN", 0.25),
+            max_motor_temp_c=_env_float("TFG_GO2_MOTOR_TEMP_MAX", 80.0),
+            warn_motor_temp_c=_env_float("TFG_GO2_MOTOR_TEMP_WARN", 70.0),
+        ),
+        link_watchdog=LinkWatchdog(
+            degraded_after_s=_env_float("TFG_GO2_LINK_DEGRADED_S", 0.5),
+            lost_after_s=_env_float("TFG_GO2_LINK_LOST_S", 1.0),
+            clock=clock,
+        ),
+        rate_limiter=CommandRateLimiter(
+            min_interval_s=_env_float("TFG_GO2_CMD_MIN_INTERVAL_S", 0.1),
+            clock=clock,
+        ),
+        geofence=OdomGeofence.square(_env_float("TFG_GO2_GEOFENCE_HALF_M", 1.5)),
+        motion_mode_gate=MotionModeGate(
+            required_mode=os.getenv("TFG_GO2_REQUIRED_MODE", "ai").strip() or "ai"
+        ),
+        localization_gate=LocalizationQualityGate(
+            min_quality=_env_float("TFG_GO2_LOC_MIN_QUALITY", 0.6)
+        ),
+        require_fresh_odom=_env_flag("TFG_GO2_REQUIRE_FRESH_ODOM"),
+        odom_max_age_s=_env_float("TFG_GO2_ODOM_MAX_AGE_S", 0.5),
+        odom_freshness_provider=odom_freshness_provider,
+        clock=clock,
+    )

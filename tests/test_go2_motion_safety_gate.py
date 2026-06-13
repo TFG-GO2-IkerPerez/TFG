@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
 from task_manager.command_rate_limiter import CommandRateLimiter
 from task_manager.link_watchdog import LinkWatchdog
 from task_manager.localization_quality_gate import LocalizationQualityGate
 from task_manager.motion_mode_gate import MotionModeGate
-from task_manager.motion_safety_gate import MotionSafetyGate
+from task_manager.motion_safety_gate import MotionSafetyGate, build_motion_safety_gate
 from task_manager.obstacle_interlock import ObstacleInterlock
 from task_manager.odom_geofence import OdomGeofence
 from task_manager.robot_health_guard import RobotHealthGuard
@@ -111,3 +113,34 @@ def test_unconfigured_gate_allows_move() -> None:
     # Compositor sin barreras: no evalua nada (responsabilidad del que lo cablea).
     gate = MotionSafetyGate()
     assert gate.allows_move().allowed is True
+
+
+def test_factory_wires_all_barriers(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = {"v": 0.0}
+    gate = build_motion_safety_gate(clock=lambda: t["v"])
+
+    barriers = gate.status()["barriers"]
+    assert all(
+        barriers[name]
+        for name in (
+            "obstacle_interlock",
+            "health_guard",
+            "link_watchdog",
+            "rate_limiter",
+            "geofence",
+            "motion_mode_gate",
+            "localization_gate",
+        )
+    )
+    # Recien construido el enlace nunca dio heartbeat -> LOST -> bloquea Move,
+    # pero la parada sigue permitida (fail-closed por defecto).
+    assert gate.allows_move().allowed is False
+    assert gate.allows_stop() is True
+
+
+def test_factory_respects_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TFG_GO2_GEOFENCE_HALF_M", "0.5")
+    gate = build_motion_safety_gate(clock=lambda: 0.0)
+    # Geofence de medio metro: (0.8, 0) queda fuera.
+    assert gate.geofence.contains(0.8, 0.0) is False
+    assert gate.geofence.contains(0.0, 0.0) is True
