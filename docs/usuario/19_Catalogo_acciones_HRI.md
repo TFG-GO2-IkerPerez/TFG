@@ -83,7 +83,7 @@ En Go2 real sin mapa, `move_forward`, `move_backward`, `turn_left` y `turn_right
 
 Subconjunto preparado para la siguiente fase fisica, todavia bloqueado por defecto:
 
-| Voz | Parseo | Limite previsto | Estado manana |
+| Voz | Parseo | Limite previsto | Estado inicial en laboratorio |
 |---|---|---|---|
 | `robot, avanza 20 centimetros` | `move_forward`, `distance_m=0.2` | 0.20 m | reconocido y bloqueado |
 | `robot, retrocede diez centimetros` | `move_backward`, `distance_m=0.1` | 0.10 m | reconocido y bloqueado |
@@ -205,7 +205,7 @@ curl http://127.0.0.1:8000/api/action-contract
 curl http://127.0.0.1:8000/api/lab-plan
 ```
 
-`/api/action-contract` lista todas las acciones y su estado por perfil. `/api/lab-plan` lista la zona fisica inicial, fases de laboratorio, marcadores ArUco 23/32/40 y frases recomendadas para manana.
+`/api/action-contract` lista todas las acciones y su estado por perfil. `/api/lab-plan` lista la zona fisica inicial, fases de laboratorio, marcadores ArUco 23/32/40 y frases recomendadas para la primera sesion.
 
 ## Puerta de integridad del contrato HRI
 

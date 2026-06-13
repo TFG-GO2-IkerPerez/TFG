@@ -58,6 +58,12 @@ else
 fi
 rm -f /tmp/tfg_public_var.$$
 
+if bash scripts/audit_docs_links.sh; then
+  pass "Enlaces internos de documentacion auditados."
+else
+  fail "Hay enlaces internos rotos en documentacion."
+fi
+
 if (( fail_count > 0 )); then
   printf '\nFAIL: auditoria publica con %d fallo(s).\n' "$fail_count"
   exit 1

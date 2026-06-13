@@ -20,6 +20,7 @@ Usar estos como comandos estables:
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion y limpieza de procesos.
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
+- `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
 - `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
 
 ## Tests y gates sin bloqueo
@@ -92,7 +93,7 @@ fisicamente:
 3. actualizar docs/iconos/tests,
 4. pasar `audit_repository_structure.sh`,
 5. pasar `validate_hri_offline_release.sh`,
-6. pasar `audit_public_repo.sh`,
+6. pasar `audit_docs_links.sh` y `audit_public_repo.sh`,
 7. solo entonces retirar rutas antiguas en una version posterior.
 
 ## Politica de nombres
