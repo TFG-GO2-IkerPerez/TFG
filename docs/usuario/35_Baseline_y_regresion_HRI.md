@@ -29,7 +29,7 @@ La baseline actual incluye:
 
 - FastAPI Voice Gateway con panel `/demo`;
 - ASR `mock` para smokes y `faster-whisper` para microfono local;
-- TTS local por navegador y Piper como backend offline recomendado;
+- TTS con Piper local como unica voz automatica (sin fallback del navegador; si Piper no da audio se muestra texto);
 - ROS2 Humble con CycloneDDS;
 - Gazebo + TurtleBot3 + Nav2 + RViz2;
 - mapa semantico oficial `tfg_semantic_lab.world` + `tfg_semantic_demo.yaml`;

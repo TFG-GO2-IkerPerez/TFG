@@ -188,7 +188,7 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --aut
 ./scripts/install_v2_visualizacion_desktop.sh
 ```
 
-El instalador crea iconos `V2 ...` directamente en el escritorio Ubuntu para abrir el panel de voz, TurtleBot3/Nav2, Gazebo y RViz con un escenario ya configurado. Tambien retira iconos antiguos de la pila anterior para evitar arrancar configuraciones obsoletas. La simulacion usa `ROS_DOMAIN_ID=42`; la configuracion de laboratorio/Go2 se carga aparte.
+El instalador crea iconos `V2 ...` directamente en el escritorio Ubuntu. El principal es `V2 00 Centro de Control`, la UI canonica (`/control`, 8010) para simulacion y robot real seguro; el resto abre TurtleBot3/Nav2, Gazebo, RViz, smokes (incluido `V2 25 Smoke seguridad Nav2`) y el panel `/demo` avanzado (`V2 23`/`V2 24`) con un escenario ya configurado. Tambien retira iconos antiguos de la pila anterior para evitar arrancar configuraciones obsoletas. La simulacion usa `ROS_DOMAIN_ID=42`; la configuracion de laboratorio/Go2 se carga aparte.
 
 ## Rutas que deben existir al terminar
 

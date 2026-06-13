@@ -260,7 +260,7 @@ Entregables:
 
 Estado actual:
 
-- TTS local de navegador iniciado en `/demo`;
+- TTS con Piper local como unica voz automatica (sin fallback del navegador); si Piper no da audio se muestra texto;
 - Piper incorporado como backend local configurable mediante `VOICE_GATEWAY_TTS_BACKEND=piper`;
 - no consume API externa;
 - no toca altavoz ni CPU del Go2;
