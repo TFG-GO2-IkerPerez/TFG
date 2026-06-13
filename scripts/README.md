@@ -45,7 +45,8 @@ dejar procesos silenciosos.
 | Ejecucion | `run_*`, `stop_*`, `down_*` | levantar o parar servicios |
 | Validacion | `doctor_*`, `smoke_*`, `validate_*`, `audit_*` | evidencias y gates |
 | Go2 | `go2_*`, `preflight_go2_*`, `record_go2_*` | laboratorio real seguro |
-| Simulacion | `smoke_voice_nav2_*`, `generate_tfg_semantic_world.sh`, `smoke_tfg_semantic_world.sh` | Gazebo, Nav2, RViz2, escenarios `lab_*` |
+| Simulacion | `smoke_voice_nav2_*`, `smoke_nav2_safety_layers.sh`, `generate_tfg_semantic_world.sh`, `smoke_tfg_semantic_world.sh` | Gazebo, Nav2, RViz2, escenarios `lab_*`, cadena de seguridad `/cmd_vel_safe` + keepout |
+| Observabilidad | `run_foxglove_bridge.sh`, `bootstrap_observability_tools.sh` | Foxglove Bridge, rosbag2 MCAP, PlotJuggler |
 | ROS util | `rosbag_*`, `emergency_stop_sim.sh` | evidencia y parada |
 | Windows | `*.ps1` | wrappers equivalentes para Windows/PowerShell |
 

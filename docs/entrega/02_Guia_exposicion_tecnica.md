@@ -17,16 +17,26 @@ habilitado.
 
 ## Puntos clave a mostrar
 
-1. Centro de Control: arranque unico, escenarios, visualizadores nativos,
-   consola HRI, parada roja, logs, smokes y evidencias.
+1. Centro de Control (UI canonica, `/control`:8010, icono `V2 00`): arranque
+   unico, escenarios, visualizadores nativos, consola HRI con microfono por
+   pulsacion (click-to-talk), cola de ordenes server-side, chips de siguientes
+   acciones, confirmacion por voz, parada roja, logs, smokes y evidencias.
+   El panel `/demo` (8000) es avanzado interno, no se presenta como UI principal.
 2. Simulacion: Gazebo/RViz/Nav2 con objetos, etiquetas y tareas visibles.
 3. Supergrafo HRI: estados, affordances, objetos, acciones y perfiles.
-4. Bloqueos: empujar botella o tocar objeto desconocido no se ejecuta.
-5. Diferencia clave: `ve al punto 32` es destino conocido; `busca el punto
+4. Seguridad Nav2 fail-closed: toda velocidad pasa por
+   `/cmd_vel -> collision_monitor -> /cmd_vel_safe` (el robot solo escucha
+   `/cmd_vel_safe`) y un keepout de costmap replica el geofence dentro de Nav2.
+   Evidencia en vivo: `scripts/smoke_nav2_safety_layers.sh` (icono `V2 25`)
+   muestra que un goal directo fuera del area segura es rechazado por Nav2.
+5. Bloqueos: empujar botella o tocar objeto desconocido no se ejecuta; una orden
+   normal durante una accion en curso recibe `409 runtime_busy` (estado, para y
+   emergencia pasan siempre).
+6. Diferencia clave: `ve al punto 32` es destino conocido; `busca el punto
    amarillo` es percepcion/mock sustituible por vision real.
-6. Go2: el modo seguro confirma lectura, camara, topics y rosbag antes de
+7. Go2: el modo seguro confirma lectura, camara, topics y rosbag antes de
    habilitar micro-movimiento.
-7. Evaluacion: smokes, playbooks de dialogo y protocolo de usuarios no expertos.
+8. Evaluacion: smokes, playbooks de dialogo y protocolo de usuarios no expertos.
 
 ## Frases de demostracion
 

@@ -2,9 +2,9 @@
 
 ## Prioridad inmediata
 
-1. abrir el icono `V2 00 Lanzar demo Voz real` en el escritorio Ubuntu para la sesion tecnica sin robot,
-2. compartir navegador `http://127.0.0.1:8000/demo` junto a RViz2/Gazebo,
-3. tener visible el boton rojo `PARADA EXTREMA` y explicar que no planifica ruta nueva,
+1. abrir el icono `V2 00 Centro de Control` en el escritorio Ubuntu: es la UI canonica (`/control`, 8010) para simulacion y robot real seguro; desde ahi se lanza el escenario y se da voz/texto,
+2. dejar visibles RViz2/Gazebo junto al Centro de Control (el panel `/demo` en 8000 es avanzado interno, iconos `V2 23`/`V2 24`),
+3. tener visible el boton rojo `PARADA ROJA`/`PARADA EXTREMA` y explicar que no planifica ruta nueva; recordar que `estado`, `para` y `emergencia` pasan siempre aunque haya una accion en curso,
 4. mostrar `V2 14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
 5. mostrar `/api/action-contract` y `var/mock_reports/latest.json`,
 6. explicar que la base ejecuta objetivos Nav2 en Gazebo a traves de la cadena fail-closed `/cmd_vel -> collision_monitor -> /cmd_vel_safe -> robot` con keepout de geofence en costmap; la UI canonica es el Centro de Control (`/control`, icono `V2 00`) y `/demo` es panel avanzado interno; camaras/ArUco/D1 siguen siendo interfaces ROS mock sustituibles,

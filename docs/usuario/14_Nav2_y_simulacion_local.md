@@ -160,7 +160,7 @@ Ambos topics de camara mock se cargan visibles en RViz. En equipos sin aceleraci
 
 RViz muestra etiquetas cortas para que la vista no se sature: `Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40` y codigos `OBS-*` para obstaculos. La descripcion larga queda en `/api/environment` y en la metadata generada; no debe duplicarse toda como texto flotante porque tapa el mapa.
 
-El preflight de TurtleBot3 acepta la demo cuando ROS ve publisher en `/odom` y subscriber en `/cmd_vel`. Esto evita falsos fallos de arranque en equipos lentos donde `ros2 topic echo --once /odom` tarda mas que el discovery DDS aunque Gazebo ya haya cargado el plugin diferencial.
+El preflight de TurtleBot3 acepta la demo cuando ROS ve publisher en `/odom` y subscriber en `/cmd_vel_safe` (el robot solo escucha la salida filtrada del collision_monitor), y espera ademas a que el monitor publique `/cmd_vel_safe`. Esto evita falsos fallos de arranque en equipos lentos donde `ros2 topic echo --once /odom` tarda mas que el discovery DDS aunque Gazebo ya haya cargado el plugin diferencial.
 
 Las estaciones visuales permiten ordenar por voz destinos comprensibles:
 
@@ -226,7 +226,7 @@ El adaptador HRI aplica una capa defensiva antes de publicar comandos manuales:
 - `emergency_abort_to_safe_zone`, que cancela colas, publica STOP y planifica a zona segura.
 - parada extrema directa con `/api/emergency-stop` y `scripts/emergency_stop_sim.sh`, que usa la accion `stop` y no inicia una ruta nueva.
 
-La velocidad de Nav2 se mantiene controlada por sus parametros oficiales. Si en una fase posterior se necesita limitar todo el canal Nav2, el diseno correcto sera separar `/cmd_vel_raw -> velocity_clamper -> /cmd_vel`.
+La velocidad de Nav2 se mantiene controlada por sus parametros oficiales y, ademas, por una capa de seguridad de canal YA IMPLEMENTADA: toda velocidad (Nav2 y movimientos manuales) pasa por `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`, y el robot solo se suscribe a `/cmd_vel_safe` (remapeo `cmd_vel:=cmd_vel_safe` en `config/gazebo/waffle_tfg.model`), de modo que sin el monitor no hay movimiento (fail-closed). Un filtro keepout de costmap replica ademas el geofence del SafetySupervisor dentro de Nav2: un `NavigateToPose` directo fuera del area segura es rechazado por Nav2. Se verifica con `scripts/smoke_nav2_safety_layers.sh` y `tests/test_nav2_safety_config.py`.
 
 Validacion no grafica del mismo contrato:
 
