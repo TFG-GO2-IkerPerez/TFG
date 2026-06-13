@@ -7,7 +7,7 @@
 3. tener visible el boton rojo `PARADA EXTREMA` y explicar que no planifica ruta nueva,
 4. mostrar `V2 14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
 5. mostrar `/api/action-contract` y `var/mock_reports/latest.json`,
-6. explicar que la base ya ejecuta `/cmd_vel` y objetivos Nav2 en Gazebo, mientras camaras/ArUco/D1 son interfaces ROS mock sustituibles,
+6. explicar que la base ejecuta objetivos Nav2 en Gazebo a traves de la cadena fail-closed `/cmd_vel -> collision_monitor -> /cmd_vel_safe -> robot` con keepout de geofence en costmap; la UI canonica es el Centro de Control (`/control`, icono `V2 00`) y `/demo` es panel avanzado interno; camaras/ArUco/D1 siguen siendo interfaces ROS mock sustituibles,
 7. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
 8. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
 9. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,

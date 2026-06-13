@@ -197,6 +197,19 @@ La demostracion ROS integrada mantiene una frontera explicita:
 
 El launcher de esta simulacion utiliza CycloneDDS con `ROS_DOMAIN_ID=42` y, por defecto, `ROS_LOCALHOST_ONLY=0` para que RViz y los smokes que se abren despues del arranque descubran el grafo. `configure_ros_sim_network.sh --auto` limita la apertura multicast DDS de UFW a la interfaz activa. No es la configuracion del robot: la fase de laboratorio carga el entorno CycloneDDS de Go2 en su interfaz Ethernet.
 
+## Seguridad Nav2 redundante (fail-closed)
+
+La seguridad no vive solo en la capa HRI; tambien a nivel de navegacion:
+
+- Cadena de velocidad fail-closed: Nav2 (velocity_smoother) y el adaptador HRI publican en `/cmd_vel`; un `nav2_collision_monitor` lo filtra hacia `/cmd_vel_safe`, y el robot de Gazebo (`config/gazebo/waffle_tfg.model`) se suscribe SOLO a `/cmd_vel_safe` mediante remapeo ROS explicito `cmd_vel:=cmd_vel_safe`. Consecuencia: sin collision_monitor nadie publica `/cmd_vel_safe` y el robot no se mueve. El monitor tiene un poligono de parada y otro de ralentizacion alimentados por el laser.
+- Keepout de costmap: una mascara generada de forma determinista (`tools/generate_keepout_mask.py`) marca como prohibido todo lo exterior al geofence software del SafetySupervisor. Ambos costmaps (local y global) cargan `KeepoutFilter`, de modo que un `NavigateToPose` directo fuera del area segura es rechazado por Nav2 aunque se salte la capa HRI. Las estaciones e inspecciones quedan dentro del geofence con margen mayor que el radio de inflacion, asi que el catalogo de 23 acciones no cambia.
+- El launcher arranca monitor + servidores de keepout bajo un lifecycle manager propio y espera a que `/cmd_vel_safe` tenga publicador antes de declarar la demo lista.
+- Verificacion: `scripts/smoke_nav2_safety_layers.sh` (icono `V2 25`) comprueba en vivo por fuentes autoritativas (lifecycle get por servicio, log de Gazebo y `action send_goal`), y `tests/test_nav2_safety_config.py` blinda la configuracion offline contra regresiones.
+
+## Interfaz canonica
+
+La UI principal del producto es el Centro de Control (`/control`, puerto 8010, icono de escritorio `V2 00 Centro de Control`): simulador, robot real seguro y panel tecnico, con cola de ordenes server-side, chips de siguientes acciones, confirmacion/descarte por voz y microfono por pulsacion. El panel `/demo` del gateway (puerto 8000) queda como panel HRI avanzado interno (iconos `V2 23`/`V2 24`), no como interfaz principal.
+
 ## Criterio de calidad
 
 El stack de voz solo se considera estable cuando:

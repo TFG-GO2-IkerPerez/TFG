@@ -21,6 +21,8 @@ Estado revisado el **2026-06-03**.
 - La demo de voz sin robot queda reforzada con pantalla `/demo`, escenario semantico endurecido de Gazebo, configuracion RViz, contrato ampliado de acciones, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS TurtleBot3/Nav2.
 - La base se mueve realmente en Gazebo mediante `/cmd_vel` y Nav2; camaras, ArUco y D1 se representan mediante topics ROS mock sustituibles por la futura integracion hardware.
 - La simulacion incorpora geofence software, velocity clamp para comandos manuales, abort prioritario a zona segura y una ruta de zonas peligrosas con dwell-time.
+- Seguridad Nav2 redundante (fail-closed): toda velocidad pasa por `Nav2/adaptador -> /cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe -> robot`; el robot solo se suscribe a `/cmd_vel_safe`, de modo que sin monitor no hay movimiento. Un filtro keepout de costmap replica el limite del geofence dentro de Nav2: un `NavigateToPose` directo fuera del area segura es rechazado por Nav2 aunque se salte la capa HRI. Verificado por `scripts/smoke_nav2_safety_layers.sh` (icono `V2 25`) y por `tests/test_nav2_safety_config.py`.
+- La UI canonica es el Centro de Control (`/control`, icono `V2 00`): cola de ordenes server-side, chips clicables de siguientes acciones, confirmacion/descarte por voz y microfono por pulsacion (click-to-talk). `/demo` queda como panel HRI avanzado interno (iconos `V2 23`/`V2 24`).
 - La interfaz y los launchers incorporan parada extrema directa: `/api/emergency-stop`, boton rojo en `/demo` e icono de escritorio `V2 05 PARADA EXTREMA`, separados del abort a zona segura.
 - La consola `/demo` incorpora una banda operativa unica y prominente enlazada
   al flujo real: `LISTO`, `ESCUCHANDO`, `INTERPRETANDO`,
@@ -45,7 +47,7 @@ Estado revisado el **2026-06-03**.
 - iconos de escritorio `V2 ...` instalables con `install_v2_visualizacion_desktop.sh` o `make voice-nav2-desktop`, sustituyendo los iconos antiguos de la pila anterior,
 - accesos directos de visualizacion independientes: abrir RViz2, abrir Gazebo cliente, abrir ambos visualizadores y ejecutar parada extrema sin cerrar la demo,
 - accesos directos de utilidad `V2`: regenerar mundo/mapa, abrir `config/maps` y abrir `config/gazebo`,
-- el lanzador de simulacion valida que TurtleBot3 publique `/odom` y que Gazebo este suscrito a `/cmd_vel` antes de declarar la demo lista,
+- el lanzador de simulacion valida que TurtleBot3 publique `/odom`, que el robot consuma `/cmd_vel_safe` y que el collision_monitor publique esa cadena antes de declarar la demo lista; ademas rechaza un segundo arranque si ya hay un `gzserver` vivo (`--force-clean` para reaprovechar el host),
 - escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, laberinto y obstaculos fisicos; vista `config/rviz/voice_nav2_sim_demo.rviz`,
 - mundo base `config/gazebo/tfg_semantic_lab.world` y mapa Nav2 oficial `config/maps/tfg_semantic_demo.yaml`, alineados con las paredes del geofence y corredores de escape,
 - `tools/sim_world_generator.py` ya genera escenarios versionados sin GUI: `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` y `lab_stress`; el default publico sigue siendo `lab_semantic`,

@@ -139,6 +139,10 @@ write_script "09-smoke-catalogo-acciones.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_action_catalog.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
+write_script "25-smoke-seguridad-nav2.sh" '#!/usr/bin/env bash
+'"${terminal_launcher}"'
+run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_nav2_safety_layers.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+
 write_script "10-smoke-mundo-semantico.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
 run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_tfg_semantic_world.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
@@ -198,6 +202,7 @@ write_entry "V2 05 PARADA EXTREMA.desktop" "V2 05 PARADA EXTREMA" "Envia stop di
 write_entry "V2 06 Smoke movimiento.desktop" "V2 06 Smoke movimiento" "Comprueba que una orden mueve /odom" "$bin_dir/06-smoke-movimiento.sh" utilities-system-monitor
 write_entry "V2 07 Smoke contrato visual.desktop" "V2 07 Smoke contrato visual" "Prueba camaras, brazo mock y objetivo Nav2 nombrado" "$bin_dir/07-smoke-contrato-visual.sh" utilities-system-monitor
 write_entry "V2 08 Smoke stress seguridad.desktop" "V2 08 Smoke stress seguridad" "Prueba geofence, abort, saturacion y rosbag2" "$bin_dir/08-smoke-stress.sh" utilities-system-monitor
+write_entry "V2 25 Smoke seguridad Nav2.desktop" "V2 25 Smoke seguridad Nav2" "Verifica cadena fail-closed cmd_vel_safe, keepout y rechazo de goal fuera del geofence" "$bin_dir/25-smoke-seguridad-nav2.sh" utilities-system-monitor
 write_entry "V2 09 Smoke catalogo acciones.desktop" "V2 09 Smoke catalogo acciones" "Audita todas las acciones permitidas" "$bin_dir/09-smoke-catalogo-acciones.sh" utilities-system-monitor
 write_entry "V2 10 Smoke mundo semantico.desktop" "V2 10 Smoke mundo semantico" "Valida generador SDF y mapa" "$bin_dir/10-smoke-mundo-semantico.sh" utilities-system-monitor
 write_entry "V2 11 Abrir logs.desktop" "V2 11 Abrir logs" "Abre la carpeta de logs de la ultima demo" "$bin_dir/11-abrir-logs.sh" folder
