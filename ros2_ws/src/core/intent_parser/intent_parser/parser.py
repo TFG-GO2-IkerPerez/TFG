@@ -721,7 +721,9 @@ class RuleIntentParser:
             if re.search(rf"\b{word}\s+metros?\b", normalized):
                 return value
         # Modificadores conversacionales (sin numero explicito).
-        if re.search(r"\b(?:un\s+)?(?:poquito|poco|pelin)\b|\bligeramente\b", normalized):
+        if re.search(
+            r"\b(?:un\s+)?(?:poquito|poco|pelin)\b|\bligeramente\b", normalized
+        ):
             return 0.2
         if re.search(r"\b(?:mucho|bastante)\b", normalized):
             return 1.2
@@ -733,7 +735,9 @@ class RuleIntentParser:
             return float(match.group(1).replace(",", "."))
         if "media vuelta" in normalized:
             return 180.0
-        if re.search(r"\b(?:un\s+)?(?:poquito|poco|pelin)\b|\bligeramente\b", normalized):
+        if re.search(
+            r"\b(?:un\s+)?(?:poquito|poco|pelin)\b|\bligeramente\b", normalized
+        ):
             return 30.0
         if re.search(r"\b(?:mucho|bastante)\b", normalized):
             return 120.0

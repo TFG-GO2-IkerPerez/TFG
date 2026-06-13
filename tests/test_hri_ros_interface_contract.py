@@ -81,7 +81,7 @@ def test_contract_carries_command_id_end_to_end() -> None:
     assert "string command_id" in srv_request
     assert "string command_id" in command_msg
     assert 'request.command_id = str(command_id or "")' in client_source
-    assert 'command_msg.command_id = str(' in orchestrator_source
+    assert "command_msg.command_id = str(" in orchestrator_source
     assert 'self.active_command_id = str(getattr(command, "command_id", "") or "")' in (
         adapter_source
     )

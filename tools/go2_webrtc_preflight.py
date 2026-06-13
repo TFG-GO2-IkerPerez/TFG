@@ -114,7 +114,9 @@ def _read_available(path: str | None) -> list[str] | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Preflight read-only topics Go2 WebRTC")
+    parser = argparse.ArgumentParser(
+        description="Preflight read-only topics Go2 WebRTC"
+    )
     parser.add_argument(
         "--available",
         help="Fichero con la lista de topics observados (p. ej. ros2 topic list).",

@@ -23,7 +23,9 @@ ALLOWLIST_PATH = REPO_ROOT / "config/go2/action_allowlist.yaml"
 
 
 def _audit_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **kwargs):
-    monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl"))
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
     return UnitreeRealRuntime(**kwargs)
 
@@ -101,9 +103,7 @@ def test_stopmove_dedupe_collapses_burst_into_single_physical_send(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clock_state = {"t": 0.0}
-    runtime = _audit_runtime(
-        monkeypatch, tmp_path, clock=lambda: clock_state["t"]
-    )
+    runtime = _audit_runtime(monkeypatch, tmp_path, clock=lambda: clock_state["t"])
 
     sends: list[bool] = []
     for index in range(10):  # 10 paradas en 0.9 s, ventana de dedupe 1 s.
@@ -120,9 +120,7 @@ def test_stopmove_dedupe_sends_again_after_window(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clock_state = {"t": 0.0}
-    runtime = _audit_runtime(
-        monkeypatch, tmp_path, clock=lambda: clock_state["t"]
-    )
+    runtime = _audit_runtime(monkeypatch, tmp_path, clock=lambda: clock_state["t"])
 
     first = runtime.trigger_emergency_stop()
     clock_state["t"] = 0.2
@@ -208,9 +206,7 @@ def test_realtime_motion_gate_blocks_move_with_stale_odom(
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     monkeypatch.setenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")
-    runtime = _audit_runtime(
-        monkeypatch, tmp_path, odom_freshness_provider=lambda: 2.0
-    )
+    runtime = _audit_runtime(monkeypatch, tmp_path, odom_freshness_provider=lambda: 2.0)
 
     with pytest.raises(RuntimeError, match="obsoleta"):
         runtime.execute_locomotion_gait("move_forward", {"vx": 0.1})
@@ -236,9 +232,7 @@ def test_realtime_motion_gate_allows_move_with_fresh_odom(
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     monkeypatch.setenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")
-    runtime = _audit_runtime(
-        monkeypatch, tmp_path, odom_freshness_provider=lambda: 0.1
-    )
+    runtime = _audit_runtime(monkeypatch, tmp_path, odom_freshness_provider=lambda: 0.1)
 
     result = runtime.execute_locomotion_gait("move_forward", {"vx": 0.1})
 

@@ -173,7 +173,8 @@ OPEN_TOOLS = {
         "command": [
             "bash",
             "-lc",
-            "source scripts/source_ros_env.sh && rviz2 -d config/rviz/voice_nav2_sim_demo.rviz --ros-args -p use_sim_time:=true",
+            "source scripts/source_ros_env.sh && rviz2 -d "
+            "config/rviz/voice_nav2_sim_demo.rviz --ros-args -p use_sim_time:=true",
         ],
         "requires_display": True,
     },
@@ -182,7 +183,8 @@ OPEN_TOOLS = {
         "command": [
             "bash",
             "-lc",
-            "source scripts/source_ros_env.sh && rviz2 -d config/rviz/voice_nav2_sim_demo_software.rviz --ros-args -p use_sim_time:=true",
+            "source scripts/source_ros_env.sh && rviz2 -d "
+            "config/rviz/voice_nav2_sim_demo_software.rviz --ros-args -p use_sim_time:=true",
         ],
         "requires_display": True,
     },
@@ -198,7 +200,11 @@ OPEN_TOOLS = {
     },
     "rqt_image_view": {
         "label": "Abrir rqt_image_view",
-        "command": ["bash", "-lc", "source scripts/source_ros_env.sh && rqt_image_view"],
+        "command": [
+            "bash",
+            "-lc",
+            "source scripts/source_ros_env.sh && rqt_image_view",
+        ],
         "requires_display": True,
     },
     "logs": {
@@ -282,7 +288,9 @@ class ControlCenterSupervisor:
         async_start_jobs: bool = True,
         network_probes_enabled: bool = True,
     ) -> None:
-        self.repo_root = repo_root.expanduser().resolve() if repo_root else find_repo_root()
+        self.repo_root = (
+            repo_root.expanduser().resolve() if repo_root else find_repo_root()
+        )
         self.var_dir = self.repo_root / "var" / "control_center"
         self.runs_dir = self.var_dir / "runs"
         self.evidence_dir = self.var_dir / "evidence"
@@ -307,7 +315,11 @@ class ControlCenterSupervisor:
         if not self.config_file.exists():
             self._write_runtime_config(self._default_runtime_config())
         self.reconcile_stale_state()
-        self.emit("info", "Centro de Control inicializado.", {"repo_root": str(self.repo_root)})
+        self.emit(
+            "info",
+            "Centro de Control inicializado.",
+            {"repo_root": str(self.repo_root)},
+        )
 
     def _default_state(self) -> dict[str, Any]:
         return {
@@ -343,13 +355,18 @@ class ControlCenterSupervisor:
             raw = json.loads(self.config_file.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             raw = {}
-        config = {**self._default_runtime_config(), **{k: v for k, v in raw.items() if v is not None}}
+        config = {
+            **self._default_runtime_config(),
+            **{k: v for k, v in raw.items() if v is not None},
+        }
         return self._validate_runtime_config(config)
 
     def _write_runtime_config(self, config: dict[str, Any]) -> dict[str, Any]:
         validated = self._validate_runtime_config(config)
         self.var_dir.mkdir(parents=True, exist_ok=True)
-        self.config_file.write_text(json.dumps(validated, indent=2, sort_keys=True), encoding="utf-8")
+        self.config_file.write_text(
+            json.dumps(validated, indent=2, sort_keys=True), encoding="utf-8"
+        )
         return validated
 
     def _validate_runtime_config(self, config: dict[str, Any]) -> dict[str, Any]:
@@ -372,7 +389,11 @@ class ControlCenterSupervisor:
         if backend not in VOICE_BACKENDS:
             raise ValueError(f"Backend por defecto no soportado: {backend}")
         interface = str(config.get("go2_interface", "enp2s0")).strip()
-        if not interface or any(char.isspace() for char in interface) or "/" in interface:
+        if (
+            not interface
+            or any(char.isspace() for char in interface)
+            or "/" in interface
+        ):
             raise ValueError("Interfaz Go2 no valida.")
         return {
             "ros_domain_id": domain,
@@ -388,7 +409,9 @@ class ControlCenterSupervisor:
         allowed = set(self._default_runtime_config())
         unknown = sorted(set(updates) - allowed)
         if unknown:
-            raise ValueError("Claves de configuracion no permitidas: " + ", ".join(unknown))
+            raise ValueError(
+                "Claves de configuracion no permitidas: " + ", ".join(unknown)
+            )
         current = self._read_runtime_config()
         current.update(updates)
         config = self._write_runtime_config(current)
@@ -407,7 +430,9 @@ class ControlCenterSupervisor:
         env["TFG_TARGET_MODE"] = target_mode or config["target_mode"]
         return env
 
-    def emit(self, level: str, message: str, detail: dict[str, Any] | None = None) -> ControlEvent:
+    def emit(
+        self, level: str, message: str, detail: dict[str, Any] | None = None
+    ) -> ControlEvent:
         with self._thread_lock:
             self._event_counter += 1
             event = ControlEvent(
@@ -433,7 +458,9 @@ class ControlCenterSupervisor:
     def _write_state(self, state: dict[str, Any]) -> None:
         state["updated_at"] = utc_now()
         self.var_dir.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+        self.state_file.write_text(
+            json.dumps(state, indent=2, sort_keys=True), encoding="utf-8"
+        )
 
     def _set_state(self, **changes: Any) -> dict[str, Any]:
         with self._thread_lock:
@@ -470,11 +497,21 @@ class ControlCenterSupervisor:
         snapshot = self.process_snapshot()
         has_alive_pid = any(item.get("alive") for item in snapshot.get("tracked", []))
         has_alive_tool = any(item.get("alive") for item in snapshot.get("tools", []))
-        if not has_alive_pid and not has_alive_tool and not self.gateway_health().get("available"):
+        if (
+            not has_alive_pid
+            and not has_alive_tool
+            and not self.gateway_health().get("available")
+        ):
             stale = self._default_state()
-            stale["last_error"] = f"Estado anterior {mode}/{operation} reconciliado: no habia procesos vivos."
+            stale["last_error"] = (
+                f"Estado anterior {mode}/{operation} reconciliado: no habia procesos vivos."
+            )
             self._write_state(stale)
-            self.emit("warn", "Estado activo obsoleto limpiado automaticamente.", {"previous_mode": mode})
+            self.emit(
+                "warn",
+                "Estado activo obsoleto limpiado automaticamente.",
+                {"previous_mode": mode},
+            )
             return stale
         return state
 
@@ -488,7 +525,12 @@ class ControlCenterSupervisor:
             return 0.0
         if updated.tzinfo is None:
             updated = updated.replace(tzinfo=timezone.utc)
-        return max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
+        return max(
+            0.0,
+            (
+                datetime.now(timezone.utc) - updated.astimezone(timezone.utc)
+            ).total_seconds(),
+        )
 
     @contextmanager
     def operation_lock(self) -> Any:
@@ -570,19 +612,31 @@ class ControlCenterSupervisor:
         rebuild_gateway: bool = False,
         force_stop_existing: bool = True,
     ) -> dict[str, Any]:
-        command = self.build_simulation_command(scenario, backend, visualizers, rebuild_gateway)
+        command = self.build_simulation_command(
+            scenario, backend, visualizers, rebuild_gateway
+        )
         with self.operation_lock():
             self.reconcile_stale_state()
             state = self._read_state()
             if is_transitioning(state):
-                raise RuntimeError("El runtime esta cambiando de estado. Espera a que termine antes de lanzar otra simulacion.")
+                raise RuntimeError(
+                    "El runtime esta cambiando de estado. Espera a que termine antes de lanzar otra simulacion."
+                )
             if state.get("mode") != "IDLE":
                 if not force_stop_existing:
-                    raise RuntimeError("Hay un runtime activo. Paralo antes de cambiar de modo.")
-                errors = self._teardown_active_runtime(state, "transition_to_simulation")
+                    raise RuntimeError(
+                        "Hay un runtime activo. Paralo antes de cambiar de modo."
+                    )
+                errors = self._teardown_active_runtime(
+                    state, "transition_to_simulation"
+                )
                 if errors:
-                    raise RuntimeError("No se pudo limpiar el runtime anterior: " + "; ".join(errors))
-            run_id = f"sim-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+                    raise RuntimeError(
+                        "No se pudo limpiar el runtime anterior: " + "; ".join(errors)
+                    )
+            run_id = (
+                f"sim-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+            )
             run_dir = self.runs_dir / run_id
             run_dir.mkdir(parents=True, exist_ok=True)
             self._set_state(
@@ -599,7 +653,11 @@ class ControlCenterSupervisor:
                 real_mode_armed=False,
                 real_mode_policy=None,
             )
-            self.emit("info", "Arranque de simulacion solicitado.", {"run_id": run_id, "scenario": scenario})
+            self.emit(
+                "info",
+                "Arranque de simulacion solicitado.",
+                {"run_id": run_id, "scenario": scenario},
+            )
             self._dispatch_start_job(run_id, run_dir, command, "SIMULATION")
             return self._read_state()
 
@@ -611,18 +669,26 @@ class ControlCenterSupervisor:
         run_preflight: bool = True,
         force_stop_existing: bool = True,
     ) -> dict[str, Any]:
-        command = self.build_real_safe_command(backend, interface, visualizers, run_preflight)
+        command = self.build_real_safe_command(
+            backend, interface, visualizers, run_preflight
+        )
         with self.operation_lock():
             self.reconcile_stale_state()
             state = self._read_state()
             if is_transitioning(state):
-                raise RuntimeError("El runtime esta cambiando de estado. Espera a que termine antes de pasar a robot real.")
+                raise RuntimeError(
+                    "El runtime esta cambiando de estado. Espera a que termine antes de pasar a robot real."
+                )
             if state.get("mode") != "IDLE":
                 if not force_stop_existing:
-                    raise RuntimeError("Hay un runtime activo. Paralo antes de iniciar robot real.")
+                    raise RuntimeError(
+                        "Hay un runtime activo. Paralo antes de iniciar robot real."
+                    )
                 errors = self._teardown_active_runtime(state, "transition_to_go2_safe")
                 if errors:
-                    raise RuntimeError("No se pudo limpiar el runtime anterior: " + "; ".join(errors))
+                    raise RuntimeError(
+                        "No se pudo limpiar el runtime anterior: " + "; ".join(errors)
+                    )
             run_id = f"go2-safe-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
             run_dir = self.runs_dir / run_id
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -640,7 +706,11 @@ class ControlCenterSupervisor:
                 real_mode_armed=False,
                 real_mode_policy=REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
             )
-            self.emit("warn", "Modo Go2 seguro solicitado. Movimiento real permanece bloqueado.", {"run_id": run_id})
+            self.emit(
+                "warn",
+                "Modo Go2 seguro solicitado. Movimiento real permanece bloqueado.",
+                {"run_id": run_id},
+            )
             self._dispatch_start_job(run_id, run_dir, command, "HARDWARE_SAFE_LAB")
             return self._read_state()
 
@@ -658,16 +728,24 @@ class ControlCenterSupervisor:
             self.reconcile_stale_state()
             state = self._read_state()
             if is_transitioning(state):
-                raise RuntimeError("No se puede cambiar la fase real mientras el runtime esta arrancando o parando.")
+                raise RuntimeError(
+                    "No se puede cambiar la fase real mientras el runtime esta arrancando o parando."
+                )
             current_mode = str(state.get("mode") or "IDLE")
             if current_mode == "SIMULATION":
-                raise RuntimeError("No se puede armar robot real mientras la simulacion esta activa.")
+                raise RuntimeError(
+                    "No se puede armar robot real mientras la simulacion esta activa."
+                )
             if current_mode == "IDLE" and mode != "HARDWARE_SAFE_LAB":
-                raise RuntimeError("Primero inicia HARDWARE_SAFE_LAB para verificar conexion, camaras y parada.")
+                raise RuntimeError(
+                    "Primero inicia HARDWARE_SAFE_LAB para verificar conexion, camaras y parada."
+                )
             if not current_mode.startswith("HARDWARE") and current_mode != "IDLE":
                 raise RuntimeError(f"Modo actual incompatible: {current_mode}")
             if policy["requires_presence"] and not confirm_physical_presence:
-                raise RuntimeError("Este modo requiere confirmacion presencial tecnica.")
+                raise RuntimeError(
+                    "Este modo requiere confirmacion presencial tecnica."
+                )
             if policy["requires_map"] and not map_validated:
                 raise RuntimeError("Este modo requiere mapa real validado.")
             if policy["requires_full_enable"] and not allow_full:
@@ -675,7 +753,11 @@ class ControlCenterSupervisor:
             armed = mode != "HARDWARE_SAFE_LAB"
             new_state = self._set_state(
                 mode=mode,
-                operation="configured" if current_mode == "IDLE" else state.get("operation", "running"),
+                operation=(
+                    "configured"
+                    if current_mode == "IDLE"
+                    else state.get("operation", "running")
+                ),
                 status="ready" if mode == "HARDWARE_SAFE_LAB" else "armed",
                 real_mode_armed=armed,
                 real_mode_policy=policy,
@@ -688,7 +770,9 @@ class ControlCenterSupervisor:
             )
             return new_state
 
-    def _dispatch_start_job(self, run_id: str, run_dir: Path, command: list[str], mode: str) -> None:
+    def _dispatch_start_job(
+        self, run_id: str, run_dir: Path, command: list[str], mode: str
+    ) -> None:
         if not self._async_start_jobs:
             self._run_start_job(run_id, run_dir, command, mode)
             return
@@ -699,9 +783,13 @@ class ControlCenterSupervisor:
         )
         thread.start()
 
-    def _run_start_job(self, run_id: str, run_dir: Path, command: list[str], mode: str) -> None:
+    def _run_start_job(
+        self, run_id: str, run_dir: Path, command: list[str], mode: str
+    ) -> None:
         log_file = run_dir / "start.log"
-        self.emit("info", "Ejecutando arranque.", {"run_id": run_id, "command": command})
+        self.emit(
+            "info", "Ejecutando arranque.", {"run_id": run_id, "command": command}
+        )
         with log_file.open("w", encoding="utf-8") as handle:
             proc = self._popen_factory(
                 command,
@@ -716,10 +804,22 @@ class ControlCenterSupervisor:
             return_code = proc.wait()
         if return_code == 0:
             self._set_state(operation="running", status="ready", last_error=None)
-            self.emit("pass", "Runtime listo.", {"run_id": run_id, "mode": mode, "log": str(log_file)})
+            self.emit(
+                "pass",
+                "Runtime listo.",
+                {"run_id": run_id, "mode": mode, "log": str(log_file)},
+            )
             return
-        self._set_state(operation="error", status="error", last_error=f"Arranque fallo con codigo {return_code}")
-        self.emit("error", "El arranque fallo.", {"run_id": run_id, "return_code": return_code, "log": str(log_file)})
+        self._set_state(
+            operation="error",
+            status="error",
+            last_error=f"Arranque fallo con codigo {return_code}",
+        )
+        self.emit(
+            "error",
+            "El arranque fallo.",
+            {"run_id": run_id, "return_code": return_code, "log": str(log_file)},
+        )
 
     def stop_runtime(self) -> dict[str, Any]:
         with self.operation_lock():
@@ -730,7 +830,9 @@ class ControlCenterSupervisor:
             errors = self._teardown_active_runtime(state, "manual_stop")
             self.close_tools()
             if errors:
-                state = self._set_state(operation="error", status="error", last_error="; ".join(errors))
+                state = self._set_state(
+                    operation="error", status="error", last_error="; ".join(errors)
+                )
             else:
                 state = self._default_state()
                 self._write_state(state)
@@ -739,7 +841,9 @@ class ControlCenterSupervisor:
 
     def emergency_stop(self) -> dict[str, Any]:
         self.emit("error", "PARADA EXTREMA solicitada desde Centro de Control.")
-        errors = self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], "emergency_stop", 30)
+        errors = self._run_fixed_command(
+            ["bash", "scripts/emergency_stop_sim.sh"], "emergency_stop", 30
+        )
         self.close_tools()
         state = self._set_state(operation="emergency_stop", status="blocked")
         if errors:
@@ -751,10 +855,14 @@ class ControlCenterSupervisor:
             raise ValueError(f"Herramienta no permitida: {tool_id}")
         state = self._read_state()
         if is_transitioning(state):
-            raise RuntimeError("Espera a que el runtime termine de arrancar o parar antes de abrir herramientas.")
+            raise RuntimeError(
+                "Espera a que el runtime termine de arrancar o parar antes de abrir herramientas."
+            )
         tool = OPEN_TOOLS[tool_id]
         if tool.get("requires_display") and not self.display_status()["available"]:
-            raise RuntimeError("No hay sesion grafica local disponible para abrir ventanas nativas.")
+            raise RuntimeError(
+                "No hay sesion grafica local disponible para abrir ventanas nativas."
+            )
         run_id = f"tool-{tool_id}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
         run_dir = self.runs_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -769,7 +877,11 @@ class ControlCenterSupervisor:
                 start_new_session=True,
             )
         self._register_tool_process(tool_id, int(proc.pid), run_id, log_file)
-        self.emit("info", f"Herramienta abierta: {tool['label']}", {"pid": proc.pid, "tool": tool_id})
+        self.emit(
+            "info",
+            f"Herramienta abierta: {tool['label']}",
+            {"pid": proc.pid, "tool": tool_id},
+        )
         return {"tool": tool_id, "pid": proc.pid, "log": str(log_file)}
 
     def _read_tool_registry(self) -> list[dict[str, Any]]:
@@ -782,9 +894,13 @@ class ControlCenterSupervisor:
         return [entry for entry in payload if isinstance(entry, dict)]
 
     def _write_tool_registry(self, entries: list[dict[str, Any]]) -> None:
-        self.tool_registry_file.write_text(json.dumps(entries, indent=2, sort_keys=True), encoding="utf-8")
+        self.tool_registry_file.write_text(
+            json.dumps(entries, indent=2, sort_keys=True), encoding="utf-8"
+        )
 
-    def _register_tool_process(self, tool_id: str, pid: int, run_id: str, log_file: Path) -> None:
+    def _register_tool_process(
+        self, tool_id: str, pid: int, run_id: str, log_file: Path
+    ) -> None:
         with self._thread_lock:
             entries = self._read_tool_registry()
             entries.append(
@@ -811,7 +927,9 @@ class ControlCenterSupervisor:
                         self._terminate_process_group(pid)
                         closed.append({"tool": entry_tool, "pid": pid})
                     else:
-                        closed.append({"tool": entry_tool, "pid": pid, "already_dead": True})
+                        closed.append(
+                            {"tool": entry_tool, "pid": pid, "already_dead": True}
+                        )
                 elif pid_is_alive(pid):
                     remaining.append(entry)
             self._write_tool_registry(remaining)
@@ -819,18 +937,23 @@ class ControlCenterSupervisor:
             self.emit("warn", "Herramientas nativas cerradas.", {"closed": closed})
         return {"closed": closed, "remaining": remaining}
 
-    def start_rosbag(self, preset: str = "simulation_core", label: str = "control-center") -> dict[str, Any]:
+    def start_rosbag(
+        self, preset: str = "simulation_core", label: str = "control-center"
+    ) -> dict[str, Any]:
         if preset not in ROSBAG_PRESETS:
             raise ValueError(f"Preset rosbag no permitido: {preset}")
         if is_transitioning(self._read_state()):
-            raise RuntimeError("No se inicia rosbag mientras el runtime esta arrancando o parando.")
+            raise RuntimeError(
+                "No se inicia rosbag mientras el runtime esta arrancando o parando."
+            )
         safe_label = self._sanitize_label(label or "control-center")
         if not safe_label:
             safe_label = "control-center"
         active = [
             entry
             for entry in self._read_tool_registry()
-            if entry.get("tool") == "rosbag2_record" and pid_is_alive(int(entry.get("pid") or 0))
+            if entry.get("tool") == "rosbag2_record"
+            and pid_is_alive(int(entry.get("pid") or 0))
         ]
         if active:
             raise RuntimeError("Ya hay una grabacion rosbag activa desde el Centro.")
@@ -854,8 +977,17 @@ class ControlCenterSupervisor:
                 start_new_session=True,
             )
         self._register_tool_process("rosbag2_record", int(proc.pid), run_id, log_file)
-        self.emit("info", "Grabacion rosbag iniciada.", {"preset": preset, "pid": proc.pid, "label": safe_label})
-        return {"preset": preset, "pid": proc.pid, "label": safe_label, "log": str(log_file)}
+        self.emit(
+            "info",
+            "Grabacion rosbag iniciada.",
+            {"preset": preset, "pid": proc.pid, "label": safe_label},
+        )
+        return {
+            "preset": preset,
+            "pid": proc.pid,
+            "label": safe_label,
+            "log": str(log_file),
+        }
 
     def stop_rosbag(self) -> dict[str, Any]:
         result = self.close_tools("rosbag2_record")
@@ -863,17 +995,19 @@ class ControlCenterSupervisor:
         return result
 
     def _sanitize_label(self, value: str) -> str:
-        return "".join(char if char.isalnum() or char in "_.-" else "-" for char in value.strip())[:80]
+        return "".join(
+            char if char.isalnum() or char in "_.-" else "-" for char in value.strip()
+        )[:80]
 
     def _terminate_process_group(self, pid: int) -> None:
         try:
             os.killpg(pid, signal.SIGTERM)
             return
-        except (AttributeError, ProcessLookupError, PermissionError, OSError):
+        except (AttributeError, OSError):
             pass
         try:
             os.kill(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError, OSError):
+        except OSError:
             return
 
     def run_test(self, test_id: str) -> dict[str, Any]:
@@ -914,10 +1048,16 @@ class ControlCenterSupervisor:
             "duration_s": duration_s,
             "log": str(log_file),
         }
-        self.emit("pass" if status == "PASS" else "warn", f"Test tecnico terminado: {status}", payload)
+        self.emit(
+            "pass" if status == "PASS" else "warn",
+            f"Test tecnico terminado: {status}",
+            payload,
+        )
         return payload
 
-    def export_evidence(self, tests: list[str] | None = None, include_diagnostics: bool = True) -> dict[str, Any]:
+    def export_evidence(
+        self, tests: list[str] | None = None, include_diagnostics: bool = True
+    ) -> dict[str, Any]:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         target_dir = self.evidence_dir / timestamp
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -925,7 +1065,11 @@ class ControlCenterSupervisor:
         test_results = []
         for test_id in tests or []:
             if test_id not in TECHNICAL_TESTS:
-                self.emit("warn", "Test de evidencia ignorado por no estar permitido.", {"test": test_id})
+                self.emit(
+                    "warn",
+                    "Test de evidencia ignorado por no estar permitido.",
+                    {"test": test_id},
+                )
                 continue
             test_results.append(self.run_test(test_id))
         if include_diagnostics:
@@ -937,8 +1081,12 @@ class ControlCenterSupervisor:
                 json.dumps(self.contract_snapshot(), indent=2, sort_keys=True),
                 encoding="utf-8",
             )
-        (target_dir / "control_state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
-        (target_dir / "selected_tests.json").write_text(json.dumps(test_results, indent=2), encoding="utf-8")
+        (target_dir / "control_state.json").write_text(
+            json.dumps(state, indent=2), encoding="utf-8"
+        )
+        (target_dir / "selected_tests.json").write_text(
+            json.dumps(test_results, indent=2), encoding="utf-8"
+        )
         (target_dir / "events.json").write_text(
             json.dumps([event.as_dict() for event in self._events], indent=2),
             encoding="utf-8",
@@ -964,9 +1112,12 @@ class ControlCenterSupervisor:
             "- `visual_capture.json`: snapshot de UI y resultado de captura grafica.",
             "- `screenshots/`: capturas PNG si la sesion grafica permite captura.",
             "",
-            "La evidencia de ventanas nativas se obtiene por logs, rosbag y capturas locales; GNOME/Wayland puede bloquear capturas por SSH.",
+            "La evidencia de ventanas nativas se obtiene por logs, rosbag y "
+            "capturas locales; GNOME/Wayland puede bloquear capturas por SSH.",
         ]
-        (target_dir / "SUMMARY.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
+        (target_dir / "SUMMARY.md").write_text(
+            "\n".join(summary) + "\n", encoding="utf-8"
+        )
         for source in [
             self.repo_root / "var" / "voice_nav2_demo" / "latest",
             self.repo_root / "var" / "go2_lab_safe" / "latest_path.txt",
@@ -1057,7 +1208,11 @@ class ControlCenterSupervisor:
                 attempt["return_code"] = None
                 attempt["stdout"] = str(exc)
 
-            if output.exists() and output.stat().st_size > 0 and attempt.get("return_code") == 0:
+            if (
+                output.exists()
+                and output.stat().st_size > 0
+                and attempt.get("return_code") == 0
+            ):
                 attempt["status"] = "captured"
                 snapshot["screenshots"].append(str(output))
                 snapshot["status"] = "captured"
@@ -1074,7 +1229,12 @@ class ControlCenterSupervisor:
 
     def _capture_command(self, command: list[str], timeout: int = 4) -> dict[str, Any]:
         if command and not command_exists(command[0]):
-            return {"available": False, "command": command, "return_code": None, "output": ""}
+            return {
+                "available": False,
+                "command": command,
+                "return_code": None,
+                "output": "",
+            }
         try:
             result = self._runner(
                 command,
@@ -1093,7 +1253,12 @@ class ControlCenterSupervisor:
                 "output": (result.stdout or "")[-6000:],
             }
         except subprocess.TimeoutExpired:
-            return {"available": True, "command": command, "return_code": 124, "output": f"TIMEOUT {timeout}s"}
+            return {
+                "available": True,
+                "command": command,
+                "return_code": 124,
+                "output": f"TIMEOUT {timeout}s",
+            }
 
     def diagnostics_snapshot(self) -> dict[str, Any]:
         env_keys = [
@@ -1111,17 +1276,45 @@ class ControlCenterSupervisor:
             "runtime_config": self._read_runtime_config(),
             "environment": {key: os.environ.get(key) for key in env_keys},
             "git": {
-                "status": self._capture_command(["git", "status", "--short", "--branch"], timeout=3),
-                "head": self._capture_command(["git", "log", "-1", "--oneline"], timeout=3),
+                "status": self._capture_command(
+                    ["git", "status", "--short", "--branch"], timeout=3
+                ),
+                "head": self._capture_command(
+                    ["git", "log", "-1", "--oneline"], timeout=3
+                ),
             },
             "docker": {
                 "version": self._capture_command(["docker", "--version"], timeout=3),
-                "ps": self._capture_command(["docker", "ps", "--format", "{{.Names}}\t{{.Status}}\t{{.Ports}}"], timeout=5),
+                "ps": self._capture_command(
+                    ["docker", "ps", "--format", "{{.Names}}\t{{.Status}}\t{{.Ports}}"],
+                    timeout=5,
+                ),
             },
             "ros": {
-                "topics": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 topic list"], timeout=6),
-                "nodes": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 node list"], timeout=6),
-                "daemon": self._capture_command(["bash", "-lc", "source scripts/source_ros_env.sh && timeout 4 ros2 daemon status"], timeout=6),
+                "topics": self._capture_command(
+                    [
+                        "bash",
+                        "-lc",
+                        "source scripts/source_ros_env.sh && timeout 4 ros2 topic list",
+                    ],
+                    timeout=6,
+                ),
+                "nodes": self._capture_command(
+                    [
+                        "bash",
+                        "-lc",
+                        "source scripts/source_ros_env.sh && timeout 4 ros2 node list",
+                    ],
+                    timeout=6,
+                ),
+                "daemon": self._capture_command(
+                    [
+                        "bash",
+                        "-lc",
+                        "source scripts/source_ros_env.sh && timeout 4 ros2 daemon status",
+                    ],
+                    timeout=6,
+                ),
             },
         }
 
@@ -1143,10 +1336,22 @@ class ControlCenterSupervisor:
             key: self._fetch_gateway_json(path)
             for key, path in GATEWAY_CONTRACT_ENDPOINTS.items()
         }
-        action_data = contracts["action_contract"].get("data") if contracts["action_contract"].get("available") else {}
-        audit_data = contracts["hri_contract_audit"].get("data") if contracts["hri_contract_audit"].get("available") else {}
-        actions = action_data.get("actions", []) if isinstance(action_data, dict) else []
-        profiles = action_data.get("profiles", {}) if isinstance(action_data, dict) else {}
+        action_data = (
+            contracts["action_contract"].get("data")
+            if contracts["action_contract"].get("available")
+            else {}
+        )
+        audit_data = (
+            contracts["hri_contract_audit"].get("data")
+            if contracts["hri_contract_audit"].get("available")
+            else {}
+        )
+        actions = (
+            action_data.get("actions", []) if isinstance(action_data, dict) else []
+        )
+        profiles = (
+            action_data.get("profiles", {}) if isinstance(action_data, dict) else {}
+        )
         return {
             "time": utc_now(),
             "gateway": self.gateway_health(),
@@ -1154,9 +1359,17 @@ class ControlCenterSupervisor:
             "summary": {
                 "actions": len(actions) if isinstance(actions, list) else 0,
                 "profiles": list(profiles) if isinstance(profiles, dict) else [],
-                "action_version": action_data.get("version") if isinstance(action_data, dict) else None,
-                "audit_version": audit_data.get("version") if isinstance(audit_data, dict) else None,
-                "audit_status": audit_data.get("status") if isinstance(audit_data, dict) else None,
+                "action_version": (
+                    action_data.get("version")
+                    if isinstance(action_data, dict)
+                    else None
+                ),
+                "audit_version": (
+                    audit_data.get("version") if isinstance(audit_data, dict) else None
+                ),
+                "audit_status": (
+                    audit_data.get("status") if isinstance(audit_data, dict) else None
+                ),
             },
             "contracts": contracts,
         }
@@ -1173,11 +1386,19 @@ class ControlCenterSupervisor:
                 if path_text:
                     resolved = Path(path_text)
                     if resolved.is_dir():
-                        shutil.copytree(resolved, target_dir / resolved.name, dirs_exist_ok=True)
+                        shutil.copytree(
+                            resolved, target_dir / resolved.name, dirs_exist_ok=True
+                        )
         except OSError as exc:
-            self.emit("warn", "No se pudo copiar evidencia auxiliar.", {"source": str(source), "error": str(exc)})
+            self.emit(
+                "warn",
+                "No se pudo copiar evidencia auxiliar.",
+                {"source": str(source), "error": str(exc)},
+            )
 
-    def _run_fixed_command(self, command: list[str], name: str, timeout: int) -> list[str]:
+    def _run_fixed_command(
+        self, command: list[str], name: str, timeout: int
+    ) -> list[str]:
         run_id = f"{name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
         run_dir = self.runs_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -1199,7 +1420,11 @@ class ControlCenterSupervisor:
                 self.emit("warn", f"{name} supero timeout.", {"log": str(log_file)})
                 return [f"{name}: timeout"]
         if result.returncode != 0:
-            self.emit("warn", f"{name} termino con error.", {"return_code": result.returncode, "log": str(log_file)})
+            self.emit(
+                "warn",
+                f"{name} termino con error.",
+                {"return_code": result.returncode, "log": str(log_file)},
+            )
             return [f"{name}: rc={result.returncode}"]
         self.emit("pass", f"{name} completado.", {"log": str(log_file)})
         return []
@@ -1209,7 +1434,9 @@ class ControlCenterSupervisor:
         command = [
             "bash",
             "-lc",
-            "pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|ros2 launch nav2_bringup|robot_state_publisher.*turtlebot3' 2>/dev/null || true",
+            "pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|"
+            "rviz2.*voice_nav2_sim_demo|ros2 launch nav2_bringup|"
+            "robot_state_publisher.*turtlebot3' 2>/dev/null || true",
         ]
         self._run_fixed_command(command, f"{reason}_cleanup_sim_residuals", 20)
 
@@ -1218,21 +1445,59 @@ class ControlCenterSupervisor:
         if mode == "IDLE":
             self.emit("info", "No habia runtime activo.", {"reason": reason})
             return []
-        self.emit("warn", "Teardown transaccional iniciado.", {"reason": reason, "previous_mode": mode})
+        self.emit(
+            "warn",
+            "Teardown transaccional iniciado.",
+            {"reason": reason, "previous_mode": mode},
+        )
         errors: list[str] = []
         if mode == "SIMULATION":
-            self._run_fixed_command(["bash", "scripts/emergency_stop_sim.sh"], f"{reason}_emergency_stop", 30)
-            errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_simulation", 120))
+            self._run_fixed_command(
+                ["bash", "scripts/emergency_stop_sim.sh"],
+                f"{reason}_emergency_stop",
+                30,
+            )
+            errors.extend(
+                self._run_fixed_command(
+                    ["bash", "scripts/stop_voice_nav2_demo.sh"],
+                    f"{reason}_stop_simulation",
+                    120,
+                )
+            )
             self._cleanup_simulation_residuals(reason)
             self.close_tools()
         elif mode.startswith("HARDWARE"):
-            errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_go2_safe", 120))
-            errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_sim_residual", 90))
+            errors.extend(
+                self._run_fixed_command(
+                    ["bash", "scripts/stop_go2_lab_safe_voice.sh"],
+                    f"{reason}_stop_go2_safe",
+                    120,
+                )
+            )
+            errors.extend(
+                self._run_fixed_command(
+                    ["bash", "scripts/stop_voice_nav2_demo.sh"],
+                    f"{reason}_stop_sim_residual",
+                    90,
+                )
+            )
             self._cleanup_simulation_residuals(reason)
             self.close_tools()
         else:
-            errors.extend(self._run_fixed_command(["bash", "scripts/stop_voice_nav2_demo.sh"], f"{reason}_stop_unknown_sim", 90))
-            errors.extend(self._run_fixed_command(["bash", "scripts/stop_go2_lab_safe_voice.sh"], f"{reason}_stop_unknown_go2", 90))
+            errors.extend(
+                self._run_fixed_command(
+                    ["bash", "scripts/stop_voice_nav2_demo.sh"],
+                    f"{reason}_stop_unknown_sim",
+                    90,
+                )
+            )
+            errors.extend(
+                self._run_fixed_command(
+                    ["bash", "scripts/stop_go2_lab_safe_voice.sh"],
+                    f"{reason}_stop_unknown_go2",
+                    90,
+                )
+            )
             self._cleanup_simulation_residuals(reason)
             self.close_tools()
         if command_exists("docker"):
@@ -1244,7 +1509,11 @@ class ControlCenterSupervisor:
                 )
             )
         if command_exists("ros2"):
-            self._run_fixed_command(["bash", "-lc", "source scripts/source_ros_env.sh && ros2 daemon stop"], f"{reason}_ros_daemon_stop", 30)
+            self._run_fixed_command(
+                ["bash", "-lc", "source scripts/source_ros_env.sh && ros2 daemon stop"],
+                f"{reason}_ros_daemon_stop",
+                30,
+            )
         if not errors:
             self._write_state(self._default_state())
             self.emit("pass", "Teardown transaccional completado.", {"reason": reason})
@@ -1261,7 +1530,11 @@ class ControlCenterSupervisor:
         return {
             "available": available,
             "env": env,
-            "message": "Sesion grafica detectada." if available else "Sin DISPLAY/WAYLAND_DISPLAY; abre desde escritorio Ubuntu local.",
+            "message": (
+                "Sesion grafica detectada."
+                if available
+                else "Sin DISPLAY/WAYLAND_DISPLAY; abre desde escritorio Ubuntu local."
+            ),
         }
 
     def gateway_health(self) -> dict[str, Any]:
@@ -1272,7 +1545,11 @@ class ControlCenterSupervisor:
                 return dict(cached_payload)
         url = "http://127.0.0.1:8000/api/health"
         if not self._network_probes_enabled:
-            payload = {"available": False, "url": url, "error": "network probes disabled"}
+            payload = {
+                "available": False,
+                "url": url,
+                "error": "network probes disabled",
+            }
             self._gateway_health_cache = (now, payload)
             return dict(payload)
         try:
@@ -1287,26 +1564,41 @@ class ControlCenterSupervisor:
     def gateway_runtime_action_state(self) -> dict[str, Any]:
         url = "http://127.0.0.1:8000/api/runtime/action-state"
         if not self._network_probes_enabled:
-            return {"available": False, "url": url, "error": "network probes disabled", "state": {}}
+            return {
+                "available": False,
+                "url": url,
+                "error": "network probes disabled",
+                "state": {},
+            }
         try:
             with urllib.request.urlopen(url, timeout=0.45) as response:
                 body = response.read().decode("utf-8")
             payload = json.loads(body)
             state = payload.get("state") if isinstance(payload, dict) else {}
-            return {"available": True, "url": url, "body": payload, "state": state or {}}
+            return {
+                "available": True,
+                "url": url,
+                "body": payload,
+                "state": state or {},
+            }
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             return {"available": False, "url": url, "error": str(exc), "state": {}}
 
     def process_snapshot(self) -> dict[str, Any]:
         pids: list[dict[str, Any]] = []
         pid_files = [
-            ("simulation", self.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"),
+            (
+                "simulation",
+                self.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env",
+            ),
             ("go2_safe", self._resolve_latest_go2_pid_file()),
         ]
         for source, latest_pid_file in pid_files:
             if not latest_pid_file or not latest_pid_file.exists():
                 continue
-            for line in latest_pid_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            for line in latest_pid_file.read_text(
+                encoding="utf-8", errors="ignore"
+            ).splitlines():
                 if "=" not in line:
                     continue
                 name, raw_pid = line.split("=", 1)
@@ -1316,7 +1608,9 @@ class ControlCenterSupervisor:
                     continue
                 alive = pid_is_alive(pid)
                 if alive:
-                    pids.append({"source": source, "name": name, "pid": pid, "alive": True})
+                    pids.append(
+                        {"source": source, "name": name, "pid": pid, "alive": True}
+                    )
         tools = []
         for entry in self._read_tool_registry():
             pid = int(entry.get("pid") or 0)
@@ -1346,7 +1640,9 @@ class ControlCenterSupervisor:
             "voice_backends": sorted(VOICE_BACKENDS),
             "modes": sorted(PRODUCT_MODES),
             "rmw_implementations": sorted(RMW_IMPLEMENTATIONS),
-            "rosbag_presets": {key: list(value) for key, value in ROSBAG_PRESETS.items()},
+            "rosbag_presets": {
+                key: list(value) for key, value in ROSBAG_PRESETS.items()
+            },
             "real_mode_policies": REAL_MODE_POLICIES,
             "tools": {
                 key: {
@@ -1387,7 +1683,13 @@ class ControlCenterSupervisor:
         active_runtime = mode != "IDLE"
         if transitioning:
             message = "Operacion en curso. Espera a que termine antes de cambiar escenario o modo."
-        elif action_phase in {"accepted", "dispatching", "navigating", "dwell", "preempting"}:
+        elif action_phase in {
+            "accepted",
+            "dispatching",
+            "navigating",
+            "dwell",
+            "preempting",
+        }:
             message = (
                 "Accion ROS en curso. Se bloquean ordenes normales; "
                 "siguen disponibles estado, stop e interrupciones."
@@ -1397,7 +1699,9 @@ class ControlCenterSupervisor:
         elif active_runtime:
             message = "Runtime estable. Puedes parar, abrir herramientas o cambiar de modo mediante parada limpia."
         else:
-            message = "Centro listo. Puedes lanzar simulacion o preparar robot real seguro."
+            message = (
+                "Centro listo. Puedes lanzar simulacion o preparar robot real seguro."
+            )
         return {
             "transitioning": transitioning,
             "active_runtime": active_runtime,

@@ -46,8 +46,6 @@ def test_health_endpoint(tmp_path: Path) -> None:
     assert payload["run_id"].startswith("run-")
 
 
-
-
 def test_favicon_endpoint(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -1819,31 +1817,38 @@ def test_tts_browser_backend_is_legacy_explicit_mode(tmp_path: Path) -> None:
 def test_demo_ui_does_not_auto_fallback_to_browser_tts() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     demo_js = (
-        repo_root
-        / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
     ).read_text(encoding="utf-8")
     update_dialogue_body = demo_js.split("function updateDialogue(payload) {", 1)[
         1
     ].split("async function previewDialogue", 1)[0]
 
     assert "Fallo reproduciendo Piper; usando navegador" not in demo_js
-    assert "Piper local no disponible. No se usa voz del navegador automaticamente." in demo_js
+    assert (
+        "Piper local no disponible. No se usa voz del navegador automaticamente."
+        in demo_js
+    )
     assert "speakAssistantResponse" not in update_dialogue_body
 
 
 def test_demo_ui_uses_soft_runtime_guard_for_long_actions() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     demo_js = (
-        repo_root
-        / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
     ).read_text(encoding="utf-8")
 
-    assert "recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;" in demo_js
+    assert (
+        "recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;"
+        in demo_js
+    )
     assert "function runtimeGuardMs(action)" in demo_js
     assert "function expireRuntimeActionIfNeeded()" in demo_js
     assert '"interrumpe"' in demo_js
     assert 'blockIfRuntimeActionInProgress(transcript, "orden de voz")' in demo_js
-    assert 'blockIfRuntimeActionInProgress("orden por microfono", "microfono")' not in demo_js
+    assert (
+        'blockIfRuntimeActionInProgress("orden por microfono", "microfono")'
+        not in demo_js
+    )
 
 
 def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
@@ -1933,8 +1938,7 @@ def test_gateway_cors_is_restricted_by_default() -> None:
 def test_demo_ui_consumes_runtime_events_with_pending_candidate() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     demo_js = (
-        repo_root
-        / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
     ).read_text(encoding="utf-8")
 
     assert 'new EventSource("/api/runtime/events")' in demo_js

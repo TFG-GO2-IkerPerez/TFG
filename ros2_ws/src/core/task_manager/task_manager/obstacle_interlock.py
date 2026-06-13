@@ -30,7 +30,9 @@ class ObstacleInterlock:
         clear_distance_m: float = 0.60,
     ) -> None:
         if clear_distance_m < stop_distance_m:
-            raise ValueError("clear_distance_m debe ser >= stop_distance_m (histeresis).")
+            raise ValueError(
+                "clear_distance_m debe ser >= stop_distance_m (histeresis)."
+            )
         self.stop_distance_m = float(stop_distance_m)
         self.clear_distance_m = float(clear_distance_m)
         self._latched = False

@@ -358,7 +358,9 @@ class UnitreeRealRuntime:
         ang = float(caps.get("angular_rad_s_max", 0.0))
         vx = (lin if cdx > 0 else -lin) if abs(cdx) >= GO2_ZERO_VELOCITY_EPS else 0.0
         vy = (lat if cdy > 0 else -lat) if abs(cdy) >= GO2_ZERO_VELOCITY_EPS else 0.0
-        vyaw = (ang if cdyaw > 0 else -ang) if abs(cdyaw) >= GO2_ZERO_VELOCITY_EPS else 0.0
+        vyaw = (
+            (ang if cdyaw > 0 else -ang) if abs(cdyaw) >= GO2_ZERO_VELOCITY_EPS else 0.0
+        )
 
         return self._emit_command(
             category="locomotion",
@@ -679,9 +681,7 @@ class UnitreeRealRuntime:
             physical_send = self._stopmove_dedupe_decision()
             routing["physical_send"] = physical_send
             routing["deduplicated"] = not physical_send
-            routing["rationale"] = (
-                "Parada enrutada a StopMove (nunca Move(0,0,0))."
-            )
+            routing["rationale"] = "Parada enrutada a StopMove (nunca Move(0,0,0))."
             return routing
 
         # Movimiento real: exige odometria fresca si el gate esta armado.

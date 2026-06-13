@@ -65,7 +65,9 @@ def action_state_payload(
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     normalized_phase = normalize_action_phase(phase)
-    can_accept_normal = normalized_phase not in BUSY_PHASES and normalized_phase != "emergency_stopped"
+    can_accept_normal = (
+        normalized_phase not in BUSY_PHASES and normalized_phase != "emergency_stopped"
+    )
     payload: dict[str, Any] = {
         "schema": "tfg.hri.action_state.v1",
         "action_id": str(action_id or "none"),
@@ -80,11 +82,14 @@ def action_state_payload(
         "updated_at": updated_at or utc_now_iso(),
         "can_accept_normal_command": can_accept_normal,
         "allowed_priority_commands": list(PRIORITY_COMMANDS),
-        "suggested_next_actions": suggested_next_actions
-        if suggested_next_actions is not None
-        else list(DEFAULT_NEXT_ACTIONS.get(normalized_phase, ["report_status", "stop"])),
+        "suggested_next_actions": (
+            suggested_next_actions
+            if suggested_next_actions is not None
+            else list(
+                DEFAULT_NEXT_ACTIONS.get(normalized_phase, ["report_status", "stop"])
+            )
+        ),
     }
     if extra:
         payload["extra"] = dict(extra)
     return payload
-

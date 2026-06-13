@@ -46,8 +46,7 @@ def test_p95_latency_over_threshold_fails() -> None:
 
 def test_p95_computation_on_known_distribution() -> None:
     events = [
-        {"requested_ts": 0.0, "effected_ts": lat}
-        for lat in (0.1, 0.2, 0.3, 0.4, 0.5)
+        {"requested_ts": 0.0, "effected_ts": lat} for lat in (0.1, 0.2, 0.3, 0.4, 0.5)
     ]
     result = evaluate_stop_events(events, max_latency_s=1.0)
     # P95 por interpolacion sobre [0.1..0.5] = 0.48.

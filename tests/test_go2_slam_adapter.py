@@ -66,5 +66,7 @@ def test_missing_or_extra_argument_is_rejected() -> None:
 def test_interpret_state_maps_to_closed_enum() -> None:
     assert Go2SlamAdapter.interpret_state("REACHED") == NavigationState.REACHED
     assert Go2SlamAdapter.interpret_state("no_path") == NavigationState.NO_PATH
-    assert Go2SlamAdapter.interpret_state("goal_occupied") == NavigationState.GOAL_OCCUPIED
+    assert (
+        Go2SlamAdapter.interpret_state("goal_occupied") == NavigationState.GOAL_OCCUPIED
+    )
     assert Go2SlamAdapter.interpret_state("loquesea") == NavigationState.UNKNOWN

@@ -52,8 +52,12 @@ class OdomGeofence:
             return False
         return self.contains(x + dx, y + dy)
 
-    def status(self, x: float | None = None, y: float | None = None) -> dict[str, object]:
+    def status(
+        self, x: float | None = None, y: float | None = None
+    ) -> dict[str, object]:
         return {
             "vertices": len(self.polygon),
-            "current_inside": self.contains(x, y) if x is not None and y is not None else None,
+            "current_inside": (
+                self.contains(x, y) if x is not None and y is not None else None
+            ),
         }

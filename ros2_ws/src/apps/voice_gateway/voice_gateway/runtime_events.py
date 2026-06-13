@@ -47,7 +47,9 @@ def default_action_state() -> dict[str, Any]:
 def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
     now = utc_now_iso()
     phase = str(payload.get("phase") or "idle").strip().lower()
-    can_accept = bool(payload.get("can_accept_normal_command", phase not in BUSY_PHASES))
+    can_accept = bool(
+        payload.get("can_accept_normal_command", phase not in BUSY_PHASES)
+    )
     if phase == "emergency_stopped":
         can_accept = False
     normalized = {
@@ -55,13 +57,17 @@ def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
         **payload,
         "phase": phase,
         "updated_at": str(payload.get("updated_at") or now),
-        "started_at": str(payload.get("started_at") or payload.get("updated_at") or now),
+        "started_at": str(
+            payload.get("started_at") or payload.get("updated_at") or now
+        ),
         "can_accept_normal_command": can_accept,
         "allowed_priority_commands": list(
-            payload.get("allowed_priority_commands") or default_action_state()["allowed_priority_commands"]
+            payload.get("allowed_priority_commands")
+            or default_action_state()["allowed_priority_commands"]
         ),
         "suggested_next_actions": list(
-            payload.get("suggested_next_actions") or default_action_state()["suggested_next_actions"]
+            payload.get("suggested_next_actions")
+            or default_action_state()["suggested_next_actions"]
         ),
         "available": True,
         "source": str(payload.get("source") or "ros_topic"),
@@ -115,7 +121,9 @@ class RuntimeActionStateStore:
 
     def events_after(self, last_id: int = 0) -> list[dict[str, Any]]:
         with self._lock:
-            return [dict(event) for event in self._events if int(event["id"]) > int(last_id)]
+            return [
+                dict(event) for event in self._events if int(event["id"]) > int(last_id)
+            ]
 
 
 class RuntimeActionStateMonitor:
@@ -139,7 +147,9 @@ class RuntimeActionStateMonitor:
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
-        self._thread = threading.Thread(target=self._run, name="runtime-action-state-monitor", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, name="runtime-action-state-monitor", daemon=True
+        )
         self._thread.start()
 
     def stop(self) -> None:
@@ -149,7 +159,7 @@ class RuntimeActionStateMonitor:
 
     def _run(self) -> None:
         try:
-            import rclpy  # type: ignore
+            import rclpy  # type: ignore  # noqa: F401
         except Exception as exc:  # pragma: no cover - depends on ROS env.
             self.error = f"ROS no disponible para action_state: {exc}"
             return

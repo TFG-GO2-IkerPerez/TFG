@@ -66,7 +66,10 @@ class RobotHealthGuard:
             reasons.append(
                 f"bateria critica {self._battery_soc:.0%} < {self.min_battery_soc:.0%}"
             )
-        if self._motor_temp_c is not None and self._motor_temp_c > self.max_motor_temp_c:
+        if (
+            self._motor_temp_c is not None
+            and self._motor_temp_c > self.max_motor_temp_c
+        ):
             reasons.append(
                 f"temperatura critica {self._motor_temp_c:.0f}C > {self.max_motor_temp_c:.0f}C"
             )
@@ -99,7 +102,10 @@ class RobotHealthGuard:
             return False
         if self._battery_soc is not None and self._battery_soc < self.warn_battery_soc:
             return False
-        if self._motor_temp_c is not None and self._motor_temp_c > self.warn_motor_temp_c:
+        if (
+            self._motor_temp_c is not None
+            and self._motor_temp_c > self.warn_motor_temp_c
+        ):
             return False
         self._latched = False
         return True

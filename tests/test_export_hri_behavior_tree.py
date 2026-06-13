@@ -1,4 +1,5 @@
 """El exportador BT debe reflejar fielmente el grafo HRI cerrado."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -26,14 +27,22 @@ def test_export_covers_whole_graph(tmp_path: Path) -> None:
     assert root.get("main_tree_to_execute") == "HriAssistant"
 
     object_branches = root.findall(".//Fallback[@name='object_interaction']/Sequence")
-    assert len(object_branches) == len(graph["object_classes"]) == summary["object_classes"]
+    assert (
+        len(object_branches)
+        == len(graph["object_classes"])
+        == summary["object_classes"]
+    )
 
     for class_name, class_spec in graph["object_classes"].items():
         actions = root.findall(f".//Action[@object_class='{class_name}']")
         assert len(actions) == len(class_spec.get("allowed_actions") or []), class_name
 
     contingency_nodes = root.findall(".//Condition[@ID='ContingencyTriggered']")
-    assert len(contingency_nodes) == len(graph["contingencies"]) == summary["contingencies"]
+    assert (
+        len(contingency_nodes)
+        == len(graph["contingencies"])
+        == summary["contingencies"]
+    )
 
     safety_nodes = root.findall(".//Sequence[@name='global_safety_gates']/Condition")
     assert len(safety_nodes) == len(graph["global_safety_rules"])

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from task_manager.perception_observation import (
@@ -50,7 +52,7 @@ def test_observation_is_immutable() -> None:
     observation = PerceptionObservation(
         source="vlm", timestamp=0.0, frame_id="camera", objects=()
     )
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         observation.source = "otro"  # type: ignore[misc]
 
 

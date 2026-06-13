@@ -20,6 +20,7 @@ Uso:
     python tools/generate_keepout_mask.py
 Escribe config/maps/tfg_semantic_demo_keepout.{pgm,yaml}. Determinista.
 """
+
 from __future__ import annotations
 
 import sys
