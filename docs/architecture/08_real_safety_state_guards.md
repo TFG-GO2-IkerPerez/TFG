@@ -42,8 +42,13 @@ WebRTC (lo que degradaria la latencia, incluida la de la parada). La parada
 
 ## Composicion en el nodo real (cadena fail-closed)
 
-El nodo de laboratorio que traduce `/cmd_vel` a `Move` capado debe dejar pasar un
-movimiento SOLO si todas las barreras lo permiten; la parada pasa siempre:
+Esta composicion esta IMPLEMENTADA en `task_manager/motion_safety_gate.py`
+(`MotionSafetyGate`): un compositor que recibe las barreras inyectadas y expone
+`allows_move(...)`, `allows_navigation()` y `allows_stop()` (siempre True),
+devolviendo una `MotionDecision(allowed, reasons)`. El rate limiter solo se
+consume si ninguna otra barrera bloquea (un Move bloqueado no gasta cupo). Las
+barreras no cableadas no se evaluan. El nodo de laboratorio instancia el gate con
+lo que tenga y consulta antes de dejar pasar cada `Move`; la parada pasa siempre:
 
 ```
 Move permitido  <=  freshness(odom) OK
@@ -66,6 +71,9 @@ sin auto-resume), enlace (connected/degraded/lost, latch, sin auto-resume) y rat
 limiter (throttle de Move, StopMove exento, intervalos por tipo).
 `tests/test_go2_real_deferred_guards.py` (7): geofence sobre odom (dentro/fuera,
 bloqueo de salida, recuperacion), precondicion de modo y gate de localizacion.
+`tests/test_go2_motion_safety_gate.py` (8): compositor MotionSafetyGate (todas
+las barreras en verde, cada una bloqueando por separado, parada siempre permitida,
+el rate limiter no se consume si otra barrera bloquea, navegacion exige localizacion).
 
 ## Creditos
 - `legion1581/unitree_webrtc_connect` (MIT), `abizovnuralem/go2_ros2_sdk` (BSD-2):
