@@ -145,9 +145,9 @@ class HriCommandLedger:
     def settle_from_runtime(self, state_payload: dict[str, Any]) -> dict[str, Any] | None:
         """Correlaciona el action_state runtime con la entrada en ejecucion.
 
-        Correlacion temporal: la entrada mas reciente en estado `executing`
-        se asienta con la fase terminal recibida. (El contrato ROS actual no
-        transporta command_id; limitacion documentada en el reporte.)
+        Primero intenta correlacionar por `command_id` si el runtime lo publica.
+        Si no llega ese identificador, usa la entrada mas reciente en estado
+        `executing` como fallback temporal para compatibilidad.
         """
         phase = str(state_payload.get("phase") or "")
         queue_state = RUNTIME_PHASE_TO_QUEUE_STATE.get(phase)

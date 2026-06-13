@@ -3,6 +3,7 @@
 ## Orden de lectura recomendado
 
 - roadmap maestro: [04_roadmap_fases.md](04_roadmap_fases.md)
+- checkpoint operativo actual: [07_reality_checkpoint_2026-06-13.md](07_reality_checkpoint_2026-06-13.md)
 - lectura rapida derivada del roadmap: [CURRENT_STATUS.md](CURRENT_STATUS.md), [NEXT_STEPS.md](NEXT_STEPS.md)
 - snapshot y contexto complementario: [01_current_snapshot.md](01_current_snapshot.md), [02_developed_vs_pending.md](02_developed_vs_pending.md), [03_improvements_and_risks.md](03_improvements_and_risks.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md)
 

@@ -4,6 +4,16 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+if [[ -f .git ]]; then
+  gitdir="$(sed -n 's/^gitdir: //p' .git | head -n1)"
+  if [[ "$gitdir" =~ ^[A-Za-z]:/ ]] && command -v wslpath >/dev/null 2>&1; then
+    export GIT_DIR
+    export GIT_WORK_TREE
+    GIT_DIR="$(wslpath -u "$gitdir")"
+    GIT_WORK_TREE="$repo_root"
+  fi
+fi
+
 fail_count=0
 
 pass() {

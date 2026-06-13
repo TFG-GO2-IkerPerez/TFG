@@ -11,6 +11,8 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+os.environ.setdefault("TFG_CONTROL_CENTER_NO_IMPORT_APP", "1")
+
 from control_center.app import RuntimeConfigRequest, SimulationStartRequest, create_app  # noqa: E402
 from control_center.supervisor import ControlCenterSupervisor  # noqa: E402
 
@@ -42,6 +44,7 @@ def build_supervisor(tmp_path: Path) -> ControlCenterSupervisor:
         runner=fake_runner,
         popen_factory=InstantPopen,
         async_start_jobs=False,
+        network_probes_enabled=False,
     )
 
 
@@ -341,6 +344,7 @@ def test_evidence_export_records_visual_capture_attempts_when_display_exists(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("PATH", "")
     supervisor = build_supervisor(tmp_path)
 
     result = supervisor.export_evidence(tests=[], include_diagnostics=False)

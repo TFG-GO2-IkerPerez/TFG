@@ -94,10 +94,13 @@ var/cache/*
 !var/cache/.gitkeep
 var/tmp/*
 !var/tmp/.gitkeep
+var/tmp-debug-feedback/
+var/final_sim_evidence/
 var/wheels/*
 !var/wheels/.gitkeep
 
 # Material operativo local entre Codex y usuario; no forma parte del paquete publico.
+CLAUDE.md
 privado/
 docs/usuario/38_Guia_grabacion_simulacion.md
 .env

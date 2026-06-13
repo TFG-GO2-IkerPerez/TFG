@@ -118,7 +118,7 @@ def get_settings() -> GatewaySettings:
         activity_recent_limit=int(
             os.getenv("VOICE_GATEWAY_ACTIVITY_RECENT_LIMIT", "12")
         ),
-        tts_backend=os.getenv("VOICE_GATEWAY_TTS_BACKEND", "browser").strip().lower(),
+        tts_backend=os.getenv("VOICE_GATEWAY_TTS_BACKEND", "piper").strip().lower(),
         tts_output_root=Path(
             os.getenv(
                 "VOICE_GATEWAY_TTS_OUTPUT_ROOT",

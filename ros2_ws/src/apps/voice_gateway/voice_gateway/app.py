@@ -3482,6 +3482,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 payload = ros_client.submit_text_command(
                     text=stop_text,
                     source=source,
+                    command_id=command_id,
                     auto_confirm=True,
                     confirmation_count=1,
                 )
@@ -3688,6 +3689,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 payload = ros_client.submit_text_command(
                     text=transcription.transcript,
                     source="audio",
+                    command_id=command_id,
                     auto_confirm=auto_confirm,
                     confirmation_count=_request_confirmation_count(
                         auto_confirm=auto_confirm,

@@ -46,7 +46,7 @@ if [[ -x "$piper_command" ]]; then
 elif command -v piper >/dev/null 2>&1; then
   append_check "PASS" "piper_command" "$(command -v piper)"
 else
-  append_check "WARN" "piper_command" "Piper no esta instalado; el gateway usara TTS del navegador."
+  append_check "WARN" "piper_command" "Piper no esta instalado; el gateway mostrara texto sin activar voz del navegador."
 fi
 
 piper_model="${VOICE_GATEWAY_PIPER_MODEL:-$default_model}"

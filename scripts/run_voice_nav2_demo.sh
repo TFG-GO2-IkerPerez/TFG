@@ -153,7 +153,7 @@ if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
     export VOICE_GATEWAY_TTS_BACKEND="piper"
   else
-    export VOICE_GATEWAY_TTS_BACKEND="browser"
+    export VOICE_GATEWAY_TTS_BACKEND="piper"
   fi
 fi
 
