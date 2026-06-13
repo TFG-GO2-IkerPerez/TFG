@@ -40,82 +40,64 @@ sleep 2
 
 echo "[TFG] Smoke capas de seguridad Nav2 (ROS_DOMAIN_ID=$ROS_DOMAIN_ID)"
 
-# Warmup de descubrimiento: tras reiniciar el daemon, ros2 topic info refleja
-# el grafo solo cuando el daemon ha descubierto los nodos. Esperamos primero a
-# ver /collision_monitor en la lista de nodos antes de fiarnos de topic info
-# (el smoke de motion no sufre esto porque usa topic echo, suscripcion directa).
-monitor_node_present() {
-  timeout 10 ros2 node list 2>/dev/null | grep -q "/collision_monitor"
+# Verificacion por fuentes autoritativas, no por el grafo del daemon ros2:
+# tras reiniciar el daemon, 'topic info' retrasa los contadores de endpoints
+# de nodos lifecycle (publisher/subscriber count 0 aunque existan). Usamos:
+#   - 'lifecycle get' (llamada de servicio, estado real del nodo)
+#   - el log de Gazebo (la linea de suscripcion del diff_drive es definitiva)
+#   - 'action send_goal' (descubrimiento directo)
+latest_run="$(ls -td "$repo_root/var/voice_nav2_demo"/2026* 2>/dev/null | head -1)"
+gazebo_log="$latest_run/gazebo_server.log"
+
+lifecycle_is_active() {
+  # $1 = nodo; 0 si su estado lifecycle es 'active'.
+  timeout 12 ros2 lifecycle get "$1" 2>/dev/null | grep -qi "^active"
 }
 
-node_ok=0
-for _ in $(seq 1 20); do
-  if monitor_node_present; then
-    node_ok=1
-    break
-  fi
-  sleep 3
-done
-if [[ "$node_ok" != "1" ]]; then
-  echo "[FAIL] /collision_monitor no aparece en el grafo ROS (monitor inactivo)." >&2
-  exit 1
-fi
-
-# Con el grafo descubierto, el monitor activo es el UNICO publicador de
-# /cmd_vel_safe: esa es la senal de que la cadena fail-closed esta cerrada.
-monitor_in_chain() {
-  timeout 10 ros2 topic info /cmd_vel_safe 2>/dev/null | grep -q "Publisher count: [1-9]"
+wait_active() {
+  # $1 = nodo; reintenta hasta verlo activo.
+  local node="$1"
+  for _ in $(seq 1 20); do
+    if lifecycle_is_active "$node"; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
 }
 
-monitor_ok=0
-for _ in 1 2 3 4 5 6 7 8; do
-  if monitor_in_chain; then
-    monitor_ok=1
-    break
-  fi
-  sleep 3
-done
-if [[ "$monitor_ok" != "1" ]]; then
-  echo "[FAIL] /cmd_vel_safe sin publicador: collision_monitor inactivo o cadena rota." >&2
+# 1. collision_monitor activo => ha creado el publicador de /cmd_vel_safe.
+if ! wait_active /collision_monitor; then
+  echo "[FAIL] collision_monitor no esta active: la cadena fail-closed no esta cerrada." >&2
+  [[ -f "$latest_run/collision_monitor.log" ]] && tail -15 "$latest_run/collision_monitor.log" >&2 || true
   exit 1
 fi
-echo "[PASS] collision_monitor activo y en la cadena (/cmd_vel_safe con publicador)."
+echo "[PASS] collision_monitor active: publica la salida filtrada /cmd_vel_safe."
 
-# Cadena fail-closed estricta (auditoria 2026-06-13): el robot debe escuchar
-# SOLO la salida filtrada. Estas tres comprobaciones impiden volver a una
-# cadena insegura aunque el SDF o el launcher cambien.
-diff_drive_on() {
-  # $1 = topic; devuelve 0 si turtlebot3_diff_drive es suscriptor del topic.
-  timeout 12 ros2 topic info "$1" --verbose 2>/dev/null     | awk '/Subscription count/{insub=1} insub && /Node name: turtlebot3_diff_drive/{found=1} END{exit found?0:1}'
-}
-
-safe_sub_ok=0
-for _ in 1 2 3 4 5 6 7 8; do
-  if diff_drive_on /cmd_vel_safe; then
-    safe_sub_ok=1
-    break
-  fi
-  sleep 3
-done
-if [[ "$safe_sub_ok" != "1" ]]; then
-  echo "[FAIL] turtlebot3_diff_drive NO esta suscrito a /cmd_vel_safe (cadena rota)." >&2
+# 2. El robot escucha SOLO /cmd_vel_safe (evidencia definitiva del log Gazebo).
+if [[ ! -f "$gazebo_log" ]]; then
+  echo "[FAIL] No encuentro gazebo_server.log para verificar la suscripcion del diff_drive." >&2
   exit 1
 fi
-echo "[PASS] turtlebot3_diff_drive escucha /cmd_vel_safe (salida filtrada)."
-
-if diff_drive_on /cmd_vel; then
-  echo "[FAIL] turtlebot3_diff_drive sigue suscrito directamente a /cmd_vel (no fail-closed)." >&2
+if ! grep -q "Subscribed to \[/cmd_vel_safe\]" "$gazebo_log"; then
+  echo "[FAIL] turtlebot3_diff_drive NO declaro suscripcion a /cmd_vel_safe en Gazebo." >&2
+  grep -i "Subscribed to" "$gazebo_log" >&2 | tail -5 || true
   exit 1
 fi
-echo "[PASS] /cmd_vel sin consumo directo del robot: la unica via es el monitor."
+if grep -q "Subscribed to \[/cmd_vel\]" "$gazebo_log"; then
+  echo "[FAIL] turtlebot3_diff_drive se suscribio a /cmd_vel directo (no fail-closed)." >&2
+  exit 1
+fi
+echo "[PASS] turtlebot3_diff_drive escucha SOLO /cmd_vel_safe (Gazebo log); /cmd_vel sin consumo directo."
 
-for topic in /keepout_filter_mask /costmap_filter_info; do
-  if ! timeout 12 ros2 topic info "$topic" 2>/dev/null | grep -q "Publisher count: [1-9]"; then
-    echo "[FAIL] $topic sin publicador (keepout no activo)." >&2
+# 3. Keepout: ambos servidores del filtro activos.
+for node in /keepout_mask_server /costmap_filter_info_server; do
+  if ! wait_active "$node"; then
+    echo "[FAIL] $node no esta active (keepout no operativo)." >&2
     exit 1
   fi
 done
-echo "[PASS] Keepout filter publicando mask + filter info."
+echo "[PASS] Keepout filter activo (mask + filter info en estado active)."
 
 send_goal() {
   local x="$1" y="$2" timeout_s="$3"
