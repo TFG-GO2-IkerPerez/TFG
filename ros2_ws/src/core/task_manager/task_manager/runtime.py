@@ -57,6 +57,22 @@ GO2_SPORT_CATEGORIES = {"locomotion", "safety"}
 # a StopMove en lugar de Move.
 GO2_ZERO_VELOCITY_EPS = 1e-3
 
+# Contrato del brazo D1: acciones cuyo efecto fisico es del brazo/pinza, no de la
+# base cuadrupeda. Cada una debe conservar su accion concreta y sus parametros en
+# el envelope de auditoria para que un bridge D1 real pueda distinguirlas (no
+# colapsarlas en un unico "set_arm_joint_positions"). El parser enruta gripper y
+# postura con target="arm", pero pick_marker_object con target="task"; por eso el
+# contrato del brazo se identifica por accion ademas de por target. Este conjunto
+# refleja exactamente el que el SafetySupervisor trata como brazo (gate
+# real_arm_enabled/real_full_enabled + doble confirmacion humana).
+GO2_ARM_ACTIONS = {
+    CommandAction.ARM_READY.value,
+    CommandAction.ARM_STOW.value,
+    CommandAction.GRIPPER_OPEN.value,
+    CommandAction.GRIPPER_CLOSE.value,
+    CommandAction.PICK_MARKER_OBJECT.value,
+}
+
 # Allowlist de respaldo embebida: refleja config/go2/action_allowlist.yaml para que
 # el runtime sea resiliente si el fichero no esta desplegado. El YAML, si existe,
 # tiene prioridad. Mantener ambos en sincronia.
@@ -362,7 +378,26 @@ class UnitreeRealRuntime:
             },
         )
 
-    def set_arm_joint_positions(self, joints: dict[str, float]) -> dict[str, object]:
+    def execute_arm_action(
+        self,
+        action: str,
+        parameters: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Contrato de comando del brazo D1 real.
+
+        Conserva la accion concreta (arm_ready, arm_stow, gripper_open,
+        gripper_close, pick_marker_object o un set de articulaciones explicito) y
+        sus parametros en el envelope de auditoria, en vez de colapsarlas todas en
+        "set_arm_joint_positions" con parametros vacios. Asi un bridge D1 real
+        puede distinguir gripper_open de arm_stow y leer los parametros de la
+        tarea (p. ej. marker_id en un pick).
+
+        El gating de seguridad se mantiene: aqui se exige que el perfil de brazo
+        este armado (real_arm_enabled/real_full_enabled); la doble confirmacion
+        humana la exige el SafetySupervisor aguas arriba, antes de llegar al
+        runtime. El brazo conserva su contrato propio (category="arm") y no pasa
+        por el routing Sport Mode StopMove/Move de la base.
+        """
         if not (self.real_arm_enabled or self.real_full_enabled):
             raise RuntimeError(
                 "Brazo D1 real no habilitado. Activa TFG_GO2_REAL_ARM_ENABLE=1 "
@@ -370,10 +405,19 @@ class UnitreeRealRuntime:
             )
         return self._emit_command(
             category="arm",
-            action="set_arm_joint_positions",
+            action=str(action),
             target="arm",
-            parameters={"joints": joints},
+            parameters=dict(parameters) if parameters else {},
         )
+
+    def set_arm_joint_positions(self, joints: dict[str, float]) -> dict[str, object]:
+        """Comando de bajo nivel de articulaciones (firma del Protocol).
+
+        El dispatch de alto nivel (execute) usa execute_arm_action para conservar
+        la accion concreta; este metodo cubre el caso de articulaciones explicitas
+        y delega en el mismo contrato de brazo.
+        """
+        return self.execute_arm_action("set_arm_joint_positions", {"joints": joints})
 
     def trigger_emergency_stop(self) -> dict[str, object]:
         return self._emit_command(
@@ -406,8 +450,14 @@ class UnitreeRealRuntime:
             return self.snapshot()
         if command.action == CommandAction.TAKE_SNAPSHOT:
             return self.take_snapshot(str(command.parameters.get("camera", "front")))
-        if command.target.value == "arm":
-            return self.set_arm_joint_positions({})
+        if command.target.value == "arm" or command.action.value in GO2_ARM_ACTIONS:
+            # Path del brazo D1: conserva la accion concreta y sus parametros en el
+            # envelope (no se colapsa en set_arm_joint_positions({})). pick_marker_object
+            # llega con target="task" pero es un comando de brazo, de ahi el chequeo
+            # por accion ademas de por target.
+            return self.execute_arm_action(
+                command.action.value, dict(command.parameters)
+            )
         return self.execute_locomotion_gait(command.action.value, command.parameters)
 
     def snapshot(self) -> dict[str, object]:

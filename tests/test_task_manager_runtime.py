@@ -396,3 +396,114 @@ def test_hardware_ros2_topic_transport_accepts_fixed_bridge_after_supervised_gat
     assert result["hardware_command_sent"] is True
     assert commands
     assert GO2_BRIDGE_TOPIC in commands[0]
+
+
+def _armed_arm_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """UnitreeRealRuntime con el brazo armado y transporte audit_log (offline)."""
+    from task_manager.runtime import UnitreeRealRuntime
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_ARM_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    return UnitreeRealRuntime()
+
+
+def _arm_command(
+    action: CommandAction,
+    *,
+    target: CommandTarget = CommandTarget.ARM,
+    parameters: dict[str, object] | None = None,
+) -> HighLevelCommand:
+    return HighLevelCommand(
+        raw_text="comando brazo de prueba",
+        normalized_text="comando brazo de prueba",
+        action=action,
+        target=target,
+        parameters=parameters or {},
+        confidence=0.9,
+        source="test",
+    )
+
+
+def test_real_arm_envelope_preserves_concrete_action(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """gripper_open y arm_stow no deben colapsarse en el mismo envelope.
+
+    Antes el path del brazo emitia siempre action="set_arm_joint_positions" con
+    parametros vacios, asi que un bridge D1 real no podia distinguir las acciones.
+    """
+    runtime = _armed_arm_runtime(monkeypatch, tmp_path)
+
+    gripper_open = runtime.execute(_arm_command(CommandAction.GRIPPER_OPEN))
+    arm_stow = runtime.execute(_arm_command(CommandAction.ARM_STOW))
+
+    assert gripper_open["category"] == "arm"
+    assert arm_stow["category"] == "arm"
+    assert gripper_open["action"] == "gripper_open"
+    assert arm_stow["action"] == "arm_stow"
+    # El contrato debe conservar la accion concreta: gripper_open != arm_stow.
+    assert gripper_open["action"] != arm_stow["action"]
+    assert gripper_open["hardware_command_sent"] is False
+    assert arm_stow["hardware_command_sent"] is False
+
+
+def test_real_arm_envelope_preserves_parameters_for_task_pick(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """pick_marker_object llega con target="task" pero es comando de brazo.
+
+    Debe enrutarse al contrato del brazo (category="arm") y conservar sus
+    parametros (p. ej. marker_id) en el envelope de auditoria.
+    """
+    runtime = _armed_arm_runtime(monkeypatch, tmp_path)
+
+    pick = runtime.execute(
+        _arm_command(
+            CommandAction.PICK_MARKER_OBJECT,
+            target=CommandTarget.TASK,
+            parameters={"marker_id": 23, "target_name": "marker"},
+        )
+    )
+
+    assert pick["category"] == "arm"
+    assert pick["action"] == "pick_marker_object"
+    assert pick["parameters"] == {"marker_id": 23, "target_name": "marker"}
+
+
+def test_real_arm_action_blocked_without_arm_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """El gating real_arm_enabled/real_full_enabled se mantiene en el contrato."""
+    from task_manager.runtime import UnitreeRealRuntime
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.delenv("TFG_GO2_REAL_ARM_ENABLE", raising=False)
+    monkeypatch.delenv("TFG_GO2_REAL_FULL_ENABLE", raising=False)
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    runtime = UnitreeRealRuntime()
+
+    with pytest.raises(RuntimeError, match="Brazo D1 real no habilitado"):
+        runtime.execute(_arm_command(CommandAction.GRIPPER_OPEN))
+
+
+def test_real_arm_set_joint_positions_keeps_backward_compatible_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """El metodo del Protocol sigue emitiendo su accion/parametros previos."""
+    runtime = _armed_arm_runtime(monkeypatch, tmp_path)
+
+    envelope = runtime.set_arm_joint_positions({"joint_1": 0.5})
+
+    assert envelope["category"] == "arm"
+    assert envelope["action"] == "set_arm_joint_positions"
+    assert envelope["parameters"] == {"joints": {"joint_1": 0.5}}
