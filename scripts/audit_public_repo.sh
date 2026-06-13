@@ -4,14 +4,13 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-if [[ -f .git ]]; then
-  gitdir="$(sed -n 's/^gitdir: //p' .git | head -n1)"
-  if [[ "$gitdir" =~ ^[A-Za-z]:/ ]] && command -v wslpath >/dev/null 2>&1; then
-    export GIT_DIR
-    export GIT_WORK_TREE
-    GIT_DIR="$(wslpath -u "$gitdir")"
-    GIT_WORK_TREE="$repo_root"
-  fi
+# shellcheck source=scripts/lib/git_worktree_env.sh
+source "$repo_root/scripts/lib/git_worktree_env.sh"
+tfg_normalize_git_worktree_env "$repo_root"
+
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf '[FAIL] No se pudo resolver el repositorio Git desde %s\n' "$repo_root" >&2
+  exit 1
 fi
 
 fail_count=0

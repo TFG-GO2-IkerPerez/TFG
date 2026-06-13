@@ -4,6 +4,10 @@ set -Eeuo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# shellcheck source=scripts/lib/git_worktree_env.sh
+source "$repo_root/scripts/lib/git_worktree_env.sh"
+tfg_normalize_git_worktree_env "$repo_root"
+
 export TFG_REPO_ROOT="$repo_root"
 export VOICE_GATEWAY_TRANSCRIBER="${VOICE_GATEWAY_TRANSCRIBER:-mock}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
@@ -18,6 +22,53 @@ command -v "$python_bin" >/dev/null 2>&1 || {
   printf '[FAIL] Python no disponible: %s\n' "$python_bin" >&2
   exit 1
 }
+
+python_has_release_deps() {
+  "$1" - <<'PY'
+import importlib.util
+import sys
+
+modules = {
+    "fastapi": "fastapi",
+    "pydantic": "pydantic",
+    "pytest": "pytest",
+    "yaml": "PyYAML",
+}
+missing = [package for module, package in modules.items() if importlib.util.find_spec(module) is None]
+if missing:
+    print(",".join(missing))
+    raise SystemExit(1)
+PY
+}
+
+ensure_python_runtime() {
+  local missing
+  if missing="$(python_has_release_deps "$python_bin" 2>/dev/null)"; then
+    return 0
+  fi
+  if [[ "${TFG_RELEASE_AUTO_VENV:-1}" != "1" ]]; then
+    printf '[FAIL] Python sin dependencias (%s). Define PYTHON=.venv/bin/python o habilita TFG_RELEASE_AUTO_VENV=1.\n' "$missing" >&2
+    return 1
+  fi
+  printf '[WARN] Python sin dependencias (%s). Preparando .venv local limpio para validacion offline.\n' "$missing"
+  python3 -m venv --clear "$repo_root/.venv" || {
+    printf '[FAIL] No se pudo crear .venv. Instala python3-venv o define PYTHON a un entorno valido.\n' >&2
+    return 1
+  }
+  "$repo_root/.venv/bin/python" -m ensurepip --upgrade >/dev/null
+  "$repo_root/.venv/bin/python" -m pip install --upgrade pip setuptools wheel >/dev/null || {
+    printf '[FAIL] No se pudo actualizar pip en .venv.\n' >&2
+    return 1
+  }
+  "$repo_root/.venv/bin/python" -m pip install -r "$repo_root/requirements-dev.txt" >/dev/null || {
+    printf '[FAIL] No se pudieron instalar dependencias desde requirements-dev.txt.\n' >&2
+    return 1
+  }
+  python_bin="$repo_root/.venv/bin/python"
+  python_has_release_deps "$python_bin" >/dev/null
+}
+
+ensure_python_runtime || exit 1
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
 evidence_root="$repo_root/var/hri_offline_release"
