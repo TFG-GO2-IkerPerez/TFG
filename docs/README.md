@@ -3,6 +3,8 @@
 ## Secciones vivas
 
 - [Arquitectura](architecture/01_system_architecture.md): decisiones tecnicas y contratos
+- [Seguridad de movimiento real](architecture/06_real_movement_safety.md): StopMove, allowlist, dedupe y freshness del Go2 (P0)
+- [Fases de seguridad del robot real](architecture/07_real_safety_phases.md): twist_mux, move relativo, interlock, SLAM y percepcion (P1-P3)
 - [Operaciones](operations/01_installation.md): instalacion, bring-up y validacion
 - [Inventario Ubuntu nativo](operations/08_ubuntu_native_stack_inventory.md): paquetes, imagenes, repos externos y piezas del host vacio
 - [Estado](status/README.md): control resumido de lo desarrollado y lo pendiente
