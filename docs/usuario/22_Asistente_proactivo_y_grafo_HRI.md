@@ -508,23 +508,24 @@ Tambien estan disponibles desde el gateway:
 curl http://127.0.0.1:8000/api/dialogue-playbooks
 ```
 
-Ese endpoint permite que la interfaz, una exposicion o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
+Ese endpoint permite que la interfaz, una revision tecnica o una herramienta de auditoria listen las conversaciones soportadas y sus expectativas sin acoplarse a rutas internas del repositorio.
 
 La consola `/demo` consume ese endpoint en el bloque **Conversaciones probadas**. Cada playbook muestra perfil, numero de turnos y primera frase, con un boton para cargarla en el flujo normal de previsualizacion.
+
 ## Contrato versionado del router semantico
 
 El router cerrado publica un `semantic_frame` por turno. Su forma no queda
-implÃ­cita en el cÃ³digo: se valida con
+implicita en el codigo: se valida con
 `config/hri/semantic_frame.schema.json` y se expone en
 `GET /api/semantic-frame-schema`.
 
 El schema bloquea propiedades adicionales, fija
 `router=closed_graph_orchestrator` y `external_model=disabled`, y enumera los
-contratos de ejecuciÃ³n posibles. Describir una intenciÃ³n nunca autoriza ROS:
-el handoff fÃ­sico sigue pasando por `/api/dialogue-execute`,
+contratos de ejecucion posibles. Describir una intencion nunca autoriza ROS:
+el handoff fisico sigue pasando por `/api/dialogue-execute`,
 `SafetySupervisor` y el runtime inyectado.
 
-ValidaciÃ³n:
+Validacion:
 
 ```bash
 ./scripts/smoke_hri_semantic_schema.sh
@@ -535,13 +536,13 @@ ValidaciÃ³n:
 `GET /api/hri-contract-audit` no es solo un listado informativo. Calcula un
 estado `ready` a partir de condiciones verificables:
 
-- cada acciÃ³n ejecutable tiene perfiles `simulation`, `lab_safe` y `lab_micro`;
-- cada acciÃ³n tiene al menos un ejemplo de voz parseable;
+- cada accion ejecutable tiene perfiles `simulation`, `lab_safe` y `lab_micro`;
+- cada accion tiene al menos un ejemplo de voz parseable;
 - no hay referencias colgantes en los grupos HRI;
 - cada clase de objeto tiene un playbook ejecutable;
 - cada contingencia tiene un playbook ejecutable.
 
-La evidencia rÃ¡pida se genera con:
+La evidencia rapida se genera con:
 
 ```bash
 ./scripts/smoke_hri_coverage_matrix.sh
@@ -560,7 +561,7 @@ La memoria corta no es ilimitada. `DialogueManager` aplica:
 La telemetria agregada, sin texto ni identificadores de conversacion, queda en
 `GET /api/dialogue-session-health`.
 
-ValidaciÃ³n:
+Validacion:
 
 ```bash
 ./scripts/smoke_hri_session_lifecycle.sh
@@ -568,13 +569,13 @@ ValidaciÃ³n:
 
 ## Evaluacion de frases no expertas
 
-Los playbooks validan flujos canÃ³nicos. El corpus
+Los playbooks validan flujos canonicos. El corpus
 `config/hri/non_expert_utterance_corpus.json` valida parafrasis coloquiales y
-genera mÃ©tricas repetibles sin API externa:
+genera metricas repetibles sin API externa:
 
 ```bash
 ./scripts/smoke_hri_utterance_eval.sh
 ```
 
-La guÃ­a de interpretaciÃ³n estÃ¡ en
+La guia de interpretacion esta en
 `docs/usuario/27_Evaluacion_lenguaje_no_experto.md`.

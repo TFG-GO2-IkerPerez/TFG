@@ -280,6 +280,7 @@ class ControlCenterSupervisor:
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         popen_factory: Callable[..., subprocess.Popen[str]] | None = None,
         async_start_jobs: bool = True,
+        network_probes_enabled: bool = True,
     ) -> None:
         self.repo_root = repo_root.expanduser().resolve() if repo_root else find_repo_root()
         self.var_dir = self.repo_root / "var" / "control_center"
@@ -292,6 +293,7 @@ class ControlCenterSupervisor:
         self._runner = runner or subprocess.run
         self._popen_factory = popen_factory or subprocess.Popen
         self._async_start_jobs = async_start_jobs
+        self._network_probes_enabled = network_probes_enabled
         self._thread_lock = threading.RLock()
         self._events: deque[ControlEvent] = deque(maxlen=300)
         self._event_counter = 0
@@ -916,7 +918,7 @@ class ControlCenterSupervisor:
         return payload
 
     def export_evidence(self, tests: list[str] | None = None, include_diagnostics: bool = True) -> dict[str, Any]:
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         target_dir = self.evidence_dir / timestamp
         target_dir.mkdir(parents=True, exist_ok=True)
         state = self._read_state()
@@ -1127,6 +1129,8 @@ class ControlCenterSupervisor:
         if path not in GATEWAY_CONTRACT_ENDPOINTS.values():
             raise ValueError(f"Endpoint gateway no permitido: {path}")
         url = f"http://127.0.0.1:8000{path}"
+        if not self._network_probes_enabled:
+            return {"available": False, "url": url, "error": "network probes disabled"}
         try:
             with urllib.request.urlopen(url, timeout=timeout) as response:
                 body = response.read().decode("utf-8")
@@ -1267,6 +1271,10 @@ class ControlCenterSupervisor:
             if now - cached_at <= self._gateway_health_ttl_s:
                 return dict(cached_payload)
         url = "http://127.0.0.1:8000/api/health"
+        if not self._network_probes_enabled:
+            payload = {"available": False, "url": url, "error": "network probes disabled"}
+            self._gateway_health_cache = (now, payload)
+            return dict(payload)
         try:
             with urllib.request.urlopen(url, timeout=0.35) as response:
                 body = response.read().decode("utf-8")
@@ -1278,6 +1286,8 @@ class ControlCenterSupervisor:
 
     def gateway_runtime_action_state(self) -> dict[str, Any]:
         url = "http://127.0.0.1:8000/api/runtime/action-state"
+        if not self._network_probes_enabled:
+            return {"available": False, "url": url, "error": "network probes disabled", "state": {}}
         try:
             with urllib.request.urlopen(url, timeout=0.45) as response:
                 body = response.read().decode("utf-8")

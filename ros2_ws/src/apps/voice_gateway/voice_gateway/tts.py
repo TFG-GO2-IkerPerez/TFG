@@ -46,8 +46,8 @@ class TTSService:
         return self._output_root
 
     def status(self) -> TTSStatus:
-        backend = self._settings.tts_backend
-        if backend in {"", "browser", "webspeech"}:
+        backend = self._settings.tts_backend or "piper"
+        if backend in {"browser", "webspeech"}:
             return TTSStatus(
                 backend="browser",
                 available=True,

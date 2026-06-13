@@ -48,7 +48,7 @@ if payload.get("backend") == "piper" and payload.get("spoken"):
         raise SystemExit(f"[FAIL] Piper no devolvio audio_url: {payload}")
     print(f"[PASS] Piper genero audio: {payload.get('audio_url')}")
 elif payload.get("backend") == "browser":
-    print("[PASS] TTS fallback navegador activo.")
+    print("[WARN] TTS navegador legacy activo por configuracion explicita; no es el flujo canonico.")
 elif payload.get("backend") == "piper" and not payload.get("spoken"):
     print(f"[WARN] Piper configurado pero pendiente: {payload.get('reason')}")
 else:
@@ -101,7 +101,7 @@ if result.get("backend") == "piper" and result.get("spoken"):
         raise SystemExit(f"[FAIL] Audio Piper invalido: {content_type}")
     print(f"[PASS] Piper genero audio: {audio_url}")
 elif result.get("backend") == "browser":
-    print("[PASS] TTS fallback navegador activo.")
+    print("[WARN] TTS navegador legacy activo por configuracion explicita; no es el flujo canonico.")
 elif result.get("backend") == "piper" and not result.get("spoken"):
     print(f"[WARN] Piper configurado pero pendiente: {result.get('reason')}")
 else:

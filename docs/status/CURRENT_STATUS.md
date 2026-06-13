@@ -2,7 +2,27 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-03**.
+Estado revisado el **2026-06-13**.
+
+## Punto de inflexion actual
+
+- La linea publica `main` representa el cierre estable de la fase sin robot real:
+  Centro de Control, HRI por grafo cerrado, simulacion Gazebo/Nav2/RViz,
+  seguridad fail-closed en `/cmd_vel_safe`, mocks de vision/brazo y evidencias
+  offline.
+- El robot real sigue separado por perfiles: `HARDWARE_SAFE_LAB` permite
+  observabilidad, voz, camara, rosbag y parada; cualquier movimiento fisico
+  requiere gates presenciales, flags explicitos y validacion del canal de
+  parada.
+- La siguiente fase de desarrollo vive fuera de `main` hasta que pase auditoria:
+  integracion Go2 real, capas adicionales de seguridad y componentes derivados
+  del analisis de repos externos. Esa linea no debe mezclarse con la demo
+  estable hasta superar pruebas offline y revision de runtime real.
+- La politica de voz queda fijada: Piper local es el backend TTS por defecto; si
+  no esta disponible, la interfaz conserva texto visible sin activar voz del
+  navegador automaticamente.
+- El criterio operativo actual es conservar `main` como base reproducible y usar
+  ramas cortas auditadas para cualquier capacidad real nueva.
 
 ## Resumen ejecutivo
 

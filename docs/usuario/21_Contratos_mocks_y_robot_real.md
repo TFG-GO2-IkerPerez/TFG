@@ -163,7 +163,8 @@ La diferencia operativa es importante:
 
 ### Go2 real sin vision inteligente
 
-Sin YOLO ni percepcion avanzada del otro TFG, lo realista para manana es:
+Sin YOLO ni percepcion avanzada del otro TFG, lo realista para la primera fase
+de laboratorio es:
 
 | Operacion | Estado | Condicion |
 |---|---|---|
@@ -257,7 +258,7 @@ El informe no activa nada por si mismo. La publicacion exige las cinco
 condiciones simultaneas: perfil fisico, transporte `ros2_topic`, flag
 supervisado, informe con todos los gates en `PASS` y topic bridge fijo.
 
-## Checklist de manana
+## Checklist de primera sesion de laboratorio
 
 ### 1. Antes de mover nada
 
@@ -334,7 +335,9 @@ Puntos tecnicos:
 
 ## Frontera de responsabilidad
 
-No se debe prometer que manana el robot navega por el laboratorio. Lo que si se puede prometer de forma realista es:
+No se debe prometer navegacion real por el laboratorio hasta tener mapa,
+geofence fisico y canal de parada validados. Lo que si se puede prometer de
+forma realista en la primera fase es:
 
 - host Ubuntu preparado;
 - CycloneDDS y red Go2 auditables;

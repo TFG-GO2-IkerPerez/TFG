@@ -304,7 +304,7 @@ Solo cuando se cumplan todos estos puntos:
 
 Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento.
 
-## Evidencia a guardar manana
+## Evidencia a guardar en la primera sesion
 
 ```bash
 source ./scripts/source_unitree_go2_env.sh

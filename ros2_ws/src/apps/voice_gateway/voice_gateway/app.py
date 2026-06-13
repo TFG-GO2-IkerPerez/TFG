@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
-from typing import Annotated
+from typing import Annotated, AsyncIterator
 import asyncio
 import json
 import os
@@ -2450,16 +2451,6 @@ def _label_value(value: object | None) -> str | None:
 
 def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
-    app = FastAPI(title="TFG Voice Gateway", version="0.1.0")
-    allowed_origins = list(resolved_settings.allowed_origins)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=allowed_origins,
-        allow_credentials="*" not in allowed_origins,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
     parser = RuleIntentParser()
     safety_supervisor = SafetySupervisor()
     task_manager = TaskManager(log_path=resolved_settings.command_log_path)
@@ -2490,6 +2481,26 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         else None
     )
     mode_name = "ros_service_proxy" if ros_client is not None else "mock_runtime"
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if runtime_action_monitor is not None:
+            runtime_action_monitor.start()
+        try:
+            yield
+        finally:
+            if runtime_action_monitor is not None:
+                runtime_action_monitor.stop()
+
+    app = FastAPI(title="TFG Voice Gateway", version="0.1.0", lifespan=lifespan)
+    allowed_origins = list(resolved_settings.allowed_origins)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials="*" not in allowed_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     app.state.settings = resolved_settings
     app.state.parser = parser
@@ -2522,16 +2533,6 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parser=parser,
         safety_supervisor=safety_supervisor,
     )
-
-    @app.on_event("startup")
-    async def _start_runtime_action_monitor() -> None:
-        if runtime_action_monitor is not None:
-            runtime_action_monitor.start()
-
-    @app.on_event("shutdown")
-    async def _stop_runtime_action_monitor() -> None:
-        if runtime_action_monitor is not None:
-            runtime_action_monitor.stop()
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -3482,6 +3483,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 payload = ros_client.submit_text_command(
                     text=stop_text,
                     source=source,
+                    command_id=command_id,
                     auto_confirm=True,
                     confirmation_count=1,
                 )
@@ -3688,6 +3690,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 payload = ros_client.submit_text_command(
                     text=transcription.transcript,
                     source="audio",
+                    command_id=command_id,
                     auto_confirm=auto_confirm,
                     confirmation_count=_request_confirmation_count(
                         auto_confirm=auto_confirm,

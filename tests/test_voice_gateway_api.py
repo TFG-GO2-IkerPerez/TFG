@@ -428,6 +428,101 @@ def test_emergency_stop_endpoint_executes_plain_stop(tmp_path: Path) -> None:
     assert metrics_payload["by_source"]["demo_hard_stop"] == 1
 
 
+class _FakeRosClient:
+    instances: list["_FakeRosClient"] = []
+
+    def __init__(self, service_name: str, *, language: str) -> None:
+        self.service_name = service_name
+        self.language = language
+        self.calls: list[dict[str, object]] = []
+        self.zero_twist_calls = 0
+        self.instances.append(self)
+
+    def publish_zero_twist(self) -> bool:
+        self.zero_twist_calls += 1
+        return True
+
+    def submit_text_command(self, **kwargs: object) -> dict[str, object]:
+        self.calls.append(dict(kwargs))
+        text = str(kwargs.get("text", ""))
+        source = str(kwargs.get("source", "test"))
+        return {
+            "transcription": {
+                "backend": "text",
+                "transcript": text,
+                "language": self.language,
+            },
+            "command": {
+                "raw_text": text,
+                "normalized_text": text,
+                "action": "stop",
+                "target": "base",
+                "parameters": {},
+                "confidence": None,
+                "requires_confirmation": False,
+                "required_confirmations": 0,
+                "confirmations_provided": int(kwargs.get("confirmation_count") or 0),
+                "source": source,
+                "matched_rule": None,
+            },
+            "outcome": {
+                "accepted": True,
+                "executed": True,
+                "requires_confirmation": False,
+                "message": "stop enviado",
+            },
+        }
+
+
+def _build_ros_proxy_test_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[TestClient, _FakeRosClient]:
+    _FakeRosClient.instances.clear()
+    monkeypatch.setattr("voice_gateway.app.RosOrchestratorClient", _FakeRosClient)
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=True,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+    )
+    client = TestClient(create_app(settings))
+    return client, _FakeRosClient.instances[-1]
+
+
+def test_emergency_stop_ros_proxy_forwards_command_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, fake_ros = _build_ros_proxy_test_client(tmp_path, monkeypatch)
+
+    response = client.post("/api/emergency-stop")
+
+    assert response.status_code == 200
+    assert fake_ros.zero_twist_calls == 1
+    assert fake_ros.calls[-1]["command_id"]
+    activity = client.get("/api/activity/recent?limit=1").json()["items"][0]
+    assert fake_ros.calls[-1]["command_id"] == activity["command_id"]
+
+
+def test_audio_command_ros_proxy_forwards_command_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, fake_ros = _build_ros_proxy_test_client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "robot para", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert fake_ros.calls[-1]["command_id"]
+    activity = client.get("/api/activity/recent?limit=1").json()["items"][0]
+    assert fake_ros.calls[-1]["command_id"] == activity["command_id"]
+
+
 def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -1664,20 +1759,52 @@ def test_project_framing_endpoint_exposes_reframed_hri_focus(tmp_path: Path) -> 
     assert payload["linked_endpoints"]["assistant_graph"] == "/api/assistant-graph"
 
 
-def test_tts_status_defaults_to_browser_fallback(tmp_path: Path) -> None:
+def test_tts_status_defaults_to_piper_without_browser_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VOICE_GATEWAY_TTS_BACKEND", raising=False)
+    monkeypatch.setenv("VOICE_GATEWAY_PIPER_COMMAND", str(tmp_path / "missing-piper"))
+    monkeypatch.setenv("VOICE_GATEWAY_PIPER_MODEL", str(tmp_path / "missing.onnx"))
     client = build_test_client(tmp_path)
 
     response = client.get("/api/tts/status")
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["backend"] == "browser"
-    assert payload["available"] is True
-    assert payload["provider"] == "browser_web_speech_api"
+    assert payload["backend"] == "piper"
+    assert payload["available"] is False
+    assert payload["provider"] == "piper_local"
 
 
-def test_tts_speak_browser_backend_returns_client_fallback(tmp_path: Path) -> None:
+def test_tts_speak_piper_unavailable_returns_text_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VOICE_GATEWAY_TTS_BACKEND", raising=False)
+    monkeypatch.setenv("VOICE_GATEWAY_PIPER_COMMAND", str(tmp_path / "missing-piper"))
+    monkeypatch.setenv("VOICE_GATEWAY_PIPER_MODEL", str(tmp_path / "missing.onnx"))
     client = build_test_client(tmp_path)
+
+    response = client.post("/api/tts/speak", json={"text": "Hola laboratorio"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "piper"
+    assert payload["spoken"] is False
+    assert payload["audio_url"] is None
+    assert "piper" in payload["reason"].lower()
+
+
+def test_tts_browser_backend_is_legacy_explicit_mode(tmp_path: Path) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        tts_backend="browser",
+    )
+    client = TestClient(create_app(settings))
 
     response = client.post("/api/tts/speak", json={"text": "Hola laboratorio"})
 

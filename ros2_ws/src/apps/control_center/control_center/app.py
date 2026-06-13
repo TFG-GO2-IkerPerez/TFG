@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -249,4 +250,4 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+app = None if os.environ.get("TFG_CONTROL_CENTER_NO_IMPORT_APP") == "1" else create_app()

@@ -4,6 +4,15 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# shellcheck source=scripts/lib/git_worktree_env.sh
+source "$repo_root/scripts/lib/git_worktree_env.sh"
+tfg_normalize_git_worktree_env "$repo_root"
+
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf '[FAIL] No se pudo resolver el repositorio Git desde %s\n' "$repo_root" >&2
+  exit 1
+fi
+
 fail_count=0
 
 pass() {
@@ -48,6 +57,12 @@ else
   pass "var/ solo versiona marcadores .gitkeep."
 fi
 rm -f /tmp/tfg_public_var.$$
+
+if bash scripts/audit_docs_links.sh; then
+  pass "Enlaces internos de documentacion auditados."
+else
+  fail "Hay enlaces internos rotos en documentacion."
+fi
 
 if (( fail_count > 0 )); then
   printf '\nFAIL: auditoria publica con %d fallo(s).\n' "$fail_count"

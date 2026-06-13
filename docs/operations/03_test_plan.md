@@ -4,6 +4,7 @@
 
 - `pytest`
 - `py_compile`
+- `audit_docs_links.sh` y `audit_public_repo.sh`
 - hooks `pre-commit` y `pre-push`
 
 ## Nivel 2. Docker

@@ -46,7 +46,7 @@ download_if_missing() {
     return 0
   fi
   rm -f "$target"
-  warn "No se pudo descargar $target. La interfaz seguira usando TTS del navegador."
+  warn "No se pudo descargar $target. La interfaz mostrara texto si Piper no queda disponible."
   return 2
 }
 
@@ -65,7 +65,7 @@ export VOICE_GATEWAY_PIPER_CONFIG="$config_file"
 if [[ -s "$model_file" && -s "$config_file" ]]; then
   pass "Piper listo para usar con modelo $model_name."
 else
-  pending "Piper instalado, pero falta modelo/config. Usa TTS del navegador hasta descargar la voz."
+  pending "Piper instalado, pero falta modelo/config. La interfaz mostrara texto hasta descargar la voz."
 fi
 
 cat <<EOF

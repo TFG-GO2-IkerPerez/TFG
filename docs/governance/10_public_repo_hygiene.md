@@ -42,6 +42,8 @@ git diff --check
 Aceptacion:
 
 - `audit_public_repo.sh` termina en `PASS`.
+- `audit_docs_links.sh` no detecta enlaces internos rotos en `docs/` ni
+  `README.md`.
 - `git status --short` no muestra archivos privados listos para commit.
 - Los ignorados pueden existir localmente, pero no deben estar rastreados.
 - `git diff --check` no detecta espacios conflictivos.
