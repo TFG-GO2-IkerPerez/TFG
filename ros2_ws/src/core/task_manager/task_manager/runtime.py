@@ -215,7 +215,11 @@ class UnitreeRealRuntime:
         self.real_arm_enabled = _env_flag(
             "TFG_GO2_REAL_ARM_ENABLE"
         ) or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
-        self.command_transport = (
+        # Inmutable tras construir: el dedupe de StopMove modela el envio fisico y
+        # asume un transporte fijo por instancia. Permitir mutarlo despues podria
+        # hacer que una primera parada fisica se suprimiera por una ventana ya
+        # consumida en modo audit_log. Por eso es propiedad de solo lectura.
+        self._command_transport = (
             command_transport or os.getenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
         ).strip()
         self.command_topic = command_topic or os.getenv(
@@ -268,6 +272,11 @@ class UnitreeRealRuntime:
         self.stopmove_dedupe_window_s = _env_float("TFG_GO2_STOPMOVE_DEDUPE_S", 1.0)
         self._clock = clock or time.monotonic
         self._last_stopmove_send_monotonic: float | None = None
+
+    @property
+    def command_transport(self) -> str:
+        """Transporte fijado en construccion (solo lectura). Ver _command_transport."""
+        return self._command_transport
 
     def execute_locomotion_gait(
         self, gait: str, parameters: dict[str, object]
@@ -734,7 +743,7 @@ class UnitreeRealRuntime:
                 json.dumps({"data": payload}, ensure_ascii=False),
             ],
             check=True,
-            timeout=float(os.getenv("TFG_GO2_COMMAND_TIMEOUT_SECONDS", "5")),
+            timeout=_env_float("TFG_GO2_COMMAND_TIMEOUT_SECONDS", 5.0),
         )
 
     def _require_supervised_publish_gate(self) -> None:
