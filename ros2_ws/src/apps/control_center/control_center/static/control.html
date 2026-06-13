@@ -122,6 +122,16 @@
           <ul id="runtime-event-list" class="compact-event-list"></ul>
         </section>
 
+        <section class="panel queue-panel" aria-label="Cola de ordenes">
+          <div class="panel-heading">
+            <h3>Cola de ordenes</h3>
+            <button id="queue-clear-button" class="button secondary small" type="button">Limpiar</button>
+          </div>
+          <ol id="queue-list" class="queue-list">
+            <li class="queue-empty">Sin ordenes registradas.</li>
+          </ol>
+        </section>
+
         
 
         <section class="panel hri-console" aria-labelledby="hri-title">
@@ -203,7 +213,7 @@
             </article>
             <article>
               <span>Siguientes opciones</span>
-              <strong id="runtime-next-options-value">-</strong>
+              <div id="runtime-next-options-value" class="next-chips">-</div>
             </article>
           </div>
 

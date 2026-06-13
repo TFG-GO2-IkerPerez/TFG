@@ -336,6 +336,148 @@ function buildRuntimeSpokenResponse(state) {
   return next && next !== "-" ? `${message || fallback} Opciones: ${next}.` : (message || fallback);
 }
 
+const queueList = document.getElementById("queue-list");
+const queueClearButton = document.getElementById("queue-clear-button");
+let lastExecutedHriText = "";
+let lastHriPreviewText = "";
+let lastHriPreviewAt = 0;
+
+const HRI_SUGGESTION_PHRASES = {
+  report_status: "robot, estado",
+  stop: "robot para",
+  emergency_abort_to_safe_zone: "robot, aborta emergencia a zona segura",
+  take_snapshot: "robot, captura camara externa",
+  go_to_safe_zone: "robot, ve a la zona segura",
+  return_home: "robot, vuelve al origen",
+  ask_goal: "robot, ve a la zona de inspeccion",
+};
+
+function renderNextChips(actions) {
+  if (!runtimeNextOptionsValue) {
+    return;
+  }
+  runtimeNextOptionsValue.replaceChildren();
+  let rendered = 0;
+  (actions || []).slice(0, 4).forEach((name) => {
+    const phrase = HRI_SUGGESTION_PHRASES[String(name)];
+    if (!phrase) {
+      return;
+    }
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.textContent = phrase;
+    chip.addEventListener("click", () => {
+      textCommand.value = phrase;
+      textCommand.focus();
+      recordingStatus.textContent = `Sugerencia cargada: "${phrase}". Previsualiza y confirma.`;
+    });
+    runtimeNextOptionsValue.appendChild(chip);
+    rendered += 1;
+  });
+  if (!rendered) {
+    runtimeNextOptionsValue.textContent = "-";
+  }
+}
+
+const QUEUE_STATE_LABELS = {
+  executing: "Ejecutando",
+  completed: "Completada",
+  failed: "Fallida",
+  blocked: "Bloqueada",
+  canceled: "Cancelada",
+  emergency_cleared: "Emergencia",
+  rejected_runtime_busy: "Rechazada",
+  queued_after_busy: "Pendiente",
+  previewed: "Pendiente",
+  awaiting_confirmation: "Pendiente",
+};
+
+async function refreshHriQueue() {
+  if (!queueList) {
+    return;
+  }
+  try {
+    const payload = await gatewayJson("/api/hri/queue");
+    queueList.replaceChildren();
+    const entries = (payload.entries || []).slice(0, 7);
+    if (!entries.length) {
+      const empty = document.createElement("li");
+      empty.className = "queue-empty";
+      empty.textContent = "Sin ordenes registradas.";
+      queueList.appendChild(empty);
+      return;
+    }
+    entries.forEach((entry) => {
+      const item = document.createElement("li");
+      item.dataset.state = String(entry.state || "");
+      const state = document.createElement("span");
+      state.className = "queue-state";
+      state.textContent = QUEUE_STATE_LABELS[String(entry.state)] || String(entry.state);
+      const body = document.createElement("span");
+      body.textContent = String(entry.text || "");
+      if (entry.reason) {
+        const reason = document.createElement("span");
+        reason.className = "queue-reason";
+        reason.textContent = String(entry.reason);
+        body.appendChild(reason);
+      }
+      item.append(state, body);
+      queueList.appendChild(item);
+    });
+  } catch {
+    /* gateway apagado: la cola se rellenara cuando vuelva */
+  }
+}
+
+if (queueClearButton) {
+  queueClearButton.addEventListener("click", async () => {
+    try {
+      await gatewayJson("/api/hri/queue/clear", { method: "POST" });
+    } catch {
+      /* sin gateway no hay nada que limpiar */
+    }
+    refreshHriQueue();
+  });
+}
+window.setInterval(() => refreshHriQueue(), 12000);
+
+function normalizeHriText(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function maybeHandleShortReply(text) {
+  const normalized = normalizeHriText(text);
+  if (/^(si|vale|dale|ok|okey|confirmo|confirmar|adelante|hazlo)$/.test(normalized)) {
+    if (candidateCommandText && !executeCandidateButton.disabled) {
+      recordingStatus.textContent = "Confirmacion por voz aceptada. Ejecutando.";
+      executeCandidate();
+    } else {
+      recordingStatus.textContent = "No hay ninguna orden previsualizada que confirmar.";
+    }
+    return true;
+  }
+  if (/^(no|cancela|cancelar|dejalo|olvidalo|nada)$/.test(normalized)) {
+    resetCandidate();
+    recordingStatus.textContent = "Orden descartada. Pideme otra cosa cuando quieras.";
+    return true;
+  }
+  if (/(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(normalized)) {
+    if (lastExecutedHriText) {
+      textCommand.value = lastExecutedHriText;
+      recordingStatus.textContent = `Repitiendo la ultima orden: "${lastExecutedHriText}". Revisa y previsualiza.`;
+    } else {
+      recordingStatus.textContent = "No hay una orden anterior que repetir todavia.";
+    }
+    return true;
+  }
+  return false;
+}
+
 function renderRuntimeAction(state, options = {}) {
   const normalized = state && typeof state === "object" ? state : {};
   runtimeActionState = normalized;
@@ -345,7 +487,7 @@ function renderRuntimeAction(state, options = {}) {
     : "Sin accion";
   runtimePhaseValue.textContent = formatToken(phase);
   runtimeGoalValue.textContent = normalized.goal_label || normalized.target || "-";
-  runtimeNextOptionsValue.textContent = formatNextActions(normalized.suggested_next_actions);
+  renderNextChips(normalized.suggested_next_actions);
   if (normalized.message && !clientBusy) {
     runtimeLockMessage.textContent = normalized.message;
   }
@@ -392,8 +534,15 @@ async function gatewayJson(path, options = {}) {
   const response = await fetch(`${gatewayBase}${path}`, options);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const detail = typeof payload.detail === "object" ? JSON.stringify(payload.detail) : payload.detail;
-    throw new Error(detail || payload.error || `HTTP ${response.status}`);
+    const detailRaw = payload.detail;
+    const message = typeof detailRaw === "object"
+      ? (detailRaw.reason || detailRaw.code || `HTTP ${response.status}`)
+      : detailRaw;
+    const error = new Error(message || payload.error || `HTTP ${response.status}`);
+    if (detailRaw && typeof detailRaw === "object") {
+      error.detail = detailRaw;
+    }
+    throw error;
   }
   return payload;
 }
@@ -952,6 +1101,15 @@ async function previewTextCommand(text) {
   if (!clean || hriBusy) {
     return;
   }
+  if (maybeHandleShortReply(clean)) {
+    return;
+  }
+  if (clean === lastHriPreviewText && Date.now() - lastHriPreviewAt < 2500) {
+    recordingStatus.textContent = "Ya estoy procesando esa misma orden.";
+    return;
+  }
+  lastHriPreviewText = clean;
+  lastHriPreviewAt = Date.now();
   if (!requireGatewayForHri()) {
     return;
   }
@@ -1001,6 +1159,16 @@ async function previewAudio(blob) {
       body: formData,
     });
     const transcript = payload.transcription?.transcript || "";
+    if (transcript) {
+      const reply = normalizeHriText(transcript);
+      const isShort = /^(si|vale|dale|ok|okey|confirmo|confirmar|adelante|hazlo|no|cancela|cancelar|dejalo|olvidalo|nada)$/.test(reply)
+        || /(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(reply);
+      if (isShort) {
+        setHriBusy(false);
+        maybeHandleShortReply(transcript);
+        return;
+      }
+    }
     const dialogue = transcript
       ? await previewDialogue(transcript).catch((error) => ({
         error: error.message,
@@ -1042,6 +1210,7 @@ async function executeCandidate() {
   executionStatus.textContent = "Ejecutando candidato confirmado...";
   try {
     const executingAction = candidateActionName;
+    lastExecutedHriText = candidateCommandText;
     const payload = await gatewayJson("/api/dialogue-execute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1253,6 +1422,7 @@ function connectRuntimeEvents() {
       if (payload.state) {
         renderRuntimeAction(payload.state, { fromEvent: true });
         addRuntimeActionEvent(payload.state);
+        refreshHriQueue();
       }
     } catch {
       /* ignore malformed runtime event */

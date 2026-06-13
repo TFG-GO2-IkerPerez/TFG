@@ -1081,3 +1081,76 @@ h1 {
     transition-duration: 0.01ms !important;
   }
 }
+
+.next-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.next-chips button {
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 11px;
+  cursor: pointer;
+}
+
+.next-chips button:hover {
+  background: rgba(120, 184, 164, 0.16);
+}
+
+.queue-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 5px;
+}
+
+.queue-list li {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 9px;
+  border-left: 3px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.84rem;
+}
+
+.queue-list .queue-state {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.queue-list .queue-reason {
+  display: block;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.queue-list li[data-state="executing"] { border-left-color: var(--accent); }
+.queue-list li[data-state="executing"] .queue-state { color: var(--accent); }
+.queue-list li[data-state="completed"] { border-left-color: var(--ok); }
+.queue-list li[data-state="completed"] .queue-state { color: var(--ok); }
+.queue-list li[data-state="rejected_runtime_busy"],
+.queue-list li[data-state="queued_after_busy"] { border-left-color: var(--warn); }
+.queue-list li[data-state="rejected_runtime_busy"] .queue-state,
+.queue-list li[data-state="queued_after_busy"] .queue-state { color: var(--warn); }
+.queue-list li[data-state="failed"],
+.queue-list li[data-state="blocked"],
+.queue-list li[data-state="emergency_cleared"] { border-left-color: var(--danger); }
+.queue-list li[data-state="failed"] .queue-state,
+.queue-list li[data-state="blocked"] .queue-state,
+.queue-list li[data-state="emergency_cleared"] .queue-state { color: var(--danger); }
+.queue-list .queue-empty {
+  border-left-color: var(--line);
+  color: var(--muted-2);
+}
