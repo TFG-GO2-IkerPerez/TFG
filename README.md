@@ -2,6 +2,23 @@
 
 Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion progresiva con `Go2W + D1`.
 
+## Interfaz principal
+
+La UI principal del producto es el **Centro de Control** (`/control`, puerto
+8010, icono de escritorio `V2 00 Centro de Control`), valida tanto para
+simulacion como para robot real seguro. Se arranca con
+`./scripts/tfg_control_center.sh` y ofrece voz/texto, cola de ordenes,
+parada de emergencia, tests y evidencias desde una sola pantalla. El panel
+`/demo` (puerto 8000) queda como panel HRI avanzado interno, no como interfaz
+principal. Guia de uso: `docs/usuario/36_Centro_Control_TFG.md`.
+
+Seguridad: ningun LLM controla ROS (parser cerrado, 23 acciones auditadas). En
+simulacion la velocidad pasa por una cadena fail-closed
+`/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (el robot solo escucha
+`/cmd_vel_safe`) y un filtro keepout de costmap replica el geofence dentro de
+Nav2. El robot real arranca en `HARDWARE_SAFE_LAB` (solo lectura/parada) y todo
+movimiento real esta gated por flags y validacion presencial.
+
 ## Modelo de repos
 
 `TFG` es el repositorio canonico del proyecto. Todo el codigo, scripts,

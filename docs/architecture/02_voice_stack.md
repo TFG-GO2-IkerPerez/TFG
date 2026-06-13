@@ -9,11 +9,15 @@ Smartphone o navegador
 -> ASR (mock | faster-whisper | vosk | openai)
 -> intent_parser
 -> safety_supervisor
--> confirmacion humana en /demo
+-> confirmacion humana en el Centro de Control
 -> task_manager
 -> ROS service
 -> /hri/high_level_command post-seguridad
 -> adaptador TurtleBot/Nav2 o adaptador hardware posterior
+-> /cmd_vel
+-> nav2_collision_monitor
+-> /cmd_vel_safe
+-> robot
 -> /tfg/hri/action_state
 -> Centro de Control
 ```
@@ -159,7 +163,10 @@ Endpoint de introspeccion:
 /api/action-contract
 ```
 
-Acciones de demo:
+Acciones de demo (subconjunto representativo; el catalogo autoritativo son las
+23 acciones ejecutables publicadas y auditadas en `/api/action-contract`, que
+incluye ademas estacion de carga, patrulla/inspeccion de zonas peligrosas,
+exploracion, busqueda visual y abort a zona segura):
 
 - `stop`
 - `move_forward`, `move_backward`, `turn_left`, `turn_right`
@@ -176,7 +183,7 @@ Acciones de demo:
 Adaptadores previstos:
 
 - `go_to_pose`, `return_home` y `patrol_route` -> Nav2 `NavigateToPose`
-- `move_forward`, `move_backward`, `turn_left`, `turn_right`, `stop` -> `/cmd_vel` en simulacion TurtleBot3
+- `move_forward`, `move_backward`, `turn_left`, `turn_right`, `stop` -> `/cmd_vel`, filtrado por `nav2_collision_monitor` a `/cmd_vel_safe`, que es lo unico que escucha el TurtleBot3 en simulacion (cadena fail-closed)
 - `approach_marker` -> marcador simulado + Nav2; futuro ArUco + Nav2
 - `inspect_marker` -> ArUco + MoveIt/D1
 - `pick_marker_object` -> aproximacion Nav2 + agarre D1/MoveIt

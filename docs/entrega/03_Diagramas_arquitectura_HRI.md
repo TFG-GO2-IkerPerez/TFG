@@ -96,7 +96,8 @@ flowchart TB
   contract --> mapped_mode["Perfil HARDWARE_MAPPED_LAB: mapa real"]
   contract --> arm_mode["Perfil HARDWARE_ARM_LAB: D1 validado"]
 
-  sim_mode --> nav2["Nav2 y cmd_vel en TurtleBot3"]
+  sim_mode --> nav2_chain["Nav2/adaptador --> /cmd_vel --> collision_monitor --> /cmd_vel_safe --> robot"]
+  nav2_chain --> keepout["Filtro keepout de costmap: replica el geofence dentro de Nav2"]
   sim_mode --> sim_perception["Camaras, ArUco y brazo D1 mock"]
   sim_mode --> sim_tests["Smokes de movimiento, catalogo, stress y rosbag2"]
 
@@ -114,6 +115,14 @@ flowchart TB
 La misma orden de voz se interpreta con el mismo router, pero el perfil decide
 si puede ejecutarse. Por eso la demo de simulacion es funcional sin convertirla
 en una autorizacion implicita para el Go2 fisico.
+
+En la ruta `SIMULATION` el robot recibe la velocidad por la cadena fail-closed
+`/cmd_vel` -> `nav2_collision_monitor` -> `/cmd_vel_safe`; solo `/cmd_vel_safe`
+llega al robot (remapeo `cmd_vel:=cmd_vel_safe` en
+`config/gazebo/waffle_tfg.model`), de modo que sin el monitor el robot no se
+mueve. Ademas un filtro keepout de costmap replica el geofence del
+`SafetySupervisor` dentro de Nav2: un `NavigateToPose` directo fuera del area
+segura es rechazado por Nav2 aunque se salte la capa HRI.
 
 ## Inteligencia aparente frente a control cerrado
 
