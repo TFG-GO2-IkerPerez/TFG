@@ -46,12 +46,21 @@ echo "[TFG] Smoke capas de seguridad Nav2 (ROS_DOMAIN_ID=$ROS_DOMAIN_ID)"
 #   - 'lifecycle get' (llamada de servicio, estado real del nodo)
 #   - el log de Gazebo (la linea de suscripcion del diff_drive es definitiva)
 #   - 'action send_goal' (descubrimiento directo)
-latest_run="$(ls -td "$repo_root/var/voice_nav2_demo"/2026* 2>/dev/null | head -1)"
+latest_run=""
+for _d in "$repo_root/var/voice_nav2_demo"/2026*; do
+  [[ -d "$_d" ]] || continue
+  if [[ -z "$latest_run" || "$_d" > "$latest_run" ]]; then
+    latest_run="$_d"
+  fi
+done
 gazebo_log="$latest_run/gazebo_server.log"
 
 lifecycle_is_active() {
-  # $1 = nodo; 0 si su estado lifecycle es 'active'.
-  timeout 12 ros2 lifecycle get "$1" 2>/dev/null | grep -qi "^active"
+  # $1 = nodo; 0 si su estado lifecycle es 'active'. Captura a variable para
+  # no encadenar un pipe a grep -q (SIGPIPE bajo set -o pipefail).
+  local out
+  out="$(timeout 12 ros2 lifecycle get "$1" 2>/dev/null || true)"
+  [[ "$out" == active* ]]
 }
 
 wait_active() {
@@ -81,7 +90,7 @@ if [[ ! -f "$gazebo_log" ]]; then
 fi
 if ! grep -q "Subscribed to \[/cmd_vel_safe\]" "$gazebo_log"; then
   echo "[FAIL] turtlebot3_diff_drive NO declaro suscripcion a /cmd_vel_safe en Gazebo." >&2
-  grep -i "Subscribed to" "$gazebo_log" >&2 | tail -5 || true
+  { grep -i "Subscribed to" "$gazebo_log" || true; } | tail -5 >&2 || true
   exit 1
 fi
 if grep -q "Subscribed to \[/cmd_vel\]" "$gazebo_log"; then
