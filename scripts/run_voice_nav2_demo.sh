@@ -447,6 +447,8 @@ if [[ "$force_clean" != "yes" ]] && pgrep -x gzserver >/dev/null 2>&1; then
   echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
   echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
   echo "       o relanza con --force-clean para reaprovechar el host." >&2
+  # No disparar cleanup_failed_start: rechazar NO debe tumbar la sesion viva.
+  trap - EXIT
   exit 3
 fi
 
@@ -491,7 +493,14 @@ start_background COLLISION_MONITOR_PID "$log_dir/collision_monitor.log"   ros2 r
 
 start_background FILTER_LIFECYCLE_PID "$log_dir/filters_lifecycle.log"   ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_filters   -p use_sim_time:=true -p autostart:=true -p bond_timeout:=0.0   -p "node_names:=['keepout_mask_server','costmap_filter_info_server','collision_monitor']"
 
-
+echo "[TFG] Esperando a que collision_monitor active la cadena cmd_vel_safe..."
+if ! wait_for_topic_publisher /cmd_vel_safe 60; then
+  echo "[FAIL] collision_monitor no publica /cmd_vel_safe: la cadena fail-closed no esta lista." >&2
+  tail -40 "$log_dir/collision_monitor.log" >&2 || true
+  tail -40 "$log_dir/filters_lifecycle.log" >&2 || true
+  exit 1
+fi
+echo "[PASS] cadena fail-closed lista: collision_monitor publica /cmd_vel_safe."
 
 echo "[TFG] Publicando pose inicial para activar localizacion AMCL..."
 sleep 2
