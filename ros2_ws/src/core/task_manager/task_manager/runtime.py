@@ -289,6 +289,70 @@ class UnitreeRealRuntime:
             parameters=parameters,
         )
 
+    def execute_relative_move(
+        self,
+        dx_m: float,
+        dy_m: float,
+        dyaw_rad: float,
+    ) -> dict[str, object]:
+        """Movimiento relativo seguro (dx adelante+, dy izquierda+, dyaw ccw+).
+
+        Aplica limites duros de desplazamiento por perfil (clamp, no sorpresa),
+        sintetiza un vector de velocidad capado en la direccion del movimiento y
+        delega en el mismo camino que la locomocion: routing StopMove/Move,
+        allowlist, gate de freshness y dedupe. Un desplazamiento clampado a ~0 se
+        enruta a StopMove (el robot permanece quieto), nunca a Move(0,0,0). El
+        envelope marca `bounded`/`stop_after` para que el bridge frene al final.
+        """
+        if not (
+            self.real_motion_enabled
+            or self.real_navigation_enabled
+            or self.real_full_enabled
+        ):
+            raise RuntimeError(
+                "Movimiento Go2 real no habilitado. Activa TFG_GO2_REAL_MOTION_ENABLE=1 "
+                "para micro-movimientos o TFG_GO2_REAL_NAV_ENABLE=1 para navegacion "
+                "tras validar parada, zona fisica y contrato Unitree."
+            )
+
+        profile = self._allowlist_profile(self._active_allowlist_profile())
+        limits = profile.get("relative_limits", {}) if isinstance(profile, dict) else {}
+        fwd_max = float(limits.get("forward_m_max", 0.0))
+        bwd_max = float(limits.get("backward_m_max", 0.0))
+        lat_max = float(limits.get("lateral_m_max", 0.0))
+        turn_max = float(limits.get("turn_rad_max", 0.0))
+
+        cdx = min(dx_m, fwd_max) if dx_m >= 0 else max(dx_m, -bwd_max)
+        cdy = max(-lat_max, min(dy_m, lat_max))
+        cdyaw = max(-turn_max, min(dyaw_rad, turn_max))
+        clamped = (cdx, cdy, cdyaw) != (dx_m, dy_m, dyaw_rad)
+
+        caps = profile.get("caps", {}) if isinstance(profile, dict) else {}
+        lin = float(caps.get("linear_m_s_max", 0.0))
+        lat = float(caps.get("lateral_m_s_max", 0.0))
+        ang = float(caps.get("angular_rad_s_max", 0.0))
+        vx = (lin if cdx > 0 else -lin) if abs(cdx) >= GO2_ZERO_VELOCITY_EPS else 0.0
+        vy = (lat if cdy > 0 else -lat) if abs(cdy) >= GO2_ZERO_VELOCITY_EPS else 0.0
+        vyaw = (ang if cdyaw > 0 else -ang) if abs(cdyaw) >= GO2_ZERO_VELOCITY_EPS else 0.0
+
+        return self._emit_command(
+            category="locomotion",
+            action="move_relative",
+            target="base",
+            parameters={
+                "dx_m": cdx,
+                "dy_m": cdy,
+                "dyaw_rad": cdyaw,
+                "vx": vx,
+                "vy": vy,
+                "vyaw": vyaw,
+                "bounded": True,
+                "stop_after": True,
+                "requested": {"dx_m": dx_m, "dy_m": dy_m, "dyaw_rad": dyaw_rad},
+                "clamped_to_profile_limits": clamped,
+            },
+        )
+
     def set_arm_joint_positions(self, joints: dict[str, float]) -> dict[str, object]:
         if not (self.real_arm_enabled or self.real_full_enabled):
             raise RuntimeError(

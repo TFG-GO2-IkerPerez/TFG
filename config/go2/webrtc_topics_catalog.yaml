@@ -1,0 +1,62 @@
+# Catalogo VERIFICADO de topics WebRTC/DDS del Go2 para el preflight read-only
+# (fase de laboratorio, P1). Es documentacion + chequeo de solo lectura: el
+# preflight comprueba presencia/clasificacion, nunca publica control.
+#
+# Nombres de topic segun el transporte WebRTC/DDS de Unitree (prefijo rt/). El
+# adaptador real (go2_bridge) es el unico autorizado a tocar los de control, y
+# solo a traves del envelope fijo /tfg/go2/high_level_command.
+#
+# Creditos (catalogo verificado, sin copiar codigo): legion1581/unitree_webrtc_connect
+# (MIT), abizovnuralem/go2_ros2_sdk (BSD-2), legion1581/unitree_ui (MIT, uslam).
+
+version: "2026.06.go2-webrtc-topics-catalog-v1"
+
+notes:
+  - "Los api_id de Sport Mode dependen del firmware; StopMove=1003 y Move=1008 confirmados, el resto a verificar."
+  - "rt/uslam/client_command usa strings 'module/action[/args]' de un enum cerrado, SIN api_id (a diferencia de Sport Mode)."
+  - "Ningun topic de control se publica desde el TFG salvo via el bridge supervisado."
+
+# Topics de observacion (solo lectura). El preflight espera ver estos cuando el
+# Go2 esta conectado.
+read_only_topics:
+  - topic: "rt/sportmodestate"
+    description: "Estado de Sport Mode (pose, velocidad, modo)."
+  - topic: "rt/lf/sportmodestate"
+    description: "Estado Sport Mode (low-frequency)."
+  - topic: "rt/lowstate"
+    description: "Estado de bajo nivel (IMU, motores, bateria)."
+  - topic: "rt/lf/lowstate"
+    description: "Estado de bajo nivel (low-frequency)."
+  - topic: "rt/utlidar/robot_odom"
+    description: "Odometria del LiDAR utlidar."
+  - topic: "rt/utlidar/imu"
+    description: "IMU del utlidar."
+  - topic: "rt/utlidar/cloud"
+    description: "Nube de puntos del LiDAR."
+  - topic: "rt/uslam/localization/odom"
+    description: "Odometria de la localizacion uSLAM."
+
+# Topics de control: NUNCA se publican directamente desde el TFG; solo el bridge
+# supervisado los traduce desde el envelope. El preflight los lista como
+# referencia y verifica que estan marcados no-publicables.
+control_topics:
+  - topic: "rt/api/sport/request"
+    description: "Sport Mode (StopMove=1003, Move=1008, posturas)."
+    do_not_publish_directly: true
+    command_kind: "sport_api_id"
+  - topic: "rt/api/motion_switcher/request"
+    description: "Conmutacion de modo de movimiento."
+    do_not_publish_directly: true
+    command_kind: "sport_api_id"
+  - topic: "rt/api/vui/request"
+    description: "Interfaz de voz/LED del robot."
+    do_not_publish_directly: true
+    command_kind: "sport_api_id"
+  - topic: "rt/api/obstacles_avoid/request"
+    description: "Evitacion de obstaculos integrada."
+    do_not_publish_directly: true
+    command_kind: "sport_api_id"
+  - topic: "rt/uslam/client_command"
+    description: "Mapping/localizacion/navegacion uSLAM (strings de enum cerrado, sin api_id)."
+    do_not_publish_directly: true
+    command_kind: "uslam_string"

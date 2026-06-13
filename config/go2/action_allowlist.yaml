@@ -58,6 +58,7 @@ gait_to_api:
   stop_move: StopMove
   stopmove: StopMove
   move: Move
+  move_relative: Move
   move_forward: Move
   move_backward: Move
   avanza: Move
@@ -70,6 +71,20 @@ gait_to_api:
   navigate: Move
   navigate_to_point: Move
   go_to: Move
+  # Valores reales de CommandAction que llegan a execute_locomotion_gait
+  # (navegacion/patrulla/exploracion): se enrutan a Move capado.
+  go_to_pose: Move
+  return_home: Move
+  approach_marker: Move
+  find_visual_target: Move
+  patrol_route: Move
+  patrol_hazardous_zones: Move
+  explore_environment: Move
+  inspect_hazard_zone: Move
+  inspect: Move
+  inspect_marker: Move
+  go_to_charging_station: Move
+  emergency_abort_to_safe_zone: StopMove
   balance_stand: BalanceStand
   stand_up: StandUp
   levanta: StandUp
@@ -134,6 +149,11 @@ profiles:
       linear_m_s_max: 0.0
       lateral_m_s_max: 0.0
       angular_rad_s_max: 0.0
+    relative_limits:
+      forward_m_max: 0.0
+      backward_m_max: 0.0
+      lateral_m_max: 0.0
+      turn_rad_max: 0.0
 
   micro_lab:
     description: "HARDWARE_MICRO_LAB: micro-movimientos capados en zona marcada."
@@ -152,6 +172,11 @@ profiles:
       linear_m_s_max: 0.12
       lateral_m_s_max: 0.08
       angular_rad_s_max: 0.25
+    relative_limits:
+      forward_m_max: 0.20
+      backward_m_max: 0.10
+      lateral_m_max: 0.10
+      turn_rad_max: 0.262  # 15 grados
 
   mapped_lab:
     description: "HARDWARE_MAPPED_LAB: navegacion mapeada conservadora."
@@ -170,6 +195,11 @@ profiles:
       linear_m_s_max: 0.5
       lateral_m_s_max: 0.3
       angular_rad_s_max: 0.6
+    relative_limits:
+      forward_m_max: 1.0
+      backward_m_max: 0.3
+      lateral_m_max: 0.5
+      turn_rad_max: 0.785  # 45 grados
 
   full_lab:
     description: "HARDWARE_FULL_LAB: integracion final supervisada."
@@ -188,3 +218,8 @@ profiles:
       linear_m_s_max: 0.8
       lateral_m_s_max: 0.4
       angular_rad_s_max: 1.0
+    relative_limits:
+      forward_m_max: 1.5
+      backward_m_max: 0.5
+      lateral_m_max: 0.8
+      turn_rad_max: 1.571  # 90 grados
