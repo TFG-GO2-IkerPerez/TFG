@@ -81,13 +81,38 @@ real.
 
 La consola integrada permite:
 
-- grabar audio manteniendo pulsado el boton de microfono;
-- cortar la voz activa del robot al empezar a grabar una nueva orden;
+- grabar audio por pulsacion (click-to-talk): un clic empieza a grabar y otro
+  clic envia; ya no hay que mantener pulsado;
+- cortar la voz activa del robot al empezar a grabar una nueva orden (half-duplex);
 - ver el texto reconocido antes de ejecutar;
 - ver intencion, seguridad y candidato ROS;
 - ver accion actual, fase real, destino y siguientes opciones;
-- escuchar y leer la respuesta del robot;
+- una cola de ordenes server-side (`/api/hri/queue`): mientras hay una accion
+  larga en curso, una orden normal nueva se rechaza con `409 runtime_busy` para
+  no pisar la navegacion, mientras que `estado`, `para` y `emergencia` pasan
+  siempre; la orden rechazada se reoferta cuando el runtime queda libre;
+- chips clicables de siguientes acciones: cargan la frase sugerida en la caja de
+  texto para previsualizarla y confirmarla;
+- confirmar o descartar por voz: `si`/`vale`/`dale` confirma el candidato,
+  `no`/`cancela` lo descarta y `repite` recupera la ultima orden;
+- escuchar y leer la respuesta del robot (Piper local; si Piper no da audio se
+  muestra texto, sin voz del navegador);
 - confirmar explicitamente la ejecucion.
+
+En simulacion, lo que hace seguro el movimiento es la cadena fail-closed
+`/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`: el robot solo escucha
+`/cmd_vel_safe`, de modo que sin el monitor no se mueve, y un filtro keepout de
+costmap replica el geofence dentro de Nav2 (un objetivo fuera del area segura lo
+rechaza Nav2 aunque se salte la capa HRI).
+
+Flujo basico para usuario no tecnico:
+
+1. clic en el microfono y habla (o escribe la orden);
+2. mira el texto reconocido, la intencion y la seguridad;
+3. confirma diciendo `si` o pulsando confirmar (descarta con `no`);
+4. observa la accion actual y su fase real (`accepted -> navigating -> completed`);
+5. usa los chips para encadenar la siguiente accion;
+6. ante cualquier duda, di `para` o pulsa la parada roja.
 
 Los comandos sugeridos no ejecutan directamente acciones normales: primero se
 previsualizan y solo pasan al runtime tras pulsar `Ejecutar orden confirmada`.

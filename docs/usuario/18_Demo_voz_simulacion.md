@@ -1,5 +1,13 @@
 # Banco funcional de voz, navegacion y simulacion
 
+> Nota: este documento describe el panel `/demo` (puerto 8000), que quedo como
+> **panel HRI avanzado interno**, no como interfaz principal. La UI principal del
+> producto es el **Centro de Control** (`/control`, puerto 8010, icono
+> `V2 00 Centro de Control`); ver `docs/usuario/36_Centro_Control_TFG.md`. El
+> panel `/demo` se abre con los iconos `V2 23 Demo voz real avanzada` y
+> `V2 24 Panel HRI avanzado`, y el microfono funciona por pulsacion
+> (click-to-talk): un clic graba, otro envia.
+
 ## Objetivo
 
 Validar graficamente que el sistema ya tiene una cadena HRI conectada a una ejecucion ROS real en simulacion. La pantalla web no sustituye al simulador: es el panel de voz, interpretacion, seguridad y confirmacion. La actuacion se ejecuta y se observa en `RViz2` y `Gazebo` con TurtleBot3/Nav2.
@@ -17,7 +25,7 @@ microfono o texto
 -> trazas y reporte
 ```
 
-Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe `/cmd_vel` o objetivos Nav2 y publica `/odom`, `/scan` y TF. Las camaras, el marcador visual y el brazo D1 se publican como mocks ROS visibles y reemplazables por los topics/adaptadores de Go2, ArUco y MoveIt cuando el hardware este disponible.
+Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe la velocidad por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha `/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. Las camaras, el marcador visual y el brazo D1 se publican como mocks ROS visibles y reemplazables por los topics/adaptadores de Go2, ArUco y MoveIt cuando el hardware este disponible.
 
 Ventanas que deben estar abiertas:
 
@@ -46,7 +54,7 @@ RViz2/Gazebo muestran:
 - TurtleBot3;
 - mapa/TF/odom segun Nav2;
 - objetivo `NavigateToPose`;
-- movimiento por `/cmd_vel` o Nav2;
+- movimiento por la cadena `/cmd_vel -> collision_monitor -> /cmd_vel_safe` o Nav2;
 - escenario semantico con zona segura, inspeccion critica, muestra, carga de bateria, vertido peligroso y laberinto de obstaculos;
 - plan Nav2, laser, coste, TF y trayectoria recorrida;
 - brazo D1 mock y estado de agarre;
@@ -120,7 +128,7 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 
 - TurtleBot3 existe dentro de Gazebo;
 - `/odom` publica datos;
-- Gazebo esta suscrito a `/cmd_vel`;
+- Gazebo (TurtleBot3) esta suscrito a `/cmd_vel_safe`, la salida filtrada del collision_monitor;
 - CycloneDDS esta activo en `ROS_DOMAIN_ID=42`;
 - los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states` y camaras mock publican;
 - el gateway HTTP responde.
@@ -229,7 +237,7 @@ make voice-nav2-desktop
 
 Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu iconos funcionales con prefijo `V2`:
 
-- `V2 00 Lanzar demo Voz real`: arranca panel, Gazebo, RViz2, Nav2, adaptador HRI y `faster-whisper` para el microfono.
+- `V2 23 Demo voz real avanzada`: arranca panel, Gazebo, RViz2, Nav2, adaptador HRI y `faster-whisper` para el microfono.
 - `V2 01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
 - `V2 02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
 - `V2 03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
@@ -253,7 +261,7 @@ Los accesos se colocan directamente en el escritorio porque GNOME Files puede ab
 
 Secuencia recomendada:
 
-1. abrir `V2 00 Lanzar demo Voz real`;
+1. abrir `V2 23 Demo voz real avanzada`;
 2. esperar literalmente a `[PASS] Demo lista`;
 3. abrir o traer al frente navegador, Gazebo y RViz2;
 4. usar el panel de voz;
@@ -274,7 +282,7 @@ Si solo quieres validar sin abrir GUI:
 ./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser
 ```
 
-Este modo no transcribe la voz recogida por el navegador. Es la ruta determinista de texto y smokes. Para hablar por microfono se debe usar `--backend whisper` o `V2 00 Lanzar demo Voz real`; si se abre el panel en modo `mock`, la interfaz deshabilita la grabacion e indica el motivo.
+Este modo no transcribe la voz recogida por el navegador. Es la ruta determinista de texto y smokes. Para hablar por microfono se debe usar `--backend whisper` o `V2 23 Demo voz real avanzada`; si se abre el panel en modo `mock`, la interfaz deshabilita la grabacion e indica el motivo.
 
 ## Lanzamiento rapido en Windows
 
@@ -391,9 +399,9 @@ Politica de seguridad:
 
 ## Flujo de uso
 
-1. Abre el lanzador de escritorio `V2 00 Lanzar demo Voz real` o ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper`.
+1. Abre el lanzador de escritorio `V2 23 Demo voz real avanzada` o ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper`.
 2. Espera a que aparezcan Gazebo, RViz2 y el navegador.
-3. En el panel web, manten pulsado el boton de microfono y di una frase.
+3. En el panel web, pulsa el boton de microfono para grabar y pulsalo de nuevo para enviar (click-to-talk) y di una frase.
 4. Comprueba en pantalla el texto reconocido.
 5. Comprueba la accion prevista y los parametros.
 6. Pulsa `Confirmar y ejecutar en simulador`.
