@@ -85,8 +85,8 @@ No publica por defecto: `UnimplementedBridgePublisher.publish()` lanza a proposi
 `WebRtcBridgePublisher` implementa todo el contrato salvo la conexion fisica:
 `build_request()` (puro, testeado) produce el request del vendor (Sport
 `header.identity.{id, api_id}` + `parameter`; uSLAM string) re-validando acrobacias
-y api_id; `publish()` es fail-closed (re-valida + exige `armed`, salvo la parada,
-+ exige `connection`). El UNICO punto a rellenar en lab es una `BridgeConnection`
+y api_id; `publish()` es fail-closed (re-valida, exige `armed` salvo la parada y
+exige `connection`). El UNICO punto a rellenar en lab es una `BridgeConnection`
 con `.send(request)` que abra el DataChannel WebRTC y cifre AES; sin credenciales en
 git (`robot_ip` de `TFG_GO2_ROBOT_IP`, AES en la `connection`). Validado en
 `tests/test_go2_bridge_webrtc_publisher.py` (incluye envelope real runtime ->
