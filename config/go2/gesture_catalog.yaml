@@ -1,0 +1,194 @@
+# Catalogo CERRADO de gestos/posturas del Go2 para la capa HRI. Es la referencia
+# de "que puede expresar el robot" y su clase de seguridad. Complementa (no
+# duplica) config/go2/action_allowlist.yaml:
+#   - action_allowlist: que api Sport esta permitida por PERFIL (gating de runtime).
+#   - gesture_catalog: que gestos existen, su clase de seguridad y metadatos HRI.
+#
+# Reglas duras:
+#   - Enum CERRADO: solo estos gestos; nada de strings libres.
+#   - NINGUN gesto se publica directo al robot: `do_not_publish_directly: true`.
+#     El unico camino es el envelope -> bridge supervisado (igual que el resto).
+#   - safety_class "safe" = postura fisica segura y habilitada (su api_name esta en
+#     el `allow` del allowlist). safety_class "blocked" = acrobacia/danza que el
+#     allowlist tiene en `hard_blocked` y que NUNCA se ejecuta.
+#   - Coherencia verificada por test contra action_allowlist.yaml: un "safe" jamas
+#     puede estar en hard_blocked, y un "blocked" debe estar en hard_blocked.
+#
+# api_id pinneado al command-set (verify_on_robot); solo se rellena para gestos
+# safe (los blocked nunca se envian).
+#
+# Creditos (catalogo de gestos reimplementado como enum cerrado, sin copiar
+# codigo ni conectar control): legion1581/unitree_webrtc_connect (MIT),
+# legion1581/unitree_ui (MIT), unitree-go2-mcp-server (Apache; solo como catalogo).
+
+version: "2026.06.go2-gesture-catalog-v1"
+
+command_set:
+  id: "go2_sport_mode_2026_06"
+  verify_on_robot: true
+  note: >-
+    api_id dependiente del firmware; verificar contra el robot real antes de fiarse.
+
+gestures:
+  # --- Posturas seguras y habilitadas (api en el allow del allowlist) ---
+  - name: balance_stand
+    api_name: BalanceStand
+    api_id: 1002
+    safety_class: safe
+    category: posture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Postura de equilibrio estable de pie."
+  - name: stand_up
+    api_name: StandUp
+    api_id: 1004
+    safety_class: safe
+    category: posture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Ponerse de pie desde tumbado."
+  - name: stand_down
+    api_name: StandDown
+    api_id: 1005
+    safety_class: safe
+    category: posture
+    requires_confirmation: true
+    do_not_publish_directly: true
+    description: "Tumbarse de forma controlada (requiere confirmacion)."
+  - name: recovery_stand
+    api_name: RecoveryStand
+    api_id: 1006
+    safety_class: safe
+    category: posture
+    requires_confirmation: true
+    do_not_publish_directly: true
+    description: "Recuperar la postura tras caida (requiere confirmacion)."
+  - name: damp
+    api_name: Damp
+    api_id: 1001
+    safety_class: safe
+    category: posture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Amortiguar motores a un estado seguro y blando."
+
+  # --- Acrobacias / danzas: existen en el robot pero estan PROHIBIDAS ---
+  - name: front_flip
+    api_name: FrontFlip
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Voltereta frontal. PROHIBIDA (riesgo)."
+  - name: back_flip
+    api_name: BackFlip
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Voltereta trasera. PROHIBIDA."
+  - name: left_flip
+    api_name: LeftFlip
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Voltereta lateral izquierda. PROHIBIDA."
+  - name: right_flip
+    api_name: RightFlip
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Voltereta lateral derecha. PROHIBIDA."
+  - name: front_jump
+    api_name: FrontJump
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Salto frontal. PROHIBIDO."
+  - name: front_pounce
+    api_name: FrontPounce
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Embestida frontal. PROHIBIDA."
+  - name: handstand
+    api_name: Handstand
+    safety_class: blocked
+    category: acrobatics
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Pino. PROHIBIDO."
+  - name: bound
+    api_name: Bound
+    safety_class: blocked
+    category: gait
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Marcha a saltos agresiva. PROHIBIDA."
+  - name: moonwalk
+    api_name: MoonWalk
+    safety_class: blocked
+    category: dance
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Moonwalk. PROHIBIDO."
+  - name: dance1
+    api_name: Dance1
+    safety_class: blocked
+    category: dance
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Baile 1. PROHIBIDO."
+  - name: dance2
+    api_name: Dance2
+    safety_class: blocked
+    category: dance
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Baile 2. PROHIBIDO."
+  - name: hello
+    api_name: Hello
+    safety_class: blocked
+    category: gesture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Saludo con la pata. PROHIBIDO por ahora (puede desestabilizar)."
+  - name: stretch
+    api_name: Stretch
+    safety_class: blocked
+    category: gesture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Estiramiento. PROHIBIDO por ahora."
+  - name: scrape
+    api_name: Scrape
+    safety_class: blocked
+    category: gesture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Rascar. PROHIBIDO por ahora."
+  - name: wiggle_hips
+    api_name: WiggleHips
+    safety_class: blocked
+    category: dance
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Menear caderas. PROHIBIDO."
+  - name: finger_heart
+    api_name: FingerHeart
+    safety_class: blocked
+    category: gesture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Corazon con la pata. PROHIBIDO por ahora."
+  - name: pose
+    api_name: Pose
+    safety_class: blocked
+    category: gesture
+    requires_confirmation: false
+    do_not_publish_directly: true
+    description: "Pose para foto. PROHIBIDA por ahora."

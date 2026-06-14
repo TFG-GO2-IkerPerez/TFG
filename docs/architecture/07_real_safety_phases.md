@@ -92,6 +92,17 @@ git (`robot_ip` de `TFG_GO2_ROBOT_IP`, AES en la `connection`). Validado en
 `tests/test_go2_bridge_webrtc_publisher.py` (incluye envelope real runtime ->
 translator -> publisher con conexion falsa).
 
+## Catalogo de gestos (enum cerrado)
+
+`config/go2/gesture_catalog.yaml` documenta los gestos/posturas del Go2 con su
+clase de seguridad (`safe` postura habilitada / `blocked` acrobacia-danza). Todos
+marcados `do_not_publish_directly` (solo via bridge). Es la referencia HRI de "que
+puede expresar el robot" y complementa al `action_allowlist` sin duplicarlo. El
+validador `tools/go2_gesture_catalog.py` cruza-valida ambos: un gesto `safe` jamas
+puede estar en `hard_blocked` y un `blocked` debe estarlo (si alguien edita uno de
+los dos catalogos y divergen, el test falla). Validado en
+`tests/test_go2_gesture_catalog.py`.
+
 ## Lo que NO se hace (decision firme)
 
 - No firmware/root/jailbreak del Go2.
