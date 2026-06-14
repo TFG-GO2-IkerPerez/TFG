@@ -23,8 +23,22 @@ con api_id, o uSLAM `rt/uslam/client_command`), re-validando el topic fijo, la
 presencia de `vendor_routing` y bloqueando acrobacias (defensa en profundidad).
 
 NO publica control fisico por defecto: `UnimplementedBridgePublisher.publish()`
-lanza a proposito. El dia de laboratorio solo hay que implementar un
-`AbstractBridgePublisher` concreto cuyo `publish()` abra el DataChannel WebRTC/AES
-y envie el `VendorCommand` (credenciales fuera de git). `DryRunBridge` permite
-probar el flujo completo sin tocar el robot. Validado offline en
-`tests/test_go2_bridge_translator.py`.
+lanza a proposito. `DryRunBridge` permite probar el flujo completo sin tocar el
+robot. Validado offline en `tests/test_go2_bridge_translator.py`.
+
+### Esqueleto del publisher real (`webrtc_publisher.py`)
+
+`WebRtcBridgePublisher` implementa TODO el contrato salvo la conexion fisica:
+- `build_request(vendor_command)` (puro, testeado) construye el request del vendor:
+  Sport -> `rt/api/sport/request` con `header.identity.{id, api_id}` y `parameter`
+  (JSON); uSLAM -> `rt/uslam/client_command` con el string. Re-valida (acrobacias,
+  api_id) como defensa en profundidad.
+- `publish(vendor_command)` es fail-closed: envia solo si re-valida, esta `armed`
+  (salvo la parada, que nunca depende del armado) y hay una `connection` cableada.
+
+**El unico punto a rellenar el dia de laboratorio** es una `BridgeConnection` (un
+objeto con `.send(request)`) que abra el DataChannel WebRTC, cifre AES y enmarque
+el mensaje segun el firmware. Sin credenciales en git: `robot_ip` viene de
+`TFG_GO2_ROBOT_IP` y la AES la gestiona la `connection`. El `api_id` y el framing
+exacto deben verificarse contra el robot (`verify_on_robot: true`). Validado offline
+en `tests/test_go2_bridge_webrtc_publisher.py`.

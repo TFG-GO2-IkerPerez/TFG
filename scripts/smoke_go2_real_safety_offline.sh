@@ -28,6 +28,7 @@ tests=(
   tests/test_go2_real_deferred_guards.py
   tests/test_go2_motion_safety_gate.py
   tests/test_go2_bridge_translator.py
+  tests/test_go2_bridge_webrtc_publisher.py
   tests/test_go2_real_pipeline_integration.py
   tests/test_go2_real_adapter_contract.py
   tests/test_task_manager_runtime.py
