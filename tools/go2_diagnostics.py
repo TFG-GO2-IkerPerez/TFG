@@ -85,19 +85,58 @@ def _load_snapshot(path: str | None) -> dict[str, object]:
     return data if isinstance(data, dict) else {}
 
 
+def _optional_float(value: object, field_name: str) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name} debe ser numerico, no booleano.")
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} debe ser numerico o null.") from exc
+
+
+def _optional_bool(value: object, field_name: str) -> bool:
+    if value is None or value == "":
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in {0, 1}:
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "si", "sí"}:
+            return True
+        if normalized in {"false", "0", "no"}:
+            return False
+    raise ValueError(f"{field_name} debe ser booleano.")
+
+
+def _diagnose_kwargs_from_snapshot(snapshot: dict[str, object]) -> dict[str, object]:
+    return {
+        "battery_soc": _optional_float(snapshot.get("battery_soc"), "battery_soc"),
+        "motor_temp_c": _optional_float(snapshot.get("motor_temp_c"), "motor_temp_c"),
+        "fault": _optional_bool(snapshot.get("fault", False), "fault"),
+        "link_age_s": _optional_float(snapshot.get("link_age_s"), "link_age_s"),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Diagnostico read-only del Go2")
     parser.add_argument(
         "--snapshot", help="JSON con battery_soc/motor_temp_c/fault/link_age_s"
     )
     args = parser.parse_args(argv)
-    snap = _load_snapshot(args.snapshot)
-    report = diagnose(
-        battery_soc=snap.get("battery_soc"),
-        motor_temp_c=snap.get("motor_temp_c"),
-        fault=bool(snap.get("fault", False)),
-        link_age_s=snap.get("link_age_s"),
-    )
+    try:
+        snap = _load_snapshot(args.snapshot)
+        report = diagnose(**_diagnose_kwargs_from_snapshot(snap))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        report = {
+            "overall": "FAIL",
+            "motion_ready": False,
+            "blocking_reasons": [f"snapshot invalido: {exc}"],
+            "note": "Diagnostico read-only; no acciona ni publica al robot.",
+        }
     print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     return 0 if report["overall"] != "FAIL" else 1
 
