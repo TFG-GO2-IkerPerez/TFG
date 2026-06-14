@@ -2,12 +2,13 @@
 
 ## Mejoras inmediatas
 
-- integrar, tras auditoria, la rama de cobertura `feat/go2-safety-integration-ci-gate`
-  o equivalente: smoke offline Go2, test end-to-end del pipeline real y lint en CI;
 - ejecutar el checklist presencial de `docs/operations/09_go2_real_safety_lab_validation.md`
   antes de activar publishers reales;
 - confirmar en el Go2 fisico los `api_id`, topics reales, frecuencia de lowstate,
   lidar/camara y latencia P95 de parada;
+- mantener el smoke `scripts/smoke_go2_real_safety_offline.sh` como ensayo previo
+  a laboratorio: cubre StopMove, allowlist, gates, bridge stub e integracion
+  end-to-end sin robot;
 - mantener `validate_hri_offline_release.sh`, `audit_public_repo.sh` y
   `audit_docs_links.sh` como gates antes de cada merge a `main`;
 - revisar acciones GitHub y versiones de actions cuando aparezcan avisos de

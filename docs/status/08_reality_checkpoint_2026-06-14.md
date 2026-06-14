@@ -34,6 +34,8 @@ por modo para no mezclar rutas grandes de simulacion con el robot real.
   - health/link/rate/geofence/mode/localization guards,
   - bridge supervisado sin publicacion peligrosa por defecto.
 - Gates offline y smokes sin robot.
+- CI en `main` con `pre-commit run --all-files` antes de publicar imagenes y smoke
+  offline Go2 real disponible en `scripts/smoke_go2_real_safety_offline.sh`.
 
 ## No cerrado todavia
 
@@ -76,7 +78,8 @@ Una capacidad nueva debe cumplir antes de llegar a `main`:
   de firmware distinto puede invalidar la capa de publicacion fisica.
 - El robot real solo debe pasar de `audit_log` a publisher real tras completar
   `docs/operations/09_go2_real_safety_lab_validation.md` con rosbag.
-- La rama `feat/go2-safety-integration-ci-gate` aporta cobertura y CI utiles, pero
-  debe actualizarse contra `main` antes de integrarse.
+- La cobertura CI-gate ya esta integrada en `main`; el riesgo residual es que los
+  gates locales/CI sigan ejecutandose antes de cada cambio que toque seguridad
+  real.
 - La documentacion historica es extensa; este checkpoint y `CURRENT_STATUS.md`
   son la entrada principal para interpretar el estado actual.
