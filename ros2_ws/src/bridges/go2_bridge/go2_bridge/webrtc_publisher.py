@@ -40,6 +40,11 @@ from go2_bridge.envelope_translator import (
     VendorCommand,
 )
 
+# Unico api Sport que cuenta como PARADA y puede saltarse el gate `armed`. El flag
+# `is_stop` del VendorCommand es auto-reportado; se cruza contra esta whitelist
+# para que un movimiento no escale el armado declarandose parada.
+STOP_API_NAMES = {"StopMove"}
+
 
 @runtime_checkable
 class BridgeConnection(Protocol):
@@ -69,12 +74,15 @@ class WebRtcBridgePublisher(AbstractBridgePublisher):
         self._request_counter += 1
         return self._request_counter
 
-    def build_request(self, vendor_command: VendorCommand) -> dict[str, object]:
+    def build_request(
+        self, vendor_command: VendorCommand, request_id: int = 0
+    ) -> dict[str, object]:
         """Construye el request del vendor desde el VendorCommand. PURO + re-valida.
 
-        El framing externo del DataChannel y el cifrado AES los aporta la
-        `connection`; aqui se produce el request Sport (header.identity.id+api_id,
-        parameter) o uSLAM (string).
+        Es puro: NO consume ids (el `request_id` lo pasa `publish` solo en el envio
+        real; por defecto 0 para preview/validacion). Re-valida acrobacias, api_id
+        y la coherencia de `is_stop` (un movimiento no puede declararse parada). El
+        framing del DataChannel y el cifrado AES los aporta la `connection`.
         """
         if vendor_command.transport == "sport_api":
             if vendor_command.api_name in HARD_BLOCKED_API:
@@ -86,12 +94,18 @@ class WebRtcBridgePublisher(AbstractBridgePublisher):
                 raise ValueError(
                     "VendorCommand Sport sin api_id; no se puede construir el request."
                 )
+            if vendor_command.is_stop and vendor_command.api_name not in STOP_API_NAMES:
+                raise ValueError(
+                    f"is_stop=True con api_name={vendor_command.api_name!r}, que no es "
+                    "una parada conocida. Rechazado: un movimiento no puede saltarse "
+                    "el armado declarandose parada."
+                )
             return {
                 "topic": SPORT_REQUEST_TOPIC,
                 "request": {
                     "header": {
                         "identity": {
-                            "id": self._next_request_id(),
+                            "id": int(request_id),
                             "api_id": vendor_command.api_id,
                         }
                     },
@@ -116,8 +130,10 @@ class WebRtcBridgePublisher(AbstractBridgePublisher):
         )
 
     def publish(self, vendor_command: VendorCommand) -> None:
-        request = self.build_request(vendor_command)  # re-valida (defensa en prof.)
-        if not vendor_command.is_stop and not self.armed:
+        # Preview puro: valida (acrobacias/api_id/coherencia is_stop) y da el is_stop
+        # de CONFIANZA (no el auto-reportado del VendorCommand) para el gate de armado.
+        preview = self.build_request(vendor_command)
+        if not preview["is_stop"] and not self.armed:
             raise RuntimeError(
                 "WebRtcBridgePublisher no armado: arma explicitamente (armed=True) "
                 "antes de enviar movimiento al robot. La parada no requiere armado."
@@ -130,6 +146,8 @@ class WebRtcBridgePublisher(AbstractBridgePublisher):
                 "connection=. El contrato (validacion, api_id, parameter, uSLAM, "
                 "gates) ya esta hecho; solo falta el transporte fisico."
             )
+        # Solo aqui se consume un id real, cuando el envio va a ocurrir de verdad.
+        request = self.build_request(vendor_command, self._next_request_id())
         self._connection.send(request)
 
     def status(self) -> dict[str, object]:
