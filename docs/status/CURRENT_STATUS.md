@@ -207,7 +207,7 @@ Estado revisado el **2026-06-14**.
 - DDS real de laboratorio,
 - mapa real del laboratorio y geofence fisico medido,
 - adaptador de movimiento Unitree real homologado,
-- canal de parada hardware real validado con el supervisor,
+- canal de parada hardware real validado fisicamente con el supervisor,
 - validacion visual final de GUI/GPU en la maquina que se vaya a usar en la exposicion,
 - Tailscale autenticado si no se proporciona `TAILSCALE_AUTHKEY`,
 - `run_hw_release.sh`,

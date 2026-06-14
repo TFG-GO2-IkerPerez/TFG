@@ -1,6 +1,6 @@
 # Contratos, mocks y frontera con robot real
 
-Estado: preparacion de laboratorio del **2026-05-31**.
+Estado: contratos vigentes revisados el **2026-06-14**.
 
 ## Objetivo
 
@@ -21,7 +21,7 @@ Voz / texto
        HARDWARE_FULL_LAB: perfil final supervisado
 ```
 
-La regla actual es simple: **el perfil por defecto no envia movimiento al robot real**. El adaptador real ya existe, pero solo se arma con variables de entorno explicitas, confirmacion del usuario y transporte auditado. El transporte `ros2_topic` exige ademas autorizacion supervisada, informe presencial completo y el topic puente fijo `/tfg/go2/high_level_command`; no acepta topics vendor directos. Manana se empieza por observabilidad, camara, rosbag y contrato de voz; los micro-movimientos se prueban solo si se decide activarlos presencialmente.
+La regla actual es simple: **el perfil por defecto no envia movimiento al robot real**. El adaptador real ya existe, pero solo se arma con variables de entorno explicitas, confirmacion del usuario y transporte auditado. El transporte `ros2_topic` exige ademas autorizacion supervisada, informe presencial completo y el topic puente fijo `/tfg/go2/high_level_command`; no acepta topics vendor directos. La primera sesion con robot debe empezar por observabilidad, camara, rosbag y contrato de voz; los micro-movimientos se prueban solo si se decide activarlos presencialmente.
 
 ## Modos de despliegue
 
