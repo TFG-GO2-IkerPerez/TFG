@@ -21,6 +21,7 @@ tests=(
   tests/test_go2_relative_move.py
   tests/test_go2_obstacle_interlock.py
   tests/test_go2_real_safety_layers_config.py
+  tests/test_go2_gesture_catalog.py
   tests/test_go2_slam_adapter.py
   tests/test_go2_stop_benchmark.py
   tests/test_go2_perception_observation.py
