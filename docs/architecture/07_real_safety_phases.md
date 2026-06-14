@@ -76,11 +76,21 @@ el envelope que emite el runtime (topic fijo `/tfg/go2/high_level_command`) a un
 `vendor_routing` presente, acrobacias bloqueadas: defensa en profundidad).
 
 No publica por defecto: `UnimplementedBridgePublisher.publish()` lanza a proposito.
-El dia de laboratorio solo hay que implementar un `AbstractBridgePublisher` cuyo
-`publish()` abra el DataChannel WebRTC/AES y envie el `VendorCommand` (credenciales
-fuera de git). `DryRunBridge` prueba el flujo completo sin robot. Validado en
+`DryRunBridge` prueba el flujo completo sin robot. Validado en
 `tests/test_go2_bridge_translator.py`, que traduce el envelope REAL del runtime
 (end-to-end runtime -> bridge).
+
+### Esqueleto del publisher real (`webrtc_publisher.py`)
+
+`WebRtcBridgePublisher` implementa todo el contrato salvo la conexion fisica:
+`build_request()` (puro, testeado) produce el request del vendor (Sport
+`header.identity.{id, api_id}` + `parameter`; uSLAM string) re-validando acrobacias
+y api_id; `publish()` es fail-closed (re-valida + exige `armed`, salvo la parada,
++ exige `connection`). El UNICO punto a rellenar en lab es una `BridgeConnection`
+con `.send(request)` que abra el DataChannel WebRTC y cifre AES; sin credenciales en
+git (`robot_ip` de `TFG_GO2_ROBOT_IP`, AES en la `connection`). Validado en
+`tests/test_go2_bridge_webrtc_publisher.py` (incluye envelope real runtime ->
+translator -> publisher con conexion falsa).
 
 ## Lo que NO se hace (decision firme)
 
