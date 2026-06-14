@@ -30,7 +30,10 @@
   `StopMove`, allowlist por perfil, dedupe, freshness, `twist_mux`, micro-move
   capado, interlock, `Go2SlamAdapter`, percepcion como observacion,
   `MotionSafetyGate`, health/link/rate guards y bridge supervisado sin publicacion
-  peligrosa por defecto.
+  peligrosa por defecto,
+- catalogo cerrado de gestos Go2 cruzado contra el `action_allowlist`, diagnostico
+  offline read-only de salud/enlace y matriz de confusion de percepcion como
+  herramientas previas de laboratorio sin publicacion de control.
 
 ## Pendiente
 

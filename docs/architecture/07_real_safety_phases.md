@@ -2,7 +2,7 @@
 
 Continuacion de [06_real_movement_safety.md](06_real_movement_safety.md) (P0).
 Todas estas capas son logica pura gated, validadas con tests offline, y NO tocan
-la simulacion (que sigue al 100%). La validacion con el robot delante (latencias
+la simulacion ya estabilizada. La validacion con el robot delante (latencias
 reales, sensores, mapa) queda para la sesion de laboratorio; el codigo, la
 config, los tests y la doc estan listos.
 

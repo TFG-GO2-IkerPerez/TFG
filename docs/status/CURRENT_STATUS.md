@@ -136,7 +136,7 @@ Estado revisado el **2026-06-14**.
 - `run_voice_nav2_demo.sh` compara la huella del codigo fuente con el label `io.tfg.source-fingerprint` de `tfg/robot-release:local`; reconstruye automaticamente el gateway si la imagen falta o esta obsoleta y evita respuestas ROS parciales por reutilizar contratos antiguos,
 - el rebuild automatico diario reutiliza `tfg/robot-app-dev:local` mediante `build_docker_stack.sh --release-only`, conserva el fallback a cadena completa en instalacion fria y publica latidos configurables mientras Docker trabaja,
 - `.dockerignore` excluye credenciales locales (`.env`, claves y secretos) y metadatos privados de agentes del contexto Docker release,
-- los tests del gateway quedan forzados por defecto a modo offline (`VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0`); `test_voice_gateway_api.py` completo se ha medido en Windows con 61 tests en ~4 s, evitando ejecuciones de 40+ min por heredar modo ROS,
+- los tests del gateway quedan forzados por defecto a modo offline (`VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0`); `test_voice_gateway_api.py` completo se ha medido en Windows con 81 tests en 4.76 s, evitando ejecuciones de 40+ min por heredar modo ROS,
 - `go2_lab_day.sh session` exige el gate HRI offline antes de preflight Ethernet/CycloneDDS, readiness real read-only y panel seguro; `run_go2_lab_safe_voice.sh` tambien lo ejecuta por defecto si se invoca directamente,
 - `scripts/smoke_go2_lab_safe_rehearsal.sh` valida sin robot que el perfil `HARDWARE_SAFE_LAB` expone checklist/kit y mantiene bloqueados los micro-movimientos reales,
 - `scripts/smoke_lab_voice_cheatsheet.sh` valida que las frases de laboratorio seguro, bloqueadas y solo-simulacion siguen alineadas con el parser y `SafetySupervisor`,

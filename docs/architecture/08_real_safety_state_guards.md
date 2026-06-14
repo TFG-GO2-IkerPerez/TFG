@@ -83,7 +83,7 @@ partir de un snapshot (bateria/temperatura/fault/edad del enlace), REUTILIZANDO
 `motion_ready`). `tools/object_confusion.py`: matriz de confusion de percepcion
 (accuracy + precision/recall por clase) como observacion pura para reportar la
 calidad del reconocimiento. Ninguno conecta ni publica. Tests:
-`tests/test_go2_diagnostics.py` (6) y `tests/test_go2_object_confusion.py` (4).
+`tests/test_go2_diagnostics.py` (8) y `tests/test_go2_object_confusion.py` (4).
 
 ## Creditos
 - `legion1581/unitree_webrtc_connect` (MIT), `abizovnuralem/go2_ros2_sdk` (BSD-2):

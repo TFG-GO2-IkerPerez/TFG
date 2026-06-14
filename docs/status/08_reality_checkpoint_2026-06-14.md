@@ -32,7 +32,10 @@ por modo para no mezclar rutas grandes de simulacion con el robot real.
   - percepcion como observacion,
   - `MotionSafetyGate`,
   - health/link/rate/geofence/mode/localization guards,
-  - bridge supervisado sin publicacion peligrosa por defecto.
+  - bridge supervisado sin publicacion peligrosa por defecto,
+  - catalogo cerrado de gestos Go2 validado contra el allowlist,
+  - diagnostico offline read-only de salud/enlace,
+  - matriz de confusion de percepcion como observacion, no como decisor.
 - Gates offline y smokes sin robot.
 - CI en `main` con `pre-commit run --all-files` antes de publicar imagenes y smoke
   offline Go2 real disponible en `scripts/smoke_go2_real_safety_offline.sh`.
