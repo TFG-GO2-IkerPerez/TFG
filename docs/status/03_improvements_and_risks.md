@@ -2,13 +2,27 @@
 
 ## Mejoras inmediatas
 
-- afinar `voice-gateway-hw` y `voice-gateway-hw-release`
-- normalizar las variables `TFG_COLCON_*` para evitar warnings de Compose
-- endurecer mas el pre-push si el tiempo lo permite
-- revisar acciones GitHub antes de la deprecacion de Node 20
+- integrar, tras auditoria, la rama de cobertura `feat/go2-safety-integration-ci-gate`
+  o equivalente: smoke offline Go2, test end-to-end del pipeline real y lint en CI;
+- ejecutar el checklist presencial de `docs/operations/09_go2_real_safety_lab_validation.md`
+  antes de activar publishers reales;
+- confirmar en el Go2 fisico los `api_id`, topics reales, frecuencia de lowstate,
+  lidar/camara y latencia P95 de parada;
+- mantener `validate_hri_offline_release.sh`, `audit_public_repo.sh` y
+  `audit_docs_links.sh` como gates antes de cada merge a `main`;
+- revisar acciones GitHub y versiones de actions cuando aparezcan avisos de
+  deprecacion.
 
 ## Riesgos
 
-- dependencias Unitree aun no probadas en build real aqui
-- el perfil `hw` necesita prueba de red real
-- la parte de hardware sigue por delante de los mocks del resto del equipo
+- las capas Go2 reales P0-P5 estan probadas offline, pero no sustituyen la
+  validacion fisica de parada, sensores y firmware;
+- un `api_id` incorrecto o un topic real distinto al catalogo provisional puede
+  invalidar la publicacion fisica aunque el runtime offline este verde;
+- el puente Go2 real debe permanecer en modo `audit_log` hasta que exista evidencia
+  de laboratorio y rosbag;
+- el brazo D1 real y la vision inteligente siguen dependiendo de interfaces externas
+  no validadas en este repo;
+- cualquier ampliacion con repos externos debe seguir el criterio actual:
+  reimplementar patrones con credito, no copiar stacks completos ni abrir control
+  directo desde UI/LLM/MCP.

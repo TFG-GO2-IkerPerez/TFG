@@ -25,15 +25,20 @@
 - Piper local con fallback textual en la interfaz,
 - Centro de Control como UI canonica para simulacion, modo Go2 seguro y panel
   tecnico,
-- gate agregado `validate_hri_offline_release.sh` con logs y evidencia JSON/TXT.
+- gate agregado `validate_hri_offline_release.sh` con logs y evidencia JSON/TXT,
+- capas Go2 reales P0-P5 integradas en `main` como software offline/gated:
+  `StopMove`, allowlist por perfil, dedupe, freshness, `twist_mux`, micro-move
+  capado, interlock, `Go2SlamAdapter`, percepcion como observacion,
+  `MotionSafetyGate`, health/link/rate guards y bridge supervisado sin publicacion
+  peligrosa por defecto.
 
 ## Pendiente
 
-- `run_hw_release` con robot real,
-- bridges reales de `Go2W` y `D1`,
+- ejecucion fisica de `run_hw_release` con robot real,
+- publisher real del bridge Go2 y bridge real D1/MoveIt,
 - contratos finales con vision y sistemas externos,
 - validacion fisica de parada real, micro-movimientos y mapa pequeno de
   laboratorio,
 - evaluacion supervisada con usuarios no expertos,
-- merge de cualquier capa Go2 real nueva solo despues de auditoria, pruebas
-  offline y revision presencial de seguridad.
+- integracion de cualquier capa Go2 real adicional solo despues de auditoria,
+  pruebas offline y revision presencial de seguridad.

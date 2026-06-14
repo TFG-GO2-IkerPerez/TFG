@@ -1,6 +1,7 @@
 # Catalogo de acciones HRI permitidas
 
-Estado: validado en simulacion Ubuntu/ROS2 el **2026-05-27**.
+Estado: validado en simulacion Ubuntu/ROS2 y alineado con perfiles Go2 reales
+offline el **2026-06-14**.
 
 Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de este catalogo debe quedar como `unknown` y bloquearse antes de llegar al runtime.
 
@@ -14,8 +15,12 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - El geofence bloquea objetivos fuera del area permitida.
 - El abort a zona segura esta permitido siempre como accion prioritaria.
 - La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
-- El modo real `HARDWARE` queda bloqueado para movimiento por defecto mientras no exista mapa/adaptador Unitree validado.
-- El contrato HTTP separa perfiles por accion: `SIMULATION`, `HARDWARE_SAFE_LAB` y `LAB_MICRO_MOTION` pendiente.
+- El modo real `HARDWARE_SAFE_LAB` queda bloqueado para movimiento por defecto
+  mientras no exista evidencia presencial de parada, sensores y zona validada.
+- El contrato HTTP separa perfiles por accion: `SIMULATION`, `HARDWARE_SAFE_LAB`,
+  `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y
+  `HARDWARE_FULL_LAB`; los perfiles con movimiento estan implementados como
+  rutas auditadas/gated, no como validacion fisica ya completada.
 - La auditoria viva del contrato esta en `GET /api/hri-contract-audit`: resume acciones por perfil, matriz de affordances por objeto y cobertura de ejemplos/perfiles.
 
 ## Auditoria viva del contrato
@@ -194,9 +199,11 @@ En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada
 | Modo | Movimiento base | Vision | Brazo | Uso |
 |---|---|---|---|---|
 | `SIMULATION` | real en Gazebo/Nav2 | mock ROS sustituible | mock ROS sustituible | exposicion y smokes |
-| `HARDWARE` seguro | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
-| `HARDWARE` micro | preparado, no activado | ArUco/snapshot primero | bloqueado | 20 cm / 15 grados tras parada validada |
-| `HARDWARE` operativo | pendiente | pendiente | pendiente | solo tras validar Unitree/D1 reales |
+| `HARDWARE_SAFE_LAB` | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
+| `HARDWARE_MICRO_LAB` | implementado y gated | ArUco/snapshot primero | bloqueado | 20 cm / 15 grados tras parada validada |
+| `HARDWARE_MAPPED_LAB` | implementado y gated | requiere mapa/localizacion | bloqueado | solo tras mapa real, geofence y parada fisica |
+| `HARDWARE_ARM_LAB` | sin navegacion automatica por defecto | lectura/camara | implementado como contrato auditado | solo tras interfaz D1/MoveIt real validada |
+| `HARDWARE_FULL_LAB` | implementado como perfil final gated | requiere sensores reales | requiere D1 validado | no es modo por defecto |
 
 ## Endpoints de auditoria
 

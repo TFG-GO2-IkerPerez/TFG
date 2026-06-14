@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-05-26**.
+Estado revisado el **2026-06-14**.
 
 ## Resumen ejecutivo honesto
 
@@ -12,25 +12,31 @@ Estado revisado el **2026-05-26**.
 - El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
 - El bloque de voz queda integrado con TurtleBot3/Nav2: la base se mueve en Gazebo y vision/ArUco/brazo quedan como interfaces mock visibles y sustituibles.
 - Ubuntu 22.04 nativo ya no esta solo "preparado": queda con base fria portable, orquestador caliente, ROS base, Gazebo, `rosbag2`, Nav2/MoveIt/ArUco, doctors y bundle.
-- `hw-release`, `Go2W` y `D1` siguen fuera de cierre hasta prueba fisica.
+- La seguridad Go2 real P0-P5 ya esta integrada en `main` como software
+  offline/gated; sigue fuera de cierre la validacion fisica de parada, sensores,
+  `api_id`, mapa real y D1.
 
 ## Fase actual
 
-Fase actual: **banco funcional HRI + Nav2 validado en simulacion ROS sobre Ubuntu nativo, sin hardware real**.
+Fase actual: **banco funcional HRI + Nav2 validado en simulacion ROS sobre Ubuntu
+nativo, con capas Go2 reales P0-P5 preparadas offline y sin validacion fisica
+todavia**.
 
 Esto significa:
 
 - el flujo HRI temprano ya es repetible;
 - el stack produce campanas mock, metricas y bundles;
 - el cierre serio inmediato del host nativo ya esta hecho y es migrable;
-- el siguiente cierre serio esta en la exposicion visual local y, despues, en laboratorio, DDS real y robot.
+- el siguiente cierre serio esta en laboratorio: confirmar DDS real, firmware,
+  sensores, parada fisica y micro-movimiento con rosbag antes de cualquier
+  publisher real.
 
 ## Matriz por host
 
 | Host | `dev` | `voice` | `sim` | `release` | `hw` |
 | --- | --- | --- | --- | --- | --- |
 | Windows | Validado | Validado | Validado | Validado | No homologado |
-| Ubuntu 22.04 nativo | Validado base | Validado con gateway/ROS | Validado con Gazebo/Nav2 headless | Preparado por scripts | Pendiente de robot real |
+| Ubuntu 22.04 nativo | Validado base | Validado con gateway/ROS | Validado con Gazebo/Nav2 headless | Preparado por scripts | Preparado offline; pendiente fisica |
 
 ## Fases reales
 
@@ -98,8 +104,22 @@ Esto significa:
 
 ### F6. Adaptadores reales `Go2W` y `D1`
 
-- Estado: **pendiente**
-- Condicion de entrada: Ubuntu nativo ya validado y laboratorio real disponible.
+- Estado: **Go2 preparado offline/gated; D1 pendiente de interfaz real**
+- Ya implementado para Go2:
+  - routing `StopMove`/`Move` por allowlist,
+  - dedupe de `StopMove`,
+  - freshness de odometria,
+  - `twist_mux`, micro-move capado y obstacle interlock,
+  - `Go2SlamAdapter` por enum cerrado,
+  - percepcion como observacion,
+  - `MotionSafetyGate` con health/link/rate/geofence/mode/localization guards,
+  - bridge supervisado sin publicacion peligrosa por defecto.
+- Pendiente fisico:
+  - confirmar `api_id` y topics del firmware real,
+  - medir latencia P95 de parada,
+  - validar sensores y geofence en zona real,
+  - activar publishers solo con flags y evidencia presencial.
+- D1 sigue pendiente de interfaz real MoveIt/D1 validada.
 
 ### F7. Contratos finales externos
 
@@ -169,7 +189,7 @@ Esto significa:
 
 - DDS real en red de laboratorio
 - `run_hw_release.sh`
-- adaptadores reales `Go2W` y `D1`
+- publisher fisico Go2 habilitado y D1 real
 - evidencia fisica de robot
 - salida por altavoz interno del Go2 si se decide integrar y validar ese canal
 - adaptador real Go2/D1 validado fisicamente, mapa pequeno de laboratorio y evidencia de parada real
@@ -208,5 +228,7 @@ Esto significa:
 2. mantener la Ubuntu nativa con `update_host_repos.sh` y `doctor_bootstrap_ready.sh`,
 3. validar localmente `rviz2`, `gazebo/gz` y `rosbag2`,
 4. usar `tfg_ubuntu_workstation.sh validate` y `smoke --headless` como rutina de host,
-5. validar en maquina nueva con mejor GPU,
-6. llevar luego el stack a DDS real, `hw-release` y adaptadores reales.
+5. validar en maquina nueva con mejor GPU si se necesita mejor experiencia grafica,
+6. ejecutar primero `docs/operations/09_go2_real_safety_lab_validation.md` en
+   `audit_log`,
+7. solo despues llevar el stack a publisher Go2 real, mapa real y D1.

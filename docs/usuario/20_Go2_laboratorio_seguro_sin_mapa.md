@@ -1,6 +1,6 @@
 # Go2 laboratorio seguro sin mapa
 
-Estado: preparacion para laboratorio real del **2026-05-27**.
+Estado: preparacion para laboratorio real revisada el **2026-06-14**.
 
 ## Objetivo
 
@@ -13,9 +13,10 @@ Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta 
 | Perfil | Uso | Estado |
 |---|---|---|
 | `SIMULATION` | mundo grande Gazebo/Nav2, patrullas, objetivos, ArUco/D1 mock | ejecutable |
-| `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada logica | ejecutable por defecto |
-| `LAB_MICRO_MOTION` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | preparado, no activado |
-| `LAB_MAPPED_NAV` | Nav2 real sobre mapa pequeno del laboratorio | futuro |
+| `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada auditada | ejecutable por defecto |
+| `HARDWARE_MICRO_LAB` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | implementado y gated; requiere validacion presencial |
+| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | implementado como perfil gated; requiere mapa/localizacion/geofence reales |
+| `HARDWARE_ARM_LAB` | acciones D1 reales | contrato preparado; pendiente interfaz MoveIt/D1 validada |
 
 El endpoint que refleja esto en la interfaz es:
 
