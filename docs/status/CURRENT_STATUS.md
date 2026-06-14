@@ -2,27 +2,29 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-13**.
+Estado revisado el **2026-06-14**.
 
 ## Punto de inflexion actual
 
-- La linea publica `main` representa el cierre estable de la fase sin robot real:
-  Centro de Control, HRI por grafo cerrado, simulacion Gazebo/Nav2/RViz,
-  seguridad fail-closed en `/cmd_vel_safe`, mocks de vision/brazo y evidencias
-  offline.
+- La linea publica `main` representa el cierre estable de la fase sin robot real
+  y la preparacion offline de seguridad para Go2 real: Centro de Control, HRI
+  por grafo cerrado, simulacion Gazebo/Nav2/RViz, seguridad fail-closed en
+  `/cmd_vel_safe`, mocks de vision/brazo, runtime real auditado y capas Go2
+  P0-P5 validadas por tests offline.
 - El robot real sigue separado por perfiles: `HARDWARE_SAFE_LAB` permite
   observabilidad, voz, camara, rosbag y parada; cualquier movimiento fisico
   requiere gates presenciales, flags explicitos y validacion del canal de
   parada.
-- La siguiente fase de desarrollo vive fuera de `main` hasta que pase auditoria:
-  integracion Go2 real, capas adicionales de seguridad y componentes derivados
-  del analisis de repos externos. Esa linea no debe mezclarse con la demo
-  estable hasta superar pruebas offline y revision de runtime real.
+- La integracion Go2 real incorporada a `main` no declara capacidad fisica
+  validada: por defecto usa transporte auditable/gated, enruta parada a
+  `StopMove`, bloquea acciones fuera de perfil y exige validar `api_id`, topics,
+  sensores y latencias con el robot antes de activar publishers reales.
 - La politica de voz queda fijada: Piper local es el backend TTS por defecto; si
   no esta disponible, la interfaz conserva texto visible sin activar voz del
   navegador automaticamente.
-- El criterio operativo actual es conservar `main` como base reproducible y usar
-  ramas cortas auditadas para cualquier capacidad real nueva.
+- El criterio operativo actual es conservar `main` como base reproducible,
+  mantener `privado/` fuera de Git y usar ramas cortas auditadas para cualquier
+  capacidad nueva que cambie movimiento real, percepcion fisica o brazo D1.
 
 ## Resumen ejecutivo
 

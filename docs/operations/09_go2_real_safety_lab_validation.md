@@ -1,8 +1,8 @@
-# Validacion en laboratorio de las capas de seguridad real (P0-P4)
+# Validacion en laboratorio de las capas de seguridad real (P0-P5)
 
 Checklist turnkey para validar CON el robot lo que ya esta implementado y testeado
-offline en la rama de seguridad. Todo permanece gated: nada se mueve sin pasar las
-puertas. Orden estricto: no avanzar a un paso si el anterior no da OK.
+offline en `main`. Todo permanece gated: nada se mueve sin pasar las puertas.
+Orden estricto: no avanzar a un paso si el anterior no da OK.
 
 Requisitos previos (gate del contrato `config/lab/go2_real_adapter_contract.json`):
 supervisor presente, zona 3x3 m marcada (primer test en subzona central 1.2x1.2 m),
@@ -40,7 +40,7 @@ parada fisica probada, rosbag de observabilidad activo, contrato del vendor revi
 11. Armar el gate de freshness (`TFG_GO2_REQUIRE_FRESH_ODOM=1` + proveedor de odom
     real): tapar/cortar odom -> el Move se bloquea, el StopMove sigue funcionando.
 
-## Fase 4 - Arbitraje y estado (P1/P4)
+## Fase 4 - Arbitraje y estado (P1/P4/P5)
 12. twist_mux real (`config/go2/twist_mux_go2.yaml`): comprobar prioridades
     (emergency gana) y dead-man (al dejar de publicar una fuente, deja de mandar).
 13. Obstacle interlock: acercar un obstaculo frontal -> avance bloqueado y LATCHED;
@@ -49,11 +49,14 @@ parada fisica probada, rosbag de observabilidad activo, contrato del vendor revi
     movimiento bloqueado; recuperar + acknowledge para rearmar.
 15. Link watchdog: cortar el enlace WebRTC -> StopMove y latch; reconexion + ack para
     rearmar. Rate limiter: rafaga de Move -> throttle; rafaga de StopMove -> pasa.
+16. OdomGeofence, MotionModeGate y LocalizationQualityGate: verificar que un movimiento
+    que saldria de la zona fisica, un modo de locomocion incorrecto o una localizacion
+    degradada bloquean movimiento/navegacion y dejan pasar `StopMove`.
 
 ## Fase 5 - SLAM mapeado (P2, solo si todo lo anterior da OK)
-16. `Go2SlamAdapter`: mapping/localizacion/navegacion por enum cerrado; verificar que
+17. `Go2SlamAdapter`: mapping/localizacion/navegacion por enum cerrado; verificar que
     los estados (REACHED/NO_PATH/TIMEOUT/GOAL_OCCUPIED) se interpretan bien.
-17. Navegacion real mapeada solo con: mapa validado + localizacion estable + geofence
+18. Navegacion real mapeada solo con: mapa validado + localizacion estable + geofence
     real + parada probada + rosbag.
 
 ## Criterios de aborto (cualquiera -> parar y volver a audit_log)
@@ -64,5 +67,11 @@ parada fisica probada, rosbag de observabilidad activo, contrato del vendor revi
 - Cualquier gate (freshness/interlock/health/link) no bloquea cuando debe.
 
 ## Despues de validar
-Si todo da OK con el robot, la rama `feature/go2-real-safety-layers` es candidata a
-merge a `main`. Antes: re-correr la suite completa (`pytest -q`) y los smokes en vivo.
+
+Las capas P0-P5 ya estan versionadas en `main` y validadas offline. Si todo da OK
+con el robot, el siguiente paso no es mergear una rama: es registrar la evidencia
+presencial, actualizar el contrato real del Go2/D1 con los `api_id`, topics y
+umbrales confirmados, y entonces habilitar progresivamente los perfiles
+`HARDWARE_MICRO_LAB` y `HARDWARE_MAPPED_LAB` con flags explicitos. Antes de cada
+habilitacion: re-correr la suite completa (`pytest -q`), los smokes en vivo y este
+checklist con rosbag.
