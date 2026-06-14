@@ -216,6 +216,20 @@ Estado revisado el **2026-06-14**.
 
 ## Evidencia de validacion de simulacion
 
+Validacion offline actual ejecutada en Ubuntu nativo por SSH el **2026-06-14**,
+sin robot real ni GUI:
+
+- `python -m pytest tests -q --maxfail=1 --durations=30`: `PASS`, 442 tests
+  en 10.86 s; el test mas lento fue `test_non_expert_utterance_corpus_passes_offline_router`
+  con 1.73 s.
+- `scripts/smoke_go2_real_safety_offline.sh`: `PASS`, 161 tests de seguridad
+  Go2 real offline/gated.
+- `scripts/audit_public_repo.sh`: `PASS`; sin rutas privadas de IA, `.env`,
+  builds ROS, logs, bags ni patrones basicos de secretos versionados.
+- `scripts/audit_docs_links.sh`: `PASS`.
+- `scripts/validate_hri_offline_release.sh`: `PASS`; evidencia ignorada bajo
+  `var/hri_offline_release/20260614-213453/`.
+
 Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 
 - `doctor_bootstrap_ready.sh`: `PASS`.
