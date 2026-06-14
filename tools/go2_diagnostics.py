@@ -115,9 +115,7 @@ def _optional_bool(value: object, field_name: str) -> bool:
 def _diagnose_kwargs_from_snapshot(snapshot: dict[str, object]) -> dict[str, object]:
     return {
         "battery_soc": _optional_float(snapshot.get("battery_soc"), "battery_soc"),
-        "motor_temp_c": _optional_float(
-            snapshot.get("motor_temp_c"), "motor_temp_c"
-        ),
+        "motor_temp_c": _optional_float(snapshot.get("motor_temp_c"), "motor_temp_c"),
         "fault": _optional_bool(snapshot.get("fault", False), "fault"),
         "link_age_s": _optional_float(snapshot.get("link_age_s"), "link_age_s"),
     }
