@@ -1,6 +1,10 @@
 from mock_hw.action_state import action_state_payload
 from mock_hw.turtlebot_sim_adapter import command_payload_from_execution_result
-from voice_gateway.runtime_events import RuntimeActionStateMonitor, RuntimeActionStateStore, normalize_runtime_state
+from voice_gateway.runtime_events import (
+    RuntimeActionStateMonitor,
+    RuntimeActionStateStore,
+    normalize_runtime_state,
+)
 
 
 class _StringMsg:

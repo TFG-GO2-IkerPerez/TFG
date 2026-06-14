@@ -379,8 +379,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._set_action_state(
                 "blocked",
                 self.status["last_message"],
-                action=recent_command.action if recent_command is not None else "unknown",
-                target=recent_command.target if recent_command is not None else "system",
+                action=(
+                    recent_command.action if recent_command is not None else "unknown"
+                ),
+                target=(
+                    recent_command.target if recent_command is not None else "system"
+                ),
             )
             self.last_command = None
             self.last_command_received_at = 0.0
@@ -982,7 +986,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._set_action_state(
             "navigating",
             self.status["last_message"],
-            goal=self.status.get("last_goal") if isinstance(self.status.get("last_goal"), dict) else None,
+            goal=(
+                self.status.get("last_goal")
+                if isinstance(self.status.get("last_goal"), dict)
+                else None
+            ),
         )
         goal_handle.get_result_async().add_done_callback(
             lambda result, target_generation=generation: self._goal_result_callback(

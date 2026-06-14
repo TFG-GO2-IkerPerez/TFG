@@ -6,6 +6,7 @@ scripts para que una regresion que rompa la cadena de seguridad
 en vez de descubrirse solo levantando el stack. Complementan al smoke en vivo
 scripts/smoke_nav2_safety_layers.sh.
 """
+
 from __future__ import annotations
 
 from pathlib import Path

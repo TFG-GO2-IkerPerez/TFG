@@ -1,0 +1,225 @@
+# Allowlist de comandos Sport Mode del Go2 para el UnitreeRealRuntime (capa real).
+#
+# Esta lista es una capa de seguridad ADICIONAL al gating por perfil/flags y al
+# SafetySupervisor. Solo afecta a la rama hardware real (UnitreeRealRuntime); la
+# simulacion no la usa. El bridge supervisado es la autoridad final sobre el robot.
+#
+# IMPORTANTE sobre los api_id:
+#   El api_id de Sport Mode NO es universal: depende del command-set/firmware del
+#   robot. StopMove=1003 y Move=1008 estan confirmados de forma independiente en
+#   dos fuentes (legion1581/unitree_webrtc_connect MIT y tfoldi/go2-webrtc BSD-2),
+#   pero el resto se trata como DATO A VERIFICAR contra el Go2 real antes de fiarse.
+#   Por eso `command_set.verify_on_robot: true`. La logica de parada del runtime no
+#   depende de que estos numeros sean exactos: enruta a StopMove (nunca Move(0,0,0))
+#   por NOMBRE de api; el numero es solo metadato para el bridge.
+#
+# Creditos (ideas/catalogo reimplementados, sin copiar codigo):
+#   - legion1581/unitree_webrtc_connect (MIT): catalogo Sport/api_id.
+#   - tfoldi/go2-webrtc (BSD-2): confirmacion de api_id.
+#   - roy4222/PawAI (idea): parada fiable = StopMove, no Move(0,0,0); dedupe.
+#   - abizovnuralem/go2_ros2_sdk (BSD-2): patron de arbitraje (twist_mux) [P1].
+
+version: "2026.06.go2-action-allowlist-v1"
+
+command_set:
+  id: "go2_sport_mode_2026_06"
+  verify_on_robot: true
+  note: >-
+    api_id dependiente de firmware/command-set. Confirmados StopMove=1003 y
+    Move=1008. El resto debe verificarse contra el robot real antes de confiar
+    en el numero; el runtime enruta por nombre, no por numero.
+  api_ids:
+    # Confirmados de forma independiente.
+    StopMove: 1003
+    Move: 1008
+    # Posturas seguras (api_id por verificar en el robot real).
+    Damp: 1001
+    BalanceStand: 1002
+    StandUp: 1004
+    StandDown: 1005
+    RecoveryStand: 1006
+    Euler: 1007
+    Sit: 1009
+    RiseSit: 1010
+    Heart: 1036
+
+# Mapea el nombre de gait/accion de alto nivel (lo que recibe el runtime) al
+# nombre de api Sport Mode. Lo no mapeado en una categoria de locomocion se trata
+# como un `Move` capado (degradado seguro), nunca como un truco.
+gait_to_api:
+  stop: StopMove
+  parar: StopMove
+  para: StopMove
+  detente: StopMove
+  quieto: StopMove
+  halt: StopMove
+  freeze: StopMove
+  emergency_stop: StopMove
+  stop_move: StopMove
+  stopmove: StopMove
+  move: Move
+  move_relative: Move
+  move_forward: Move
+  move_backward: Move
+  avanza: Move
+  retrocede: Move
+  turn_left: Move
+  turn_right: Move
+  gira: Move
+  strafe_left: Move
+  strafe_right: Move
+  navigate: Move
+  navigate_to_point: Move
+  go_to: Move
+  # Valores reales de CommandAction que llegan a execute_locomotion_gait
+  # (navegacion/patrulla/exploracion): se enrutan a Move capado.
+  go_to_pose: Move
+  return_home: Move
+  approach_marker: Move
+  find_visual_target: Move
+  patrol_route: Move
+  patrol_hazardous_zones: Move
+  explore_environment: Move
+  inspect_hazard_zone: Move
+  inspect: Move
+  inspect_marker: Move
+  go_to_charging_station: Move
+  emergency_abort_to_safe_zone: StopMove
+  balance_stand: BalanceStand
+  stand_up: StandUp
+  levanta: StandUp
+  stand_down: StandDown
+  tumbate: StandDown
+  recovery_stand: RecoveryStand
+  damp: Damp
+  sit: Sit
+  # Trucos / acciones agresivas: mapeadas explicitamente para poder BLOQUEARLAS.
+  front_flip: FrontFlip
+  back_flip: BackFlip
+  left_flip: LeftFlip
+  right_flip: RightFlip
+  front_jump: FrontJump
+  front_pounce: FrontPounce
+  handstand: Handstand
+  bound: Bound
+  moonwalk: MoonWalk
+  dance: Dance1
+  dance1: Dance1
+  dance2: Dance2
+  hello: Hello
+  stretch: Stretch
+  scrape: Scrape
+  wiggle_hips: WiggleHips
+  finger_heart: FingerHeart
+  pose: Pose
+
+# Conjunto duro de acciones SIEMPRE prohibidas en cualquier perfil real. Si un
+# gait mapea a uno de estos nombres, se rechaza de inmediato (defensa en
+# profundidad: nunca deberian llegar aqui porque el parser/grafo no los emite).
+hard_blocked:
+  - FrontFlip
+  - BackFlip
+  - LeftFlip
+  - RightFlip
+  - FrontJump
+  - FrontPounce
+  - Handstand
+  - Bound
+  - MoonWalk
+  - Dance1
+  - Dance2
+  - Hello
+  - Stretch
+  - Scrape
+  - WiggleHips
+  - FingerHeart
+  - Pose
+
+# Politica por perfil. `allow` es allow-list: solo esos nombres de api proceden
+# (StopMove siempre permitido aunque no se liste). `confirm` exige confirmacion
+# explicita (la gestiona el TaskManager/grafo). `caps` son limites duros de
+# velocidad aplicados al envelope del Move.
+profiles:
+  safe_lab:
+    description: "HARDWARE_SAFE_LAB: solo lectura + parada. Sin movimiento."
+    allow:
+      - StopMove
+    confirm: []
+    caps:
+      linear_m_s_max: 0.0
+      lateral_m_s_max: 0.0
+      angular_rad_s_max: 0.0
+    relative_limits:
+      forward_m_max: 0.0
+      backward_m_max: 0.0
+      lateral_m_max: 0.0
+      turn_rad_max: 0.0
+
+  micro_lab:
+    description: "HARDWARE_MICRO_LAB: micro-movimientos capados en zona marcada."
+    allow:
+      - StopMove
+      - Move
+      - BalanceStand
+      - StandUp
+      - StandDown
+      - RecoveryStand
+      - Damp
+    confirm:
+      - RecoveryStand
+      - StandDown
+    caps:
+      linear_m_s_max: 0.12
+      lateral_m_s_max: 0.08
+      angular_rad_s_max: 0.25
+    relative_limits:
+      forward_m_max: 0.20
+      backward_m_max: 0.10
+      lateral_m_max: 0.10
+      turn_rad_max: 0.262  # 15 grados
+
+  mapped_lab:
+    description: "HARDWARE_MAPPED_LAB: navegacion mapeada conservadora."
+    allow:
+      - StopMove
+      - Move
+      - BalanceStand
+      - StandUp
+      - StandDown
+      - RecoveryStand
+      - Damp
+    confirm:
+      - RecoveryStand
+      - StandDown
+    caps:
+      linear_m_s_max: 0.5
+      lateral_m_s_max: 0.3
+      angular_rad_s_max: 0.6
+    relative_limits:
+      forward_m_max: 1.0
+      backward_m_max: 0.3
+      lateral_m_max: 0.5
+      turn_rad_max: 0.785  # 45 grados
+
+  full_lab:
+    description: "HARDWARE_FULL_LAB: integracion final supervisada."
+    allow:
+      - StopMove
+      - Move
+      - BalanceStand
+      - StandUp
+      - StandDown
+      - RecoveryStand
+      - Damp
+    confirm:
+      - RecoveryStand
+      - StandDown
+    caps:
+      linear_m_s_max: 0.8
+      lateral_m_s_max: 0.4
+      angular_rad_s_max: 1.0
+    relative_limits:
+      forward_m_max: 1.5
+      backward_m_max: 0.5
+      lateral_m_max: 0.8
+      turn_rad_max: 1.571  # 90 grados

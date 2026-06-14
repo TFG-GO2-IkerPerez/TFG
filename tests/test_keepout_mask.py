@@ -1,4 +1,5 @@
 """La mascara keepout debe reflejar geofence + zona de vertido, sin mas."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -37,9 +38,11 @@ def test_mask_matches_geofence_and_hazard(tmp_path: Path) -> None:
 
     # Dentro del geofence => libre (estaciones y zona segura navegables).
     assert _pixel(pixels, 0.0, 0.0, summary) == gen.FREE
-    assert _pixel(pixels, -2.0, -0.5, summary) == gen.FREE   # zona segura
-    assert _pixel(pixels, 1.0, 2.0, summary) == gen.FREE     # inspeccion
-    assert _pixel(pixels, 1.85, -1.35, summary) == gen.FREE  # vertido: navegable, inflacion lo penaliza
+    assert _pixel(pixels, -2.0, -0.5, summary) == gen.FREE  # zona segura
+    assert _pixel(pixels, 1.0, 2.0, summary) == gen.FREE  # inspeccion
+    assert (
+        _pixel(pixels, 1.85, -1.35, summary) == gen.FREE
+    )  # vertido: navegable, inflacion lo penaliza
     # Fuera del geofence => keepout (mismo limite que el SafetySupervisor).
     assert _pixel(pixels, 3.5, 0.0, summary) == gen.KEEPOUT
     assert _pixel(pixels, 0.0, 3.1, summary) == gen.KEEPOUT

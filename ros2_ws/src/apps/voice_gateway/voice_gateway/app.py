@@ -1452,9 +1452,7 @@ def _runtime_busy_rejection(
         "current_action": current_action,
         "phase": phase,
         "goal_label": goal_label,
-        "allowed_priority_commands": list(
-            state.get("allowed_priority_commands") or []
-        ),
+        "allowed_priority_commands": list(state.get("allowed_priority_commands") or []),
         "retry_hint": (
             "Espera al evento completed/failed/blocked en /api/runtime/events "
             "o usa una orden prioritaria: estado, para o emergencia."
@@ -2583,9 +2581,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def runtime_events(request: Request, last_id: int = 0) -> StreamingResponse:
         # Reanudacion sin perdida: EventSource reenvia Last-Event-ID al reconectar.
         header_value = str(request.headers.get("last-event-id") or "").strip()
-        start_id = max(
-            int(last_id), int(header_value) if header_value.isdigit() else 0
-        )
+        start_id = max(int(last_id), int(header_value) if header_value.isdigit() else 0)
 
         async def stream() -> object:
             cursor = start_id

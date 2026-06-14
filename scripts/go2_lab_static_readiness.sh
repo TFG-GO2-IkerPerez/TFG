@@ -278,6 +278,13 @@ for topic in "${topics_control_candidates[@]}"; do
   fi
 done
 
+phase "Catalogo WebRTC verificado (referencia read-only)"
+if "$python_bin" "$repo_root/tools/go2_webrtc_preflight.py" >"$log_dir/webrtc_catalog.json" 2>&1; then
+  pass "Catalogo WebRTC coherente (control no publicable directo). Ver $log_dir/webrtc_catalog.json"
+else
+  warn "Catalogo WebRTC con incidencias. Revisa $log_dir/webrtc_catalog.json"
+fi
+
 phase "Probe especializado host-only"
 if [[ "$run_probe" == "yes" ]]; then
   if "$repo_root/scripts/probe_go2_observability.sh" --interface "$interface" --timeout "$timeout_seconds" --domain "$domain_id" \

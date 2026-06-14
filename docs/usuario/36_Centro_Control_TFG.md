@@ -355,4 +355,3 @@ Para laboratorio:
 - El lanzador de escritorio "V2 00 Centro de Control" abre esta interfaz;
   "V2 01 Abrir panel voz" abre la consola HRI avanzada (cola de ordenes
   global, tarjeta de accion en vivo y chips de siguientes acciones).
-

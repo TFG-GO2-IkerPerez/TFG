@@ -13,7 +13,11 @@ pytest.importorskip("fastapi")
 
 os.environ.setdefault("TFG_CONTROL_CENTER_NO_IMPORT_APP", "1")
 
-from control_center.app import RuntimeConfigRequest, SimulationStartRequest, create_app  # noqa: E402
+from control_center.app import (  # noqa: E402
+    RuntimeConfigRequest,
+    SimulationStartRequest,
+    create_app,
+)
 from control_center.supervisor import ControlCenterSupervisor  # noqa: E402
 
 
@@ -53,7 +57,9 @@ def wait_for_status(supervisor: ControlCenterSupervisor, status: str) -> dict[st
     while time.monotonic() < deadline:
         state = supervisor.state()
         if state["status"] == status and not (
-            status == "ready" and state["mode"] == "IDLE" and state["operation"] == "idle"
+            status == "ready"
+            and state["mode"] == "IDLE"
+            and state["operation"] == "idle"
         ):
             return state
         time.sleep(0.02)
@@ -63,7 +69,9 @@ def wait_for_status(supervisor: ControlCenterSupervisor, status: str) -> dict[st
 def test_simulation_command_is_allowlisted(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
-    command = supervisor.build_simulation_command("lab_semantic", "mock", visualizers=False)
+    command = supervisor.build_simulation_command(
+        "lab_semantic", "mock", visualizers=False
+    )
 
     assert command == [
         "bash",
@@ -81,7 +89,9 @@ def test_simulation_command_rejects_unknown_scenario(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
     with pytest.raises(ValueError, match="Escenario no soportado"):
-        supervisor.build_simulation_command("robot_real_total", "mock", visualizers=True)
+        supervisor.build_simulation_command(
+            "robot_real_total", "mock", visualizers=True
+        )
 
 
 def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
@@ -120,16 +130,24 @@ def test_real_safe_transition_stops_simulation_first(tmp_path: Path) -> None:
 
     assert state["mode"] == "HARDWARE_SAFE_LAB"
     assert ["bash", "scripts/stop_voice_nav2_demo.sh"] in calls
-    assert any("cleanup_sim_residuals" in event.message or "cleanup_sim_residuals" in str(event.detail) for event in supervisor._events)
+    assert any(
+        "cleanup_sim_residuals" in event.message
+        or "cleanup_sim_residuals" in str(event.detail)
+        for event in supervisor._events
+    )
 
 
-def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(tmp_path: Path) -> None:
+def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(
+    tmp_path: Path,
+) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.start_simulation("lab_basic", "mock", visualizers=False)
     wait_for_status(supervisor, "ready")
 
     with pytest.raises(RuntimeError, match="runtime activo"):
-        supervisor.start_real_safe("mock", "enp2s0", visualizers=False, force_stop_existing=False)
+        supervisor.start_real_safe(
+            "mock", "enp2s0", visualizers=False, force_stop_existing=False
+        )
 
 
 def test_open_tool_rejects_unknown_id(tmp_path: Path) -> None:
@@ -139,7 +157,9 @@ def test_open_tool_rejects_unknown_id(tmp_path: Path) -> None:
         supervisor.open_tool("shell_libre")
 
 
-def test_open_tool_requires_graphical_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_open_tool_requires_graphical_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor = build_supervisor(tmp_path)
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
@@ -148,7 +168,9 @@ def test_open_tool_requires_graphical_session(tmp_path: Path, monkeypatch: pytes
         supervisor.open_tool("rviz_sim")
 
 
-def test_open_tool_rejects_transition_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_open_tool_rejects_transition_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor._set_state(mode="SIMULATION", operation="starting", status="starting")
     monkeypatch.setenv("DISPLAY", ":0")
@@ -157,12 +179,20 @@ def test_open_tool_rejects_transition_state(tmp_path: Path, monkeypatch: pytest.
         supervisor.open_tool("rviz_sim")
 
 
-def test_open_tool_registry_can_be_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_open_tool_registry_can_be_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor = build_supervisor(tmp_path)
     monkeypatch.setenv("DISPLAY", ":0")
-    monkeypatch.setattr("control_center.supervisor.pid_is_alive", lambda pid: pid == 43210)
+    monkeypatch.setattr(
+        "control_center.supervisor.pid_is_alive", lambda pid: pid == 43210
+    )
     killed: list[int] = []
-    monkeypatch.setattr("control_center.supervisor.os.killpg", lambda pid, sig: killed.append(pid), raising=False)
+    monkeypatch.setattr(
+        "control_center.supervisor.os.killpg",
+        lambda pid, sig: killed.append(pid),
+        raising=False,
+    )
 
     opened = supervisor.open_tool("voice_gateway")
     closed = supervisor.close_tools()
@@ -172,11 +202,19 @@ def test_open_tool_registry_can_be_closed(tmp_path: Path, monkeypatch: pytest.Mo
     assert closed["closed"][0]["tool"] == "voice_gateway"
 
 
-def test_rosbag_start_and_stop_are_supervised(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rosbag_start_and_stop_are_supervised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor = build_supervisor(tmp_path)
-    monkeypatch.setattr("control_center.supervisor.pid_is_alive", lambda pid: pid == 43210)
+    monkeypatch.setattr(
+        "control_center.supervisor.pid_is_alive", lambda pid: pid == 43210
+    )
     killed: list[int] = []
-    monkeypatch.setattr("control_center.supervisor.os.killpg", lambda pid, sig: killed.append(pid), raising=False)
+    monkeypatch.setattr(
+        "control_center.supervisor.os.killpg",
+        lambda pid, sig: killed.append(pid),
+        raising=False,
+    )
 
     started = supervisor.start_rosbag("simulation_core", "demo label")
     stopped = supervisor.stop_rosbag()
@@ -209,7 +247,9 @@ def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None
     with pytest.raises(RuntimeError, match="confirmacion presencial"):
         supervisor.configure_real_mode("HARDWARE_MICRO_LAB")
 
-    state = supervisor.configure_real_mode("HARDWARE_MICRO_LAB", confirm_physical_presence=True)
+    state = supervisor.configure_real_mode(
+        "HARDWARE_MICRO_LAB", confirm_physical_presence=True
+    )
 
     assert state["mode"] == "HARDWARE_MICRO_LAB"
     assert state["status"] == "armed"
@@ -221,7 +261,9 @@ def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
     supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
 
     with pytest.raises(RuntimeError, match="mapa real validado"):
-        supervisor.configure_real_mode("HARDWARE_MAPPED_LAB", confirm_physical_presence=True)
+        supervisor.configure_real_mode(
+            "HARDWARE_MAPPED_LAB", confirm_physical_presence=True
+        )
 
     state = supervisor.configure_real_mode(
         "HARDWARE_MAPPED_LAB",
@@ -232,7 +274,9 @@ def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
     assert state["mode"] == "HARDWARE_MAPPED_LAB"
 
 
-def test_stale_running_state_is_reconciled_when_no_processes_exist(tmp_path: Path) -> None:
+def test_stale_running_state_is_reconciled_when_no_processes_exist(
+    tmp_path: Path,
+) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.state_file.write_text(
         json.dumps(
@@ -279,7 +323,9 @@ def test_stale_idle_emergency_state_does_not_block_next_start(tmp_path: Path) ->
 
 def test_emergency_stop_state_is_not_treated_as_transition(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
-    supervisor._set_state(mode="SIMULATION", operation="emergency_stop", status="blocked")
+    supervisor._set_state(
+        mode="SIMULATION", operation="emergency_stop", status="blocked"
+    )
 
     state = supervisor.state()
 
@@ -315,22 +361,30 @@ def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
 def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
-    result = supervisor.export_evidence(tests=["doctor_bootstrap_ready"], include_diagnostics=False)
+    result = supervisor.export_evidence(
+        tests=["doctor_bootstrap_ready"], include_diagnostics=False
+    )
 
     evidence_dir = Path(result["directory"])
     assert (evidence_dir / "selected_tests.json").exists()
     assert (evidence_dir / "control_state.json").exists()
-    assert "doctor_bootstrap_ready" in (evidence_dir / "selected_tests.json").read_text(encoding="utf-8")
+    assert "doctor_bootstrap_ready" in (evidence_dir / "selected_tests.json").read_text(
+        encoding="utf-8"
+    )
 
 
-def test_evidence_export_includes_contract_snapshot_when_diagnostics_enabled(tmp_path: Path) -> None:
+def test_evidence_export_includes_contract_snapshot_when_diagnostics_enabled(
+    tmp_path: Path,
+) -> None:
     supervisor = build_supervisor(tmp_path)
 
     result = supervisor.export_evidence(tests=[], include_diagnostics=True)
 
     evidence_dir = Path(result["directory"])
     assert (evidence_dir / "contracts.json").exists()
-    assert "action_contract" in (evidence_dir / "contracts.json").read_text(encoding="utf-8")
+    assert "action_contract" in (evidence_dir / "contracts.json").read_text(
+        encoding="utf-8"
+    )
     assert (evidence_dir / "visual_capture.json").exists()
     assert (evidence_dir / "ui_static" / "control.html").exists()
     assert result["visual_evidence"]["status"] in {
@@ -350,13 +404,17 @@ def test_evidence_export_records_visual_capture_attempts_when_display_exists(
     result = supervisor.export_evidence(tests=[], include_diagnostics=False)
 
     evidence_dir = Path(result["directory"])
-    capture = json.loads((evidence_dir / "visual_capture.json").read_text(encoding="utf-8"))
+    capture = json.loads(
+        (evidence_dir / "visual_capture.json").read_text(encoding="utf-8")
+    )
     assert "display" in capture
     assert "attempts" in capture
     assert capture["status"] in {"static_snapshot_only", "captured"}
 
 
-def test_contract_snapshot_uses_gateway_allowlist_and_handles_unavailable_gateway(tmp_path: Path) -> None:
+def test_contract_snapshot_uses_gateway_allowlist_and_handles_unavailable_gateway(
+    tmp_path: Path,
+) -> None:
     supervisor = build_supervisor(tmp_path)
 
     snapshot = supervisor.contract_snapshot()
@@ -414,7 +472,9 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/api/control/rosbag/start" in paths
     assert "/api/control/contracts" in paths
     assert "/api/control/evidence/export" in paths
-    assert supervisor.state()["commands"]["tools"]["rviz_sim"]["requires_display"] is True
+    assert (
+        supervisor.state()["commands"]["tools"]["rviz_sim"]["requires_display"] is True
+    )
 
 
 def test_control_center_payload_models_keep_safe_defaults() -> None:
@@ -454,7 +514,10 @@ def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
 
     assert state["runtime_action"]["available"] is True
     assert state["runtime_action"]["state"]["phase"] == "completed"
-    assert "/tfg/hri/action_state" in state["commands"]["rosbag_presets"]["simulation_core"]
+    assert (
+        "/tfg/hri/action_state"
+        in state["commands"]["rosbag_presets"]["simulation_core"]
+    )
 
 
 def test_ui_locks_block_normal_hri_when_runtime_is_busy(tmp_path: Path) -> None:

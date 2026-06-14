@@ -10,6 +10,7 @@ Uso:
         [--graph config/hri/proactive_assistant_graph.json] \
         [--output var/reports/hri_bt/hri_behavior_tree.xml]
 """
+
 from __future__ import annotations
 
 import argparse

@@ -20,6 +20,7 @@ Transiciones prohibidas testeadas (auditoria 2026-06-12):
     blocked -> executing              (un bloqueo de seguridad exige re-preview)
     completed -> executing            (una orden terminada no se re-ejecuta)
 """
+
 from __future__ import annotations
 
 import threading
@@ -50,7 +51,12 @@ TERMINAL_QUEUE_STATES = {
 }
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "previewed": {"awaiting_confirmation", "executing", "canceled", "rejected_runtime_busy"},
+    "previewed": {
+        "awaiting_confirmation",
+        "executing",
+        "canceled",
+        "rejected_runtime_busy",
+    },
     "awaiting_confirmation": {"executing", "canceled", "rejected_runtime_busy"},
     "rejected_runtime_busy": {"queued_after_busy", "canceled"},
     "queued_after_busy": {"executing", "canceled", "rejected_runtime_busy"},
@@ -134,7 +140,9 @@ class HriCommandLedger:
             self._entries.appendleft(entry)
             return dict(entry)
 
-    def transition(self, entry_id: int, new_state: str, reason: str = "") -> dict[str, Any]:
+    def transition(
+        self, entry_id: int, new_state: str, reason: str = ""
+    ) -> dict[str, Any]:
         with self._lock:
             for entry in self._entries:
                 if entry["entry_id"] == int(entry_id):
@@ -142,7 +150,9 @@ class HriCommandLedger:
                     return dict(entry)
         raise KeyError(f"Entrada {entry_id} no encontrada")
 
-    def settle_from_runtime(self, state_payload: dict[str, Any]) -> dict[str, Any] | None:
+    def settle_from_runtime(
+        self, state_payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
         """Correlaciona el action_state runtime con la entrada en ejecucion.
 
         Primero intenta correlacionar por `command_id` si el runtime lo publica.
@@ -159,11 +169,7 @@ class HriCommandLedger:
             match = None
             if incoming_command_id:
                 match = next(
-                    (
-                        e
-                        for e in candidates
-                        if e["command_id"] == incoming_command_id
-                    ),
+                    (e for e in candidates if e["command_id"] == incoming_command_id),
                     None,
                 )
             if match is None and candidates:
@@ -193,7 +199,9 @@ class HriCommandLedger:
                     offered.append(dict(entry))
         return offered
 
-    def cancel(self, entry_id: int, reason: str = "Cancelada por el operador.") -> dict[str, Any]:
+    def cancel(
+        self, entry_id: int, reason: str = "Cancelada por el operador."
+    ) -> dict[str, Any]:
         with self._lock:
             for entry in self._entries:
                 if entry["entry_id"] == int(entry_id):

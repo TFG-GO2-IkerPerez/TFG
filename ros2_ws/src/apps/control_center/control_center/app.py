@@ -199,7 +199,9 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     @app.post("/api/control/rosbag/start")
     async def start_rosbag(payload: RosbagStartRequest) -> dict[str, Any]:
         try:
-            return resolved_supervisor.start_rosbag(preset=payload.preset, label=payload.label)
+            return resolved_supervisor.start_rosbag(
+                preset=payload.preset, label=payload.label
+            )
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -240,7 +242,9 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/control/evidence/export")
-    async def export_evidence(payload: EvidenceExportRequest | None = None) -> dict[str, Any]:
+    async def export_evidence(
+        payload: EvidenceExportRequest | None = None,
+    ) -> dict[str, Any]:
         request = payload or EvidenceExportRequest()
         return resolved_supervisor.export_evidence(
             tests=request.tests,
@@ -250,4 +254,6 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     return app
 
 
-app = None if os.environ.get("TFG_CONTROL_CENTER_NO_IMPORT_APP") == "1" else create_app()
+app = (
+    None if os.environ.get("TFG_CONTROL_CENTER_NO_IMPORT_APP") == "1" else create_app()
+)

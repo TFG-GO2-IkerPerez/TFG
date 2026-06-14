@@ -1,4 +1,5 @@
 """FSM del ciclo de vida de ordenes y cola HRI server-side (FASES 1 y 2)."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -24,7 +25,11 @@ def test_runtime_settles_executing_entry_with_linked_action() -> None:
     ledger, entry_id = _ledger_with_executing()
 
     settled = ledger.settle_from_runtime(
-        {"phase": "completed", "action_id": "sim-000007", "message": "Objetivo alcanzado."}
+        {
+            "phase": "completed",
+            "action_id": "sim-000007",
+            "message": "Objetivo alcanzado.",
+        }
     )
 
     assert settled is not None and settled["entry_id"] == entry_id
@@ -87,9 +92,7 @@ def test_rejected_entries_reoffer_but_never_autoexecute() -> None:
 
 def test_clear_settled_keeps_active_entries() -> None:
     ledger, _ = _ledger_with_executing()
-    ledger.record(
-        command_id="cmd-3", text="x", action="stop", state="completed"
-    )
+    ledger.record(command_id="cmd-3", text="x", action="stop", state="completed")
 
     removed = ledger.clear_settled()
 
@@ -133,9 +136,7 @@ def test_queue_endpoints_track_reject_reoffer_and_cancel(tmp_path: Path) -> None
     assert states["robot, estado"] == "completed"
     assert states["robot, avanza medio metro"] == "queued_after_busy"
 
-    queued = next(
-        e for e in payload["entries"] if e["state"] == "queued_after_busy"
-    )
+    queued = next(e for e in payload["entries"] if e["state"] == "queued_after_busy")
     canceled = client.post(
         "/api/hri/queue/cancel", json={"entry_id": queued["entry_id"]}
     )
@@ -152,8 +153,10 @@ def test_runtime_settles_by_exact_command_id_over_recency() -> None:
     older = ledger.record(
         command_id="cmd-old", text="robot, patrulla", action="patrol_route"
     )
-    newer = ledger.record(
-        command_id="cmd-new", text="robot, aborta emergencia", action="emergency_abort_to_safe_zone"
+    ledger.record(
+        command_id="cmd-new",
+        text="robot, aborta emergencia",
+        action="emergency_abort_to_safe_zone",
     )
 
     settled = ledger.settle_from_runtime(

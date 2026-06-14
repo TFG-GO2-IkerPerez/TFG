@@ -1,0 +1,54 @@
+# Arbitraje de velocidad del Go2 real (patron twist_mux) para la fase de
+# laboratorio (P1). Solo aplica al robot real; la simulacion usa el
+# nav2_collision_monitor (/cmd_vel -> /cmd_vel_safe).
+#
+# Cadena fail-closed real (analoga a la de simulacion):
+#   fuentes (voz/manual/Nav2/emergency) --twist_mux--> /cmd_vel_arbitrated
+#     --obstacle_interlock--> /cmd_vel_safe --> Go2 (Sport Mode Move, capado)
+#
+# twist_mux arbitra por PRIORIDAD y aplica un DEAD-MAN por fuente: si una fuente
+# deja de publicar antes de su `timeout`, deja de mandar y la siguiente fuente con
+# prioridad toma el control; si NINGUNA publica, no se emite velocidad (parada).
+# El lock de emergencia, mientras este activo, bloquea TODAS las fuentes de
+# movimiento (solo deja pasar la parada).
+#
+# Creditos (idea reimplementada, sin copiar codigo): abizovnuralem/go2_ros2_sdk
+# (BSD-2, twist_mux.yaml) y botbotrobotics/BotBrain (patron dead-man/zero-vel).
+
+twist_mux:
+  ros__parameters:
+    # Topic de salida arbitrado. Lo consume el obstacle_interlock, que lo gatea a
+    # /cmd_vel_safe (unico topic que el adaptador real convierte a Move capado).
+    cmd_vel_out: "cmd_vel_arbitrated"
+
+    # Fuentes ordenadas por prioridad (mayor = gana). Todas con dead-man (timeout).
+    topics:
+      emergency:
+        topic: "cmd_vel_emergency"
+        timeout: 0.5
+        priority: 255
+      manual:
+        topic: "cmd_vel_manual"
+        timeout: 0.5
+        priority: 200
+      voice:
+        topic: "cmd_vel_voice"
+        timeout: 0.5
+        priority: 150
+      navigation:
+        topic: "cmd_vel_nav"
+        timeout: 0.5
+        priority: 100
+
+    # Locks: mientras un lock esta activo (publicando True), bloquea toda fuente
+    # de movimiento con prioridad menor. timeout 0.0 => el lock no caduca solo;
+    # debe liberarse explicitamente (sin auto-resume).
+    locks:
+      emergency_stop:
+        topic: "motion_emergency_lock"
+        timeout: 0.0
+        priority: 255
+      obstacle_interlock:
+        topic: "obstacle_interlock_lock"
+        timeout: 0.0
+        priority: 254

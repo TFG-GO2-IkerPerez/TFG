@@ -5,6 +5,7 @@ RuleIntentParser real: si el parser evoluciona y una frase deja de mapear
 a su accion esperada, este test falla antes de que el playbook se use en
 una demo o grabacion.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -36,9 +37,9 @@ def test_playbook_schema(path: Path) -> None:
     assert steps, f"{path.name}: sin steps"
     for index, step in enumerate(steps, start=1):
         assert step.get("say"), f"{path.name} paso {index}: falta say"
-        assert step.get("expect_action") or step.get("expect_runtime_busy"), (
-            f"{path.name} paso {index}: necesita expect_action o expect_runtime_busy"
-        )
+        assert step.get("expect_action") or step.get(
+            "expect_runtime_busy"
+        ), f"{path.name} paso {index}: necesita expect_action o expect_runtime_busy"
 
 
 @pytest.mark.parametrize("path", PLAYBOOKS, ids=lambda p: p.stem)
