@@ -1,5 +1,10 @@
 # Checkpoint de realidad - 2026-06-13
 
+> Documento historico. El checkpoint operativo actual es
+> [08_reality_checkpoint_2026-06-14.md](08_reality_checkpoint_2026-06-14.md).
+> En esta fecha las capas Go2 real aun estaban fuera de `main`; despues quedaron
+> integradas como software offline/gated, sin validacion fisica todavia.
+
 ## Estado real del proyecto
 
 `main` debe entenderse como la base estable de simulacion y HRI sin robot real.
@@ -56,8 +61,9 @@ Una capacidad nueva debe cumplir antes de llegar a `main`:
 
 ## Riesgos abiertos
 
-- Las capas Go2 real en ramas de integracion son prometedoras, pero no forman
-  parte de `main` hasta superar auditoria completa.
+- Riesgo historico ya resuelto: las capas Go2 real dejaron de estar solo en ramas
+  de integracion y pasaron a `main` como preparacion offline/gated. La validacion
+  fisica sigue pendiente.
 - Los scripts ejecutados en worktrees limpios necesitan venv explicito o una
   comprobacion de dependencias mas clara.
 - La documentacion historica es extensa; el indice y este checkpoint deben
