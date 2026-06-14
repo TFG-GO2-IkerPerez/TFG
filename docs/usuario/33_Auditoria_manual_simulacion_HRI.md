@@ -14,7 +14,7 @@ perfil de laboratorio Go2.
 
 Desde el escritorio Ubuntu:
 
-1. Pulsa `V2 00 Lanzar demo Voz real`.
+1. Pulsa `V2 00 Centro de Control`.
 2. Espera a `[PASS] Demo lista`.
 3. Comprueba que aparecen el panel web, Gazebo y RViz2.
 4. Localiza `V2 05 PARADA EXTREMA` antes de ordenar movimiento.

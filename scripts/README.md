@@ -21,6 +21,7 @@ Usar estos como comandos estables:
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
+- `audit_script_syntax.sh` / `audit_script_syntax.ps1`: sintaxis de scripts shell y PowerShell.
 - `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
 
 ## Tests y gates sin bloqueo

@@ -1,5 +1,3 @@
-$ErrorActionPreference = "Stop"
-
 param(
     [Parameter(Mandatory = $true)]
     [string]$UserName,
@@ -13,6 +11,8 @@ param(
     [string]$SshDirectory,
     [string]$ConfigPath
 )
+
+$ErrorActionPreference = "Stop"
 
 function Resolve-ManagedPath {
     param(

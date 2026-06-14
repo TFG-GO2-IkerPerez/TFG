@@ -16,7 +16,9 @@ migracion por wrappers. La limpieza profesional se hace por fases:
 2. validar que cada script tenga una finalidad clara,
 3. mover solo utilidades internas a subcarpetas,
 4. conservar wrappers para rutas historicas,
-5. retirar rutas antiguas solo tras un ciclo completo de validacion.
+5. validar sintaxis con `scripts/audit_script_syntax.sh` y, en Windows,
+   `scripts/audit_script_syntax.ps1`,
+6. retirar rutas antiguas solo tras un ciclo completo de validacion.
 
 ## Entry points que no se deben romper
 

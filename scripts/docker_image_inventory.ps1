@@ -62,7 +62,8 @@ function Get-TfgVolumeInventory {
     foreach ($volumeName in $volumeNames) {
         $inspect = & docker volume inspect $volumeName --format "{{.Name}}`t{{.Driver}}`t{{.Mountpoint}}`t{{.Scope}}`t{{.CreatedAt}}"
         if ($LASTEXITCODE -eq 0 -and $inspect) {
-            $rows.Add($inspect | Select-Object -First 1)
+            $firstInspect = $inspect | Select-Object -First 1
+            $rows.Add([string]$firstInspect)
         }
     }
 

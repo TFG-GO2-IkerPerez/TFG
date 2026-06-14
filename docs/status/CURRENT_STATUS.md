@@ -248,7 +248,7 @@ Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 - `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario con retorno medido, objetivo fuera de limite bloqueado, objetivo encerrado fallando limpiamente, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260527-005729-stress`.
 - ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
 
-La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo y el uso del microfono deben hacerse en el escritorio Ubuntu mediante `V2 00 Lanzar demo Voz real`.
+La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo y el uso del microfono deben hacerse en el escritorio Ubuntu mediante `V2 00 Centro de Control`; la ruta directa `V2 23 Demo voz real avanzada` queda como herramienta tecnica de compatibilidad.
 
 Para la sesion con robot real sin mapa, la ruta preparada es `TFG Go2 Lab Voz Segura`: valida voz, contrato, camara y observabilidad, pero bloquea cualquier movimiento real hasta que exista contrato Unitree/parada/mapa.
 
