@@ -5,8 +5,8 @@
 - [Arquitectura](architecture/01_system_architecture.md): decisiones tecnicas y contratos
 - [Seguridad de movimiento real](architecture/06_real_movement_safety.md): StopMove, allowlist, dedupe y freshness del Go2 (P0)
 - [Fases de seguridad del robot real](architecture/07_real_safety_phases.md): twist_mux, move relativo, interlock, SLAM y percepcion (P1-P3)
-- [Guards de estado del robot real](architecture/08_real_safety_state_guards.md): salud (bateria/temp/fault), watchdog de enlace y rate limiter (P4)
-- [Validacion en laboratorio (P0-P4)](operations/09_go2_real_safety_lab_validation.md): checklist turnkey para validar la seguridad real con el robot
+- [Guards de estado del robot real](architecture/08_real_safety_state_guards.md): salud, enlace, rate limiter y guards diferidos (P4-P5)
+- [Validacion en laboratorio (P0-P5)](operations/09_go2_real_safety_lab_validation.md): checklist turnkey para validar la seguridad real con el robot
 - [Operaciones](operations/01_installation.md): instalacion, bring-up y validacion
 - [Inventario Ubuntu nativo](operations/08_ubuntu_native_stack_inventory.md): paquetes, imagenes, repos externos y piezas del host vacio
 - [Estado](status/README.md): control resumido de lo desarrollado y lo pendiente
