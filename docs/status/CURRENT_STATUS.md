@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-14**.
+Estado revisado el **2026-06-15**.
 
 ## Punto de inflexion actual
 
@@ -192,6 +192,10 @@ Estado revisado el **2026-06-14**.
 - el paquete de evidencia del Centro puede incluir doctors/smokes seleccionados y un `diagnostics.json` de Git, Docker, ROS graph y variables clave,
 - el panel tecnico del Centro permite editar de forma allowlistada `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`, `ROS_LOCALHOST_ONLY`, `TFG_TARGET_MODE`, escenario/backend por defecto e interfaz Go2; esa configuracion se aplica a nuevos procesos lanzados por el Centro,
 - el Centro ya puede iniciar/parar `rosbag2` con presets cerrados (`simulation_core`, `go2_observability`, `all`) y registra la grabacion como proceso supervisado,
+- Fase A de mejoras HRI de simulacion integrada: la simulacion puede ejecutarse con `TFG_SIM_PERMISSIVE=1` por defecto para evitar confirmaciones/geofence bloqueantes durante demos, sin afectar a `HARDWARE_*`,
+- el parser entiende mas variantes de usuario no experto para objetos, zonas, marcas, pinza y brazo; las frases de acercamiento a objetos conocidos resuelven a coordenadas reales del catalogo semantico simulado,
+- el Centro incorpora un panel agrupado de acciones disponibles como ayuda operativa inicial; la siguiente iteracion debe convertirlo en un grafo contextual guiado, no en una botonera masiva,
+- la previsualizacion del dialogo vuelve a ser texto-only: no dispara TTS automatico antes de que el usuario confirme o exista resultado de ejecucion,
 - `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
 - `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
 - `preflight_go2_ethernet.sh`,
@@ -216,19 +220,22 @@ Estado revisado el **2026-06-14**.
 
 ## Evidencia de validacion de simulacion
 
-Validacion offline actual ejecutada en Ubuntu nativo por SSH el **2026-06-14**,
+Validacion offline actual ejecutada en Ubuntu nativo por SSH el **2026-06-15**,
 sin robot real ni GUI:
 
-- `python -m pytest tests -q --maxfail=1 --durations=30`: `PASS`, 442 tests
-  en 10.86 s; el test mas lento fue `test_non_expert_utterance_corpus_passes_offline_router`
-  con 1.73 s.
+- `python -m pytest tests -q --maxfail=1 --durations=30`: `PASS`, 486 tests
+  en 11.62 s; el test mas lento fue `test_non_expert_utterance_corpus_passes_offline_router`
+  con 1.99 s.
 - `scripts/smoke_go2_real_safety_offline.sh`: `PASS`, 161 tests de seguridad
   Go2 real offline/gated.
 - `scripts/audit_public_repo.sh`: `PASS`; sin rutas privadas de IA, `.env`,
   builds ROS, logs, bags ni patrones basicos de secretos versionados.
+- `scripts/audit_repository_structure.sh`: `PASS`; incluye `bash -n` de scripts.
 - `scripts/audit_docs_links.sh`: `PASS`.
 - `scripts/validate_hri_offline_release.sh`: `PASS`; evidencia ignorada bajo
-  `var/hri_offline_release/20260614-213453/`.
+  `var/hri_offline_release/20260615-043341/`.
+- CI de GitHub sobre `main`: `lint`, `publish` y CodeQL en verde para el ultimo
+  commit de correccion de UI/TTS.
 
 Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 

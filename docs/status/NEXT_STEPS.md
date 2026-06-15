@@ -22,6 +22,11 @@
 18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `coge el destornillador`, `haz algo con eso`, `saca foto a la persona`, `la persona ha dado permiso`, `inspecciona el obstaculo`, `prepara brazo`,
 19. probar que los comandos de micro-movimiento se reconocen: por defecto quedan bloqueados en `HARDWARE_SAFE_LAB`, y en una sesion presencial se habilitan con `TFG_GO2_REAL_MOTION_ENABLE=1`,
 20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
+21. sustituir el panel estatico de acciones del Centro por un grafo contextual
+    guiado: pocas opciones visibles por estado, ramas reversibles, accion
+    recomendada, bloqueo explicado y detalle tecnico plegado. El endpoint local
+    en desarrollo debe derivar disponibilidad de las politicas reales de modo y
+    el frontend debe consumirlo como fuente de verdad, no duplicar el catalogo.
 
 ## Bloque tecnico inmediato
 
