@@ -498,6 +498,7 @@ function renderRuntimeAction(state, options = {}) {
       setRobotResponse(buildRuntimeSpokenResponse(normalized), { speak: true });
     }
   }
+  syncActionGraph(normalized);
   renderUiLocks(currentState);
 }
 
@@ -618,6 +619,9 @@ function renderState(state) {
   }
   renderTests(state.commands);
   renderUiLocks(state);
+  if (state.mode !== actionGraphMode) {
+    refreshActionGraph();
+  }
 }
 
 function renderDisplayAvailability(state) {
@@ -1442,6 +1446,295 @@ document.querySelectorAll("[data-tool]").forEach((button) => {
   button.addEventListener("click", () => openTool(button.dataset.tool));
 });
 
+// ===== Brujula de Mision: grafo de acciones guiado =====
+// Topologia y permisos vienen del backend (/api/control/action-context, fuente de
+// verdad). El frontend solo navega (breadcrumb/regresiones), anota disponibilidad
+// dual-mode y refleja el estado real del robot. No duplica el catalogo estatico.
+const actionGraphEls = {
+  section: document.getElementById("action-graph"),
+  mode: document.getElementById("action-graph-mode"),
+  trail: document.getElementById("action-graph-trail"),
+  orb: document.getElementById("action-graph-orb"),
+  hereLabel: document.getElementById("action-graph-here-label"),
+  hint: document.getElementById("action-graph-hint"),
+  options: document.getElementById("action-graph-options"),
+  blocked: document.getElementById("action-graph-blocked"),
+  blockedCount: document.getElementById("action-graph-blocked-count"),
+  blockedOptions: document.getElementById("action-graph-blocked-options"),
+  safety: document.getElementById("action-graph-safety"),
+  catalog: document.getElementById("action-graph-catalog"),
+};
+let actionGraphCtx = null;
+let actionGraphTrail = ["inicio"];
+let actionGraphMode = null;
+
+const ACTION_KIND_GLYPH = {
+  branch: "›",
+  nav: "◎",
+  move: "↑",
+  arm: "⬢",
+  perception: "▣",
+  task: "◆",
+  query: "ℹ",
+  stop: "■",
+};
+const ACTION_MODE_LABELS = {
+  IDLE: "En espera",
+  SIMULATION: "Simulacion",
+  HARDWARE_SAFE_LAB: "Go2 seguro",
+  HARDWARE_MICRO_LAB: "Go2 micro",
+  HARDWARE_MAPPED_LAB: "Go2 con mapa",
+  HARDWARE_FULL_LAB: "Go2 completo",
+};
+
+function actionGraphCurrentId() {
+  return actionGraphTrail[actionGraphTrail.length - 1];
+}
+
+function actionGraphNode(id) {
+  return actionGraphCtx?.graph?.nodes?.[id] || null;
+}
+
+async function refreshActionGraph() {
+  if (!actionGraphEls.section) {
+    return;
+  }
+  try {
+    const ctx = await api("/api/control/action-context");
+    actionGraphCtx = ctx;
+    actionGraphMode = ctx.target_mode;
+    if (!actionGraphNode(actionGraphCurrentId())) {
+      actionGraphTrail = [ctx.graph.start];
+    }
+    renderActionGraph();
+  } catch (error) {
+    if (actionGraphEls.hint) {
+      actionGraphEls.hint.textContent = "No se pudo cargar la guia de acciones.";
+    }
+  }
+}
+
+function actionGraphGoTo(id) {
+  if (!actionGraphNode(id)) {
+    return;
+  }
+  const existing = actionGraphTrail.indexOf(id);
+  if (existing >= 0) {
+    actionGraphTrail = actionGraphTrail.slice(0, existing + 1);
+  } else {
+    actionGraphTrail.push(id);
+  }
+  renderActionGraph(true);
+}
+
+function actionGraphJumpTo(id) {
+  // Reconstruye el camino desde el inicio via parents (saltos del estado real).
+  const nodes = actionGraphCtx?.graph?.nodes || {};
+  if (!nodes[id]) {
+    return;
+  }
+  const path = [];
+  const guard = new Set();
+  let cursor = id;
+  while (cursor && !guard.has(cursor)) {
+    guard.add(cursor);
+    path.unshift(cursor);
+    cursor = nodes[cursor].parent;
+  }
+  actionGraphTrail = path.length ? path : [actionGraphCtx.graph.start];
+  renderActionGraph(true);
+}
+
+function actionGraphRun(option) {
+  if (!option.allowed) {
+    return;
+  }
+  textCommand.value = option.command;
+  previewTextCommand(option.command); // previsualizacion: NO habla (invariante de voz)
+  if (option.next_node && actionGraphNode(option.next_node)) {
+    actionGraphGoTo(option.next_node);
+  }
+}
+
+function actionGraphActionDisabled(option) {
+  if (!option.allowed) {
+    return true;
+  }
+  return isRuntimeBusy() && !isPriorityCommandText(option.command);
+}
+
+function buildActionCard(option) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "mc-card";
+  const isBranch = option.type === "branch";
+  card.dataset.kind = isBranch ? "branch" : option.kind;
+  if (option.recommended) {
+    card.classList.add("is-recommended");
+  }
+  const glyph = document.createElement("span");
+  glyph.className = "mc-card-glyph";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.textContent = ACTION_KIND_GLYPH[card.dataset.kind] || "•";
+  const body = document.createElement("span");
+  body.className = "mc-card-body";
+  const label = document.createElement("strong");
+  label.textContent = option.label || option.command;
+  body.appendChild(label);
+  if (isBranch) {
+    const sub = document.createElement("span");
+    sub.className = "mc-card-sub";
+    sub.textContent = "Abrir opciones";
+    body.appendChild(sub);
+    if (!option.allowed) {
+      card.classList.add("is-dim");
+    }
+    card.addEventListener("click", () => actionGraphGoTo(option.to));
+  } else {
+    if (option.requires_confirm) {
+      const badge = document.createElement("span");
+      badge.className = "mc-card-badge";
+      badge.textContent = "confirmar";
+      body.appendChild(badge);
+    }
+    if (!option.allowed) {
+      card.classList.add("is-blocked");
+      card.title = option.reason || "No disponible en este modo.";
+      const sub = document.createElement("span");
+      sub.className = "mc-card-sub";
+      sub.textContent = option.reason || "No disponible";
+      body.appendChild(sub);
+    }
+    card.disabled = actionGraphActionDisabled(option);
+    if (option.allowed) {
+      card.addEventListener("click", () => actionGraphRun(option));
+    }
+  }
+  card.append(glyph, body);
+  return card;
+}
+
+function renderActionGraphTrail() {
+  actionGraphEls.trail.replaceChildren();
+  actionGraphTrail.forEach((id, index) => {
+    const node = actionGraphNode(id);
+    if (!node) {
+      return;
+    }
+    if (index > 0) {
+      const sep = document.createElement("span");
+      sep.className = "mc-trail-sep";
+      sep.textContent = "/";
+      actionGraphEls.trail.appendChild(sep);
+    }
+    const crumb = document.createElement("button");
+    crumb.type = "button";
+    crumb.className = "mc-crumb";
+    crumb.textContent = node.label;
+    if (index === actionGraphTrail.length - 1) {
+      crumb.classList.add("is-active");
+    }
+    crumb.addEventListener("click", () => {
+      actionGraphTrail = actionGraphTrail.slice(0, index + 1);
+      renderActionGraph(true);
+    });
+    actionGraphEls.trail.appendChild(crumb);
+  });
+}
+
+function renderActionGraphCatalog() {
+  if (!actionGraphEls.catalog || !actionGraphCtx?.groups) {
+    return;
+  }
+  actionGraphEls.catalog.replaceChildren();
+  actionGraphCtx.groups.forEach((group) => {
+    const wrap = document.createElement("div");
+    wrap.className = "mc-cat-group";
+    const title = document.createElement("h5");
+    title.textContent = group.title;
+    wrap.appendChild(title);
+    const grid = document.createElement("div");
+    grid.className = "mc-cat-grid";
+    group.actions.forEach((action) => {
+      grid.appendChild(buildActionCard({ ...action, type: "action", next_node: null }));
+    });
+    wrap.appendChild(grid);
+    actionGraphEls.catalog.appendChild(wrap);
+  });
+}
+
+function renderActionGraph(animate = false) {
+  if (!actionGraphCtx || !actionGraphEls.section) {
+    return;
+  }
+  const node =
+    actionGraphNode(actionGraphCurrentId()) ||
+    actionGraphNode(actionGraphCtx.graph.start);
+  if (!node) {
+    return;
+  }
+  const mode = actionGraphMode || "IDLE";
+  actionGraphEls.mode.textContent = ACTION_MODE_LABELS[mode] || formatToken(mode);
+  actionGraphEls.mode.dataset.tone =
+    mode === "SIMULATION" ? "ok" : mode === "IDLE" ? "" : "warn";
+  actionGraphEls.hereLabel.textContent = node.label;
+  actionGraphEls.hint.textContent = node.hint;
+  renderActionGraphTrail();
+
+  actionGraphEls.options.replaceChildren();
+  actionGraphEls.blockedOptions.replaceChildren();
+  const visible = [];
+  const blocked = [];
+  node.options.forEach((option) => {
+    if (option.type === "action" && !option.allowed) {
+      blocked.push(option);
+    } else {
+      visible.push(option);
+    }
+  });
+  visible.sort(
+    (a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended))
+  );
+  visible.forEach((option, index) => {
+    const card = buildActionCard(option);
+    if (animate) {
+      card.classList.add("is-entering");
+      card.style.setProperty("--mc-delay", `${index * 30}ms`);
+    }
+    actionGraphEls.options.appendChild(card);
+  });
+  blocked.forEach((option) => {
+    actionGraphEls.blockedOptions.appendChild(buildActionCard(option));
+  });
+  actionGraphEls.blocked.hidden = blocked.length === 0;
+  actionGraphEls.blockedCount.textContent = String(blocked.length);
+
+  actionGraphEls.safety.replaceChildren();
+  (actionGraphCtx.graph.safety || []).forEach((option) => {
+    actionGraphEls.safety.appendChild(buildActionCard({ ...option, type: "action" }));
+  });
+  renderActionGraphCatalog();
+}
+
+function syncActionGraph(normalized) {
+  if (!actionGraphCtx || !actionGraphEls.orb) {
+    return;
+  }
+  const phase = String(normalized?.phase || "idle");
+  const busy = busyRuntimePhases.has(phase);
+  const emergency = phase === "emergency_stopped";
+  actionGraphEls.orb.classList.toggle("is-busy", busy);
+  actionGraphEls.orb.classList.toggle("is-emergency", emergency);
+  const emergencyNode = actionGraphCtx.graph.emergency_node;
+  if (emergency && emergencyNode && actionGraphCurrentId() !== emergencyNode) {
+    actionGraphJumpTo(emergencyNode);
+  }
+  if (busy && normalized.action && normalized.action !== "none") {
+    const goal = normalized.goal_label ? ` -> ${normalized.goal_label}` : "";
+    actionGraphEls.hint.textContent = `En ejecucion: ${formatToken(normalized.action)}${goal}`;
+  }
+}
+
 document.querySelectorAll("[data-command]").forEach((button) => {
   button.addEventListener("click", () => {
     textCommand.value = button.dataset.command;
@@ -1495,4 +1788,5 @@ connectEvents();
 connectRuntimeEvents();
 refreshState();
 refreshContracts();
+refreshActionGraph();
 setInterval(refreshState, 10000);

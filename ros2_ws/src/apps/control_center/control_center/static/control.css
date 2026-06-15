@@ -418,31 +418,320 @@ h3 {
   gap: 8px;
 }
 
+/* ===== Brujula de Mision: grafo de acciones guiado ===== */
 .action-graph {
   margin-top: 12px;
   border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--surface-2), var(--surface-3));
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.action-graph-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.action-graph-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.action-graph-title h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 850;
+  letter-spacing: 0.01em;
+}
+
+.action-graph-mode {
+  white-space: nowrap;
+}
+
+.action-graph-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.mc-trail-sep {
+  color: var(--muted-2);
+  font-size: 0.78rem;
+}
+
+.mc-crumb {
+  border: 1px solid var(--line);
+  background: var(--surface-3);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+}
+
+.mc-crumb:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.mc-crumb.is-active {
+  color: var(--primary-ink);
+  background: var(--primary-strong);
+  border-color: var(--primary-strong);
+  cursor: default;
+}
+
+.action-graph-here {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface-3);
-  padding: 8px 12px 12px;
 }
 
-.action-graph > summary {
-  cursor: pointer;
+.action-graph-orb {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, var(--primary-strong), var(--accent) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 0 rgba(143, 207, 132, 0);
+  transition: box-shadow 200ms ease, background 200ms ease;
+}
+
+.action-graph-orb.is-busy {
+  animation: mc-pulse 1.6s ease-in-out infinite;
+}
+
+.action-graph-orb.is-emergency {
+  background: radial-gradient(circle at 32% 28%, var(--danger-strong), var(--danger) 70%);
+  box-shadow: 0 0 0 4px rgba(224, 82, 82, 0.32);
+}
+
+.action-graph-here-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.action-graph-here-text strong {
+  font-size: 0.94rem;
   font-weight: 850;
-  color: var(--text);
-  padding: 4px 0;
+  color: var(--text-strong);
 }
 
-.action-group {
+.action-graph-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.action-graph-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 10px;
+}
+
+.mc-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  min-height: 64px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-3);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.mc-card:hover:not(:disabled) {
+  background: var(--surface-4);
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+}
+
+.mc-card:disabled,
+.mc-card.is-blocked {
+  cursor: not-allowed;
+  opacity: 0.48;
+  filter: grayscale(0.55);
+}
+
+.mc-card.is-dim {
+  opacity: 0.7;
+}
+
+.mc-card[data-kind="branch"] {
+  border-left-color: var(--accent);
+}
+.mc-card[data-kind="nav"] {
+  border-left-color: var(--accent);
+}
+.mc-card[data-kind="move"],
+.mc-card[data-kind="arm"] {
+  border-left-color: var(--primary);
+}
+.mc-card[data-kind="task"] {
+  border-left-color: var(--warn);
+}
+.mc-card[data-kind="stop"] {
+  border-left-color: var(--danger);
+}
+
+.mc-card-glyph {
+  flex: none;
+  font-size: 1.1rem;
+  line-height: 1.2;
+  color: var(--accent);
+}
+.mc-card[data-kind="move"] .mc-card-glyph,
+.mc-card[data-kind="arm"] .mc-card-glyph {
+  color: var(--primary);
+}
+.mc-card[data-kind="task"] .mc-card-glyph {
+  color: var(--warn);
+}
+.mc-card[data-kind="stop"] .mc-card-glyph {
+  color: var(--danger);
+}
+.mc-card[data-kind="query"] .mc-card-glyph,
+.mc-card[data-kind="perception"] .mc-card-glyph {
+  color: var(--muted);
+}
+
+.mc-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mc-card-body strong {
+  font-size: 0.85rem;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.mc-card-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.mc-card-badge {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary-ink);
+  background: var(--warn);
+}
+
+.mc-card.is-recommended {
+  border-color: var(--primary);
+  animation: mc-pulse 2.4s ease-in-out infinite;
+}
+
+.mc-card.is-entering {
+  animation: mc-enter 160ms ease both;
+  animation-delay: var(--mc-delay, 0ms);
+}
+
+@keyframes mc-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(143, 207, 132, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(143, 207, 132, 0.28);
+  }
+}
+
+@keyframes mc-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.action-graph-blocked summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
+.action-graph-blocked .action-graph-options {
+  margin-top: 8px;
+}
+
+.action-graph-safety-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+}
+
+.action-graph-safety-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-2);
+}
+
+.action-graph-safety {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 8px;
+}
+
+.action-graph-all summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.mc-cat-group {
   margin-top: 10px;
 }
 
-.action-group h4 {
+.mc-cat-group h5 {
   margin: 0 0 6px;
-  font-size: 0.82rem;
+  font-size: 0.74rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  opacity: 0.75;
+  color: var(--muted-2);
+}
+
+.mc-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 8px;
 }
 
 .form-actions {
