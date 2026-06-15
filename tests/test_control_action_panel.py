@@ -47,6 +47,16 @@ def test_frontend_renders_graph_from_backend_endpoint() -> None:
         assert fn in js, fn
 
 
+def test_frontend_persists_trail_and_is_accessible() -> None:
+    js = CONTROL_JS.read_text(encoding="utf-8")
+    html = CONTROL_HTML.read_text(encoding="utf-8")
+    # El breadcrumb sobrevive a un refresco del navegador (sessionStorage).
+    assert "sessionStorage" in js
+    # Region aria-live que anuncia el cambio de contexto a lectores de pantalla.
+    assert 'id="action-graph-live"' in html
+    assert 'aria-live="polite"' in html
+
+
 def test_frontend_does_not_duplicate_static_catalog() -> None:
     html = CONTROL_HTML.read_text(encoding="utf-8")
     static_commands = set(re.findall(r'data-command="([^"]+)"', html))
