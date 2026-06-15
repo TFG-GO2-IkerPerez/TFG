@@ -1003,7 +1003,7 @@ function updateHriPreview(payload, dialogue = null) {
     : summarizeSafety(payload);
   commandResult.textContent = formatJson(dialogue ? { preview: payload, dialogue } : payload);
   if (dialogue?.spoken_response) {
-    setRobotResponse(dialogue.spoken_response, { speak: false });
+    setRobotResponse(dialogue.spoken_response, { speak: true });
   }
   if (dialogue?.blocked) {
     resetCandidate();
@@ -1076,7 +1076,8 @@ async function speakRobotResponse(text, force = false) {
         return;
       }
     } catch {
-      /* Piper unavailable: keep text visible without browser TTS fallback. */
+      /* Piper no disponible: se mantiene el texto visible (politica Piper-only,
+         sin fallback de TTS de navegador). */
       robotSpeaking = false;
       updateRecordLabel();
     }
