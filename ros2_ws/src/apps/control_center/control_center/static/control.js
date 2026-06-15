@@ -1003,7 +1003,7 @@ function updateHriPreview(payload, dialogue = null) {
     : summarizeSafety(payload);
   commandResult.textContent = formatJson(dialogue ? { preview: payload, dialogue } : payload);
   if (dialogue?.spoken_response) {
-    setRobotResponse(dialogue.spoken_response, { speak: true });
+    setRobotResponse(dialogue.spoken_response, { speak: false });
   }
   if (dialogue?.blocked) {
     resetCandidate();

@@ -39,3 +39,12 @@ def test_every_panel_button_maps_to_a_real_action() -> None:
     parser = RuleIntentParser()
     unknown = [c for c in commands if parser.parse(c).action == CommandAction.UNKNOWN]
     assert unknown == [], f"comandos de la UI no entendidos por el parser: {unknown}"
+
+
+def test_dialogue_preview_does_not_auto_speak() -> None:
+    control_js = (
+        REPO / "ros2_ws/src/apps/control_center/control_center/static/control.js"
+    ).read_text(encoding="utf-8")
+
+    assert "setRobotResponse(dialogue.spoken_response, { speak: false });" in control_js
+    assert "setRobotResponse(dialogue.spoken_response, { speak: true });" not in control_js
