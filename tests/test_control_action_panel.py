@@ -47,4 +47,6 @@ def test_dialogue_preview_does_not_auto_speak() -> None:
     ).read_text(encoding="utf-8")
 
     assert "setRobotResponse(dialogue.spoken_response, { speak: false });" in control_js
-    assert "setRobotResponse(dialogue.spoken_response, { speak: true });" not in control_js
+    assert (
+        "setRobotResponse(dialogue.spoken_response, { speak: true });" not in control_js
+    )
