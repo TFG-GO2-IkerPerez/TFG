@@ -91,3 +91,18 @@ def test_dialogue_preview_does_not_auto_speak() -> None:
     assert (
         "setRobotResponse(dialogue.spoken_response, { speak: true });" not in control_js
     )
+
+
+def test_action_cards_do_not_advance_graph_before_runtime_completion() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    run_body = re.search(
+        r"function actionGraphRun\(option\) \{(?P<body>.*?)\n\}",
+        control_js,
+        flags=re.S,
+    )
+    assert run_body, "No se encontro actionGraphRun"
+    assert "previewTextCommand(option.command)" in run_body.group("body")
+    assert "actionGraphGoTo(option.next_node)" not in run_body.group("body")
+    assert 'phase === "completed"' in control_js
+    assert "actionGraphJumpTo(nextNode)" in control_js

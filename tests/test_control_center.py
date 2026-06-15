@@ -333,19 +333,24 @@ def test_emergency_stop_state_is_not_treated_as_transition(tmp_path: Path) -> No
     assert state["ui_locks"]["can_stop"] is True
 
 
-def test_process_snapshot_hides_dead_pid_file_entries(tmp_path: Path) -> None:
+def test_process_snapshot_hides_dead_pid_file_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor = build_supervisor(tmp_path)
     pid_file = supervisor.repo_root / "var" / "voice_nav2_demo" / "latest" / "pids.env"
     pid_file.parent.mkdir(parents=True)
     pid_file.write_text(
-        f"DEAD_PID=99999999\nLIVE_PID={os.getpid()}\n",
+        "DEAD_PID=99999999\nLIVE_PID=12345\n",
         encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "control_center.supervisor.pid_is_alive", lambda pid: pid == 12345
     )
 
     snapshot = supervisor.process_snapshot()
 
     assert snapshot["tracked"] == [
-        {"source": "simulation", "name": "LIVE_PID", "pid": os.getpid(), "alive": True}
+        {"source": "simulation", "name": "LIVE_PID", "pid": 12345, "alive": True}
     ]
 
 

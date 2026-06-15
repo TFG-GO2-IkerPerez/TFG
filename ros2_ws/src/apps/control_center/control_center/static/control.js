@@ -1614,9 +1614,6 @@ function actionGraphRun(option) {
   }
   textCommand.value = option.command;
   previewTextCommand(option.command); // previsualizacion: NO habla (invariante de voz)
-  if (option.next_node && actionGraphNode(option.next_node)) {
-    actionGraphGoTo(option.next_node);
-  }
 }
 
 function actionGraphActionDisabled(option) {

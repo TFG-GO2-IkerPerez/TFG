@@ -21,12 +21,13 @@
 17. mantener Piper local como voz automatica del Centro; si Piper no devuelve audio, mostrar texto sin activar fallback del navegador,
 18. probar el motor proactivo con `POST /api/dialogue-turn`: `empuja la botella verde`, `empuja la pelota naranja`, `confirmo`, `cancela`, `toca la etiqueta 32`, `recoge la caja azul`, `coge el destornillador`, `haz algo con eso`, `saca foto a la persona`, `la persona ha dado permiso`, `inspecciona el obstaculo`, `prepara brazo`,
 19. probar que los comandos de micro-movimiento se reconocen: por defecto quedan bloqueados en `HARDWARE_SAFE_LAB`, y en una sesion presencial se habilitan con `TFG_GO2_REAL_MOTION_ENABLE=1`,
-20. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
-21. sustituir el panel estatico de acciones del Centro por un grafo contextual
-    guiado: pocas opciones visibles por estado, ramas reversibles, accion
-    recomendada, bloqueo explicado y detalle tecnico plegado. El endpoint local
-    en desarrollo debe derivar disponibilidad de las politicas reales de modo y
-    el frontend debe consumirlo como fuente de verdad, no duplicar el catalogo.
+20. validar visualmente la **Brujula de Mision** en Ubuntu con el Centro abierto:
+    pocas opciones por nodo, breadcrumbs, bloqueos plegados, foco accesible,
+    parada roja y avance de contexto solo cuando el runtime emite `completed`,
+21. mapear `suggested_next_actions` a comandos concretos cuando el adaptador ROS
+    pueda emitir destino/objeto especifico; hasta entonces mantener esas
+    sugerencias como chips informativos y no como fuente de navegacion principal,
+22. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato
 

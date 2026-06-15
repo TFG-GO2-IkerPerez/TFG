@@ -185,6 +185,7 @@ Estado revisado el **2026-06-15**.
 - `tfg_ubuntu_workstation.sh setup|validate|smoke|all`,
 - `tfg_control_center.sh` como entrada grafica local para simulacion, modo Go2 seguro y panel tecnico,
 - Centro de Control Web local disponible en `http://127.0.0.1:8010/control`: selecciona escenarios `lab_*`, lanza/parar simulacion, abre Gazebo/RViz2/rqt como ventanas nativas, controla modo Go2 seguro, muestra consola HRI con microfono/transcripcion/respuesta hablada Piper-only, accion actual, fase real y siguientes opciones, y centraliza parada roja, logs, procesos, doctors, smokes, diagnostico y evidencias,
+- el Centro incorpora la **Brujula de Mision**: grafo contextual guiado servido por `/api/control/action-context`, con backend como fuente de verdad, pocas opciones visibles por nodo, breadcrumbs persistentes, bloqueos plegados, iconos SVG por tipo de accion, region `aria-live` y foco al cambiar de contexto,
 - nuevo contrato runtime `/tfg/hri/action_state` (`std_msgs/msg/String` JSON) expuesto por el gateway en `/api/runtime/action-state` y `/api/runtime/events`; la UI usa ese estado para no anunciar finalizacion antes de `completed` y para bloquear ordenes normales durante `navigating`/`dwell`,
 - el Centro de Control reconcilia estados obsoletos al arrancar: si `state.json` dice que habia runtime activo pero no hay procesos/gateway/herramientas vivas, vuelve a `IDLE` para evitar bloqueos tras reinicios o cierres bruscos,
 - el Centro registra las herramientas nativas abiertas desde la UI y permite cerrarlas desde la misma interfaz o durante teardown al cambiar entre simulacion y robot real,
@@ -194,8 +195,9 @@ Estado revisado el **2026-06-15**.
 - el Centro ya puede iniciar/parar `rosbag2` con presets cerrados (`simulation_core`, `go2_observability`, `all`) y registra la grabacion como proceso supervisado,
 - Fase A de mejoras HRI de simulacion integrada: la simulacion puede ejecutarse con `TFG_SIM_PERMISSIVE=1` por defecto para evitar confirmaciones/geofence bloqueantes durante demos, sin afectar a `HARDWARE_*`,
 - el parser entiende mas variantes de usuario no experto para objetos, zonas, marcas, pinza y brazo; las frases de acercamiento a objetos conocidos resuelven a coordenadas reales del catalogo semantico simulado,
-- el Centro incorpora un panel agrupado de acciones disponibles como ayuda operativa inicial; la siguiente iteracion debe convertirlo en un grafo contextual guiado, no en una botonera masiva,
+- el Centro ya no depende de una botonera masiva: las acciones se eligen desde el grafo contextual y el catalogo completo queda como detalle tecnico plegado,
 - la previsualizacion del dialogo vuelve a ser texto-only: no dispara TTS automatico antes de que el usuario confirme o exista resultado de ejecucion,
+- las cartas de accion del grafo no adelantan el contexto por si solas: solo cargan/previsualizan la orden; el salto a `en_zona`, `cerca_objeto`, `cerca_marca`, `brazo` o `detenido` se consolida cuando llega telemetria runtime `phase=completed`,
 - `bootstrap_ubuntu_tailscale.sh`, `doctor_tailscale_access.sh`,
 - `bootstrap_ubuntu_nvidia.sh`, `doctor_ubuntu_nvidia.sh`,
 - `preflight_go2_ethernet.sh`,
@@ -223,9 +225,16 @@ Estado revisado el **2026-06-15**.
 Validacion offline actual ejecutada en Ubuntu nativo por SSH el **2026-06-15**,
 sin robot real ni GUI:
 
-- `python -m pytest tests -q --maxfail=1 --durations=30`: `PASS`, 486 tests
-  en 11.62 s; el test mas lento fue `test_non_expert_utterance_corpus_passes_offline_router`
-  con 1.99 s.
+- Windows/local, `python -m pytest tests -q --maxfail=1 --durations=20`:
+  `PASS`, 506 tests en 15.30 s; el test mas lento fue
+  `test_non_expert_utterance_corpus_passes_offline_router` con 2.38 s.
+- Windows/local, `pre-commit run --all-files`: `PASS` (`black`, `flake8`,
+  YAML/XML, whitespace y conflictos).
+- Windows/local, `python -m pytest tests/test_action_context.py
+  tests/test_control_action_panel.py tests/test_control_center.py -q`:
+  `PASS`, 55 tests en 4.53 s.
+- Windows/local, `node --check
+  ros2_ws/src/apps/control_center/control_center/static/control.js`: `PASS`.
 - `scripts/smoke_go2_real_safety_offline.sh`: `PASS`, 161 tests de seguridad
   Go2 real offline/gated.
 - `scripts/audit_public_repo.sh`: `PASS`; sin rutas privadas de IA, `.env`,
