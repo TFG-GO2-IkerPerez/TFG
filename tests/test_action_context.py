@@ -121,6 +121,23 @@ def test_every_graph_command_lives_in_catalog() -> None:
     assert missing == [], f"comandos del grafo fuera del catalogo (drift): {missing}"
 
 
+def test_graph_covers_entire_catalog() -> None:
+    # Cobertura TOTAL (no solo subset): cada comando del catalogo es alcanzable.
+    assert set(graph_commands()) == _CATALOG_COMMANDS
+
+
+def test_branch_options_report_action_count() -> None:
+    graph = build_interaction_graph("SIMULATION", real_mode_policies=REAL_MODE_POLICIES)
+    inicio = graph["nodes"]["inicio"]
+    zonas_branch = next(o for o in inicio["options"] if o.get("to") == "zonas")
+    # 'zonas' agrupa 4 zonas de trabajo + 3 de transito.
+    assert zonas_branch["count"] == 7
+    for node in graph["nodes"].values():
+        for option in node["options"]:
+            if option["type"] == "branch":
+                assert option["count"] >= 1
+
+
 def test_safety_commands_are_in_catalog() -> None:
     assert set(SAFETY_COMMANDS) <= _CATALOG_COMMANDS
 

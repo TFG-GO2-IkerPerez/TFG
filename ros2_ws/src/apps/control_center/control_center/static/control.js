@@ -1702,7 +1702,10 @@ function buildActionCard(option) {
   if (isBranch) {
     const sub = document.createElement("span");
     sub.className = "mc-card-sub";
-    sub.textContent = "Abrir opciones";
+    sub.textContent =
+      option.count && option.count <= 9
+        ? `${option.count} acciones`
+        : "Abrir opciones";
     body.appendChild(sub);
     if (!option.allowed) {
       card.classList.add("is-dim");
