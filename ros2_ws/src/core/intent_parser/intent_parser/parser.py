@@ -570,8 +570,7 @@ class RuleIntentParser:
             return None
 
         if any(
-            word in normalized
-            for word in ("abre", "abrir", "abra", "suelta", "soltar")
+            word in normalized for word in ("abre", "abrir", "abra", "suelta", "soltar")
         ):
             return HighLevelCommand(
                 raw_text=raw_text,
