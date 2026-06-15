@@ -217,6 +217,68 @@
             </article>
           </div>
 
+          <details class="action-graph" id="action-graph" open>
+            <summary>Acciones disponibles &middot; toca para previsualizar (voz o manual)</summary>
+            <div class="action-group">
+              <h4>Zonas</h4>
+              <div class="quick-grid">
+                <button type="button" data-command="robot, ve a la zona de inspeccion">Zona inspeccion</button>
+                <button type="button" data-command="robot, ve a la estacion de carga">Estacion de carga</button>
+                <button type="button" data-command="robot, ve a la zona segura">Zona segura</button>
+                <button type="button" data-command="robot, ve a la zona de vertido">Zona de vertido</button>
+                <button type="button" data-command="robot, ve al laberinto">Laberinto</button>
+                <button type="button" data-command="robot, ve al punto 32">Punto 32</button>
+                <button type="button" data-command="robot, vuelve a casa">Volver a casa</button>
+              </div>
+            </div>
+            <div class="action-group">
+              <h4>Objetos</h4>
+              <div class="quick-grid">
+                <button type="button" data-command="robot, acercate a la pelota naranja">Pelota naranja</button>
+                <button type="button" data-command="robot, ve a la botella verde">Botella verde</button>
+                <button type="button" data-command="robot, inspecciona la caja azul">Caja azul</button>
+                <button type="button" data-command="robot, acercate al boton rojo">Boton rojo</button>
+              </div>
+            </div>
+            <div class="action-group">
+              <h4>Marcas ArUco</h4>
+              <div class="quick-grid">
+                <button type="button" data-command="robot, acercate al marcador aruco 23">Acercar a marca 23</button>
+                <button type="button" data-command="robot, inspecciona el marcador 32">Inspeccionar marca 32</button>
+                <button type="button" data-command="robot, recoge la muestra del marcador 1">Recoger muestra marca 1</button>
+              </div>
+            </div>
+            <div class="action-group">
+              <h4>Movimiento</h4>
+              <div class="quick-grid">
+                <button type="button" data-command="robot, avanza medio metro">Avanzar 0.5 m</button>
+                <button type="button" data-command="robot, retrocede 20 centimetros">Retroceder 20 cm</button>
+                <button type="button" data-command="robot, gira 90 grados a la izquierda">Girar izquierda</button>
+                <button type="button" data-command="robot, gira 90 grados a la derecha">Girar derecha</button>
+              </div>
+            </div>
+            <div class="action-group">
+              <h4>Brazo y vision</h4>
+              <div class="quick-grid">
+                <button type="button" data-command="robot, abre la pinza">Abrir pinza</button>
+                <button type="button" data-command="robot, cierra la pinza">Cerrar pinza</button>
+                <button type="button" data-command="robot, sube el brazo">Subir brazo</button>
+                <button type="button" data-command="robot, recoge el brazo">Recoger brazo</button>
+                <button type="button" data-command="robot, saca una foto">Sacar foto</button>
+              </div>
+            </div>
+            <div class="action-group">
+              <h4>Tareas y seguridad</h4>
+              <div class="quick-grid">
+                <button type="button" data-command="robot, patrulla las zonas peligrosas">Patrulla peligros</button>
+                <button type="button" data-command="robot, explora el laboratorio">Explorar</button>
+                <button type="button" data-command="robot, estado">Estado</button>
+                <button type="button" data-command="robot para">PARAR</button>
+                <button type="button" data-command="robot, aborta a zona segura">Abortar a zona segura</button>
+              </div>
+            </div>
+          </details>
+
           <div class="execution-bar">
             <button id="execute-candidate-button" class="button primary" type="button" disabled>Ejecutar orden confirmada</button>
             <button id="abort-safe-button" class="button secondary" type="button">Abortar a zona segura</button>

@@ -597,10 +597,14 @@ class RuleIntentParser:
     def _parse_arm_pose(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        if (
-            "sube brazo" in normalized
-            or "prepara brazo" in normalized
-            or "brazo listo" in normalized
+        # Requiere mencionar el brazo + un verbo, con o sin articulo ("sube brazo",
+        # "sube el brazo", "levanta el brazo", "recoge el brazo", "guarda brazo").
+        if "brazo" not in normalized:
+            return None
+
+        if any(
+            word in normalized
+            for word in ("sube", "subir", "prepara", "preparar", "listo", "levanta")
         ):
             return HighLevelCommand(
                 raw_text=raw_text,
@@ -612,10 +616,9 @@ class RuleIntentParser:
                 matched_rule="arm_ready",
             )
 
-        if (
-            "recoge brazo" in normalized
-            or "repliega brazo" in normalized
-            or "guarda brazo" in normalized
+        if any(
+            word in normalized
+            for word in ("recoge", "recoger", "repliega", "guarda", "guardar", "baja")
         ):
             return HighLevelCommand(
                 raw_text=raw_text,
