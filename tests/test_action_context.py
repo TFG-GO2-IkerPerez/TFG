@@ -13,16 +13,22 @@ from __future__ import annotations
 from control_center.action_catalog import (
     ACTION_GROUPS,
     ACTION_TO_CONTINUATION,
+    OBJECT_COMMANDS,
     SAFETY_COMMANDS,
+    SCENARIO_ENTITIES,
+    STATION_COMMANDS,
+    STATION_MARKER,
     all_commands,
     build_action_context,
     build_interaction_graph,
     graph_commands,
+    scenario_marker_ids,
 )
 
-# Fuente REAL de politicas: no se duplica en el test.
+# Fuente REAL de politicas y del catalogo de simulacion: no se duplican en el test.
 from control_center.supervisor import REAL_MODE_POLICIES
 from intent_parser import CommandAction, RuleIntentParser
+from mock_hw import sim_catalog
 
 _CATALOG_COMMANDS = set(all_commands())
 
@@ -130,8 +136,8 @@ def test_branch_options_report_action_count() -> None:
     graph = build_interaction_graph("SIMULATION", real_mode_policies=REAL_MODE_POLICIES)
     inicio = graph["nodes"]["inicio"]
     zonas_branch = next(o for o in inicio["options"] if o.get("to") == "zonas")
-    # 'zonas' agrupa 4 zonas de trabajo + 3 de transito.
-    assert zonas_branch["count"] == 7
+    # Mapa completo (lab_semantic): 8 estaciones + volver a casa.
+    assert zonas_branch["count"] == 9
     for node in graph["nodes"].values():
         for option in node["options"]:
             if option["type"] == "branch":
@@ -243,3 +249,72 @@ def test_catalog_groups_still_served_as_technical_detail() -> None:
         action["command"] for group in ACTION_GROUPS for action in group["actions"]
     }
     assert catalog_in_groups == _CATALOG_COMMANDS
+
+
+# --------------------------------------------------------------------------- #
+# Completitud y realismo: el catalogo refleja el catalogo REAL del simulador
+# y cada mapa expone exactamente sus entidades (anti-drift vs mock_hw.sim_catalog).
+# --------------------------------------------------------------------------- #
+
+
+def test_catalog_keys_mirror_real_sim_catalog() -> None:
+    assert set(STATION_COMMANDS) == set(sim_catalog.STATIONS)
+    assert set(OBJECT_COMMANDS) == set(sim_catalog.INTERACTABLE_OBJECTS)
+    # Cada marcador del grafo tiene goal real navegable en sim_catalog.
+    assert set(STATION_MARKER.values()) <= set(sim_catalog.MARKER_GOALS)
+    # Y cada estacion con marcador navegable lo declara igual que sim_catalog.
+    for key, marker in STATION_MARKER.items():
+        assert sim_catalog.STATIONS[key].get("marker_id") == marker
+
+
+def test_scenarios_mirror_real_sim_catalog() -> None:
+    assert set(SCENARIO_ENTITIES) == set(sim_catalog.SCENARIOS)
+    for name, spec in SCENARIO_ENTITIES.items():
+        real = sim_catalog.SCENARIOS[name]
+        assert set(spec["stations"]) == set(real["station_keys"]), name
+        assert set(spec["objects"]) == set(real["interactable_keys"]), name
+
+
+def test_every_scenario_graph_command_is_understood_by_parser() -> None:
+    parser = RuleIntentParser()
+    for scenario in SCENARIO_ENTITIES:
+        unknown = [
+            c
+            for c in graph_commands(scenario)
+            if parser.parse(c).action == CommandAction.UNKNOWN
+        ]
+        assert unknown == [], f"{scenario}: comandos no entendidos {unknown}"
+
+
+def test_scenario_scopes_graph_to_its_real_entities() -> None:
+    # lab_basic NO tiene vertido ni objetivo amarillo ni caja azul; lab_semantic si.
+    basic = set(graph_commands("lab_basic"))
+    assert "robot, ve a la zona de vertido" not in basic
+    assert "robot, ve al objetivo amarillo" not in basic
+    assert "robot, inspecciona la caja azul" not in basic
+    # Pero las acciones universales siempre estan (movimiento, brazo, foto, parar).
+    for universal in (
+        "robot, avanza medio metro",
+        "robot, sube el brazo",
+        "robot, saca una foto",
+        "robot para",
+    ):
+        assert universal in basic, universal
+    full = set(graph_commands("lab_semantic"))
+    assert "robot, ve a la zona de vertido" in full
+    assert "robot, ve al objetivo amarillo" in full
+
+
+def test_scenario_marker_ids_match_sim_catalog_goals() -> None:
+    for scenario in SCENARIO_ENTITIES:
+        for marker in scenario_marker_ids(scenario):
+            assert marker in sim_catalog.MARKER_GOALS, (scenario, marker)
+
+
+def test_start_node_few_options_in_every_scenario() -> None:
+    for scenario in SCENARIO_ENTITIES:
+        graph = build_interaction_graph(
+            "SIMULATION", scenario=scenario, real_mode_policies=REAL_MODE_POLICIES
+        )
+        start = graph["nodes"][graph["start"]]
+        assert 4 <= len(start["options"]) <= 6, scenario

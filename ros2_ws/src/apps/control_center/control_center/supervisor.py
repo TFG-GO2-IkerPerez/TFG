@@ -1679,6 +1679,12 @@ class ControlCenterSupervisor:
         config = self._read_runtime_config()
         live_mode = str(state.get("mode") or "IDLE")
         target_configured = str(config.get("target_mode", "SIMULATION"))
+        # Escenario activo (mapa): el que corre, o el configurado por defecto. El grafo
+        # expone solo las entidades reales de ese mapa.
+        live_scenario = str(state.get("scenario") or "").strip()
+        scenario = (
+            live_scenario or str(config.get("default_scenario", "lab_semantic")).strip()
+        )
         sim_permissive = os.environ.get("TFG_SIM_PERMISSIVE", "").strip().lower() in {
             "1",
             "true",
@@ -1687,6 +1693,7 @@ class ControlCenterSupervisor:
         }
         context = build_action_context(
             live_mode,
+            scenario=scenario,
             real_mode_policies=REAL_MODE_POLICIES,
             sim_permissive=sim_permissive,
         )

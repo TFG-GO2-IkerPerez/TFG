@@ -677,7 +677,14 @@ function renderState(state) {
   }
   renderTests(state.commands);
   renderUiLocks(state);
-  if (state.mode !== actionGraphMode) {
+  // Refresca el grafo si cambia el modo O el escenario (mapa): cada mapa tiene su
+  // grafo real de zonas/objetos/marcas.
+  const scenario =
+    state.scenario || state.runtime_config?.default_scenario || null;
+  if (
+    state.mode !== actionGraphMode ||
+    (scenario && scenario !== actionGraphScenario)
+  ) {
     refreshActionGraph();
   }
 }
@@ -1533,6 +1540,7 @@ const actionGraphEls = {
 let actionGraphCtx = null;
 let actionGraphTrail = ["inicio"];
 let actionGraphMode = null;
+let actionGraphScenario = null;
 let actionGraphConsolidateKey = "";
 let actionGraphRestored = false;
 const ACTION_GRAPH_TRAIL_KEY = "tfg-action-trail";
@@ -1624,6 +1632,7 @@ async function refreshActionGraph() {
     const ctx = await api("/api/control/action-context");
     actionGraphCtx = ctx;
     actionGraphMode = ctx.target_mode;
+    actionGraphScenario = ctx.scenario || null;
     if (!actionGraphRestored) {
       actionGraphRestored = true;
       const saved = actionGraphLoadTrail();
