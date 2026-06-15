@@ -225,26 +225,28 @@ Estado revisado el **2026-06-15**.
 Validacion offline actual ejecutada en Ubuntu nativo por SSH el **2026-06-15**,
 sin robot real ni GUI:
 
-- Windows/local, `python -m pytest tests -q --maxfail=1 --durations=20`:
-  `PASS`, 506 tests en 15.30 s; el test mas lento fue
-  `test_non_expert_utterance_corpus_passes_offline_router` con 2.38 s.
-- Windows/local, `pre-commit run --all-files`: `PASS` (`black`, `flake8`,
+- `.venv/bin/python -m pytest tests -q --maxfail=1 --durations=20`:
+  `PASS`, 506 tests en 19.16 s; el test mas lento fue
+  `test_non_expert_utterance_corpus_passes_offline_router` con 3.19 s.
+- `.venv/bin/python -m compileall -q ros2_ws/src/apps/control_center/control_center
+  tests tools scripts`: `PASS`.
+- `.venv/bin/pre-commit run --all-files`: `PASS` (`black`, `flake8`,
   YAML/XML, whitespace y conflictos).
-- Windows/local, `python -m pytest tests/test_action_context.py
-  tests/test_control_action_panel.py tests/test_control_center.py -q`:
-  `PASS`, 55 tests en 4.53 s.
-- Windows/local, `node --check
-  ros2_ws/src/apps/control_center/control_center/static/control.js`: `PASS`.
+- `python3 -m pytest tests/test_action_context.py tests/test_control_action_panel.py
+  tests/test_control_center.py -q`: `PASS`, 23 tests y 1 skip en 0.30 s con
+  el Python del sistema; la suite completa se valida con `.venv`.
 - `scripts/smoke_go2_real_safety_offline.sh`: `PASS`, 161 tests de seguridad
-  Go2 real offline/gated.
+  Go2 real offline/gated en 1.59 s.
 - `scripts/audit_public_repo.sh`: `PASS`; sin rutas privadas de IA, `.env`,
   builds ROS, logs, bags ni patrones basicos de secretos versionados.
-- `scripts/audit_repository_structure.sh`: `PASS`; incluye `bash -n` de scripts.
+- `scripts/audit_repository_structure.sh`: `PASS`; incluye `bash -n` de 148
+  scripts shell.
 - `scripts/audit_docs_links.sh`: `PASS`.
 - `scripts/validate_hri_offline_release.sh`: `PASS`; evidencia ignorada bajo
-  `var/hri_offline_release/20260615-043341/`.
-- CI de GitHub sobre `main`: `lint`, `publish` y CodeQL en verde para el ultimo
-  commit de correccion de UI/TTS.
+  `var/hri_offline_release/20260615-161044/`.
+- Windows/local se uso como comprobacion previa del mismo cambio: `pytest tests`
+  `PASS`, 506 tests en 15.30 s; `pre-commit`, `node --check control.js`,
+  `audit_docs_links.sh` y `audit_public_repo.sh` tambien pasaron.
 
 Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
 
