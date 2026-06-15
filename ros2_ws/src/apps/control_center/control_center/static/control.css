@@ -636,6 +636,43 @@ h3 {
   gap: 10px;
 }
 
+/* Barra de confirmacion in-situ: el grafo MANDA ordenes, no solo previsualiza. */
+.action-graph-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--primary-rgb), 0.45);
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, rgba(var(--primary-rgb), 0.12), transparent 70%),
+    var(--surface-3);
+  box-shadow: 0 0 0 1px rgba(var(--primary-rgb), 0.18) inset;
+}
+
+.action-graph-confirm[hidden] {
+  display: none;
+}
+
+.action-graph-confirm-text {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+}
+
+.action-graph-confirm-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.mc-card.is-armed {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.5) inset, var(--shadow-1);
+}
+
 /* Tokenizar cada card por categoria: una variable --cat pinta borde, glyph,
    wash y halo. Color = significado (data-kind lo emite buildActionCard). */
 .mc-card[data-kind="nav"] {

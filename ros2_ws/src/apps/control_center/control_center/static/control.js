@@ -1024,6 +1024,9 @@ function resetCandidate() {
   candidateActionName = "";
   candidateValue.textContent = "Sin candidato.";
   executeCandidateButton.disabled = true;
+  if (typeof hideActionGraphConfirm === "function") {
+    hideActionGraphConfirm();
+  }
 }
 
 function summarizeSafety(payload) {
@@ -1522,6 +1525,10 @@ const actionGraphEls = {
   safety: document.getElementById("action-graph-safety"),
   catalog: document.getElementById("action-graph-catalog"),
   live: document.getElementById("action-graph-live"),
+  confirm: document.getElementById("action-graph-confirm"),
+  confirmText: document.getElementById("action-graph-confirm-text"),
+  execute: document.getElementById("action-graph-execute"),
+  cancel: document.getElementById("action-graph-cancel"),
 };
 let actionGraphCtx = null;
 let actionGraphTrail = ["inicio"];
@@ -1666,12 +1673,49 @@ function actionGraphJumpTo(id) {
   renderActionGraph(true);
 }
 
-function actionGraphRun(option) {
+// Clases de accion sin movimiento del robot: se ejecutan directas (estado/parar/foto).
+const ACTION_GRAPH_INSTANT_KINDS = new Set(["query", "stop", "perception"]);
+
+function hideActionGraphConfirm() {
+  if (!actionGraphEls.confirm) {
+    return;
+  }
+  actionGraphEls.confirm.hidden = true;
+  actionGraphEls.options
+    ?.querySelectorAll(".mc-card.is-armed")
+    .forEach((card) => card.classList.remove("is-armed"));
+}
+
+function showActionGraphConfirm(option, card) {
+  if (!actionGraphEls.confirm) {
+    return;
+  }
+  hideActionGraphConfirm();
+  if (card) {
+    card.classList.add("is-armed");
+  }
+  const note = option.requires_confirm
+    ? " Requiere confirmacion: pulsa Ejecutar para autorizarla."
+    : " Revisa y pulsa Ejecutar para enviarla al robot.";
+  actionGraphEls.confirmText.textContent = `Lista: ${option.label}.${note}`;
+  actionGraphEls.confirm.hidden = false;
+}
+
+// El grafo es un CONTROLADOR: manda ordenes reales, no solo previsualiza.
+// query/stop/perception (sin movimiento) -> ejecucion directa; el resto
+// previsualiza (seguridad) y se confirma in-situ con Ejecutar.
+function actionGraphRun(option, card) {
   if (!option.allowed) {
     return;
   }
   textCommand.value = option.command;
+  if (ACTION_GRAPH_INSTANT_KINDS.has(option.kind)) {
+    hideActionGraphConfirm();
+    executeImmediateText(option.command, `Enviando: ${option.label}...`);
+    return;
+  }
   previewTextCommand(option.command); // previsualizacion: NO habla (invariante de voz)
+  showActionGraphConfirm(option, card);
 }
 
 function actionGraphActionDisabled(option) {
@@ -1728,7 +1772,7 @@ function buildActionCard(option) {
     }
     card.disabled = actionGraphActionDisabled(option);
     if (option.allowed) {
-      card.addEventListener("click", () => actionGraphRun(option));
+      card.addEventListener("click", () => actionGraphRun(option, card));
     }
   }
   card.append(glyph, body);
@@ -1914,6 +1958,8 @@ refreshContractsButton.addEventListener("click", refreshContracts);
 saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 armRealModeButton.addEventListener("click", configureRealMode);
 executeCandidateButton.addEventListener("click", executeCandidate);
+actionGraphEls.execute?.addEventListener("click", executeCandidate);
+actionGraphEls.cancel?.addEventListener("click", resetCandidate);
 abortSafeButton.addEventListener("click", () => executeImmediateText("robot, aborta emergencia a zona segura", "Abortando a zona segura..."));
 repeatResponseButton.addEventListener("click", () => speakRobotResponse(lastRobotResponse || robotResponse.textContent, true));
 async function toggleRecording() {
