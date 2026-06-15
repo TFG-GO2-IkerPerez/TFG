@@ -564,7 +564,15 @@ class RuleIntentParser:
     def _parse_gripper(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        if "abre pinza" in normalized or "abrir pinza" in normalized:
+        # Cualquier mencion de la pinza/garra + verbo, con o sin articulo
+        # ("abre pinza", "abre la pinza", "abrir la garra", "cierra el gripper").
+        if not any(word in normalized for word in ("pinza", "garra", "gripper")):
+            return None
+
+        if any(
+            word in normalized
+            for word in ("abre", "abrir", "abra", "suelta", "soltar")
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -575,7 +583,7 @@ class RuleIntentParser:
                 matched_rule="gripper_open",
             )
 
-        if "cierra pinza" in normalized or "cerrar pinza" in normalized:
+        if any(word in normalized for word in ("cierra", "cerrar", "cierre")):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
