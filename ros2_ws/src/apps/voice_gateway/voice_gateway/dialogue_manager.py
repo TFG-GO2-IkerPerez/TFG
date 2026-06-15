@@ -1775,6 +1775,21 @@ class DialogueManager:
             "kick",
         }:
             return "robot, avanza 20 centimetros"
+        if object_class in {
+            "ball",
+            "soft_object",
+            "bottle",
+            "box",
+            "button",
+            "cone",
+            "cup",
+        } and action_intent in {"approach", "find", "go"}:
+            # Aproximarse/ir a un objeto fisico: reusar la frase del usuario para que
+            # el parser la resuelva a un objetivo visual con las coords REALES del
+            # objeto (color+clase). Antes devolvia None -> "habla pero no va".
+            text = re.sub(r"^robot[,\s]+", "", normalized.strip())
+            if text:
+                return f"robot, {text}"
         if object_class == "charging_station" and action_intent in {
             "go",
             "approach",
