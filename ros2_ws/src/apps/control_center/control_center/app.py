@@ -111,6 +111,10 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     async def state() -> dict[str, Any]:
         return resolved_supervisor.state()
 
+    @app.get("/api/control/action-context")
+    async def action_context() -> dict[str, Any]:
+        return resolved_supervisor.action_context()
+
     @app.post("/api/control/runtime-config")
     async def runtime_config(payload: RuntimeConfigRequest) -> dict[str, Any]:
         if hasattr(payload, "model_dump"):

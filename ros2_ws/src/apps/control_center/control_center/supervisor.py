@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .action_catalog import build_action_context
+
 
 SIMULATION_SCENARIOS = {
     "lab_basic": "Basico",
@@ -1670,6 +1672,26 @@ class ControlCenterSupervisor:
         }
         data["ui_locks"] = self.ui_locks(data)
         return data
+
+    def action_context(self) -> dict[str, Any]:
+        """Grafo de posibilidades anotado para el modo activo (dual-mode)."""
+        state = self.reconcile_stale_state()
+        config = self._read_runtime_config()
+        live_mode = str(state.get("mode") or "IDLE")
+        target_configured = str(config.get("target_mode", "SIMULATION"))
+        sim_permissive = os.environ.get("TFG_SIM_PERMISSIVE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        context = build_action_context(
+            live_mode,
+            real_mode_policies=REAL_MODE_POLICIES,
+            sim_permissive=sim_permissive,
+        )
+        context["target_mode_configured"] = target_configured
+        return context
 
     def ui_locks(self, state: dict[str, Any]) -> dict[str, Any]:
         mode = str(state.get("mode") or "IDLE")

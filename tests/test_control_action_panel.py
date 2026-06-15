@@ -1,6 +1,7 @@
-"""El panel de acciones de la UI existe y TODOS sus botones mapean a una accion
-real del grafo (ninguno cae a UNKNOWN). Garantiza una botonera completa y usable
-que funciona tanto de guia de voz como de control manual (sim y robot real).
+"""El panel de acciones de la UI es un GRAFO guiado contextual (Brujula de Mision),
+no una botonera estatica: el contenedor existe, el frontend lo pinta desde
+/api/control/action-context (fuente de verdad) y NO duplica el catalogo estatico.
+Tambien se preserva el invariante de voz: la previsualizacion no habla.
 """
 
 from __future__ import annotations
@@ -8,43 +9,73 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from control_center.action_catalog import all_commands
 from intent_parser import CommandAction, RuleIntentParser
 
 REPO = Path(__file__).resolve().parents[1]
-CONTROL_HTML = (
-    REPO / "ros2_ws/src/apps/control_center/control_center/static/control.html"
-)
+STATIC = REPO / "ros2_ws/src/apps/control_center/control_center/static"
+CONTROL_HTML = STATIC / "control.html"
+CONTROL_JS = STATIC / "control.js"
 
 
-def test_action_graph_panel_present_with_grouped_commands() -> None:
+def test_action_graph_panel_has_dynamic_containers() -> None:
     html = CONTROL_HTML.read_text(encoding="utf-8")
-    assert 'id="action-graph"' in html
-    for cmd in (
-        "ve a la zona de inspeccion",
-        "acercate a la pelota naranja",
-        "ve a la botella verde",
-        "acercate al marcador aruco 23",
-        "abre la pinza",
-        "sube el brazo",
-        "patrulla las zonas peligrosas",
-        "aborta a zona segura",
+    for marker in (
+        'id="action-graph"',
+        'id="action-graph-mode"',
+        'id="action-graph-trail"',
+        'id="action-graph-here-label"',
+        'id="action-graph-hint"',
+        'id="action-graph-options"',
+        'id="action-graph-blocked"',
+        'id="action-graph-safety"',
+        'id="action-graph-catalog"',
     ):
-        assert f'data-command="robot, {cmd}"' in html, cmd
+        assert marker in html, marker
 
 
-def test_every_panel_button_maps_to_a_real_action() -> None:
+def test_frontend_renders_graph_from_backend_endpoint() -> None:
+    js = CONTROL_JS.read_text(encoding="utf-8")
+    # El grafo se pinta desde el endpoint (fuente de verdad), no de datos hardcodeados.
+    assert "/api/control/action-context" in js
+    for fn in (
+        "refreshActionGraph",
+        "renderActionGraph",
+        "buildActionCard",
+        "syncActionGraph",
+    ):
+        assert fn in js, fn
+
+
+def test_frontend_does_not_duplicate_static_catalog() -> None:
+    html = CONTROL_HTML.read_text(encoding="utf-8")
+    static_commands = set(re.findall(r'data-command="([^"]+)"', html))
+    catalog = set(all_commands())
+    # Solo quedan unas pocas sugerencias rapidas; el catalogo completo (zonas, brazo,
+    # marcas, aborto...) lo sirve el backend y lo pinta el grafo, no botones estaticos.
+    assert len(static_commands) <= 8, f"demasiados botones estaticos: {static_commands}"
+    catalog_only = {
+        "robot, ve a la zona de inspeccion",
+        "robot, sube el brazo",
+        "robot, abre la pinza",
+        "robot, aborta a zona segura",
+    }
+    leaked = catalog_only & static_commands
+    assert leaked == set(), f"catalogo duplicado en HTML estatico: {leaked}"
+    # Y el grafo (backend) cubre de sobra el catalogo completo que antes era estatico.
+    assert len(catalog) > len(static_commands)
+
+
+def test_remaining_quick_commands_map_to_real_actions() -> None:
     html = CONTROL_HTML.read_text(encoding="utf-8")
     commands = re.findall(r'data-command="([^"]+)"', html)
-    assert commands, "no hay botones data-command en la UI"
     parser = RuleIntentParser()
     unknown = [c for c in commands if parser.parse(c).action == CommandAction.UNKNOWN]
-    assert unknown == [], f"comandos de la UI no entendidos por el parser: {unknown}"
+    assert unknown == [], f"sugerencias de la UI no entendidas por el parser: {unknown}"
 
 
 def test_dialogue_preview_does_not_auto_speak() -> None:
-    control_js = (
-        REPO / "ros2_ws/src/apps/control_center/control_center/static/control.js"
-    ).read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
 
     assert "setRobotResponse(dialogue.spoken_response, { speak: false });" in control_js
     assert (
