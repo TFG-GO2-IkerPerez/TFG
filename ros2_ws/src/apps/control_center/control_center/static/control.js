@@ -1076,40 +1076,13 @@ async function speakRobotResponse(text, force = false) {
         return;
       }
     } catch {
-      /* Piper no disponible: caer al TTS del navegador (abajo). */
+      /* Piper no disponible: se mantiene el texto visible (politica Piper-only,
+         sin fallback de TTS de navegador). */
       robotSpeaking = false;
       updateRecordLabel();
     }
   }
-  // Fallback: voz del navegador (es-ES) si Piper no devolvio audio, para que el
-  // robot SIEMPRE se oiga cuando la voz esta activada.
-  browserSpeak(clean);
-}
-
-function browserSpeak(clean) {
-  if (!("speechSynthesis" in window)) {
-    robotResponse.title = "Sin TTS disponible; respuesta solo en texto.";
-    return;
-  }
-  try {
-    const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = "es-ES";
-    robotSpeaking = true;
-    updateRecordLabel();
-    utterance.addEventListener("end", () => {
-      robotSpeaking = false;
-      updateRecordLabel();
-    });
-    utterance.addEventListener("error", () => {
-      robotSpeaking = false;
-      updateRecordLabel();
-    });
-    window.speechSynthesis.speak(utterance);
-  } catch {
-    robotSpeaking = false;
-    updateRecordLabel();
-    robotResponse.title = "Sin TTS disponible; respuesta solo en texto.";
-  }
+  robotResponse.title = "Piper no ha devuelto audio; respuesta solo en texto.";
 }
 
 async function previewDialogue(text) {
