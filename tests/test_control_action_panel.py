@@ -84,6 +84,24 @@ def test_remaining_quick_commands_map_to_real_actions() -> None:
     assert unknown == [], f"sugerencias de la UI no entendidas por el parser: {unknown}"
 
 
+def test_action_graph_is_a_controller_not_only_preview() -> None:
+    html = CONTROL_HTML.read_text(encoding="utf-8")
+    js = CONTROL_JS.read_text(encoding="utf-8")
+    # El grafo manda ordenes reales: barra de confirmacion in-situ + ejecucion.
+    for marker in (
+        'id="action-graph-confirm"',
+        'id="action-graph-execute"',
+        'id="action-graph-cancel"',
+    ):
+        assert marker in html, marker
+    # query/stop/perception se ejecutan directas; el resto previsualiza y confirma.
+    assert "ACTION_GRAPH_INSTANT_KINDS" in js
+    assert "executeImmediateText" in js
+    assert "showActionGraphConfirm" in js
+    # Sigue respetando el invariante: la previsualizacion no habla.
+    assert "previewTextCommand(option.command)" in js
+
+
 def test_dialogue_preview_does_not_auto_speak() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
@@ -97,7 +115,7 @@ def test_action_cards_do_not_advance_graph_before_runtime_completion() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
     run_body = re.search(
-        r"function actionGraphRun\(option\) \{(?P<body>.*?)\n\}",
+        r"function actionGraphRun\(option, card\) \{(?P<body>.*?)\n\}",
         control_js,
         flags=re.S,
     )
