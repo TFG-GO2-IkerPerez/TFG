@@ -2110,6 +2110,16 @@ class DialogueManager:
                 "que tarea hago",
                 "dame una tarea",
                 "sugiere una tarea",
+                "que me recomiendas",
+                "sugiereme",
+                "dame ideas",
+                "guiame",
+                "por donde empiezo",
+                "por donde empezar",
+                "ayudame a empezar",
+                "no se que pedir",
+                "no se que hacer",
+                "que puedo pedirte",
             )
         )
 
