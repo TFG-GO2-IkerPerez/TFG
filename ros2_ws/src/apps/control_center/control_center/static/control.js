@@ -1490,16 +1490,50 @@ function actionGraphLoadTrail() {
   }
 }
 
-const ACTION_KIND_GLYPH = {
-  branch: "›",
-  nav: "◎",
-  move: "↑",
-  arm: "⬢",
-  perception: "▣",
-  task: "◆",
-  query: "ℹ",
-  stop: "■",
+// Iconos SVG por kind: descriptores [tag, attrs] que se construyen con
+// createElementNS (sin innerHTML). Trazo que hereda el color del kind via
+// currentColor; mas consistentes entre sistemas que los glifos unicode.
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ACTION_KIND_ICONS = {
+  branch: [["path", { d: "M9 6l6 6-6 6" }]],
+  nav: [
+    ["circle", { cx: 12, cy: 12, r: 3 }],
+    ["path", { d: "M12 2v3M12 19v3M2 12h3M19 12h3" }],
+  ],
+  move: [["path", { d: "M12 19V5M6 11l6-6 6 6" }]],
+  arm: [["path", { d: "M12 3l8 4.5v9L12 21l-8-4.5v-9z" }]],
+  perception: [
+    ["path", { d: "M3 8h3l2-2h8l2 2h3v11H3z" }],
+    ["circle", { cx: 12, cy: 13, r: 3.2 }],
+  ],
+  task: [["path", { d: "M12 3l8 3v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" }]],
+  query: [
+    ["circle", { cx: 12, cy: 12, r: 9 }],
+    ["path", { d: "M12 11v5M12 8h.01" }],
+  ],
+  stop: [["rect", { x: 5, y: 5, width: 14, height: 14, rx: 2 }]],
 };
+
+function actionKindIcon(kind) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  Object.entries({
+    viewBox: "0 0 24 24",
+    width: "18",
+    height: "18",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  }).forEach(([attr, value]) => svg.setAttribute(attr, value));
+  (ACTION_KIND_ICONS[kind] || ACTION_KIND_ICONS.query).forEach(([tag, attrs]) => {
+    const el = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([attr, value]) => el.setAttribute(attr, String(value)));
+    svg.appendChild(el);
+  });
+  return svg;
+}
 const ACTION_MODE_LABELS = {
   IDLE: "En espera",
   SIMULATION: "Simulacion",
@@ -1604,7 +1638,7 @@ function buildActionCard(option) {
   const glyph = document.createElement("span");
   glyph.className = "mc-card-glyph";
   glyph.setAttribute("aria-hidden", "true");
-  glyph.textContent = ACTION_KIND_GLYPH[card.dataset.kind] || "•";
+  glyph.appendChild(actionKindIcon(card.dataset.kind));
   const body = document.createElement("span");
   body.className = "mc-card-body";
   const label = document.createElement("strong");
