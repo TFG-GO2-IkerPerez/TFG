@@ -268,8 +268,18 @@ INTERACTION_NODES: list[dict[str, Any]] = [
     {
         "id": "zonas",
         "label": "Ir a una zona",
-        "hint": "Elige el destino. El robot navegara y avisara al llegar.",
+        "hint": "Zonas de trabajo o puntos de transito. Elige un grupo.",
         "parent": "inicio",
+        "options": [
+            {"to": "zonas_trabajo", "label": "Zonas de trabajo", "recommended": True},
+            {"to": "zonas_transito", "label": "Transito y vuelta"},
+        ],
+    },
+    {
+        "id": "zonas_trabajo",
+        "label": "Zonas de trabajo",
+        "hint": "Destinos operativos. El robot navega y avisa al llegar.",
+        "parent": "zonas",
         "options": [
             {
                 "command": "robot, ve a la zona de inspeccion",
@@ -279,7 +289,19 @@ INTERACTION_NODES: list[dict[str, Any]] = [
             {"command": "robot, ve a la estacion de carga", "next": "en_zona"},
             {"command": "robot, ve a la zona segura", "next": "en_zona"},
             {"command": "robot, ve a la zona de vertido", "next": "en_zona"},
-            {"command": "robot, ve al laberinto", "next": "en_zona"},
+        ],
+    },
+    {
+        "id": "zonas_transito",
+        "label": "Transito y vuelta",
+        "hint": "Puntos de paso y regreso a la base.",
+        "parent": "zonas",
+        "options": [
+            {
+                "command": "robot, ve al laberinto",
+                "next": "en_zona",
+                "recommended": True,
+            },
             {"command": "robot, ve al punto 32", "next": "en_zona"},
             {"command": "robot, vuelve a casa", "next": "inicio"},
         ],
@@ -475,22 +497,29 @@ def _annotate_action(
     }
 
 
-def _node_has_allowed_action(
-    node_id: str, mode: str, policy: dict[str, Any] | None
-) -> bool:
+def _reachable_action_commands(
+    node_id: str, _seen: set[str] | None = None
+) -> list[str]:
+    """Comandos de accion alcanzables desde un nodo siguiendo ramas (sin ciclos).
+
+    Permite contar cuantas acciones cuelgan de una rama y decidir si atenuarla
+    (rama gris solo si NINGUNA de sus acciones, a cualquier profundidad, es posible
+    en el modo actual).
+    """
+    seen = set() if _seen is None else _seen
+    if node_id in seen:
+        return []
+    seen.add(node_id)
     node = _NODES_BY_ID.get(node_id)
     if not node:
-        return False
+        return []
+    commands: list[str] = []
     for option in node["options"]:
-        command = option.get("command")
-        if not command:
-            continue
-        allowed, _, _ = availability(
-            _ACTION_BY_COMMAND[command]["kind"], mode, policy=policy
-        )
-        if allowed:
-            return True
-    return False
+        if "to" in option:
+            commands.extend(_reachable_action_commands(option["to"], seen))
+        elif option.get("command"):
+            commands.append(option["command"])
+    return commands
 
 
 def _build_node(
@@ -500,18 +529,21 @@ def _build_node(
     for option in node["options"]:
         if "to" in option:
             target = option["to"]
+            reachable = _reachable_action_commands(target)
+            # Una rama se atenua solo si NINGUNA accion alcanzable (a cualquier
+            # profundidad) es posible en el modo actual.
+            allowed = any(
+                availability(_ACTION_BY_COMMAND[cmd]["kind"], mode, policy=policy)[0]
+                for cmd in reachable
+            )
             options.append(
                 {
                     "type": "branch",
                     "to": target,
                     "label": option["label"],
                     "recommended": bool(option.get("recommended")),
-                    # Una rama se atenua si ninguna de sus acciones esta permitida.
-                    "allowed": _node_has_allowed_action(target, mode, policy)
-                    or any(
-                        "to" in sub
-                        for sub in _NODES_BY_ID.get(target, {}).get("options", [])
-                    ),
+                    "allowed": allowed,
+                    "count": len(reachable),
                 }
             )
         else:
