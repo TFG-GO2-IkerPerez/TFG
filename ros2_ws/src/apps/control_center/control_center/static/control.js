@@ -342,15 +342,67 @@ let lastExecutedHriText = "";
 let lastHriPreviewText = "";
 let lastHriPreviewAt = 0;
 
-const HRI_SUGGESTION_PHRASES = {
-  report_status: "robot, estado",
-  stop: "robot para",
-  emergency_abort_to_safe_zone: "robot, aborta emergencia a zona segura",
-  take_snapshot: "robot, captura camara externa",
-  go_to_safe_zone: "robot, ve a la zona segura",
-  return_home: "robot, vuelve al origen",
-  ask_goal: "robot, ve a la zona de inspeccion",
+const HRI_SUGGESTION_ACTIONS = {
+  ask_goal: { label: "Nueva tarea", phrase: "robot, ve a la zona de inspeccion" },
+  new_task: { label: "Nueva tarea", phrase: "robot, recomiendame una tarea" },
+  report_status: { label: "Estado", phrase: "robot, estado" },
+  stop: { label: "Parar", phrase: "robot para" },
+  emergency_abort_to_safe_zone: {
+    label: "Abortar seguro",
+    phrase: "robot, aborta emergencia a zona segura",
+  },
+  cancel: { label: "Cancelar", phrase: "cancela" },
+  interrupt: { label: "Interrumpir", phrase: "robot para" },
+  take_snapshot: { label: "Foto", phrase: "robot, captura camara externa" },
+  go_to_safe_zone: { label: "Zona segura", phrase: "robot, ve a la zona segura" },
+  return_home: { label: "Volver", phrase: "robot, vuelve al origen" },
+  retry_safe: {
+    label: "Reintentar seguro",
+    phrase: "robot, vuelve a la zona segura",
+  },
+  safe_alternatives: {
+    label: "Alternativas seguras",
+    phrase: "robot, que alternativas seguras tengo",
+  },
+  arm_ready: { label: "Preparar brazo", phrase: "robot, sube el brazo" },
+  arm_stow: { label: "Recoger brazo", phrase: "robot, recoge el brazo" },
+  gripper_open: { label: "Abrir pinza", phrase: "robot, abre la pinza" },
+  gripper_close: { label: "Cerrar pinza", phrase: "robot, cierra la pinza" },
+  go_to_charging_station: {
+    label: "Estacion de carga",
+    phrase: "robot, ve a la estacion de carga",
+  },
+  inspect_hazard_zone: {
+    label: "Inspeccion",
+    phrase: "robot, ve a la zona de inspeccion",
+  },
+  patrol_hazardous_zones: {
+    label: "Patrulla",
+    phrase: "robot, patrulla las zonas peligrosas",
+  },
+  explore_environment: { label: "Explorar", phrase: "robot, explora el laboratorio" },
+  find_visual_target: {
+    label: "Buscar objeto",
+    phrase: "robot, acercate a la pelota naranja",
+  },
 };
+
+function resolveRuntimeSuggestion(raw) {
+  const id = String(raw || "").trim();
+  if (!id) {
+    return null;
+  }
+  const mapped = HRI_SUGGESTION_ACTIONS[id];
+  if (mapped) {
+    return { id, ...mapped, clickable: true };
+  }
+  return {
+    id,
+    label: formatToken(id),
+    phrase: "",
+    clickable: false,
+  };
+}
 
 function renderNextChips(actions) {
   if (!runtimeNextOptionsValue) {
@@ -359,18 +411,24 @@ function renderNextChips(actions) {
   runtimeNextOptionsValue.replaceChildren();
   let rendered = 0;
   (actions || []).slice(0, 4).forEach((name) => {
-    const phrase = HRI_SUGGESTION_PHRASES[String(name)];
-    if (!phrase) {
+    const suggestion = resolveRuntimeSuggestion(name);
+    if (!suggestion) {
       return;
     }
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.textContent = phrase;
-    chip.addEventListener("click", () => {
-      textCommand.value = phrase;
-      textCommand.focus();
-      recordingStatus.textContent = `Sugerencia cargada: "${phrase}". Previsualiza y confirma.`;
-    });
+    chip.textContent = suggestion.label;
+    chip.title = suggestion.phrase || "Sugerencia informativa del runtime";
+    if (suggestion.clickable) {
+      chip.addEventListener("click", () => {
+        textCommand.value = suggestion.phrase;
+        textCommand.focus();
+        recordingStatus.textContent = `Sugerencia cargada: "${suggestion.phrase}". Previsualiza y confirma.`;
+      });
+    } else {
+      chip.disabled = true;
+      chip.dataset.kind = "informative";
+    }
     runtimeNextOptionsValue.appendChild(chip);
     rendered += 1;
   });

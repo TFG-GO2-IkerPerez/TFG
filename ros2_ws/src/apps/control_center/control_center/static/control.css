@@ -1435,6 +1435,15 @@ h1 {
   background: rgba(120, 184, 164, 0.16);
 }
 
+.next-chips button[data-kind="informative"] {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.next-chips button[data-kind="informative"]:hover {
+  background: transparent;
+}
+
 .queue-list {
   margin: 8px 0 0;
   padding: 0;

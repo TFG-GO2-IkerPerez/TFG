@@ -24,9 +24,9 @@
 20. validar visualmente la **Brujula de Mision** en Ubuntu con el Centro abierto:
     pocas opciones por nodo, breadcrumbs, bloqueos plegados, foco accesible,
     parada roja y avance de contexto solo cuando el runtime emite `completed`,
-21. mapear `suggested_next_actions` a comandos concretos cuando el adaptador ROS
-    pueda emitir destino/objeto especifico; hasta entonces mantener esas
-    sugerencias como chips informativos y no como fuente de navegacion principal,
+21. enriquecer `suggested_next_actions` desde el adaptador ROS con destino/objeto
+    especifico cuando exista telemetria suficiente; el Centro ya resuelve ids
+    conocidos a frases cerradas y deja ids abstractos como chips informativos,
 22. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
 ## Bloque tecnico inmediato

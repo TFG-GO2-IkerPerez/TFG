@@ -106,3 +106,31 @@ def test_action_cards_do_not_advance_graph_before_runtime_completion() -> None:
     assert "actionGraphGoTo(option.next_node)" not in run_body.group("body")
     assert 'phase === "completed"' in control_js
     assert "actionGraphJumpTo(nextNode)" in control_js
+
+
+def test_runtime_suggested_next_actions_are_resolved_safely() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert "const HRI_SUGGESTION_ACTIONS" in control_js
+    assert "function resolveRuntimeSuggestion" in control_js
+    for suggestion_id in (
+        "new_task",
+        "retry_safe",
+        "safe_alternatives",
+        "emergency_abort_to_safe_zone",
+        "explore_environment",
+        "find_visual_target",
+    ):
+        assert suggestion_id in control_js
+
+    # Los ids conocidos se vuelven chips clicables con frase cerrada; los ids
+    # abstractos o futuros no desaparecen, pero quedan deshabilitados para no
+    # parecer ordenes ejecutables sin contrato.
+    assert "clickable: true" in control_js
+    assert "clickable: false" in control_js
+    assert 'chip.dataset.kind = "informative"' in control_js
+    assert (
+        'chip.title = suggestion.phrase || "Sugerencia informativa del runtime";'
+        in control_js
+    )
+    assert "HRI_SUGGESTION_PHRASES" not in control_js
