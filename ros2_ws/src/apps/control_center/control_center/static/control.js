@@ -1003,7 +1003,7 @@ function updateHriPreview(payload, dialogue = null) {
     : summarizeSafety(payload);
   commandResult.textContent = formatJson(dialogue ? { preview: payload, dialogue } : payload);
   if (dialogue?.spoken_response) {
-    setRobotResponse(dialogue.spoken_response, { speak: false });
+    setRobotResponse(dialogue.spoken_response, { speak: true });
   }
   if (dialogue?.blocked) {
     resetCandidate();
@@ -1076,12 +1076,40 @@ async function speakRobotResponse(text, force = false) {
         return;
       }
     } catch {
-      /* Piper unavailable: keep text visible without browser TTS fallback. */
+      /* Piper no disponible: caer al TTS del navegador (abajo). */
       robotSpeaking = false;
       updateRecordLabel();
     }
   }
-  robotResponse.title = "Piper no ha devuelto audio; respuesta solo en texto.";
+  // Fallback: voz del navegador (es-ES) si Piper no devolvio audio, para que el
+  // robot SIEMPRE se oiga cuando la voz esta activada.
+  browserSpeak(clean);
+}
+
+function browserSpeak(clean) {
+  if (!("speechSynthesis" in window)) {
+    robotResponse.title = "Sin TTS disponible; respuesta solo en texto.";
+    return;
+  }
+  try {
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = "es-ES";
+    robotSpeaking = true;
+    updateRecordLabel();
+    utterance.addEventListener("end", () => {
+      robotSpeaking = false;
+      updateRecordLabel();
+    });
+    utterance.addEventListener("error", () => {
+      robotSpeaking = false;
+      updateRecordLabel();
+    });
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    robotSpeaking = false;
+    updateRecordLabel();
+    robotResponse.title = "Sin TTS disponible; respuesta solo en texto.";
+  }
 }
 
 async function previewDialogue(text) {
