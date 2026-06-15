@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from control_center.action_catalog import (
     ACTION_GROUPS,
+    ACTION_TO_CONTINUATION,
     SAFETY_COMMANDS,
     all_commands,
     build_action_context,
@@ -122,6 +123,23 @@ def test_every_graph_command_lives_in_catalog() -> None:
 
 def test_safety_commands_are_in_catalog() -> None:
     assert set(SAFETY_COMMANDS) <= _CATALOG_COMMANDS
+
+
+def test_continuation_map_has_no_drift() -> None:
+    valid_actions = {action.value for action in CommandAction}
+    nodes = build_interaction_graph(
+        "SIMULATION", real_mode_policies=REAL_MODE_POLICIES
+    )["nodes"]
+    for action, node in ACTION_TO_CONTINUATION.items():
+        assert action in valid_actions, f"accion de runtime desconocida: {action}"
+        assert node in nodes, f"nodo de continuacion inexistente: {node}"
+
+
+def test_graph_exposes_continuations() -> None:
+    graph = build_interaction_graph("SIMULATION", real_mode_policies=REAL_MODE_POLICIES)
+    assert graph["continuations"]["go_to_pose"] == "en_zona"
+    assert graph["continuations"]["find_visual_target"] == "cerca_objeto"
+    assert graph["continuations"]["explore_environment"] == "en_tarea"
 
 
 # --------------------------------------------------------------------------- #

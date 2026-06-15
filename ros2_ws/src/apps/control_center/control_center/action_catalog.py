@@ -423,6 +423,34 @@ _NODES_BY_ID: dict[str, dict[str, Any]] = {
 }
 START_NODE = "inicio"
 
+# Mapa accion-de-runtime -> nodo de continuacion. Cuando una accion del robot
+# COMPLETA (telemetria real), el grafo abre el contexto siguiente, tanto si la
+# orden vino por voz como por la UI. Las claves son valores de
+# intent_parser.CommandAction (test anti-drift); los valores, ids de nodo.
+ACTION_TO_CONTINUATION: dict[str, str] = {
+    "go_to_pose": "en_zona",
+    "go_to_charging_station": "en_zona",
+    "inspect_hazard_zone": "en_zona",
+    "return_home": "inicio",
+    "find_visual_target": "cerca_objeto",
+    "approach_marker": "cerca_marca",
+    "inspect_marker": "cerca_marca",
+    "pick_marker_object": "cerca_marca",
+    "arm_ready": "brazo",
+    "arm_stow": "brazo",
+    "gripper_open": "brazo",
+    "gripper_close": "brazo",
+    "move_forward": "movimiento",
+    "move_backward": "movimiento",
+    "turn_left": "movimiento",
+    "turn_right": "movimiento",
+    "patrol_route": "en_tarea",
+    "patrol_hazardous_zones": "en_tarea",
+    "explore_environment": "en_tarea",
+    "emergency_abort_to_safe_zone": "detenido",
+    "stop": "detenido",
+}
+
 
 def _annotate_action(
     command: str,
@@ -524,6 +552,7 @@ def build_interaction_graph(
     return {
         "start": START_NODE,
         "emergency_node": "detenido",
+        "continuations": dict(ACTION_TO_CONTINUATION),
         "nodes": nodes,
         "safety": safety,
     }

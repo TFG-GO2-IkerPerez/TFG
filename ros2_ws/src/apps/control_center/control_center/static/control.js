@@ -1467,6 +1467,7 @@ const actionGraphEls = {
 let actionGraphCtx = null;
 let actionGraphTrail = ["inicio"];
 let actionGraphMode = null;
+let actionGraphConsolidateKey = "";
 
 const ACTION_KIND_GLYPH = {
   branch: "›",
@@ -1732,6 +1733,20 @@ function syncActionGraph(normalized) {
   if (busy && normalized.action && normalized.action !== "none") {
     const goal = normalized.goal_label ? ` -> ${normalized.goal_label}` : "";
     actionGraphEls.hint.textContent = `En ejecucion: ${formatToken(normalized.action)}${goal}`;
+  }
+  // Avance guiado por estado REAL: al completar una accion, el grafo abre su
+  // contexto de continuacion (vale para ordenes por voz y por la UI). Consolida
+  // hacia delante y solo una vez por accion.
+  if (phase === "completed") {
+    const continuations = actionGraphCtx.graph.continuations || {};
+    const nextNode = continuations[String(normalized.action || "").toLowerCase()];
+    const key = `${normalized.action_id || normalized.action || ""}:completed`;
+    if (nextNode && actionGraphNode(nextNode) && key !== actionGraphConsolidateKey) {
+      actionGraphConsolidateKey = key;
+      if (actionGraphCurrentId() !== nextNode) {
+        actionGraphJumpTo(nextNode);
+      }
+    }
   }
 }
 
