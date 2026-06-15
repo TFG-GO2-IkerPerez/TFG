@@ -609,9 +609,13 @@ h3 {
 
 .mc-card-glyph {
   flex: none;
-  font-size: 1.1rem;
-  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  margin-top: 1px;
   color: var(--accent);
+}
+.mc-card-glyph svg {
+  display: block;
 }
 .mc-card[data-kind="move"] .mc-card-glyph,
 .mc-card[data-kind="arm"] .mc-card-glyph {
