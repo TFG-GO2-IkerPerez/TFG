@@ -1463,11 +1463,32 @@ const actionGraphEls = {
   blockedOptions: document.getElementById("action-graph-blocked-options"),
   safety: document.getElementById("action-graph-safety"),
   catalog: document.getElementById("action-graph-catalog"),
+  live: document.getElementById("action-graph-live"),
 };
 let actionGraphCtx = null;
 let actionGraphTrail = ["inicio"];
 let actionGraphMode = null;
 let actionGraphConsolidateKey = "";
+let actionGraphRestored = false;
+const ACTION_GRAPH_TRAIL_KEY = "tfg-action-trail";
+
+function actionGraphSaveTrail() {
+  try {
+    sessionStorage.setItem(ACTION_GRAPH_TRAIL_KEY, JSON.stringify(actionGraphTrail));
+  } catch (error) {
+    /* sessionStorage no disponible: la guia sigue funcionando sin persistencia. */
+  }
+}
+
+function actionGraphLoadTrail() {
+  try {
+    const raw = sessionStorage.getItem(ACTION_GRAPH_TRAIL_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+  } catch (error) {
+    return [];
+  }
+}
 
 const ACTION_KIND_GLYPH = {
   branch: "›",
@@ -1504,6 +1525,13 @@ async function refreshActionGraph() {
     const ctx = await api("/api/control/action-context");
     actionGraphCtx = ctx;
     actionGraphMode = ctx.target_mode;
+    if (!actionGraphRestored) {
+      actionGraphRestored = true;
+      const saved = actionGraphLoadTrail();
+      if (saved.length && saved.every((id) => actionGraphNode(id))) {
+        actionGraphTrail = saved;
+      }
+    }
     if (!actionGraphNode(actionGraphCurrentId())) {
       actionGraphTrail = [ctx.graph.start];
     }
@@ -1715,6 +1743,18 @@ function renderActionGraph(animate = false) {
     actionGraphEls.safety.appendChild(buildActionCard({ ...option, type: "action" }));
   });
   renderActionGraphCatalog();
+  actionGraphSaveTrail();
+
+  if (animate) {
+    // Solo en navegacion del usuario: anuncia el contexto y enfoca la 1a opcion.
+    if (actionGraphEls.live) {
+      actionGraphEls.live.textContent = `Ahora en ${node.label}. ${node.hint}`;
+    }
+    const first = actionGraphEls.options.querySelector(".mc-card");
+    if (first) {
+      first.focus({ preventScroll: true });
+    }
+  }
 }
 
 function syncActionGraph(normalized) {
