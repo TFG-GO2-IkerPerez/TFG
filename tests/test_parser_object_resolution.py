@@ -1,0 +1,59 @@
+"""Tests offline: el parser resuelve objetos del mundo a sus coords REALES y
+entiende mas formas de pedir aproximarse/empujar (sinonimos -> misma accion)."""
+
+from __future__ import annotations
+
+from intent_parser import CommandAction, RuleIntentParser
+
+
+def _p(text: str):
+    return RuleIntentParser().parse(text)
+
+
+def test_push_orange_ball_routes_to_real_object() -> None:
+    c = _p("empuja la pelota naranja")
+    assert c.action == CommandAction.FIND_VISUAL_TARGET
+    assert c.parameters["target_name"] == "orange_ball"
+    assert c.parameters["x_m"] == -1.5
+    assert c.parameters["y_m"] == 2.35
+
+
+def test_approach_orange_ball_goes_to_real_coords() -> None:
+    c = _p("acercate a la pelota naranja")
+    assert c.action == CommandAction.FIND_VISUAL_TARGET
+    assert c.parameters["target_name"] == "orange_ball"
+    assert c.parameters["x_m"] == -1.5
+
+
+def test_approach_synonyms_all_reach_visual_target() -> None:
+    phrases = (
+        "aproximate a la pelota naranja",
+        "ve hacia la pelota naranja",
+        "dirigete a la pelota naranja",
+        "muevete hacia la pelota naranja",
+        "anda hacia la pelota naranja",
+    )
+    for phrase in phrases:
+        c = _p(phrase)
+        assert c.action == CommandAction.FIND_VISUAL_TARGET, phrase
+        assert c.parameters["target_name"] == "orange_ball", phrase
+
+
+def test_known_objects_use_real_world_coords() -> None:
+    bottle = _p("ve a la botella verde")
+    assert bottle.parameters["target_name"] == "green_bottle"
+    assert bottle.parameters["x_m"] == -1.95 and bottle.parameters["y_m"] == 1.2
+
+    box = _p("inspecciona la caja azul")
+    assert box.parameters["target_name"] == "blue_box"
+    assert box.parameters["x_m"] == 1.78
+
+    button = _p("acercate al boton rojo")
+    assert button.parameters["target_name"] == "red_button"
+    assert button.parameters["x_m"] == 2.25
+
+
+def test_unknown_object_keeps_generic_search_pose() -> None:
+    c = _p("busca el punto amarillo")
+    assert c.action == CommandAction.FIND_VISUAL_TARGET
+    assert c.parameters["x_m"] == 1.55 and c.parameters["y_m"] == 0.95

@@ -23,6 +23,19 @@ class RuleIntentParser:
         "cincuenta": 50.0,
     }
 
+    # Pose de aproximacion (approach_goal) de los objetos conocidos del mundo
+    # semantico de simulacion, indexada por (color, clase). INTERIM: idealmente la
+    # capa de ejecucion (sim runtime) resolveria target_name -> coords leyendo
+    # mock_hw/sim_catalog.py; aqui se embeben para que el objetivo visual vaya al
+    # sitio REAL del objeto (no a coordenadas genericas) sin acoplar core->mock.
+    # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
+    _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
+        ("orange", "ball"): (-1.5, 2.35, 90.0),
+        ("green", "bottle"): (-1.95, 1.2, 180.0),
+        ("blue", "box"): (1.78, 0.35, 0.0),
+        ("red", "button"): (2.25, -0.42, 0.0),
+    }
+
     def parse(self, text: str, source: str = "text") -> HighLevelCommand:
         normalized = self._normalize(text)
 
@@ -360,15 +373,32 @@ class RuleIntentParser:
             "vaso": "cup",
             "taza": "cup",
             "caja": "box",
+            "boton": "button",
         }
         task_words = (
             "busca",
             "encuentra",
             "localiza",
             "ve a",
+            "ve hacia",
             "vete a",
+            "vete hacia",
             "acercate",
+            "acerca a",
+            "aproximate",
+            "aproxima",
+            "dirigete",
+            "muevete hacia",
+            "anda a",
+            "anda hacia",
+            "desplazate",
+            "llega a",
+            "navega hacia",
             "inspecciona",
+            # "empuja/empujar" sobre un objeto: por ahora se enruta a aproximarse
+            # al objeto (el empuje fisico real es trabajo futuro del runtime).
+            "empuja",
+            "empujar",
         )
         if not any(word in normalized for word in task_words):
             return None
@@ -387,6 +417,10 @@ class RuleIntentParser:
         target_name = "_".join(
             item for item in (color, object_class or "target") if item
         )
+        # Coords del objeto REAL si lo conocemos; si no, pose generica de busqueda.
+        goal_x, goal_y, goal_yaw = self._SIM_OBJECT_APPROACH.get(
+            (color or "", object_class or ""), (1.55, 0.95, 90.0)
+        )
 
         return HighLevelCommand(
             raw_text=raw_text,
@@ -397,9 +431,9 @@ class RuleIntentParser:
                 "target_name": target_name,
                 "color": color,
                 "object_class": object_class,
-                "x_m": 1.55,
-                "y_m": 0.95,
-                "yaw_deg": 90.0,
+                "x_m": goal_x,
+                "y_m": goal_y,
+                "yaw_deg": goal_yaw,
             },
             confidence=0.85,
             source=source,

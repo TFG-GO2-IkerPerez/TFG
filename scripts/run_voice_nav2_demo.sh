@@ -149,6 +149,10 @@ export TFG_REPO_ROOT="$repo_root"
 export TFG_RELEASE_IMAGE="tfg/robot-release:local"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=1
 export VOICE_GATEWAY_ROS_SERVICE_NAME="/hri/submit_high_level_command"
+# Simulacion permisiva por defecto: en sim el robot actua sin confirmaciones ni
+# geofence estricto (seguro pero NO bloqueante). Desactivable con TFG_SIM_PERMISSIVE=0.
+# No afecta a hardware: HARDWARE_* ignora este flag (sus puertas siguen intactas).
+export TFG_SIM_PERMISSIVE="${TFG_SIM_PERMISSIVE:-1}"
 if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
     export VOICE_GATEWAY_TTS_BACKEND="piper"

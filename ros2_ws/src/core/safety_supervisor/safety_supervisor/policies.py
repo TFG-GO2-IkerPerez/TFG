@@ -13,6 +13,15 @@ DEFAULT_GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
     (-2.7, 2.85),
 )
 
+# Geofence amplio para simulacion permisiva: en sim queremos libertad (seguro pero
+# no bloqueante). Solo se usa cuando TFG_SIM_PERMISSIVE=1 y NO es hardware.
+PERMISSIVE_GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
+    (-50.0, -50.0),
+    (50.0, -50.0),
+    (50.0, 50.0),
+    (-50.0, 50.0),
+)
+
 HARDWARE_PROFILE_MODES = {
     "HARDWARE",
     "HARDWARE_SAFE_LAB",
@@ -97,7 +106,39 @@ class SafetySupervisor:
         self.real_micro_backward_m = float(real_micro_backward_m)
         self.real_micro_turn_deg = float(real_micro_turn_deg)
 
+        # Simulacion permisiva: seguro pero NO bloqueante. Solo aplica fuera de
+        # hardware y con TFG_SIM_PERMISSIVE=1. Ensancha limites/geofence y elimina
+        # las confirmaciones de lo que ya esta permitido (ver _relax_for_simulation).
+        # HARDWARE_* NUNCA entra aqui: sus puertas siguen intactas.
+        self.simulation_permissive = (
+            _env_flag("TFG_SIM_PERMISSIVE") and self.target_mode != "HARDWARE"
+        )
+        if self.simulation_permissive:
+            self.max_distance_m = max(self.max_distance_m, 50.0)
+            self.max_turn_deg = max(self.max_turn_deg, 3600.0)
+            self.max_nav_goal_distance_m = max(self.max_nav_goal_distance_m, 50.0)
+            self.geofence_polygon = PERMISSIVE_GEOFENCE_POLYGON
+
     def evaluate(self, command: HighLevelCommand) -> SafetyDecision:
+        decision = self._evaluate_core(command)
+        if self.simulation_permissive:
+            decision = self._relax_for_simulation(decision)
+        return decision
+
+    def _relax_for_simulation(self, decision: SafetyDecision) -> SafetyDecision:
+        # En sim permisivo, lo permitido NO exige confirmacion humana (fluidez).
+        # Lo bloqueado sigue bloqueado (UNKNOWN, parametros invalidos, parada de
+        # emergencia). HARDWARE_* nunca llega aqui.
+        if decision.allowed and decision.requires_confirmation:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=False,
+                safety_level="ok",
+                reason=(decision.reason or "") + " [sim permisivo: sin confirmacion]",
+            )
+        return decision
+
+    def _evaluate_core(self, command: HighLevelCommand) -> SafetyDecision:
         if command.action == CommandAction.UNKNOWN:
             return SafetyDecision(
                 allowed=False,
