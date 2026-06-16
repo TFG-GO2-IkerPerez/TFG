@@ -117,6 +117,13 @@ def _compact_label(value: object, *, max_lines: int = 2, max_chars: int = 8) -> 
     return "\n".join(compact) or "?"
 
 
+def _goal_float(value: object, fallback: object) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(fallback)
+
+
 class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     """Adapts the hardware-facing HRI contract to a visible TurtleBot/Nav2 simulator.
 
@@ -643,9 +650,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             fallback = self.stations["yellow_target"]
             self._send_nav_goal(
                 {
-                    "x_m": float(parameters.get("x_m", fallback["x_m"])),
-                    "y_m": float(parameters.get("y_m", fallback["y_m"])),
-                    "yaw_deg": float(parameters.get("yaw_deg", fallback["yaw_deg"])),
+                    "x_m": _goal_float(parameters.get("x_m"), fallback["x_m"]),
+                    "y_m": _goal_float(parameters.get("y_m"), fallback["y_m"]),
+                    "yaw_deg": _goal_float(
+                        parameters.get("yaw_deg"), fallback["yaw_deg"]
+                    ),
                     "label": target_name,
                     "short_label": _compact_label(target_name),
                 }

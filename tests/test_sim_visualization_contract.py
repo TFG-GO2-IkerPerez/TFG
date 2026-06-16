@@ -13,6 +13,7 @@ from mock_hw.sim_catalog import (
     scenario_visual_catalog,
 )
 from mock_hw.turtlebot_sim_adapter import RVIZ_LABEL_STYLES, _compact_label
+from mock_hw.turtlebot_sim_adapter import _goal_float
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RVIZ_PROFILES = (
@@ -154,8 +155,14 @@ def test_visual_target_goal_uses_parser_coords_not_station_fallback() -> None:
     # sitio equivocado. Debe usar las coords (x_m/y_m) que da el parser.
     block = _find_visual_target_block()
     assert "self.stations.get(target_name" not in block
-    assert 'parameters.get("x_m"' in block
-    assert 'parameters.get("y_m"' in block
+    assert '_goal_float(parameters.get("x_m")' in block
+    assert '_goal_float(parameters.get("y_m")' in block
+
+
+def test_visual_target_goal_float_falls_back_on_partial_payload() -> None:
+    assert _goal_float("1.25", 9.0) == 1.25
+    assert _goal_float(None, 9.0) == 9.0
+    assert _goal_float("bad", 9.0) == 9.0
 
 
 def test_parser_object_commands_resolve_to_real_catalog_approach_goal() -> None:
