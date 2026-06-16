@@ -79,6 +79,7 @@ Estado revisado el **2026-06-15**.
 - smoke `smoke_voice_nav2_motion.sh` para verificar voz/texto -> HRI -> ROS -> Gazebo mediante desplazamiento bidimensional medible en `/odom`,
 - smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
 - smoke `smoke_voice_nav2_action_catalog.sh` para auditar todas las acciones permitidas de `/api/action-contract`,
+- smoke `smoke_voice_nav2_object_goals.sh` para verificar que los objetos interactuables del grafo (`botella`, `pelota`, `caja`, `boton`) se traducen a metas Nav2 de observacion alcanzables y no a puntos de contacto bloqueados por inflation/collision monitor,
 - smoke `smoke_tfg_semantic_world.sh` para validar que los escenarios SDF y mapas semanticos se generan sin GUI,
 - smoke `smoke_voice_nav2_stress.sh` para verificar geofence, abort prioritario, saturacion de ordenes, objetivo encerrado, tipos ROS estandar y `rosbag2`,
 - preflight de TurtleBot3 endurecido: acepta `/odom` por publisher activo y `/cmd_vel` por subscriber activo para evitar falsos negativos de `ros2 topic echo` durante discovery DDS lento,
