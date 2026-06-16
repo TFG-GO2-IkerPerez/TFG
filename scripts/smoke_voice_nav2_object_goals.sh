@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+port="${VOICE_GATEWAY_PORT:-8000}"
+timeout_seconds="${TFG_OBJECT_GOAL_TIMEOUT_S:-180}"
+
+echo "[TFG] Smoke objetivos interactuables -> Nav2"
+echo "[TFG] Gateway: http://127.0.0.1:${port}"
+echo "[TFG] Timeout por objeto: ${timeout_seconds}s"
+
+curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
+
+VOICE_GATEWAY_PORT="$port" TIMEOUT_SECONDS="$timeout_seconds" python3 - <<'PY'
+import json
+import os
+import time
+import urllib.request
+
+base = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
+timeout_seconds = float(os.environ["TIMEOUT_SECONDS"])
+terminal = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
+commands = [
+    "robot, ve a la botella verde",
+    "robot, acercate a la pelota naranja",
+    "robot, inspecciona la caja azul",
+    "robot, acercate al boton rojo",
+]
+
+
+def request_json(path: str, payload: dict[str, object] | None = None) -> dict[str, object]:
+    if payload is None:
+        with urllib.request.urlopen(base + path, timeout=5) as response:
+            return json.loads(response.read().decode())
+    request = urllib.request.Request(
+        base + path,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode())
+
+
+def action_state() -> dict[str, object]:
+    return dict(request_json("/api/runtime/action-state").get("state") or {})
+
+
+for text in commands:
+    payload = {
+        "text": text,
+        "auto_confirm": True,
+        "allow_preempt": True,
+        "source": "smoke_voice_nav2_object_goals",
+    }
+    response = request_json("/api/text-command", payload)
+    command = dict(response.get("command") or {})
+    outcome = dict(response.get("outcome") or {})
+    print(
+        "[TFG] comando="
+        f"{text!r} action={command.get('action')} params={command.get('parameters')}"
+    )
+    if not outcome.get("executed"):
+        raise SystemExit(f"[FAIL] Gateway no ejecuto la orden: {response}")
+
+    deadline = time.monotonic() + timeout_seconds
+    last_phase = ""
+    final: dict[str, object] | None = None
+    while time.monotonic() < deadline:
+        state = action_state()
+        phase = str(state.get("phase") or "idle")
+        if phase != last_phase:
+            print(
+                "[TFG] "
+                f"phase={phase} action={state.get('action')} "
+                f"goal={state.get('goal_label')} msg={state.get('message')}"
+            )
+            last_phase = phase
+        if phase in terminal:
+            final = state
+            break
+        time.sleep(1.0)
+    if final is None:
+        raise SystemExit(f"[FAIL] Timeout esperando objetivo: {text}")
+    if final.get("phase") != "completed":
+        raise SystemExit(f"[FAIL] Objetivo no completo: {text} -> {final}")
+
+print("[PASS] Todos los objetos interactuables completaron con Nav2.")
+PY
