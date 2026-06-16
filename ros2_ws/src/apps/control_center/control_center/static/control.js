@@ -1532,6 +1532,7 @@ const actionGraphEls = {
   safety: document.getElementById("action-graph-safety"),
   catalog: document.getElementById("action-graph-catalog"),
   live: document.getElementById("action-graph-live"),
+  scenario: document.getElementById("action-graph-scenario"),
   confirm: document.getElementById("action-graph-confirm"),
   confirmText: document.getElementById("action-graph-confirm-text"),
   execute: document.getElementById("action-graph-execute"),
@@ -1614,6 +1615,13 @@ const ACTION_MODE_LABELS = {
   HARDWARE_MICRO_LAB: "Go2 micro",
   HARDWARE_MAPPED_LAB: "Go2 con mapa",
   HARDWARE_FULL_LAB: "Go2 completo",
+};
+const ACTION_SCENARIO_LABELS = {
+  lab_basic: "Basico",
+  lab_semantic: "Semantico",
+  lab_obstacles: "Obstaculos",
+  lab_interaction: "Interaccion",
+  lab_stress: "Stress",
 };
 
 function actionGraphCurrentId() {
@@ -1851,6 +1859,12 @@ function renderActionGraph(animate = false) {
   actionGraphEls.mode.textContent = ACTION_MODE_LABELS[mode] || formatToken(mode);
   actionGraphEls.mode.dataset.tone =
     mode === "SIMULATION" ? "ok" : mode === "IDLE" ? "" : "warn";
+  if (actionGraphEls.scenario) {
+    const scenario = actionGraphScenario;
+    const label = ACTION_SCENARIO_LABELS[scenario] || scenario;
+    actionGraphEls.scenario.textContent = label ? `Mapa: ${label}` : "Mapa";
+    actionGraphEls.scenario.hidden = !label;
+  }
   actionGraphEls.hereLabel.textContent = node.label;
   actionGraphEls.hint.textContent = node.hint;
   renderActionGraphTrail();
