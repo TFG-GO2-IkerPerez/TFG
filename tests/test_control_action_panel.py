@@ -23,6 +23,7 @@ def test_action_graph_panel_has_dynamic_containers() -> None:
     for marker in (
         'id="action-graph"',
         'id="action-graph-mode"',
+        'id="action-graph-scenario"',
         'id="action-graph-trail"',
         'id="action-graph-here-label"',
         'id="action-graph-hint"',
