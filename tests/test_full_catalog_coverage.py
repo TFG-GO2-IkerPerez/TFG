@@ -25,12 +25,12 @@ def _p(text: str):
 @pytest.mark.parametrize(
     "phrase, target, x, y",
     [
-        ("acercate a la pelota naranja", "orange_ball", -1.5, 2.35),
-        ("ve a la pelota naranja", "orange_ball", -1.5, 2.35),
-        ("busca la pelota naranja", "orange_ball", -1.5, 2.35),
-        ("dirigete a la botella verde", "green_bottle", -1.95, 1.2),
-        ("inspecciona la caja azul", "blue_box", 1.78, 0.35),
-        ("acercate al boton rojo", "red_button", 2.25, -0.42),
+        ("acercate a la pelota naranja", "orange_ball", -1.5, 1.95),
+        ("ve a la pelota naranja", "orange_ball", -1.5, 1.95),
+        ("busca la pelota naranja", "orange_ball", -1.5, 1.95),
+        ("dirigete a la botella verde", "green_bottle", -2.35, 0.45),
+        ("inspecciona la caja azul", "blue_box", 1.6, 0.95),
+        ("acercate al boton rojo", "red_button", 2.08, -1.02),
     ],
 )
 def test_objects_resolve_to_real_world_coords(

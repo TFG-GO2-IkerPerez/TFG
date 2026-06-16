@@ -10,6 +10,7 @@ from mock_hw.sim_catalog import (
     SCENARIOS,
     SEMANTIC_OBSTACLES,
     STATIONS,
+    point_inside_geofence,
     scenario_visual_catalog,
 )
 from mock_hw.turtlebot_sim_adapter import RVIZ_LABEL_STYLES, _compact_label
@@ -177,3 +178,47 @@ def test_parser_object_commands_resolve_to_real_catalog_approach_goal() -> None:
         params = parser.parse(command).parameters
         assert round(float(params["x_m"]), 2) == round(float(goal["x_m"]), 2), key
         assert round(float(params["y_m"]), 2) == round(float(goal["y_m"]), 2), key
+
+
+def _point_to_rect_clearance(
+    x_m: float, y_m: float, rect: dict[str, object], *, margin_m: float = 0.0
+) -> float:
+    rect_x = float(rect["x_m"])
+    rect_y = float(rect["y_m"])
+    half_x = float(rect["sx"]) / 2.0 + margin_m
+    half_y = float(rect["sy"]) / 2.0 + margin_m
+    dx = max(abs(x_m - rect_x) - half_x, 0.0)
+    dy = max(abs(y_m - rect_y) - half_y, 0.0)
+    return (dx**2 + dy**2) ** 0.5
+
+
+def test_interactable_approach_goals_keep_nav2_clearance() -> None:
+    # Las metas de "acercarse" son puntos de observacion, no puntos de contacto.
+    # Nav2 usa inflation_radius=0.55 y el collision monitor frena cerca del
+    # footprint frontal; si el goal queda a ~0.4 m del objeto, llega al objeto
+    # correcto pero termina en recovery/no-progress. Esta prueba fija un margen
+    # operativo conservador para los comandos del grafo manual y de voz.
+    min_object_clearance_m = 0.7
+    min_obstacle_clearance_m = 0.45
+
+    for key, item in INTERACTABLE_OBJECTS.items():
+        goal = item["approach_goal"]
+        goal_x = float(goal["x_m"])
+        goal_y = float(goal["y_m"])
+        object_x = float(item["x_m"])
+        object_y = float(item["y_m"])
+
+        assert point_inside_geofence(goal_x, goal_y), key
+        object_clearance = ((goal_x - object_x) ** 2 + (goal_y - object_y) ** 2) ** 0.5
+        assert object_clearance >= min_object_clearance_m, (
+            key,
+            object_clearance,
+        )
+
+        for obstacle in SEMANTIC_OBSTACLES:
+            clearance = _point_to_rect_clearance(goal_x, goal_y, obstacle)
+            assert clearance >= min_obstacle_clearance_m, (
+                key,
+                obstacle["short_label"],
+                clearance,
+            )

@@ -183,9 +183,9 @@
         0.31
       ],
       "approach_goal": {
-        "x_m": -1.95,
-        "y_m": 1.2,
-        "yaw_deg": 180.0
+        "x_m": -2.35,
+        "y_m": 0.45,
+        "yaw_deg": 90.0
       },
       "risk": "fragile_or_spillable",
       "color": [
@@ -210,7 +210,7 @@
       ],
       "approach_goal": {
         "x_m": -1.5,
-        "y_m": 2.35,
+        "y_m": 1.95,
         "yaw_deg": 90.0
       },
       "risk": "low_if_area_clear",
@@ -235,9 +235,9 @@
         0.24
       ],
       "approach_goal": {
-        "x_m": 1.78,
-        "y_m": 0.35,
-        "yaw_deg": 0.0
+        "x_m": 1.6,
+        "y_m": 0.95,
+        "yaw_deg": -35.0
       },
       "risk": "unknown_weight",
       "color": [
@@ -261,9 +261,9 @@
         0.46
       ],
       "approach_goal": {
-        "x_m": 2.25,
-        "y_m": -0.42,
-        "yaw_deg": 0.0
+        "x_m": 2.08,
+        "y_m": -1.02,
+        "yaw_deg": 42.0
       },
       "risk": "medium",
       "color": [
