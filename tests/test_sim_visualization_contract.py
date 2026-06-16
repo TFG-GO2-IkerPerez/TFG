@@ -135,3 +135,38 @@ def test_semantic_world_contains_portable_conversational_objects() -> None:
     assert expected == set(metadata["interactable_objects"])
     assert {f"interactable_{name}" for name in expected}.issubset(links)
     assert not root.findall(".//mesh")
+
+
+ADAPTER_SOURCE = (
+    REPO_ROOT / "ros2_ws/src/mocks/mock_hw/mock_hw/turtlebot_sim_adapter.py"
+).read_text(encoding="utf-8")
+
+
+def _find_visual_target_block() -> str:
+    start = ADAPTER_SOURCE.index('action == "find_visual_target"')
+    end = ADAPTER_SOURCE.index('action == "pick_marker_object"', start)
+    return ADAPTER_SOURCE[start:end]
+
+
+def test_visual_target_goal_uses_parser_coords_not_station_fallback() -> None:
+    # REGRESION: el objeto NO debe resolverse por nombre contra self.stations (zonas)
+    # -> caia siempre al fallback yellow_target y TODOS los objetos iban al mismo
+    # sitio equivocado. Debe usar las coords (x_m/y_m) que da el parser.
+    block = _find_visual_target_block()
+    assert "self.stations.get(target_name" not in block
+    assert 'parameters.get("x_m"' in block
+    assert 'parameters.get("y_m"' in block
+
+
+def test_parser_object_commands_resolve_to_real_catalog_approach_goal() -> None:
+    # Coherencia parser <-> sim_catalog: cada comando de objeto del grafo lleva al
+    # approach_goal real del objeto en el catalogo de simulacion.
+    from control_center.action_catalog import OBJECT_COMMANDS
+    from intent_parser import RuleIntentParser
+
+    parser = RuleIntentParser()
+    for key, command in OBJECT_COMMANDS.items():
+        goal = INTERACTABLE_OBJECTS[key]["approach_goal"]
+        params = parser.parse(command).parameters
+        assert round(float(params["x_m"]), 2) == round(float(goal["x_m"]), 2), key
+        assert round(float(params["y_m"]), 2) == round(float(goal["y_m"]), 2), key

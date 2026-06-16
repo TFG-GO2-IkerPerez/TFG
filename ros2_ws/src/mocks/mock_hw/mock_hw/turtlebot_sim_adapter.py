@@ -635,8 +635,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "target_name": target_name,
                 "color": color,
             }
+            # El objetivo lo resuelve el parser a las coordenadas reales del objeto
+            # (approach_goal de sim_catalog). NO buscar en self.stations por
+            # target_name: las claves de zona ("inspection_station"...) nunca
+            # coinciden con nombres de objeto ("green_bottle"...) y caian SIEMPRE al
+            # fallback yellow_target -> todos los objetos iban al mismo sitio.
+            fallback = self.stations["yellow_target"]
             self._send_nav_goal(
-                deepcopy(self.stations.get(target_name, self.stations["yellow_target"]))
+                {
+                    "x_m": float(parameters.get("x_m", fallback["x_m"])),
+                    "y_m": float(parameters.get("y_m", fallback["y_m"])),
+                    "yaw_deg": float(parameters.get("yaw_deg", fallback["yaw_deg"])),
+                    "label": target_name,
+                    "short_label": _compact_label(target_name),
+                }
             )
         elif action == "pick_marker_object":
             marker_id = str(parameters.get("marker_id", "23"))
