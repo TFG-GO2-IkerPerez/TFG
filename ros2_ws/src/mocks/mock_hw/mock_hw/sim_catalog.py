@@ -126,9 +126,9 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": -0.34,
         "label_dy": 0.28,
         "collision": (0.14, 0.14, 0.31),
-        # Aproximacion suroeste, fuera de keepout y con salida directa hacia la
-        # pelota por el lateral oeste.
-        "approach_goal": {"x_m": -2.55, "y_m": 0.45, "yaw_deg": 75.0},
+        # Aproximacion oeste conservadora: mantiene la botella visible sin dejar
+        # al robot pegado al objeto, para poder encadenar otra orden Nav2.
+        "approach_goal": {"x_m": -2.85, "y_m": 0.55, "yaw_deg": 55.0},
         "risk": "fragile_or_spillable",
         "color": (0.05, 0.58, 0.22),
     },

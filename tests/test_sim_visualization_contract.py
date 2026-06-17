@@ -269,3 +269,9 @@ def test_interactable_approach_goals_keep_nav2_clearance() -> None:
                 obstacle["short_label"],
                 clearance,
             )
+
+
+def test_turtlebot_adapter_has_nav_goal_timeout_guard() -> None:
+    assert 'declare_parameter("nav_goal_timeout_s"' in ADAPTER_SOURCE
+    assert "def _tick_nav_timeout" in ADAPTER_SOURCE
+    assert 'nav2_status="timeout"' in ADAPTER_SOURCE

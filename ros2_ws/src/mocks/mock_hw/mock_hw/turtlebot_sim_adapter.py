@@ -191,6 +191,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("max_angular_speed", 0.6)
         self.declare_parameter("geofence_margin_m", 0.08)
         self.declare_parameter("scenario", "lab_semantic")
+        self.declare_parameter("nav_goal_timeout_s", 150.0)
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
@@ -199,6 +200,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         self.geofence_margin_m = float(self.get_parameter("geofence_margin_m").value)
         self.scenario_name = str(self.get_parameter("scenario").value)
+        self.nav_goal_timeout_s = max(
+            30.0, float(self.get_parameter("nav_goal_timeout_s").value)
+        )
         if self.scenario_name not in SCENARIOS:
             raise ValueError(
                 f"Escenario no soportado: {self.scenario_name}. "
@@ -240,6 +244,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_dwell_until = 0.0
         self.nav_dwell_time_s = 0.0
         self.nav_route_name: str | None = None
+        self.nav_goal_deadline = 0.0
         self.recovery_active = False
         self.recovery_fallbacks: list[dict[str, object]] = []
         self.geofence_stop_engaged = False
@@ -977,6 +982,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _cancel_navigation(self, clear_workflow: bool = True) -> None:
         self.nav_generation += 1
         self.deferred_nav_goal = None
+        self.nav_goal_deadline = 0.0
         if self.active_nav_goal is not None:
             self.nav_cancel_pending = True
             self.active_nav_goal.cancel_goal_async()
@@ -1058,6 +1064,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _dispatch_nav_goal(self, goal: dict[str, object]) -> None:
         self.nav_generation += 1
         generation = self.nav_generation
+        self.nav_goal_deadline = time.monotonic() + self.nav_goal_timeout_s
         pose = PoseStamped()
         pose.header.frame_id = "map"
         pose.header.stamp = self.get_clock().now().to_msg()
@@ -1076,6 +1083,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             }
         )
         if not self.nav_client.wait_for_server(timeout_sec=2.0):
+            self.nav_goal_deadline = 0.0
             self.status["last_message"] = "Nav2 NavigateToPose no disponible."
             self._set_action_state("failed", self.status["last_message"], goal=goal)
             self.get_logger().warn(str(self.status["last_message"]))
@@ -1098,6 +1106,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             Exception
         ) as exc:  # noqa: BLE001 - ROS action futures surface middleware errors.
             self.nav_request_pending = False
+            self.nav_goal_deadline = 0.0
             self.status["mode"] = "nav_error"
             self.status["last_message"] = f"Error enviando objetivo a Nav2: {exc}"
             self._set_action_state("failed", self.status["last_message"])
@@ -1120,6 +1129,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         self.nav_request_pending = False
         if not goal_handle.accepted:
+            self.nav_goal_deadline = 0.0
             self.status["mode"] = "nav_rejected"
             self.status["last_message"] = "Nav2 rechazo el objetivo solicitado."
             self._set_action_state("failed", self.status["last_message"])
@@ -1145,12 +1155,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _goal_result_callback(self, future: Any, generation: int) -> None:
         if generation != self.nav_generation:
             self.nav_cancel_pending = False
+            self.nav_goal_deadline = 0.0
             if self.deferred_nav_goal is not None:
                 deferred_goal = self.deferred_nav_goal
                 self.deferred_nav_goal = None
                 self._dispatch_nav_goal(deferred_goal)
             return
         self.active_nav_goal = None
+        self.nav_goal_deadline = 0.0
         try:
             result = future.result()
             status = int(result.status)
@@ -1267,9 +1279,39 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _tick_workflow(self) -> None:
         self._tick_pending_execution_result()
+        self._tick_nav_timeout()
         if self.nav_dwell_until and time.monotonic() >= self.nav_dwell_until:
             self.nav_dwell_until = 0.0
             self._send_next_goal()
+
+    def _tick_nav_timeout(self) -> None:
+        if self.active_nav_goal is None or self.nav_goal_deadline <= 0.0:
+            return
+        if time.monotonic() <= self.nav_goal_deadline:
+            return
+        self.nav_goal_deadline = 0.0
+        self.nav_generation += 1
+        try:
+            self.active_nav_goal.cancel_goal_async()
+        except Exception as exc:  # noqa: BLE001 - DDS/action cancellation can fail.
+            self.get_logger().warn(f"No se pudo cancelar Nav2 tras timeout: {exc}")
+        self.active_nav_goal = None
+        self.nav_cancel_pending = False
+        self.nav_queue.clear()
+        self.pending_task = None
+        self._publish_zero_twist()
+        self.status["mode"] = "nav_timeout"
+        self.status["last_message"] = (
+            "Nav2 no confirmo avance suficiente dentro del tiempo de seguridad; "
+            "objetivo cancelado para liberar la consola HRI."
+        )
+        self._set_action_state(
+            "failed",
+            self.status["last_message"],
+            nav2_status="timeout",
+            suggested_next_actions=["report_status", "return_home", "new_task"],
+        )
+        self._publish_status()
 
     def _make_marker(
         self,

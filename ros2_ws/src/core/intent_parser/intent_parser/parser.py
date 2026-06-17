@@ -31,7 +31,7 @@ class RuleIntentParser:
     # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
     _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
         ("orange", "ball"): (-2.3, 2.15, 35.0),
-        ("green", "bottle"): (-2.55, 0.45, 75.0),
+        ("green", "bottle"): (-2.85, 0.55, 55.0),
         ("blue", "box"): (2.35, 1.3, 270.0),
         ("red", "button"): (2.55, 0.95, 270.0),
     }
