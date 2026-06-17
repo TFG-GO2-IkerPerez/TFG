@@ -184,6 +184,21 @@ def test_simulation_allows_everything_but_keeps_context() -> None:
     assert ctx["graph"]["start"] == "inicio"
 
 
+def test_safety_exit_trio_always_offered_in_every_scenario() -> None:
+    # El usuario NUNCA queda sin salida ni en estado de bloqueo: el trio
+    # estado/parar/aborto-a-zona-segura esta siempre presente y permitido en
+    # SIMULACION, en todos los mapas, y el nodo de parada 'detenido' existe.
+    expected = {"robot, estado", "robot para", "robot, aborta a zona segura"}
+    for scenario in SCENARIO_ENTITIES:
+        graph = build_interaction_graph(
+            "SIMULATION", scenario=scenario, real_mode_policies=REAL_MODE_POLICIES
+        )
+        safety_cmds = {s["command"] for s in graph["safety"]}
+        assert expected <= safety_cmds, scenario
+        assert all(s["allowed"] for s in graph["safety"]), scenario
+        assert "detenido" in graph["nodes"], scenario
+
+
 def test_safety_always_available_in_every_mode() -> None:
     for mode in ["IDLE", "SIMULATION", *REAL_MODE_POLICIES]:
         graph = build_interaction_graph(mode, real_mode_policies=REAL_MODE_POLICIES)
