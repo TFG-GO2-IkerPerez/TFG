@@ -30,7 +30,7 @@ def _p(text: str):
         ("busca la pelota naranja", "orange_ball", -1.5, 1.95),
         ("dirigete a la botella verde", "green_bottle", -2.35, 0.45),
         ("inspecciona la caja azul", "blue_box", 2.35, 1.3),
-        ("acercate al boton rojo", "red_button", 2.5, -1.25),
+        ("acercate al boton rojo", "red_button", 2.55, 0.95),
     ],
 )
 def test_objects_resolve_to_real_world_coords(

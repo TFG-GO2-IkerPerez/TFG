@@ -261,9 +261,9 @@
         0.46
       ],
       "approach_goal": {
-        "x_m": 2.5,
-        "y_m": -1.25,
-        "yaw_deg": 75.0
+        "x_m": 2.55,
+        "y_m": 0.95,
+        "yaw_deg": 270.0
       },
       "risk": "medium",
       "color": [
