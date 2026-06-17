@@ -80,8 +80,8 @@ def test_nav2_tuned_for_traversability_without_breaking_recovery() -> None:
     nav2 = NAV2.read_text(encoding="utf-8")
     assert nav2.count("inflation_radius: 0.38") == 2
     assert "tolerance: 0.7" in nav2
-    assert "movement_time_allowance: 20.0" in nav2
-    assert "required_movement_radius: 0.3" in nav2
+    assert "movement_time_allowance: 35.0" in nav2
+    assert "required_movement_radius: 0.12" in nav2
     # El recovery de Nav2 sigue configurado (no se ha desmantelado al tunear).
     assert "recovery" in nav2
 
