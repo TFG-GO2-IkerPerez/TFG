@@ -59,3 +59,17 @@ def test_unknown_object_keeps_generic_search_pose() -> None:
     c = _p("busca el punto amarillo")
     assert c.action == CommandAction.FIND_VISUAL_TARGET
     assert c.parameters["x_m"] == 1.55 and c.parameters["y_m"] == 0.95
+
+
+def test_object_without_color_resolves_to_its_only_catalog_instance() -> None:
+    # "la botella"/"la pelota"/"la caja" (sin color) -> su unico objeto del catalogo,
+    # a las MISMAS coords reales que la version con color (no al centro generico).
+    bottle = _p("ve a la botella")
+    assert bottle.action == CommandAction.FIND_VISUAL_TARGET
+    assert bottle.parameters["x_m"] == -2.35 and bottle.parameters["y_m"] == 0.45
+
+    ball = _p("acercate a la pelota")
+    assert ball.parameters["x_m"] == -1.5 and ball.parameters["y_m"] == 1.95
+
+    box = _p("inspecciona la caja")
+    assert box.parameters["x_m"] == 1.6 and box.parameters["y_m"] == 0.95
