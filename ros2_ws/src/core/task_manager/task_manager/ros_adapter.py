@@ -6,64 +6,66 @@ from intent_parser import CommandAction, HighLevelCommand
 
 from .manager import CommandOutcome
 
-# Confirmacion rica por accion ejecutada: en vez de "Ejecutado X sobre Y" (sosa y
-# repetida), el robot nombra la tarea hecha y sugiere proximos pasos coherentes.
-# Es la frase que el gateway habla y muestra para acciones inmediatas (no las
-# long-running, que confirman su final por el stream de eventos del runtime).
+# Confirmacion rica por accion aceptada: en vez de "Ejecutado X sobre Y" (sosa y
+# repetida), el robot nombra la tarea y sugiere proximos pasos coherentes. Para
+# acciones que terminan por action_state, este mensaje NO debe anunciar llegada:
+# solo confirma que la orden entro al runtime.
 EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
     CommandAction.MOVE_FORWARD: (
-        "Hecho: he avanzado en linea recta. Puedo seguir avanzando, girar o "
-        "quedarme donde estoy."
+        "Orden recibida: avanzo en linea recta con control por odometria. Te aviso "
+        "cuando el movimiento termine."
     ),
     CommandAction.MOVE_BACKWARD: (
-        "Hecho: he retrocedido con cuidado. Dime si quieres que gire, avance o "
-        "me detenga."
+        "Orden recibida: retrocedo con cuidado y distancia acotada. Te aviso al "
+        "quedar detenido."
     ),
     CommandAction.TURN_LEFT: (
-        "Listo: he girado a la izquierda. Puedo seguir orientandome, avanzar o parar."
+        "Orden recibida: giro a la izquierda con velocidad limitada. Te aviso "
+        "cuando termine de orientarme."
     ),
     CommandAction.TURN_RIGHT: (
-        "Listo: he girado a la derecha. Puedo seguir orientandome, avanzar o parar."
+        "Orden recibida: giro a la derecha con velocidad limitada. Te aviso "
+        "cuando termine de orientarme."
     ),
     CommandAction.GO_TO_POSE: (
-        "He llegado al punto indicado. Desde aqui puedo inspeccionar, sacar una "
-        "foto o ir a otro destino."
+        "Orden recibida: navego al punto indicado con Nav2. Te avisare cuando "
+        "llegue y entonces podras inspeccionar, sacar foto o elegir otro destino."
     ),
     CommandAction.RETURN_HOME: (
-        "Estoy de vuelta en la zona segura. Tarea lista; puedo esperar aqui o "
-        "empezar otra ruta."
+        "Orden recibida: vuelvo a la zona segura por una ruta viable. Te avisare "
+        "cuando quede en base."
     ),
     CommandAction.APPROACH_MARKER: (
-        "Me he acercado al marcador. Puedo inspeccionarlo, fotografiarlo o seguir "
-        "a otro objetivo."
+        "Orden recibida: me acerco al marcador indicado. Al llegar podre "
+        "inspeccionarlo, fotografiarlo o seguir a otro objetivo."
     ),
     CommandAction.FIND_VISUAL_TARGET: (
-        "Objetivo visual localizado y encarado. Puedo acercarme mas, sacarle una "
-        "foto o inspeccionarlo."
+        "Orden recibida: busco el objetivo visual y voy a su punto de observacion. "
+        "Te avisare cuando lo tenga encarado."
     ),
     CommandAction.PATROL_ROUTE: (
-        "Ruta de patrulla completada. Puedo repetirla, volver a la zona segura o "
-        "cambiar de tarea."
+        "Orden recibida: inicio la ruta de patrulla. Ire informando al completar "
+        "cada tramo y al terminar la ronda."
     ),
     CommandAction.PATROL_HAZARDOUS_ZONES: (
-        "Patrulla de zonas peligrosas terminada sin incidencias. Puedo repetir la "
-        "ronda o informar del estado."
+        "Orden recibida: inicio la ronda por zonas de riesgo con tiempos de espera "
+        "controlados y retorno seguro."
     ),
     CommandAction.EXPLORE_ENVIRONMENT: (
-        "Exploracion del entorno completada. Puedo volver a la zona segura, "
-        "patrullar o detallar lo que he visto."
+        "Orden recibida: comienzo la exploracion del entorno. Te avisare cuando "
+        "complete la ruta o si aparece un bloqueo."
     ),
     CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE: (
-        "Abortado a zona segura por una ruta despejada. El robot esta a salvo y "
-        "a la espera de nuevas ordenes."
+        "Emergencia recibida: cancelo la tarea activa, detengo movimiento y vuelvo "
+        "a zona segura por el repliegue disponible."
     ),
     CommandAction.INSPECT_HAZARD_ZONE: (
-        "Inspeccion de la zona de riesgo registrada. Puedo sacar mas fotos, volver "
-        "a la zona segura o continuar."
+        "Orden recibida: navego a la zona de riesgo para inspeccion mock. Te "
+        "avisare al llegar antes de proponer foto, retorno o continuacion."
     ),
     CommandAction.GO_TO_CHARGING_STATION: (
-        "He llegado a la estacion de carga. Puedo quedarme cargando o reanudar "
-        "tareas cuando quieras."
+        "Orden recibida: voy a la estacion de carga. Te avisare cuando quede "
+        "colocado en la zona de carga."
     ),
     CommandAction.STOP: (
         "Detenido. Dejo la tarea en estado seguro; puedo retomarla, informar del "

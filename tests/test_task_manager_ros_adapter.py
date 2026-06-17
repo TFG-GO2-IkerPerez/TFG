@@ -96,6 +96,40 @@ def test_executed_messages_cover_every_action_and_are_rich() -> None:
     assert len(distinct) >= len(EXECUTED_ACTION_MESSAGES) - 1
 
 
+def test_long_running_messages_do_not_claim_completion() -> None:
+    long_running_actions = {
+        CommandAction.MOVE_FORWARD,
+        CommandAction.MOVE_BACKWARD,
+        CommandAction.TURN_LEFT,
+        CommandAction.TURN_RIGHT,
+        CommandAction.GO_TO_POSE,
+        CommandAction.RETURN_HOME,
+        CommandAction.APPROACH_MARKER,
+        CommandAction.FIND_VISUAL_TARGET,
+        CommandAction.PATROL_ROUTE,
+        CommandAction.PATROL_HAZARDOUS_ZONES,
+        CommandAction.EXPLORE_ENVIRONMENT,
+        CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE,
+        CommandAction.INSPECT_HAZARD_ZONE,
+        CommandAction.GO_TO_CHARGING_STATION,
+    }
+    premature_terms = (
+        "he llegado",
+        "he avanzado",
+        "he retrocedido",
+        "ruta de patrulla completada",
+        "exploracion del entorno completada",
+        "inspeccion de la zona de riesgo registrada",
+        "estoy de vuelta",
+    )
+    for action in long_running_actions:
+        text = EXECUTED_ACTION_MESSAGES[action].lower()
+        assert any(
+            prefix in text for prefix in ("orden recibida", "emergencia recibida")
+        ), action
+        assert not any(term in text for term in premature_terms), (action, text)
+
+
 def test_unknown_action_falls_back_to_rich_generic_message() -> None:
     command = HighLevelCommand(
         raw_text="???",

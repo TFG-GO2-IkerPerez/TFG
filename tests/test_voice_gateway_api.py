@@ -1316,7 +1316,12 @@ def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
     assert payload["dialogue_handoff"]["candidate_consumed"] is True
     assert payload["execution"]["command"]["action"] == "move_forward"
     assert payload["execution"]["outcome"]["executed"] is True
-    assert payload["runtime_feedback"]["long_running"] is False
+    assert payload["runtime_feedback"]["long_running"] is True
+    assert payload["runtime_feedback"]["completion_requires_action_state"] is True
+    assert (
+        payload["runtime_feedback"]["initial_spoken_response"]
+        == "Orden enviada, estoy ejecutandola."
+    )
     assert payload["dialogue_state"]["last_outcome"] == "executed"
     assert payload["dialogue_state"]["last_candidate_command_text"] is None
 
