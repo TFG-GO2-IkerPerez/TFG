@@ -119,6 +119,53 @@ def _compact_label(value: object, *, max_lines: int = 2, max_chars: int = 8) -> 
     return "\n".join(compact) or "?"
 
 
+# Mensajes de finalizacion ricos por accion (sustituyen las frases sosas y repetidas):
+# cada uno informa de lo hecho y sugiere que mas se puede hacer. La voz de finalizacion
+# (control.js) y el timeline de la UI los muestran. Test antidrift en
+# tests/test_dialogue_completion_messages.py exige linea para cada accion ejecutable.
+ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
+    "take_snapshot": (
+        "Foto tomada y registrada sin moverme. Si quieres, inspecciono la zona, "
+        "me acerco a un objeto o sigo con otra tarea.",
+        ["report_status", "ask_goal"],
+    ),
+    "arm_ready": (
+        "Brazo D1 desplegado y listo para manipular. Puedo coger la botella, pulsar "
+        "el boton o, al terminar, replegarlo.",
+        ["report_status", "ask_goal"],
+    ),
+    "arm_stow": (
+        "Brazo D1 replegado y asegurado. Listo para navegar o empezar otra tarea.",
+        ["report_status", "ask_goal"],
+    ),
+    "gripper_open": (
+        "Pinza abierta. Puedo acercarme a un objeto y cogerlo, o cerrarla cuando "
+        "quieras.",
+        ["report_status"],
+    ),
+    "gripper_close": (
+        "Pinza cerrada con firmeza suave. Si sujetaba algo lo mantengo; abro la "
+        "pinza para soltarlo.",
+        ["report_status"],
+    ),
+    "push_object": (
+        "Empuje suave aplicado: la pelota se ha desplazado. Puedo volver a empujarla, "
+        "hacerle una foto o seguir con otro objetivo.",
+        ["report_status", "ask_goal"],
+    ),
+    "grasp_object": (
+        "Objeto sujetado con la pinza del brazo D1. Puedo llevarlo, soltarlo abriendo "
+        "la pinza o inspeccionarlo.",
+        ["report_status", "ask_goal"],
+    ),
+    "press_button": (
+        "Boton pulsado con el efector D1. Accion registrada; puedo repetir el pulsado "
+        "o seguir con otra tarea.",
+        ["report_status", "ask_goal"],
+    ),
+}
+
+
 def _goal_float(value: object, fallback: object) -> float:
     try:
         return float(value)
@@ -582,6 +629,19 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.pending_task = None
         self._set_action_state("blocked", self.status["last_message"], action=action)
 
+    def _complete_action(self, action: str, *, default: str | None = None) -> None:
+        """Cierra una accion con mensaje rico + sugerencias (voz/timeline no sosos)."""
+        template, suggestions = ACTION_COMPLETION.get(
+            action, (default or f"Accion {action} completada.", ["report_status"])
+        )
+        self.status["last_message"] = template
+        self._set_action_state(
+            "completed",
+            template,
+            action=action,
+            suggested_next_actions=list(suggestions),
+        )
+
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
         action = command.action
@@ -742,25 +802,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             key = "external_snapshots" if camera == "external" else "front_snapshots"
             self.vision_state[key] = int(self.vision_state[key]) + 1
             self.vision_state["mode"] = f"snapshot_{camera}"
-            self.status["last_message"] = f"Captura mock registrada: camara {camera}."
-            self._set_action_state("completed", self.status["last_message"])
+            self._complete_action(action)
         elif action == "arm_ready":
             self.arm_state["pose"] = "ready"
-            self.status["last_message"] = "Brazo D1 mock situado en pose preparada."
-            self._set_action_state("completed", self.status["last_message"])
+            self._complete_action(action)
         elif action == "arm_stow":
             self.arm_state["pose"] = "stowed"
-            self.status["last_message"] = "Brazo D1 mock replegado."
-            self._set_action_state("completed", self.status["last_message"])
+            self._complete_action(action)
         elif action == "gripper_open":
             self.arm_state["gripper"] = "open"
             self.arm_state["held_object"] = None
-            self.status["last_message"] = "Pinza mock abierta."
-            self._set_action_state("completed", self.status["last_message"])
+            self._complete_action(action)
         elif action == "gripper_close":
             self.arm_state["gripper"] = "closed"
-            self.status["last_message"] = "Pinza mock cerrada."
-            self._set_action_state("completed", self.status["last_message"])
+            self._complete_action(action)
         elif action in {"inspect", "status", "report_status"}:
             self.status["last_message"] = (
                 f"Accion {action} registrada; estado publicado en /tfg/sim_demo/status."
