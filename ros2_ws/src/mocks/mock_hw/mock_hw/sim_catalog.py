@@ -154,7 +154,11 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": 0.3,
         "label_dy": 0.24,
         "collision": (0.26, 0.22, 0.24),
-        "approach_goal": {"x_m": 1.6, "y_m": 0.95, "yaw_deg": -35.0},
+        # Aproximacion al SUR de la caja (objeto en 2.18,0.35), mirando al norte.
+        # ~0.85 m de clearance al objeto, lejos del obstaculo PASO-S (x<=1.53) y SIN
+        # colapsar sobre yellow_target (1.55,0.95): antes (1.6,0.95) caia encima de
+        # la zona amarilla y el robot acababa lejos de la caja.
+        "approach_goal": {"x_m": 2.18, "y_m": -0.5, "yaw_deg": 90.0},
         "risk": "unknown_weight",
         "color": (0.08, 0.48, 0.95),
     },
@@ -178,6 +182,8 @@ MARKER_GOALS: dict[str, dict[str, Any]] = {
     "23": {"x_m": 1.0, "y_m": 1.55, "yaw_deg": 90.0, "marker_id": "23"},
     "1": {"x_m": -0.4, "y_m": 0.85, "yaw_deg": 90.0, "marker_id": "1"},
     "5": {"x_m": 1.55, "y_m": -1.25, "yaw_deg": 180.0, "marker_id": "5"},
+    "7": {"x_m": -0.95, "y_m": -1.2, "yaw_deg": 180.0, "marker_id": "7"},
+    "31": {"x_m": 0.25, "y_m": -2.2, "yaw_deg": 90.0, "marker_id": "31"},
     "32": {"x_m": -1.05, "y_m": 1.85, "yaw_deg": 45.0, "marker_id": "32"},
     "40": {"x_m": 1.34, "y_m": 0.84, "yaw_deg": 90.0, "marker_id": "40"},
 }
