@@ -128,7 +128,7 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "collision": (0.14, 0.14, 0.31),
         # Aproximacion oeste conservadora: mantiene la botella visible sin dejar
         # al robot pegado al objeto, para poder encadenar otra orden Nav2.
-        "approach_goal": {"x_m": -2.85, "y_m": 0.55, "yaw_deg": 55.0},
+        "approach_goal": {"x_m": -3.05, "y_m": 0.55, "yaw_deg": 55.0},
         "risk": "fragile_or_spillable",
         "color": (0.05, 0.58, 0.22),
     },
@@ -136,15 +136,15 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label": "Pelota naranja - empuje suave",
         "short_label": "BALL\nEMPUJE",
         "object_class": "ball",
-        "x_m": -1.5,
-        "y_m": 2.75,
+        "x_m": -2.05,
+        "y_m": 2.65,
         "yaw_deg": 0.0,
         "label_dx": -0.28,
         "label_dy": 0.28,
         "collision": (0.2, 0.2, 0.2),
-        # Aproximacion oeste despejada: evita la caja baja izquierda y no cae
-        # sobre checkpoint_32 al venir desde la botella.
-        "approach_goal": {"x_m": -2.3, "y_m": 2.15, "yaw_deg": 35.0},
+        # Aproximacion oeste despejada: evita cruzar entre botella/checkpoint_32
+        # cuando la orden llega encadenada despues de inspeccionar la botella.
+        "approach_goal": {"x_m": -2.95, "y_m": 2.05, "yaw_deg": 30.0},
         "risk": "low_if_area_clear",
         "color": (1.0, 0.28, 0.02),
     },
