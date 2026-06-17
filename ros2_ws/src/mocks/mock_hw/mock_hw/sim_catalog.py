@@ -140,7 +140,9 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": -0.28,
         "label_dy": 0.28,
         "collision": (0.2, 0.2, 0.2),
-        "approach_goal": {"x_m": -1.5, "y_m": 1.95, "yaw_deg": 90.0},
+        # Aproximacion oeste despejada: evita la caja baja izquierda y no cae
+        # sobre checkpoint_32 al venir desde la botella.
+        "approach_goal": {"x_m": -2.3, "y_m": 2.15, "yaw_deg": 35.0},
         "risk": "low_if_area_clear",
         "color": (1.0, 0.28, 0.02),
     },

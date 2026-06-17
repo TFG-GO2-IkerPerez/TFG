@@ -209,9 +209,9 @@
         0.2
       ],
       "approach_goal": {
-        "x_m": -1.5,
-        "y_m": 1.95,
-        "yaw_deg": 90.0
+        "x_m": -2.3,
+        "y_m": 2.15,
+        "yaw_deg": 35.0
       },
       "risk": "low_if_area_clear",
       "color": [
