@@ -6,6 +6,7 @@ from task_manager import (
     dump_execution,
     dump_parameters,
 )
+from task_manager.ros_adapter import EXECUTED_ACTION_MESSAGES
 
 
 def test_dump_parameters_returns_stable_json() -> None:
@@ -73,7 +74,81 @@ def test_build_outcome_message_covers_confirmation_and_execution() -> None:
     )
 
     assert "confirmacion" in build_outcome_message(command, confirm_outcome).lower()
-    assert (
-        build_outcome_message(command, executed_outcome)
-        == "Ejecutado gripper_open sobre arm."
+    # La confirmacion de ejecucion ya no es la frase sosa "Ejecutado X sobre Y":
+    # nombra la tarea hecha y ofrece continuacion (queja del usuario en pruebas).
+    executed_message = build_outcome_message(command, executed_outcome)
+    assert executed_message == EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN]
+    assert "sobre arm" not in executed_message
+    assert "pinza" in executed_message.lower()
+
+
+def test_executed_messages_cover_every_action_and_are_rich() -> None:
+    # Anti-deriva: toda accion ejecutable (no UNKNOWN) tiene confirmacion rica.
+    for action in CommandAction:
+        if action is CommandAction.UNKNOWN:
+            continue
+        assert action in EXECUTED_ACTION_MESSAGES, action
+    for action, text in EXECUTED_ACTION_MESSAGES.items():
+        assert len(text) >= 40, action
+        assert "sobre" not in text or "." in text  # no es el patron plano X sobre Y
+    # Variadas: no se reutiliza la misma frase salvo el par status/report_status.
+    distinct = set(EXECUTED_ACTION_MESSAGES.values())
+    assert len(distinct) >= len(EXECUTED_ACTION_MESSAGES) - 1
+
+
+def test_long_running_messages_do_not_claim_completion() -> None:
+    long_running_actions = {
+        CommandAction.MOVE_FORWARD,
+        CommandAction.MOVE_BACKWARD,
+        CommandAction.TURN_LEFT,
+        CommandAction.TURN_RIGHT,
+        CommandAction.GO_TO_POSE,
+        CommandAction.RETURN_HOME,
+        CommandAction.APPROACH_MARKER,
+        CommandAction.FIND_VISUAL_TARGET,
+        CommandAction.PATROL_ROUTE,
+        CommandAction.PATROL_HAZARDOUS_ZONES,
+        CommandAction.EXPLORE_ENVIRONMENT,
+        CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE,
+        CommandAction.INSPECT_HAZARD_ZONE,
+        CommandAction.GO_TO_CHARGING_STATION,
+    }
+    premature_terms = (
+        "he llegado",
+        "he avanzado",
+        "he retrocedido",
+        "ruta de patrulla completada",
+        "exploracion del entorno completada",
+        "inspeccion de la zona de riesgo registrada",
+        "estoy de vuelta",
     )
+    for action in long_running_actions:
+        text = EXECUTED_ACTION_MESSAGES[action].lower()
+        assert any(
+            prefix in text for prefix in ("orden recibida", "emergencia recibida")
+        ), action
+        assert not any(term in text for term in premature_terms), (action, text)
+
+
+def test_unknown_action_falls_back_to_rich_generic_message() -> None:
+    command = HighLevelCommand(
+        raw_text="???",
+        normalized_text="???",
+        action=CommandAction.UNKNOWN,
+        target=CommandTarget.UNKNOWN,
+        parameters={},
+        confidence=0.0,
+        source="test",
+    )
+    executed_outcome = CommandOutcome(
+        accepted=True,
+        executed=True,
+        requires_confirmation=False,
+        state_before="idle",
+        state_after="idle",
+        safety=SafetyDecision(allowed=True),
+        execution={"ok": True},
+    )
+    message = build_outcome_message(command, executed_outcome)
+    assert "Hecho" in message
+    assert "siguiente tarea" in message

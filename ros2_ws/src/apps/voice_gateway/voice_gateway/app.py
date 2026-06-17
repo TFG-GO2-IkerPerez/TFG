@@ -1407,6 +1407,10 @@ def _request_confirmation_count(
 
 
 LONG_RUNNING_RUNTIME_ACTIONS = {
+    "move_forward",
+    "move_backward",
+    "turn_left",
+    "turn_right",
     "go_to_pose",
     "return_home",
     "approach_marker",
