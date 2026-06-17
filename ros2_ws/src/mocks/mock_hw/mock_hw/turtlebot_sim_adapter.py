@@ -521,6 +521,29 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.geofence_stop_engaged = False
             self.status.pop("geofence_warning", None)
 
+    def _resolve_marker_goal(
+        self, parameters: dict[str, object]
+    ) -> tuple[dict[str, object] | None, str]:
+        """Resuelve el goal de un marcador ArUco. Devuelve (goal|None, marker_id).
+
+        Sin marker_id explicito ('el marcador') -> marcador de inspeccion 23 por
+        defecto. Con un id ESPECIFICO que no tiene goal navegable -> None (se rechaza,
+        en vez de ir silenciosamente a la marca 23 como hacia antes).
+        """
+        raw = parameters.get("marker_id")
+        marker_id = "23" if raw is None else str(raw)
+        goal = self.marker_goals.get(marker_id)
+        return (deepcopy(goal) if goal is not None else None), marker_id
+
+    def _reject_unknown_marker(self, marker_id: str, action: str) -> None:
+        known = ", ".join(sorted(self.marker_goals))
+        self.status["last_message"] = (
+            f"Marcador {marker_id} sin goal de navegacion (conocidos: {known})."
+        )
+        self.nav_queue.clear()
+        self.pending_task = None
+        self._set_action_state("blocked", self.status["last_message"], action=action)
+
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
         action = command.action
@@ -606,24 +629,26 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             )
             self._send_next_goal()
         elif action == "approach_marker":
-            marker_id = str(parameters.get("marker_id", "23"))
+            goal, marker_id = self._resolve_marker_goal(parameters)
+            if goal is None:
+                self._reject_unknown_marker(marker_id, action)
+                return
             self.nav_queue.clear()
             self.pending_task = None
             self.vision_state["detected_marker"] = marker_id
             self.vision_state["mode"] = "aruco_mock_detected"
-            self._send_nav_goal(
-                deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
-            )
+            self._send_nav_goal(goal)
         elif action == "inspect_marker":
-            marker_id = str(parameters.get("marker_id", "23"))
+            goal, marker_id = self._resolve_marker_goal(parameters)
+            if goal is None:
+                self._reject_unknown_marker(marker_id, action)
+                return
             self.nav_queue.clear()
             self.vision_state["detected_marker"] = marker_id
             self.vision_state["mode"] = "inspection_requested"
             self.arm_state["pose"] = "ready"
             self.pending_task = {"action": action, "marker_id": marker_id}
-            self._send_nav_goal(
-                deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
-            )
+            self._send_nav_goal(goal)
         elif action == "inspect_hazard_zone":
             self.nav_queue.clear()
             self.vision_state["mode"] = "hazard_inspection_requested"
@@ -660,16 +685,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 }
             )
         elif action == "pick_marker_object":
-            marker_id = str(parameters.get("marker_id", "23"))
+            goal, marker_id = self._resolve_marker_goal(parameters)
+            if goal is None:
+                self._reject_unknown_marker(marker_id, action)
+                return
             self.nav_queue.clear()
             self.vision_state["detected_marker"] = marker_id
             self.vision_state["mode"] = "pick_requested"
             self.arm_state["pose"] = "ready"
             self.arm_state["gripper"] = "open"
             self.pending_task = {"action": action, "marker_id": marker_id}
-            self._send_nav_goal(
-                deepcopy(self.marker_goals.get(marker_id, self.marker_goals["23"]))
-            )
+            self._send_nav_goal(goal)
         elif action == "take_snapshot":
             camera = str(parameters.get("camera", "front"))
             self.last_snapshot_camera = camera

@@ -4,9 +4,12 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import math
+
 import pytest
 from mock_hw.sim_catalog import (
     INTERACTABLE_OBJECTS,
+    MARKER_GOALS,
     SCENARIOS,
     SEMANTIC_OBSTACLES,
     STATIONS,
@@ -178,6 +181,33 @@ def test_parser_object_commands_resolve_to_real_catalog_approach_goal() -> None:
         params = parser.parse(command).parameters
         assert round(float(params["x_m"]), 2) == round(float(goal["x_m"]), 2), key
         assert round(float(params["y_m"]), 2) == round(float(goal["y_m"]), 2), key
+
+
+def test_object_approach_goals_do_not_collapse_onto_stations() -> None:
+    # Regresion del bug box_blue(1.6,0.95) montado sobre yellow_target(1.55,0.95): el
+    # punto de aproximacion de un objeto no puede caer encima de otra zona/objetivo
+    # semantico, o "ir al objeto X" deja al robot sobre la zona Y.
+    for okey, obj in INTERACTABLE_OBJECTS.items():
+        ap = obj["approach_goal"]
+        for skey, station in STATIONS.items():
+            dist = math.hypot(ap["x_m"] - station["x_m"], ap["y_m"] - station["y_m"])
+            assert dist >= 0.25, (okey, skey, round(dist, 3))
+
+
+def test_every_station_marker_has_navigable_goal() -> None:
+    # Sin marcadores huerfanos: cada marker_id declarado en una estacion tiene goal
+    # en MARKER_GOALS, para que "acercate al marcador N" nunca caiga al marcador 23.
+    declared = {s["marker_id"] for s in STATIONS.values() if "marker_id" in s}
+    orphan = declared - set(MARKER_GOALS)
+    assert orphan == set(), orphan
+
+
+def test_marker_actions_reject_unknown_ids_without_silent_fallback() -> None:
+    # El adaptador debe RECHAZAR un id desconocido, no ir silenciosamente al 23.
+    src = ADAPTER_SOURCE
+    assert 'self.marker_goals["23"]' not in src
+    assert "_reject_unknown_marker" in src
+    assert "_resolve_marker_goal" in src
 
 
 def test_parser_zone_commands_resolve_to_real_catalog_station_coords() -> None:

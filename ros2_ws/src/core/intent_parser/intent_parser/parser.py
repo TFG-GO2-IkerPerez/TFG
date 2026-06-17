@@ -32,7 +32,7 @@ class RuleIntentParser:
     _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
         ("orange", "ball"): (-1.5, 1.95, 90.0),
         ("green", "bottle"): (-2.35, 0.45, 90.0),
-        ("blue", "box"): (1.6, 0.95, -35.0),
+        ("blue", "box"): (2.18, -0.5, 90.0),
         ("red", "button"): (2.08, -1.02, 42.0),
     }
 
