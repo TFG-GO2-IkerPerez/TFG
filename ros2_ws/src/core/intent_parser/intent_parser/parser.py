@@ -344,6 +344,28 @@ class RuleIntentParser:
             matched_rule="explore_environment",
         )
 
+    def _resolve_visual_goal(
+        self, color: str | None, object_class: str | None
+    ) -> tuple[float, float, float]:
+        """Coordenadas de aproximacion de un objetivo visual.
+
+        Prioridad: (1) coincidencia exacta color+clase; (2) si la clase tiene un unico
+        objeto en el catalogo, ese ("la botella" -> botella verde, aunque no se diga el
+        color); (3) pose generica de busqueda visual (no se conoce el objeto).
+        """
+        exact = self._SIM_OBJECT_APPROACH.get((color or "", object_class or ""))
+        if exact is not None:
+            return exact
+        if object_class:
+            matches = [
+                coords
+                for (_color, cls), coords in self._SIM_OBJECT_APPROACH.items()
+                if cls == object_class
+            ]
+            if len(matches) == 1:
+                return matches[0]
+        return (1.55, 0.95, 90.0)
+
     def _parse_visual_target(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
@@ -417,10 +439,9 @@ class RuleIntentParser:
         target_name = "_".join(
             item for item in (color, object_class or "target") if item
         )
-        # Coords del objeto REAL si lo conocemos; si no, pose generica de busqueda.
-        goal_x, goal_y, goal_yaw = self._SIM_OBJECT_APPROACH.get(
-            (color or "", object_class or ""), (1.55, 0.95, 90.0)
-        )
+        # Coords del objeto REAL: exacto (color,clase); si no, el unico objeto de esa
+        # clase ("la botella" -> botella verde); si no, pose generica de busqueda.
+        goal_x, goal_y, goal_yaw = self._resolve_visual_goal(color, object_class)
 
         return HighLevelCommand(
             raw_text=raw_text,
