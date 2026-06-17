@@ -56,7 +56,8 @@ for text in commands:
     outcome = dict(response.get("outcome") or {})
     print(
         "[TFG] comando="
-        f"{text!r} action={command.get('action')} params={command.get('parameters')}"
+        f"{text!r} action={command.get('action')} params={command.get('parameters')}",
+        flush=True,
     )
     if not outcome.get("executed"):
         raise SystemExit(f"[FAIL] Gateway no ejecuto la orden: {response}")
@@ -71,7 +72,8 @@ for text in commands:
             print(
                 "[TFG] "
                 f"phase={phase} action={state.get('action')} "
-                f"goal={state.get('goal_label')} msg={state.get('message')}"
+                f"goal={state.get('goal_label')} msg={state.get('message')}",
+                flush=True,
             )
             last_phase = phase
         if phase in terminal:
@@ -83,5 +85,5 @@ for text in commands:
     if final.get("phase") != "completed":
         raise SystemExit(f"[FAIL] Objetivo no completo: {text} -> {final}")
 
-print("[PASS] Todos los objetos interactuables completaron con Nav2.")
+print("[PASS] Todos los objetos interactuables completaron con Nav2.", flush=True)
 PY

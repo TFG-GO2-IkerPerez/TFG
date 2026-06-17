@@ -154,11 +154,10 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": 0.3,
         "label_dy": 0.24,
         "collision": (0.26, 0.22, 0.24),
-        # Aproximacion al SUR de la caja (objeto en 2.18,0.35), mirando al norte.
-        # ~0.85 m de clearance al objeto, lejos del obstaculo PASO-S (x<=1.53) y SIN
-        # colapsar sobre yellow_target (1.55,0.95): antes (1.6,0.95) caia encima de
-        # la zona amarilla y el robot acababa lejos de la caja.
-        "approach_goal": {"x_m": 2.18, "y_m": -0.5, "yaw_deg": 90.0},
+        # Aproximacion al sur-suroeste de la caja, mirando al norte. El punto
+        # mantiene margen frente a la inflation del boton rojo y evita el
+        # colapso historico sobre yellow_target (1.55, 0.95).
+        "approach_goal": {"x_m": 2.05, "y_m": -0.9, "yaw_deg": 90.0},
         "risk": "unknown_weight",
         "color": (0.08, 0.48, 0.95),
     },
