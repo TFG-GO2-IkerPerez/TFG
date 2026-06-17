@@ -11,6 +11,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from mock_hw.sim_catalog import (
+    SAFE_ZONE_FALLBACKS,
+    SEMANTIC_OBSTACLES,
+    next_recovery_goal,
+    point_inside_geofence,
+)
+
 REPO = Path(__file__).resolve().parents[1]
 SDF = REPO / "config" / "gazebo" / "waffle_tfg.model"
 MONITOR = REPO / "config" / "nav2" / "collision_monitor_tfg.yaml"
@@ -65,6 +72,48 @@ def test_launcher_wires_and_waits_for_safe_chain() -> None:
     # Lock anti-paralelismo no destructivo.
     assert "pgrep -x gzserver" in launch
     assert "trap - EXIT" in launch
+
+
+def test_nav2_tuned_for_traversability_without_breaking_recovery() -> None:
+    # Menos inflation abre corredores estrechos; mas tolerancia/tiempo de progreso
+    # evita abortar en el mapa semantico. El BT de recovery por defecto NO se anula.
+    nav2 = NAV2.read_text(encoding="utf-8")
+    assert nav2.count("inflation_radius: 0.38") == 2
+    assert "tolerance: 0.7" in nav2
+    assert "movement_time_allowance: 20.0" in nav2
+    assert "required_movement_radius: 0.3" in nav2
+    # El recovery de Nav2 sigue configurado (no se ha desmantelado al tunear).
+    assert "recovery" in nav2
+
+
+def _point_rect_clearance(x: float, y: float, obs: dict) -> float:
+    half_x = float(obs["sx"]) / 2.0
+    half_y = float(obs["sy"]) / 2.0
+    dx = max(abs(x - float(obs["x_m"])) - half_x, 0.0)
+    dy = max(abs(y - float(obs["y_m"])) - half_y, 0.0)
+    return (dx**2 + dy**2) ** 0.5
+
+
+def test_safe_zone_fallbacks_are_open_and_inside_geofence() -> None:
+    # Garantia geometrica: cada punto de repliegue esta dentro del geofence y a
+    # >0.5 m de cada obstaculo (alcanzabilidad real = validacion en lab).
+    assert SAFE_ZONE_FALLBACKS, "debe haber puntos de repliegue"
+    for goal in SAFE_ZONE_FALLBACKS:
+        x, y = float(goal["x_m"]), float(goal["y_m"])
+        assert point_inside_geofence(x, y), goal
+        for obs in SEMANTIC_OBSTACLES:
+            assert _point_rect_clearance(x, y, obs) > 0.5, (goal, obs["short_label"])
+
+
+def test_next_recovery_goal_never_leaves_abort_blocked() -> None:
+    fbs = SAFE_ZONE_FALLBACKS
+    # Exito (status 4): no hay recuperacion pendiente.
+    assert next_recovery_goal(4, fbs) == (None, list(fbs))
+    # Fallo con puntos restantes: devuelve el siguiente y conserva el resto.
+    goal, rest = next_recovery_goal(6, fbs)
+    assert goal == fbs[0] and rest == fbs[1:]
+    # Fallo sin puntos: None (el runtime para seguro, nunca cuelga en 'failed').
+    assert next_recovery_goal(6, []) == (None, [])
 
 
 def test_safety_smoke_uses_authoritative_sources() -> None:
