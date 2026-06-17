@@ -8,7 +8,9 @@ if (($# > 0)); then
 else
   command_text="robot, ve a la estacion de carga"
 fi
-timeout_seconds="${TFG_HRI_LIFECYCLE_TIMEOUT_S:-75}"
+# Dense semantic maps can legitimately trigger Nav2 recovery behaviors before
+# completion. Keep this timeout above the observed worst-case recovery path.
+timeout_seconds="${TFG_HRI_LIFECYCLE_TIMEOUT_S:-180}"
 
 if [[ -f "$repo_root/.env" ]]; then
   set -a
@@ -35,6 +37,7 @@ echo "[TFG] Smoke lifecycle HRI action_state"
 echo "[TFG] Gateway: http://127.0.0.1:${port}"
 echo "[TFG] Comando: ${command_text}"
 echo "[TFG] ROS_DOMAIN_ID=${ROS_DOMAIN_ID}"
+echo "[TFG] Timeout lifecycle: ${timeout_seconds}s"
 
 curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
 
