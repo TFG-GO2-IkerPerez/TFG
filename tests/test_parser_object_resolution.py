@@ -46,8 +46,8 @@ def test_known_objects_use_real_world_coords() -> None:
 
     box = _p("inspecciona la caja azul")
     assert box.parameters["target_name"] == "blue_box"
-    assert box.parameters["x_m"] == 2.05
-    assert box.parameters["y_m"] == -0.9
+    assert box.parameters["x_m"] == 2.35
+    assert box.parameters["y_m"] == 1.3
 
     button = _p("acercate al boton rojo")
     assert button.parameters["target_name"] == "red_button"
@@ -72,4 +72,4 @@ def test_object_without_color_resolves_to_its_only_catalog_instance() -> None:
     assert ball.parameters["x_m"] == -1.5 and ball.parameters["y_m"] == 1.95
 
     box = _p("inspecciona la caja")
-    assert box.parameters["x_m"] == 2.05 and box.parameters["y_m"] == -0.9
+    assert box.parameters["x_m"] == 2.35 and box.parameters["y_m"] == 1.3

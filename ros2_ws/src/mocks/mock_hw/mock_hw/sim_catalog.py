@@ -154,10 +154,9 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": 0.3,
         "label_dy": 0.24,
         "collision": (0.26, 0.22, 0.24),
-        # Aproximacion al sur-suroeste de la caja, mirando al norte. El punto
-        # mantiene margen frente a la inflation del boton rojo y evita el
-        # colapso historico sobre yellow_target (1.55, 0.95).
-        "approach_goal": {"x_m": 2.05, "y_m": -0.9, "yaw_deg": 90.0},
+        # Aproximacion norte despejada, mirando al sur. Evita el corredor PASO-S
+        # al venir desde la pelota y no colapsa sobre yellow_target (1.55, 0.95).
+        "approach_goal": {"x_m": 2.35, "y_m": 1.3, "yaw_deg": 270.0},
         "risk": "unknown_weight",
         "color": (0.08, 0.48, 0.95),
     },
