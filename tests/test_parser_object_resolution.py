@@ -51,8 +51,8 @@ def test_known_objects_use_real_world_coords() -> None:
 
     button = _p("acercate al boton rojo")
     assert button.parameters["target_name"] == "red_button"
-    assert button.parameters["x_m"] == 2.08
-    assert button.parameters["y_m"] == -1.02
+    assert button.parameters["x_m"] == 2.5
+    assert button.parameters["y_m"] == -1.25
 
 
 def test_unknown_object_keeps_generic_search_pose() -> None:

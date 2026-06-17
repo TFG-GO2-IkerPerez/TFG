@@ -33,7 +33,7 @@ class RuleIntentParser:
         ("orange", "ball"): (-1.5, 1.95, 90.0),
         ("green", "bottle"): (-2.35, 0.45, 90.0),
         ("blue", "box"): (2.05, -0.9, 90.0),
-        ("red", "button"): (2.08, -1.02, 42.0),
+        ("red", "button"): (2.5, -1.25, 75.0),
     }
 
     def parse(self, text: str, source: str = "text") -> HighLevelCommand:

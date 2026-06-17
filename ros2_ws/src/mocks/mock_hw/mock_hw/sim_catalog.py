@@ -171,7 +171,9 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": -0.42,
         "label_dy": -0.32,
         "collision": (0.34, 0.28, 0.46),
-        "approach_goal": {"x_m": 2.08, "y_m": -1.02, "yaw_deg": 42.0},
+        # Aproximacion sur despejada: desde la caja azul fuerza una traslacion real
+        # antes de orientar al boton, evitando el bloqueo por giro in situ.
+        "approach_goal": {"x_m": 2.5, "y_m": -1.25, "yaw_deg": 75.0},
         "risk": "medium",
         "color": (0.95, 0.08, 0.06),
     },
