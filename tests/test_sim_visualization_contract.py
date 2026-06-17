@@ -180,6 +180,23 @@ def test_parser_object_commands_resolve_to_real_catalog_approach_goal() -> None:
         assert round(float(params["y_m"]), 2) == round(float(goal["y_m"]), 2), key
 
 
+def test_parser_zone_commands_resolve_to_real_catalog_station_coords() -> None:
+    # Anti-drift COMPLETO de zonas: el parser embebe coords (duplicacion con
+    # sim_catalog, justificada porque el safety_supervisor las geofence-valida ANTES
+    # de ejecutar y core no debe importar mock_hw). Este test garantiza que la copia
+    # NUNCA diverja del catalogo real -> cada comando de zona lleva a su estacion.
+    from control_center.action_catalog import STATION_COMMANDS
+    from intent_parser import RuleIntentParser
+
+    parser = RuleIntentParser()
+    for key, command in STATION_COMMANDS.items():
+        station = STATIONS[key]
+        params = parser.parse(command).parameters
+        assert "x_m" in params and "y_m" in params, key
+        assert round(float(params["x_m"]), 2) == round(float(station["x_m"]), 2), key
+        assert round(float(params["y_m"]), 2) == round(float(station["y_m"]), 2), key
+
+
 def _point_to_rect_clearance(
     x_m: float, y_m: float, rect: dict[str, object], *, margin_m: float = 0.0
 ) -> float:
