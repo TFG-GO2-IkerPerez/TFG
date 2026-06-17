@@ -183,9 +183,9 @@
         0.31
       ],
       "approach_goal": {
-        "x_m": -2.35,
+        "x_m": -2.55,
         "y_m": 0.45,
-        "yaw_deg": 90.0
+        "yaw_deg": 75.0
       },
       "risk": "fragile_or_spillable",
       "color": [

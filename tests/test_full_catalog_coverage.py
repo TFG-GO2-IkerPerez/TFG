@@ -28,7 +28,7 @@ def _p(text: str):
         ("acercate a la pelota naranja", "orange_ball", -2.3, 2.15),
         ("ve a la pelota naranja", "orange_ball", -2.3, 2.15),
         ("busca la pelota naranja", "orange_ball", -2.3, 2.15),
-        ("dirigete a la botella verde", "green_bottle", -2.35, 0.45),
+        ("dirigete a la botella verde", "green_bottle", -2.55, 0.45),
         ("inspecciona la caja azul", "blue_box", 2.35, 1.3),
         ("acercate al boton rojo", "red_button", 2.55, 0.95),
     ],
