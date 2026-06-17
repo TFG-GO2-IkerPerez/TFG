@@ -124,8 +124,10 @@ controller_server:
     # Progress checker parameters
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
-      required_movement_radius: 0.5
-      movement_time_allowance: 10.0
+      # Mas tolerante al "no progreso" para no abortar en corredores estrechos del
+      # mapa semantico (PASO-S/PASILLO): el robot puede maniobrar mas tiempo.
+      required_movement_radius: 0.3
+      movement_time_allowance: 20.0
     # Goal checker parameters
     #precise_goal_checker:
     #  plugin: "nav2_controller::SimpleGoalChecker"
@@ -202,7 +204,10 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.55
+        # Reducido 0.55->0.38 para abrir los corredores estrechos del mapa semantico
+        # (PASO-S/PASILLO/CIEGA) sin que el planner los marque intransitables. El
+        # collision_monitor PolygonStop(0.3 m) sigue siendo la red de seguridad.
+        inflation_radius: 0.38
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"
         enabled: True
@@ -265,7 +270,10 @@ global_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.55
+        # Reducido 0.55->0.38 para abrir los corredores estrechos del mapa semantico
+        # (PASO-S/PASILLO/CIEGA) sin que el planner los marque intransitables. El
+        # collision_monitor PolygonStop(0.3 m) sigue siendo la red de seguridad.
+        inflation_radius: 0.38
       always_send_full_costmap: True
 
 map_server:
@@ -290,7 +298,9 @@ planner_server:
     planner_plugins: ["GridBased"]
     GridBased:
       plugin: "nav2_navfn_planner/NavfnPlanner"
-      tolerance: 0.5
+      # Mas tolerancia: si el goal exacto cae junto a inflation, planifica al punto
+      # alcanzable mas cercano en vez de fallar (clave para abort/return a zona segura).
+      tolerance: 0.7
       use_astar: false
       allow_unknown: true
 

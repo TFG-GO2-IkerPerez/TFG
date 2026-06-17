@@ -188,6 +188,36 @@ MARKER_GOALS: dict[str, dict[str, Any]] = {
     "40": {"x_m": 1.34, "y_m": 0.84, "yaw_deg": 90.0, "marker_id": "40"},
 }
 
+# Puntos de repliegue a "zona segura" para abort/return: si Nav2 no consigue llegar a
+# safe_zone (ruta bloqueada por obstaculos del mapa semantico), el runtime prueba el
+# siguiente punto abierto. Todos dentro del geofence y lejos (>0.5 m) de los
+# SEMANTIC_OBSTACLES, en la esquina suroeste despejada. GARANTIZA que el abort siempre
+# tenga una ruta viable; agotados, el robot para de forma segura (nunca queda colgado).
+SAFE_ZONE_FALLBACKS: list[dict[str, Any]] = [
+    {"x_m": -2.0, "y_m": -0.5, "yaw_deg": 0.0, "label": "Zona segura"},
+    {"x_m": -2.6, "y_m": -0.5, "yaw_deg": 0.0, "label": "Zona segura (oeste)"},
+    {"x_m": -2.0, "y_m": -1.8, "yaw_deg": 0.0, "label": "Zona segura (sur)"},
+    {"x_m": -2.8, "y_m": -2.2, "yaw_deg": 0.0, "label": "Esquina segura SO"},
+]
+
+
+def next_recovery_goal(
+    status: int, remaining_fallbacks: list[dict[str, Any]]
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Siguiente goal de recuperacion para abort/return cuando Nav2 no llega.
+
+    status = codigo terminal de Nav2 (4 = SUCCEEDED). Devuelve (goal, restantes) con el
+    siguiente punto de repliegue a probar, o (None, []) si ya llego (status 4) o se
+    agotaron. Asi el runtime NUNCA deja un abort/return colgado en 'failed': o llega, o
+    prueba el siguiente punto abierto, o para de forma segura controlada.
+    """
+    if status == 4:
+        return None, list(remaining_fallbacks)
+    if not remaining_fallbacks:
+        return None, []
+    return remaining_fallbacks[0], list(remaining_fallbacks[1:])
+
+
 ROUTES: dict[str, list[dict[str, Any]]] = {
     "inspection": [
         deepcopy(STATIONS["inspection_station"]),

@@ -34,9 +34,11 @@ from .sim_catalog import (
     INTERACTABLE_OBJECTS,
     MARKER_GOALS,
     ROUTES,
+    SAFE_ZONE_FALLBACKS,
     SCENARIOS,
     SEMANTIC_OBSTACLES,
     STATIONS,
+    next_recovery_goal,
     point_inside_geofence,
     scenario_visual_catalog,
 )
@@ -191,6 +193,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_dwell_until = 0.0
         self.nav_dwell_time_s = 0.0
         self.nav_route_name: str | None = None
+        self.recovery_active = False
+        self.recovery_fallbacks: list[dict[str, object]] = []
         self.geofence_stop_engaged = False
         self.last_snapshot_camera: str | None = None
         self.frame_sequence = 0
@@ -301,6 +305,40 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.active_action_started_at = utc_now_iso()
         self.active_action = str(command.action or "unknown")
         self.active_target = str(command.target or "system")
+        # Cualquier orden nueva cancela una recuperacion a zona segura en curso.
+        self.recovery_active = False
+        self.recovery_fallbacks = []
+
+    def _begin_recovery_nav(self, fallbacks: list[dict[str, object]]) -> None:
+        """Inicia una navegacion de repliegue a zona segura con puntos de reserva.
+
+        Si Nav2 falla un punto, se prueba el siguiente (en _goal_result_callback);
+        agotados, el robot para de forma segura. El abort/return NUNCA queda colgado.
+        """
+        self.recovery_fallbacks = list(fallbacks)
+        self.recovery_active = True
+        self._advance_recovery(6)
+
+    def _advance_recovery(self, status: int) -> None:
+        goal, rest = next_recovery_goal(status, self.recovery_fallbacks)
+        self.recovery_fallbacks = rest
+        if goal is None:
+            self.recovery_active = False
+            self._publish_zero_twist()
+            self.status["mode"] = "safe_stop"
+            self.status["last_message"] = (
+                "No hay ruta libre a zona segura ahora mismo: me quedo detenido y "
+                "seguro. Puedes reintentar, pedir estado o moverme manualmente."
+            )
+            self._set_action_state(
+                "canceled",
+                self.status["last_message"],
+                action="emergency_abort_to_safe_zone",
+                suggested_next_actions=["report_status", "return_home"],
+            )
+            self._publish_status()
+            return
+        self._send_nav_goal(deepcopy(goal))
 
     def _goal_label(self, goal: dict[str, object] | None) -> str | None:
         if not goal:
@@ -597,7 +635,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         elif action == "return_home":
             self.nav_queue.clear()
             self.pending_task = None
-            self._send_nav_goal(deepcopy(self.stations["safe_zone"]))
+            # "Vuelve a casa" tambien con repliegue: siempre encuentra ruta a zona
+            # segura o para seguro (era una de las ordenes que se quedaba parada).
+            self._begin_recovery_nav(SAFE_ZONE_FALLBACKS)
         elif action == "patrol_route":
             route_name = str(parameters.get("route_name", "inspection"))
             self.nav_dwell_time_s = 0.0
@@ -832,7 +872,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             }
         )
         self._set_action_state("preempting", self.status["last_message"])
-        self._send_nav_goal(deepcopy(self.stations["safe_zone"]))
+        # Repliegue con puntos de reserva: si la ruta directa a zona segura esta
+        # bloqueada, prueba alternativas; nunca se queda colgado en 'failed'.
+        self._begin_recovery_nav(SAFE_ZONE_FALLBACKS)
 
     def _publish_zero_twist(self) -> None:
         self.cmd_vel_pub.publish(Twist())
@@ -1068,6 +1110,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._publish_status()
             return
         if status != 4:
+            # Repliegue a zona segura: no fallar; probar el siguiente punto abierto.
+            if self.recovery_active:
+                self._advance_recovery(status)
+                self._publish_status()
+                return
             self.status["mode"] = "nav_failed"
             self.status["last_message"] = f"Nav2 termino con estado {status}."
             self.nav_queue.clear()
@@ -1076,6 +1123,24 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "failed",
                 self.status["last_message"],
                 nav2_status=status,
+            )
+            self._publish_status()
+            return
+        if self.recovery_active:
+            # Llego a un punto de zona segura: cierre limpio (no 'failed').
+            self.recovery_active = False
+            self.recovery_fallbacks = []
+            self.nav_queue.clear()
+            self.pending_task = None
+            self.status["mode"] = "safe_zone_reached"
+            self.status["last_message"] = (
+                "En zona segura y detenido. Listo para una nueva orden."
+            )
+            self._set_action_state(
+                "completed",
+                self.status["last_message"],
+                action="emergency_abort_to_safe_zone",
+                suggested_next_actions=["report_status", "ask_goal"],
             )
             self._publish_status()
             return
