@@ -193,7 +193,15 @@ submit_command "robot, aborta emergencia a zona segura"
 wait_odom_near -2.0 -0.5 0.45 90
 echo "[PASS] Abort prioritario desde patrulla regreso fisicamente a zona segura."
 
-submit_command "robot, navega a x 3.5 y 0" "blocked"
+outside_target="$(
+  PYTHONPATH="$repo_root/ros2_ws/src/mocks/mock_hw" python3 - <<'PY'
+from mock_hw import sim_catalog
+
+print(f"{sim_catalog.GEOFENCE_BOUNDS['max_x'] + 0.8:.1f} 0")
+PY
+)"
+read -r outside_x outside_y <<<"$outside_target"
+submit_command "robot, navega a x ${outside_x} y ${outside_y}" "blocked"
 
 submit_command "robot, navega a x 2.55 y 2.65"
 if wait_status_contains "nav_failed" "$stress_timeout"; then
