@@ -25,9 +25,9 @@ def _p(text: str):
 @pytest.mark.parametrize(
     "phrase, target, x, y",
     [
-        ("acercate a la pelota naranja", "orange_ball", -2.0, 1.4),
-        ("ve a la pelota naranja", "orange_ball", -2.0, 1.4),
-        ("busca la pelota naranja", "orange_ball", -2.0, 1.4),
+        ("acercate a la pelota naranja", "orange_ball", -2.05, 1.95),
+        ("ve a la pelota naranja", "orange_ball", -2.05, 1.95),
+        ("busca la pelota naranja", "orange_ball", -2.05, 1.95),
         ("dirigete a la botella verde", "green_bottle", -3.05, 0.55),
         ("inspecciona la caja azul", "blue_box", 1.25, 1.05),
         ("acercate al boton rojo", "red_button", 2.05, -0.65),
