@@ -3418,11 +3418,83 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
         command_id = build_command_id()
         total_started_at = perf_counter()
-        if not request.allow_preempt:
-            guard_action = str(
-                _label_value(parser.parse(request.text, source=request.source).action)
-                or ""
+        parsing_started_at = perf_counter()
+        command = parser.parse(request.text, source=request.source)
+        parsing_seconds = perf_counter() - parsing_started_at
+        decision = safety_supervisor.evaluate(command)
+        if not decision.allowed:
+            confirmations_provided = _request_confirmation_count(
+                auto_confirm=request.auto_confirm,
+                confirmation_count=request.confirmation_count,
             )
+            state_before = getattr(task_manager, "state", "unknown")
+            outcome = {
+                "accepted": False,
+                "executed": False,
+                "requires_confirmation": False,
+                "required_confirmations": (
+                    int(decision.required_confirmations)
+                    if decision.requires_confirmation
+                    else 0
+                ),
+                "confirmations_provided": confirmations_provided,
+                "state_before": state_before,
+                "state_after": state_before,
+                "safety": _dump_model(decision),
+                "execution": None,
+                "message": decision.reason or "Orden bloqueada por seguridad.",
+            }
+            payload = {
+                "transcription": {
+                    "backend": "text",
+                    "transcript": request.text,
+                    "language": resolved_settings.language,
+                },
+                "command": _dump_model(command),
+                "outcome": outcome,
+            }
+            durations = _round_durations(
+                parsing_seconds=parsing_seconds,
+                execution_seconds=0.0,
+                total_seconds=perf_counter() - total_started_at,
+            )
+            activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
+                input_type="text",
+                source=request.source,
+                auto_confirm=request.auto_confirm,
+                request_size_bytes=len(request.text.encode("utf-8")),
+                transcription=payload["transcription"],
+                command=payload["command"],
+                outcome=payload["outcome"],
+                outcome_summary=_outcome_summary(payload["outcome"]),
+                durations=durations,
+                error_code="safety_blocked",
+                error=str(decision.reason or ""),
+            )
+            metrics_store.record_command(
+                source=request.source,
+                mode=mode_name,
+                action=_label_value(command.action),
+                requires_confirmation=False,
+                error_code="safety_blocked",
+                durations=durations,
+            )
+            hri_ledger.record(
+                command_id=command_id,
+                text=request.text,
+                action=str(_label_value(command.action) or ""),
+                target=str(_label_value(command.target) or ""),
+                source=request.source,
+                state="blocked",
+                reason=str(decision.reason or ""),
+            )
+            return payload
+
+        if not request.allow_preempt:
+            guard_action = str(_label_value(command.action) or "")
             busy_rejection = _runtime_busy_rejection(
                 runtime_action_store.snapshot(), guard_action
             )
@@ -3529,9 +3601,6 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             _record_in_ledger(payload)
             return payload
 
-        parsing_started_at = perf_counter()
-        command = parser.parse(request.text, source=request.source)
-        parsing_seconds = perf_counter() - parsing_started_at
         execution_started_at = perf_counter()
         outcome = task_manager.handle_command(
             command,

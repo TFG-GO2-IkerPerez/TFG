@@ -521,6 +521,31 @@ def test_audio_command_ros_proxy_forwards_command_id(
     assert fake_ros.calls[-1]["command_id"] == activity["command_id"]
 
 
+def test_text_command_ros_proxy_blocks_outside_geofence_before_ros(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, fake_ros = _build_ros_proxy_test_client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, navega a x 4.2 y 0",
+            "auto_confirm": True,
+            "source": "test_geofence",
+            "allow_preempt": True,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["outcome"]["accepted"] is False
+    assert payload["outcome"]["executed"] is False
+    assert payload["outcome"]["safety"]["allowed"] is False
+    assert "geofence" in payload["outcome"]["safety"]["reason"]
+    assert fake_ros.calls == []
+
+
 def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
