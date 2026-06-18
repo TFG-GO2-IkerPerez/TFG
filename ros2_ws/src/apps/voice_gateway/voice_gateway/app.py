@@ -3421,6 +3421,22 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parsing_started_at = perf_counter()
         command = parser.parse(request.text, source=request.source)
         parsing_seconds = perf_counter() - parsing_started_at
+        if not request.allow_preempt:
+            guard_action = str(_label_value(command.action) or "")
+            busy_rejection = _runtime_busy_rejection(
+                runtime_action_store.snapshot(), guard_action
+            )
+            if busy_rejection is not None:
+                hri_ledger.record(
+                    command_id=command_id,
+                    text=request.text,
+                    action=guard_action,
+                    source=request.source,
+                    state="rejected_runtime_busy",
+                    reason=str(busy_rejection.get("reason") or ""),
+                )
+                raise HTTPException(status_code=409, detail=busy_rejection)
+
         decision = safety_supervisor.evaluate(command)
         if not decision.allowed:
             confirmations_provided = _request_confirmation_count(
@@ -3492,22 +3508,6 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 reason=str(decision.reason or ""),
             )
             return payload
-
-        if not request.allow_preempt:
-            guard_action = str(_label_value(command.action) or "")
-            busy_rejection = _runtime_busy_rejection(
-                runtime_action_store.snapshot(), guard_action
-            )
-            if busy_rejection is not None:
-                hri_ledger.record(
-                    command_id=command_id,
-                    text=request.text,
-                    action=guard_action,
-                    source=request.source,
-                    state="rejected_runtime_busy",
-                    reason=str(busy_rejection.get("reason") or ""),
-                )
-                raise HTTPException(status_code=409, detail=busy_rejection)
 
         def _record_in_ledger(payload_dict: dict[str, object]) -> None:
             command_data = payload_dict.get("command") or {}
