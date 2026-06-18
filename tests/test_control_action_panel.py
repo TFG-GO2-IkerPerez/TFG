@@ -112,6 +112,16 @@ def test_dialogue_preview_does_not_auto_speak() -> None:
     )
 
 
+def test_simulation_ready_message_is_contextual_for_semantic_map() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert "function simulationReadyMessage" in control_js
+    assert "lab_semantic" in control_js
+    assert "ruta guiada de objetos" in control_js
+    assert "demo guiada de capacidades" in control_js
+    assert "botella, pelota, caja y boton" in control_js
+
+
 def test_action_cards_do_not_advance_graph_before_runtime_completion() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 

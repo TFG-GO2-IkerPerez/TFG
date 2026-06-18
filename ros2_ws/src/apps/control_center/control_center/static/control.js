@@ -168,6 +168,18 @@ function formatToken(value) {
   return value ? String(value).replace(/_/g, " ") : "-";
 }
 
+function simulationReadyMessage(scenario) {
+  const key = String(scenario || "");
+  const messages = {
+    lab_semantic: "Sistema preparado en laboratorio semantico. Tengo el mapa abierto para voz, Nav2 y objetos: puedo iniciar la ruta guiada de objetos, hacer la demo guiada de capacidades, ir a una zona o interactuar con botella, pelota, caja y boton. ¿Que te apetece hacer?",
+    lab_basic: "Sistema preparado en laboratorio basico. Puedo hacer una prueba corta de voz, moverme a inspeccion, volver a zona segura o informar de mi estado. ¿Empezamos con una orden sencilla?",
+    lab_interaction: "Sistema preparado en laboratorio de interaccion. Puedo fotografiar, acercarme a objetos y explicar que acciones son seguras para cada uno. ¿Quieres probar pelota, botella, caja o boton?",
+    lab_obstacles: "Sistema preparado en laboratorio de obstaculos. Este mapa es para ver Nav2, recuperacion y parada ante pasillos estrechos. ¿Quieres lanzar una prueba de navegacion o revisar seguridad?",
+    lab_stress: "Sistema preparado en laboratorio de stress. Este modo sirve para validar fallos limpios, geofence y recuperacion. ¿Quieres ejecutar un smoke o una orden controlada?",
+  };
+  return messages[key] || `Sistema preparado en ${formatToken(key || "escenario actual")}. Puedes pedirme una tarea, consultar mis capacidades o iniciar una ruta guiada. ¿Que quieres hacer?`;
+}
+
 function runtimeStateFromControlState(state) {
   return state?.runtime_action?.state || runtimeActionState || {};
 }
@@ -727,11 +739,7 @@ function renderState(state) {
   const readyKey = `${state.mode}:${state.scenario || "default"}:${state.gateway?.pid || "gateway"}`;
   if (readyForHri && readyKey !== lastReadyAnnouncementKey) {
     lastReadyAnnouncementKey = readyKey;
-    const scenarioLabel = formatToken(state.scenario || "escenario actual");
-    setRobotResponse(
-      `Sistema preparado en ${scenarioLabel}. Puedes pedirme una tarea, consultar mis capacidades o iniciar una ruta guiada.`,
-      { speak: true },
-    );
+    setRobotResponse(simulationReadyMessage(state.scenario), { speak: true });
   } else if (!readyForHri && state.mode === "IDLE") {
     lastReadyAnnouncementKey = "";
   }

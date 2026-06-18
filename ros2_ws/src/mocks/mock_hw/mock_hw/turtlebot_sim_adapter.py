@@ -231,6 +231,131 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
 }
 
 
+GUIDED_ROUTE_PUBLIC: dict[str, dict[str, str]] = {
+    "guided_objects": {
+        "label": "recorrido guiado de objetos",
+        "start": (
+            "Inicio el recorrido guiado de objetos con cuatro paradas. "
+            "En cada una me detendre y te preguntare que quieres hacer."
+        ),
+        "completion": (
+            "Recorrido guiado de objetos completado. Hemos probado navegacion, "
+            "agarre mock, empuje suave, fotografia y pulsado. Estoy detenido; "
+            "puedo resumir el estado o empezar otra tarea."
+        ),
+    },
+    "guided_capabilities": {
+        "label": "recorrido guiado de capacidades",
+        "start": (
+            "Inicio el recorrido guiado de capacidades. Visitare la estacion 23, "
+            "el objetivo visual, la zona de carga y terminare en zona segura."
+        ),
+        "completion": (
+            "Recorrido guiado de capacidades completado en zona segura. Hemos "
+            "probado Nav2, marcador, camara mock, estado y regreso controlado. "
+            "Estoy listo para otra orden."
+        ),
+    },
+}
+
+
+def _public_token(value: object, fallback: str) -> str:
+    text = str(value or "").strip().replace("_", " ")
+    return text or fallback
+
+
+def _acceptance_float(value: object, fallback: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def action_acceptance_message(action: str, parameters: dict[str, object]) -> str:
+    """Return a deterministic, user-facing acknowledgement for action_state."""
+
+    target = _public_token(
+        parameters.get("location_name")
+        or parameters.get("target_name")
+        or parameters.get("marker_id"),
+        "el objetivo indicado",
+    )
+    route_name = str(parameters.get("route_name") or "guided_objects")
+    route = GUIDED_ROUTE_PUBLIC.get(route_name, {})
+    distance = abs(_acceptance_float(parameters.get("distance_m"), 0.5))
+    degrees = abs(_acceptance_float(parameters.get("degrees"), 90.0))
+    messages = {
+        "move_forward": (
+            f"Entendido. Avanzo {distance:.2f} metros con velocidad limitada y "
+            "comprobacion por odometria."
+        ),
+        "move_backward": (
+            f"Entendido. Retrocedo {distance:.2f} metros de forma controlada y "
+            "terminare detenido."
+        ),
+        "turn_left": f"Giro {degrees:.0f} grados a la izquierda y verifico la orientacion.",
+        "turn_right": f"Giro {degrees:.0f} grados a la derecha y verifico la orientacion.",
+        "go_to_pose": (
+            f"Destino recibido: {target}. Nav2 calculara la ruta y confirmare la llegada."
+        ),
+        "return_home": (
+            "Regreso a la zona segura. Mantengo activa la parada durante todo el trayecto."
+        ),
+        "go_to_charging_station": (
+            "Voy a la estacion de carga y te avisare cuando la pose quede confirmada."
+        ),
+        "approach_marker": (
+            f"Me acerco al marcador {target} y mantendre distancia de observacion."
+        ),
+        "inspect_marker": (
+            f"Inspecciono el marcador {target}; registrare el resultado antes de continuar."
+        ),
+        "find_visual_target": (
+            f"Busco {target} y navego hasta su punto de observacion validado."
+        ),
+        "patrol_route": (
+            f"Inicio la patrulla {target}; recorrere sus puntos en orden y quedare detenido."
+        ),
+        "patrol_hazardous_zones": (
+            "Inicio la ronda de zonas de riesgo con esperas controladas en cada parada."
+        ),
+        "explore_environment": (
+            "Inicio la exploracion semantica y notificare cada punto alcanzado."
+        ),
+        "guided_demo_route": str(
+            route.get("start")
+            or "Inicio el recorrido guiado y esperare tu decision en cada parada."
+        ),
+        "continue_guided_route": (
+            "Continuo hacia la siguiente parada del recorrido; avisare al llegar."
+        ),
+        "push_object": (
+            f"He validado {target} para contacto suave. Representare un unico empuje acotado."
+        ),
+        "grasp_object": (
+            f"He validado {target} para agarre. Preparare el brazo D1 mock y la pinza suave."
+        ),
+        "press_button": (
+            f"He validado {target}. Ejecutare un unico pulsado con el brazo D1 mock."
+        ),
+        "take_snapshot": "Capturo la imagen solicitada sin desplazar la base.",
+        "arm_ready": "Despliego el brazo D1 mock y confirmare cuando quede preparado.",
+        "arm_stow": "Repliego el brazo D1 mock hasta su postura segura.",
+        "gripper_open": "Abro la pinza con el brazo detenido.",
+        "gripper_close": "Cierro la pinza con fuerza suave simulada.",
+        "report_status": "Reviso pose, tarea activa y controles de seguridad.",
+        "status": "Reviso pose, tarea activa y controles de seguridad.",
+        "stop": "Parada recibida. Cancelo la tarea y publico velocidad cero.",
+        "emergency_abort_to_safe_zone": (
+            "Interrumpo la tarea, publico parada y preparo el regreso a zona segura."
+        ),
+    }
+    return messages.get(
+        action,
+        f"He recibido {_public_token(action, 'la tarea')}; la paso por seguridad antes de ejecutarla.",
+    )
+
+
 def _goal_float(value: object, fallback: object) -> float:
     try:
         return float(value)
@@ -771,8 +896,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_queue.clear()
             self._clear_guided_route()
         self.status["last_action"] = action
-        self.status["last_message"] = f"Ejecutando {action}."
-        self._set_action_state("accepted", f"Orden aceptada: {action}.")
+        acceptance = action_acceptance_message(action, parameters)
+        self.status["last_message"] = acceptance
+        self._set_action_state("accepted", acceptance)
 
         if action == "move_forward":
             self._cancel_navigation()
@@ -968,8 +1094,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 if isinstance(pose, dict)
                 else ""
             )
+            route_label = GUIDED_ROUTE_PUBLIC.get(
+                str(self.guided_route_id), {}
+            ).get("label", "recorrido guiado")
             guided_text = (
-                f" El recorrido {self.guided_route_id} espera una eleccion en "
+                f" El {route_label} espera una eleccion en "
                 f"el objetivo {self.guided_route_index + 1} de {self.guided_route_total}."
                 if self.guided_route_active
                 else ""
@@ -1104,9 +1233,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.guided_current_waypoint = None
         self.nav_route_name = route_name
         self.nav_queue = deepcopy(route)
-        self.status["last_message"] = (
-            f"Recorrido guiado {route_name} iniciado con "
-            f"{self.guided_route_total} objetivos."
+        route_public = GUIDED_ROUTE_PUBLIC.get(route_name, {})
+        self.status["last_message"] = str(
+            route_public.get("start")
+            or (
+                f"Recorrido guiado iniciado con {self.guided_route_total} objetivos. "
+                "Me detendre en cada parada para pedir una decision."
+            )
         )
         self._send_next_guided_goal()
 
@@ -1125,9 +1258,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         if not self.nav_queue:
             route_id = self.guided_route_id or "guiado"
+            route_public = GUIDED_ROUTE_PUBLIC.get(route_id, {})
             self.status["mode"] = "ready"
-            self.status["last_message"] = (
-                f"Recorrido {route_id} completado. Estoy detenido y disponible."
+            self.status["last_message"] = str(
+                route_public.get("completion")
+                or "Recorrido guiado completado. Estoy detenido y disponible."
             )
             self._clear_guided_route()
             self.nav_route_name = None
