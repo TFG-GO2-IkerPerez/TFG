@@ -194,8 +194,25 @@ wait_odom_near -2.0 -0.5 0.45 90
 echo "[PASS] Abort prioritario desde patrulla regreso fisicamente a zona segura."
 
 outside_target="$(
-  PYTHONPATH="$repo_root/ros2_ws/src/mocks/mock_hw" python3 - <<'PY'
-from mock_hw import sim_catalog
+  REPO_ROOT="$repo_root" python3 - <<'PY'
+import importlib.util
+import os
+from pathlib import Path
+
+catalog_path = (
+    Path(os.environ["REPO_ROOT"])
+    / "ros2_ws"
+    / "src"
+    / "mocks"
+    / "mock_hw"
+    / "mock_hw"
+    / "sim_catalog.py"
+)
+spec = importlib.util.spec_from_file_location("sim_catalog", catalog_path)
+if spec is None or spec.loader is None:
+    raise SystemExit(f"Cannot load sim catalog from {catalog_path}")
+sim_catalog = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sim_catalog)
 
 print(f"{sim_catalog.GEOFENCE_BOUNDS['max_x'] + 0.8:.1f} 0")
 PY
