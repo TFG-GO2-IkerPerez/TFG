@@ -8,7 +8,7 @@ def _read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def test_runtime_and_smokes_do_not_depend_on_ros2_daemon() -> None:
+def test_runtime_and_smokes_use_bounded_ros2_daemon_reset() -> None:
     scripts = (
         "scripts/run_voice_nav2_demo.sh",
         "scripts/smoke_voice_nav2_motion.sh",
@@ -20,19 +20,28 @@ def test_runtime_and_smokes_do_not_depend_on_ros2_daemon() -> None:
 
     for script in scripts:
         content = _read(script)
-        assert "export ROS2CLI_NO_DAEMON=1" in content, script
+        assert 'source "$repo_root/scripts/lib/ros2_cli_daemon.sh"' in content, script
+        assert "tfg_reset_ros2_cli_daemon" in content, script
         assert "ros2 daemon start" not in content, script
-        assert "ros2 daemon stop >/dev/null" not in content, script
+        assert "ros2 daemon stop" not in content, script
 
 
 def test_stop_script_bounds_ros2_daemon_cleanup() -> None:
     content = _read("scripts/stop_voice_nav2_demo.sh")
 
+    assert 'source "$repo_root/scripts/lib/ros2_cli_daemon.sh"' in content
+    assert "tfg_stop_ros2_cli_daemon" in content
+
+
+def test_ros2_daemon_helper_has_timeouts_and_stale_process_fallback() -> None:
+    content = _read("scripts/lib/ros2_cli_daemon.sh")
+
     assert "timeout --kill-after=1s 5 ros2 daemon stop" in content
+    assert "timeout --kill-after=1s 12 ros2 daemon start" in content
+    assert "[r]os2cli.daemon.daemonize" in content
 
 
 def test_desktop_ros_status_uses_direct_cli() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
-    assert "export ROS2CLI_NO_DAEMON=1" in content
-    assert "ros2 daemon start" not in content
+    assert "tfg_reset_ros2_cli_daemon" in content

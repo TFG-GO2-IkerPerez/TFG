@@ -27,7 +27,9 @@ if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
 else
   unset CYCLONEDDS_URI
 fi
-export ROS2CLI_NO_DAEMON=1
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/ros2_cli_daemon.sh"
+tfg_reset_ros2_cli_daemon
 sleep 1
 
 read_odom_xy() {

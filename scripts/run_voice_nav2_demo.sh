@@ -466,7 +466,9 @@ source "$repo_root/ros2_ws/install/setup.bash"
 set -u
 
 echo "[TFG] Arrancando Gazebo de forma controlada..."
-export ROS2CLI_NO_DAEMON=1
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/ros2_cli_daemon.sh"
+tfg_reset_ros2_cli_daemon
 sleep 1
 start_background GAZEBO_SERVER_PID "$log_dir/gazebo_server.log" \
   gzserver --verbose -s libgazebo_ros_init.so -s libgazebo_ros_factory.so "$gazebo_world"

@@ -77,8 +77,8 @@ if [[ "$forced" == "yes" ]]; then
   echo "[WARN] Se forzo el cierre de procesos Gazebo/Nav2 que no respondieron a SIGTERM."
 fi
 if command -v ros2 >/dev/null 2>&1; then
-  if ! timeout --kill-after=1s 5 ros2 daemon stop >/dev/null 2>&1; then
-    echo "[WARN] ros2 daemon stop no respondio en 5s; la limpieza de procesos ya termino."
-  fi
+  # shellcheck disable=SC1091
+  source "$repo_root/scripts/lib/ros2_cli_daemon.sh"
+  tfg_stop_ros2_cli_daemon
 fi
 echo "[PASS] Demo detenida"
