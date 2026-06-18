@@ -332,6 +332,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             target="system",
             phase="idle",
             message="Runtime HRI sin accion activa.",
+            extra={"scenario": self.scenario_name},
         )
         self.arm_state = {"pose": "stowed", "gripper": "open", "held_object": None}
         self.vision_state = {

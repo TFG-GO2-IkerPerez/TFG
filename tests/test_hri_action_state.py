@@ -41,6 +41,19 @@ def test_action_state_payload_allows_new_commands_after_completion() -> None:
     assert "take_snapshot" in payload["suggested_next_actions"]
 
 
+def test_action_state_payload_preserves_runtime_context() -> None:
+    payload = action_state_payload(
+        action_id="none",
+        action="none",
+        target="system",
+        phase="idle",
+        message="Runtime listo.",
+        extra={"scenario": "lab_semantic"},
+    )
+
+    assert payload["extra"]["scenario"] == "lab_semantic"
+
+
 def test_runtime_store_normalizes_and_replays_events() -> None:
     store = RuntimeActionStateStore()
     event = store.update(
