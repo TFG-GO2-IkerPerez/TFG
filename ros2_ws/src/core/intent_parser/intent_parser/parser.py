@@ -30,10 +30,10 @@ class RuleIntentParser:
     # sitio REAL del objeto (no a coordenadas genericas) sin acoplar core->mock.
     # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
     _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
-        ("orange", "ball"): (-2.95, 2.05, 30.0),
+        ("orange", "ball"): (-2.0, 1.4, 90.0),
         ("green", "bottle"): (-3.05, 0.55, 55.0),
-        ("blue", "box"): (2.35, 1.3, 270.0),
-        ("red", "button"): (2.55, 0.95, 270.0),
+        ("blue", "box"): (1.25, 1.05, 323.0),
+        ("red", "button"): (2.05, -0.65, 20.0),
     }
 
     def parse(self, text: str, source: str = "text") -> HighLevelCommand:

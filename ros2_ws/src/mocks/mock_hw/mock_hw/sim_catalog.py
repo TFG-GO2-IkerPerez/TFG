@@ -159,9 +159,9 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": 0.3,
         "label_dy": 0.24,
         "collision": (0.26, 0.22, 0.24),
-        # Aproximacion norte despejada, mirando al sur. Evita el corredor PASO-S
-        # al venir desde la pelota y no colapsa sobre yellow_target (1.55, 0.95).
-        "approach_goal": {"x_m": 2.35, "y_m": 1.3, "yaw_deg": 270.0},
+        # Aproximacion noroeste abierta: evita la pared este y el controller no
+        # pierde progreso al encadenar safe_zone -> caja durante la ruta guiada.
+        "approach_goal": {"x_m": 1.25, "y_m": 1.05, "yaw_deg": 323.0},
         "risk": "unknown_weight",
         "color": (0.08, 0.48, 0.95),
     },
@@ -175,9 +175,9 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": -0.42,
         "label_dy": -0.32,
         "collision": (0.34, 0.28, 0.46),
-        # Aproximacion norte despejada, mirando al sur hacia el boton. Evita el
-        # keepout sureste y no obliga a cruzar el pasillo inferior desde la caja.
-        "approach_goal": {"x_m": 2.55, "y_m": 0.95, "yaw_deg": 270.0},
+        # Aproximacion suroeste despejada: mantiene el boton visible sin forzar
+        # al local planner contra el margen este del mapa.
+        "approach_goal": {"x_m": 2.05, "y_m": -0.65, "yaw_deg": 20.0},
         "risk": "medium",
         "color": (0.95, 0.08, 0.06),
     },
