@@ -58,7 +58,7 @@ def test_navigation_goal_outside_geofence_is_blocked() -> None:
     parser = RuleIntentParser()
     supervisor = SafetySupervisor(max_nav_goal_distance_m=20.0)
 
-    decision = supervisor.evaluate(parser.parse("navega a x 3.5 y 0"))
+    decision = supervisor.evaluate(parser.parse("navega a x 4.2 y 0"))
 
     assert decision.allowed is False
     assert decision.safety_level == "blocked"

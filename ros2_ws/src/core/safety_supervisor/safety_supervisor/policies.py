@@ -7,10 +7,10 @@ from pydantic import BaseModel
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 
 DEFAULT_GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
-    (-2.7, -2.25),
-    (2.75, -2.25),
-    (2.75, 2.85),
-    (-2.7, 2.85),
+    (-3.4, -3.0),
+    (3.4, -3.0),
+    (3.4, 3.5),
+    (-3.4, 3.5),
 )
 
 # Geofence amplio para simulacion permisiva: en sim queremos libertad (seguro pero
