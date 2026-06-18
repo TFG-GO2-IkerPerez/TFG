@@ -71,6 +71,7 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
     _, interaction_stations, interaction_interactables, _ = scenario_visual_catalog(
         "lab_interaction"
     )
+    _, _, _, semantic_obstacles = scenario_visual_catalog("lab_semantic")
     _, _, _, obstacle_course = scenario_visual_catalog("lab_obstacles")
 
     assert set(basic_stations) == {"safe_zone", "inspection_station", "checkpoint_32"}
@@ -88,6 +89,7 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
         "box_blue",
         "button_red",
     }
+    assert [item["short_label"] for item in semantic_obstacles] == ["RECOVERY"]
     assert len(obstacle_course) == 5
 
     with pytest.raises(ValueError, match="Escenario no soportado"):

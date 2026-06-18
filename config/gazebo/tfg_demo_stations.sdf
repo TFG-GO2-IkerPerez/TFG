@@ -347,7 +347,7 @@
       </visual>
     </link>
     <link name="interactable_ball_orange">
-      <pose>-1.5 2.75 0 0 0 0.000000</pose>
+      <pose>-2.05 2.65 0 0 0 0.000000</pose>
       <collision name="collision">
         <pose>0 0 0.100 0 0 0</pose>
         <geometry>
@@ -454,126 +454,6 @@
     </link>
     <link name="obstacle_01">
       <collision name="collision">
-        <pose>0.350 -0.350 0.360 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.180 0.180 0.720</size>
-          </box>
-        </geometry>
-        <surface>
-          <friction>
-            <ode>
-              <mu>1.2</mu>
-              <mu2>1.2</mu2>
-            </ode>
-          </friction>
-        </surface>
-      </collision>
-      <visual name="visual">
-        <pose>0.350 -0.350 0.360 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.180 0.180 0.720</size>
-          </box>
-        </geometry>
-        <material>
-          <ambient>0.720 0.760 0.780 1</ambient>
-          <diffuse>0.720 0.760 0.780 1</diffuse>
-        </material>
-      </visual>
-    </link>
-    <link name="obstacle_02">
-      <collision name="collision">
-        <pose>0.850 -0.350 0.360 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.180 0.180 0.720</size>
-          </box>
-        </geometry>
-        <surface>
-          <friction>
-            <ode>
-              <mu>1.2</mu>
-              <mu2>1.2</mu2>
-            </ode>
-          </friction>
-        </surface>
-      </collision>
-      <visual name="visual">
-        <pose>0.850 -0.350 0.360 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.180 0.180 0.720</size>
-          </box>
-        </geometry>
-        <material>
-          <ambient>0.720 0.760 0.780 1</ambient>
-          <diffuse>0.720 0.760 0.780 1</diffuse>
-        </material>
-      </visual>
-    </link>
-    <link name="obstacle_03">
-      <collision name="collision">
-        <pose>0.550 -1.020 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.880 0.120 0.480</size>
-          </box>
-        </geometry>
-        <surface>
-          <friction>
-            <ode>
-              <mu>1.2</mu>
-              <mu2>1.2</mu2>
-            </ode>
-          </friction>
-        </surface>
-      </collision>
-      <visual name="visual">
-        <pose>0.550 -1.020 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.880 0.120 0.480</size>
-          </box>
-        </geometry>
-        <material>
-          <ambient>0.440 0.470 0.500 1</ambient>
-          <diffuse>0.440 0.470 0.500 1</diffuse>
-        </material>
-      </visual>
-    </link>
-    <link name="obstacle_04">
-      <collision name="collision">
-        <pose>-0.150 -1.650 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>1.120 0.120 0.480</size>
-          </box>
-        </geometry>
-        <surface>
-          <friction>
-            <ode>
-              <mu>1.2</mu>
-              <mu2>1.2</mu2>
-            </ode>
-          </friction>
-        </surface>
-      </collision>
-      <visual name="visual">
-        <pose>-0.150 -1.650 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>1.120 0.120 0.480</size>
-          </box>
-        </geometry>
-        <material>
-          <ambient>0.440 0.470 0.500 1</ambient>
-          <diffuse>0.440 0.470 0.500 1</diffuse>
-        </material>
-      </visual>
-    </link>
-    <link name="obstacle_05">
-      <collision name="collision">
         <pose>2.550 2.650 0.240 0 0 0</pose>
         <geometry>
           <box>
@@ -599,66 +479,6 @@
         <material>
           <ambient>0.920 0.180 0.180 1</ambient>
           <diffuse>0.920 0.180 0.180 1</diffuse>
-        </material>
-      </visual>
-    </link>
-    <link name="obstacle_06">
-      <collision name="collision">
-        <pose>-1.450 0.850 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.340 0.420 0.480</size>
-          </box>
-        </geometry>
-        <surface>
-          <friction>
-            <ode>
-              <mu>1.2</mu>
-              <mu2>1.2</mu2>
-            </ode>
-          </friction>
-        </surface>
-      </collision>
-      <visual name="visual">
-        <pose>-1.450 0.850 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.340 0.420 0.480</size>
-          </box>
-        </geometry>
-        <material>
-          <ambient>0.500 0.360 0.220 1</ambient>
-          <diffuse>0.500 0.360 0.220 1</diffuse>
-        </material>
-      </visual>
-    </link>
-    <link name="obstacle_07">
-      <collision name="collision">
-        <pose>1.350 -0.550 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.180 0.920 0.480</size>
-          </box>
-        </geometry>
-        <surface>
-          <friction>
-            <ode>
-              <mu>1.2</mu>
-              <mu2>1.2</mu2>
-            </ode>
-          </friction>
-        </surface>
-      </collision>
-      <visual name="visual">
-        <pose>1.350 -0.550 0.240 0 0 0</pose>
-        <geometry>
-          <box>
-            <size>0.180 0.920 0.480</size>
-          </box>
-        </geometry>
-        <material>
-          <ambient>0.360 0.400 0.440 1</ambient>
-          <diffuse>0.360 0.400 0.440 1</diffuse>
         </material>
       </visual>
     </link>

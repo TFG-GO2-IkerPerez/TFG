@@ -59,8 +59,10 @@ required = {
 missing = sorted(required - set(stations))
 if missing:
     raise SystemExit(f"[FAIL] Faltan estaciones semanticas: {missing}")
-if len(obstacles) < 7:
-    raise SystemExit("[FAIL] El escenario no contiene suficientes obstaculos.")
+if [item.get("short_label") for item in obstacles] != ["RECOVERY"]:
+    raise SystemExit(
+        "[FAIL] lab_semantic debe conservar solo el obstaculo periferico RECOVERY."
+    )
 required_boundaries = {"boundary_north", "boundary_south", "boundary_east", "boundary_west"}
 if required_boundaries - links:
     raise SystemExit("[FAIL] El escenario no contiene el perimetro fisico del geofence.")
@@ -74,7 +76,7 @@ if required_links - links:
 if tree.findall(".//mesh"):
     raise SystemExit("[FAIL] El mundo introduce meshes externas no portables.")
 print(
-    f"[PASS] Mundo con {len(stations)} estaciones, {len(obstacles)} obstaculos, "
+    f"[PASS] Mundo abierto con {len(stations)} estaciones, {len(obstacles)} obstaculo, "
     f"{len(interactables)} objetos SDF locales y perimetro fisico alineado con geofence."
 )
 PY

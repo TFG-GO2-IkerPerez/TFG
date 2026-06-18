@@ -24,7 +24,7 @@
     </style>
   <rect width="1280" height="900" class="bg" />
   <text x="74.0" y="52.0" class="title" text-anchor="start">TFG - Mapa semantico de simulacion | lab_semantic</text>
-  <text x="74.0" y="80.0" class="subtitle" text-anchor="start">Escenario principal con zonas, objetos, obstaculos y rutas HRI.</text>
+  <text x="74.0" y="80.0" class="subtitle" text-anchor="start">Escenario principal abierto con zonas, objetos y rutas HRI repetibles.</text>
   <rect x="74" y="112" width="820.0" height="706.0" rx="8" class="plot" />
   <line x1="117.4" y1="112" x2="117.4" y2="818.0" class="grid" />
   <line x1="226.1" y1="112" x2="226.1" y2="818.0" class="grid" />
@@ -41,13 +41,7 @@
   <line x1="74" y1="274.9" x2="894.0" y2="274.9" class="grid" />
   <line x1="74" y1="166.3" x2="894.0" y2="166.3" class="grid" />
   <rect x="74.0" y="112.0" width="738.6" height="706.0" rx="6" class="geofence" />
-  <rect x="471.5" y="520.4" width="19.6" height="19.6" rx="2" class="obstacle" />
-  <rect x="525.8" y="520.4" width="19.6" height="19.6" rx="2" class="obstacle" />
-  <rect x="455.2" y="596.4" width="95.6" height="13.0" rx="2" class="obstacle" />
-  <rect x="366.2" y="664.9" width="121.6" height="13.0" rx="2" class="obstacle" />
   <rect x="671.4" y="155.4" width="97.8" height="97.8" rx="2" class="obstacle" />
-  <rect x="267.3" y="377.0" width="36.9" height="45.6" rx="2" class="obstacle" />
-  <rect x="580.1" y="501.9" width="19.6" height="99.9" rx="2" class="obstacle" />
   <circle cx="551.9" cy="274.9" r="15" class="station inspection" />
   <text x="506.3" y="235.8" class="station-label" text-anchor="start">Z23 INS</text>
   <circle cx="399.8" cy="361.8" r="15" class="station pickup" />
@@ -67,8 +61,8 @@
   <rect x="180.0" y="343.8" width="16" height="25" rx="5" class="bottle" />
   <rect x="184.0" y="335.8" width="8" height="10" rx="2" class="bottle" />
   <text x="151.1" y="331.4" class="object-label" text-anchor="start">BOT FRAGIL</text>
-  <circle cx="280.4" cy="193.5" r="15" class="ball" />
-  <text x="250.0" y="163.0" class="object-label" text-anchor="start">BALL EMPUJE</text>
+  <circle cx="220.6" cy="204.3" r="15" class="ball" />
+  <text x="190.2" y="173.9" class="object-label" text-anchor="start">BALL EMPUJE</text>
   <rect x="663.1" y="440.1" width="34" height="28" rx="3" class="box" />
   <text x="712.7" y="428.1" class="object-label" text-anchor="start">BOX INS</text>
   <rect x="720.7" y="519.8" width="36" height="36" rx="4" class="button-panel" />

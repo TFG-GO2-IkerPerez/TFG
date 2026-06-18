@@ -552,12 +552,15 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     },
     "lab_semantic": {
         "label": "Laboratorio semantico completo",
-        "description": "Escenario principal con zonas, objetos, obstaculos y rutas HRI.",
+        "description": (
+            "Escenario principal abierto con zonas, objetos y rutas HRI repetibles."
+        ),
         "station_keys": list(STATIONS.keys()),
         "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
-        "obstacle_short_labels": [
-            str(item["short_label"]) for item in SEMANTIC_OBSTACLES
-        ],
+        # La demo HRI no reutiliza el circuito central de Nav2. Conserva solo
+        # el objetivo periférico de recovery; los obstáculos densos viven en
+        # lab_obstacles y lab_stress.
+        "obstacle_short_labels": ["RECOVERY"],
         "recommended_use": "demo principal con RViz, Gazebo, Nav2 y voz",
     },
     "lab_obstacles": {
