@@ -28,17 +28,15 @@ def test_guided_routes_use_safe_transit_between_disconnected_areas() -> None:
     object_route = ROUTES["guided_objects"]
     capabilities_route = ROUTES["guided_capabilities"]
 
-    assert "transit_via" not in object_route[0]
-    assert all(waypoint.get("transit_via") for waypoint in object_route[1:])
+    assert all("transit_via" not in waypoint for waypoint in object_route)
     assert "transit_via" not in capabilities_route[0]
-    assert all(
-        waypoint.get("transit_via") for waypoint in capabilities_route[1:-1]
-    )
-    for waypoint in (*object_route[1:], *capabilities_route[1:-1]):
-        transit = waypoint["transit_via"]
-        assert transit["zone_type"] == "safe"
-        assert transit["x_m"] == -2.0
-        assert transit["y_m"] == -0.5
+    assert "transit_via" not in capabilities_route[1]
+    assert "transit_via" in capabilities_route[2]
+    assert "transit_via" not in capabilities_route[3]
+    transit = capabilities_route[2]["transit_via"]
+    assert transit["zone_type"] == "safe"
+    assert transit["x_m"] == -2.0
+    assert transit["y_m"] == -0.5
 
 
 def test_guided_object_route_respects_object_affordances() -> None:

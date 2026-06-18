@@ -277,10 +277,6 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
         },
         {
             **deepcopy(INTERACTABLE_OBJECTS["ball_orange"]["approach_goal"]),
-            "transit_via": {
-                **deepcopy(STATIONS["safe_zone"]),
-                "label": "Corredor seguro hacia pelota",
-            },
             "label": "Pelota naranja",
             "target_name": "ball_orange",
             "object_class": "ball",
@@ -308,10 +304,6 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
         },
         {
             **deepcopy(INTERACTABLE_OBJECTS["box_blue"]["approach_goal"]),
-            "transit_via": {
-                **deepcopy(STATIONS["safe_zone"]),
-                "label": "Corredor seguro hacia caja",
-            },
             "label": "Caja azul",
             "target_name": "box_blue",
             "object_class": "box",
@@ -339,10 +331,6 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
         },
         {
             **deepcopy(INTERACTABLE_OBJECTS["button_red"]["approach_goal"]),
-            "transit_via": {
-                **deepcopy(STATIONS["safe_zone"]),
-                "label": "Corredor seguro hacia boton",
-            },
             "label": "Boton rojo",
             "target_name": "button_red",
             "object_class": "button",
@@ -396,10 +384,6 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
         },
         {
             **deepcopy(STATIONS["yellow_target"]),
-            "transit_via": {
-                **deepcopy(STATIONS["safe_zone"]),
-                "label": "Corredor seguro hacia objetivo visual",
-            },
             "guided_prompt": (
                 "Segunda parada: objetivo amarillo. Puedo registrar una imagen, "
                 "explicar su deteccion visual mock o continuar."
