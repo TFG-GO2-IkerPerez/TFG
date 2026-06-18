@@ -314,6 +314,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.guided_route_total = 0
         self.guided_route_index = -1
         self.guided_current_waypoint: dict[str, object] | None = None
+        self.guided_transit_active = False
         self.nav_goal_deadline = 0.0
         self.recovery_active = False
         self.recovery_fallbacks: list[dict[str, object]] = []
@@ -492,6 +493,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "guided_route_id": self.guided_route_id,
             "guided_route_index": self.guided_route_index,
             "guided_route_total": self.guided_route_total,
+            "guided_transit_active": self.guided_transit_active,
         }
         if self.guided_current_waypoint:
             guided_extra.update(
@@ -1079,6 +1081,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.guided_route_total = 0
         self.guided_route_index = -1
         self.guided_current_waypoint = None
+        self.guided_transit_active = False
 
     def _start_guided_route(self, route_name: str) -> None:
         route = self.routes.get(route_name)
@@ -1148,6 +1151,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         self.guided_route_index += 1
         self.guided_current_waypoint = self.nav_queue.pop(0)
+        transit_via = self.guided_current_waypoint.get("transit_via")
+        if isinstance(transit_via, dict):
+            self.guided_transit_active = True
+            self.status["last_message"] = (
+                "Recorrido guiado: usando el corredor seguro antes del objetivo "
+                f"{self.guided_route_index + 1} de {self.guided_route_total}."
+            )
+            self._send_nav_goal(deepcopy(transit_via))
+            return
+        self.guided_transit_active = False
         self.status["last_message"] = (
             f"Recorrido guiado: navegando al objetivo "
             f"{self.guided_route_index + 1} de {self.guided_route_total}."
@@ -1512,6 +1525,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.status["last_message"] = f"Nav2 termino con estado {status}."
             self.nav_queue.clear()
             self.pending_task = None
+            if self.guided_route_active:
+                self._clear_guided_route()
             self._set_action_state(
                 "failed",
                 self.status["last_message"],
@@ -1538,6 +1553,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._publish_status()
             return
         if self.guided_route_active and self.guided_current_waypoint is not None:
+            if self.guided_transit_active:
+                self.guided_transit_active = False
+                self.status["last_message"] = (
+                    "Corredor seguro alcanzado; continuo hacia el objetivo guiado."
+                )
+                self._send_nav_goal(deepcopy(self.guided_current_waypoint))
+                return
             self._complete_guided_waypoint(status)
             return
         if self.pending_task:
@@ -1646,6 +1668,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_cancel_pending = False
         self.nav_queue.clear()
         self.pending_task = None
+        if self.guided_route_active:
+            self._clear_guided_route()
         self._publish_zero_twist()
         self.status["mode"] = "nav_timeout"
         self.status["last_message"] = (

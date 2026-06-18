@@ -24,6 +24,23 @@ def test_guided_routes_are_interactive_and_finite() -> None:
             assert options[-1]["command"] == "siguiente objetivo"
 
 
+def test_guided_routes_use_safe_transit_between_disconnected_areas() -> None:
+    object_route = ROUTES["guided_objects"]
+    capabilities_route = ROUTES["guided_capabilities"]
+
+    assert "transit_via" not in object_route[0]
+    assert all(waypoint.get("transit_via") for waypoint in object_route[1:])
+    assert "transit_via" not in capabilities_route[0]
+    assert all(
+        waypoint.get("transit_via") for waypoint in capabilities_route[1:-1]
+    )
+    for waypoint in (*object_route[1:], *capabilities_route[1:-1]):
+        transit = waypoint["transit_via"]
+        assert transit["zone_type"] == "safe"
+        assert transit["x_m"] == -2.0
+        assert transit["y_m"] == -0.5
+
+
 def test_guided_object_route_respects_object_affordances() -> None:
     route = {
         str(waypoint["target_name"]): waypoint for waypoint in ROUTES["guided_objects"]
