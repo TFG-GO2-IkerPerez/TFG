@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.proactive-assistant-graph-v2",
+  "version": "2026.06.proactive-assistant-graph-v3",
   "name": "TFG Go2-D1 proactive closed-world assistant",
   "purpose": "Turn the robot from a passive command executor into a proactive laboratory assistant while keeping every real action inside a closed, auditable contract.",
   "dialogue_policy": {
@@ -480,11 +480,11 @@
     "bottle": {
       "label": "botella",
       "risk": "fragile_or_spillable",
-      "default_question": "He llegado a la botella. Quieres que haga una foto, intente sujetarla cuando el brazo este validado o simplemente la inspeccione sin tocar?",
+      "default_question": "He llegado a la botella. Puedo hacer una foto, inspeccionarla sin contacto o sujetarla con el brazo mock de forma suave. No la empujare porque podria caer o derramarse.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
-        "hold_if_d1_validated"
+        "grasp_object"
       ],
       "blocked_actions": [
         "push",
@@ -513,12 +513,12 @@
     "ball": {
       "label": "pelota",
       "risk": "low_if_area_clear",
-      "default_question": "He encontrado la pelota. Quieres que saque una foto, me acerque o la empuje suavemente si la zona esta despejada?",
+      "default_question": "He encontrado la pelota. Puedo sacar una foto, inspeccionarla o ejecutar un empuje suave y acotado si la zona esta despejada.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
         "approach_object",
-        "push_if_clear"
+        "push_object"
       ],
       "blocked_actions": [
         "grasp_unless_tool_validated"
@@ -528,13 +528,13 @@
     "soft_object": {
       "label": "objeto blando",
       "risk": "low_if_area_clear",
-      "default_question": "He localizado un objeto blando. Puedo fotografiarlo, inspeccionarlo o preparar un empuje suave si la zona esta despejada.",
+      "default_question": "He localizado un objeto blando. Puedo fotografiarlo, inspeccionarlo, sujetarlo con el brazo mock o aplicar un empuje suave si la zona esta despejada.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
         "approach_object",
-        "push_if_clear",
-        "hold_if_d1_validated"
+        "push_object",
+        "grasp_object"
       ],
       "blocked_actions": [
         "kick",
@@ -559,16 +559,16 @@
     "button": {
       "label": "boton",
       "risk": "medium",
-      "default_question": "He localizado el boton. Puedo fotografiarlo o preparar una accion de pulsado cuando el brazo y el entorno esten validados.",
+      "default_question": "He localizado el boton de demostracion. Puedo fotografiarlo, inspeccionarlo o ejecutar un unico pulsado suave con el brazo mock.",
       "allowed_actions": [
         "take_snapshot",
-        "inspect_object"
+        "inspect_object",
+        "press_button"
       ],
       "blocked_actions": [
-        "press_until_d1_validated",
         "press_unknown_system"
       ],
-      "reason": "Pulsar un boton puede activar sistemas externos; requiere permiso y brazo validado."
+      "reason": "Solo se pulsa el boton rojo conocido de demostracion; cualquier sistema desconocido permanece bloqueado."
     },
     "box": {
       "label": "caja",
@@ -767,7 +767,9 @@
       "turn_right",
       "go_to_pose",
       "return_home",
-      "patrol_route"
+      "patrol_route",
+      "guided_demo_route",
+      "continue_guided_route"
     ],
     "perception": [
       "find_visual_target",
@@ -780,7 +782,10 @@
       "arm_stow",
       "gripper_open",
       "gripper_close",
-      "pick_marker_object"
+      "pick_marker_object",
+      "push_object",
+      "grasp_object",
+      "press_button"
     ],
     "safety": [
       "stop",
@@ -805,6 +810,26 @@
         "localize object",
         "ask whether to photograph, approach or push",
         "require area clear before push"
+      ]
+    },
+    {
+      "id": "guided_objects_tour",
+      "start_phrase": "inicia la ruta guiada de objetos",
+      "expected_dialogue": [
+        "navigate with Nav2 to each object",
+        "pause and publish object-specific affordances",
+        "wait for an explicit action or next-object command",
+        "finish only after the final user continuation"
+      ]
+    },
+    {
+      "id": "guided_capabilities_tour",
+      "start_phrase": "haz la demo guiada de capacidades",
+      "expected_dialogue": [
+        "visit marker, visual target, charging station and safe zone",
+        "pause at each waypoint",
+        "offer read-only or context-safe actions",
+        "return control to the user after every arrival"
       ]
     },
     {

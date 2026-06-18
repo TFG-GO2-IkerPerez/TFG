@@ -11,6 +11,7 @@ ACTION_PHASES = {
     "dispatching",
     "navigating",
     "dwell",
+    "awaiting_choice",
     "completed",
     "failed",
     "blocked",
@@ -32,6 +33,7 @@ PRIORITY_COMMANDS = [
 ]
 
 DEFAULT_NEXT_ACTIONS = {
+    "awaiting_choice": ["take_snapshot", "report_status", "continue_guided_route"],
     "completed": ["report_status", "take_snapshot", "return_home", "new_task"],
     "failed": ["report_status", "return_home", "retry_safe", "stop"],
     "blocked": ["report_status", "safe_alternatives", "return_home", "stop"],

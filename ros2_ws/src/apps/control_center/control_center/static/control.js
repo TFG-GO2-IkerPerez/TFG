@@ -101,9 +101,10 @@ let robotSpeaking = false;
 let runtimeActionState = null;
 let runtimeEventSource = null;
 let lastRuntimeSpeechKey = "";
+let lastReadyAnnouncementKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
 const busyRuntimePhases = new Set(["accepted", "dispatching", "navigating", "dwell", "preempting"]);
-const terminalRuntimePhases = new Set(["completed", "failed", "blocked", "canceled", "emergency_stopped"]);
+const terminalRuntimePhases = new Set(["completed", "failed", "blocked", "canceled", "emergency_stopped", "awaiting_choice"]);
 const priorityActions = new Set([
   "report_status",
   "status",
@@ -127,8 +128,12 @@ const longRunningActions = new Set([
   "inspect_hazard_zone",
   "go_to_charging_station",
   "explore_environment",
-  "follow_object",
+  "guided_demo_route",
+  "continue_guided_route",
   "push_object",
+  "grasp_object",
+  "press_button",
+  "follow_object",
 ]);
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
@@ -381,6 +386,26 @@ const HRI_SUGGESTION_ACTIONS = {
     phrase: "robot, patrulla las zonas peligrosas",
   },
   explore_environment: { label: "Explorar", phrase: "robot, explora el laboratorio" },
+  guided_demo_route: {
+    label: "Ruta guiada",
+    phrase: "inicia la ruta guiada de objetos",
+  },
+  continue_guided_route: {
+    label: "Siguiente objetivo",
+    phrase: "siguiente objetivo",
+  },
+  push_object: {
+    label: "Empujar suave",
+    phrase: "robot, empuja la pelota naranja",
+  },
+  grasp_object: {
+    label: "Sujetar objeto",
+    phrase: "robot, coge la botella verde",
+  },
+  press_button: {
+    label: "Pulsar boton",
+    phrase: "robot, pulsa el boton rojo",
+  },
   find_visual_target: {
     label: "Buscar objeto",
     phrase: "robot, acercate a la pelota naranja",
@@ -404,14 +429,27 @@ function resolveRuntimeSuggestion(raw) {
   };
 }
 
-function renderNextChips(actions) {
+function renderNextChips(actions, guidedOptions = []) {
   if (!runtimeNextOptionsValue) {
     return;
   }
   runtimeNextOptionsValue.replaceChildren();
   let rendered = 0;
+  const guidedByAction = new Map(
+    (Array.isArray(guidedOptions) ? guidedOptions : [])
+      .filter((option) => option && option.action)
+      .map((option) => [String(option.action), option]),
+  );
   (actions || []).slice(0, 4).forEach((name) => {
-    const suggestion = resolveRuntimeSuggestion(name);
+    const guided = guidedByAction.get(String(name));
+    const suggestion = guided
+      ? {
+          id: String(guided.action),
+          label: String(guided.label || formatToken(guided.action)),
+          phrase: String(guided.command || ""),
+          clickable: Boolean(guided.command),
+        }
+      : resolveRuntimeSuggestion(name);
     if (!suggestion) {
       return;
     }
@@ -545,7 +583,10 @@ function renderRuntimeAction(state, options = {}) {
     : "Sin accion";
   runtimePhaseValue.textContent = formatToken(phase);
   runtimeGoalValue.textContent = normalized.goal_label || normalized.target || "-";
-  renderNextChips(normalized.suggested_next_actions);
+  renderNextChips(
+    normalized.suggested_next_actions,
+    normalized.extra?.guided_options,
+  );
   if (normalized.message && !clientBusy) {
     runtimeLockMessage.textContent = normalized.message;
   }
@@ -677,6 +718,23 @@ function renderState(state) {
   }
   renderTests(state.commands);
   renderUiLocks(state);
+  const readyForHri = (
+    state.status === "ready"
+    && state.operation === "running"
+    && state.gateway?.available
+    && state.mode === "SIMULATION"
+  );
+  const readyKey = `${state.mode}:${state.scenario || "default"}:${state.gateway?.pid || "gateway"}`;
+  if (readyForHri && readyKey !== lastReadyAnnouncementKey) {
+    lastReadyAnnouncementKey = readyKey;
+    const scenarioLabel = formatToken(state.scenario || "escenario actual");
+    setRobotResponse(
+      `Sistema preparado en ${scenarioLabel}. Puedes pedirme una tarea, consultar mis capacidades o iniciar una ruta guiada.`,
+      { speak: true },
+    );
+  } else if (!readyForHri && state.mode === "IDLE") {
+    lastReadyAnnouncementKey = "";
+  }
   // Refresca el grafo si cambia el modo O el escenario (mapa): cada mapa tiene su
   // grafo real de zonas/objetos/marcas.
   const scenario =

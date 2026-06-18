@@ -60,7 +60,7 @@ def test_non_expert_user_can_ask_capabilities_and_get_safe_options(
     assert payload["blocked"] is False
     assert payload["command"] is None
     assert "robot, busca el cubo blando" in payload["suggested_replies"]
-    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
+    assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
 
 
 def test_bottle_flow_keeps_context_and_blocks_followup_push(
@@ -120,8 +120,8 @@ def test_ball_flow_converts_followup_push_to_bounded_candidate(
     followup = dialogue(client, "empujala", "ball-flow")
     assert followup["object_class"] == "ball"
     assert followup["formal_state"] == "confirming_action"
-    assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
-    assert followup["command"]["action"] == "move_forward"
+    assert followup["candidate_command_text"] == "robot, empuja la pelota naranja"
+    assert followup["command"]["action"] == "push_object"
     assert followup["safety"]["allowed"] is True
     assert followup["semantic_frame"]["motion_required"] is True
     assert (
@@ -144,14 +144,14 @@ def test_soft_object_is_portable_demo_object_with_bounded_push_candidate(
     first = dialogue(client, "robot, busca el cubo blando", "soft-object-flow")
     assert first["object_class"] == "soft_object"
     assert first["blocked"] is False
-    assert "push_if_clear" in first["object_allowed_actions"]
+    assert "push_object" in first["object_allowed_actions"]
 
     followup = dialogue(client, "empujalo", "soft-object-flow")
     assert followup["object_class"] == "soft_object"
     assert followup["formal_state"] == "confirming_action"
     assert followup["candidate_action"] == "push"
-    assert followup["candidate_command_text"] == "robot, avanza 20 centimetros"
-    assert followup["command"]["action"] == "move_forward"
+    assert followup["candidate_command_text"] == "robot, empuja el objeto blando"
+    assert followup["command"]["action"] == "push_object"
     assert followup["safety"]["allowed"] is True
     assert followup["semantic_frame"]["motion_required"] is True
     assert followup["semantic_frame"]["contact_required"] is True

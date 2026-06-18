@@ -247,6 +247,214 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
         deepcopy(STATIONS["obstacle_labyrinth"]),
         deepcopy(STATIONS["safe_zone"]),
     ],
+    "guided_objects": [
+        {
+            **deepcopy(INTERACTABLE_OBJECTS["bottle_green"]["approach_goal"]),
+            "label": "Botella verde",
+            "target_name": "bottle_green",
+            "object_class": "bottle",
+            "guided_prompt": (
+                "He llegado a la botella verde. Puedo fotografiarla, "
+                "inspeccionarla o sujetarla con el brazo mock."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "grasp_object",
+                    "label": "Sujetar botella",
+                    "command": "robot, coge la botella verde",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Siguiente objetivo",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+        {
+            **deepcopy(INTERACTABLE_OBJECTS["ball_orange"]["approach_goal"]),
+            "label": "Pelota naranja",
+            "target_name": "ball_orange",
+            "object_class": "ball",
+            "guided_prompt": (
+                "Estoy junto a la pelota naranja. Puedo hacer una foto, "
+                "inspeccionarla o aplicar un empuje suave simulado."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "push_object",
+                    "label": "Empujar suave",
+                    "command": "robot, empuja la pelota naranja",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Siguiente objetivo",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+        {
+            **deepcopy(INTERACTABLE_OBJECTS["box_blue"]["approach_goal"]),
+            "label": "Caja azul",
+            "target_name": "box_blue",
+            "object_class": "box",
+            "guided_prompt": (
+                "He alcanzado la caja azul. Como su peso no esta validado, "
+                "puedo fotografiarla o inspeccionarla sin agarrarla."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "inspect_object",
+                    "label": "Inspeccionar",
+                    "command": "robot, inspecciona la caja azul",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Siguiente objetivo",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+        {
+            **deepcopy(INTERACTABLE_OBJECTS["button_red"]["approach_goal"]),
+            "label": "Boton rojo",
+            "target_name": "button_red",
+            "object_class": "button",
+            "guided_prompt": (
+                "Estoy frente al boton rojo de demostracion. Puedo registrarlo "
+                "con una foto o pulsarlo con el brazo mock."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "press_button",
+                    "label": "Pulsar boton",
+                    "command": "robot, pulsa el boton rojo",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Finalizar recorrido",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+    ],
+    "guided_capabilities": [
+        {
+            **deepcopy(STATIONS["inspection_station"]),
+            "guided_prompt": (
+                "Primera parada: estacion 23. Puedo inspeccionar el marcador, "
+                "hacer una foto o continuar."
+            ),
+            "guided_options": [
+                {
+                    "action": "inspect_marker",
+                    "label": "Inspeccionar ArUco 23",
+                    "command": "robot, inspecciona el marcador 23",
+                },
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Siguiente objetivo",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+        {
+            **deepcopy(STATIONS["yellow_target"]),
+            "guided_prompt": (
+                "Segunda parada: objetivo amarillo. Puedo registrar una imagen, "
+                "explicar su deteccion visual mock o continuar."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "report_status",
+                    "label": "Explicar estado",
+                    "command": "robot, estado",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Siguiente objetivo",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+        {
+            **deepcopy(STATIONS["charging_station"]),
+            "guided_prompt": (
+                "Tercera parada: estacion de carga. Puedo hacer una foto, "
+                "informar de la pose o continuar hacia zona segura."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Hacer foto",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "report_status",
+                    "label": "Informar estado",
+                    "command": "robot, estado",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Ir a zona segura",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+        {
+            **deepcopy(STATIONS["safe_zone"]),
+            "guided_prompt": (
+                "Recorrido completado en zona segura. Puedo resumir el estado, "
+                "hacer una ultima foto o cerrar la demostracion."
+            ),
+            "guided_options": [
+                {
+                    "action": "take_snapshot",
+                    "label": "Foto final",
+                    "command": "robot, saca una foto",
+                },
+                {
+                    "action": "report_status",
+                    "label": "Resumen final",
+                    "command": "robot, estado",
+                },
+                {
+                    "action": "continue_guided_route",
+                    "label": "Cerrar recorrido",
+                    "command": "siguiente objetivo",
+                },
+            ],
+        },
+    ],
 }
 
 SEMANTIC_OBSTACLES: list[dict[str, Any]] = [

@@ -27,7 +27,7 @@ def test_idle_session_expiry_discards_stale_candidate() -> None:
         "robot, empuja la pelota naranja",
         session_id="stale-candidate",
     )
-    assert turn.candidate_command_text == "robot, avanza 20 centimetros"
+    assert turn.candidate_command_text == "robot, empuja la pelota naranja"
 
     now[0] += 6.0
     snapshot = manager.snapshot("stale-candidate")

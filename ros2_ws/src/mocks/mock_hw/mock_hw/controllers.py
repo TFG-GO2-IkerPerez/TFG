@@ -88,6 +88,16 @@ class MockHardwareRuntime:
                 "mode": command.parameters.get("mode", "scripted_frontier_mock"),
             }
             self.vision_state["last_inspection"] = "exploration_route_mock"
+        elif command.action == CommandAction.GUIDED_DEMO_ROUTE:
+            self.base_state["moving"] = False
+            self.base_state["last_nav_goal"] = {
+                "route_name": command.parameters.get("route_name", "guided_objects"),
+                "interactive": True,
+            }
+            self.vision_state["last_inspection"] = "guided_route_waiting_mock"
+        elif command.action == CommandAction.CONTINUE_GUIDED_ROUTE:
+            self.base_state["moving"] = False
+            self.vision_state["last_inspection"] = "guided_route_continue_mock"
         elif command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
             self.base_state.update(
                 {
@@ -154,6 +164,23 @@ class MockHardwareRuntime:
             self.base_state["near_marker_id"] = marker_id
             self.vision_state["last_marker_id"] = marker_id
             self.vision_state["last_inspection"] = f"picked_mock_marker:{marker_id}"
+        elif command.action == CommandAction.PUSH_OBJECT:
+            self.base_state["moving"] = False
+            self.vision_state["last_inspection"] = (
+                f"pushed_mock:{command.parameters.get('target_name', 'object')}"
+            )
+        elif command.action == CommandAction.GRASP_OBJECT:
+            self.arm_state["pose"] = "grasp"
+            self.arm_state["gripper_open"] = False
+            self.arm_state["held_object"] = command.parameters.get("target_name")
+            self.vision_state["last_inspection"] = (
+                f"grasped_mock:{command.parameters.get('target_name', 'object')}"
+            )
+        elif command.action == CommandAction.PRESS_BUTTON:
+            self.arm_state["pose"] = "press"
+            self.vision_state["last_inspection"] = (
+                f"pressed_mock:{command.parameters.get('target_name', 'button')}"
+            )
         elif command.action == CommandAction.TAKE_SNAPSHOT:
             camera = str(command.parameters.get("camera", "front"))
             if camera == "external":
@@ -205,6 +232,10 @@ class MockHardwareRuntime:
             return "nav2/sequential_NavigateToPose(hazardous_zones)"
         if command.action == CommandAction.EXPLORE_ENVIRONMENT:
             return "nav2/sequential_NavigateToPose(scripted_exploration)"
+        if command.action == CommandAction.GUIDED_DEMO_ROUTE:
+            return "nav2/guided_waypoints(wait_for_user_choice)"
+        if command.action == CommandAction.CONTINUE_GUIDED_ROUTE:
+            return "nav2/guided_waypoints(next)"
         if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
             return "nav2/preempt_to_safe_zone"
         if command.action == CommandAction.GO_TO_CHARGING_STATION:
@@ -217,6 +248,12 @@ class MockHardwareRuntime:
             return "aruco_pose -> d1_basic_grasp_or_inspect"
         if command.action == CommandAction.PICK_MARKER_OBJECT:
             return "aruco_pose -> moveit/basic_pick_mock"
+        if command.action == CommandAction.PUSH_OBJECT:
+            return "bounded_contact_mock/object_state_update"
+        if command.action == CommandAction.GRASP_OBJECT:
+            return "moveit/d1_grasp_mock"
+        if command.action == CommandAction.PRESS_BUTTON:
+            return "moveit/d1_press_mock"
         if command.action == CommandAction.TAKE_SNAPSHOT:
             return "camera/image_raw -> snapshot"
         if command.target.value == "arm":

@@ -790,7 +790,7 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.proactive-assistant-graph-v2"
+    assert payload["version"] == "2026.06.proactive-assistant-graph-v3"
     assert "idle" in payload["contexts"]
     assert "bottle" in payload["object_classes"]
     assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
@@ -973,11 +973,13 @@ def test_dialogue_playbooks_endpoint_exposes_executable_conversations(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.05.hri-dialogue-playbooks-v1"
+    assert payload["version"] == "2026.06.hri-dialogue-playbooks-v2"
     assert payload["current"]["deployment_profile"] == "SIMULATION"
     scenario_ids = {item["id"] for item in payload["scenarios"]}
     assert {
-        "button_press_is_blocked",
+        "button_press_demo",
+        "bottle_grasp_candidate",
+        "guided_objects_route",
         "box_pick_is_blocked",
         "charging_station_requires_confirmation",
         "hardware_safe_lab_keeps_motion_blocked",
@@ -1059,7 +1061,7 @@ def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) ->
     assert payload["blocked"] is False
     assert payload["command"] is None
     assert "cubo blando" in payload["spoken_response"].lower()
-    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
+    assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
 
 
 def test_assistant_graph_exposes_zone_affordances(tmp_path: Path) -> None:
@@ -1114,7 +1116,7 @@ def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
     assert "sacar una foto" in payload["spoken_response"].lower()
     assert "robot, estado" in payload["suggested_replies"]
     assert "robot, busca el cubo blando" in payload["suggested_replies"]
-    assert "robot, inspecciona el cono naranja" in payload["suggested_replies"]
+    assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
 
 
 def test_dialogue_turn_recommends_hardware_safe_read_only_tasks(
@@ -1154,9 +1156,9 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["candidate_action"] == "push"
     assert payload["object_class"] == "ball"
     assert payload["object_descriptor"] == "pelota naranja"
-    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
-    assert payload["command"]["action"] == "move_forward"
-    assert payload["command"]["parameters"]["distance_m"] == 0.2
+    assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
+    assert payload["command"]["action"] == "push_object"
+    assert payload["command"]["parameters"]["distance_m"] == 0.18
     assert payload["safety"]["allowed"] is True
     assert payload["execution_ready"] is True
 
@@ -1251,7 +1253,7 @@ def test_dialogue_turn_uses_previous_ball_context_for_followup_push(
     assert payload["candidate_action"] == "push"
     assert payload["object_class"] == "ball"
     assert payload["object_descriptor"] == "pelota naranja"
-    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
+    assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
 
 
 def test_dialogue_turn_confirms_previous_candidate_without_executing(
@@ -1273,8 +1275,8 @@ def test_dialogue_turn_confirms_previous_candidate_without_executing(
     assert confirm.status_code == 200
     payload = confirm.json()
     assert payload["candidate_action"] == "push"
-    assert payload["candidate_command_text"] == "robot, avanza 20 centimetros"
-    assert payload["command"]["action"] == "move_forward"
+    assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
+    assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
     assert "boton de ejecucion" in payload["spoken_response"].lower()
 
@@ -1284,7 +1286,7 @@ def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
 ) -> None:
     client = build_test_client(tmp_path)
     session_id = "dialogue-execute-test"
-    expected = "robot, avanza 20 centimetros"
+    expected = "robot, empuja la pelota naranja"
 
     first = client.post(
         "/api/dialogue-turn",
@@ -1314,15 +1316,12 @@ def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
     assert execution.status_code == 200
     payload = execution.json()
     assert payload["dialogue_handoff"]["candidate_consumed"] is True
-    assert payload["execution"]["command"]["action"] == "move_forward"
+    assert payload["execution"]["command"]["action"] == "push_object"
     assert payload["execution"]["outcome"]["executed"] is True
     assert payload["runtime_feedback"]["long_running"] is True
     assert payload["runtime_feedback"]["completion_requires_action_state"] is True
-    assert (
-        payload["runtime_feedback"]["initial_spoken_response"]
-        == "Orden enviada, estoy ejecutandola."
-    )
-    assert payload["dialogue_state"]["last_outcome"] == "executed"
+    assert "empuje" in payload["runtime_feedback"]["initial_spoken_response"].lower()
+    assert payload["dialogue_state"]["last_outcome"] == "executing"
     assert payload["dialogue_state"]["last_candidate_command_text"] is None
 
     replay = client.post(
@@ -1359,7 +1358,10 @@ def test_dialogue_execute_marks_long_running_runtime_feedback(tmp_path: Path) ->
     assert execution.status_code == 200
     feedback = execution.json()["runtime_feedback"]
     assert feedback["long_running"] is True
-    assert feedback["initial_spoken_response"] == "Orden enviada, estoy ejecutandola."
+    assert (
+        feedback["initial_spoken_response"]
+        == "Voy hacia la estacion de carga y confirmare la llegada."
+    )
     assert feedback["final_state_source"] == "/api/runtime/events"
 
 
@@ -1658,13 +1660,12 @@ def test_lab_interaction_kit_endpoint_exposes_portable_objects(
         items
     )
     assert items["soft_object"]["recommended_phase"] == "lab_micro_motion"
-    assert "push_if_clear" in items["soft_object"]["future_allowed_after_validation"]
+    assert "push_object" in items["soft_object"]["future_allowed_after_validation"]
     assert items["cone"]["recommended_phase"] == "lab_readonly"
     assert "push" in items["cone"]["blocked"]
     assert "soft_object" in payload["graph_affordances"]
     assert (
-        "push_if_clear"
-        in payload["graph_affordances"]["soft_object"]["allowed_actions"]
+        "push_object" in payload["graph_affordances"]["soft_object"]["allowed_actions"]
     )
     assert "robot, estado" in payload["recommended_first_real_sequence"]
     assert "objetos de cristal" in payload["do_not_start_with"]

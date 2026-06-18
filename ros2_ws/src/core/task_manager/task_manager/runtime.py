@@ -71,6 +71,8 @@ GO2_ARM_ACTIONS = {
     CommandAction.GRIPPER_OPEN.value,
     CommandAction.GRIPPER_CLOSE.value,
     CommandAction.PICK_MARKER_OBJECT.value,
+    CommandAction.GRASP_OBJECT.value,
+    CommandAction.PRESS_BUTTON.value,
 }
 
 # Allowlist de respaldo embebida: refleja config/go2/action_allowlist.yaml para que

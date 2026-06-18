@@ -33,8 +33,8 @@ def test_go_to_object_yields_candidate() -> None:
     assert "pelota naranja" in turn.candidate_command_text
 
 
-def test_push_object_keeps_existing_contract() -> None:
+def test_push_object_uses_explicit_interaction_contract() -> None:
     turn = _manager().process_turn(
         "robot, empuja la pelota naranja", session_id="push-1"
     )
-    assert turn.candidate_command_text == "robot, avanza 20 centimetros"
+    assert turn.candidate_command_text == "robot, empuja la pelota naranja"

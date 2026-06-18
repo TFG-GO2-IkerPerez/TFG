@@ -27,6 +27,7 @@ from typing import Any
 #   nav        navegacion Nav2 a pose/objeto/marca        -> hardware con mapa validado
 #   arm        brazo/pinza D1 (manipulador)              -> hardware con movimiento
 #   task       tarea autonoma larga (patrulla/explora)   -> hardware con mapa validado
+#   interaction contacto objeto-base de lazo cerrado     -> solo hardware full validado
 
 # --------------------------------------------------------------------------- #
 # Entidades reales (claves == mock_hw.sim_catalog). command = frase canonica que
@@ -108,10 +109,26 @@ _ARM_ACTIONS = [
     ("robot, recoge el brazo", "Recoger brazo", "arm"),
     ("robot, saca una foto", "Sacar foto", "perception"),
 ]
+_OBJECT_INTERACTIONS = [
+    (
+        "robot, empuja la pelota naranja",
+        "Empujar pelota",
+        "interaction",
+        "ball_orange",
+    ),
+    ("robot, coge la botella verde", "Sujetar botella", "arm", "bottle_green"),
+    ("robot, pulsa el boton rojo", "Pulsar boton", "arm", "button_red"),
+]
 _TASK_ACTIONS = [
     ("robot, patrulla las zonas peligrosas", "Patrulla peligros", "task"),
     ("robot, explora el laboratorio", "Explorar", "task"),
+    ("inicia la ruta guiada de objetos", "Ruta guiada objetos", "task"),
+    ("haz la demo guiada de capacidades", "Ruta guiada completa", "task"),
 ]
+GUIDED_COMMANDS = {
+    "inicia la ruta guiada de objetos",
+    "haz la demo guiada de capacidades",
+}
 
 
 # Acciones de marcador (approach por marca + inspect 32 + pick 1).
@@ -198,6 +215,10 @@ ACTION_GROUPS: list[dict[str, Any]] = [
         "actions": [
             {"command": command, "label": label, "kind": kind}
             for command, label, kind in _ARM_ACTIONS
+        ]
+        + [
+            {"command": command, "label": label, "kind": kind}
+            for command, label, kind, _object in _OBJECT_INTERACTIONS
         ],
     },
     {
@@ -230,6 +251,8 @@ ENTITY_COMMANDS: set[str] = (
     set(STATION_COMMANDS.values())
     | set(OBJECT_COMMANDS.values())
     | {command for command, _l, _k, _m in _MARKER_ACTIONS}
+    | {command for command, _l, _k, _o in _OBJECT_INTERACTIONS}
+    | GUIDED_COMMANDS
 )
 _MARKER_OF_COMMAND: dict[str, str] = {
     command: marker for command, _l, _k, marker in _MARKER_ACTIONS
@@ -285,6 +308,11 @@ def _scenario_entity_commands(scenario: str) -> set[str]:
                     commands.add(command)
     for key in spec["objects"]:
         commands.add(OBJECT_COMMANDS[key])
+        for command, _label, _kind, object_key in _OBJECT_INTERACTIONS:
+            if object_key == key:
+                commands.add(command)
+    if scenario in {"lab_semantic", "lab_stress"}:
+        commands.update(GUIDED_COMMANDS)
     return commands
 
 
@@ -309,6 +337,10 @@ def availability(
         return False, False, "Modo seguro: no se publica movimiento real"
     if kind in {"arm", "move"}:
         return True, confirm, ""
+    if kind == "interaction":
+        if movement == "full":
+            return True, confirm, ""
+        return False, False, "Requiere control de contacto real validado"
     if kind in {"nav", "task"}:
         if movement in {"mapped", "full"}:
             return True, confirm, ""
@@ -416,6 +448,10 @@ INTERACTION_NODES: list[dict[str, Any]] = [
         "parent": "objetos",
         "options": [
             {"command": "robot, saca una foto", "recommended": True},
+            *[
+                {"command": command}
+                for command, _label, _kind, _object_key in _OBJECT_INTERACTIONS
+            ],
             {"to": "brazo", "label": "Usar el brazo"},
             {"to": "objetos", "label": "Ir a otro objeto"},
             {"command": "robot, estado"},
@@ -474,6 +510,14 @@ INTERACTION_NODES: list[dict[str, Any]] = [
                 "recommended": True,
             },
             {"command": "robot, explora el laboratorio", "next": "en_tarea"},
+            {
+                "command": "inicia la ruta guiada de objetos",
+                "next": "en_tarea",
+            },
+            {
+                "command": "haz la demo guiada de capacidades",
+                "next": "en_tarea",
+            },
         ],
     },
     {
@@ -524,6 +568,11 @@ ACTION_TO_CONTINUATION: dict[str, str] = {
     "patrol_route": "en_tarea",
     "patrol_hazardous_zones": "en_tarea",
     "explore_environment": "en_tarea",
+    "guided_demo_route": "en_tarea",
+    "continue_guided_route": "en_tarea",
+    "push_object": "cerca_objeto",
+    "grasp_object": "cerca_objeto",
+    "press_button": "cerca_objeto",
     "emergency_abort_to_safe_zone": "detenido",
     "stop": "detenido",
 }

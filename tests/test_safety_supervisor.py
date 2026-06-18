@@ -101,6 +101,28 @@ def test_hazard_patrol_and_hazard_inspection_require_confirmation() -> None:
     assert inspect.requires_confirmation is True
 
 
+def test_object_interactions_use_strict_object_contracts() -> None:
+    parser = RuleIntentParser()
+    supervisor = SafetySupervisor()
+
+    push_ball = supervisor.evaluate(parser.parse("robot, empuja la pelota naranja"))
+    push_box = supervisor.evaluate(parser.parse("robot, empuja la caja azul"))
+    grasp_bottle = supervisor.evaluate(parser.parse("robot, coge la botella verde"))
+    grasp_box = supervisor.evaluate(parser.parse("robot, coge la caja azul"))
+    press_button = supervisor.evaluate(parser.parse("robot, pulsa el boton rojo"))
+
+    assert push_ball.allowed is True
+    assert push_ball.requires_confirmation is True
+    assert push_box.allowed is False
+    assert "pelota" in str(push_box.reason)
+    assert grasp_bottle.allowed is True
+    assert grasp_bottle.requires_confirmation is True
+    assert grasp_box.allowed is False
+    assert "agarre" in str(grasp_box.reason)
+    assert press_button.allowed is True
+    assert press_button.requires_confirmation is True
+
+
 def test_visual_search_and_exploration_require_confirmation() -> None:
     parser = RuleIntentParser()
     supervisor = SafetySupervisor()

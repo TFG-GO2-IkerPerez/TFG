@@ -167,6 +167,23 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "adapter": "nav2/sequential_NavigateToPose(scripted_exploration_mock)",
     },
     {
+        "action": "guided_demo_route",
+        "target": "task",
+        "examples": [
+            "inicia la ruta guiada de objetos",
+            "haz la demo guiada de capacidades",
+        ],
+        "safety": "requires_confirmation",
+        "adapter": "nav2/guided_waypoints_waiting_for_user_choice",
+    },
+    {
+        "action": "continue_guided_route",
+        "target": "task",
+        "examples": ["siguiente objetivo", "continua el recorrido"],
+        "safety": "requires_active_guided_route",
+        "adapter": "nav2/guided_waypoints_next",
+    },
+    {
         "action": "emergency_abort_to_safe_zone",
         "target": "system",
         "examples": ["aborta emergencia a zona segura", "parada segura"],
@@ -214,6 +231,27 @@ ACTION_CONTRACT: tuple[dict[str, object], ...] = (
         "examples": ["recoge la muestra del marcador aruco 23"],
         "safety": "requires_confirmation",
         "adapter": "aruco_pose_to_moveit_basic_pick_mock",
+    },
+    {
+        "action": "push_object",
+        "target": "task",
+        "examples": ["empuja suavemente la pelota naranja"],
+        "safety": "bounded_soft_object_contact",
+        "adapter": "bounded_contact_mock_then_real_closed_loop_future",
+    },
+    {
+        "action": "grasp_object",
+        "target": "arm",
+        "examples": ["coge la botella verde", "sujeta el objeto blando"],
+        "safety": "requires_confirmation_and_validated_object",
+        "adapter": "moveit_d1_grasp_mock",
+    },
+    {
+        "action": "press_button",
+        "target": "arm",
+        "examples": ["pulsa el boton rojo"],
+        "safety": "requires_confirmation_and_known_demo_button",
+        "adapter": "moveit_d1_press_mock",
     },
     {
         "action": "arm_ready",
@@ -342,6 +380,16 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
         "lab_safe": "bloqueado; primero solo observabilidad y rosbag",
         "lab_micro": "habilitable con TFG_GO2_REAL_NAV_ENABLE=1 tras validar SLAM/mapa",
     },
+    "guided_demo_route": {
+        "simulation": "Nav2 por objetivos con pausa y eleccion del usuario",
+        "lab_safe": "bloqueado",
+        "lab_micro": "bloqueado hasta mapa real y objetos fisicos validados",
+    },
+    "continue_guided_route": {
+        "simulation": "avanza al siguiente objetivo del recorrido activo",
+        "lab_safe": "bloqueado",
+        "lab_micro": "bloqueado hasta mapa real y recorrido validado",
+    },
     "approach_marker": {
         "simulation": "ArUco mock -> Nav2",
         "lab_safe": "bloqueado; se permite detectar/registrar marcador",
@@ -366,6 +414,21 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
         "simulation": "Nav2 + agarre D1 mock",
         "lab_safe": "bloqueado",
         "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y D1/MoveIt real",
+    },
+    "push_object": {
+        "simulation": "contacto suave mock explicito sobre pelota/objeto blando",
+        "lab_safe": "bloqueado",
+        "lab_micro": "bloqueado hasta control de contacto cerrado y zona despejada",
+    },
+    "grasp_object": {
+        "simulation": "agarre D1/MoveIt mock sobre objeto validado",
+        "lab_safe": "bloqueado",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y grasp real validado",
+    },
+    "press_button": {
+        "simulation": "pulsado D1/MoveIt mock sobre boton de demostracion",
+        "lab_safe": "bloqueado",
+        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y boton autorizado",
     },
     "arm_ready": {
         "simulation": "D1 mock visible en RViz",
@@ -425,6 +488,8 @@ NAVIGATION_ACTIONS = {
     "inspect_marker",
     "find_visual_target",
     "inspect_hazard_zone",
+    "guided_demo_route",
+    "continue_guided_route",
 }
 ARM_ACTIONS = {
     "pick_marker_object",
@@ -432,6 +497,8 @@ ARM_ACTIONS = {
     "arm_stow",
     "gripper_open",
     "gripper_close",
+    "grasp_object",
+    "press_button",
 }
 
 
@@ -521,6 +588,8 @@ CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
             "patrol_route",
             "patrol_hazardous_zones",
             "explore_environment",
+            "guided_demo_route",
+            "continue_guided_route",
             "inspect_hazard_zone",
             "approach_marker",
         ],
@@ -536,6 +605,9 @@ CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
             "gripper_open",
             "gripper_close",
             "pick_marker_object",
+            "grasp_object",
+            "press_button",
+            "push_object",
         ],
         "profile_note": "Mock en simulacion; bloqueado en Go2 real hasta validar MoveIt/D1.",
     },
@@ -549,7 +621,7 @@ LAB_INTERACTION_KIT: tuple[dict[str, object], ...] = (
         "recommended_phase": "lab_micro_motion",
         "why": "objeto portable de baja energia para demostrar empuje suave futuro",
         "initial_allowed": ["take_snapshot", "inspect_object"],
-        "future_allowed_after_validation": ["push_if_clear", "hold_if_d1_validated"],
+        "future_allowed_after_validation": ["push_object", "grasp_object"],
         "blocked": ["kick", "carry_until_d1_validated"],
         "voice_examples": [
             "robot, busca el cubo blando",
@@ -565,7 +637,7 @@ LAB_INTERACTION_KIT: tuple[dict[str, object], ...] = (
         "recommended_phase": "lab_micro_motion",
         "why": "objeto simple y visual para aproximacion y empuje acotado",
         "initial_allowed": ["take_snapshot", "inspect_object"],
-        "future_allowed_after_validation": ["push_if_clear", "approach_object"],
+        "future_allowed_after_validation": ["push_object", "approach_object"],
         "blocked": ["grasp_unless_tool_validated"],
         "voice_examples": [
             "robot, busca la pelota naranja",
@@ -1418,6 +1490,11 @@ LONG_RUNNING_RUNTIME_ACTIONS = {
     "patrol_route",
     "patrol_hazardous_zones",
     "explore_environment",
+    "guided_demo_route",
+    "continue_guided_route",
+    "push_object",
+    "grasp_object",
+    "press_button",
     "emergency_abort_to_safe_zone",
     "inspect_hazard_zone",
     "go_to_charging_station",
@@ -1474,14 +1551,49 @@ def _runtime_feedback_for_execution(
     action = str(_label_value(command_data.get("action")) or "")
     executed = bool(outcome_data.get("executed"))
     long_running = executed and action in LONG_RUNNING_RUNTIME_ACTIONS
+    parameters = command_data.get("parameters")
+    parameter_data = parameters if isinstance(parameters, dict) else {}
+    label = str(
+        parameter_data.get("location_name")
+        or parameter_data.get("target_name")
+        or parameter_data.get("route_name")
+        or ""
+    ).replace("_", " ")
+    acknowledgement_by_action = {
+        "move_forward": "Empiezo el avance acotado y comprobare la distancia con odometria.",
+        "move_backward": "Inicio el retroceso controlado; te avisare al quedar detenido.",
+        "turn_left": "Comienzo el giro a la izquierda con velocidad limitada.",
+        "turn_right": "Comienzo el giro a la derecha con velocidad limitada.",
+        "go_to_pose": f"Nav2 ha recibido el destino {label or 'indicado'}; inicio la navegacion.",
+        "return_home": "Inicio el regreso a la zona segura y mantengo disponible la parada.",
+        "approach_marker": "Me dirijo al marcador y avisare cuando alcance la distancia de observacion.",
+        "find_visual_target": f"Inicio la busqueda y aproximacion a {label or 'ese objetivo visual'}.",
+        "patrol_route": f"Comienzo la patrulla {label or 'seleccionada'} y recorrere sus puntos en orden.",
+        "patrol_hazardous_zones": "Inicio la ronda de zonas de riesgo con esperas controladas.",
+        "explore_environment": "Empiezo la exploracion semantica y notificare cada cambio relevante.",
+        "guided_demo_route": (
+            f"Inicio el recorrido guiado {label or 'seleccionado'}; "
+            "me detendre en cada objetivo para que elijas."
+        ),
+        "continue_guided_route": "Continuo hacia el siguiente objetivo del recorrido guiado.",
+        "push_object": f"Me aproximo a {label or 'la pelota'} y, al llegar, aplicare un empuje mock suave y acotado.",
+        "grasp_object": f"Me aproximo a {label or 'la botella'} y preparare el agarre con el brazo D1 mock.",
+        "press_button": f"Me aproximo a {label or 'el boton conocido'} y ejecutare un unico pulsado con el brazo mock.",
+        "go_to_charging_station": "Voy hacia la estacion de carga y confirmare la llegada.",
+        "inspect_hazard_zone": "Me dirijo a la zona indicada para realizar la inspeccion.",
+    }
     return {
         "long_running": long_running,
         "initial_spoken_response": (
-            "Orden enviada, estoy ejecutandola."
+            acknowledgement_by_action.get(
+                action,
+                f"He aceptado {action.replace('_', ' ')} y comienzo a ejecutarla.",
+            )
             if long_running
             else str(
                 outcome_data.get("message")
-                or "Accion procesada. Estoy listo para la siguiente orden."
+                or acknowledgement_by_action.get(action)
+                or f"He completado {action.replace('_', ' ')}."
             )
         ),
         "final_state_source": "/api/runtime/events" if long_running else "immediate",
@@ -2887,6 +2999,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 status_code=400, detail="El texto de dialogo no puede estar vacio."
             )
         try:
+            app.state.dialogue_manager.sync_runtime_state(
+                request.session_id,
+                runtime_action_store.snapshot(),
+            )
             turn = app.state.dialogue_manager.process_turn(
                 request.text,
                 session_id=request.session_id,
@@ -2910,6 +3026,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/dialogue-state")
     async def dialogue_state(session_id: str = "default") -> dict[str, object]:
+        app.state.dialogue_manager.sync_runtime_state(
+            session_id,
+            runtime_action_store.snapshot(),
+        )
         return {
             **app.state.dialogue_manager.snapshot(session_id),
             "deployment_profile": _current_deployment_profile(),
@@ -2983,6 +3103,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 session_id=request.session_id,
                 expected_command_text=expected,
                 outcome=outcome,
+                command_action=str(_label_value(command.action) or ""),
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -147,6 +147,10 @@ class SafetySupervisor:
                 reason="No se identifico una accion valida.",
             )
 
+        object_contract_violation = self._validate_object_action_contract(command)
+        if object_contract_violation is not None:
+            return object_contract_violation
+
         if self.target_mode == "HARDWARE":
             hardware_decision = self._evaluate_hardware_safe_lab(command)
             if hardware_decision is not None:
@@ -194,6 +198,8 @@ class SafetySupervisor:
             CommandAction.INSPECT_HAZARD_ZONE,
             CommandAction.PICK_MARKER_OBJECT,
             CommandAction.FIND_VISUAL_TARGET,
+            CommandAction.GUIDED_DEMO_ROUTE,
+            CommandAction.CONTINUE_GUIDED_ROUTE,
         }:
             if "x_m" in command.parameters and "y_m" in command.parameters:
                 geofence_decision = self._evaluate_geofenced_goal(command)
@@ -206,7 +212,78 @@ class SafetySupervisor:
                 reason="La tarea de percepcion/manipulacion debe confirmarse antes de ejecutar hardware real.",
             )
 
+        if command.action == CommandAction.PUSH_OBJECT:
+            return SafetyDecision(
+                allowed=True,
+                requires_confirmation=True,
+                safety_level="confirm",
+                reason="Empuje suave simulado con distancia acotada y zona despejada.",
+            )
+
         return SafetyDecision(allowed=True)
+
+    @staticmethod
+    def _validate_object_action_contract(
+        command: HighLevelCommand,
+    ) -> SafetyDecision | None:
+        """Rechaza combinaciones objeto-accion invalidas antes de elegir runtime."""
+        if command.action not in {
+            CommandAction.PUSH_OBJECT,
+            CommandAction.GRASP_OBJECT,
+            CommandAction.PRESS_BUTTON,
+        }:
+            return None
+
+        object_class = str(command.parameters.get("object_class", "unknown"))
+        target_name = str(command.parameters.get("target_name", "unknown"))
+
+        if command.action == CommandAction.PUSH_OBJECT:
+            try:
+                distance_m = float(command.parameters.get("distance_m", 0.0))
+            except (TypeError, ValueError):
+                distance_m = 0.0
+            if object_class not in {"ball", "soft_object"}:
+                return SafetyDecision(
+                    allowed=False,
+                    safety_level="blocked",
+                    reason=(
+                        "El empuje solo esta permitido para pelota u objeto blando "
+                        "validado."
+                    ),
+                )
+            if not 0.0 < distance_m <= 0.25:
+                return SafetyDecision(
+                    allowed=False,
+                    safety_level="blocked",
+                    reason="El empuje debe estar acotado a un maximo de 0.25 m.",
+                )
+
+        if command.action == CommandAction.GRASP_OBJECT and object_class not in {
+            "bottle",
+            "soft_object",
+        }:
+            return SafetyDecision(
+                allowed=False,
+                safety_level="blocked",
+                reason=(
+                    "El agarre solo esta definido para la botella de demostracion "
+                    "o un objeto blando validado."
+                ),
+            )
+
+        if command.action == CommandAction.PRESS_BUTTON and (
+            object_class != "button" or target_name != "button_red"
+        ):
+            return SafetyDecision(
+                allowed=False,
+                safety_level="blocked",
+                reason=(
+                    "Solo se permite pulsar el boton rojo de demostracion "
+                    "identificado por el sistema."
+                ),
+            )
+
+        return None
 
     def _evaluate_hardware_safe_lab(
         self, command: HighLevelCommand
@@ -309,6 +386,8 @@ class SafetySupervisor:
             CommandAction.PATROL_HAZARDOUS_ZONES,
             CommandAction.EXPLORE_ENVIRONMENT,
             CommandAction.APPROACH_MARKER,
+            CommandAction.GUIDED_DEMO_ROUTE,
+            CommandAction.CONTINUE_GUIDED_ROUTE,
         }:
             if self.real_navigation_enabled or self.real_full_enabled:
                 return SafetyDecision(
@@ -336,6 +415,8 @@ class SafetySupervisor:
             CommandAction.GRIPPER_OPEN,
             CommandAction.GRIPPER_CLOSE,
             CommandAction.PICK_MARKER_OBJECT,
+            CommandAction.GRASP_OBJECT,
+            CommandAction.PRESS_BUTTON,
         }:
             if self.real_arm_enabled or self.real_full_enabled:
                 return SafetyDecision(
@@ -446,6 +527,8 @@ class SafetySupervisor:
             CommandAction.PATROL_ROUTE,
             CommandAction.PATROL_HAZARDOUS_ZONES,
             CommandAction.EXPLORE_ENVIRONMENT,
+            CommandAction.GUIDED_DEMO_ROUTE,
+            CommandAction.CONTINUE_GUIDED_ROUTE,
         }:
             return SafetyDecision(
                 allowed=True,

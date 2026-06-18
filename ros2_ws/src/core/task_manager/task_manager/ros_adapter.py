@@ -55,6 +55,13 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "Orden recibida: comienzo la exploracion del entorno. Te avisare cuando "
         "complete la ruta o si aparece un bloqueo."
     ),
+    CommandAction.GUIDED_DEMO_ROUTE: (
+        "Inicio el recorrido guiado y me detendre en cada objetivo para ofrecer "
+        "solo las acciones compatibles con ese elemento."
+    ),
+    CommandAction.CONTINUE_GUIDED_ROUTE: (
+        "Continuo hacia el siguiente objetivo del recorrido guiado."
+    ),
     CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE: (
         "Emergencia recibida: cancelo la tarea activa, detengo movimiento y vuelvo "
         "a zona segura por el repliegue disponible."
@@ -97,6 +104,16 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
     CommandAction.PICK_MARKER_OBJECT: (
         "Objeto del marcador recogido con el brazo. Puedo transportarlo, soltarlo o "
         "inspeccionarlo."
+    ),
+    CommandAction.PUSH_OBJECT: (
+        "Preparo un empuje suave y acotado sobre el objeto validado. La accion "
+        "queda registrada como mock de contacto en simulacion."
+    ),
+    CommandAction.GRASP_OBJECT: (
+        "Preparo el agarre suave con el brazo D1 sobre el objeto validado."
+    ),
+    CommandAction.PRESS_BUTTON: (
+        "Preparo un unico pulsado suave sobre el boton de demostracion autorizado."
     ),
     CommandAction.TAKE_SNAPSHOT: (
         "Foto tomada y guardada sin moverme. Si quieres, inspecciono la zona, me "

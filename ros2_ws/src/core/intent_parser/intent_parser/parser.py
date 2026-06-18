@@ -48,7 +48,9 @@ class RuleIntentParser:
             self._parse_charging_station,
             self._parse_hazard_patrol,
             self._parse_hazard_inspection,
+            self._parse_guided_route,
             self._parse_exploration,
+            self._parse_object_manipulation,
             self._parse_visual_target,
             self._parse_patrol,
             self._parse_go_to_pose,
@@ -344,6 +346,140 @@ class RuleIntentParser:
             matched_rule="explore_environment",
         )
 
+    def _parse_guided_route(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        continue_phrases = (
+            "siguiente objetivo",
+            "siguiente punto",
+            "continua el recorrido",
+            "continua la ruta",
+            "seguimos con la ruta",
+            "vamos al siguiente",
+        )
+        if any(phrase in normalized for phrase in continue_phrases):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.CONTINUE_GUIDED_ROUTE,
+                target=CommandTarget.TASK,
+                parameters={},
+                confidence=0.95,
+                source=source,
+                matched_rule="continue_guided_route",
+            )
+
+        guided_words = ("guiada", "guiado", "interactiva", "interactivo")
+        route_words = ("ruta", "recorrido", "demo", "demostracion", "tour")
+        if not any(word in normalized for word in guided_words):
+            return None
+        if not any(word in normalized for word in route_words):
+            return None
+
+        route_name = (
+            "guided_capabilities"
+            if any(
+                word in normalized
+                for word in ("capacidad", "capacidades", "completa", "sistema")
+            )
+            else "guided_objects"
+        )
+        return HighLevelCommand(
+            raw_text=raw_text,
+            normalized_text=normalized,
+            action=CommandAction.GUIDED_DEMO_ROUTE,
+            target=CommandTarget.TASK,
+            parameters={"route_name": route_name, "interactive": True},
+            confidence=0.92,
+            source=source,
+            matched_rule="guided_demo_route",
+        )
+
+    def _parse_object_manipulation(
+        self, normalized: str, raw_text: str, source: str
+    ) -> HighLevelCommand | None:
+        object_aliases = {
+            "pelota": ("ball_orange", "ball"),
+            "balon": ("ball_orange", "ball"),
+            "bola": ("ball_orange", "ball"),
+            "botella": ("bottle_green", "bottle"),
+            "cubo blando": ("soft_object", "soft_object"),
+            "objeto blando": ("soft_object", "soft_object"),
+            "caja": ("box_blue", "box"),
+            "boton": ("button_red", "button"),
+            "pulsador": ("button_red", "button"),
+        }
+        target = next(
+            (
+                value
+                for alias, value in object_aliases.items()
+                if self._contains_phrase(normalized, alias)
+            ),
+            None,
+        )
+        if target is None:
+            return None
+        target_name, object_class = target
+
+        if any(
+            self._contains_phrase(normalized, word)
+            for word in ("empuja", "empujar", "desplaza suavemente")
+        ):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.PUSH_OBJECT,
+                target=CommandTarget.TASK,
+                parameters={
+                    "target_name": target_name,
+                    "object_class": object_class,
+                    "distance_m": 0.18,
+                    "force_profile": "gentle_bounded",
+                },
+                confidence=0.93,
+                source=source,
+                matched_rule="push_object",
+            )
+
+        if any(
+            self._contains_phrase(normalized, word)
+            for word in ("coge", "coger", "agarra", "agarrar", "sujeta", "sujetar")
+        ):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.GRASP_OBJECT,
+                target=CommandTarget.ARM,
+                parameters={
+                    "target_name": target_name,
+                    "object_class": object_class,
+                    "grasp_profile": "gentle",
+                },
+                confidence=0.91,
+                source=source,
+                matched_rule="grasp_object",
+            )
+
+        if object_class == "button" and any(
+            self._contains_phrase(normalized, word)
+            for word in ("pulsa", "pulsar", "presiona", "presionar", "toca")
+        ):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.PRESS_BUTTON,
+                target=CommandTarget.ARM,
+                parameters={
+                    "target_name": target_name,
+                    "object_class": object_class,
+                    "press_profile": "single_gentle",
+                },
+                confidence=0.93,
+                source=source,
+                matched_rule="press_button",
+            )
+        return None
+
     def _resolve_visual_goal(
         self, color: str | None, object_class: str | None
     ) -> tuple[float, float, float]:
@@ -417,10 +553,6 @@ class RuleIntentParser:
             "llega a",
             "navega hacia",
             "inspecciona",
-            # "empuja/empujar" sobre un objeto: por ahora se enruta a aproximarse
-            # al objeto (el empuje fisico real es trabajo futuro del runtime).
-            "empuja",
-            "empujar",
         )
         if not any(word in normalized for word in task_words):
             return None

@@ -12,10 +12,10 @@ def _p(text: str):
 
 def test_push_orange_ball_routes_to_real_object() -> None:
     c = _p("empuja la pelota naranja")
-    assert c.action == CommandAction.FIND_VISUAL_TARGET
-    assert c.parameters["target_name"] == "orange_ball"
-    assert c.parameters["x_m"] == -2.95
-    assert c.parameters["y_m"] == 2.05
+    assert c.action == CommandAction.PUSH_OBJECT
+    assert c.parameters["target_name"] == "ball_orange"
+    assert c.parameters["object_class"] == "ball"
+    assert c.parameters["distance_m"] == 0.18
 
 
 def test_approach_orange_ball_goes_to_real_coords() -> None:

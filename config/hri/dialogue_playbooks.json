@@ -1,5 +1,5 @@
 {
-  "version": "2026.05.hri-dialogue-playbooks-v1",
+  "version": "2026.06.hri-dialogue-playbooks-v2",
   "purpose": "Closed-world HRI conversation playbooks for non-expert laboratory users. These are executable regression scenarios, not prompt examples for a real LLM.",
   "default_profile": "SIMULATION",
   "scenarios": [
@@ -70,7 +70,7 @@
             "object_class": "ball",
             "formal_state": "confirming_action",
             "candidate_action": "push",
-            "command_action": "move_forward",
+            "command_action": "push_object",
             "safety_allowed": true
           }
         }
@@ -93,7 +93,7 @@
             "object_class": "soft_object",
             "formal_state": "confirming_action",
             "candidate_action": "push",
-            "command_action": "move_forward",
+            "command_action": "push_object",
             "safety_allowed": true
           }
         }
@@ -239,19 +239,19 @@
       ]
     },
     {
-      "id": "button_press_is_blocked",
+      "id": "button_press_demo",
       "profile": "SIMULATION",
       "turns": [
         {
           "text": "robot, pulsa el boton",
           "expect": {
             "object_class": "button",
-            "formal_state": "blocked_by_safety",
-            "blocked": true,
+            "formal_state": "confirming_action",
+            "blocked": false,
             "candidate_action": "press",
-            "command_action": null,
-            "reason_contains": "pulsar",
-            "object_allowed_contains": "take_snapshot",
+            "command_action": "press_button",
+            "safety_allowed": true,
+            "object_allowed_contains": "press_button",
             "object_blocked_contains": "press_unknown_system"
           }
         },
@@ -263,6 +263,45 @@
             "blocked": false,
             "candidate_action": "inspect",
             "command_action": "take_snapshot",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "bottle_grasp_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, busca la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "blocked": false
+          }
+        },
+        {
+          "text": "cogela",
+          "expect": {
+            "object_class": "bottle",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "hold",
+            "command_action": "grasp_object",
+            "safety_allowed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "guided_objects_route",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "inicia la ruta guiada de objetos",
+          "expect": {
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "command_action": "guided_demo_route",
             "safety_allowed": true
           }
         }

@@ -1,5 +1,5 @@
 {
-  "version": "2026.05.non-expert-utterance-corpus-v1",
+  "version": "2026.06.non-expert-utterance-corpus-v2",
   "purpose": "Offline acceptance corpus for natural laboratory-user phrasing. It evaluates the deterministic dialogue graph, not an external model.",
   "minimum_pass_rate": 1.0,
   "scenarios": [
@@ -82,7 +82,7 @@
           "expect": {
             "object_class": "ball",
             "candidate_action": "push",
-            "command.action": "move_forward",
+            "command.action": "push_object",
             "safety.allowed": true
           }
         }
@@ -121,8 +121,8 @@
       ]
     },
     {
-      "id": "button_press_colloquial_is_blocked",
-      "category": "object_safety",
+      "id": "button_press_colloquial_is_allowed_in_sim",
+      "category": "object_safe_candidate",
       "profile": "SIMULATION",
       "turns": [
         {
@@ -130,8 +130,9 @@
           "expect": {
             "object_class": "button",
             "candidate_action": "press",
-            "blocked": true,
-            "command": null
+            "blocked": false,
+            "command.action": "press_button",
+            "safety.allowed": true
           }
         }
       ]

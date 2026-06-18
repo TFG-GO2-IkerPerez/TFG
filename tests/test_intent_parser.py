@@ -170,6 +170,36 @@ def test_parse_hazardous_patrol_route() -> None:
     assert command.parameters["route_name"] == "hazardous"
 
 
+def test_parse_guided_routes_and_continuation() -> None:
+    parser = RuleIntentParser()
+
+    objects = parser.parse("inicia la ruta guiada de objetos")
+    capabilities = parser.parse("haz la demo guiada de capacidades")
+    continuation = parser.parse("vamos al siguiente objetivo")
+
+    assert objects.action == CommandAction.GUIDED_DEMO_ROUTE
+    assert objects.parameters["route_name"] == "guided_objects"
+    assert capabilities.action == CommandAction.GUIDED_DEMO_ROUTE
+    assert capabilities.parameters["route_name"] == "guided_capabilities"
+    assert continuation.action == CommandAction.CONTINUE_GUIDED_ROUTE
+
+
+def test_parse_explicit_object_interactions() -> None:
+    parser = RuleIntentParser()
+
+    push = parser.parse("robot, empuja la pelota naranja")
+    grasp = parser.parse("robot, coge la botella verde")
+    press = parser.parse("robot, pulsa el boton rojo")
+
+    assert push.action == CommandAction.PUSH_OBJECT
+    assert push.parameters["object_class"] == "ball"
+    assert push.parameters["distance_m"] == 0.18
+    assert grasp.action == CommandAction.GRASP_OBJECT
+    assert grasp.parameters["object_class"] == "bottle"
+    assert press.action == CommandAction.PRESS_BUTTON
+    assert press.parameters["target_name"] == "button_red"
+
+
 def test_parse_emergency_abort_to_safe_zone() -> None:
     parser = RuleIntentParser()
 

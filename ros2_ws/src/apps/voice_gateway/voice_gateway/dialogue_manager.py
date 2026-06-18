@@ -25,6 +25,9 @@ class DialogueSession:
     active_task: dict[str, Any] | None = None
     task_history: list[dict[str, Any]] = field(default_factory=list)
     task_sequence: int = 0
+    guided_route_id: str | None = None
+    guided_route_index: int = -1
+    guided_route_total: int = 0
     turns: int = 0
     last_activity_monotonic: float = 0.0
 
@@ -162,6 +165,26 @@ class DialogueManager:
         "blanco",
         "blanca",
     )
+    _LONG_RUNNING_ACTIONS = {
+        "move_forward",
+        "move_backward",
+        "turn_left",
+        "turn_right",
+        "go_to_pose",
+        "return_home",
+        "approach_marker",
+        "find_visual_target",
+        "patrol_route",
+        "patrol_hazardous_zones",
+        "explore_environment",
+        "guided_demo_route",
+        "continue_guided_route",
+        "push_object",
+        "grasp_object",
+        "press_button",
+        "inspect_hazard_zone",
+        "go_to_charging_station",
+    }
 
     def __init__(
         self,
@@ -293,6 +316,15 @@ class DialogueManager:
         if self._is_confirmation_request(normalized):
             return finish(self._build_confirmation_turn(session, previous_graph_node))
 
+        preparsed = self.parser.parse(clean_text, source="dialogue_route_precheck")
+        if preparsed.action in {
+            CommandAction.GUIDED_DEMO_ROUTE,
+            CommandAction.CONTINUE_GUIDED_ROUTE,
+        }:
+            return finish(
+                self._build_general_turn(session, previous_graph_node, clean_text)
+            )
+
         if self._is_greeting_request(normalized):
             return finish(
                 self._build_conversation_turn(
@@ -384,6 +416,7 @@ class DialogueManager:
                 "last_outcome": None,
                 "last_reason": None,
                 "active_task": None,
+                "guided_route": None,
                 "recent_tasks": [],
                 "next_step_options": self._next_step_options(
                     DialogueSession(session_id=session_id), "idle"
@@ -403,6 +436,15 @@ class DialogueManager:
             "last_outcome": session.last_outcome,
             "last_reason": session.last_reason,
             "active_task": session.active_task,
+            "guided_route": (
+                {
+                    "id": session.guided_route_id,
+                    "index": session.guided_route_index,
+                    "total": session.guided_route_total,
+                }
+                if session.guided_route_id
+                else None
+            ),
             "recent_tasks": list(session.task_history[-6:]),
             "next_step_options": self._next_step_options(session, session.graph_node),
             "turns": session.turns,
@@ -442,6 +484,7 @@ class DialogueManager:
         session_id: str,
         expected_command_text: str,
         outcome: dict[str, Any],
+        command_action: str | None = None,
     ) -> dict[str, Any]:
         """Consume one dialogue candidate after the gateway executes it.
 
@@ -472,8 +515,24 @@ class DialogueManager:
             execution.get("error") if isinstance(execution, dict) else None
         )
         reason = str(safety_reason or execution_error or "") or None
-        session.graph_node = "task_complete" if executed else "blocked_or_unknown"
-        session.last_outcome = "executed" if executed else "blocked"
+        resolved_action = command_action or session.last_candidate_action or ""
+        if isinstance(session.active_task, dict):
+            resolved_action = str(
+                command_action
+                or session.active_task.get("candidate_action")
+                or resolved_action
+            )
+        long_running = resolved_action in self._LONG_RUNNING_ACTIONS
+        session.graph_node = (
+            "navigating"
+            if executed and long_running
+            else ("task_complete" if executed else "blocked_or_unknown")
+        )
+        session.last_outcome = (
+            "executing"
+            if executed and long_running
+            else ("executed" if executed else "blocked")
+        )
         session.last_reason = reason
         session.last_candidate_action = None
         session.last_candidate_command_text = None
@@ -483,7 +542,11 @@ class DialogueManager:
             closed_task = dict(session.active_task)
             closed_task.update(
                 {
-                    "status": "completed" if executed else "blocked",
+                    "status": (
+                        "executing"
+                        if executed and long_running
+                        else ("completed" if executed else "blocked")
+                    ),
                     "graph_node": session.graph_node,
                     "formal_state": self.formal_state_for(session.graph_node),
                     "reason": reason,
@@ -494,8 +557,70 @@ class DialogueManager:
             )
             session.task_history.append(closed_task)
             session.task_history = session.task_history[-10:]
-            session.active_task = None if executed else closed_task
+            session.active_task = closed_task if long_running or not executed else None
 
+        self._touch_session(session)
+        return self.snapshot(session_id)
+
+    def sync_runtime_state(
+        self, session_id: str, runtime_state: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Synchronize dialogue context with the authoritative ROS action state."""
+        if not runtime_state or not runtime_state.get("available"):
+            return self.snapshot(session_id)
+        session = self._get_or_create_session(session_id)
+        phase = str(runtime_state.get("phase") or "idle")
+        action = str(runtime_state.get("action") or "")
+        extra = runtime_state.get("extra")
+        extra_data = extra if isinstance(extra, dict) else {}
+
+        if extra_data.get("guided_route_active"):
+            session.guided_route_id = str(extra_data.get("guided_route_id") or "guided")
+            session.guided_route_index = int(extra_data.get("guided_route_index", -1))
+            session.guided_route_total = int(extra_data.get("guided_route_total", 0))
+            object_class = extra_data.get("guided_object_class")
+            target_name = extra_data.get("guided_target_label") or extra_data.get(
+                "guided_target_name"
+            )
+            if object_class:
+                session.target_object = str(object_class)
+            if target_name:
+                session.target_descriptor = str(target_name).replace("_", " ")
+        elif phase in {"completed", "failed", "blocked", "canceled"}:
+            session.guided_route_id = None
+            session.guided_route_index = -1
+            session.guided_route_total = 0
+
+        if session.active_task and action:
+            updated_task = dict(session.active_task)
+            updated_task.update(
+                {
+                    "runtime_phase": phase,
+                    "runtime_action": action,
+                    "runtime_message": runtime_state.get("message"),
+                    "status": (
+                        "completed"
+                        if phase == "completed"
+                        else (
+                            "blocked"
+                            if phase in {"failed", "blocked", "canceled"}
+                            else "executing"
+                        )
+                    ),
+                }
+            )
+            session.active_task = updated_task
+            if phase in {"completed", "failed", "blocked", "canceled"}:
+                session.task_history.append(dict(updated_task))
+                session.task_history = session.task_history[-10:]
+                session.active_task = None
+                session.last_outcome = phase
+                session.graph_node = (
+                    "task_complete" if phase == "completed" else "blocked_or_unknown"
+                )
+        if phase == "awaiting_choice":
+            session.graph_node = "object_affordance_menu"
+            session.last_outcome = "awaiting_choice"
         self._touch_session(session)
         return self.snapshot(session_id)
 
@@ -938,7 +1063,7 @@ class DialogueManager:
         session.target_descriptor = object_descriptor
 
         if action_intent and self._is_action_blocked_for_object(
-            action_intent, blocked_actions
+            action_intent, allowed_actions, blocked_actions
         ):
             session.graph_node = "blocked_or_unknown"
             session.last_candidate_action = action_intent
@@ -1005,6 +1130,19 @@ class DialogueManager:
             spoken_response = (
                 f"{object_label.capitalize()} permite empuje suave si el area esta despejada. "
                 "Primero necesito confirmacion y mantener la parada disponible."
+            )
+        elif action_intent == "hold" and object_class in {"bottle", "soft_object"}:
+            graph_node = "manipulation_confirm"
+            spoken_response = (
+                f"Puedo preparar un agarre suave de {object_descriptor} con el "
+                "brazo mock. La ejecucion real seguira requiriendo D1/MoveIt "
+                "validado y doble confirmacion."
+            )
+        elif action_intent == "press" and object_class == "button":
+            graph_node = "manipulation_confirm"
+            spoken_response = (
+                "Puedo realizar un unico pulsado suave sobre el boton de "
+                "demostracion. En simulacion se representa con el brazo mock."
             )
 
         command_payload, safety_payload, execution_ready, requires_confirmation = (
@@ -1122,17 +1260,20 @@ class DialogueManager:
         profile = self._deployment_profile()
         if profile == "SIMULATION":
             response = (
-                "Puedo conversar contigo, explicar mis limites, dar estado, sacar fotos, "
-                "inspeccionar marcadores, usar objetos portables como pelota, cubo blando "
-                "o cono, navegar en Gazebo/Nav2 por puntos conocidos y ensayar brazo o "
-                "vision como mocks etiquetados."
+                "En este escenario puedo navegar con Nav2, buscar objetos, leer "
+                "marcadores, sacar fotos y ejecutar interacciones mock controladas. "
+                "La pelota admite empuje suave, la botella un agarre de demostracion "
+                "y el boton un pulsado autorizado. El cubo blando sirve para probar "
+                "contacto de baja energia. Tambien puedo guiarte por una ruta de "
+                "objetos o por un recorrido completo de capacidades."
             )
             suggestions = [
                 "robot, estado",
                 "robot, saca una foto",
                 "robot, busca el cubo blando",
                 "robot, empuja la pelota naranja",
-                "robot, inspecciona el cono naranja",
+                "inicia la ruta guiada de objetos",
+                "haz la demo guiada de capacidades",
             ]
         else:
             real_motion_enabled = self.safety_supervisor.real_motion_enabled
@@ -1169,9 +1310,10 @@ class DialogueManager:
                 previous_graph_node,
                 graph_node="goal_selection",
                 spoken_response=(
-                    "Te recomiendo empezar por una tarea visible en simulacion: "
-                    "sacar una foto, inspeccionar el cono, buscar el cubo blando, "
-                    "empujar una pelota o navegar a una estacion conocida."
+                    "Para empezar sin moverme, puedo sacar una foto. Para una prueba "
+                    "corta con movimiento, busca la pelota y aplica un empuje suave. "
+                    "Para una sesion completa, inicia la ruta guiada de objetos: me "
+                    "detendre en cada objetivo y podras elegir una accion antes de seguir."
                 ),
                 suggestions=[
                     "robot, estado",
@@ -1180,6 +1322,8 @@ class DialogueManager:
                     "robot, busca el cubo blando",
                     "robot, empuja la pelota naranja",
                     "robot, ve a la zona de inspeccion",
+                    "inicia la ruta guiada de objetos",
+                    "haz la demo guiada de capacidades",
                 ],
             )
 
@@ -1250,8 +1394,10 @@ class DialogueManager:
             graph_node=session.graph_node,
             previous_graph_node=previous_graph_node,
             spoken_response=(
-                "Confirmacion recibida. La accion candidata queda lista para el boton de ejecucion "
-                "y sigue pasando por la capa de seguridad."
+                self._confirmation_response(
+                    session.last_candidate_action,
+                    session.target_descriptor,
+                )
                 if not blocked
                 else self._blocked_response(safety_payload)
             ),
@@ -1624,6 +1770,8 @@ class DialogueManager:
             "manipulation_confirm",
         }:
             actions = self._safe_object_suggestions(session.target_object)
+            if session.guided_route_id and "continue_guided_route" not in actions:
+                actions.append("continue_guided_route")
             if "report_status" not in actions:
                 actions.append("report_status")
         else:
@@ -1667,7 +1815,12 @@ class DialogueManager:
             "find_object": "Buscar objeto",
             "inspect_area": "Inspeccionar zona",
             "push_if_clear": "Empuje suave si esta despejado",
+            "push_object": "Empujar suavemente",
             "hold_if_d1_validated": "Preparar sujecion cuando D1 este validado",
+            "grasp_object": "Sujetar con el brazo",
+            "press_button": "Pulsar boton de demostracion",
+            "guided_demo_route": "Iniciar recorrido guiado",
+            "continue_guided_route": "Siguiente objetivo",
             "ask_for_marker": "Pedir marcador",
             "ask_for_permission": "Pedir permiso",
             "take_snapshot_with_permission": "Foto con permiso explicito",
@@ -1737,6 +1890,12 @@ class DialogueManager:
             "find_object": "robot, busca la botella verde",
             "inspect_area": "robot, ve a la zona de inspeccion",
             "push_if_clear": "empujala",
+            "push_object": f"robot, empuja {target}",
+            "hold_if_d1_validated": f"robot, coge {target}",
+            "grasp_object": f"robot, coge {target}",
+            "press_button": "robot, pulsa el boton rojo",
+            "guided_demo_route": "inicia la ruta guiada de objetos",
+            "continue_guided_route": "siguiente objetivo",
             "ask_for_marker": "marca el objeto con una etiqueta",
             "ask_for_permission": "pide permiso a la persona",
             "take_snapshot_with_permission": "la persona ha dado permiso",
@@ -1774,7 +1933,17 @@ class DialogueManager:
             "push",
             "kick",
         }:
-            return "robot, avanza 20 centimetros"
+            target = (
+                "la pelota naranja" if object_class == "ball" else "el objeto blando"
+            )
+            return f"robot, empuja {target}"
+        if object_class in {"bottle", "soft_object"} and action_intent == "hold":
+            target = (
+                "la botella verde" if object_class == "bottle" else "el objeto blando"
+            )
+            return f"robot, coge {target}"
+        if object_class == "button" and action_intent == "press":
+            return "robot, pulsa el boton rojo"
         if object_class in {
             "ball",
             "soft_object",
@@ -1824,6 +1993,19 @@ class DialogueManager:
             return "Voy a capturar una imagen sin mover el robot."
         if command.action == CommandAction.STOP:
             return "Parada recibida. Detengo cualquier accion pendiente."
+        if command.action == CommandAction.GUIDED_DEMO_ROUTE:
+            return (
+                "Preparare un recorrido interactivo. Me detendre en cada objetivo "
+                "y esperare tu decision antes de continuar."
+            )
+        if command.action == CommandAction.CONTINUE_GUIDED_ROUTE:
+            return "Preparare el siguiente tramo del recorrido guiado."
+        if command.action == CommandAction.PUSH_OBJECT:
+            return "Preparare un empuje suave, acotado y reversible sobre el objeto."
+        if command.action == CommandAction.GRASP_OBJECT:
+            return "Preparare el agarre suave con el brazo sobre el objeto validado."
+        if command.action == CommandAction.PRESS_BUTTON:
+            return "Preparare un unico pulsado sobre el boton de demostracion."
         if command.target.value == "base":
             return "Esta tarea implica movimiento. La preparo como accion candidata y pedire confirmacion si procede."
         if command.target.value == "arm":
@@ -1832,6 +2014,39 @@ class DialogueManager:
                 "si el perfil y la seguridad lo permiten."
             )
         return "He interpretado la tarea y la paso por la capa de seguridad."
+
+    def _confirmation_response(
+        self, action: str | None, target_descriptor: str | None
+    ) -> str:
+        target = target_descriptor or "el objetivo indicado"
+        responses = {
+            "push": (
+                f"Entendido: preparare un empuje suave sobre {target}. "
+                "La parada seguira disponible durante toda la accion."
+            ),
+            "hold": (
+                f"Confirmado: preparare el agarre de {target} con fuerza suave "
+                "y sin desplazar la base."
+            ),
+            "press": (
+                "Confirmado: preparare un unico pulsado sobre el boton conocido."
+            ),
+            "go": (f"Destino confirmado: iniciare la navegacion hacia {target}."),
+            "approach": (
+                f"Aproximacion confirmada: mantendre distancia de observacion ante {target}."
+            ),
+            "inspect": (
+                f"Inspeccion confirmada para {target}; registrare el resultado al terminar."
+            ),
+        }
+        response = responses.get(
+            action,
+            "Confirmacion recibida. La accion queda preparada y mantiene todos "
+            "los controles de seguridad activos.",
+        )
+        return (
+            f"{response} Usa el boton de ejecucion para autorizar el envio al runtime."
+        )
 
     def _graph_node_for_command(self, command: HighLevelCommand) -> str:
         if command.action in {
@@ -1842,6 +2057,14 @@ class DialogueManager:
             return "task_complete"
         if command.action == CommandAction.TAKE_SNAPSHOT:
             return "task_complete"
+        if command.action in {
+            CommandAction.GUIDED_DEMO_ROUTE,
+            CommandAction.CONTINUE_GUIDED_ROUTE,
+            CommandAction.PATROL_ROUTE,
+            CommandAction.PATROL_HAZARDOUS_ZONES,
+            CommandAction.EXPLORE_ENVIRONMENT,
+        }:
+            return "navigation_confirm"
         if command.target.value == "base":
             return "navigation_confirm"
         if command.target.value == "arm":
@@ -1863,6 +2086,14 @@ class DialogueManager:
             return "task_complete"
         if action == CommandAction.TAKE_SNAPSHOT.value:
             return "task_complete"
+        if action in {
+            CommandAction.GUIDED_DEMO_ROUTE.value,
+            CommandAction.CONTINUE_GUIDED_ROUTE.value,
+            CommandAction.PATROL_ROUTE.value,
+            CommandAction.PATROL_HAZARDOUS_ZONES.value,
+            CommandAction.EXPLORE_ENVIRONMENT.value,
+        }:
+            return "navigation_confirm"
         if target == "base":
             return "navigation_confirm"
         if target in {"arm", "task"}:
@@ -2043,8 +2274,18 @@ class DialogueManager:
         return None
 
     def _is_action_blocked_for_object(
-        self, action_intent: str, blocked_actions: list[str]
+        self,
+        action_intent: str,
+        allowed_actions: list[str],
+        blocked_actions: list[str],
     ) -> bool:
+        explicit_contracts = {
+            "push": "push_object",
+            "hold": "grasp_object",
+            "press": "press_button",
+        }
+        if explicit_contracts.get(action_intent) in allowed_actions:
+            return False
         aliases = {
             "push": {"push", "drag"},
             "kick": {"kick", "push", "drag"},
