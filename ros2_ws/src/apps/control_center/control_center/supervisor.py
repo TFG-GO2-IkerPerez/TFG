@@ -1465,9 +1465,8 @@ class ControlCenterSupervisor:
         return result.returncode == 0
 
     def _sim_runtime_clean_after_teardown(self) -> bool:
-        return (
-            not self._simulation_residuals_alive()
-            and not self.gateway_health().get("available")
+        return not self._simulation_residuals_alive() and not self.gateway_health().get(
+            "available"
         )
 
     def _teardown_active_runtime(self, state: dict[str, Any], reason: str) -> list[str]:

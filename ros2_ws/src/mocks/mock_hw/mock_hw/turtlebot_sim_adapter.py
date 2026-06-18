@@ -1094,9 +1094,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 if isinstance(pose, dict)
                 else ""
             )
-            route_label = GUIDED_ROUTE_PUBLIC.get(
-                str(self.guided_route_id), {}
-            ).get("label", "recorrido guiado")
+            route_label = GUIDED_ROUTE_PUBLIC.get(str(self.guided_route_id), {}).get(
+                "label", "recorrido guiado"
+            )
             guided_text = (
                 f" El {route_label} espera una eleccion en "
                 f"el objetivo {self.guided_route_index + 1} de {self.guided_route_total}."
