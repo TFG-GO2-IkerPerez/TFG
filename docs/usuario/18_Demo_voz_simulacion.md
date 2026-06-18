@@ -55,7 +55,7 @@ RViz2/Gazebo muestran:
 - mapa/TF/odom segun Nav2;
 - objetivo `NavigateToPose`;
 - movimiento por la cadena `/cmd_vel -> collision_monitor -> /cmd_vel_safe` o Nav2;
-- escenario semantico con zona segura, inspeccion critica, muestra, carga de bateria, vertido peligroso y laberinto de obstaculos;
+- escenario semantico abierto con zona segura, inspeccion critica, muestra, carga de bateria, vertido peligroso, objetos interactuables y rutas guiadas;
 - plan Nav2, laser, coste, TF y trayectoria recorrida;
 - brazo D1 mock y estado de agarre;
 - camaras frontal y externa mock como topics ROS de imagen.
@@ -99,8 +99,8 @@ Opciones:
 | Escenario | Uso recomendado |
 |---|---|
 | `lab_basic` | explicacion inicial y regresion visual rapida |
-| `lab_semantic` | demo principal completa; valor por defecto |
-| `lab_obstacles` | Nav2, pasillos, geofence y recovery |
+| `lab_semantic` | demo principal abierta y estable; valor por defecto |
+| `lab_obstacles` | Nav2, pasillos, geofence, costmaps y recovery |
 | `lab_interaction` | botella, pelota, caja, boton y camaras mock |
 | `lab_stress` | objetivo imposible y pruebas severas |
 
@@ -148,7 +148,7 @@ Esto evita tener que abrir el JSON durante la demostracion: si seleccionas `LAB_
 
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 
-La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; las paredes del geofence, los obstaculos y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
+La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; el perimetro del geofence, los objetos, los obstaculos propios de cada escenario y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. En `lab_semantic` los corredores centrales quedan abiertos para que la demo de voz, objetos y rutas guiadas no dependa de sortear paredes inertes. Los pasillos y obstaculos severos se prueban en `lab_obstacles` y `lab_stress`. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
 La pose inicial se publica durante la activacion de AMCL, antes de esperar comandos Nav2, para que el arbol `map -> odom -> base_link` quede disponible desde el arranque.
 Gazebo GUI y RViz se abren al final del bringup, despues de validar `/odom`, Nav2 y los topics HRI. Esta secuencia evita que equipos que renderizan por CPU retrasen el spawn y produzcan un falso fallo de arranque.
 Si `glxinfo` detecta `llvmpipe`, el launcher selecciona automaticamente `config/rviz/voice_nav2_sim_demo_software.rviz`: conserva robot, TF, laser, plan, trayectoria, estaciones, brazo y camaras, pero no carga los mapas raster que disparan el error GLSL del renderer software. En una maquina acelerada mantiene el perfil completo con mapas/costmap.

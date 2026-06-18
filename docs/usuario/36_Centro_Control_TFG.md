@@ -58,6 +58,13 @@ Permite elegir escenario:
 - `lab_interaction`
 - `lab_stress`
 
+`lab_semantic` es el escenario recomendado para usuarios y grabaciones HRI:
+esta deliberadamente abierto, con objetos y estaciones visibles, para que la
+conversacion, las rutas guiadas y Nav2 se validen sin paredes centrales que
+solo introducen ruido. `lab_obstacles` y `lab_stress` son los escenarios
+correctos para demostrar costmaps, recovery, objetivo inalcanzable y
+geofence bajo condiciones mas duras.
+
 Permite elegir backend de voz:
 
 - `whisper`: microfono local con ASR offline;
@@ -105,7 +112,7 @@ apetece hacer hoy?`. La previsualizacion de una orden no habla. La voz se usa
 al aceptar la ejecucion, al recibir un resultado ROS terminal, al llegar a una
 parada interactiva o al explicar un bloqueo.
 
-En `lab_semantic` y `lab_stress` aparecen dos recorridos guiados:
+En `lab_semantic` aparecen dos recorridos guiados principales:
 
 - `inicia la ruta guiada de objetos`;
 - `haz la demo guiada de capacidades`.

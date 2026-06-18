@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-15**.
+Estado revisado el **2026-06-18**.
 
 ## Punto de inflexion actual
 
@@ -40,7 +40,7 @@ Estado revisado el **2026-06-15**.
 - el alcance previsto de esa fase ya queda explicitado: `nav2` sobre mapa, marcadores `Aruco` para percepcion simplificada y `MoveIt` para agarre basico.
 - NVIDIA y Tailscale quedan contemplados con politica segura: no GRUB, no reinicio, auth key opcional y `WARN/PENDING` cuando dependan de hardware/login.
 - Go2 por Ethernet queda documentado y automatizado con preflight de interfaz, IP temporal, CycloneDDS y descubrimiento ROS2.
-- La demo de voz sin robot queda reforzada con pantalla `/demo`, escenario semantico endurecido de Gazebo, configuracion RViz, contrato ampliado de acciones, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS TurtleBot3/Nav2.
+- La demo de voz sin robot queda reforzada con pantalla `/demo`, escenario semantico abierto y estable de Gazebo, configuracion RViz, contrato ampliado de acciones, endpoint `/api/action-contract`, backends `mock`, `whisper` y `openai`, y adaptador ROS TurtleBot3/Nav2.
 - La base se mueve realmente en Gazebo mediante `/cmd_vel` y Nav2; camaras, ArUco y D1 se representan mediante topics ROS mock sustituibles por la futura integracion hardware.
 - La simulacion incorpora geofence software, velocity clamp para comandos manuales, abort prioritario a zona segura y una ruta de zonas peligrosas con dwell-time.
 - Seguridad Nav2 redundante (fail-closed): toda velocidad pasa por `Nav2/adaptador -> /cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe -> robot`; el robot solo se suscribe a `/cmd_vel_safe`, de modo que sin monitor no hay movimiento. Un filtro keepout de costmap replica el limite del geofence dentro de Nav2: un `NavigateToPose` directo fuera del area segura es rechazado por Nav2 aunque se salte la capa HRI. Verificado por `scripts/smoke_nav2_safety_layers.sh` (icono `V2 25`) y por `tests/test_nav2_safety_config.py`.
@@ -54,6 +54,7 @@ Estado revisado el **2026-06-15**.
   payload/audio cuando existen.
 - La simulacion integrada usa `rmw_cyclonedds_cpp`, dominio `42` y reglas multicast UFW limitadas a la interfaz activa para que RViz y herramientas abiertas despues del launcher descubran el grafo.
 - Gazebo y Nav2 ya usan un gemelo geometrico coherente: `config/gazebo/tfg_semantic_lab.world`, SDF generado con perimetro fisico y `config/maps/tfg_semantic_demo.yaml` comparten el catalogo de zonas/geofence.
+- `lab_semantic` queda definido como escenario principal abierto para HRI, voz, objetos y recorridos guiados. Las paredes/obstaculos centrales que no aportaban semantica se han retirado de este mapa para no convertir fallos de planificacion en fallos aparentes del asistente. Las pruebas de pasillos, recovery y costmaps se mantienen separadas en `lab_obstacles` y `lab_stress`.
 - El gemelo incorpora objetos conversacionales simples pero reconocibles
   (`bottle_green`, `ball_orange`, `box_blue`, `button_red`) como composiciones
   SDF locales, sin Blender ni descargas en runtime; sus visuales son
@@ -70,8 +71,8 @@ Estado revisado el **2026-06-15**.
 - accesos directos de visualizacion independientes: abrir RViz2, abrir Gazebo cliente, abrir ambos visualizadores y ejecutar parada extrema sin cerrar la demo,
 - accesos directos de utilidad `V2`: regenerar mundo/mapa, abrir `config/maps` y abrir `config/gazebo`,
 - el lanzador de simulacion valida que TurtleBot3 publique `/odom`, que el robot consuma `/cmd_vel_safe` y que el collision_monitor publique esa cadena antes de declarar la demo lista; ademas rechaza un segundo arranque si ya hay un `gzserver` vivo (`--force-clean` para reaprovechar el host),
-- escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, laberinto y obstaculos fisicos; vista `config/rviz/voice_nav2_sim_demo.rviz`,
-- mundo base `config/gazebo/tfg_semantic_lab.world` y mapa Nav2 oficial `config/maps/tfg_semantic_demo.yaml`, alineados con las paredes del geofence y corredores de escape,
+- escenario visible `config/gazebo/tfg_demo_stations.sdf` con inspeccion critica, carga, recogida, vertido peligroso, objetos interactuables y un obstaculo de recovery aislado; vista `config/rviz/voice_nav2_sim_demo.rviz`,
+- mundo base `config/gazebo/tfg_semantic_lab.world` y mapa Nav2 oficial `config/maps/tfg_semantic_demo.yaml`, alineados con el perimetro del geofence y corredores de escape,
 - `tools/sim_world_generator.py` ya genera escenarios versionados sin GUI: `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` y `lab_stress`; el default publico sigue siendo `lab_semantic`,
 - `run_voice_nav2_demo.sh --scenario lab_*` genera assets runtime aislados en `var/generated_scenarios/<scenario>/`, alinea Gazebo/Nav2/RViz y evita modificar la referencia versionada; el icono `V2 22 Elegir escenario simulacion` expone el selector en escritorio,
 - etiquetas RViz compactas y estratificadas por capa (`station`, `object`, `obstacle`) para evitar solapes; los nombres largos quedan en `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`, y `test_sim_visualization_contract.py` valida longitud y separacion visual,
@@ -80,7 +81,7 @@ Estado revisado el **2026-06-15**.
 - smoke `smoke_voice_nav2_contract.sh` para verificar camaras mock, D1 mock, navegacion nombrada, patrulla y recogida sobre ArUco mock,
 - smoke `smoke_voice_nav2_action_catalog.sh` para auditar todas las acciones permitidas de `/api/action-contract`,
 - smoke `smoke_voice_nav2_object_goals.sh` para verificar que los objetos interactuables del grafo (`botella`, `pelota`, `caja`, `boton`) se traducen a metas Nav2 de observacion alcanzables; la regresion repliega a zona segura entre objetos para no convertir el test de catalogo en una ruta estrecha entre obstaculos ya inspeccionados,
-- smoke `smoke_tfg_semantic_world.sh` para validar que los escenarios SDF y mapas semanticos se generan sin GUI,
+- smoke `smoke_tfg_semantic_world.sh` para validar que los escenarios SDF y mapas semanticos se generan sin GUI y que `lab_semantic` conserva rutas abiertas,
 - smoke `smoke_voice_nav2_stress.sh` para verificar geofence, abort prioritario, saturacion de ordenes, objetivo encerrado, tipos ROS estandar y `rosbag2`,
 - preflight de TurtleBot3 endurecido: acepta `/odom` por publisher activo y `/cmd_vel` por subscriber activo para evitar falsos negativos de `ros2 topic echo` durante discovery DDS lento,
 - endpoint de entorno vivo `/api/environment` + `/api/update-environment` visible en la demo web,
@@ -250,23 +251,16 @@ sin robot real ni GUI:
   `PASS`, 506 tests en 15.30 s; `pre-commit`, `node --check control.js`,
   `audit_docs_links.sh` y `audit_public_repo.sh` tambien pasaron.
 
-Ejecutada en Ubuntu nativo por SSH el **2026-05-27**, sin robot real:
+Ejecutada en Ubuntu nativo por SSH el **2026-06-18**, sin robot real:
 
-- `doctor_bootstrap_ready.sh`: `PASS`.
-- `doctor_ubuntu_robotics_tools.sh`: `PASS` con checks graficos en `SKIP` por sesion SSH.
-- `doctor_gazebo_factory_service.sh --workspace-overlay --timeout 20`: `PASS`.
-- `tfg_ubuntu_workstation.sh smoke --headless --smoke-timeout 30`: `PASS`; agrupa `rosbag2`, ArUco, MoveIt, Nav2, Nav2 SLAM y banco voz/Nav2.
-- `run_voice_nav2_demo.sh --backend whisper --headless --no-browser`: `PASS`; Gazebo, TurtleBot, Nav2, escenario/mapa semanticos alineados, topics visuales y gateway HTTP arrancados con ASR local. Ultimo log validado: `var/voice_nav2_demo/20260527-005336`.
-- `/api/audio-preview` con audio WAV real: `PASS`; backend `faster_whisper` transcribio `Front. Center.`. La frase por microfono se valida visualmente desde el escritorio.
-- `/api/action-contract`: `PASS`; contrato HTTP expone 23 acciones auditadas, politica de seguridad, perfiles sim/lab y endpoint de parada extrema.
-- `smoke_voice_nav2_motion.sh`: `PASS`; avance manual de medio metro con `0.521 m` medidos por `/odom`.
-- `smoke_voice_nav2_contract.sh`: `PASS`; camaras mock, D1 mock, navegacion nombrada, preempcion con retorno a zona segura y recogida ArUco mock completadas. Navegacion nominal medida: `1.616 m`.
-- `smoke_voice_nav2_action_catalog.sh`: `PASS`; 23 acciones permitidas parseadas y ejecutadas contra el gateway ROS, con reset fisico a zona segura antes de percepcion mock y objetivo visual amarillo completado.
-- `smoke_tfg_semantic_world.sh`: `PASS`; 8 estaciones, 7 obstaculos, 4 objetos
-  interactuables SDF locales sin mallas externas y perimetro fisico alineado
-  con el geofence generables sin GUI.
-- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence, abort prioritario con retorno medido, objetivo fuera de limite bloqueado, objetivo encerrado fallando limpiamente, racha de cinco ordenes contradictorias y `rosbag2` validados. Bag generada: `var/rosbags/20260527-005729-stress`.
-- ejecucion GUI local previa `run_voice_nav2_demo.sh --backend whisper`: `PASS` con perfil RViz software por `llvmpipe`; panel, Gazebo, RViz y camaras mock abiertos.
+- `.venv/bin/python -m pytest tests -q --maxfail=1 --durations=20`: `PASS`, 562 tests en 16.20 s.
+- `run_voice_nav2_demo.sh --backend mock --headless --no-browser --scenario lab_semantic --rebuild-gateway`: `PASS`; Gazebo, TurtleBot, Nav2, escenario/mapa semanticos alineados, topics visuales y gateway HTTP arrancados. Ultimo log validado: `var/voice_nav2_demo/20260618-190514`.
+- `smoke_hri_guided_routes.sh`: `PASS`; recorridos `guided_objects` y `guided_capabilities` completados con Nav2 real, pausas `awaiting_choice`, agarre D1 mock, empuje suave mock, foto, pulsado, marcador 23, objetivo amarillo, carga y retorno seguro.
+- `smoke_voice_nav2_object_goals.sh`: `PASS`; botella verde, pelota naranja, caja azul y boton rojo se traducen a metas Nav2 de observacion alcanzables y se repliegan de forma controlada.
+- `smoke_voice_nav2_stress.sh`: `PASS`; tipos ROS estandar, geofence bloqueado en gateway antes de ROS, abort prioritario con retorno medido, objetivo encerrado fallando limpiamente, racha contradictoria con `409 runtime_busy` para ordenes normales y prioridad final, y `rosbag2` en `var/rosbags/20260618-191143-stress`.
+- `smoke_tfg_control_center.sh`: `PASS`; `/control` lanza simulacion, valida contratos, arranca rosbag, para limpio y deja el runtime sin procesos residuales.
+- `smoke_tfg_semantic_world.sh`: `PASS`; mundo abierto con 8 estaciones, 1 obstaculo de recovery, 4 objetos SDF locales y perimetro fisico alineado con geofence, generable sin GUI.
+- `pre-commit run --all-files`: `PASS` tras aplicar formato Black automatico en `supervisor.py` y `turtlebot_sim_adapter.py`.
 
 La comprobacion anterior valida backend y simulacion. La apertura visual de RViz/Gazebo y el uso del microfono deben hacerse en el escritorio Ubuntu mediante `V2 00 Centro de Control`; la ruta directa `V2 23 Demo voz real avanzada` queda como herramienta tecnica de compatibilidad.
 
