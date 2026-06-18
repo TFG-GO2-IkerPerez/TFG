@@ -25,10 +25,6 @@ echo "[TFG] ROS_DOMAIN_ID=${ROS_DOMAIN_ID}"
 echo "[TFG] Timeout por tramo: ${step_timeout}s"
 
 curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
-if ! timeout --kill-after=1s 12 ros2 topic echo --once /tfg/hri/action_state >/dev/null 2>&1; then
-  echo "[FAIL] /tfg/hri/action_state no esta disponible." >&2
-  exit 1
-fi
 
 VOICE_GATEWAY_PORT="$port" STEP_TIMEOUT="$step_timeout" python3 - <<'PY'
 from __future__ import annotations
@@ -184,6 +180,14 @@ def run_route(
 
 
 initial = state()
+if initial.get("available") is not True or initial.get("source") not in {
+    "ros_topic",
+    "sim_status.action_state",
+}:
+    raise RuntimeError(
+        "El gateway no recibe /tfg/hri/action_state desde ROS. "
+        f"Estado detectado: {initial}"
+    )
 scenario = str((initial.get("extra") or {}).get("scenario") or "")
 if scenario not in {"lab_semantic", "lab_stress"}:
     raise RuntimeError(
