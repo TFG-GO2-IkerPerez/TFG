@@ -27,8 +27,9 @@ El orquestador evalua la frase, ejecuta `SafetySupervisor + TaskManager` y solo
 publica `/hri/high_level_command` cuando el resultado es ejecutable. El topico
 `/hri/execution_result` queda como telemetria de auditoria; la consola no lo usa
 para decidir que una tarea ha terminado. La finalizacion real llega desde
-`/tfg/hri/action_state`, que emite `dispatching`, `navigating`, `completed`,
-`failed`, `blocked` o `emergency_stopped` desde el adaptador de simulacion.
+`/tfg/hri/action_state`, que emite `dispatching`, `navigating`,
+`awaiting_choice`, `completed`, `failed`, `blocked` o `emergency_stopped`
+desde el adaptador de simulacion.
 El gateway tambien lee el `action_state` embebido en `/tfg/sim_demo/status`
 como respaldo de compatibilidad para que la UI no se quede en `idle` si un
 cliente DDS entra tarde o pierde el ultimo evento directo.
@@ -164,7 +165,7 @@ Endpoint de introspeccion:
 ```
 
 Acciones de demo (subconjunto representativo; el catalogo autoritativo son las
-23 acciones ejecutables publicadas y auditadas en `/api/action-contract`, que
+28 acciones ejecutables publicadas y auditadas en `/api/action-contract`, que
 incluye ademas estacion de carga, patrulla/inspeccion de zonas peligrosas,
 exploracion, busqueda visual y abort a zona segura):
 
@@ -173,10 +174,12 @@ exploracion, busqueda visual y abort a zona segura):
 - `go_to_pose`
 - `return_home`
 - `patrol_route`
+- `guided_demo_route`, `continue_guided_route`
 - `take_snapshot`
 - `approach_marker`
 - `inspect_marker`
 - `pick_marker_object`
+- `push_object`, `grasp_object`, `press_button`
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`
 - `status`
 
@@ -187,6 +190,8 @@ Adaptadores previstos:
 - `approach_marker` -> marcador simulado + Nav2; futuro ArUco + Nav2
 - `inspect_marker` -> ArUco + MoveIt/D1
 - `pick_marker_object` -> aproximacion Nav2 + agarre D1/MoveIt
+- `push_object` -> aproximacion Nav2 + empuje mock suave y acotado
+- `grasp_object`, `press_button` -> aproximacion Nav2 + D1 mock; hardware gated
 - `take_snapshot` -> camara ROS/bridge host
 
 ## Contrato de simulacion visible
@@ -209,7 +214,7 @@ El launcher de esta simulacion utiliza CycloneDDS con `ROS_DOMAIN_ID=42` y, por 
 La seguridad no vive solo en la capa HRI; tambien a nivel de navegacion:
 
 - Cadena de velocidad fail-closed: Nav2 (velocity_smoother) y el adaptador HRI publican en `/cmd_vel`; un `nav2_collision_monitor` lo filtra hacia `/cmd_vel_safe`, y el robot de Gazebo (`config/gazebo/waffle_tfg.model`) se suscribe SOLO a `/cmd_vel_safe` mediante remapeo ROS explicito `cmd_vel:=cmd_vel_safe`. Consecuencia: sin collision_monitor nadie publica `/cmd_vel_safe` y el robot no se mueve. El monitor tiene un poligono de parada y otro de ralentizacion alimentados por el laser.
-- Keepout de costmap: una mascara generada de forma determinista (`tools/generate_keepout_mask.py`) marca como prohibido todo lo exterior al geofence software del SafetySupervisor. Ambos costmaps (local y global) cargan `KeepoutFilter`, de modo que un `NavigateToPose` directo fuera del area segura es rechazado por Nav2 aunque se salte la capa HRI. Las estaciones e inspecciones quedan dentro del geofence con margen mayor que el radio de inflacion, asi que el catalogo de 23 acciones no cambia.
+- Keepout de costmap: una mascara generada de forma determinista (`tools/generate_keepout_mask.py`) marca como prohibido todo lo exterior al geofence software del SafetySupervisor. Ambos costmaps (local y global) cargan `KeepoutFilter`, de modo que un `NavigateToPose` directo fuera del area segura es rechazado por Nav2 aunque se salte la capa HRI. Las estaciones e inspecciones quedan dentro del geofence con margen mayor que el radio de inflacion, asi que el catalogo de 28 acciones no cambia.
 - El launcher arranca monitor + servidores de keepout bajo un lifecycle manager propio y espera a que `/cmd_vel_safe` tenga publicador antes de declarar la demo lista.
 - Verificacion: `scripts/smoke_nav2_safety_layers.sh` (icono `V2 25`) comprueba en vivo por fuentes autoritativas (lifecycle get por servicio, log de Gazebo y `action send_goal`), y `tests/test_nav2_safety_config.py` blinda la configuracion offline contra regresiones.
 

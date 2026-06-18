@@ -99,6 +99,23 @@ La consola integrada permite:
   muestra texto, sin voz del navegador);
 - confirmar explicitamente la ejecucion.
 
+Cuando el runtime termina de arrancar, el Centro pronuncia una unica
+bienvenida contextual mediante Piper, por ejemplo: `Sistema preparado. Que te
+apetece hacer hoy?`. La previsualizacion de una orden no habla. La voz se usa
+al aceptar la ejecucion, al recibir un resultado ROS terminal, al llegar a una
+parada interactiva o al explicar un bloqueo.
+
+En `lab_semantic` y `lab_stress` aparecen dos recorridos guiados:
+
+- `inicia la ruta guiada de objetos`;
+- `haz la demo guiada de capacidades`.
+
+Cada recorrido navega mediante Nav2, se detiene en cada objetivo y publica
+`phase=awaiting_choice`. En ese estado la UI muestra las opciones exactas del
+objeto o zona y permite ejecutar una, pedir estado, detenerse o continuar con
+`siguiente objetivo`. Una foto, inspeccion o interaccion mock no destruye la
+ruta activa.
+
 En simulacion, lo que hace seguro el movimiento es la cadena fail-closed
 `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`: el robot solo escucha
 `/cmd_vel_safe`, de modo que sin el monitor no se mueve, y un filtro keepout de
@@ -137,8 +154,8 @@ resultado `/hri/execution_result` se mantiene como telemetria y diagnostico para
 auditar aceptacion, confirmaciones y bloqueos.
 
 El adaptador de simulacion publica fases como `accepted`, `dispatching`,
-`navigating`, `dwell`, `completed`, `failed`, `blocked`, `preempting`,
-`canceled` y `emergency_stopped`. El gateway las expone en:
+`navigating`, `dwell`, `awaiting_choice`, `completed`, `failed`, `blocked`,
+`preempting`, `canceled` y `emergency_stopped`. El gateway las expone en:
 
 ```text
 GET /api/runtime/action-state

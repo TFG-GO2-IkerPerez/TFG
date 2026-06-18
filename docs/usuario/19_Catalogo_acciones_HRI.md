@@ -1,7 +1,7 @@
 # Catalogo de acciones HRI permitidas
 
-Estado: validado en simulacion Ubuntu/ROS2 y alineado con perfiles Go2 reales
-offline el **2026-06-14**.
+Estado: validado offline y preparado para validacion ROS integrada en
+Ubuntu/ROS2 el **2026-06-18**.
 
 Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de este catalogo debe quedar como `unknown` y bloquearse antes de llegar al runtime.
 
@@ -63,10 +63,10 @@ El catalogo no presupone que el laboratorio tenga objetos especiales. La fase re
 
 | Objeto | Permitido | Bloqueado |
 |---|---|---|
-| `bottle` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar |
+| `bottle` | foto, inspeccion, agarre mock en simulacion | empujar, patear, arrastrar |
 | `cup` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar, transportar sin D1 |
-| `ball` | foto, aproximacion, empuje suave si area despejada | agarre sin herramienta validada |
-| `soft_object` | foto, inspeccion, aproximacion, empuje suave si area despejada | patear o transportar sin D1 |
+| `ball` | foto, aproximacion, empuje mock suave y acotado | agarre sin herramienta validada |
+| `soft_object` | foto, inspeccion, aproximacion, empuje o agarre mock | patear o transportar sin D1 real validado |
 | `box` | foto, inspeccion, aproximacion validada | empujar, patear, transportar sin D1 |
 | `cone` | foto, inspeccion, pedir marcador, referencia visual | empujar, patear, agarrar |
 | `tray` | foto, inspeccion, aproximacion, sujecion futura con D1 | empujar, patear, transportar o agarrar sin validar carga |
@@ -124,8 +124,24 @@ En Go2 real sin mapa, todas las acciones Nav2 quedan bloqueadas. Primero hay que
 | `patrol_route` | `robot, patrulla la ruta de inspeccion` | secuencia Nav2 de waypoints | confirmacion y preempcion | `smoke_voice_nav2_contract.sh` |
 | `patrol_hazardous_zones` | `robot, patrulla las zonas peligrosas` | secuencia Nav2 con dwell-time | confirmacion y preempcion | `smoke_voice_nav2_stress.sh` |
 | `explore_environment` | `robot, explora el laboratorio` | ruta semantica de exploracion mock | confirmacion y preempcion | `smoke_voice_nav2_action_catalog.sh` |
+| `guided_demo_route` | `inicia la ruta guiada de objetos` | Nav2 por objetivos con pausa interactiva | confirmacion y parada en cada objetivo | `smoke_hri_guided_routes.sh` |
+| `continue_guided_route` | `siguiente objetivo` | reanuda la ruta guiada activa | solo con ruta activa | `smoke_hri_guided_routes.sh` |
 
 `explore_environment` no se vende todavia como Frontier-Based Exploration real en la demo principal. Simula una exploracion semantica sobre zonas ya modeladas para demostrar el contrato HRI. El paquete ya incluye el nodo opcional `active_exploration_node`, con algoritmo de fronteras sobre `nav_msgs/msg/OccupancyGrid` y cliente Nav2 `NavigateToPose`, pero no se lanza por defecto para no interferir con la demo estable hasta activar SLAM real con mapa consistente.
+
+### Recorridos guiados interactivos
+
+El escenario `lab_semantic` incorpora dos recorridos controlados:
+
+| Ruta | Frase de inicio | Objetivos | Decisiones en cada parada |
+|---|---|---|---|
+| Objetos | `inicia la ruta guiada de objetos` | botella verde, pelota naranja, caja azul, boton rojo | foto, inspeccion o affordance segura del objeto; despues `siguiente objetivo` |
+| Capacidades | `haz la demo guiada de capacidades` | ArUco 23, objetivo amarillo, estacion de carga, zona segura | inspeccion, estado o foto; despues `siguiente objetivo` |
+
+El adaptador publica `phase=awaiting_choice` al llegar. Esa fase libera nuevas
+ordenes normales, conserva la ruta activa y ofrece opciones exactas mediante
+`suggested_next_actions` y metadatos `guided_*`. La ruta no avanza sola ni
+anuncia finalizacion antes de que Nav2 confirme la llegada.
 
 ## Percepcion y vision
 
@@ -146,6 +162,26 @@ El gateway expone tambien `/api/environment` y `/api/update-environment`. El nod
 
 En laboratorio sin YOLO, la vision util pasa por imagen real y ArUco/etiquetas simples. `take_snapshot` es lectura y se permite en modo hardware seguro; aproximarse a un marcador o buscar un color sigue bloqueado hasta disponer de pose visual fiable y mapa.
 
+## Interacciones con objetos
+
+| Accion | Ejemplo | Ejecucion en simulacion | Restriccion |
+|---|---|---|---|
+| `push_object` | `robot, empuja la pelota naranja` | Nav2 aproxima la base y ejecuta un empuje mock suave de hasta 0.25 m | solo `ball` o `soft_object`; nunca botella, caja o desconocido |
+| `grasp_object` | `robot, coge la botella verde` | Nav2 aproxima la base y ejecuta agarre D1 mock | solo `bottle` o `soft_object` conocido |
+| `press_button` | `robot, pulsa el boton rojo` | Nav2 aproxima la base y ejecuta un unico pulsado D1 mock | solo `button_red` conocido |
+
+Estas acciones son compuestas cuando se lanzan fuera de una ruta: primero se
+alcanza una pose de observacion segura mediante Nav2 y despues se ejecuta el
+contacto mock. Dentro de una ruta guiada, la base ya esta en la pose segura y
+solo se ejecuta la interaccion elegida. El `SafetySupervisor` valida clase,
+identidad y limites tambien para llamadas directas a la API, por lo que la UI
+no es la unica barrera.
+
+En el robot real estas acciones no implican que el D1 ya este validado. El
+contrato, la confirmacion y el estado estan preparados, pero la ejecucion
+fisica permanece gated hasta disponer de MoveIt/D1, calibracion, parada
+presencial y pruebas de carga/contacto.
+
 ## Kit fisico recomendado para laboratorio
 
 El contrato vivo del kit esta disponible en:
@@ -160,7 +196,7 @@ Para que cualquier persona pueda interactuar con el robot sin conocer robotica, 
 
 | Elemento fisico | Clase HRI | Uso recomendado | Regla de seguridad |
 |---|---|---|---|
-| Botella vacia o cerrada | `bottle` | localizar, fotografiar, explicar por que no se empuja | no contacto hasta D1 validado |
+| Botella vacia o cerrada | `bottle` | localizar, fotografiar y ensayar agarre mock | no contacto real hasta D1 validado |
 | Pelota blanda | `ball` | aproximacion y futuro empuje suave acotado | solo si zona despejada y parada real validada |
 | Cubo de espuma / peluche | `soft_object` | objeto seguro para empuje controlado | mejor candidato para micro-interaccion real futura |
 | Cono pequeno / baliza | `cone` | referencia visual, zona, llegada o inspeccion | no se empuja; delimita el espacio |
@@ -180,6 +216,8 @@ Este kit permite mostrar inteligencia aparente sin inventar capacidades: el robo
 | `gripper_open` | `robot, abre pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
 | `gripper_close` | `robot, cierra pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
 | `pick_marker_object` | `robot, recoge la muestra del marcador aruco 23` | Nav2 + agarre mock | confirmacion | `smoke_voice_nav2_contract.sh` |
+| `grasp_object` | `robot, coge la botella verde` | aproximacion Nav2 + agarre D1 mock | clase de objeto validada y confirmacion | `smoke_hri_guided_routes.sh` |
+| `press_button` | `robot, pulsa el boton rojo` | aproximacion Nav2 + pulsado D1 mock | boton conocido y confirmacion | `smoke_hri_guided_routes.sh` |
 
 En robot real, todas las acciones del brazo quedan bloqueadas hasta que el TFG del D1 entregue interfaz MoveIt/ROS estable y se valide espacio de trabajo.
 
@@ -232,6 +270,7 @@ Comandos principales:
 ./scripts/smoke_hri_contract_integrity.sh
 ./scripts/smoke_hri_dialogue_scenarios.sh
 ./scripts/smoke_hri_dialogue_playbooks.sh
+./scripts/smoke_hri_guided_routes.sh
 ./scripts/smoke_lab_voice_cheatsheet.sh
 ./scripts/smoke_tfg_semantic_world.sh
 ./scripts/smoke_voice_nav2_motion.sh
@@ -241,7 +280,18 @@ Comandos principales:
 ./scripts/smoke_voice_nav2_stress.sh
 ```
 
-El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas, que cada ejemplo se parsea y se ejecuta contra el gateway ROS, y que las acciones visuales parten de una zona segura alcanzada por Nav2. El smoke de objetos valida especificamente que las metas de aproximacion a botella, pelota, caja y boton son puntos de observacion alcanzables, no puntos de contacto dentro del margen del `collision_monitor`; entre objetos vuelve a zona segura para probar cada affordance desde una pose controlada. El smoke de stress exige retorno fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que un objetivo encerrado falle limpiamente.
+El smoke de catalogo audita las **28 acciones ejecutables** de
+`/api/action-contract`, que cada ejemplo se parsea y se ejecuta contra el
+gateway ROS, y que las acciones visuales parten de una zona segura alcanzada
+por Nav2. El smoke de objetos valida especificamente que las metas de
+aproximacion a botella, pelota, caja y boton son puntos de observacion
+alcanzables, no puntos de contacto dentro del margen del `collision_monitor`;
+entre objetos vuelve a zona segura para probar cada affordance desde una pose
+controlada. `smoke_hri_guided_routes.sh` recorre las ocho paradas interactivas,
+comprueba `awaiting_choice`, ejecuta la affordance prevista y confirma que la
+ruta sigue viva hasta la ultima decision. El smoke de stress exige retorno
+fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que
+un objetivo encerrado falle limpiamente.
 
 `smoke_hri_coverage_matrix.sh` genera ademas el informe offline de contrato en
 `var/reports/hri_contract_audit/latest.md`, de forma que cada ejecucion deja una

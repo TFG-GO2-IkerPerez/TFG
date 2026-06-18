@@ -122,6 +122,8 @@ expected = {
     "patrol_route",
     "patrol_hazardous_zones",
     "explore_environment",
+    "guided_demo_route",
+    "continue_guided_route",
     "emergency_abort_to_safe_zone",
     "inspect_hazard_zone",
     "go_to_charging_station",
@@ -132,6 +134,9 @@ expected = {
     "arm_stow",
     "gripper_open",
     "gripper_close",
+    "push_object",
+    "grasp_object",
+    "press_button",
     "take_snapshot",
 }
 with urllib.request.urlopen(

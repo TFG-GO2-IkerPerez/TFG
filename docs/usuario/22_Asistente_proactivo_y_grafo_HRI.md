@@ -1,6 +1,6 @@
 # Asistente proactivo y grafo HRI cerrado
 
-Estado: nuevo enfoque acordado tras sesion tecnica del **2026-05-29**.
+Estado: grafo cerrado ampliado y alineado con runtime ROS el **2026-06-18**.
 
 Roadmap completo asociado: [23_Roadmap_final_asistente_laboratorio.md](23_Roadmap_final_asistente_laboratorio.md).
 
@@ -116,10 +116,11 @@ Ejemplo:
 
 ```text
 Usuario: empuja la pelota naranja
-DialogueManager: candidato seguro = "robot, avanza 20 centimetros"
+DialogueManager: candidato seguro = `push_object(ball_orange, 0.20 m)`
 Humano: revisa y pulsa ejecutar
 Gateway: POST /api/dialogue-execute
-Runtime: ejecuta el micro-avance simulado o lo bloquea en HARDWARE_SAFE_LAB
+Runtime: Nav2 alcanza la pose de observacion y ejecuta el empuje mock acotado,
+o lo bloquea fuera del perfil permitido
 ```
 
 En el Centro de Control, esa respuesta se muestra como respuesta del robot y puede reproducirse por altavoz local mediante Piper offline. Si Piper no esta disponible, la respuesta queda como texto visible. Esta ruta no toca la CPU ni el altavoz del Go2.
@@ -179,10 +180,10 @@ El robot no debe reaccionar igual ante todos los objetos.
 
 | Objeto | Acciones razonables | Acciones bloqueadas | Motivo |
 |---|---|---|---|
-| Botella | fotografiar, inspeccionar, sujetar con D1 validado | empujar, patear, arrastrar | puede romperse o derramar |
-| Pelota | fotografiar, acercarse, empujar suave si area despejada | agarrar si no hay herramienta validada | se puede desplazar sin romperse |
+| Botella | fotografiar, inspeccionar, sujetar con D1 mock en simulacion | empujar, patear, arrastrar | puede romperse o derramar |
+| Pelota | fotografiar, acercarse, empujar mock suave si area despejada | agarrar si no hay herramienta validada | se puede desplazar sin romperse |
 | Etiqueta/ArUco | leer ID, fotografiar, usar como referencia | tocar hasta validar D1 | primero es referencia visual |
-| Boton | fotografiar, inspeccionar | pulsar sin permiso/D1 validado | puede activar sistemas externos |
+| Boton conocido de demo | fotografiar, inspeccionar, pulsar una vez con D1 mock | pulsar sistemas desconocidos | puede activar sistemas externos |
 | Caja | fotografiar, inspeccionar, aproximar si zona validada | empujar, patear, transportar sin D1 validado | puede pesar, romperse o comprometer estabilidad |
 | Persona | saludar, explicar estado, pedir permiso | foto, seguimiento, aproximacion o contacto sin consentimiento | interaccion humana requiere consentimiento y distancia |
 | Obstaculo | fotografiar, inspeccionar, marcar zona bloqueada, evitar si Nav2 esta validado | empujar, patear, agarrar, trepar | primero se evita o se replanifica |
@@ -218,6 +219,13 @@ En `SIMULATION`, el grafo puede demostrar muchos flujos:
 - bloquear acciones incoherentes;
 - mostrar explicacion en la web.
 
+Las acciones `push_object`, `grasp_object` y `press_button` no son alias de
+movimientos genericos. Conservan objeto, clase, limite y confirmacion. Si se
+lanzan directamente, el adaptador primero navega a una pose de aproximacion
+segura y solo despues completa la interaccion mock. Si se eligen durante un
+recorrido guiado, la base ya esta situada y la accion se ejecuta sin abandonar
+el contexto del recorrido.
+
 Lo que se mueva en Gazebo/Nav2 sigue siendo real dentro de la simulacion. Lo que sea vision, objeto o brazo se etiqueta como mock sustituible.
 
 ## Relacion con robot real
@@ -234,26 +242,41 @@ En `HARDWARE_SAFE_LAB`, el grafo debe comportarse como asistente, pero con menos
 
 El valor para revision tecnica es claro: el mismo sistema entiende tareas generales, pero adapta lo ejecutable al perfil real.
 
-## Nuevo recorrido de demostracion
+## Recorridos guiados interactivos
+
+El grafo define dos recorridos sobre `lab_semantic`:
+
+1. `guided_objects`: botella, pelota, caja y boton.
+2. `guided_capabilities`: ArUco 23, objetivo amarillo, carga y zona segura.
+
+En cada objetivo el runtime entra en `awaiting_choice`. El robot describe el
+contexto y ofrece solo las affordances validas para ese objetivo. El usuario
+puede ejecutar una accion, consultar estado, detener o decir `siguiente
+objetivo`. No existe avance automatico ni cierre conversacional prematuro.
 
 ### 1. Encendido conversacional
 
 ```text
-Robot: Que quieres hacer? Puedo ayudarte a inspeccionar una zona, buscar un objeto marcado, sacar una foto, navegar a un punto conocido o seguir hablando contigo.
+Robot: Sistema preparado. Puedo iniciar una ruta guiada, buscar un objeto,
+navegar a una zona o explicar las capacidades disponibles. Que te apetece
+hacer?
 ```
 
 ### 2. Tarea con objeto fragil
 
 ```text
 Usuario: ve a la botella verde.
-Robot: Puedo buscarla y acercarme si el entorno esta validado. Cuando la localice, te preguntare si quieres foto, inspeccion o sujecion. No la empujare porque podria romperse.
+Robot: Me acercare a una pose segura junto a la botella. Al llegar podras
+elegir foto, inspeccion o agarre mock. No la empujare porque podria caer o
+derramarse.
 ```
 
 ### 3. Tarea con objeto empujable
 
 ```text
 Usuario: empuja la pelota naranja.
-Robot: La pelota permite empuje suave si el area esta despejada. Necesito confirmar que quieres ejecutar movimiento.
+Robot: La pelota admite un empuje suave y acotado. Primero alcanzare la pose
+de observacion y mantendre la parada disponible durante toda la accion.
 ```
 
 ### 4. Tarea con etiqueta
@@ -279,10 +302,10 @@ Prioridad tecnica nueva:
 3. mantener confirmacion/cancelacion multi-turno antes de ejecutar cualquier candidata;
 4. ampliar el router semantico determinista como selector de nodos del grafo;
 5. ampliar parser para nuevos objetos generales cuando aparezcan en laboratorio;
-6. crear mocks visuales de botella/pelota/boton/caja/persona/obstaculo en Gazebo/RViz;
-7. asociar cada objeto a affordances y bloqueos;
-8. grabar tests de conversacion: accion propuesta, pregunta posterior y bloqueo razonado;
-9. portar al Go2 real solo lectura primero.
+6. mantener los objetos Gazebo/RViz alineados con el catalogo semantico;
+7. ampliar affordances solo con regla, adapter y test;
+8. ejecutar los playbooks y `smoke_hri_guided_routes.sh` como gates;
+9. sustituir mocks por percepcion/D1 reales solo tras validacion presencial.
 
 ## Contrato del orquestador cerrado
 
