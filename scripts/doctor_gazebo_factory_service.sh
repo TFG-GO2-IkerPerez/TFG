@@ -117,7 +117,7 @@ printf 'Dominio:    %s\n' "$ROS_DOMAIN_ID"
 printf 'URI:        %s\n' "${CYCLONEDDS_URI:-<unset>}"
 printf 'Log:        %s\n\n' "$log_dir/gzserver.log"
 
-ros2 daemon stop >/dev/null 2>&1 || true
+export ROS2CLI_NO_DAEMON=1
 export ROS2CLI_NO_DAEMON=1
 sleep 1
 

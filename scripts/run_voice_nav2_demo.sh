@@ -466,7 +466,6 @@ source "$repo_root/ros2_ws/install/setup.bash"
 set -u
 
 echo "[TFG] Arrancando Gazebo de forma controlada..."
-ros2 daemon stop >/dev/null 2>&1 || true
 export ROS2CLI_NO_DAEMON=1
 sleep 1
 start_background GAZEBO_SERVER_PID "$log_dir/gazebo_server.log" \

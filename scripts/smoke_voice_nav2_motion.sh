@@ -27,10 +27,8 @@ if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
 else
   unset CYCLONEDDS_URI
 fi
-unset ROS2CLI_NO_DAEMON
-ros2 daemon stop >/dev/null 2>&1 || true
-ros2 daemon start >/dev/null 2>&1 || true
-sleep 2
+export ROS2CLI_NO_DAEMON=1
+sleep 1
 
 read_odom_xy() {
   timeout --kill-after=1s 10 ros2 topic echo --once /odom --field pose.pose.position |
