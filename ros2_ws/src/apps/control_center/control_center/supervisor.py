@@ -34,6 +34,12 @@ VOICE_BACKENDS = {"mock", "whisper", "openai"}
 RMW_IMPLEMENTATIONS = {"rmw_cyclonedds_cpp"}
 ROS_LOCALHOST_VALUES = {"0", "1", ""}
 TRANSITION_OPERATIONS = {"starting", "stopping"}
+SIMULATION_RESIDUAL_PATTERN = (
+    "gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|"
+    "ros2 launch nav2_bringup|robot_state_publisher.*turtlebot3|"
+    "turtlebot_hri_adapter|controller_server|planner_server|bt_navigator|"
+    "waypoint_follower|velocity_smoother"
+)
 
 ROSBAG_PRESETS = {
     "simulation_core": [
@@ -1436,11 +1442,33 @@ class ControlCenterSupervisor:
         command = [
             "bash",
             "-lc",
-            "pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|"
-            "rviz2.*voice_nav2_sim_demo|ros2 launch nav2_bringup|"
-            "robot_state_publisher.*turtlebot3' 2>/dev/null || true",
+            f"pkill -TERM -f '{SIMULATION_RESIDUAL_PATTERN}' 2>/dev/null || true; "
+            "sleep 1; "
+            f"pkill -KILL -f '{SIMULATION_RESIDUAL_PATTERN}' 2>/dev/null || true",
         ]
         self._run_fixed_command(command, f"{reason}_cleanup_sim_residuals", 20)
+
+    def _simulation_residuals_alive(self) -> bool:
+        try:
+            result = self._runner(
+                ["pgrep", "-f", SIMULATION_RESIDUAL_PATTERN],
+                cwd=self.repo_root,
+                env=self._runtime_env(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return True
+        return result.returncode == 0
+
+    def _sim_runtime_clean_after_teardown(self) -> bool:
+        return (
+            not self._simulation_residuals_alive()
+            and not self.gateway_health().get("available")
+        )
 
     def _teardown_active_runtime(self, state: dict[str, Any], reason: str) -> list[str]:
         mode = str(state.get("mode") or "IDLE")
@@ -1463,11 +1491,18 @@ class ControlCenterSupervisor:
                 self._run_fixed_command(
                     ["bash", "scripts/stop_voice_nav2_demo.sh"],
                     f"{reason}_stop_simulation",
-                    120,
+                    45,
                 )
             )
             self._cleanup_simulation_residuals(reason)
             self.close_tools()
+            if errors and self._sim_runtime_clean_after_teardown():
+                self.emit(
+                    "warn",
+                    "Teardown de simulacion recuperado tras errores parciales.",
+                    {"reason": reason, "errors": errors},
+                )
+                errors = []
         elif mode.startswith("HARDWARE"):
             errors.extend(
                 self._run_fixed_command(
@@ -1480,17 +1515,24 @@ class ControlCenterSupervisor:
                 self._run_fixed_command(
                     ["bash", "scripts/stop_voice_nav2_demo.sh"],
                     f"{reason}_stop_sim_residual",
-                    90,
+                    45,
                 )
             )
             self._cleanup_simulation_residuals(reason)
             self.close_tools()
+            if errors and self._sim_runtime_clean_after_teardown():
+                self.emit(
+                    "warn",
+                    "Residuos de simulacion limpiados tras errores parciales.",
+                    {"reason": reason, "errors": errors},
+                )
+                errors = []
         else:
             errors.extend(
                 self._run_fixed_command(
                     ["bash", "scripts/stop_voice_nav2_demo.sh"],
                     f"{reason}_stop_unknown_sim",
-                    90,
+                    45,
                 )
             )
             errors.extend(
@@ -1502,6 +1544,13 @@ class ControlCenterSupervisor:
             )
             self._cleanup_simulation_residuals(reason)
             self.close_tools()
+            if errors and self._sim_runtime_clean_after_teardown():
+                self.emit(
+                    "warn",
+                    "Runtime desconocido recuperado tras limpieza de simulacion.",
+                    {"reason": reason, "errors": errors},
+                )
+                errors = []
         if command_exists("docker"):
             errors.extend(
                 self._run_fixed_command(
@@ -1512,7 +1561,13 @@ class ControlCenterSupervisor:
             )
         if command_exists("ros2"):
             self._run_fixed_command(
-                ["bash", "-lc", "source scripts/source_ros_env.sh && ros2 daemon stop"],
+                [
+                    "bash",
+                    "-lc",
+                    "source scripts/source_ros_env.sh && "
+                    "source scripts/lib/ros2_cli_daemon.sh && "
+                    "tfg_stop_ros2_cli_daemon",
+                ],
                 f"{reason}_ros_daemon_stop",
                 30,
             )

@@ -7,7 +7,11 @@ pid_file="$latest_dir/pids.env"
 
 echo "[TFG] Parando demo voz + TurtleBot/Nav2"
 
-docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release down >/dev/null 2>&1 || true
+if command -v docker >/dev/null 2>&1; then
+  if ! timeout --kill-after=2s 20 docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release down >/dev/null 2>&1; then
+    echo "[WARN] docker compose down no respondio en 20s; continuo con limpieza local."
+  fi
+fi
 
 if [[ -f "$pid_file" ]]; then
   while IFS='=' read -r name pid; do

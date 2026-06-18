@@ -137,6 +137,32 @@ def test_real_safe_transition_stops_simulation_first(tmp_path: Path) -> None:
     )
 
 
+def test_stop_runtime_recovers_when_stop_script_fails_but_host_is_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if command[:2] == ["bash", "scripts/stop_voice_nav2_demo.sh"]:
+            return subprocess.CompletedProcess(command, 124, "", "")
+        if command[:2] == ["pgrep", "-f"]:
+            return subprocess.CompletedProcess(command, 1, "", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = build_supervisor(tmp_path)
+    supervisor._runner = runner
+    monkeypatch.setattr(supervisor, "gateway_health", lambda: {"available": False})
+    supervisor._set_state(mode="SIMULATION", operation="running", status="ready")
+
+    state = supervisor.stop_runtime()
+
+    assert state["mode"] == "IDLE"
+    assert state["operation"] == "idle"
+    assert any("scripts/stop_voice_nav2_demo.sh" in call for call in calls)
+    assert any("cleanup_sim_residuals" in event.message for event in supervisor._events)
+
+
 def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(
     tmp_path: Path,
 ) -> None:
