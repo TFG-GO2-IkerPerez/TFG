@@ -22,7 +22,7 @@
 - arrancar simulacion (`run_voice_nav2_demo.sh --backend mock --headless --no-browser --scenario lab_semantic`) y, con ella viva, los smokes secuenciales:
   - `smoke_hri_action_lifecycle.sh` (fases reales del action_state)
   - `smoke_voice_nav2_motion.sh`, `smoke_voice_nav2_contract.sh`, `smoke_voice_nav2_action_catalog.sh`
-  - `smoke_voice_nav2_object_goals.sh` (objetos interactuables: botella, pelota, caja y boton con metas Nav2 alcanzables)
+  - `smoke_voice_nav2_object_goals.sh` (objetos interactuables: botella, pelota, caja y boton con metas Nav2 alcanzables; repliega a zona segura entre objetos para evitar rutas rozando obstaculos ya inspeccionados)
   - `smoke_nav2_safety_layers.sh` (cadena fail-closed + keepout; goal fuera del geofence rechazado por Nav2)
   - `smoke_hri_safety_invariants.sh` (stop/emergencia siempre pasan; orden normal -> 409 durante navegacion)
   - `smoke_voice_nav2_stress.sh` (geofence, abort, racha contradictoria, rosbag2 MCAP)

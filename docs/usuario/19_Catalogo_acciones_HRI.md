@@ -241,7 +241,7 @@ Comandos principales:
 ./scripts/smoke_voice_nav2_stress.sh
 ```
 
-El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas, que cada ejemplo se parsea y se ejecuta contra el gateway ROS, y que las acciones visuales parten de una zona segura alcanzada por Nav2. El smoke de objetos valida especificamente que las metas de aproximacion a botella, pelota, caja y boton son puntos de observacion alcanzables, no puntos de contacto dentro del margen del `collision_monitor`. El smoke de stress exige retorno fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que un objetivo encerrado falle limpiamente.
+El smoke de catalogo audita que `/api/action-contract` expone todas las acciones permitidas, que cada ejemplo se parsea y se ejecuta contra el gateway ROS, y que las acciones visuales parten de una zona segura alcanzada por Nav2. El smoke de objetos valida especificamente que las metas de aproximacion a botella, pelota, caja y boton son puntos de observacion alcanzables, no puntos de contacto dentro del margen del `collision_monitor`; entre objetos vuelve a zona segura para probar cada affordance desde una pose controlada. El smoke de stress exige retorno fisico a zona segura mediante `/odom` tras un aborto prioritario y valida que un objetivo encerrado falle limpiamente.
 
 `smoke_hri_coverage_matrix.sh` genera ademas el informe offline de contrato en
 `var/reports/hri_contract_audit/latest.md`, de forma que cada ejecucion deja una

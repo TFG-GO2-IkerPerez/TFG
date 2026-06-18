@@ -43,6 +43,7 @@ habilitado.
 ```text
 robot, que puedes hacer
 robot, ve a la botella verde
+robot, vuelve a casa
 robot, empuja la pelota naranja
 robot, haz algo con eso
 robot, lee el marcador 32
