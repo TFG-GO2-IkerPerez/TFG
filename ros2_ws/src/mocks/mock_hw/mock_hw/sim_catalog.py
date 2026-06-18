@@ -142,9 +142,10 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "label_dx": -0.28,
         "label_dy": 0.28,
         "collision": (0.2, 0.2, 0.2),
-        # Aproximacion oeste despejada: evita cruzar entre botella/checkpoint_32
-        # cuando la orden llega encadenada despues de inspeccionar la botella.
-        "approach_goal": {"x_m": -2.95, "y_m": 2.05, "yaw_deg": 30.0},
+        # Aproximacion sur-central: mantiene la pelota visible y deja margen al
+        # local costmap; la pose oeste antigua era libre en el mapa, pero hacia
+        # fallar el progreso Nav2 al encadenar la ruta guiada desde botella.
+        "approach_goal": {"x_m": -2.0, "y_m": 1.4, "yaw_deg": 90.0},
         "risk": "low_if_area_clear",
         "color": (1.0, 0.28, 0.02),
     },
