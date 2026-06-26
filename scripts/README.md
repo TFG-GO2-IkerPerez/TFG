@@ -21,6 +21,13 @@ Usar estos como comandos estables:
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
+- `export_ubuntu_migration_manifest.sh`: inventario local previo a migrar el host canonico a otro portatil Ubuntu.
+- `prepare_ubuntu_migration_source_snapshot.sh`: comando unico para preparar manifiesto fuente, bundle privado verificable, readiness corto y README para el portatil nuevo.
+- `accept_ubuntu_migration_target.sh`: comando unico en el portatil nuevo para generar manifiesto target, comparar source-target y ejecutar readiness target.
+- `doctor_ubuntu_accelerated_host.sh`: doctor no destructivo para validar un portatil Ubuntu con GPU NVIDIA/RTX y VRAM suficiente.
+- `prune_docker_build_cache.sh`: limpieza controlada de Docker BuildKit; por defecto dry-run, no toca imagenes ni volumenes.
+- `prepare_agent_toolchain.sh`: prepara venv local de herramientas del agente e indice de contexto opcional con TurboVec.
+- `validate_migration_readiness.sh`: gate agregado antes de migrar rama/host; valida Git, docs, auditor publico, scripts, manifest y opcionalmente smokes largos.
 - `audit_script_syntax.sh` / `audit_script_syntax.ps1`: sintaxis de scripts shell y PowerShell.
 - `install_v2_visualizacion_desktop.sh`: iconos V2 de escritorio Ubuntu.
 
@@ -60,8 +67,65 @@ versionados:
 ```
 
 Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
-`lab_interaction` y `lab_stress`. El default estable sigue siendo
+`lab_interaction`, `lab_discovery` y `lab_stress`. El default estable sigue siendo
 `lab_semantic`.
+
+`lab_discovery` representa el uso final de laboratorio abierto: sin paredes
+centrales, con objetos cercanos colocados por semilla y cantidad configurable
+por encima del conjunto obligatorio de discovery.
+Para inspeccionar el inventario antes de lanzar Gazebo:
+
+```bash
+python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 8 --max-objects 8
+./scripts/audit_perception_inventory_contract.sh \
+  --generate-lab-discovery --seed 77 --min-objects 8 --max-objects 8
+TFG_DISCOVERY_SEED=77 TFG_DISCOVERY_MIN_OBJECTS=8 TFG_DISCOVERY_MAX_OBJECTS=8 \
+  ./scripts/run_voice_nav2_demo.sh --backend mock --scenario lab_discovery
+```
+
+`audit_perception_inventory_contract.sh` tambien acepta `--inventory-json` para
+validar un inventario guardado de YOLO/robot real. En `--mode hardware` exige
+observaciones validadas y localizadas antes de abrir el gate scan-first.
+
+
+
+## Toolchain de agente y contexto local
+
+Para un nuevo Codex/Claude en el portatil Ubuntu, preparar un indice local de
+contexto sin tocar runtime ROS:
+
+```bash
+./scripts/prepare_agent_toolchain.sh --build-index --include-private
+python tools/build_agent_context_index.py search   --index var/agent_context/latest   --query "scan-first lab_discovery migracion portatil" -k 8
+```
+
+Si se quiere evaluar TurboVec como motor vectorial offline:
+
+```bash
+./scripts/prepare_agent_toolchain.sh --install-turbovec --build-index --include-private
+```
+
+Regla: TurboVec y el indice son herramientas de workspace/agente. No importarlos
+desde nodos ROS, `TaskManager`, `SafetySupervisor` ni adaptadores de hardware.
+
+## Mantenimiento de espacio Docker
+
+El repo no deberia crecer por `/var`; si `/var/lib/containerd` se dispara, casi
+siempre es cache Docker BuildKit. Primero inspeccionar:
+
+```bash
+./scripts/prune_docker_build_cache.sh --dry-run
+```
+
+Si no hay contenedores activos y se acepta reconstruir cache antigua:
+
+```bash
+./scripts/prune_docker_build_cache.sh --execute --older-than 168h
+```
+
+El script no ejecuta `docker system prune -a` y no borra imagenes ni volumenes.
+Para un Ubuntu de 150 GB, mantener Build Cache por debajo de 30 GB salvo trabajo
+puntual de imagenes.
 
 ## Centro de Control
 
@@ -84,6 +148,43 @@ evidencia con tests seleccionados mas diagnostico Git/Docker/ROS. Los modos
 reales avanzados se arman desde la UI con confirmaciones explicitas; el modo por
 defecto sigue siendo `HARDWARE_SAFE_LAB`.
 
+## Percepcion YOLO26 real
+
+La captura de dataset es read-only: suscribe camara o copia imagenes locales, no
+publica movimiento ni descarga modelos:
+
+```bash
+./scripts/capture_yolo26_lab_dataset.sh \
+  --session-config config/perception/templates/capture_session.yaml \
+  --output /ruta/capturas/yolo26-lab-run01
+```
+
+La preparacion descarga dependencias/pesos solo de forma explicita. El runtime no
+descarga nada:
+
+```bash
+TFG_ULTRALYTICS_SPEC="ultralytics==<version-validada>" \
+./scripts/prepare_yolo26_perception.sh
+./scripts/export_yolo26_perception.sh \
+  /ruta/best.pt /ruta/evaluation.json /ruta/acceptance.json \
+  .deps/perception/deployment onnx
+```
+
+`prepare_yolo26_perception.sh` deja `perception-env-lock.json` y
+`perception-python.lock.txt`. Usa `--upgrade-deps` solo para abrir una nueva
+comparativa controlada de dependencias.
+
+Para perfiles reales con movimiento, configura el artefacto y su manifiesto:
+
+```bash
+export TFG_YOLO26_WEIGHTS="$PWD/.deps/perception/deployment/yolo26_lab.onnx"
+export TFG_YOLO26_DEPLOYMENT_MANIFEST="$PWD/.deps/perception/deployment/deployment_manifest.json"
+```
+
+`HARDWARE_SAFE_LAB` permite pesos no aceptados exclusivamente para observacion y
+calibracion read-only. Los perfiles `MICRO`, `MAPPED` y `FULL` fallan antes de
+arrancar ROS si falta el manifiesto o el hash no coincide.
+
 ## Regla de layout
 
 No mover scripts publicos sin wrapper de compatibilidad. Antes de reorganizar
@@ -96,6 +197,32 @@ fisicamente:
 5. pasar `validate_hri_offline_release.sh`,
 6. pasar `audit_docs_links.sh` y `audit_public_repo.sh`,
 7. solo entonces retirar rutas antiguas en una version posterior.
+
+## Migracion a un portatil Ubuntu nuevo
+
+El flujo canonico para cambiar de maquina es Git + base fria, no copia manual de
+`build/`, `install/`, `log/` ni caches locales. Antes de tocar el portatil nuevo:
+
+```bash
+cd ~/TFG/TFG
+./scripts/export_ubuntu_migration_manifest.sh
+```
+
+El manifiesto queda en `var/migration/` y resume host, rama, commit, dirty tree,
+paquetes ROS/Gazebo/RViz/Docker y comandos de aceptacion. Despues de commitear y
+pushear el trabajo que deba viajar, seguir:
+
+```text
+docs/operations/13_Migracion_portatil_ubuntu_nuevo.md
+```
+
+Windows queda como cliente SSH/RDP/navegador. El desarrollo y validacion final se
+ejecutan en Ubuntu nativo.
+
+El resultado preferente para mover al portatil nuevo es
+`tfg_source_migration_snapshot_*.tar.gz`, generado por
+`prepare_ubuntu_migration_source_snapshot.sh` y consumido por
+`accept_ubuntu_migration_target.sh --source-snapshot`.
 
 ## Politica de nombres
 
