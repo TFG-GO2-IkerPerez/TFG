@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>perception_bridge</name>
+  <version>0.1.0</version>
+  <description>Puente de percepcion sim-to-real: contrato tipado, backends (mock y YOLO26 Ultralytics con import perezoso), readiness/health y nodo que publica tfg.perception.inventory.v1. Sin pesos versionados.</description>
+  <maintainer email="tfg@example.com">TFG</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

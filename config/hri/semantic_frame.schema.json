@@ -12,9 +12,13 @@
     "intent_type",
     "target_kind",
     "object_class",
+    "object_id",
     "object_label",
     "object_descriptor",
     "object_color",
+    "perception_confidence",
+    "perception_source",
+    "perception_validated",
     "marker_id",
     "requested_action",
     "command_action",
@@ -74,6 +78,12 @@
         "null"
       ]
     },
+    "object_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "object_label": {
       "type": [
         "string",
@@ -91,6 +101,23 @@
         "string",
         "null"
       ]
+    },
+    "perception_confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "perception_source": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "perception_validated": {
+      "type": "boolean"
     },
     "marker_id": {
       "type": [

@@ -1,0 +1,109 @@
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SMOKE = REPO_ROOT / "scripts" / "smoke_lab_discovery_hri.sh"
+
+
+def test_smoke_launches_owned_headless_mock_discovery_demo() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    assert "set -Eeuo pipefail" in content
+    assert "--backend mock" in content
+    assert "--scenario lab_discovery" in content
+    assert "--headless" in content
+    assert "--no-browser" in content
+    assert "pgrep -x gzserver" in content
+    assert 'TFG_TARGET_MODE="SIMULATION"' in content
+    assert 'TFG_SIM_ROS_LOCALHOST_ONLY="1"' in content
+    assert 'TFG_SIM_ROS_DOMAIN_ID="$ros_domain_id"' in content
+
+
+def test_smoke_rejects_real_or_shared_dds_environment() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    assert "guard_safe_simulation_env" in content
+    assert "TFG_GO2_REAL_MOTION_ENABLE" in content
+    assert "TFG_GO2_REAL_NAV_ENABLE" in content
+    assert "TFG_GO2_REAL_ARM_ENABLE" in content
+    assert "TFG_GO2_REAL_FULL_ENABLE" in content
+    assert "no se permiten flags reales en lab_discovery smoke" in content
+    assert "TFG_SIM_CYCLONEDDS_URI" in content
+    assert "VOICE_GATEWAY_CYCLONEDDS_URI" in content
+    assert "no se acepta una configuracion DDS personalizada" in content
+
+
+def test_smoke_bounds_long_operations_and_cleans_up() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    assert "timeout --foreground --kill-after=20s" in content
+    assert "timeout --foreground --kill-after=5s" in content
+    assert "trap cleanup EXIT" in content
+    assert "stop_voice_nav2_demo.sh" in content
+    assert "verify_demo_stopped" in content
+    assert "/api/health" in content
+    assert "check_no_existing_demo" in content
+    assert "Ya hay un Voice Gateway activo" in content
+    assert "no se ejecutara stop sobre procesos ajenos" in content
+    ownership = content.index("owned_demo=1")
+    launcher = content.index('bash "$repo_root/scripts/run_voice_nav2_demo.sh"')
+    assert ownership < launcher
+
+
+def test_smoke_enforces_scan_before_hri_orders() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    health_check = content.index('health_payload.get("target_mode") != "SIMULATION"')
+    empty_inventory = content.index(
+        "El inventario debe estar vacio antes del reconocimiento inicial"
+    )
+    blocked_object_command = content.index('"text": "robot, ve a la pelota azul"')
+    blocked_code = content.index('blocked_detail.get("code") != "scan_first_blocked"')
+    scan_command = content.index('"text": "robot, explora el laboratorio"')
+    scan_complete = content.index(
+        'wait_for_action("explore_environment", scan_baseline, SCAN_TIMEOUT)'
+    )
+    hri_command = content.index('"text": "robot, acercate a la pelota"')
+
+    assert (
+        health_check
+        < empty_inventory
+        < blocked_object_command
+        < blocked_code
+        < scan_command
+        < scan_complete
+        < hri_command
+    )
+
+
+def test_smoke_requires_duplicate_ordinal_exact_id_and_navigation() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    assert 'groups.get("ball", [])' in content
+    assert '"text": "la segunda"' in content
+    assert 'parameters.get("object_id") != expected_object_id' in content
+    assert 'parameters.get("target_name") != expected_object_id' in content
+    assert 'command.get("action") != "find_visual_target"' in content
+    assert '"navigating" not in navigation_phases' in content
+
+
+def test_smoke_seed_produces_two_valid_navigable_balls(monkeypatch) -> None:
+    from mock_hw.environment_discovery import discovery_inventory_for_scenario
+    from voice_gateway.perception_events import normalize_inventory
+
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+
+    inventory = normalize_inventory(discovery_inventory_for_scenario())
+    balls = [
+        item
+        for item in inventory["detections"]
+        if item.get("object_class") == "ball" and item.get("validated") is True
+    ]
+
+    assert [item["object_id"] for item in balls] == [
+        "discovery_ball_blue_1",
+        "discovery_ball_orange_1",
+    ]
+    assert all({"x_m", "y_m"}.issubset(item["approach_goal"]) for item in balls)

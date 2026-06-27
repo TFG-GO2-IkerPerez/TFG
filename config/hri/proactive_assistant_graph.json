@@ -605,6 +605,41 @@
       ],
       "reason": "Un cono es buen punto de referencia, pero no debe empujarse: se usa para delimitar zona o destino."
     },
+    "backpack": {
+      "label": "mochila",
+      "risk": "unknown_contents",
+      "default_question": "He localizado la mochila. Puedo acercarme, fotografiarla o inspeccionarla sin contacto. El agarre queda reservado al brazo validado.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "approach_object",
+        "hold_if_d1_validated"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "carry_until_d1_validated",
+        "grasp_unless_tool_validated"
+      ],
+      "reason": "La mochila puede contener peso o elementos fragiles; no debe empujarse ni manipularse sin validar D1 y la carga."
+    },
+    "chair": {
+      "label": "silla",
+      "risk": "rigid_obstacle",
+      "default_question": "He localizado la silla. Puedo usarla como referencia, fotografiarla, inspeccionarla o aproximarme manteniendo distancia.",
+      "allowed_actions": [
+        "take_snapshot",
+        "inspect_object",
+        "approach_object"
+      ],
+      "blocked_actions": [
+        "push",
+        "kick",
+        "grasp",
+        "carry_until_d1_validated"
+      ],
+      "reason": "La silla es un obstaculo rigido y potencialmente inestable; solo se permite observacion y aproximacion segura."
+    },
     "tray": {
       "label": "bandeja",
       "risk": "unstable_load",

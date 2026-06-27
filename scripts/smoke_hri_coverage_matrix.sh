@@ -7,7 +7,7 @@ cd "$repo_root"
 export TFG_REPO_ROOT="$repo_root"
 export VOICE_GATEWAY_TRANSCRIBER="${VOICE_GATEWAY_TRANSCRIBER:-mock}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
-export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -60,7 +60,7 @@ required_profiles = {
 
 expect(payload["ready"] is True, "matriz HRI no esta lista")
 expect(payload["external_model"] == "disabled", "un modelo externo entro en runtime")
-expect(payload["total_object_classes"] == 16, "inventario de objetos incompleto")
+expect(payload["total_object_classes"] >= 18, "inventario de objetos incompleto")
 expect(coverage["scenario_count"] >= 25, "faltan playbooks ejecutables")
 expect(not coverage["missing_object_classes"], f"objetos sin playbook: {coverage['missing_object_classes']}")
 expect(not coverage["missing_contingencies"], f"contingencias sin playbook: {coverage['missing_contingencies']}")

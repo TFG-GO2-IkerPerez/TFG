@@ -2,7 +2,7 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-14**.
+Estado revisado el **2026-06-26**.
 
 ## Resumen ejecutivo honesto
 
@@ -19,8 +19,8 @@ Estado revisado el **2026-06-14**.
 ## Fase actual
 
 Fase actual: **banco funcional HRI + Nav2 validado en simulacion ROS sobre Ubuntu
-nativo, con capas Go2 reales P0-P5 preparadas offline y sin validacion fisica
-todavia**.
+nativo, con `lab_discovery` scan-first para laboratorio abierto, percepcion
+YOLO26 preparada offline y capas Go2 reales P0-P5 sin validacion fisica todavia**.
 
 Esto significa:
 
@@ -30,6 +30,17 @@ Esto significa:
 - el siguiente cierre serio esta en laboratorio: confirmar DDS real, firmware,
   sensores, parada fisica y micro-movimiento con rosbag antes de cualquier
   publisher real.
+
+
+### Checkpoint 2026-06-26
+
+- `lab_discovery` pasa smoke end-to-end: bloqueo pre-scan, reconocimiento 360,
+  inventario de objetos, aclaracion ordinal y navegacion sobre objeto descubierto.
+- `validate_hri_offline_release.sh` pasa como gate agregado sin robot ni GUI.
+- El contrato de inventario en modo hardware exige detecciones localizadas y
+  validadas antes de habilitar acciones HRI sobre objetos.
+- La migracion a portatil nuevo queda como hito operativo controlado por Git,
+  base fria y gates de aceptacion.
 
 ## Matriz por host
 

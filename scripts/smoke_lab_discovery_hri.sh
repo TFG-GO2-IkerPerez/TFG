@@ -1,0 +1,605 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+port="8000"
+startup_timeout="${TFG_DISCOVERY_SMOKE_STARTUP_TIMEOUT_S:-1200}"
+scan_timeout="${TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S:-90}"
+action_timeout="${TFG_DISCOVERY_SMOKE_ACTION_TIMEOUT_S:-120}"
+workflow_timeout="${TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S:-240}"
+cleanup_timeout="${TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S:-45}"
+discovery_seed="${TFG_DISCOVERY_SMOKE_SEED:-42}"
+discovery_count="${TFG_DISCOVERY_SMOKE_OBJECT_COUNT:-8}"
+ros_domain_id="${TFG_DISCOVERY_SMOKE_ROS_DOMAIN_ID:-42}"
+owned_demo=0
+work_dir=""
+
+log() {
+  printf '[TFG] %s\n' "$*"
+}
+
+fail() {
+  printf '[FAIL] %s\n' "$*" >&2
+  exit 1
+}
+
+require_positive_integer() {
+  local name="$1"
+  local value="$2"
+  if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then
+    fail "$name debe ser un entero positivo; recibido: $value"
+  fi
+}
+
+require_non_negative_integer() {
+  local name="$1"
+  local value="$2"
+  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+    fail "$name debe ser un entero no negativo; recibido: $value"
+  fi
+}
+
+for command_name in bash curl mktemp pgrep python3 tee timeout; do
+  command -v "$command_name" >/dev/null 2>&1 || fail "Falta comando requerido: $command_name"
+done
+
+require_positive_integer TFG_DISCOVERY_SMOKE_STARTUP_TIMEOUT_S "$startup_timeout"
+require_positive_integer TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S "$scan_timeout"
+require_positive_integer TFG_DISCOVERY_SMOKE_ACTION_TIMEOUT_S "$action_timeout"
+require_positive_integer TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S "$workflow_timeout"
+require_positive_integer TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S "$cleanup_timeout"
+require_positive_integer TFG_DISCOVERY_SMOKE_OBJECT_COUNT "$discovery_count"
+require_non_negative_integer TFG_DISCOVERY_SMOKE_ROS_DOMAIN_ID "$ros_domain_id"
+if [[ ! "$discovery_seed" =~ ^-?[0-9]+$ ]]; then
+  fail "TFG_DISCOVERY_SMOKE_SEED debe ser un entero; recibido: $discovery_seed"
+fi
+
+guard_safe_simulation_env() {
+  local env_file="$repo_root/.env"
+  [[ -f "$env_file" ]] || return 0
+
+  python3 - "$env_file" <<'PY'
+from __future__ import annotations
+
+import re
+import shlex
+import sys
+from pathlib import Path
+
+
+env_file = Path(sys.argv[1])
+unsafe: list[str] = []
+assignments: dict[str, tuple[str, int]] = {}
+name_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+for line_number, raw_line in enumerate(
+    env_file.read_text(encoding="utf-8").splitlines(), 1
+):
+    line = raw_line.strip()
+    if not line or line.startswith("#"):
+        continue
+    if line.startswith("export "):
+        line = line[len("export ") :].lstrip()
+    if "=" not in line:
+        continue
+    name, raw_value = line.split("=", 1)
+    name = name.strip()
+    if not name_re.match(name):
+        continue
+    try:
+        parsed = shlex.split(raw_value, comments=False, posix=True)
+        value = parsed[0] if parsed else ""
+    except ValueError:
+        value = raw_value.strip().strip('"').strip("'")
+    assignments[name] = (value.strip(), line_number)
+
+
+def note(name: str, reason: str) -> None:
+    value, line_number = assignments[name]
+    unsafe.append(f"{env_file}:{line_number}: {name}={value!r} -> {reason}")
+
+
+target = assignments.get("TFG_TARGET_MODE")
+if target is not None and target[0].upper() != "SIMULATION":
+    note("TFG_TARGET_MODE", "este smoke solo puede arrancar en SIMULATION")
+
+truthy = {"1", "true", "yes", "on", "y", "si"}
+for flag in (
+    "TFG_GO2_REAL_MOTION_ENABLE",
+    "TFG_GO2_REAL_NAV_ENABLE",
+    "TFG_GO2_REAL_ARM_ENABLE",
+    "TFG_GO2_REAL_FULL_ENABLE",
+):
+    if flag in assignments and assignments[flag][0].strip().lower() in truthy:
+        note(flag, "no se permiten flags reales en lab_discovery smoke")
+
+for flag in ("TFG_SIM_ROS_LOCALHOST_ONLY", "ROS_LOCALHOST_ONLY"):
+    if flag in assignments and assignments[flag][0] != "1":
+        note(flag, "ROS debe quedar limitado a localhost para no descubrir un robot real")
+
+for flag in (
+    "TFG_SIM_CYCLONEDDS_URI",
+    "TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI",
+    "VOICE_GATEWAY_CYCLONEDDS_URI",
+):
+    if flag in assignments and assignments[flag][0]:
+        note(flag, "no se acepta una configuracion DDS personalizada en este smoke")
+
+if unsafe:
+    print("[FAIL] .env contiene configuracion incompatible con un smoke seguro:", file=sys.stderr)
+    for item in unsafe:
+        print(f"  - {item}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+}
+
+check_no_existing_demo() {
+  local pid_file="$repo_root/var/voice_nav2_demo/latest/pids.env"
+  local live_pid=""
+  local live_name=""
+
+  if pgrep -x gzserver >/dev/null 2>&1; then
+    fail "Ya hay una simulacion Gazebo activa; no se tocara una sesion ajena. Parala antes de ejecutar este smoke."
+  fi
+
+  if curl -fsS --max-time 2 "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
+    fail "Ya hay un Voice Gateway activo en 127.0.0.1:${port}; no se parara una sesion ajena."
+  fi
+
+  if [[ -f "$pid_file" ]]; then
+    while IFS='=' read -r name pid; do
+      [[ -n "${pid:-}" ]] || continue
+      if kill -0 "$pid" >/dev/null 2>&1; then
+        live_name="$name"
+        live_pid="$pid"
+        break
+      fi
+    done <"$pid_file"
+  fi
+  if [[ -n "$live_pid" ]]; then
+    fail "Hay una demo previa viva (${live_name}=${live_pid}); no se ejecutara stop sobre procesos ajenos."
+  fi
+}
+
+guard_safe_simulation_env
+check_no_existing_demo
+
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/tfg-lab-discovery-smoke.XXXXXX")"
+launcher_log="$work_dir/launcher.log"
+
+verify_demo_stopped() {
+  local deadline=$((SECONDS + cleanup_timeout))
+  local pid_file="$repo_root/var/voice_nav2_demo/latest/pids.env"
+  local live_pid=""
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
+      sleep 1
+      continue
+    fi
+
+    live_pid=""
+    if [[ -f "$pid_file" ]]; then
+      while IFS='=' read -r _ pid; do
+        [[ -n "${pid:-}" ]] || continue
+        if kill -0 "$pid" >/dev/null 2>&1; then
+          live_pid="$pid"
+          break
+        fi
+      done <"$pid_file"
+    fi
+    [[ -z "$live_pid" ]] && return 0
+    sleep 1
+  done
+
+  if curl -fsS --max-time 2 "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
+    printf '[FAIL] El Voice Gateway sigue respondiendo tras la parada.\n' >&2
+  fi
+  if [[ -n "$live_pid" ]]; then
+    printf '[FAIL] El PID registrado %s sigue vivo tras la parada.\n' "$live_pid" >&2
+  fi
+  return 1
+}
+
+stop_owned_demo() {
+  (( owned_demo == 1 )) || return 0
+  log "Parando la demo y verificando cierre de gateway y procesos registrados..."
+  if ! timeout --foreground --kill-after=5s "${cleanup_timeout}s" \
+    bash "$repo_root/scripts/stop_voice_nav2_demo.sh"; then
+    printf '[FAIL] stop_voice_nav2_demo.sh no termino limpiamente.\n' >&2
+    return 1
+  fi
+  verify_demo_stopped || return 1
+  owned_demo=0
+  log "Parada limpia verificada."
+}
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if (( owned_demo == 1 )); then
+    log "Limpieza de emergencia por salida anticipada..."
+    if ! stop_owned_demo && (( rc == 0 )); then
+      rc=1
+    fi
+  fi
+  if [[ -n "$work_dir" ]]; then
+    rm -f -- "$launcher_log"
+    rmdir -- "$work_dir" 2>/dev/null || true
+  fi
+  exit "$rc"
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export TFG_DISCOVERY_SEED="$discovery_seed"
+export TFG_DISCOVERY_MIN_OBJECTS="$discovery_count"
+export TFG_DISCOVERY_MAX_OBJECTS="$discovery_count"
+export TFG_TARGET_MODE="SIMULATION"
+export TFG_GO2_REAL_MOTION_ENABLE="0"
+export TFG_GO2_REAL_NAV_ENABLE="0"
+export TFG_GO2_REAL_ARM_ENABLE="0"
+export TFG_GO2_REAL_FULL_ENABLE="0"
+export TFG_SIM_ROS_DOMAIN_ID="$ros_domain_id"
+export TFG_SIM_ROS_LOCALHOST_ONLY="1"
+export TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI=""
+export VOICE_GATEWAY_CYCLONEDDS_URI=""
+unset TFG_SIM_CYCLONEDDS_URI
+unset CYCLONEDDS_URI
+
+log "Smoke lab_discovery HRI"
+log "Semilla=$TFG_DISCOVERY_SEED objetos=$TFG_DISCOVERY_MIN_OBJECTS timeout_arranque=${startup_timeout}s ROS_DOMAIN_ID=$TFG_SIM_ROS_DOMAIN_ID ROS_LOCALHOST_ONLY=$TFG_SIM_ROS_LOCALHOST_ONLY"
+log "[1/7] Lanzando lab_discovery con voz mock, headless, sin navegador y ROS local..."
+# El preflight garantiza que no habia una sesion ajena. Desde aqui, cualquier
+# proceso parcial creado por el launcher pertenece al smoke y debe limpiarse
+# aunque SSH o el launcher terminen antes de quedar listos.
+owned_demo=1
+if ! timeout --foreground --kill-after=20s "${startup_timeout}s" \
+  bash "$repo_root/scripts/run_voice_nav2_demo.sh" \
+    --backend mock \
+    --scenario lab_discovery \
+    --headless \
+    --no-browser 2>&1 | tee "$launcher_log"; then
+  printf '[FAIL] El launcher no dejo lab_discovery listo. Ultimas lineas:\n' >&2
+  tail -n 80 "$launcher_log" >&2 || true
+  exit 1
+fi
+
+log "[2/7] Gateway listo; se verifica que siga en SIMULATION antes de enviar ordenes."
+log "[3/7] Se exige inventario vacio antes del reconocimiento inicial."
+log "[4/7] Ejecutando el unico comando permitido antes del inventario: reconocimiento 360."
+if ! timeout --foreground --kill-after=5s "${workflow_timeout}s" env \
+  VOICE_GATEWAY_PORT="$port" \
+  SCAN_TIMEOUT_SECONDS="$scan_timeout" \
+  ACTION_TIMEOUT_SECONDS="$action_timeout" \
+  python3 - <<'PY'
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from typing import Any
+
+
+BASE = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
+SCAN_TIMEOUT = float(os.environ["SCAN_TIMEOUT_SECONDS"])
+ACTION_TIMEOUT = float(os.environ["ACTION_TIMEOUT_SECONDS"])
+TERMINAL_PHASES = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
+
+
+def progress(message: str) -> None:
+    print(f"[TFG] {message}", flush=True)
+
+
+def fail(message: str, payload: object | None = None) -> None:
+    detail = "" if payload is None else "\n" + json.dumps(
+        payload, ensure_ascii=False, indent=2, sort_keys=True
+    )
+    raise SystemExit(f"[FAIL] {message}{detail}")
+
+
+def request_json(
+    path: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    data = None if payload is None else json.dumps(payload).encode()
+    request = urllib.request.Request(
+        BASE + path,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        error_body = exc.read().decode(errors="replace")
+        raise SystemExit(
+            f"[FAIL] HTTP {exc.code} en {method} {path}: {error_body}"
+        ) from exc
+    if not isinstance(body, dict):
+        fail(f"Respuesta no estructurada en {method} {path}", body)
+    return body
+
+
+def expect_http_error(
+    path: str,
+    *,
+    status: int,
+    payload: dict[str, Any],
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    request = urllib.request.Request(
+        BASE + path,
+        data=json.dumps(payload).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout):
+            fail(f"Se esperaba HTTP {status} en POST {path}")
+    except urllib.error.HTTPError as exc:
+        body = json.loads(exc.read().decode())
+        if exc.code != status:
+            fail(f"HTTP inesperado en POST {path}: {exc.code}", body)
+    if not isinstance(body, dict):
+        fail(f"Error no estructurado en POST {path}", body)
+    return body
+
+
+def last_event_id() -> int:
+    snapshot = request_json("/api/runtime/events-snapshot", timeout=5)
+    result = 0
+    for event in snapshot.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        try:
+            result = max(result, int(event.get("id", 0)))
+        except (TypeError, ValueError):
+            pass
+    return result
+
+
+def wait_for_action(
+    expected_action: str, baseline_event_id: int, timeout_seconds: float
+) -> tuple[dict[str, Any], list[str]]:
+    deadline = time.monotonic() + timeout_seconds
+    seen: list[str] = []
+    final_state: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        payload = request_json("/api/runtime/action-state", timeout=5)
+        state = payload.get("state") or {}
+        if not isinstance(state, dict) or state.get("action") != expected_action:
+            time.sleep(0.2)
+            continue
+        phase = str(state.get("phase") or "idle")
+        if not seen or seen[-1] != phase:
+            progress(
+                f"accion={expected_action} fase={phase} mensaje={state.get('message')}"
+            )
+            seen.append(phase)
+        final_state = state
+        if phase in TERMINAL_PHASES:
+            break
+        time.sleep(0.2)
+    else:
+        fail(
+            f"Timeout de {timeout_seconds:.0f}s esperando {expected_action}",
+            {"phases": seen, "last_state": final_state},
+        )
+
+    if final_state.get("phase") != "completed":
+        fail(f"{expected_action} no termino en completed", final_state)
+
+    events_payload = request_json(
+        f"/api/runtime/events-snapshot?last_id={baseline_event_id}", timeout=5
+    )
+    event_phases: list[str] = []
+    action_id = final_state.get("action_id")
+    for event in events_payload.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        state = event.get("state") or {}
+        if not isinstance(state, dict):
+            continue
+        if state.get("action") != expected_action:
+            continue
+        if action_id and state.get("action_id") not in {action_id, "none"}:
+            continue
+        phase = str(state.get("phase") or "")
+        if phase and (not event_phases or event_phases[-1] != phase):
+            event_phases.append(phase)
+    for phase in seen:
+        if phase not in event_phases:
+            event_phases.append(phase)
+    return final_state, event_phases
+
+
+health_payload = request_json("/api/health", timeout=5)
+if health_payload.get("target_mode") != "SIMULATION":
+    fail("El gateway no esta en target_mode SIMULATION", health_payload)
+if health_payload.get("deployment_profile") != "SIMULATION":
+    fail("El gateway no esta en deployment_profile SIMULATION", health_payload)
+progress("PASS: gateway confirmado en SIMULATION antes de aceptar ordenes HRI.")
+
+inventory_payload = request_json("/api/perception/inventory", timeout=5)
+inventory_before = inventory_payload.get("inventory") or {}
+if not isinstance(inventory_before, dict):
+    fail("Inventario inicial no estructurado", inventory_payload)
+if inventory_before.get("available") or inventory_before.get("detections"):
+    fail(
+        "El inventario debe estar vacio antes del reconocimiento inicial",
+        inventory_before,
+    )
+progress("PASS: no hay inventario utilizable antes del scan inicial.")
+
+blocked_response = expect_http_error(
+    "/api/text-command",
+    status=409,
+    payload={
+        "text": "robot, ve a la pelota azul",
+        "auto_confirm": True,
+        "source": "smoke_lab_discovery_hri_prescan_guard",
+    },
+)
+blocked_detail = blocked_response.get("detail") or {}
+if not isinstance(blocked_detail, dict):
+    fail("El bloqueo scan-first no devolvio detalle estructurado", blocked_response)
+if blocked_detail.get("code") != "scan_first_blocked":
+    fail("La orden previa al scan no fue bloqueada por scan-first", blocked_response)
+progress("PASS: una orden hacia objeto queda bloqueada antes del scan inicial.")
+
+scan_baseline = last_event_id()
+scan_response = request_json(
+    "/api/text-command",
+    method="POST",
+    payload={
+        "text": "robot, explora el laboratorio",
+        "auto_confirm": True,
+        "allow_preempt": False,
+        "source": "smoke_lab_discovery_hri_scan",
+    },
+    timeout=30,
+)
+if scan_response.get("command", {}).get("action") != "explore_environment":
+    fail("La orden inicial no resolvio explore_environment", scan_response)
+if not scan_response.get("outcome", {}).get("executed"):
+    fail("El gateway no ejecuto el reconocimiento inicial", scan_response)
+wait_for_action("explore_environment", scan_baseline, SCAN_TIMEOUT)
+progress("PASS: reconocimiento inicial completo; se habilitan ordenes HRI.")
+
+inventory_payload = request_json("/api/perception/inventory", timeout=5)
+inventory = inventory_payload.get("inventory") or {}
+if not isinstance(inventory, dict):
+    fail("Inventario posterior al scan no estructurado", inventory_payload)
+detections = inventory.get("detections") or []
+if inventory.get("scenario") != "lab_discovery" or not inventory.get("available"):
+    fail("El inventario activo no pertenece a lab_discovery", inventory)
+if not isinstance(detections, list) or len(detections) < 2:
+    fail("El scan no publico suficientes detecciones", inventory)
+
+groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+for item in detections:
+    if not isinstance(item, dict):
+        continue
+    if item.get("validated") is True:
+        groups[str(item.get("object_class"))].append(item)
+repeated = groups.get("ball", [])
+if len(repeated) < 2:
+    fail("La semilla del smoke no produjo dos pelotas validadas", inventory)
+repeated.sort(key=lambda item: (float(item.get("distance_m", 9999)), str(item.get("object_id"))))
+expected_ids = [str(item.get("object_id")) for item in repeated]
+expected_object_id = expected_ids[1]
+selected_inventory_item = repeated[1]
+approach_goal = selected_inventory_item.get("approach_goal")
+if not isinstance(approach_goal, dict) or not {"x_m", "y_m"}.issubset(approach_goal):
+    fail("El objeto ordinal no contiene approach_goal navegable", selected_inventory_item)
+progress(
+    "PASS: inventario repetido verificado: "
+    + ", ".join(expected_ids)
+    + f"; la segunda debe ser {expected_object_id}."
+)
+
+session_id = f"smoke-lab-discovery-{int(time.time())}"
+ambiguous = request_json(
+    "/api/dialogue-turn",
+    method="POST",
+    payload={
+        "text": "robot, acercate a la pelota",
+        "session_id": session_id,
+        "source": "smoke_lab_discovery_hri",
+    },
+)
+if ambiguous.get("graph_node") != "clarifying_object":
+    fail("La referencia repetida no solicito aclaracion", ambiguous)
+if ambiguous.get("execution_ready") is not False:
+    fail("Una referencia ambigua quedo lista para ejecutar", ambiguous)
+candidate_ids = [
+    str(item.get("object_id"))
+    for item in ambiguous.get("ambiguity_candidates") or []
+    if isinstance(item, dict)
+]
+if candidate_ids != expected_ids:
+    fail(
+        "Las opciones de aclaracion no preservan el inventario ordenado",
+        {"expected": expected_ids, "actual": candidate_ids},
+    )
+progress("PASS: el dialogo exige aclaracion ordinal para objetos repetidos.")
+
+selected = request_json(
+    "/api/dialogue-turn",
+    method="POST",
+    payload={
+        "text": "la segunda",
+        "session_id": session_id,
+        "source": "smoke_lab_discovery_hri",
+    },
+)
+selected_parameters = (selected.get("command") or {}).get("parameters") or {}
+if selected.get("object_id") != expected_object_id:
+    fail("La aclaracion ordinal eligio otro object_id", selected)
+if selected_parameters.get("object_id") != expected_object_id:
+    fail("El comando candidato perdio el object_id exacto", selected)
+if selected.get("execution_ready") is not True:
+    fail("La seleccion ordinal no dejo una accion ejecutable", selected)
+progress(f"PASS: 'la segunda' resolvio object_id={expected_object_id}.")
+
+candidate_text = str(selected.get("candidate_command_text") or "")
+if not candidate_text:
+    fail("La seleccion ordinal no genero candidate_command_text", selected)
+action_baseline = last_event_id()
+executed = request_json(
+    "/api/dialogue-execute",
+    method="POST",
+    payload={
+        "session_id": session_id,
+        "expected_command_text": candidate_text,
+        "explicit_confirm": True,
+        "source": "smoke_lab_discovery_hri",
+    },
+    timeout=30,
+)
+execution = executed.get("execution") or {}
+command = execution.get("command") or {}
+parameters = command.get("parameters") or {}
+if command.get("action") != "find_visual_target":
+    fail("La seleccion perceptiva no produjo una accion navegable", executed)
+if parameters.get("object_id") != expected_object_id:
+    fail("La ejecucion no conserva el object_id exacto", executed)
+if parameters.get("target_name") != expected_object_id:
+    fail("El runtime no usa el object_id como target_name", executed)
+if parameters.get("perception_validated") is not True:
+    fail("El objetivo ejecutado no quedo validado por percepcion", executed)
+if not execution.get("outcome", {}).get("executed"):
+    fail("El runtime rechazo la accion navegable", executed)
+
+_, navigation_phases = wait_for_action(
+    "find_visual_target", action_baseline, ACTION_TIMEOUT
+)
+if "navigating" not in navigation_phases:
+    fail(
+        "La accion sobre el objeto exacto no atraveso una fase Nav2 navegable",
+        {"phases": navigation_phases, "object_id": expected_object_id},
+    )
+progress(
+    "PASS: accion navegable completa con object_id exacto; fases="
+    + " -> ".join(navigation_phases)
+)
+PY
+then
+  fail "El flujo scan -> inventario -> aclaracion -> navegacion no cumplio el contrato."
+fi
+
+log "[5/7] Inventario repetido y bloqueo previo al scan verificados."
+log "[6/7] Aclaracion ordinal, object_id exacto y accion navegable verificados."
+log "[7/7] Solicitando parada limpia..."
+stop_owned_demo || fail "No se pudo verificar la parada limpia de lab_discovery."
+log "[PASS] Smoke lab_discovery HRI completo."

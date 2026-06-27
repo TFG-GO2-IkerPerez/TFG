@@ -160,7 +160,7 @@ La diferencia entre `ve al punto 32` y `busca el punto amarillo` es intencionada
 
 El gateway expone tambien `/api/environment` y `/api/update-environment`. El nodo opcional `circuit_analyzer_node` puede alimentar ese estado vivo desde imagenes ROS; en la demo actual se mantiene como infraestructura preparada, no como percepcion real calibrada.
 
-En laboratorio sin YOLO, la vision util pasa por imagen real y ArUco/etiquetas simples. `take_snapshot` es lectura y se permite en modo hardware seguro; aproximarse a un marcador o buscar un color sigue bloqueado hasta disponer de pose visual fiable y mapa.
+En laboratorio, YOLO26 es el detector de objetos obligatorio y ArUco mantiene la funcion de calibracion, referencia y zonas fijas. `take_snapshot` es lectura y se permite en modo hardware seguro; aproximarse a una deteccion sigue bloqueado hasta disponer de profundidad/lidar, TF y pose validada.
 
 ## Interacciones con objetos
 

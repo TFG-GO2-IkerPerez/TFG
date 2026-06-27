@@ -11,7 +11,7 @@ tfg_normalize_git_worktree_env "$repo_root"
 export TFG_REPO_ROOT="$repo_root"
 export VOICE_GATEWAY_TRANSCRIBER="${VOICE_GATEWAY_TRANSCRIBER:-mock}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
-export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -269,6 +269,13 @@ run_external_check "git_diff_check" "$external_step_timeout_s" git diff --check
 run_external_check "pytest_fast_offline" "$pytest_timeout_s" \
   env PYTHONUNBUFFERED=1 VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0 \
   "$python_bin" -m pytest -ra -vv --maxfail=1 --durations=20 "${pytest_targets[@]}"
+run_external_check "perception_inventory_audit" "$external_step_timeout_s" \
+  "$repo_root/scripts/audit_perception_inventory_contract.sh" \
+    --generate-lab-discovery \
+    --seed 42 \
+    --min-objects 8 \
+    --max-objects 8 \
+    --output-json "$run_dir/perception_inventory_audit.json"
 run_external_check "hri_baseline" "$external_step_timeout_s" "$repo_root/scripts/smoke_hri_baseline.sh"
 run_external_check "tts_gateway" "$external_step_timeout_s" \
   env TFG_TTS_SMOKE_OFFLINE=1 PYTHON="$python_bin" "$repo_root/scripts/smoke_tts_gateway.sh"

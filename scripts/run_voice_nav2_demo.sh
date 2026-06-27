@@ -26,7 +26,7 @@ gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean]
 
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
@@ -110,15 +110,22 @@ case "$backend" in
 esac
 
 case "$scenario" in
-  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress)
+  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_stress)
     ;;
   *)
     echo "Escenario no soportado: $scenario" >&2
-    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_stress" >&2
+    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_discovery, lab_stress" >&2
     exit 2
     ;;
 esac
 export TFG_SIM_SCENARIO="$scenario"
+if [[ "$scenario" == "lab_discovery" ]]; then
+  # El modo final de laboratorio abierto parte centrado: primero gira 360 grados,
+  # reconoce objetos alrededor y solo despues habilita acciones sobre ellos.
+  robot_x="${TFG_DISCOVERY_ROBOT_X:-0.0}"
+  robot_y="${TFG_DISCOVERY_ROBOT_Y:-0.0}"
+  robot_yaw="${TFG_DISCOVERY_ROBOT_YAW:-0.0}"
+fi
 scenario_dir="$repo_root/var/generated_scenarios/$scenario"
 semantic_props="$scenario_dir/tfg_demo_stations.sdf"
 scenario_map_dir="$scenario_dir/maps"
@@ -232,10 +239,37 @@ esac
 
 if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
   export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
+elif [[ "${ROS_LOCALHOST_ONLY:-}" == "1" && "${TFG_SIM_PLAIN_CYCLONE:-0}" != "1" ]]; then
+  cyclonedds_file="$log_dir/cyclonedds-local.xml"
+  cat >"$cyclonedds_file" <<'XML'
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <AllowMulticast>false</AllowMulticast>
+      <MaxMessageSize>65500B</MaxMessageSize>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>512</MaxAutoParticipantIndex>
+      <Peers>
+        <Peer Address="127.0.0.1"/>
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>
+XML
+  export CYCLONEDDS_URI="file://$cyclonedds_file"
 else
   unset CYCLONEDDS_URI
 fi
-export VOICE_GATEWAY_CYCLONEDDS_URI="${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}"
+if [[ -n "${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}" ]]; then
+  export VOICE_GATEWAY_CYCLONEDDS_URI="$TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI"
+elif [[ "${CYCLONEDDS_URI:-}" == "file://$repo_root/"* ]]; then
+  cyclone_host_path="${CYCLONEDDS_URI#file://$repo_root}"
+  export VOICE_GATEWAY_CYCLONEDDS_URI="file:///workspace$cyclone_host_path"
+else
+  export VOICE_GATEWAY_CYCLONEDDS_URI="${CYCLONEDDS_URI:-}"
+fi
 
 record_pid() {
   local name="$1"

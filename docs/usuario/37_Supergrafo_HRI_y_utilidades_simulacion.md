@@ -167,6 +167,7 @@ flowchart TB
   escenarios --> semantic["lab_semantic: mapa principal con zonas y objetos"]
   escenarios --> obstacles["lab_obstacles: pasillos, columnas y recuperacion"]
   escenarios --> interaction["lab_interaction: pelota, botella, cono, caja, marcador"]
+  escenarios --> discovery["lab_discovery: escaneo 360 y objetos variables"]
   escenarios --> stress["lab_stress: fallos, preempcion y rutas dificiles"]
 
   control --> voice["Voz o texto"]
@@ -193,6 +194,7 @@ flowchart TB
 | `lab_semantic` | escenario principal | zonas, objetos, etiquetas, navegacion y dialogo |
 | `lab_obstacles` | probar recuperacion y seguridad | costmaps, rutas bloqueadas, geofence |
 | `lab_interaction` | foco en objetos portables | pelota, botella, cono, caja, ArUco |
+| `lab_discovery` | sim-to-real de laboratorio abierto | giro 360, inventario semantico, objetos variables |
 | `lab_stress` | pruebas severas | preempcion, abortos, saturacion de ordenes |
 
 ## Catalogo de acciones
@@ -260,9 +262,23 @@ Este cambio es importante para explicarlo bien:
 | `busca la pelota naranja` | objeto de clase conocida con affordances | grafo objeto -> opciones seguras |
 | `haz algo con eso` | frase ambigua | pedir aclaracion, no ejecutar |
 
-En simulacion, la busqueda visual y ArUco son mocks ROS explicitos. En robot
-real, esas rutas se sustituyen por camara/ArUco/OpenCV o por el TFG de vision
-cuando este disponible.
+En simulacion, `lab_discovery` usa una verdad semantica controlada: se generan
+al menos siete objetos alrededor del robot por semilla, el robot ejecuta un
+barrido 360 y publica un inventario en el mismo contrato que usara la percepcion
+real. En robot real, esa ruta debe sustituirse por una combinacion defensiva:
+
+- fiduciales ArUco o etiquetas para zonas fijas, botones y calibracion;
+- detector YOLO26 para persona, botella, taza, mochila, silla, pelota, caja,
+  boton y cono;
+- lidar/depth para distancia, obstaculos y autorizacion de aproximacion;
+- `SafetySupervisor` como autoridad final antes de mover o interactuar.
+
+Para el primer detector real conviene priorizar un YOLO pequeno exportable
+(`YOLO26n` como base y `YOLO26s` si la latencia del host lo permite). La razon
+no es que sea mas "inteligente", sino que encaja con robotica: baja latencia,
+salida repetible, despliegue ONNX/TensorRT y clases cerradas. Modelos abiertos
+tipo VLM o segmentacion general pueden quedar como apoyo, no como controlador
+principal en tiempo real.
 
 ## Arbol de movimiento
 

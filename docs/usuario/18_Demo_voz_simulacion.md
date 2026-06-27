@@ -102,12 +102,26 @@ Opciones:
 | `lab_semantic` | demo principal abierta y estable; valor por defecto |
 | `lab_obstacles` | Nav2, pasillos, geofence, costmaps y recovery |
 | `lab_interaction` | botella, pelota, caja, boton y camaras mock |
+| `lab_discovery` | laboratorio abierto sin paredes fisicas; al menos 7 objetos cercanos por semilla e inventario semantico simulado |
 | `lab_stress` | objetivo imposible y pruebas severas |
 
 Cada arranque genera su SDF y mapa Nav2 en
 `var/generated_scenarios/<scenario>/`. Gazebo, RViz y Nav2 reciben el mismo
 escenario seleccionado; los assets versionados de `config/` quedan como
 referencia estable.
+
+Para auditar el inventario de `lab_discovery` sin abrir Gazebo:
+
+```bash
+python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 8 --max-objects 8
+```
+
+El modo usa objetos alrededor del robot, sin paredes centrales ni obstaculos
+inertes. El objetivo es probar el flujo final de robot real: barrido 360,
+inventario semantico, aclaracion si hay dos objetos parecidos y ejecucion de
+affordances segun clase de objeto. El inventario canonico fuerza casos utiles:
+dos pelotas para desambiguacion, taza como objeto fragil y persona como entidad
+social sin aproximacion automatica.
 
 La herramienta manual `generate_tfg_semantic_world.sh` genera tambien un
 preview SVG filtrado. Para salidas custom queda junto al mapa como
@@ -255,7 +269,7 @@ Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu 
 - `V2 15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
 - `V2 16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
 - `V2 17 Lanzar demo tecnica sin micro`: usa backend `mock` para texto y smokes deterministas; no transcribe audio capturado.
-- `V2 22 Elegir escenario simulacion`: abre un menu para lanzar `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction` o `lab_stress`.
+- `V2 22 Elegir escenario simulacion`: abre un menu para lanzar `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction`, `lab_discovery` o `lab_stress`.
 
 Los accesos se colocan directamente en el escritorio porque GNOME Files puede abrir como texto un `.desktop` que se encuentre dentro de una subcarpeta incluso estando marcado como confiable.
 

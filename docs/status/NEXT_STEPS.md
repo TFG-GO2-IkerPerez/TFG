@@ -8,9 +8,9 @@
 4. mostrar `V2 14 Regenerar mundo y mapa` si se quiere mostrar que el escenario SDF/mapa no depende del editor grafico,
 5. mostrar `/api/action-contract` y `var/mock_reports/latest.json`,
 6. explicar que la base ejecuta objetivos Nav2 en Gazebo a traves de la cadena fail-closed `/cmd_vel -> collision_monitor -> /cmd_vel_safe -> robot` con keepout de geofence en costmap; la UI canonica es el Centro de Control (`/control`, icono `V2 00`) y `/demo` es panel avanzado interno; camaras/ArUco/D1 siguen siendo interfaces ROS mock sustituibles,
-7. usar Windows solo como ruta de contingencia con `.\scripts\run_voice_demo.ps1 -Backend whisper`,
+7. usar Ubuntu nativo como entorno canonico permanente; Windows queda solo como cliente SSH/visor remoto y no se retoma Docker/WSL salvo excepcion explicita,
 8. mantener la Ubuntu nativa con `./scripts/update_host_repos.sh`,
-9. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate` y, antes de presentar, con `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
+9. validar a diario con `./scripts/tfg_ubuntu_workstation.sh validate`, `./scripts/validate_hri_offline_release.sh` y `./scripts/audit_perception_inventory_contract.sh --generate-lab-discovery --seed 42 --min-objects 8 --max-objects 8`; antes de presentar, anadir `./scripts/smoke_voice_nav2_contract.sh`, `./scripts/smoke_voice_nav2_action_catalog.sh` y `./scripts/smoke_voice_nav2_stress.sh`,
 10. para Go2 por cable, ejecutar `./scripts/preflight_go2_ethernet.sh --interface <iface>`; por defecto asigna `192.168.123.51/24` al PC y comprueba `192.168.123.18` y `192.168.123.161`,
 11. ejecutar `./scripts/go2_lab_static_readiness.sh --interface <iface>` o el icono `V2 21 Go2 Static Readiness` antes de abrir voz contra hardware,
 12. abrir `TFG Go2 Lab Voz Segura` o `./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface <iface>` para probar voz/contrato sin movimiento real,
@@ -29,10 +29,90 @@
     conocidos a frases cerradas y deja ids abstractos como chips informativos,
 22. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
+
+## Cambio de host canonico
+
+La prioridad operativa pasa a preparar un portatil Ubuntu mas moderno para evitar
+los limites de CPU/GPU/llvmpipe del host actual. El cambio se hace solo por Git,
+base fria y gates de aceptacion:
+
+```bash
+cd ~/TFG/TFG
+./scripts/export_ubuntu_migration_manifest.sh
+```
+
+Guia canonica: `docs/operations/13_Migracion_portatil_ubuntu_nuevo.md`.
+Windows queda congelado como entorno de desarrollo y se usa solo como cliente
+SSH/RDP/navegador salvo excepcion tecnica concreta.
+
+## Ruta 100%: entorno aleatorio, pre-reconocimiento y robot real
+
+Estado actual:
+
+- `lab_discovery` ya modela el uso objetivo: laboratorio abierto sin paredes
+  internas, objetos cercanos generados por semilla y reconocimiento 360 antes
+  de interactuar.
+- El adaptador simulado publica `/tfg/perception/detections` y el gateway lo
+  expone como `/api/perception/inventory` y `/api/environment`.
+- El Centro de Control muestra inventario reconocido para que el usuario sepa
+  que puede pedir tras explorar.
+
+Fases incrementales:
+
+1. **Inventario dinamico completo en HRI**:
+   - pasar el inventario percibido al `DialogueManager`;
+   - soportar aclaraciones por color, posicion, cercania e indice;
+   - bloquear ejecucion si hay dos objetos indistinguibles;
+   - pruebas: dos pelotas, dos botellas, objeto desconocido y objeto con baja
+     confianza.
+2. **Affordances sobre instancia descubierta**:
+   - `push_object` sobre pelota descubierta;
+   - `grasp_object` sobre botella descubierta como mock/D1 futuro;
+   - `press_button` sobre boton descubierto;
+   - `take_snapshot` e `inspect` sobre cualquier objeto validado;
+   - las acciones deben usar `object_id` activo, no coordenadas estaticas.
+3. **Percepcion real sustituible**:
+   - crear nodo `perception_yolo26_node`, obligatorio en perfiles hardware;
+   - entrada: imagen RGB y, si existe, depth/lidar;
+   - salida: mismo JSON de `/tfg/perception/detections`;
+   - primer modelo recomendado: YOLO26n; YOLO26s solo si la latencia real lo
+     permite;
+   - ArUco queda para zonas fijas/calibracion/botones, no para pelota.
+4. **Mapa local reconocido del laboratorio real**:
+   - arrancar en zona segura;
+   - giro 360 lento;
+   - registrar objetos, distancia y bearing;
+   - construir geofence local simple del cuadrado libre;
+   - no aceptar navegacion si el objeto no fue validado visualmente y por
+     distancia.
+5. **Navegacion local sin mapa fijo**:
+   - aproximacion por objetivo percibido con margen conservador;
+   - collision monitor y clamp como autoridad;
+   - abort siempre disponible;
+   - registrar rosbag de percepcion, odom, tf, action_state y comandos.
+6. **Robot real progresivo**:
+   - `HARDWARE_SAFE_LAB`: solo lectura, camara, rosbag, parada;
+   - `HARDWARE_MICRO_LAB`: giro/avance muy corto tras gates;
+   - `HARDWARE_MAPPED_LAB`: aproximacion a objeto reconocido dentro del cuadrado;
+   - `HARDWARE_FULL_LAB`: brazo/Go2 completo solo con evidencias presenciales.
+
+Tareas paralelas para Claude/otro agente:
+
+- mejorar primitivas SDF de objetos simples sin introducir meshes externos;
+- preparar `perception_yolo26_node` como paquete de produccion obligatorio para
+  perfiles hardware; el backend fake queda limitado a tests y simulacion;
+- extender el grafo HRI con seleccion de instancia descubierta;
+- ampliar evaluaciones de frases: "la pelota de la izquierda", "la botella mas
+  cercana", "el boton rojo", "ese objeto";
+- crear smokes de ciclo completo: explorar -> detectar -> aclarar -> elegir ->
+  ejecutar affordance -> reportar resultado;
+- documentar el protocolo fisico de laboratorio abierto: medidas, objetos
+  permitidos, operador, parada, zonas prohibidas y rosbag minimo.
+
 ## Bloque tecnico inmediato
 
-- seguir usando Windows para campanas mock, release y bundles,
-- usar `run_voice_demo.ps1` como demo publica de sesion tecnica,
+- ejecutar campanas, release, bundles y smokes en Ubuntu nativo como ruta canonica,
+- conservar scripts Windows solo como legado/contingencia tecnica, no como flujo diario,
 - usar `run_voice_nav2_demo.sh` cuando se quiera mostrar simulacion real en RViz/Gazebo,
 - ejecutar `configure_ros_sim_network.sh --auto` una vez por host o tras cambiar de interfaz para permitir descubrimiento CycloneDDS de RViz en el dominio de simulacion,
 - usar `voice_simulation_audio_demo` como campania especifica de voz/simulacion,

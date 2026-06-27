@@ -90,6 +90,7 @@
               <option value="lab_semantic" selected>Semantico</option>
               <option value="lab_obstacles">Obstaculos</option>
               <option value="lab_interaction">Interaccion</option>
+              <option value="lab_discovery">Descubrimiento</option>
               <option value="lab_stress">Stress</option>
             </select>
           </label>
@@ -219,6 +220,16 @@
             </article>
           </div>
 
+          <section class="perception-panel" aria-label="Inventario reconocido">
+            <div>
+              <span>Reconocimiento 360</span>
+              <strong id="perception-summary">Sin inventario de percepcion.</strong>
+            </div>
+            <div id="perception-list" class="perception-list">
+              Ejecuta "explora el laboratorio" en el escenario Descubrimiento.
+            </div>
+          </section>
+
           <section class="action-graph" id="action-graph" aria-label="Grafo de acciones guiado">
             <header class="action-graph-head">
               <div class="action-graph-title">
@@ -338,6 +349,24 @@
           <li><strong>Siguiente fase:</strong> micro-movimientos solo con flags presenciales.</li>
         </ol>
 
+        <section class="panel" aria-labelledby="real-scan-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="real-scan-title">Reconocimiento del entorno</h3>
+              <span id="real-scan-summary">Arranca el modo real y completa el barrido 360.</span>
+            </div>
+            <div class="button-row">
+              <button id="repeat-real-scan-button" class="button secondary small" type="button">Repetir barrido</button>
+              <button id="accept-real-scan-button" class="button primary small" type="button" disabled>Aceptar inventario</button>
+            </div>
+          </div>
+          <p id="real-scan-reason" class="panel-note">
+            Las acciones sobre objetos permanecen bloqueadas hasta tener YOLO26,
+            localizacion 3D, health READY, cobertura completa y revision presencial.
+          </p>
+          <pre id="real-scan-output" class="output-box">Sin revision de barrido.</pre>
+        </section>
+
         <section class="panel real-mode-panel">
           <div class="panel-heading">
             <div>
@@ -427,6 +456,7 @@
                   <option value="lab_semantic">Semantico</option>
                   <option value="lab_obstacles">Obstaculos</option>
                   <option value="lab_interaction">Interaccion</option>
+                  <option value="lab_discovery">Descubrimiento</option>
                   <option value="lab_stress">Stress</option>
                 </select>
               </label>

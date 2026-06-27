@@ -19,6 +19,7 @@ PYTHON_PATHS = (
     REPO_ROOT / "ros2_ws/src/core/intent_parser",
     REPO_ROOT / "ros2_ws/src/core/safety_supervisor",
     REPO_ROOT / "ros2_ws/src/core/task_manager",
+    REPO_ROOT / "ros2_ws/src/bridges/perception_bridge",
     REPO_ROOT / "ros2_ws/src/mocks/mock_hw",
 )
 

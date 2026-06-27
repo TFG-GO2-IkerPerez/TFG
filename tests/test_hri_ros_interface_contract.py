@@ -20,6 +20,7 @@ def test_submit_service_carries_explicit_confirmation_counter() -> None:
     source = SERVICE_PATH.read_text(encoding="utf-8")
     request, response = source.split("---", maxsplit=1)
     assert "bool auto_confirm" in request
+    assert "string parameter_overrides_json" in request
     assert "int32 confirmation_count" in request
     assert "bool requires_confirmation" in response
     assert "int32 required_confirmations" in response
@@ -55,9 +56,11 @@ def test_ros_client_and_orchestrator_forward_confirmation_counter() -> None:
     client_source = ROS_CLIENT_PATH.read_text(encoding="utf-8")
     orchestrator_source = ORCHESTRATOR_PATH.read_text(encoding="utf-8")
     assert "request.confirmation_count =" in client_source
+    assert "request.parameter_overrides_json =" in client_source
     assert "response.required_confirmations" in client_source
     assert "response.confirmations_provided" in client_source
     assert "confirmation_count=(" in orchestrator_source
+    assert "_safe_parameter_overrides" in orchestrator_source
     assert "response.required_confirmations = outcome.required_confirmations" in (
         orchestrator_source
     )

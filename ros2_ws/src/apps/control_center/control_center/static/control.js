@@ -82,6 +82,13 @@ const runtimeActionValue = document.getElementById("runtime-action-value");
 const runtimePhaseValue = document.getElementById("runtime-phase-value");
 const runtimeGoalValue = document.getElementById("runtime-goal-value");
 const runtimeNextOptionsValue = document.getElementById("runtime-next-options-value");
+const perceptionSummary = document.getElementById("perception-summary");
+const perceptionList = document.getElementById("perception-list");
+const realScanSummary = document.getElementById("real-scan-summary");
+const realScanReason = document.getElementById("real-scan-reason");
+const realScanOutput = document.getElementById("real-scan-output");
+const repeatRealScanButton = document.getElementById("repeat-real-scan-button");
+const acceptRealScanButton = document.getElementById("accept-real-scan-button");
 const nativeToolButtons = Array.from(document.querySelectorAll("[data-tool]"));
 const modeCards = Array.from(document.querySelectorAll(".mode-card"));
 const quickCommandButtons = Array.from(document.querySelectorAll("[data-command]"));
@@ -164,6 +171,35 @@ function formatJson(data) {
   return JSON.stringify(data, null, 2);
 }
 
+function evidenceFileUrl(relativePath) {
+  return `/api/control/evidence/file?path=${encodeURIComponent(relativePath)}`;
+}
+
+function renderCommandResult(value) {
+  commandResult.textContent = typeof value === "string" ? value : formatJson(value);
+  const files = value && value.artifacts && value.artifacts.files;
+  if (!files || typeof files !== "object") {
+    return;
+  }
+  const title = document.createElement("div");
+  title.className = "artifact-title";
+  title.textContent = "\nArtefactos generados:";
+  commandResult.appendChild(title);
+  Object.entries(files).forEach(([key, meta]) => {
+    const relativePath = meta && meta.relative_path;
+    if (!relativePath) {
+      return;
+    }
+    const link = document.createElement("a");
+    link.className = "artifact-link";
+    link.href = evidenceFileUrl(relativePath);
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = `${key}: ${relativePath}`;
+    commandResult.appendChild(link);
+  });
+}
+
 function formatToken(value) {
   return value ? String(value).replace(/_/g, " ") : "-";
 }
@@ -174,6 +210,7 @@ function simulationReadyMessage(scenario) {
     lab_semantic: "Sistema preparado en laboratorio semantico. Tengo el mapa abierto para voz, Nav2 y objetos: puedo iniciar la ruta guiada de objetos, hacer la demo guiada de capacidades, ir a una zona o interactuar con botella, pelota, caja y boton. ¿Que te apetece hacer?",
     lab_basic: "Sistema preparado en laboratorio basico. Puedo hacer una prueba corta de voz, moverme a inspeccion, volver a zona segura o informar de mi estado. ¿Empezamos con una orden sencilla?",
     lab_interaction: "Sistema preparado en laboratorio de interaccion. Puedo fotografiar, acercarme a objetos y explicar que acciones son seguras para cada uno. ¿Quieres probar pelota, botella, caja o boton?",
+    lab_discovery: "Sistema preparado en laboratorio abierto de descubrimiento. No uso paredes fisicas: primero puedo girar para reconocer objetos, luego te propondre acercarme, fotografiar, empujar la pelota, sujetar la botella o pulsar el boton segun lo descubierto. ¿Quieres iniciar el reconocimiento del entorno?",
     lab_obstacles: "Sistema preparado en laboratorio de obstaculos. Este mapa es para ver Nav2, recuperacion y parada ante pasillos estrechos. ¿Quieres lanzar una prueba de navegacion o revisar seguridad?",
     lab_stress: "Sistema preparado en laboratorio de stress. Este modo sirve para validar fallos limpios, geofence y recuperacion. ¿Quieres ejecutar un smoke o una orden controlada?",
   };
@@ -659,6 +696,133 @@ async function gatewayJson(path, options = {}) {
   return payload;
 }
 
+function renderRealScanReview(payload) {
+  if (!realScanSummary || !realScanReason || !realScanOutput) {
+    return;
+  }
+  const gate = payload?.scan_gate || {};
+  const health = payload?.health || {};
+  const review = gate?.review || {};
+  const ready = Boolean(gate.scan_ready);
+  const inventoryAvailable = Boolean(payload?.inventory?.available);
+  const healthReady = String(health.state || "").toLowerCase() === "ready"
+    && Boolean(health.motion_target_ready);
+  realScanSummary.textContent = ready
+    ? "Entorno reconocido y aceptado."
+    : `Gate: ${formatToken(gate.phase || "needs_scan")}`;
+  realScanReason.textContent = gate.reason
+    || "Completa el barrido, revisa el inventario y acepta la sesion.";
+  realScanOutput.textContent = formatJson({
+    scan_ready: ready,
+    inventory_available: inventoryAvailable,
+    health_state: health.state || "unavailable",
+    coverage_complete: Boolean(review.scan_coverage_complete),
+    operator_accepted: Boolean(review.operator_accepted),
+  });
+  if (acceptRealScanButton) {
+    acceptRealScanButton.disabled = !inventoryAvailable || !healthReady || clientBusy;
+    acceptRealScanButton.title = acceptRealScanButton.disabled
+      ? "Necesita inventario localizado y health READY."
+      : "Confirma que la cobertura 360 y el inventario se han revisado presencialmente.";
+  }
+}
+
+function renderPerceptionEnvironment(payload) {
+  if (!perceptionSummary || !perceptionList) {
+    return;
+  }
+  const perception = payload?.perception || {};
+  const zones = Array.isArray(payload?.known_zones) ? payload.known_zones : [];
+  const detections = zones.filter((item) => item?.kind === "perceived_object");
+  if (!payload || !perception.available) {
+    perceptionSummary.textContent = "Sin inventario activo.";
+    perceptionList.textContent = "Ejecuta reconocimiento 360 en lab_discovery.";
+    return;
+  }
+  const classes = perception.summary?.classes || {};
+  const classText = Object.entries(classes)
+    .map(([name, count]) => `${count} ${formatToken(name)}`)
+    .join(", ");
+  perceptionSummary.textContent = `${perception.detection_count || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`;
+  perceptionList.replaceChildren();
+  if (!detections.length) {
+    perceptionList.textContent = "No hay objetos percibidos publicados todavia.";
+    return;
+  }
+  detections.slice(0, 10).forEach((item) => {
+    const chip = document.createElement("span");
+    chip.className = "perception-chip";
+    chip.dataset.status = item.validated ? "ok" : "warn";
+    const label = document.createElement("span");
+    label.textContent = item.label || item.name || "Objeto";
+    const detail = document.createElement("small");
+    const parts = [
+      item.object_class ? formatToken(item.object_class) : null,
+      item.color ? formatToken(item.color) : null,
+      Number.isFinite(Number(item.distance_m)) ? `${Number(item.distance_m).toFixed(2)} m` : null,
+      item.ambiguous ? "ambiguo" : null,
+    ].filter(Boolean);
+    detail.textContent = parts.join(" · ");
+    chip.append(label, detail);
+    perceptionList.appendChild(chip);
+  });
+}
+
+async function refreshPerceptionEnvironment() {
+  if (!currentState?.gateway?.available) {
+    renderPerceptionEnvironment(null);
+    renderRealScanReview(null);
+    return;
+  }
+  try {
+    const [environment, perception] = await Promise.all([
+      gatewayJson("/api/environment"),
+      gatewayJson("/api/perception/inventory"),
+    ]);
+    renderPerceptionEnvironment(environment);
+    renderRealScanReview(perception);
+  } catch {
+    if (perceptionSummary && perceptionList) {
+      perceptionSummary.textContent = "No se pudo consultar percepcion.";
+      perceptionList.textContent = "Revisa que el gateway HRI siga activo.";
+    }
+    renderRealScanReview(null);
+  }
+}
+
+async function acceptRealScan() {
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  setClientBusy(true);
+  try {
+    const payload = await gatewayJson("/api/perception/scan-review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scan_coverage_complete: true,
+        operator_accepted: true,
+        reason: "Cobertura 360 e inventario revisados desde el Centro de Control.",
+      }),
+    });
+    realScanOutput.textContent = formatJson(payload);
+    await refreshPerceptionEnvironment();
+    await refreshActionGraph();
+  } catch (error) {
+    realScanOutput.textContent = `ERROR: ${error.message}`;
+  } finally {
+    setClientBusy(false);
+  }
+}
+
+async function repeatRealScan() {
+  await executeImmediateText(
+    "robot, explora el laboratorio",
+    "Iniciando reconocimiento 360...",
+  );
+  await refreshPerceptionEnvironment();
+}
+
 function renderTests(commands) {
   if (!commands || !commands.tests) {
     testsGrid.textContent = "Tests no disponibles.";
@@ -693,7 +857,7 @@ function renderTests(commands) {
           method: "POST",
           body: JSON.stringify({ test: id }),
         });
-        commandResult.textContent = formatJson(result);
+        renderCommandResult(result);
         await refreshState();
       } catch (error) {
         commandResult.textContent = `ERROR: ${error.message}`;
@@ -718,6 +882,7 @@ function renderState(state) {
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
   renderRuntimeAction(state.runtime_action?.state || {});
+  refreshPerceptionEnvironment();
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
@@ -848,7 +1013,7 @@ async function startSimulation() {
         force_stop_existing: true,
       }),
     });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
@@ -873,7 +1038,7 @@ async function startRealSafe() {
         force_stop_existing: true,
       }),
     });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
@@ -889,7 +1054,7 @@ async function stopRuntime() {
   setClientBusy(true, "Parando runtime...");
   try {
     const result = await api("/api/control/stop", { method: "POST" });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
@@ -903,7 +1068,7 @@ async function emergencyStop() {
   commandResult.textContent = "PARADA ROJA solicitada...";
   try {
     const result = await api("/api/control/emergency-stop", { method: "POST" });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
@@ -922,7 +1087,7 @@ async function openTool(tool) {
       method: "POST",
       body: JSON.stringify({ tool }),
     });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
   }
@@ -938,7 +1103,7 @@ async function closeTools() {
       method: "POST",
       body: JSON.stringify({ tool: null }),
     });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
@@ -963,7 +1128,7 @@ async function configureRealMode() {
       }),
     });
     realModeOutput.textContent = formatJson(result);
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     realModeOutput.textContent = `ERROR: ${error.message}`;
@@ -1139,7 +1304,7 @@ function updateHriPreview(payload, dialogue = null) {
   safetyValue.textContent = dialogue?.safety_lock
     ? `Bloqueo: ${formatToken(dialogue.safety_lock)}`
     : summarizeSafety(payload);
-  commandResult.textContent = formatJson(dialogue ? { preview: payload, dialogue } : payload);
+  renderCommandResult(dialogue ? { preview: payload, dialogue } : payload);
   if (dialogue?.spoken_response) {
     setRobotResponse(dialogue.spoken_response, { speak: false });
   }
@@ -1360,7 +1525,7 @@ async function executeCandidate() {
         source: "control_center_confirmed",
       }),
     });
-    commandResult.textContent = formatJson(payload);
+    renderCommandResult(payload);
     const outcome = payload.execution?.outcome || {};
     const runtimeFeedback = payload.runtime_feedback || {};
     const executed = Boolean(outcome.executed);
@@ -1405,7 +1570,7 @@ async function executeImmediateText(text, label) {
         source: "control_center_priority",
       }),
     });
-    commandResult.textContent = formatJson(payload);
+    renderCommandResult(payload);
     updateHriPreview({
       transcription: payload.transcription,
       command: payload.command,
@@ -1491,7 +1656,7 @@ async function exportEvidence() {
         include_diagnostics: true,
       }),
     });
-    commandResult.textContent = formatJson(result);
+    renderCommandResult(result);
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
@@ -1562,6 +1727,13 @@ function connectRuntimeEvents() {
         renderRuntimeAction(payload.state, { fromEvent: true });
         addRuntimeActionEvent(payload.state);
         refreshHriQueue();
+        refreshPerceptionEnvironment();
+        if (
+          String(payload.state.phase || "") === "completed"
+          && String(payload.state.action || "") === "explore_environment"
+        ) {
+          refreshActionGraph();
+        }
       }
     } catch {
       /* ignore malformed runtime event */
@@ -1687,6 +1859,7 @@ const ACTION_SCENARIO_LABELS = {
   lab_semantic: "Semantico",
   lab_obstacles: "Obstaculos",
   lab_interaction: "Interaccion",
+  lab_discovery: "Descubrimiento",
   lab_stress: "Stress",
 };
 
@@ -2046,6 +2219,8 @@ refreshDiagnosticsButton.addEventListener("click", refreshDiagnostics);
 refreshContractsButton.addEventListener("click", refreshContracts);
 saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 armRealModeButton.addEventListener("click", configureRealMode);
+acceptRealScanButton?.addEventListener("click", acceptRealScan);
+repeatRealScanButton?.addEventListener("click", repeatRealScan);
 executeCandidateButton.addEventListener("click", executeCandidate);
 actionGraphEls.execute?.addEventListener("click", executeCandidate);
 actionGraphEls.cancel?.addEventListener("click", resetCandidate);

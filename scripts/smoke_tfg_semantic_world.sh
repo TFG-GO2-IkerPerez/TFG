@@ -9,7 +9,7 @@ echo "[TFG] Smoke generador de mundo semantico"
 python3 "$repo_root/tools/sim_world_generator.py" --list-scenarios \
   >"$tmp_dir/scenarios.json"
 
-for scenario in lab_basic lab_semantic lab_obstacles lab_interaction lab_stress; do
+for scenario in lab_basic lab_semantic lab_obstacles lab_interaction lab_discovery lab_stress; do
   scenario_dir="$tmp_dir/$scenario"
   mkdir -p "$scenario_dir"
   python3 "$repo_root/tools/sim_world_generator.py" \
@@ -87,7 +87,14 @@ import os
 from pathlib import Path
 
 scenarios = json.loads(Path(os.environ["SCENARIOS_JSON"]).read_text(encoding="utf-8"))
-required = {"lab_basic", "lab_semantic", "lab_obstacles", "lab_interaction", "lab_stress"}
+required = {
+    "lab_basic",
+    "lab_semantic",
+    "lab_obstacles",
+    "lab_interaction",
+    "lab_discovery",
+    "lab_stress",
+}
 missing = sorted(required - set(scenarios))
 if missing:
     raise SystemExit(f"[FAIL] Faltan escenarios versionados: {missing}")
@@ -114,6 +121,7 @@ basic = metadata("lab_basic")
 semantic = metadata("lab_semantic")
 obstacles = metadata("lab_obstacles")
 interaction = metadata("lab_interaction")
+discovery = metadata("lab_discovery")
 stress = metadata("lab_stress")
 
 if len(basic["stations"]) >= len(semantic["stations"]):
@@ -127,12 +135,28 @@ if set(interaction["interactable_objects"]) != {
     "button_red",
 }:
     raise SystemExit("[FAIL] lab_interaction no expone todos los objetos portables.")
+if discovery["scenario_definition"].get("physical_boundary") is not False:
+    raise SystemExit("[FAIL] lab_discovery debe ejecutarse sin perimetro fisico.")
+if discovery["obstacles"]:
+    raise SystemExit("[FAIL] lab_discovery debe empezar sin obstaculos estaticos.")
+if len(discovery["interactable_objects"]) < 4:
+    raise SystemExit("[FAIL] lab_discovery debe generar varios objetos descubiertos.")
+if {
+    item.get("object_class")
+    for item in discovery["interactable_objects"].values()
+} < {"ball", "bottle", "box", "button"}:
+    raise SystemExit("[FAIL] lab_discovery debe cubrir pelota, botella, caja y boton.")
+if not all(
+    bool(item.get("discovery", {}).get("requires_perception"))
+    for item in discovery["interactable_objects"].values()
+):
+    raise SystemExit("[FAIL] lab_discovery debe marcar objetos como descubribles.")
 if len(stress["obstacles"]) < len(semantic["obstacles"]):
     raise SystemExit("[FAIL] lab_stress pierde obstaculos del escenario completo.")
-print("[PASS] Composicion diferenciada de los cinco escenarios validada.")
+print("[PASS] Composicion diferenciada de los seis escenarios validada.")
 PY
 
-grep -q -- '--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress' \
+grep -q -- '--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_stress' \
   "$repo_root/scripts/run_voice_nav2_demo.sh"
 grep -q 'scenario:="\$scenario"' "$repo_root/scripts/run_voice_nav2_demo.sh"
 grep -q '"scenario"' \

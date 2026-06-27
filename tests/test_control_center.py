@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
 
@@ -389,6 +390,83 @@ def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
     assert result["test"] == "doctor_bootstrap_ready"
 
 
+def test_lab_discovery_preview_is_allowlisted_from_control_center(
+    tmp_path: Path,
+) -> None:
+    seen: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("preview_lab_discovery_map")
+
+    assert result["status"] == "PASS"
+    assert result["test"] == "preview_lab_discovery_map"
+    assert seen == [
+        [
+            "bash",
+            "scripts/render_lab_discovery_map_preview.sh",
+            "--seed",
+            "42",
+            "--min-objects",
+            "8",
+            "--max-objects",
+            "8",
+        ]
+    ]
+    assert (
+        supervisor.state()["commands"]["tests"]["preview_lab_discovery_map"]["label"]
+        == "Preview mapa lab_discovery"
+    )
+
+
+def test_lab_discovery_preview_artifacts_are_reported_from_safe_evidence_root(
+    tmp_path: Path,
+) -> None:
+    repo = build_repo(tmp_path)
+    artifact_dir = repo / "var/control_center/evidence/lab_discovery_map/unit"
+    artifact_dir.mkdir(parents=True)
+    svg = artifact_dir / "map_preview.svg"
+    summary = artifact_dir / "map_preview.json"
+    svg.write_text("<svg />", encoding="utf-8")
+    summary.write_text("{}", encoding="utf-8")
+
+    def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        stdout = kwargs["stdout"]
+        stdout.write(f"[PASS] Preview lab_discovery: {svg}\n")
+        stdout.write(f"[INFO] Summary: {summary}\n")
+        stdout.write("[PASS] Preview lab_discovery: /tmp/outside.svg\n")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("preview_lab_discovery_map")
+
+    assert result["status"] == "PASS"
+    assert result["artifacts"]["kind"] == "lab_discovery_map_preview"
+    assert result["artifacts"]["files"]["map_preview_svg"]["path"] == str(svg)
+    assert (
+        result["artifacts"]["files"]["map_preview_json"]["media_type"]
+        == "application/json"
+    )
+    assert "/tmp/outside.svg" not in json.dumps(result["artifacts"])
+
+
 def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
@@ -423,6 +501,33 @@ def test_evidence_export_includes_contract_snapshot_when_diagnostics_enabled(
         "static_snapshot_only",
         "captured",
     }
+
+
+def test_evidence_export_redacts_sensitive_state_and_events(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        gateway_url="http://user:secret-token@example.local/demo",
+        last_error="CONTROL_SECRET=redaction-fixture-value",
+    )
+    supervisor.emit(
+        "warn",
+        "Evento con secreto",
+        {
+            "EXTERNAL_TOKEN": "redaction-token-value",
+            "nested": ["SESSION_TOKEN=redaction-token-value"],
+        },
+    )
+
+    result = supervisor.export_evidence(tests=[], include_diagnostics=False)
+
+    evidence_dir = Path(result["directory"])
+    exported = (evidence_dir / "control_state.json").read_text(encoding="utf-8") + (
+        evidence_dir / "events.json"
+    ).read_text(encoding="utf-8")
+    assert "secret-token" not in exported
+    assert "redaction-fixture-value" not in exported
+    assert "redaction-token-value" not in exported
+    assert "[REDACTED]" in exported
 
 
 def test_evidence_export_records_visual_capture_attempts_when_display_exists(
@@ -508,6 +613,26 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     )
 
 
+def test_control_center_serves_only_safe_evidence_files(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    evidence_file = supervisor.evidence_dir / "lab_discovery_map/unit/map_preview.json"
+    evidence_file.parent.mkdir(parents=True)
+    evidence_file.write_text("{}", encoding="utf-8")
+    outside = supervisor.repo_root / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    client = TestClient(create_app(supervisor))
+
+    ok = client.get(
+        "/api/control/evidence/file",
+        params={"path": str(evidence_file.relative_to(supervisor.repo_root))},
+    )
+    rejected = client.get("/api/control/evidence/file", params={"path": str(outside)})
+
+    assert ok.status_code == 200
+    assert ok.text == "{}"
+    assert rejected.status_code == 409
+
+
 def test_control_center_payload_models_keep_safe_defaults() -> None:
     simulation = SimulationStartRequest()
     runtime = RuntimeConfigRequest(rmw_implementation="rmw_cyclonedds_cpp")
@@ -578,10 +703,17 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     static_root = repo_root / "ros2_ws/src/apps/control_center/control_center/static"
     html = (static_root / "control.html").read_text(encoding="utf-8")
+    css = (static_root / "control.css").read_text(encoding="utf-8")
     js = (static_root / "control.js").read_text(encoding="utf-8")
 
     assert 'id="runtime-action-value"' in html
     assert 'id="runtime-phase-value"' in html
+    assert 'id="accept-real-scan-button"' in html
+    assert 'id="repeat-real-scan-button"' in html
     assert "/api/runtime/events" in js
+    assert "/api/perception/scan-review" in js
+    assert "/api/control/evidence/file" in js
+    assert "artifact-link" in css
+    assert "health.motion_target_ready" in js
     assert "SpeechSynthesisUtterance" not in js
     assert ".speechSynthesis.speak" not in js

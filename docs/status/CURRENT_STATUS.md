@@ -2,7 +2,24 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-18**.
+Estado revisado el **2026-06-26**.
+
+
+## Checkpoint validado 2026-06-26
+
+- `lab_discovery` queda validado como flujo scan-first de laboratorio abierto:
+  antes del reconocimiento 360 se bloquean acciones sobre objetos; despues del
+  scan se publica inventario, se resuelven objetos repetidos por aclaracion y se
+  ejecuta navegacion sobre `object_id` exacto.
+- El gate offline `validate_hri_offline_release.sh` paso en Ubuntu nativo con
+  evidencia en `var/hri_offline_release/20260626-202228`.
+- El contrato de inventario paso en modo hardware simulado con 8 detecciones
+  localizadas y validadas (`scan_ready=True`).
+- La suite focal de percepcion, scan-first y YOLO26 offline paso con 56 tests.
+- La migracion al nuevo portatil queda preparada con
+  `scripts/export_ubuntu_migration_manifest.sh` y
+  `docs/operations/13_Migracion_portatil_ubuntu_nuevo.md`; Windows queda como
+  cliente SSH/RDP/navegador, no como entorno de desarrollo.
 
 ## Punto de inflexion actual
 
@@ -29,7 +46,7 @@ Estado revisado el **2026-06-18**.
 ## Resumen ejecutivo
 
 - Fase actual: **Ubuntu nativo personal cerrada como workstation ROS/simulacion portable sin hardware real**.
-- Windows esta validado para `dev`, `voice`, `sim` y `release`.
+- Ubuntu nativo en `/home/tfgold/TFG/TFG` queda como entorno canonico permanente: desarrollo, ROS, Gazebo, RViz, smokes y validacion se hacen alli por SSH o sesion remota. Windows queda congelado como cliente SSH/visor remoto; no se continua el flujo Docker/WSL salvo excepcion explicita y acotada.
 - El runner mock ya cubre campanas base y ampliadas.
 - El gateway ya expone metricas y diagnostico.
 - El repo ya genera bundles auditables para host y stack.
@@ -134,6 +151,7 @@ Estado revisado el **2026-06-18**.
 - `DialogueManager` limita sesiones activas, caduca contexto inactivo y candidatos antiguos, conserva locks de seguridad hasta reset explicito y expone telemetria agregada en `/api/dialogue-session-health`; `smoke_hri_session_lifecycle.sh` valida la politica sin robot,
 - `config/hri/non_expert_utterance_corpus.json` separa evaluacion linguistica de playbooks funcionales; `smoke_hri_utterance_eval.sh` exige tasa `1.0` y genera un informe JSON fuera del repo,
 - `validate_hri_offline_release.sh` agrupa contratos JSON, `git diff --check`, suite Python, baseline HRI y TTS en un unico gate sin robot ni GUI; deja logs y resumen JSON/TXT bajo `var/hri_offline_release/`,
+- `audit_perception_inventory_contract.sh` valida de forma offline el inventario `tfg.perception.inventory.v1`: schema, clases, affordances, restricciones de contacto y scan-first; en `--mode hardware` exige detecciones localizadas y validadas antes de habilitar acciones HRI sobre objetos,
 - `validate_hri_offline_release.sh` ya no lanza `pytest tests -q` a ciegas: usa scope rapido por defecto, salida `-vv`, `--maxfail=1`, `--durations=20`, `TFG_RELEASE_PYTEST_TIMEOUT`, `TFG_RELEASE_STEP_TIMEOUT` y latido configurable con `TFG_RELEASE_HEARTBEAT_SECONDS` para evitar ejecuciones silenciosas o colgadas; `TFG_RELEASE_PYTEST_SCOPE=all` queda disponible para auditoria completa,
 - `run_voice_nav2_demo.sh` compara la huella del codigo fuente con el label `io.tfg.source-fingerprint` de `tfg/robot-release:local`; reconstruye automaticamente el gateway si la imagen falta o esta obsoleta y evita respuestas ROS parciales por reutilizar contratos antiguos,
 - el rebuild automatico diario reutiliza `tfg/robot-app-dev:local` mediante `build_docker_stack.sh --release-only`, conserva el fallback a cadena completa en instalacion fria y publica latidos configurables mientras Docker trabaja,
@@ -247,7 +265,7 @@ sin robot real ni GUI:
 - `scripts/audit_docs_links.sh`: `PASS`.
 - `scripts/validate_hri_offline_release.sh`: `PASS`; evidencia ignorada bajo
   `var/hri_offline_release/20260615-161044/`.
-- Windows/local se uso como comprobacion previa del mismo cambio: `pytest tests`
+- Historico: Windows/local se uso como comprobacion previa del mismo cambio: `pytest tests`
   `PASS`, 506 tests en 15.30 s; `pre-commit`, `node --check control.js`,
   `audit_docs_links.sh` y `audit_public_repo.sh` tambien pasaron.
 

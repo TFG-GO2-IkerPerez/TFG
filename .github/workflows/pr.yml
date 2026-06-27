@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       TFG_REPO_ROOT: ${{ github.workspace }}
-      PYTHONPATH: ${{ github.workspace }}/ros2_ws/src/core/intent_parser:${{ github.workspace }}/ros2_ws/src/core/safety_supervisor:${{ github.workspace }}/ros2_ws/src/mocks/mock_hw:${{ github.workspace }}/ros2_ws/src/core/task_manager:${{ github.workspace }}/ros2_ws/src/apps/voice_gateway
+      PYTHONPATH: ${{ github.workspace }}/ros2_ws/src/core/intent_parser:${{ github.workspace }}/ros2_ws/src/core/safety_supervisor:${{ github.workspace }}/ros2_ws/src/mocks/mock_hw:${{ github.workspace }}/ros2_ws/src/core/task_manager:${{ github.workspace }}/ros2_ws/src/bridges/perception_bridge:${{ github.workspace }}/ros2_ws/src/apps/voice_gateway
       VOICE_GATEWAY_TRANSCRIBER: mock
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 0
       SOURCE_REPO_URL: https://github.com/${{ github.repository }}

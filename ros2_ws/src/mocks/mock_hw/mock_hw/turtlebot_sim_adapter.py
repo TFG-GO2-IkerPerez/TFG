@@ -43,6 +43,7 @@ from .sim_catalog import (
     scenario_visual_catalog,
 )
 from .action_state import ACTION_STATE_TOPIC, action_state_payload, utc_now_iso
+from .environment_discovery import discovery_inventory_for_scenario
 
 
 def _safe_loads(payload: str) -> dict[str, object]:
@@ -180,9 +181,9 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         ["report_status", "return_home", "ask_goal"],
     ),
     "explore_environment": (
-        "Exploracion semantica completada. He recorrido los puntos previstos y "
-        "puedo informar del estado o volver a base.",
-        ["report_status", "return_home", "ask_goal"],
+        "Exploracion semantica completada. He actualizado el inventario del "
+        "entorno y puedo informar de objetos, hacer una foto o volver a base.",
+        ["report_status", "take_snapshot", "return_home", "ask_goal"],
     ),
     "take_snapshot": (
         "Foto tomada y registrada sin moverme. Si quieres, inspecciono la zona, "
@@ -418,6 +419,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.motion_kind: str | None = None
         self.motion_start_pose: tuple[float, float] | None = None
         self.motion_start_yaw: float | None = None
+        self.motion_last_yaw: float | None = None
+        self.motion_accumulated_rotation = 0.0
         self.motion_target = 0.0
         self.motion_timeout = 0.0
         self.trail = Path()
@@ -467,6 +470,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "front_snapshots": 0,
             "external_snapshots": 0,
         }
+        self.discovery_scan_complete = False
+        self.pending_discovery_scan = False
         self.status: dict[str, Any] = {
             "mode": "ready",
             "scenario": self.scenario_name,
@@ -512,6 +517,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         self.scene_pub = self.create_publisher(
             MarkerArray, "/tfg/sim_demo/scene", transient
+        )
+        self.discovery_pub = self.create_publisher(
+            String, "/tfg/perception/detections", transient
         )
         self.arm_pub = self.create_publisher(
             MarkerArray, "/tfg/sim_demo/arm_mock", transient
@@ -913,6 +921,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._cancel_navigation()
             self._turn(-float(parameters.get("degrees", 90.0)))
         elif action == "stop":
+            self.pending_discovery_scan = False
             self._stop()
             self.status["last_message"] = "Parada publicada en /cmd_vel."
             # Parada suave: cancela la tarea activa y LIBERA el runtime.
@@ -971,6 +980,32 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._send_next_goal()
         elif action == "explore_environment":
             self._clear_guided_route()
+            if self.scenario_name == "lab_discovery":
+                self.nav_route_name = "discovery_scan"
+                self.nav_dwell_time_s = 0.0
+                self.pending_task = None
+                self.nav_queue.clear()
+                self.vision_state["mode"] = "rotating_discovery_ground_truth"
+                self.discovery_scan_complete = False
+                self.pending_discovery_scan = True
+                message = (
+                    "Inicio el reconocimiento 360 del laboratorio abierto. "
+                    "Hasta completar el giro, las acciones sobre objetos permanecen bloqueadas."
+                )
+                self._turn(360.0)
+                self.status["last_message"] = message
+                self._set_action_state(
+                    "navigating",
+                    message,
+                    suggested_next_actions=[
+                        "report_status",
+                        "take_snapshot",
+                        "find_visual_target",
+                        "ask_goal",
+                    ],
+                )
+                self._publish_status()
+                return
             self.nav_route_name = "exploration"
             self.nav_dwell_time_s = 1.0
             self.pending_task = None
@@ -1038,6 +1073,39 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             # coinciden con nombres de objeto ("green_bottle"...) y caian SIEMPRE al
             # fallback yellow_target -> todos los objetos iban al mismo sitio.
             fallback = self.stations["yellow_target"]
+            if self.scenario_name == "lab_discovery":
+                discovered_key, discovered_item, error = self._resolve_discovery_object(
+                    parameters
+                )
+                if discovered_item is None:
+                    self.status["last_message"] = error or (
+                        "No puedo resolver el objeto descubierto."
+                    )
+                    self._set_action_state("blocked", self.status["last_message"])
+                    self._publish_status()
+                    return
+                target_name = discovered_key or target_name
+                approach_goal = discovered_item.get("approach_goal", {})
+                parameters = {
+                    **parameters,
+                    "target_name": target_name,
+                    "x_m": (
+                        approach_goal.get("x_m")
+                        if isinstance(approach_goal, dict)
+                        else discovered_item.get("x_m")
+                    ),
+                    "y_m": (
+                        approach_goal.get("y_m")
+                        if isinstance(approach_goal, dict)
+                        else discovered_item.get("y_m")
+                    ),
+                    "yaw_deg": (
+                        approach_goal.get("yaw_deg")
+                        if isinstance(approach_goal, dict)
+                        else discovered_item.get("yaw_deg", 0.0)
+                    ),
+                }
+                self.pending_task["target_name"] = target_name
             self._send_nav_goal(
                 {
                     "x_m": _goal_float(parameters.get("x_m"), fallback["x_m"]),
@@ -1147,6 +1215,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.motion_twist.angular.z = self._clamp_angular(speed)
         self.motion_kind = "rotation"
         self.motion_start_yaw = self.current_yaw
+        self.motion_last_yaw = self.current_yaw
+        self.motion_accumulated_rotation = 0.0
         self.motion_target = abs(math.radians(degrees))
         self.motion_timeout = time.monotonic() + max(
             abs(math.radians(degrees)) / max(self.angular_speed, 0.01) * 6.0, 15.0
@@ -1165,13 +1235,45 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.cmd_vel_pub.publish(self._clamp_twist(self.motion_twist))
             return
         timed_out = progress < self.motion_target
+        completed_action = self.active_action
+        completed_discovery_scan = (
+            not timed_out
+            and self.pending_discovery_scan
+            and completed_action == "explore_environment"
+        )
         self._stop()
         self.status["mode"] = "ready"
         if timed_out:
+            self.pending_discovery_scan = False
+            if completed_action == "explore_environment":
+                self.discovery_scan_complete = False
+                self.vision_state["mode"] = "discovery_scan_failed"
             self.status["last_message"] = (
                 f"Movimiento detenido por timeout de seguridad: progreso {progress:.2f}."
             )
             self._set_action_state("failed", self.status["last_message"])
+        elif completed_discovery_scan:
+            inventory = self._publish_discovery_inventory()
+            detections = inventory.get("detections", [])
+            count = len(detections) if isinstance(detections, list) else 0
+            self.pending_discovery_scan = False
+            self.discovery_scan_complete = True
+            self.vision_state["mode"] = "discovery_inventory_ready"
+            self.status["last_message"] = (
+                "Reconocimiento 360 completado. "
+                f"He localizado {count} objetos; ya puedes usar voz o el grafo para elegir uno."
+            )
+            self._set_action_state(
+                "completed",
+                self.status["last_message"],
+                action="explore_environment",
+                suggested_next_actions=[
+                    "report_status",
+                    "find_visual_target",
+                    "take_snapshot",
+                    "ask_goal",
+                ],
+            )
         else:
             self._complete_action(
                 self.active_action,
@@ -1189,13 +1291,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             and self.current_pose is not None
         ):
             return math.dist(self.motion_start_pose, self.current_pose)
-        if (
-            self.motion_kind == "rotation"
-            and self.motion_start_yaw is not None
-            and self.current_yaw is not None
-        ):
-            delta = self.current_yaw - self.motion_start_yaw
-            return abs(math.atan2(math.sin(delta), math.cos(delta)))
+        if self.motion_kind == "rotation" and self.current_yaw is not None:
+            if self.motion_last_yaw is None:
+                self.motion_last_yaw = self.current_yaw
+                return self.motion_accumulated_rotation
+            delta = self.current_yaw - self.motion_last_yaw
+            self.motion_accumulated_rotation += abs(
+                math.atan2(math.sin(delta), math.cos(delta))
+            )
+            self.motion_last_yaw = self.current_yaw
+            return self.motion_accumulated_rotation
         return 0.0
 
     def _stop(self) -> None:
@@ -1332,6 +1437,19 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     ) -> None:
         target_name = str(parameters.get("target_name", "object"))
         object_class = str(parameters.get("object_class", "unknown"))
+        if self.scenario_name == "lab_discovery":
+            discovered_key, discovered_item, error = self._resolve_discovery_object(
+                parameters
+            )
+            if discovered_item is None:
+                self.status["last_message"] = error or (
+                    "No puedo resolver el objeto descubierto para interactuar."
+                )
+                self._set_action_state("blocked", self.status["last_message"])
+                self._publish_status()
+                return
+            target_name = discovered_key or target_name
+            parameters = {**parameters, "target_name": target_name}
         allowed_classes = {
             "push_object": {"ball", "soft_object"},
             "grasp_object": {"bottle", "soft_object"},
@@ -1349,7 +1467,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._apply_object_interaction(action, parameters)
             return
 
-        object_spec = self.interactable_objects.get(target_name)
+        catalog = (
+            self.visible_interactable_objects
+            if self.scenario_name == "lab_discovery"
+            else self.interactable_objects
+        )
+        object_spec = catalog.get(target_name)
         approach_goal = (
             object_spec.get("approach_goal") if isinstance(object_spec, dict) else None
         )
@@ -1389,6 +1512,91 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.arm_state.update({"pose": "press", "held_object": None})
             self.vision_state["mode"] = f"press_complete_mock:{target_name}"
         self._complete_action(action)
+
+    def _publish_discovery_inventory(self) -> dict[str, object]:
+        inventory = discovery_inventory_for_scenario(self.scenario_name)
+        msg = String()
+        msg.data = json.dumps(inventory, ensure_ascii=False, sort_keys=True)
+        self.discovery_pub.publish(msg)
+        detections = inventory.get("detections", [])
+        if not isinstance(detections, list):
+            detections = []
+        self.status["environment_inventory"] = {
+            "scenario": self.scenario_name,
+            "detections": len(detections),
+            "objects": [
+                {
+                    "object_id": str(item.get("object_id")),
+                    "object_class": str(item.get("object_class")),
+                    "color": str(item.get("color")),
+                    "distance_m": item.get("distance_m"),
+                }
+                for item in detections
+                if isinstance(item, dict)
+            ],
+        }
+        return inventory
+
+    @staticmethod
+    def _target_color_hint(target_name: str, color: str = "") -> str:
+        if color and color != "None":
+            return color
+        hints = {
+            "orange": "orange",
+            "green": "green",
+            "blue": "blue",
+            "red": "red",
+            "naranja": "orange",
+            "verde": "green",
+            "azul": "blue",
+            "rojo": "red",
+        }
+        lowered = target_name.lower()
+        for token, value in hints.items():
+            if token in lowered:
+                return value
+        return ""
+
+    def _resolve_discovery_object(
+        self, parameters: dict[str, object]
+    ) -> tuple[str | None, dict[str, object] | None, str | None]:
+        if self.scenario_name == "lab_discovery" and not self.discovery_scan_complete:
+            return (
+                None,
+                None,
+                "Primero debo completar el reconocimiento 360 para construir el inventario seguro.",
+            )
+        object_id = str(parameters.get("object_id") or "").strip()
+        if object_id:
+            selected = self.visible_interactable_objects.get(object_id)
+            if selected is not None:
+                return object_id, selected, None
+            return (
+                None,
+                None,
+                "El object_id seleccionado ya no existe en el inventario descubierto.",
+            )
+        object_class = str(parameters.get("object_class") or "").strip()
+        target_name = str(parameters.get("target_name") or "").strip()
+        color = self._target_color_hint(target_name, str(parameters.get("color") or ""))
+        candidates: list[tuple[str, dict[str, object]]] = []
+        for key, item in self.visible_interactable_objects.items():
+            if object_class and str(item.get("object_class")) != object_class:
+                continue
+            if color and str(item.get("color_name")) != color:
+                continue
+            candidates.append((key, item))
+
+        if len(candidates) == 1:
+            key, item = candidates[0]
+            return key, item, None
+        if len(candidates) > 1:
+            options = ", ".join(
+                f"{item.get('label', key)} ({item.get('color_name', 'sin color')})"
+                for key, item in candidates
+            )
+            return None, None, f"Referencia ambigua: he encontrado {options}."
+        return None, None, "No he encontrado ese objeto en el inventario descubierto."
 
     def _emergency_abort_to_safe_zone(self) -> None:
         self.nav_queue.clear()
@@ -1937,7 +2145,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             marker_type = Marker.CUBE
             if item["object_class"] == "ball":
                 marker_type = Marker.SPHERE
-            elif item["object_class"] == "bottle":
+            elif item["object_class"] in {"bottle", "cone"}:
                 marker_type = Marker.CYLINDER
             item_marker = self._make_marker(
                 400 + index * 10, "interactable_objects", marker_type

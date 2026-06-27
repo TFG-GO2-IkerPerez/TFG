@@ -17,6 +17,10 @@ PYTHONPATHS = (
     REPO_ROOT / "ros2_ws" / "src" / "core" / "safety_supervisor",
     REPO_ROOT / "ros2_ws" / "src" / "core" / "task_manager",
     REPO_ROOT / "ros2_ws" / "src" / "mocks" / "mock_hw",
+    # voice_gateway.app importa .scan_first, que importa perception_bridge.scan_gate:
+    # sin esta ruta el comando documentado `--check` standalone falla con
+    # ModuleNotFoundError. Coherente con tools/evaluate_hri_utterances.py.
+    REPO_ROOT / "ros2_ws" / "src" / "bridges" / "perception_bridge",
 )
 
 

@@ -4,7 +4,7 @@ Estado: preparacion para laboratorio real revisada el **2026-06-14**.
 
 ## Objetivo
 
-Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin depender todavia de YOLO, brazo D1 real ni MoveIt/D1 homologado.
+Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin depender todavia de brazo D1 real ni MoveIt/D1 homologado. La percepcion de objetos en hardware se basa en YOLO26, aunque cualquier objetivo navegable sigue bloqueado hasta completar localizacion 3D, TF y validacion presencial.
 
 La regla de seguridad es estricta: sin mapa real, sin `map -> odom -> base_link` estable y sin adaptador Unitree validado, la interfaz de voz no debe mover el robot. Primero se valida red, camara, lidar, odometria, TF, rosbag y contrato HRI en modo bloqueado.
 
@@ -35,7 +35,7 @@ Depende de los topicos que exporte el Go2 en esa sesion. La ruta preparada en es
 | Lidar/utlidar | observabilidad, nubes, mapas del propio Go2 si se publican | lectura, no control |
 | Odometria/estado | confirmar movimiento y grabar bags | lectura |
 | TF reales | comprobar frames disponibles antes de RViz/Nav2 | lectura |
-| ArUco | marcador visual simple para identificar zonas sin YOLO | preparado si hay imagen ROS y calibracion suficiente |
+| ArUco | marcador visual para calibracion y zonas fijas, complementario a YOLO26 | preparado si hay imagen ROS y calibracion suficiente |
 | Brazo D1 | comandos mock/contrato de alto nivel, no movimiento real | bloqueado |
 
 Sin vision avanzada de otro TFG, la estrategia razonable es usar marcadores visuales simples y destinos conocidos manualmente:
@@ -244,7 +244,7 @@ Secuencia fisica recomendada:
 
 ## Etiquetas fisicas recomendadas
 
-Para una primera sesion sin YOLO:
+Para una primera sesion antes de habilitar objetivos navegables de YOLO26:
 
 1. Genera e imprime 3 ArUco grandes: `23`, `32`, `40`.
 2. Coloca cada marcador en una pared o soporte vertical, no en el suelo.

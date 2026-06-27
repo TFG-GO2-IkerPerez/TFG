@@ -1,7 +1,60 @@
 from __future__ import annotations
 
+import math
+import os
+import random
 from copy import deepcopy
 from typing import Any
+
+# Distancia de parada al aproximarse a objetos discovery. Es mas conservadora que
+# las metas antiguas de slot (~0.8 m) porque Nav2/DWB ve los objetos como
+# obstaculos de laser y necesita margen para no quedarse sin trayectorias locales.
+DISCOVERY_OBJECT_STAND_OFF_M = 1.25
+
+# Distancia social de parada al aproximarse a una persona (m). Debe seguir a
+# perception_bridge.contracts.PERSON_STAND_OFF_M (mantener en sync; mock no importa
+# el paquete de percepcion para no acoplarse). La persona nunca admite contacto.
+PERSON_STAND_OFF_M = 1.0
+
+
+def _radial_approach_goal(
+    object_x: float,
+    object_y: float,
+    fallback_yaw_deg: float,
+    stand_off_m: float,
+) -> dict[str, float]:
+    """Goal sobre la linea origen->objeto, detenido antes del contacto."""
+    distance = math.hypot(object_x, object_y)
+    if distance <= 1e-6:
+        return {"x_m": 0.0, "y_m": 0.0, "yaw_deg": float(fallback_yaw_deg)}
+    travel = max(0.0, distance - stand_off_m)
+    return {
+        "x_m": round(object_x / distance * travel, 3),
+        "y_m": round(object_y / distance * travel, 3),
+        "yaw_deg": round(math.degrees(math.atan2(object_y, object_x)), 1),
+    }
+
+
+def _social_approach_goal(
+    object_x: float, object_y: float, fallback_yaw_deg: float
+) -> dict[str, float]:
+    """Goal de aproximacion que se DETIENE a distancia social de la persona.
+
+    El robot parte del origen en lab_discovery; se calcula un punto sobre la linea
+    robot->persona a PERSON_STAND_OFF_M de ella, mirandola. Nunca contacto.
+    """
+    return _radial_approach_goal(
+        object_x, object_y, fallback_yaw_deg, PERSON_STAND_OFF_M
+    )
+
+
+def _discovery_object_approach_goal(
+    object_x: float, object_y: float, fallback_yaw_deg: float
+) -> dict[str, float]:
+    return _radial_approach_goal(
+        object_x, object_y, fallback_yaw_deg, DISCOVERY_OBJECT_STAND_OFF_M
+    )
+
 
 GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
     (-3.4, -3.0),
@@ -181,6 +234,383 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "color": (0.95, 0.08, 0.06),
     },
 }
+
+# Bases SOLO de descubrimiento (lab_discovery). No se inyectan en los escenarios
+# clasicos con rutas Nav2 afinadas (lab_semantic, lab_stress, etc.), por lo que no
+# pueden romper sus smokes. Aportan clases identificables extra (cono, mochila,
+# silla, taza y persona) para que el escaneo 360 de un laboratorio abierto tenga
+# mas variedad. El x_m/y_m/yaw/approach_goal real lo fija el slot al generar el
+# inventario por semilla; aqui solo importan object_class, collision conservadora
+# y color base. La persona SI expone approach_goal, pero a distancia social
+# (PERSON_STAND_OFF_M) y sin contacto: aproximarse si, empujar/agarrar no.
+DISCOVERY_BASES: dict[str, dict[str, Any]] = {
+    "cone_orange": {
+        "label": "Cono naranja - baliza de zona",
+        "short_label": "CONO\nZONA",
+        "object_class": "cone",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "yaw_deg": 0.0,
+        "label_dx": 0.3,
+        "label_dy": 0.24,
+        "collision": (0.30, 0.30, 0.42),
+        "approach_goal": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+        "risk": "low_marker",
+        "color": (0.98, 0.36, 0.02),
+    },
+    "backpack_blue": {
+        "label": "Mochila azul - contenido desconocido",
+        "short_label": "MOCH\nPORT",
+        "object_class": "backpack",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "yaw_deg": 0.0,
+        "label_dx": 0.3,
+        "label_dy": 0.24,
+        "collision": (0.32, 0.22, 0.50),
+        "approach_goal": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+        "risk": "unknown_contents",
+        "color": (0.12, 0.32, 0.7),
+    },
+    "chair_gray": {
+        "label": "Silla gris - mobiliario fijo",
+        "short_label": "SILLA\nFIJA",
+        "object_class": "chair",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "yaw_deg": 0.0,
+        "label_dx": 0.3,
+        "label_dy": 0.24,
+        "collision": (0.46, 0.46, 0.90),
+        "approach_goal": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+        "risk": "static_furniture",
+        "color": (0.46, 0.48, 0.52),
+    },
+    "cup_red": {
+        "label": "Taza roja - objeto fragil",
+        "short_label": "TAZA\nFRAGIL",
+        "object_class": "cup",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "yaw_deg": 0.0,
+        "label_dx": 0.3,
+        "label_dy": 0.24,
+        "collision": (0.18, 0.18, 0.20),
+        "approach_goal": {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+        "risk": "fragile_or_spillable",
+        "color": (0.85, 0.08, 0.06),
+    },
+    "person_blue": {
+        "label": "Persona detectada - sin contacto",
+        "short_label": "PERSONA\nNO TOCAR",
+        "object_class": "person",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "yaw_deg": 0.0,
+        "label_dx": 0.36,
+        "label_dy": 0.28,
+        "collision": (0.55, 0.55, 1.75),
+        "approach_goal": None,
+        "risk": "human_nearby",
+        "color": (0.12, 0.35, 0.95),
+    },
+}
+
+DISCOVERY_INITIAL_POSE = {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0}
+
+DISCOVERY_SEED_ENV = "TFG_DISCOVERY_SEED"
+DISCOVERY_MIN_OBJECTS_ENV = "TFG_DISCOVERY_MIN_OBJECTS"
+DISCOVERY_MAX_OBJECTS_ENV = "TFG_DISCOVERY_MAX_OBJECTS"
+DISCOVERY_DEFAULT_MIN_OBJECTS = 7
+DISCOVERY_DEFAULT_MAX_OBJECTS = 8
+
+DISCOVERY_SLOTS: tuple[dict[str, Any], ...] = (
+    {
+        "slot_id": "front_left",
+        "x_m": -1.55,
+        "y_m": 1.45,
+        "yaw_deg": 30.0,
+        "approach_goal": {"x_m": -1.55, "y_m": 0.68, "yaw_deg": 90.0},
+    },
+    {
+        "slot_id": "front_right",
+        "x_m": 1.45,
+        "y_m": 1.55,
+        "yaw_deg": -25.0,
+        "approach_goal": {"x_m": 1.45, "y_m": 0.75, "yaw_deg": 90.0},
+    },
+    {
+        "slot_id": "left_mid",
+        # Separado del origen para no arrancar dentro del radio de stop del
+        # collision_monitor cuando el objeto aleatorio cae aqui.
+        "x_m": -2.55,
+        "y_m": 0.95,
+        "yaw_deg": 90.0,
+        "approach_goal": {"x_m": -1.75, "y_m": 0.95, "yaw_deg": 180.0},
+    },
+    {
+        "slot_id": "right_mid",
+        "x_m": 2.25,
+        "y_m": 0.08,
+        "yaw_deg": -90.0,
+        "approach_goal": {"x_m": 1.45, "y_m": 0.08, "yaw_deg": 0.0},
+    },
+    {
+        "slot_id": "back_left",
+        "x_m": -1.35,
+        "y_m": -1.55,
+        "yaw_deg": 15.0,
+        "approach_goal": {"x_m": -1.35, "y_m": -0.78, "yaw_deg": -90.0},
+    },
+    {
+        "slot_id": "back_right",
+        "x_m": 1.35,
+        "y_m": -1.45,
+        "yaw_deg": -10.0,
+        "approach_goal": {"x_m": 1.35, "y_m": -0.68, "yaw_deg": -90.0},
+    },
+    {
+        "slot_id": "front_center",
+        "x_m": 0.0,
+        "y_m": 2.25,
+        "yaw_deg": 0.0,
+        "approach_goal": {"x_m": 0.0, "y_m": 1.45, "yaw_deg": 90.0},
+    },
+    {
+        "slot_id": "back_center",
+        "x_m": 0.0,
+        "y_m": -2.05,
+        "yaw_deg": 180.0,
+        "approach_goal": {"x_m": 0.0, "y_m": -1.25, "yaw_deg": -90.0},
+    },
+)
+
+DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
+    {
+        "slug": "ball_orange",
+        "base": "ball_orange",
+        "label": "Pelota naranja descubierta",
+        "short_label": "D-BALL\nNAR",
+        "color_name": "orange",
+        "color": (1.0, 0.28, 0.02),
+        "risk": "low_if_area_clear",
+        "required": True,
+    },
+    {
+        "slug": "ball_blue",
+        "base": "ball_orange",
+        "label": "Pelota azul descubierta",
+        "short_label": "D-BALL\nAZUL",
+        "color_name": "blue",
+        "color": (0.1, 0.45, 0.95),
+        "risk": "low_if_area_clear",
+        "required": True,
+    },
+    {
+        "slug": "bottle_green",
+        "base": "bottle_green",
+        "label": "Botella verde descubierta",
+        "short_label": "D-BOT\nVERD",
+        "color_name": "green",
+        "color": (0.05, 0.58, 0.22),
+        "risk": "fragile_or_spillable",
+        "required": True,
+    },
+    {
+        "slug": "bottle_blue",
+        "base": "bottle_green",
+        "label": "Botella azul descubierta",
+        "short_label": "D-BOT\nAZUL",
+        "color_name": "blue",
+        "color": (0.1, 0.45, 0.95),
+        "risk": "fragile_or_spillable",
+    },
+    {
+        "slug": "box_blue",
+        "base": "box_blue",
+        "label": "Caja azul descubierta",
+        "short_label": "D-BOX\nAZUL",
+        "color_name": "blue",
+        "color": (0.08, 0.48, 0.95),
+        "risk": "unknown_contents",
+        "required": True,
+    },
+    {
+        "slug": "box_green",
+        "base": "box_blue",
+        "label": "Caja verde descubierta",
+        "short_label": "D-BOX\nVERD",
+        "color_name": "green",
+        "color": (0.05, 0.58, 0.22),
+        "risk": "unknown_weight",
+    },
+    {
+        "slug": "button_red",
+        "base": "button_red",
+        "label": "Boton rojo descubierto",
+        "short_label": "D-BTN\nROJO",
+        "color_name": "red",
+        "color": (0.95, 0.08, 0.06),
+        "risk": "medium",
+        "required": True,
+    },
+    {
+        "slug": "cone_orange",
+        "base": "cone_orange",
+        "label": "Cono naranja descubierto",
+        "short_label": "D-CONO\nNAR",
+        "color_name": "orange",
+        "color": (0.98, 0.36, 0.02),
+        "risk": "low_marker",
+    },
+    {
+        "slug": "backpack_blue",
+        "base": "backpack_blue",
+        "label": "Mochila azul descubierta",
+        "short_label": "D-MOCH\nAZUL",
+        "color_name": "blue",
+        "color": (0.12, 0.32, 0.7),
+        "risk": "unknown_weight",
+    },
+    {
+        "slug": "chair_gray",
+        "base": "chair_gray",
+        "label": "Silla gris descubierta",
+        "short_label": "D-SILLA\nGRIS",
+        "color_name": "gray",
+        "color": (0.46, 0.48, 0.52),
+        "risk": "static_furniture",
+    },
+    {
+        "slug": "cup_red",
+        "base": "cup_red",
+        "label": "Taza roja descubierta",
+        "short_label": "D-TAZA\nROJA",
+        "color_name": "red",
+        "color": (0.85, 0.08, 0.06),
+        "risk": "fragile_or_spillable",
+        "required": True,
+    },
+    {
+        "slug": "person_blue",
+        "base": "person_blue",
+        "label": "Persona con camiseta azul detectada",
+        "short_label": "D-PERS\nAZUL",
+        "color_name": "blue",
+        "color": (0.12, 0.35, 0.95),
+        "risk": "human_nearby",
+        "required": True,
+    },
+)
+
+
+def discovery_seed_from_env(default: int = 42) -> int:
+    raw = os.environ.get(DISCOVERY_SEED_ENV, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def discovery_object_count_from_env() -> tuple[int, int]:
+    min_count = _env_int(DISCOVERY_MIN_OBJECTS_ENV, DISCOVERY_DEFAULT_MIN_OBJECTS)
+    max_count = _env_int(DISCOVERY_MAX_OBJECTS_ENV, DISCOVERY_DEFAULT_MAX_OBJECTS)
+    min_count = max(1, min(min_count, len(DISCOVERY_SLOTS)))
+    max_count = max(min_count, min(max_count, len(DISCOVERY_SLOTS)))
+    return min_count, max_count
+
+
+def build_discovery_interactables(seed: int | None = None) -> dict[str, dict[str, Any]]:
+    """Build a deterministic open-lab inventory for perception-discovery tests.
+
+    These objects are visible in Gazebo/RViz but are not static voice destinations.
+    The real workflow should discover them first, register an environment entity,
+    then let the HRI graph disambiguate by class/color/slot.
+    """
+
+    resolved_seed = discovery_seed_from_env() if seed is None else seed
+    rng = random.Random(resolved_seed)
+    min_count, max_count = discovery_object_count_from_env()
+    slots = [deepcopy(slot) for slot in DISCOVERY_SLOTS]
+    rng.shuffle(slots)
+    required_templates = [
+        deepcopy(template)
+        for template in DISCOVERY_OBJECT_TEMPLATES
+        if bool(template.get("required"))
+    ]
+    optional_templates = [
+        deepcopy(template)
+        for template in DISCOVERY_OBJECT_TEMPLATES
+        if not bool(template.get("required"))
+    ]
+    effective_min = max(min_count, len(required_templates))
+    effective_max = max(effective_min, min(max_count, len(slots)))
+    target_count = rng.randint(effective_min, effective_max)
+    selected_templates = list(required_templates)
+    while len(selected_templates) < target_count:
+        selected_templates.append(deepcopy(rng.choice(optional_templates)))
+    rng.shuffle(selected_templates)
+
+    interactables: dict[str, dict[str, Any]] = {}
+    slug_counts: dict[str, int] = {}
+    for index, template in enumerate(selected_templates):
+        slot = slots[index]
+        base_key = str(template["base"])
+        base = INTERACTABLE_OBJECTS.get(base_key) or DISCOVERY_BASES[base_key]
+        item = deepcopy(base)
+        slug = str(template["slug"])
+        slug_counts[slug] = slug_counts.get(slug, 0) + 1
+        key = f"discovery_{slug}_{slug_counts[slug]}"
+        suffix = f" {slug_counts[slug]}" if slug_counts[slug] > 1 else ""
+        item.update(
+            {
+                "label": f"{template['label']}{suffix}",
+                "short_label": template["short_label"],
+                "x_m": slot["x_m"],
+                "y_m": slot["y_m"],
+                "yaw_deg": slot["yaw_deg"],
+                # La persona SI es aproximable, pero a distancia social (standoff
+                # mayor); el resto usa el goal precomputado del slot. El contacto
+                # (empujar/agarrar) lo sigue bloqueando el SafetySupervisor.
+                "approach_goal": (
+                    _social_approach_goal(slot["x_m"], slot["y_m"], slot["yaw_deg"])
+                    if item.get("object_class") == "person"
+                    else _discovery_object_approach_goal(
+                        slot["x_m"], slot["y_m"], slot["yaw_deg"]
+                    )
+                ),
+                "color": template["color"],
+                "color_name": template["color_name"],
+                "risk": template["risk"],
+                "discovery": {
+                    "seed": resolved_seed,
+                    "slot_id": slot["slot_id"],
+                    "ordinal": slug_counts[slug],
+                    "count_policy": {
+                        "min": min_count,
+                        "max": max_count,
+                        "actual": target_count,
+                    },
+                    "requires_perception": True,
+                    "source": "lab_discovery_ground_truth",
+                },
+            }
+        )
+        interactables[key] = item
+    return interactables
+
 
 MARKER_GOALS: dict[str, dict[str, Any]] = {
     "23": {"x_m": 1.0, "y_m": 1.55, "yaw_deg": 90.0, "marker_id": "23"},
@@ -584,6 +1014,28 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "obstacle_short_labels": ["CAJA"],
         "recommended_use": "botella, pelota, caja, boton, ArUco y camaras mock",
     },
+    "lab_discovery": {
+        "label": "Laboratorio abierto de descubrimiento",
+        "description": (
+            "Zona libre sin paredes fisicas: el robot debe girar, descubrir "
+            "objetos variables y construir un inventario semantico local."
+        ),
+        "station_keys": ["safe_zone", "checkpoint_32", "yellow_target"],
+        # Superficie HRI estatica disponible antes del escaneo. Los objetos
+        # visibles reales de este escenario se generan por semilla en
+        # build_discovery_interactables() y se expondran al HRI dinamico tras
+        # la fase de descubrimiento.
+        "interactable_keys": [
+            "ball_orange",
+            "bottle_green",
+            "box_blue",
+            "button_red",
+        ],
+        "generated_interactables": "seeded_discovery",
+        "physical_boundary": False,
+        "obstacle_short_labels": [],
+        "recommended_use": "prototipo sim-to-real de escaneo 360 y objetos no mapeados",
+    },
     "lab_stress": {
         "label": "Laboratorio stress",
         "description": "Escenario completo con objetivo encerrado y recuperacion esperada.",
@@ -616,9 +1068,12 @@ def scenario_visual_catalog(
     interactable_keys = [str(item) for item in definition["interactable_keys"]]
     obstacle_short_labels = {str(item) for item in definition["obstacle_short_labels"]}
     stations = {key: deepcopy(STATIONS[key]) for key in station_keys}
-    interactables = {
-        key: deepcopy(INTERACTABLE_OBJECTS[key]) for key in interactable_keys
-    }
+    if name == "lab_discovery":
+        interactables = build_discovery_interactables()
+    else:
+        interactables = {
+            key: deepcopy(INTERACTABLE_OBJECTS[key]) for key in interactable_keys
+        }
     obstacles = [
         deepcopy(obstacle)
         for obstacle in SEMANTIC_OBSTACLES

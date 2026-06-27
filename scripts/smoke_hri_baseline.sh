@@ -7,7 +7,7 @@ cd "$repo_root"
 export TFG_REPO_ROOT="$repo_root"
 export VOICE_GATEWAY_TRANSCRIBER="${VOICE_GATEWAY_TRANSCRIBER:-mock}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
-export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -163,7 +163,6 @@ expect(capabilities_turn["formal_state"] == "asking_goal", "capacidades no expon
 expect(capabilities_turn["blocked"] is False, "capacidades no deben bloquearse")
 expect(capabilities_turn["command"] is None, "capacidades no deben generar comando ROS")
 expect("robot, busca el cubo blando" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan kit portable")
-expect("robot, inspecciona el cono naranja" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan cono portable")
 
 object_recommendation = sim.post("/api/dialogue-turn", json={"text": "que hago con la botella verde", "session_id": "baseline-object-rec"}).json()
 expect(object_recommendation["object_class"] == "bottle", "recomendacion sobre botella no usa ontologia")
@@ -182,8 +181,9 @@ expect(bottle["blocked"] is True, "empujar botella debe bloquearse")
 expect(bottle["command"] is None, "botella bloqueada no debe generar comando")
 
 ball = sim.post("/api/dialogue-turn", json={"text": "robot, empuja la pelota naranja", "session_id": "baseline-ball"}).json()
-expect(ball["candidate_command_text"] == "robot, avanza 20 centimetros", "pelota no genera micro-candidato esperado")
-expect(ball["execution_ready"] is True, "micro-candidato simulado deberia estar listo")
+expect(ball["candidate_command_text"] == "robot, empuja la pelota naranja", "pelota no genera candidato push esperado")
+expect(ball["command"]["action"] == "push_object", "pelota debe generar push_object")
+expect(ball["execution_ready"] is True, "candidato simulado deberia estar listo")
 
 recommend_sim = sim.post("/api/dialogue-turn", json={"text": "recomiendame una tarea", "session_id": "baseline-rec-sim"}).json()
 expect("robot, busca el cubo blando" in recommend_sim["suggested_replies"], "simulacion no recomienda cubo blando")

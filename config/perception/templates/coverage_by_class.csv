@@ -1,0 +1,10 @@
+class,distance_band_m,illumination,viewpoint,target_frames,captured_frames,review_status,notes
+person,0.5-1.0,normal,front,0,0,consent_required,
+bottle,0.5-1.0,normal,front,25,0,pending,
+cup,0.5-1.0,normal,front,25,0,pending,
+backpack,1.0-2.0,normal,front,25,0,pending,
+chair,1.0-2.0,normal,front,25,0,pending,
+ball,0.5-1.0,normal,front,25,0,pending,
+box,1.0-2.0,normal,front,25,0,pending,
+button,0.3-0.8,normal,front,25,0,pending,
+cone,1.0-2.0,normal,front,25,0,pending,

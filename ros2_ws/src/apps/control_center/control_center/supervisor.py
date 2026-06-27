@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import signal
 import shutil
 import subprocess
@@ -27,6 +28,7 @@ SIMULATION_SCENARIOS = {
     "lab_semantic": "Semantico",
     "lab_obstacles": "Obstaculos",
     "lab_interaction": "Interaccion",
+    "lab_discovery": "Descubrimiento",
     "lab_stress": "Stress",
 }
 
@@ -73,6 +75,53 @@ GATEWAY_CONTRACT_ENDPOINTS = {
     "go2_real_adapter_contract": "/api/go2-real-adapter-contract",
     "hri_contract_audit": "/api/hri-contract-audit",
 }
+GATEWAY_READ_ENDPOINTS = {
+    *GATEWAY_CONTRACT_ENDPOINTS.values(),
+    "/api/perception/inventory",
+}
+
+REDACTION_TOKEN = "[REDACTED]"
+SENSITIVE_KEY_RE = re.compile(
+    r"(API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|PRIVATE[_-]?KEY)",
+    re.IGNORECASE,
+)
+SENSITIVE_ASSIGNMENT_RE = re.compile(
+    r"\b([A-Z0-9_]*(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|PRIVATE[_-]?KEY)[A-Z0-9_]*)\b"
+    r"\s*[:=]\s*"
+    r"(?:'[^']*'|\"[^\"]*\"|[^\s,\]\}\)]+)",
+    re.IGNORECASE,
+)
+SECRET_VALUE_RES = (
+    re.compile(r"\bsk-proj-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\bgh[pousr]_[0-9A-Za-z_]{20,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+)
+CREDENTIAL_URI_RE = re.compile(r"(https?://[^:/\s]+:)[^@/\s]+(@)")
+
+
+def sanitize_evidence_value(value: Any, *, key: str = "") -> Any:
+    if SENSITIVE_KEY_RE.search(key):
+        return REDACTION_TOKEN if value not in (None, "") else value
+    if isinstance(value, str):
+        redacted = CREDENTIAL_URI_RE.sub(r"\1" + REDACTION_TOKEN + r"\2", value)
+        redacted = SENSITIVE_ASSIGNMENT_RE.sub(
+            lambda match: f"{match.group(1)}={REDACTION_TOKEN}", redacted
+        )
+        for pattern in SECRET_VALUE_RES:
+            redacted = pattern.sub(REDACTION_TOKEN, redacted)
+        return redacted
+    if isinstance(value, dict):
+        return {
+            str(item_key): sanitize_evidence_value(item_value, key=str(item_key))
+            for item_key, item_value in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [sanitize_evidence_value(item) for item in value]
+    return value
+
+
 PRODUCT_MODES = {
     "IDLE",
     "SIMULATION",
@@ -167,6 +216,20 @@ TECHNICAL_TESTS = {
         "label": "Smoke grafico Centro",
         "command": ["bash", "scripts/smoke_tfg_control_center_graphical.sh"],
         "timeout": 600,
+    },
+    "preview_lab_discovery_map": {
+        "label": "Preview mapa lab_discovery",
+        "command": [
+            "bash",
+            "scripts/render_lab_discovery_map_preview.sh",
+            "--seed",
+            "42",
+            "--min-objects",
+            "8",
+            "--max-objects",
+            "8",
+        ],
+        "timeout": 60,
     },
 }
 
@@ -1056,12 +1119,81 @@ class ControlCenterSupervisor:
             "duration_s": duration_s,
             "log": str(log_file),
         }
+        artifacts = self._collect_test_artifacts(test_id, log_file)
+        if artifacts:
+            payload["artifacts"] = artifacts
         self.emit(
             "pass" if status == "PASS" else "warn",
             f"Test tecnico terminado: {status}",
             payload,
         )
         return payload
+
+    def resolve_evidence_file(self, requested_path: str) -> Path:
+        raw = requested_path.strip()
+        if not raw:
+            raise ValueError("Ruta de evidencia vacia.")
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = self.repo_root / candidate
+        resolved = candidate.resolve(strict=False)
+        evidence_root = self.evidence_dir.resolve(strict=False)
+        try:
+            resolved.relative_to(evidence_root)
+        except ValueError as exc:
+            raise ValueError("Ruta de evidencia no permitida.") from exc
+        if not resolved.is_file():
+            raise FileNotFoundError(str(resolved))
+        return resolved
+
+    def _collect_test_artifacts(self, test_id: str, log_file: Path) -> dict[str, Any]:
+        if test_id != "preview_lab_discovery_map":
+            return {}
+        try:
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return {}
+
+        allowed_root = (self.evidence_dir / "lab_discovery_map").resolve(strict=False)
+        files: dict[str, dict[str, str]] = {}
+        markers = {
+            "[PASS] Preview lab_discovery:": ("map_preview_svg", "image/svg+xml"),
+            "[INFO] Summary:": ("map_preview_json", "application/json"),
+        }
+        for line in lines:
+            for marker, (key, media_type) in markers.items():
+                if not line.startswith(marker):
+                    continue
+                raw_path = line.split(":", 1)[1].strip()
+                candidate = Path(raw_path)
+                if not candidate.is_absolute():
+                    candidate = self.repo_root / candidate
+                resolved = candidate.resolve(strict=False)
+                try:
+                    resolved.relative_to(allowed_root)
+                except ValueError:
+                    continue
+                if not resolved.is_file():
+                    continue
+                try:
+                    relative_path = str(resolved.relative_to(self.repo_root))
+                except ValueError:
+                    relative_path = str(resolved)
+                files[key] = {
+                    "path": str(resolved),
+                    "relative_path": relative_path,
+                    "media_type": media_type,
+                }
+        if not files:
+            return {}
+        directories = sorted(
+            {str(Path(item["path"]).parent) for item in files.values()}
+        )
+        return {
+            "kind": "lab_discovery_map_preview",
+            "files": files,
+            "directories": directories,
+        }
 
     def export_evidence(
         self, tests: list[str] | None = None, include_diagnostics: bool = True
@@ -1082,21 +1214,34 @@ class ControlCenterSupervisor:
             test_results.append(self.run_test(test_id))
         if include_diagnostics:
             (target_dir / "diagnostics.json").write_text(
-                json.dumps(self.diagnostics_snapshot(), indent=2, sort_keys=True),
+                json.dumps(
+                    sanitize_evidence_value(self.diagnostics_snapshot()),
+                    indent=2,
+                    sort_keys=True,
+                ),
                 encoding="utf-8",
             )
             (target_dir / "contracts.json").write_text(
-                json.dumps(self.contract_snapshot(), indent=2, sort_keys=True),
+                json.dumps(
+                    sanitize_evidence_value(self.contract_snapshot()),
+                    indent=2,
+                    sort_keys=True,
+                ),
                 encoding="utf-8",
             )
+        sanitized_state = sanitize_evidence_value(state)
         (target_dir / "control_state.json").write_text(
-            json.dumps(state, indent=2), encoding="utf-8"
+            json.dumps(sanitized_state, indent=2), encoding="utf-8"
         )
         (target_dir / "selected_tests.json").write_text(
-            json.dumps(test_results, indent=2), encoding="utf-8"
+            json.dumps(sanitize_evidence_value(test_results), indent=2),
+            encoding="utf-8",
         )
         (target_dir / "events.json").write_text(
-            json.dumps([event.as_dict() for event in self._events], indent=2),
+            json.dumps(
+                sanitize_evidence_value([event.as_dict() for event in self._events]),
+                indent=2,
+            ),
             encoding="utf-8",
         )
         visual_evidence = self._capture_visual_evidence(target_dir)
@@ -1327,7 +1472,7 @@ class ControlCenterSupervisor:
         }
 
     def _fetch_gateway_json(self, path: str, timeout: float = 1.0) -> dict[str, Any]:
-        if path not in GATEWAY_CONTRACT_ENDPOINTS.values():
+        if path not in GATEWAY_READ_ENDPOINTS:
             raise ValueError(f"Endpoint gateway no permitido: {path}")
         url = f"http://127.0.0.1:8000{path}"
         if not self._network_probes_enabled:
@@ -1737,7 +1882,10 @@ class ControlCenterSupervisor:
         # expone solo las entidades reales de ese mapa.
         live_scenario = str(state.get("scenario") or "").strip()
         scenario = (
-            live_scenario or str(config.get("default_scenario", "lab_semantic")).strip()
+            "lab_discovery"
+            if live_mode.startswith("HARDWARE")
+            else live_scenario
+            or str(config.get("default_scenario", "lab_semantic")).strip()
         )
         sim_permissive = os.environ.get("TFG_SIM_PERMISSIVE", "").strip().lower() in {
             "1",
@@ -1745,11 +1893,29 @@ class ControlCenterSupervisor:
             "yes",
             "on",
         }
+        perception_probe = self._fetch_gateway_json(
+            "/api/perception/inventory", timeout=0.45
+        )
+        perception_data = perception_probe.get("data", {})
+        perception_inventory = (
+            perception_data.get("inventory", {})
+            if isinstance(perception_data, dict)
+            else {}
+        )
+        if isinstance(perception_inventory, dict) and isinstance(perception_data, dict):
+            perception_inventory = {
+                **perception_inventory,
+                "scan_gate": perception_data.get("scan_gate", {}),
+                "health": perception_data.get("health", {}),
+            }
         context = build_action_context(
             live_mode,
             scenario=scenario,
             real_mode_policies=REAL_MODE_POLICIES,
             sim_permissive=sim_permissive,
+            perception_inventory=(
+                perception_inventory if isinstance(perception_inventory, dict) else {}
+            ),
         )
         context["target_mode_configured"] = target_configured
         return context

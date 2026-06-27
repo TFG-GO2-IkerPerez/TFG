@@ -6,6 +6,7 @@ from task_manager import (
     dump_execution,
     dump_parameters,
 )
+from task_manager import phrasebook
 from task_manager.ros_adapter import EXECUTED_ACTION_MESSAGES
 
 
@@ -75,11 +76,54 @@ def test_build_outcome_message_covers_confirmation_and_execution() -> None:
 
     assert "confirmacion" in build_outcome_message(command, confirm_outcome).lower()
     # La confirmacion de ejecucion ya no es la frase sosa "Ejecutado X sobre Y":
-    # nombra la tarea hecha y ofrece continuacion (queja del usuario en pruebas).
+    # nombra la tarea o usa una variante natural del mismo estilo (sin "X sobre Y").
     executed_message = build_outcome_message(command, executed_outcome)
-    assert executed_message == EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN]
+    allowed = {
+        EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN],
+        *phrasebook.IMMEDIATE_CONFIRMATIONS,
+    }
+    assert executed_message in allowed
     assert "sobre arm" not in executed_message
-    assert "pinza" in executed_message.lower()
+    assert len(executed_message) >= 20
+    # La frase canonica de la pinza sigue siendo especifica.
+    assert "pinza" in EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN].lower()
+
+
+def test_build_outcome_message_varies_confirmation_across_utterances() -> None:
+    # Variacion natural: distintas formas de pedir lo mismo no dan siempre la
+    # misma frase de confirmacion.
+    executed = CommandOutcome(
+        accepted=True,
+        executed=True,
+        requires_confirmation=False,
+        state_before="idle",
+        state_after="idle",
+        safety=SafetyDecision(allowed=True),
+        execution={"ok": True},
+    )
+    utterances = [
+        "abre la pinza",
+        "abre pinza por favor",
+        "robot abre la pinza",
+        "puedes abrir la pinza",
+        "venga abre la pinza",
+        "abre la garra",
+        "suelta",
+        "abre",
+    ]
+    messages = set()
+    for text in utterances:
+        command = HighLevelCommand(
+            raw_text=text,
+            normalized_text=text,
+            action=CommandAction.GRIPPER_OPEN,
+            target=CommandTarget.ARM,
+            parameters={},
+            confidence=0.8,
+            source="test",
+        )
+        messages.add(build_outcome_message(command, executed))
+    assert len(messages) >= 2
 
 
 def test_executed_messages_cover_every_action_and_are_rich() -> None:

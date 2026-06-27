@@ -147,6 +147,10 @@ class SafetySupervisor:
                 reason="No se identifico una accion valida.",
             )
 
+        person_policy_violation = self._validate_person_policy(command)
+        if person_policy_violation is not None:
+            return person_policy_violation
+
         object_contract_violation = self._validate_object_action_contract(command)
         if object_contract_violation is not None:
             return object_contract_violation
@@ -221,6 +225,39 @@ class SafetySupervisor:
             )
 
         return SafetyDecision(allowed=True)
+
+    @staticmethod
+    def _validate_person_policy(
+        command: HighLevelCommand,
+    ) -> SafetyDecision | None:
+        """Politica de persona: aproximacion a distancia de seguridad SI; contacto NO.
+
+        El robot puede observar y aproximarse a una persona (deteniendose a la
+        distancia social que impone el standoff del approach_goal), pero NUNCA
+        empujarla, agarrarla ni pulsar sobre ella. Backstop independiente del
+        parser: aunque algun camino genere una accion de CONTACTO dirigida a una
+        persona, el supervisor la bloquea fail-closed (allowed=False, no relajable
+        por simulacion permisiva), en SIMULATION y HARDWARE.
+        """
+        object_class = str(command.parameters.get("object_class", "")).strip().lower()
+        target_name = str(command.parameters.get("target_name", "")).strip().lower()
+        if object_class != "person" and "person" not in target_name:
+            return None
+        if command.action in {
+            CommandAction.PUSH_OBJECT,
+            CommandAction.GRASP_OBJECT,
+            CommandAction.PRESS_BUTTON,
+        }:
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "No se permite empujar, agarrar ni pulsar sobre una persona; "
+                    "solo observarla o aproximarse a distancia de seguridad."
+                ),
+            )
+        return None
 
     @staticmethod
     def _validate_object_action_contract(

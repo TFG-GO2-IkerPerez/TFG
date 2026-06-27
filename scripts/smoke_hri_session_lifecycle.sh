@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -38,7 +38,8 @@ candidate = manager.process_turn(
     "robot, empuja la pelota naranja",
     session_id="candidate",
 )
-expect(candidate.candidate_command_text == "robot, avanza 20 centimetros", "falta candidato")
+expect(candidate.candidate_command_text == "robot, empuja la pelota naranja", "falta candidato")
+expect(candidate.command["action"] == "push_object", "candidato de pelota debe ser push_object")
 now[0] += 6.0
 expect(manager.snapshot("candidate")["turns"] == 0, "candidato antiguo sigue vivo")
 

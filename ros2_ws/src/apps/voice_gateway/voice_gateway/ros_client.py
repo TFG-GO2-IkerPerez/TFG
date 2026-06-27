@@ -27,6 +27,7 @@ class RosOrchestratorClient:
         auto_confirm: bool,
         confirmation_count: int | None = None,
         command_id: str = "",
+        parameter_overrides: dict[str, object] | None = None,
     ) -> dict[str, object]:
         if rclpy is None:
             raise RuntimeError(
@@ -54,6 +55,12 @@ class RosOrchestratorClient:
             request.auto_confirm = auto_confirm
             if hasattr(request, "command_id"):
                 request.command_id = str(command_id or "")
+            if hasattr(request, "parameter_overrides_json"):
+                request.parameter_overrides_json = json.dumps(
+                    parameter_overrides or {},
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
             request.confirmation_count = (
                 max(0, int(confirmation_count))
                 if confirmation_count is not None

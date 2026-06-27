@@ -1,0 +1,83 @@
+schema: tfg.yolo26.lab-dataset.v1
+pipeline_version: "1.0"
+seed: 260619
+
+# Orden estable usado por preparacion, entrenamiento, evaluacion y runtime.
+classes:
+  - person
+  - bottle
+  - cup
+  - backpack
+  - chair
+  - ball
+  - box
+  - button
+  - cone
+
+source_aliases:
+  person: person
+  bottle: bottle
+  cup: cup
+  backpack: backpack
+  chair: chair
+  sports ball: ball
+  ball: ball
+  box: box
+  button: button
+  cone: cone
+
+preparation:
+  include_empty_images: false
+  required_splits: [train, val, test]
+  copy_mode: copy
+
+training:
+  model_family: yolo26
+  image_size: 640
+  epochs: 100
+  batch: 8
+  workers: 4
+  patience: 20
+  deterministic: true
+
+evaluation:
+  split: test
+  confidence: 0.25
+  iou: 0.50
+  benchmark_runs: 10
+  benchmark_warmup: 2
+  devices: [cpu, "0"]
+  # Puerta de aceptacion POR CLASE (doc operations/10 Gate 2). No se aprueba por
+  # la media global: cada clase requerida debe cumplir su umbral; la que falla se
+  # deshabilita. precision/recall son derivables de la matriz de confusion.
+  acceptance:
+    default:
+      precision: 0.50
+      recall: 0.50
+    per_class:
+      # button rojo: critico para HRI (pulsar), se exige mas.
+      button: {precision: 0.60, recall: 0.55}
+      # person: solo percepcion; exigimos recall razonable para no ignorar gente.
+      person: {precision: 0.55, recall: 0.55}
+
+deployment:
+  # ONNX es el artefacto portable obligatorio. TensorRT (`engine`) solo se
+  # genera cuando el host objetivo y su version CUDA/TensorRT estan validados.
+  export:
+    formats: [onnx]
+    device: cpu
+    opset: 17
+    dynamic: false
+    simplify: false
+    half: false
+
+governance:
+  person:
+    consent_required_for_collection: true
+    minimize_background_and_bystanders: true
+    retention_note: >-
+      Conservar solo imagenes necesarias para validar deteccion y eliminar tomas
+      con terceros no consentidos antes de preparar el dataset.
+    runtime_scope: >-
+      La clase person solo aporta percepcion. Este pipeline no publica comandos
+      ROS ni autoriza aproximacion, seguimiento o contacto.

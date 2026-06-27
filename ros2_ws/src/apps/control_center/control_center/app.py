@@ -4,15 +4,17 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .supervisor import ControlCenterSupervisor
+
+EvidenceFilePath = Annotated[str, Query(..., min_length=1)]
 
 
 class SimulationStartRequest(BaseModel):
@@ -254,6 +256,18 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
             tests=request.tests,
             include_diagnostics=request.include_diagnostics,
         )
+
+    @app.get("/api/control/evidence/file")
+    async def evidence_file(path: EvidenceFilePath) -> FileResponse:
+        try:
+            resolved = resolved_supervisor.resolve_evidence_file(path)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail="Archivo de evidencia no encontrado"
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return FileResponse(resolved)
 
     return app
 

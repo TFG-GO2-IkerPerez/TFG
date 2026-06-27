@@ -4,6 +4,7 @@ import json
 
 from intent_parser import CommandAction, HighLevelCommand
 
+from . import phrasebook
 from .manager import CommandOutcome
 
 # Confirmacion rica por accion aceptada: en vez de "Ejecutado X sobre Y" (sosa y
@@ -151,10 +152,19 @@ def build_outcome_message(command: HighLevelCommand, outcome: CommandOutcome) ->
         )
 
     if outcome.executed:
-        return EXECUTED_ACTION_MESSAGES.get(
-            command.action,
-            f"Hecho. He completado {command.action.value} sobre "
-            f"{command.target.value}. Dime la siguiente tarea cuando quieras.",
+        canonical = EXECUTED_ACTION_MESSAGES.get(command.action)
+        if canonical is None:
+            return (
+                f"Hecho. He completado {command.action.value} sobre "
+                f"{command.target.value}. Dime la siguiente tarea cuando quieras."
+            )
+        # Variacion natural: a veces la frase concreta de la accion, a veces una
+        # generica del mismo estilo (clave estable = texto de la orden). Las
+        # acciones largas conservan el estilo "Orden recibida" (sin anunciar fin).
+        return phrasebook.execution_confirmation(
+            command.action.value,
+            key=command.normalized_text or command.action.value,
+            canonical=canonical,
         )
 
     return "Comando aceptado sin detalles extra de ejecucion."
