@@ -123,9 +123,18 @@ Si no hay contenedores activos y se acepta reconstruir cache antigua:
 ./scripts/prune_docker_build_cache.sh --execute --older-than 168h
 ```
 
-El script no ejecuta `docker system prune -a` y no borra imagenes ni volumenes.
+Si la cache sigue por encima del umbral, usar el modo automatico agresivo. Sigue
+limitado a BuildKit: no ejecuta `docker system prune -a`, no borra volumenes y
+no elimina imagenes versionadas.
+
+```bash
+./scripts/prune_docker_build_cache.sh \
+  --execute --older-than 24h --all --aggressive-if-needed --max-cache-gib 30
+```
+
 Para un Ubuntu de 150 GB, mantener Build Cache por debajo de 30 GB salvo trabajo
-puntual de imagenes.
+puntual de imagenes. El script revalida el umbral tras limpiar y devuelve WARN
+si no consigue bajarlo.
 
 ## Centro de Control
 
