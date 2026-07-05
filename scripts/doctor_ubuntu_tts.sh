@@ -64,7 +64,7 @@ else
 fi
 
 if [[ -x "$python_bin" ]]; then
-  export PYTHONPATH="$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/mocks/mock_hw:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/apps/voice_gateway${PYTHONPATH:+:$PYTHONPATH}"
+  export PYTHONPATH="$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/mocks/mock_hw:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway${PYTHONPATH:+:$PYTHONPATH}"
   if TFG_REPO_ROOT="$repo_root" "$python_bin" - <<'PY' >/tmp/tfg_tts_status.json 2>/tmp/tfg_tts_status.err
 import json
 from voice_gateway.config import get_settings

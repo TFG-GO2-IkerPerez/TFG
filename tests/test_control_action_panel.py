@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from control_center.action_catalog import all_commands
+from control_center.action_catalog import all_commands, build_action_context
 from intent_parser import CommandAction, RuleIntentParser
 
 REPO = Path(__file__).resolve().parents[1]
@@ -46,6 +46,20 @@ def test_frontend_renders_graph_from_backend_endpoint() -> None:
         "syncActionGraph",
     ):
         assert fn in js, fn
+
+
+def test_control_center_exposes_perception_inventory_panel() -> None:
+    html = CONTROL_HTML.read_text(encoding="utf-8")
+    js = CONTROL_JS.read_text(encoding="utf-8")
+
+    for marker in (
+        'id="perception-summary"',
+        'id="perception-list"',
+        "Reconocimiento 360",
+    ):
+        assert marker in html, marker
+    assert 'gatewayJson("/api/environment")' in js
+    assert "renderPerceptionEnvironment" in js
 
 
 def test_frontend_persists_trail_and_is_accessible() -> None:
@@ -163,3 +177,115 @@ def test_runtime_suggested_next_actions_are_resolved_safely() -> None:
         in control_js
     )
     assert "HRI_SUGGESTION_PHRASES" not in control_js
+
+
+def test_discovery_graph_requires_scan_then_uses_detected_instances() -> None:
+    empty = build_action_context(
+        "SIMULATION", scenario="lab_discovery", perception_inventory={}
+    )
+    assert empty["graph"]["start"] == "reconocimiento"
+    first = empty["graph"]["nodes"]["reconocimiento"]["options"][0]
+    assert first["command"] == "robot, explora el laboratorio"
+
+    inventory = {
+        "available": True,
+        "detection_count": 5,
+        "mode": "localized_3d",
+        "detections": [
+            {
+                "object_id": "ball_blue_1",
+                "label": "Pelota azul izquierda",
+                "object_class": "ball",
+                "color": "blue",
+                "distance_m": 1.0,
+                "confidence": 0.91,
+                "validated": True,
+            },
+            {
+                "object_id": "ball_blue_2",
+                "label": "Pelota azul derecha",
+                "object_class": "ball",
+                "color": "blue",
+                "distance_m": 2.0,
+                "confidence": 0.88,
+                "validated": True,
+            },
+            {
+                "object_id": "backpack_red_1",
+                "label": "Mochila roja",
+                "object_class": "backpack",
+                "color": "red",
+                "distance_m": 1.5,
+                "confidence": 0.86,
+                "validated": True,
+            },
+            {
+                "object_id": "cup_red_1",
+                "label": "Taza roja",
+                "object_class": "cup",
+                "color": "red",
+                "distance_m": 1.2,
+                "confidence": 0.84,
+                "validated": True,
+            },
+            {
+                "object_id": "person_blue_1",
+                "label": "Persona azul",
+                "object_class": "person",
+                "color": "blue",
+                "distance_m": 2.2,
+                "confidence": 0.82,
+                "validated": True,
+            },
+        ],
+    }
+    ready = build_action_context(
+        "SIMULATION", scenario="lab_discovery", perception_inventory=inventory
+    )
+    assert ready["graph"]["start"] == "inicio"
+    commands = [
+        option["command"] for option in ready["graph"]["nodes"]["objetos"]["options"]
+    ]
+    assert "robot, acercate a la primera pelota azul" in commands
+    assert "robot, acercate a la segunda pelota azul" in commands
+    assert "robot, acercate a la mochila roja" in commands
+    assert "robot, acercate a la taza roja" in commands
+    assert "robot, que puedo hacer con la persona azul" in commands
+    assert not any(
+        command == "robot, acercate a la persona azul" for command in commands
+    )
+    parser = RuleIntentParser()
+    assert all(
+        parser.parse(command).action != CommandAction.UNKNOWN for command in commands
+    )
+
+
+def test_discovery_graph_uses_gateway_scan_gate_state() -> None:
+    context = build_action_context(
+        "SIMULATION",
+        scenario="lab_discovery",
+        perception_inventory={
+            "available": True,
+            "detection_count": 1,
+            "detections": [
+                {
+                    "object_id": "ball_orange_1",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "validated": True,
+                }
+            ],
+            "scan_gate": {
+                "enabled": True,
+                "scan_ready": False,
+                "phase": "scan_stale",
+                "reason": "El inventario ha caducado.",
+            },
+        },
+    )
+
+    graph = context["graph"]
+    assert graph["scan_ready"] is False
+    assert graph["scan_phase"] == "scan_stale"
+    assert graph["start"] == "reconocimiento"
+    assert "caducado" in graph["nodes"]["reconocimiento"]["hint"]

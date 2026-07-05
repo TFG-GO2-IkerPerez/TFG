@@ -1,0 +1,39 @@
+perception_bridge:
+  ros__parameters:
+    # HARDWARE_* exige yolo26. mock solo se acepta en SIMULATION/tests.
+    backend: yolo26
+    deployment_profile: HARDWARE_SAFE_LAB
+
+    yolo26:
+      model: yolo26n
+      # Ruta local obligatoria; el runtime nunca descarga pesos implicitamente.
+      weights_path: ""
+      device: cpu
+      confidence: 0.35
+      iou: 0.50
+      max_fps: 10.0
+
+    topics:
+      image: /frontvideostream
+      depth: /camera/depth/image_rect_raw
+      camera_info: /camera/color/camera_info
+
+    frames:
+      # Vacio usa msg.header.frame_id de la imagen.
+      camera: ""
+      target: map
+      base: base_link
+
+    # Solo true cuando depth esta registrado pixel a pixel con RGB.
+    depth_aligned_to_color: true
+    stand_off_m: 0.55
+
+    tracking:
+      merge_distance_m: 0.35
+      retention_s: 300.0
+
+    readiness:
+      max_frame_age_s: 1.5
+      min_fps: 4.0
+      min_confidence: 0.40
+      min_safe_distance_m: 0.35

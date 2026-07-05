@@ -56,20 +56,38 @@ Permite elegir escenario:
 - `lab_semantic`
 - `lab_obstacles`
 - `lab_interaction`
+- `lab_discovery`
 - `lab_stress`
 
 `lab_semantic` es el escenario recomendado para usuarios y grabaciones HRI:
 esta deliberadamente abierto, con objetos y estaciones visibles, para que la
 conversacion, las rutas guiadas y Nav2 se validen sin paredes centrales que
-solo introducen ruido. `lab_obstacles` y `lab_stress` son los escenarios
-correctos para demostrar costmaps, recovery, objetivo inalcanzable y
-geofence bajo condiciones mas duras.
+solo introducen ruido. `lab_discovery` replica el uso previsto en laboratorio:
+zona abierta, sin paredes fisicas, al menos siete objetos cercanos colocados por
+semilla y escaneo semantico 360 antes de interactuar. La cantidad puede fijarse
+para pruebas con `TFG_DISCOVERY_MIN_OBJECTS` y `TFG_DISCOVERY_MAX_OBJECTS`; el
+generador conserva siempre las clases obligatorias para probar ambiguedad,
+fragilidad y entidad humana: dos pelotas, botella, caja, boton, taza y persona.
+`lab_obstacles` y `lab_stress` son los
+escenarios correctos para demostrar costmaps, recovery, objetivo inalcanzable
+y geofence bajo condiciones mas duras.
+
+En `lab_discovery` el Centro usa el gate scan-first real del gateway. Antes del
+barrido solo ofrece reconocimiento, estado y seguridad. Tras el giro 360 muestra
+inventario, fase y objetos; si el inventario caduca, vuelve a bloquear las
+acciones dependientes del entorno.
 
 Permite elegir backend de voz:
 
 - `whisper`: microfono local con ASR offline;
 - `mock`: comandos escritos y smokes;
 - `openai`: API externa si existe clave configurada.
+
+En `Usar robot real`, la tarjeta `Reconocimiento del entorno` permite repetir el
+barrido y aceptar el inventario presencialmente. `Aceptar inventario` permanece
+deshabilitado hasta recibir inventario localizado y health de percepcion
+`READY`. La aceptacion no sustituye a `SafetySupervisor`, geofence, costmaps ni
+confirmaciones.
 
 Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
 Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,

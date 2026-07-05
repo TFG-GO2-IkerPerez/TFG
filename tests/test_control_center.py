@@ -582,6 +582,10 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
 
     assert 'id="runtime-action-value"' in html
     assert 'id="runtime-phase-value"' in html
+    assert 'id="accept-real-scan-button"' in html
+    assert 'id="repeat-real-scan-button"' in html
     assert "/api/runtime/events" in js
+    assert "/api/perception/scan-review" in js
+    assert "health.motion_target_ready" in js
     assert "SpeechSynthesisUtterance" not in js
     assert ".speechSynthesis.speak" not in js

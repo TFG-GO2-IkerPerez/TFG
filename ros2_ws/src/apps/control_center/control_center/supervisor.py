@@ -27,6 +27,7 @@ SIMULATION_SCENARIOS = {
     "lab_semantic": "Semantico",
     "lab_obstacles": "Obstaculos",
     "lab_interaction": "Interaccion",
+    "lab_discovery": "Descubrimiento",
     "lab_stress": "Stress",
 }
 
@@ -72,6 +73,10 @@ GATEWAY_CONTRACT_ENDPOINTS = {
     "runtime_contract": "/api/runtime-contract",
     "go2_real_adapter_contract": "/api/go2-real-adapter-contract",
     "hri_contract_audit": "/api/hri-contract-audit",
+}
+GATEWAY_READ_ENDPOINTS = {
+    *GATEWAY_CONTRACT_ENDPOINTS.values(),
+    "/api/perception/inventory",
 }
 PRODUCT_MODES = {
     "IDLE",
@@ -1327,7 +1332,7 @@ class ControlCenterSupervisor:
         }
 
     def _fetch_gateway_json(self, path: str, timeout: float = 1.0) -> dict[str, Any]:
-        if path not in GATEWAY_CONTRACT_ENDPOINTS.values():
+        if path not in GATEWAY_READ_ENDPOINTS:
             raise ValueError(f"Endpoint gateway no permitido: {path}")
         url = f"http://127.0.0.1:8000{path}"
         if not self._network_probes_enabled:
@@ -1737,7 +1742,10 @@ class ControlCenterSupervisor:
         # expone solo las entidades reales de ese mapa.
         live_scenario = str(state.get("scenario") or "").strip()
         scenario = (
-            live_scenario or str(config.get("default_scenario", "lab_semantic")).strip()
+            "lab_discovery"
+            if live_mode.startswith("HARDWARE")
+            else live_scenario
+            or str(config.get("default_scenario", "lab_semantic")).strip()
         )
         sim_permissive = os.environ.get("TFG_SIM_PERMISSIVE", "").strip().lower() in {
             "1",
@@ -1745,11 +1753,29 @@ class ControlCenterSupervisor:
             "yes",
             "on",
         }
+        perception_probe = self._fetch_gateway_json(
+            "/api/perception/inventory", timeout=0.45
+        )
+        perception_data = perception_probe.get("data", {})
+        perception_inventory = (
+            perception_data.get("inventory", {})
+            if isinstance(perception_data, dict)
+            else {}
+        )
+        if isinstance(perception_inventory, dict) and isinstance(perception_data, dict):
+            perception_inventory = {
+                **perception_inventory,
+                "scan_gate": perception_data.get("scan_gate", {}),
+                "health": perception_data.get("health", {}),
+            }
         context = build_action_context(
             live_mode,
             scenario=scenario,
             real_mode_policies=REAL_MODE_POLICIES,
             sim_permissive=sim_permissive,
+            perception_inventory=(
+                perception_inventory if isinstance(perception_inventory, dict) else {}
+            ),
         )
         context["target_mode_configured"] = target_configured
         return context

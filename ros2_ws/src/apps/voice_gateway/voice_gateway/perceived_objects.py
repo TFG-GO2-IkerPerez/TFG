@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import Any
+
+
+_COLOR_ALIASES: dict[str, tuple[str, ...]] = {
+    "orange": ("orange", "naranja", "naranjas"),
+    "green": ("green", "verde", "verdes"),
+    "blue": ("blue", "azul", "azules"),
+    "red": ("red", "rojo", "roja", "rojos", "rojas"),
+    "yellow": ("yellow", "amarillo", "amarilla", "amarillos", "amarillas"),
+    "black": ("black", "negro", "negra", "negros", "negras"),
+    "white": ("white", "blanco", "blanca", "blancos", "blancas"),
+    "gray": ("gray", "grey", "gris", "grises"),
+}
+
+_ORDINALS: dict[int, tuple[str, ...]] = {
+    0: ("primero", "primera", "primer", "uno", "una"),
+    1: ("segundo", "segunda", "dos"),
+    2: ("tercero", "tercera", "tres"),
+}
+
+
+def _normalize(text: str) -> str:
+    lowered = text.strip().lower()
+    without_accents = "".join(
+        char
+        for char in unicodedata.normalize("NFD", lowered)
+        if unicodedata.category(char) != "Mn"
+    )
+    return re.sub(r"\s+", " ", without_accents)
+
+
+def _contains(text: str, phrase: str) -> bool:
+    return bool(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text))
+
+
+def _float(value: Any, fallback: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _position_label(item: dict[str, Any]) -> str:
+    bearing = _float(item.get("bearing_deg"), 0.0)
+    if abs(bearing) <= 25.0:
+        return "delante"
+    if bearing > 0.0:
+        return "a la izquierda"
+    return "a la derecha"
+
+
+def describe_detection(item: dict[str, Any]) -> str:
+    label = str(item.get("label") or item.get("object_id") or "objeto")
+    distance = _float(item.get("distance_m"), -1.0)
+    distance_text = f", a {distance:.1f} metros" if distance >= 0.0 else ""
+    return f"{label}, {_position_label(item)}{distance_text}"
+
+
+@dataclass(frozen=True)
+class PerceivedObjectResolution:
+    status: str
+    selected: dict[str, Any] | None
+    candidates: tuple[dict[str, Any], ...]
+    reason: str
+
+    @property
+    def resolved(self) -> bool:
+        return self.status == "resolved" and self.selected is not None
+
+
+def resolve_perceived_object(
+    inventory: dict[str, Any] | None,
+    *,
+    text: str,
+    object_class: str,
+    allowed_object_ids: set[str] | None = None,
+) -> PerceivedObjectResolution:
+    if not isinstance(inventory, dict) or not bool(inventory.get("available")):
+        return PerceivedObjectResolution(
+            status="unavailable",
+            selected=None,
+            candidates=(),
+            reason="No hay un inventario perceptivo disponible.",
+        )
+
+    normalized = _normalize(text)
+    raw_detections = inventory.get("detections")
+    if not isinstance(raw_detections, list):
+        raw_detections = []
+    detections = [
+        dict(item)
+        for item in raw_detections
+        if isinstance(item, dict)
+        and str(item.get("object_class") or "") == object_class
+        and bool(item.get("validated", True))
+        and (
+            allowed_object_ids is None
+            or str(item.get("object_id") or "") in allowed_object_ids
+        )
+    ]
+    if not detections:
+        return PerceivedObjectResolution(
+            status="not_found",
+            selected=None,
+            candidates=(),
+            reason=f"No se ha validado ningun objeto de clase {object_class}.",
+        )
+
+    requested_id = next(
+        (
+            str(item.get("object_id"))
+            for item in detections
+            if str(item.get("object_id") or "")
+            and _contains(normalized, _normalize(str(item.get("object_id"))))
+        ),
+        None,
+    )
+    if requested_id:
+        detections = [
+            item for item in detections if str(item.get("object_id")) == requested_id
+        ]
+
+    requested_color = next(
+        (
+            canonical
+            for canonical, aliases in _COLOR_ALIASES.items()
+            if any(_contains(normalized, alias) for alias in aliases)
+        ),
+        None,
+    )
+    if requested_color:
+        detections = [
+            item
+            for item in detections
+            if str(item.get("color") or "").lower() == requested_color
+        ]
+
+    if any(
+        _contains(normalized, phrase)
+        for phrase in ("izquierda", "a mi izquierda", "lado izquierdo")
+    ):
+        detections = [
+            item for item in detections if _float(item.get("bearing_deg"), 0.0) > 5.0
+        ]
+    elif any(
+        _contains(normalized, phrase)
+        for phrase in ("derecha", "a mi derecha", "lado derecho")
+    ):
+        detections = [
+            item for item in detections if _float(item.get("bearing_deg"), 0.0) < -5.0
+        ]
+    elif any(
+        _contains(normalized, phrase)
+        for phrase in ("delante", "frente", "enfrente", "frontal")
+    ):
+        detections = [
+            item
+            for item in detections
+            if abs(_float(item.get("bearing_deg"), 180.0)) <= 45.0
+        ]
+    elif any(
+        _contains(normalized, phrase) for phrase in ("detras", "atras", "parte trasera")
+    ):
+        detections = [
+            item
+            for item in detections
+            if abs(_float(item.get("bearing_deg"), 0.0)) >= 135.0
+        ]
+
+    detections.sort(
+        key=lambda item: (
+            _float(item.get("distance_m"), 999.0),
+            str(item.get("object_id") or ""),
+        )
+    )
+
+    if detections and any(
+        _contains(normalized, phrase)
+        for phrase in ("mas cercana", "mas cercano", "la cercana", "el cercano")
+    ):
+        detections = detections[:1]
+    elif detections and any(
+        _contains(normalized, phrase)
+        for phrase in ("mas lejana", "mas lejano", "la lejana", "el lejano")
+    ):
+        detections = detections[-1:]
+    else:
+        ordinal_index = next(
+            (
+                index
+                for index, aliases in _ORDINALS.items()
+                if any(_contains(normalized, alias) for alias in aliases)
+            ),
+            None,
+        )
+        if ordinal_index is not None:
+            detections = (
+                [detections[ordinal_index]] if ordinal_index < len(detections) else []
+            )
+
+    if len(detections) == 1:
+        selected = detections[0]
+        return PerceivedObjectResolution(
+            status="resolved",
+            selected=selected,
+            candidates=(selected,),
+            reason=f"Instancia resuelta: {describe_detection(selected)}.",
+        )
+    if not detections:
+        return PerceivedObjectResolution(
+            status="not_found",
+            selected=None,
+            candidates=(),
+            reason="No hay ningun objeto que coincida con esa descripcion.",
+        )
+    return PerceivedObjectResolution(
+        status="ambiguous",
+        selected=None,
+        candidates=tuple(detections),
+        reason="Hay varias instancias compatibles; falta una referencia concreta.",
+    )
+
+
+def perception_parameters(item: dict[str, Any]) -> dict[str, Any]:
+    allowed: dict[str, Any] = {
+        "object_id": str(item.get("object_id") or ""),
+        "target_name": str(item.get("object_id") or ""),
+        "object_class": str(item.get("object_class") or "unknown"),
+        "color": str(item.get("color") or ""),
+        "perception_source": str(item.get("source") or "perception_inventory"),
+        "perception_confidence": _float(item.get("confidence"), 0.0),
+        "perception_validated": bool(item.get("validated", False)),
+    }
+    approach_goal = item.get("approach_goal")
+    if isinstance(approach_goal, dict):
+        for key in ("x_m", "y_m", "yaw_deg"):
+            if key in approach_goal:
+                allowed[key] = _float(approach_goal.get(key), 0.0)
+    return allowed

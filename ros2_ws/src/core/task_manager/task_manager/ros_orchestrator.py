@@ -68,6 +68,14 @@ class VoiceOrchestratorNode(
     def _handle_submit_high_level_command(self, request, response):
         source = request.source or "ros_service"
         command = self.parser.parse(request.text, source=source)
+        parameter_overrides = self._safe_parameter_overrides(
+            str(getattr(request, "parameter_overrides_json", "") or "")
+        )
+        if parameter_overrides:
+            command.parameters = {
+                **command.parameters,
+                **parameter_overrides,
+            }
 
         outcome = self.task_manager.handle_command(
             command,
@@ -101,6 +109,40 @@ class VoiceOrchestratorNode(
         response.parameters_json = dump_parameters(command)
         response.message = build_outcome_message(command, outcome)
         return response
+
+    def _safe_parameter_overrides(self, raw_json: str) -> dict[str, object]:
+        if not raw_json:
+            return {}
+        try:
+            payload = json.loads(raw_json)
+        except json.JSONDecodeError:
+            self.get_logger().warning("parameter_overrides_json invalido; se ignora.")
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        allowed_keys = {
+            "object_id",
+            "target_name",
+            "object_class",
+            "color",
+            "perception_source",
+            "perception_confidence",
+            "perception_validated",
+        }
+        filtered = {
+            str(key): value
+            for key, value in payload.items()
+            if str(key) in allowed_keys
+        }
+        if filtered and (
+            not bool(filtered.get("perception_validated"))
+            or not str(filtered.get("object_id") or "").strip()
+        ):
+            self.get_logger().warning(
+                "Override perceptivo descartado: falta object_id validado."
+            )
+            return {}
+        return filtered
 
     def _command_to_msg(self, command: HighLevelCommand) -> HighLevelCommandMsg:
         msg = HighLevelCommandMsg()

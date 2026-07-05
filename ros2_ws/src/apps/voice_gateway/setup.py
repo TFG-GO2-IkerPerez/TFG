@@ -18,6 +18,7 @@ setup(
         "httpx>=0.27,<1.0",
         "intent_parser",
         "task_manager",
+        "perception_bridge",
     ],
     zip_safe=True,
 )

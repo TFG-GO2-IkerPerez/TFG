@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from intent_parser import RuleIntentParser
+from intent_parser.speech_aid import interpret as _speech_aid_interpret
 from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
 
@@ -29,11 +30,25 @@ from .observability import (
     diagnostics_bundle_path,
 )
 from .hri_queue import HriCommandLedger, InvalidTransition
+from .perception_events import (
+    PERCEPTION_HEALTH_TOPIC,
+    PERCEPTION_INVENTORY_TOPIC,
+    PerceptionHealthMonitor,
+    PerceptionHealthStore,
+    PerceptionInventoryMonitor,
+    PerceptionInventoryStore,
+)
+from .perceived_objects import perception_parameters
 from .ros_client import RosOrchestratorClient
 from .runtime_events import (
     BUSY_PHASES,
     RuntimeActionStateMonitor,
     RuntimeActionStateStore,
+)
+from .scan_first import (
+    ScanReviewStore,
+    decision_payload,
+    scan_gate_decision,
 )
 from .tts import TTSService
 
@@ -44,6 +59,13 @@ class TextCommandRequest(BaseModel):
     confirmation_count: int | None = None
     source: str = "text"
     allow_preempt: bool = False
+    parameter_overrides: dict[str, object] | None = None
+
+
+class ScanReviewRequest(BaseModel):
+    scan_coverage_complete: bool
+    operator_accepted: bool
+    reason: str = ""
 
 
 class QueueCancelRequest(BaseModel):
@@ -402,7 +424,10 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     },
     "find_visual_target": {
         "simulation": "objetivo amarillo mock -> Nav2",
-        "lab_safe": "bloqueado; sin YOLO se usan ArUco/carteles",
+        "lab_safe": (
+            "bloqueado como movimiento; YOLO26 y ArUco pueden detectar y "
+            "registrar, pero aun no autorizan aproximacion"
+        ),
         "lab_micro": "habilitable con detector real o ArUco validado",
     },
     "inspect_hazard_zone": {
@@ -1017,7 +1042,10 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
                     "command": "./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_interaction",
                     "mode": "SIMULATION",
                     "safety": "no_hardware",
-                    "purpose": "selector de lab_basic, lab_semantic, lab_obstacles, lab_interaction y lab_stress",
+                    "purpose": (
+                        "selector de lab_basic, lab_semantic, lab_obstacles, "
+                        "lab_interaction, lab_discovery y lab_stress"
+                    ),
                 },
                 {
                     "id": "regenerate_world",
@@ -1541,6 +1569,59 @@ def _runtime_busy_rejection(
     }
 
 
+def _validated_perception_overrides(
+    requested: dict[str, object] | None,
+    inventory: dict[str, object],
+) -> dict[str, object]:
+    if not requested:
+        return {}
+    object_id = str(requested.get("object_id") or "").strip()
+    if not object_id:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "missing_perception_object_id",
+                "reason": "La seleccion perceptiva no contiene object_id.",
+            },
+        )
+    detections = inventory.get("detections")
+    if not isinstance(detections, list):
+        detections = []
+    selected = next(
+        (
+            item
+            for item in detections
+            if isinstance(item, dict) and str(item.get("object_id") or "") == object_id
+        ),
+        None,
+    )
+    if selected is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "stale_perception_target",
+                "reason": (
+                    "El objeto seleccionado ya no existe en el inventario perceptivo. "
+                    "Repite el reconocimiento antes de ejecutar."
+                ),
+                "object_id": object_id,
+            },
+        )
+    if not bool(selected.get("validated")):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "unvalidated_perception_target",
+                "reason": (
+                    "La deteccion no esta validada; no se autoriza movimiento "
+                    "hacia ella."
+                ),
+                "object_id": object_id,
+            },
+        )
+    return perception_parameters(selected)
+
+
 def _runtime_feedback_for_execution(
     execution_payload: dict[str, object]
 ) -> dict[str, object]:
@@ -1966,6 +2047,30 @@ def _load_environment_state() -> dict[str, dict[str, object]]:
                     record[field] = item[field]
             state[name] = record
     return state or default_state
+
+
+def _environment_with_perception(
+    base_state: dict[str, dict[str, object]], perception_inventory: dict[str, object]
+) -> list[dict[str, object]]:
+    merged: dict[str, dict[str, object]] = {
+        key: dict(value) for key, value in base_state.items()
+    }
+    detections = perception_inventory.get("detections", [])
+    if isinstance(detections, list):
+        for item in detections:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or item.get("object_id") or "").strip()
+            if not name:
+                continue
+            record = dict(item)
+            record["name"] = name
+            record.setdefault("label", name)
+            record.setdefault("kind", "perceived_object")
+            record.setdefault("source", "perception_inventory")
+            record.setdefault("validated", False)
+            merged[name] = record
+    return sorted(merged.values(), key=lambda item: str(item.get("name", "")))
 
 
 def _assistant_suggestions(
@@ -2586,6 +2691,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if resolved_settings.use_ros_orchestrator
         else None
     )
+    perception_inventory_store = PerceptionInventoryStore()
+    perception_inventory_monitor = (
+        PerceptionInventoryMonitor(perception_inventory_store)
+        if resolved_settings.use_ros_orchestrator
+        else None
+    )
+    perception_health_store = PerceptionHealthStore()
+    perception_health_monitor = (
+        PerceptionHealthMonitor(perception_health_store)
+        if resolved_settings.use_ros_orchestrator
+        else None
+    )
+    scan_review_store = ScanReviewStore()
     environment_state = _load_environment_state()
     ros_client = (
         RosOrchestratorClient(
@@ -2600,9 +2718,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if runtime_action_monitor is not None:
             runtime_action_monitor.start()
+        if perception_inventory_monitor is not None:
+            perception_inventory_monitor.start()
+        if perception_health_monitor is not None:
+            perception_health_monitor.start()
         try:
             yield
         finally:
+            if perception_health_monitor is not None:
+                perception_health_monitor.stop()
+            if perception_inventory_monitor is not None:
+                perception_inventory_monitor.stop()
             if runtime_action_monitor is not None:
                 runtime_action_monitor.stop()
 
@@ -2626,8 +2752,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.metrics_store = metrics_store
     app.state.tts_service = tts_service
     app.state.runtime_action_store = runtime_action_store
+    app.state.perception_inventory_store = perception_inventory_store
+    app.state.perception_health_store = perception_health_store
+    app.state.scan_review_store = scan_review_store
     app.state.hri_ledger = hri_ledger
     app.state.runtime_action_monitor = runtime_action_monitor
+    app.state.perception_inventory_monitor = perception_inventory_monitor
+    app.state.perception_health_monitor = perception_health_monitor
     app.state.run_id = run_id
     app.state.mode_name = mode_name
     app.state.environment_state = environment_state
@@ -2646,7 +2777,41 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         app.state.assistant_graph,
         parser=parser,
         safety_supervisor=safety_supervisor,
+        perception_inventory_provider=perception_inventory_store.snapshot,
     )
+
+    def current_scan_gate(action: str) -> dict[str, object]:
+        inventory = perception_inventory_store.snapshot()
+        runtime = runtime_action_store.snapshot()
+        runtime_action = str(runtime.get("action") or "")
+        runtime_phase = str(runtime.get("phase") or "")
+        scan_in_progress = (
+            runtime_action == "explore_environment" and runtime_phase in BUSY_PHASES
+        )
+        target_mode = _current_target_mode()
+        review = scan_review_store.snapshot()
+        hardware = target_mode.startswith("HARDWARE")
+        decision = scan_gate_decision(
+            action,
+            inventory=inventory,
+            health=perception_health_store.snapshot(),
+            target_mode=target_mode,
+            scenario=str(
+                inventory.get("scenario") or os.environ.get("TFG_SIM_SCENARIO", "")
+            ),
+            scan_in_progress=scan_in_progress,
+            scan_coverage_complete=(
+                bool(review["scan_coverage_complete"]) if hardware else None
+            ),
+            operator_accepted=(bool(review["operator_accepted"]) if hardware else None),
+            must_rescan=bool(review["must_rescan"]) if hardware else False,
+        )
+        return {
+            **decision_payload(decision),
+            "review": review,
+            "inventory_updated_at": inventory.get("updated_at"),
+            "health": perception_health_store.snapshot(),
+        }
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -2677,6 +2842,18 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "real_motion_enabled": _real_motion_enabled(),
             "tts": tts_service.status().__dict__,
             "runtime_action_state": runtime_action_store.snapshot(),
+            "perception_inventory": {
+                "topic": PERCEPTION_INVENTORY_TOPIC,
+                "available": perception_inventory_store.snapshot().get("available"),
+                "detection_count": perception_inventory_store.snapshot().get(
+                    "detection_count"
+                ),
+                "scan_gate": current_scan_gate("report_status"),
+            },
+            "perception_health": {
+                "topic": PERCEPTION_HEALTH_TOPIC,
+                **perception_health_store.snapshot(),
+            },
         }
 
     @app.get("/api/runtime/action-state")
@@ -2691,6 +2868,45 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "topic": "/tfg/hri/action_state",
             "state": runtime_action_store.snapshot(),
             **monitor_payload,
+        }
+
+    @app.get("/api/perception/inventory")
+    async def perception_inventory() -> dict[str, object]:
+        monitor_payload = {}
+        if perception_inventory_monitor is not None:
+            monitor_payload = {
+                "monitor_available": perception_inventory_monitor.available,
+                "monitor_error": perception_inventory_monitor.error,
+            }
+        return {
+            "topic": PERCEPTION_INVENTORY_TOPIC,
+            "inventory": perception_inventory_store.snapshot(),
+            "health_topic": PERCEPTION_HEALTH_TOPIC,
+            "health": perception_health_store.snapshot(),
+            "scan_gate": current_scan_gate("find_visual_target"),
+            **monitor_payload,
+        }
+
+    @app.post("/api/perception/scan-review")
+    async def perception_scan_review(
+        request: ScanReviewRequest,
+    ) -> dict[str, object]:
+        if not _current_target_mode().startswith("HARDWARE"):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_not_required",
+                    "reason": "La aceptacion manual del barrido solo aplica a hardware.",
+                },
+            )
+        review = scan_review_store.review(
+            scan_coverage_complete=request.scan_coverage_complete,
+            operator_accepted=request.operator_accepted,
+            reason=request.reason,
+        )
+        return {
+            "review": review,
+            "scan_gate": current_scan_gate("find_visual_target"),
         }
 
     @app.get("/api/runtime/events")
@@ -2818,7 +3034,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "HARDWARE_MAPPED_LAB": {
                     "base_motion": "limited by lab geofence and velocity clamp",
                     "navigation": "enabled only with TFG_GO2_REAL_NAV_ENABLE=1 over a measured small lab map",
-                    "vision": "ArUco/OpenCV first; YOLO or advanced perception later",
+                    "vision": "YOLO26 obligatorio para objetos; ArUco/OpenCV complementa calibracion y zonas",
                     "arm": "MoveIt/D1 only with TFG_GO2_REAL_ARM_ENABLE=1 and a stable interface",
                 },
                 "HARDWARE_FULL_LAB": {
@@ -2840,8 +3056,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "semantic_frame_schema_endpoint": "/api/semantic-frame-schema",
             "dynamic_environment": {
                 "status": "enabled",
+                "perception_topic": PERCEPTION_INVENTORY_TOPIC,
                 "read_endpoint": "/api/environment",
                 "update_endpoint": "/api/update-environment",
+                "inventory_endpoint": "/api/perception/inventory",
                 "note": (
                     "Los destinos descubiertos son visibles para HRI; el bloqueo "
                     "estricto de destinos no validados se hara al activar percepcion real."
@@ -3090,6 +3308,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 auto_confirm=True,
                 confirmation_count=2 if request.double_confirm else 1,
                 source=request.source,
+                parameter_overrides=(
+                    dict(snapshot.get("pending_parameter_overrides") or {})
+                    if isinstance(
+                        snapshot.get("pending_parameter_overrides"),
+                        dict,
+                    )
+                    else None
+                ),
             )
         )
         outcome = execution_payload.get("outcome")
@@ -3268,11 +3494,24 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/environment")
     async def environment() -> dict[str, object]:
-        zones = sorted(environment_state.values(), key=lambda item: str(item["name"]))
+        perception_snapshot = perception_inventory_store.snapshot()
+        zones = _environment_with_perception(environment_state, perception_snapshot)
         return {
             "mode": mode_name,
             "known_zones": zones,
             "validated_count": sum(1 for zone in zones if bool(zone.get("validated"))),
+            "perception": {
+                "topic": PERCEPTION_INVENTORY_TOPIC,
+                "available": bool(perception_snapshot.get("available")),
+                "scenario": perception_snapshot.get("scenario"),
+                "mode": perception_snapshot.get("mode"),
+                "updated_at": perception_snapshot.get("updated_at"),
+                "detection_count": perception_snapshot.get("detection_count", 0),
+                "summary": perception_snapshot.get("summary", {}),
+                "requires_real_perception_replacement": bool(
+                    perception_snapshot.get("requires_real_perception_replacement")
+                ),
+            },
         }
 
     @app.post("/api/update-environment")
@@ -3414,15 +3653,94 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             )
         return FileResponse(audio_path)
 
+    def _enforce_scan_first_gate(
+        *,
+        command_id: str,
+        text: str,
+        command,
+        source: str,
+    ) -> None:
+        """Puerta scan-first compartida por TODAS las entradas (texto, voz, grafo).
+
+        Fuente unica de la politica: tanto /api/text-command como /api/audio-command
+        la aplican, de modo que la voz no pueda evitar el barrido 360 (e inventario
+        validado en hardware) antes de actuar sobre objetos. Lanza 409
+        scan_first_blocked cuando la puerta esta activa y no permite la accion.
+        """
+        guard_action = str(_label_value(command.action) or "")
+        if guard_action == "explore_environment" and _current_target_mode().startswith(
+            "HARDWARE"
+        ):
+            scan_review_store.invalidate(
+                "Se ha iniciado un nuevo barrido; requiere revision al terminar."
+            )
+        gate = current_scan_gate(guard_action)
+        if gate.get("enabled") and not gate.get("allowed"):
+            hri_ledger.record(
+                command_id=command_id,
+                text=text,
+                action=guard_action,
+                source=source,
+                state="blocked",
+                reason=str(gate.get("reason") or ""),
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_first_blocked",
+                    "action": guard_action,
+                    **gate,
+                },
+            )
+
+    def _recover_unknown_text(text: str, source: str):
+        """Parsea con el parser cerrado y, si NO entiende, intenta recuperar.
+
+        La parte central del TFG es que el robot nos entienda. Si el parser cerrado
+        devuelve UNKNOWN, la ayuda de voz (fuzzy + mishears tipicos de ASR) propone
+        un comando CANONICO que se RE-PARSEA por el MISMO parser cerrado (la unica
+        autoridad voz->accion; sin LLM). Solo se recupera con alta confianza
+        (decision execute) y si el canonico re-parsea a una accion valida. Devuelve
+        (texto_efectivo, comando): el texto efectivo es el canonico recuperado, para
+        que TODOS los caminos (incluido el orquestador ROS que reparsea el texto)
+        ejecuten lo mismo. El texto original se conserva para trazas/transcripcion.
+        """
+        command = parser.parse(text, source=source)
+        if str(_label_value(command.action) or "") != "unknown":
+            return text, command
+        interpretation = _speech_aid_interpret(text, rule_action="unknown")
+        if interpretation.decision == "execute" and interpretation.canonical_command:
+            recovered = parser.parse(
+                interpretation.canonical_command, source=f"{source}+speech_aid"
+            )
+            if str(_label_value(recovered.action) or "") != "unknown":
+                return interpretation.canonical_command, recovered
+        return text, command
+
     @app.post("/api/text-command")
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
         command_id = build_command_id()
         total_started_at = perf_counter()
         parsing_started_at = perf_counter()
-        command = parser.parse(request.text, source=request.source)
+        effective_text, command = _recover_unknown_text(request.text, request.source)
+        guard_action = str(_label_value(command.action) or "")
+        _enforce_scan_first_gate(
+            command_id=command_id,
+            text=request.text,
+            command=command,
+            source=request.source,
+        )
+        parameter_overrides = _validated_perception_overrides(
+            request.parameter_overrides,
+            perception_inventory_store.snapshot(),
+        )
+        if parameter_overrides:
+            command.parameters = {
+                **command.parameters,
+                **parameter_overrides,
+            }
         parsing_seconds = perf_counter() - parsing_started_at
         if not request.allow_preempt:
-            guard_action = str(_label_value(command.action) or "")
             busy_rejection = _runtime_busy_rejection(
                 runtime_action_store.snapshot(), guard_action
             )
@@ -3533,7 +3851,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             try:
                 execution_started_at = perf_counter()
                 payload = ros_client.submit_text_command(
-                    text=request.text,
+                    # texto efectivo: si se recupero un UNKNOWN, el orquestador ROS
+                    # reparsea el canonico y ejecuta lo mismo que valido el gateway.
+                    text=effective_text,
                     source=request.source,
                     command_id=command_id,
                     auto_confirm=request.auto_confirm,
@@ -3541,6 +3861,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                         auto_confirm=request.auto_confirm,
                         confirmation_count=request.confirmation_count,
                     ),
+                    parameter_overrides=parameter_overrides,
                 )
                 execution_seconds = perf_counter() - execution_started_at
             except RuntimeError as exc:
@@ -3874,11 +4195,25 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             )
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+        # Scan-first tambien por VOZ: parsea el transcript (recuperando UNKNOWN con
+        # la ayuda de voz) para conocer la accion y aplica la MISMA puerta que
+        # texto/grafo ANTES de cualquier despacho. Sin esto una orden hablada sobre
+        # un objeto evitaria el barrido. effective_transcript = canonico recuperado.
+        effective_transcript, audio_command_intent = _recover_unknown_text(
+            transcription.transcript, "audio"
+        )
+        _enforce_scan_first_gate(
+            command_id=command_id,
+            text=transcription.transcript,
+            command=audio_command_intent,
+            source="audio",
+        )
+
         if ros_client is not None:
             try:
                 execution_started_at = perf_counter()
                 payload = ros_client.submit_text_command(
-                    text=transcription.transcript,
+                    text=effective_transcript,
                     source="audio",
                     command_id=command_id,
                     auto_confirm=auto_confirm,
@@ -3955,7 +4290,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             return payload
 
         parsing_started_at = perf_counter()
-        command = parser.parse(transcription.transcript, source="audio")
+        # Camino mock: ejecuta el texto efectivo (canonico recuperado si el parser
+        # cerrado no entendio el transcript), coherente con la puerta y el camino ROS.
+        command = parser.parse(effective_transcript, source="audio")
         parsing_seconds = perf_counter() - parsing_started_at
         execution_started_at = perf_counter()
         outcome = task_manager.handle_command(

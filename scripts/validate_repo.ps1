@@ -7,6 +7,7 @@ $packagePaths = @(
     (Join-Path $repoRoot "ros2_ws\src\core\safety_supervisor"),
     (Join-Path $repoRoot "ros2_ws\src\mocks\mock_hw"),
     (Join-Path $repoRoot "ros2_ws\src\core\task_manager"),
+    (Join-Path $repoRoot "ros2_ws\src\bridges\perception_bridge"),
     (Join-Path $repoRoot "ros2_ws\src\apps\voice_gateway")
 )
 $filesToCompile = Get-ChildItem -Recurse -File -Include *.py (Join-Path $repoRoot "ros2_ws\src"), (Join-Path $repoRoot "tests"), (Join-Path $repoRoot "scripts"), (Join-Path $repoRoot "tools") | Select-Object -ExpandProperty FullName

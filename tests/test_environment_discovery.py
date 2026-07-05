@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+from mock_hw.environment_discovery import (
+    affordances_for_object,
+    build_detection_inventory,
+    discovery_inventory_for_scenario,
+)
+from mock_hw.sim_catalog import DISCOVERY_BASES, scenario_visual_catalog
+
+
+def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+
+    inventory = discovery_inventory_for_scenario("lab_discovery")
+    detections = inventory["detections"]
+
+    assert inventory["mode"] == "semantic_discovery_ground_truth"
+    assert inventory["requires_real_perception_replacement"] is True
+    assert 7 <= len(detections) <= 8
+    assert {item["object_class"] for item in detections} >= {
+        "ball",
+        "bottle",
+        "box",
+        "button",
+        "cup",
+        "person",
+    }
+
+
+def test_discovery_affordances_follow_object_class(monkeypatch) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+    _definition, _stations, interactables, _obstacles = scenario_visual_catalog(
+        "lab_discovery"
+    )
+
+    detections = {
+        item.object_id: item for item in build_detection_inventory(interactables)
+    }
+    by_class = {}
+    for detection in detections.values():
+        by_class.setdefault(detection.object_class, []).append(detection)
+
+    assert all("push_object" in item.affordances for item in by_class["ball"])
+    assert all("grasp_object" in item.affordances for item in by_class["bottle"])
+    assert all("press_button" in item.affordances for item in by_class["button"])
+    assert all("grasp_object" not in item.affordances for item in by_class["box"])
+    assert all("push_object" not in item.affordances for item in by_class["cup"])
+    # Persona: aproximable a distancia social (tiene approach_goal y affordance
+    # "approach"), pero NUNCA contacto (push/grasp/press).
+    assert all(item.approach_goal is not None for item in by_class["person"])
+    assert all("approach" in item.affordances for item in by_class["person"])
+    assert all("push_object" not in item.affordances for item in by_class["person"])
+    assert all("grasp_object" not in item.affordances for item in by_class["person"])
+
+
+def test_extended_discovery_classes_have_conservative_affordances() -> None:
+    # Clases nuevas de descubrimiento. Conservadoras: taza es fragil y persona se
+    # aproxima a distancia social pero nunca expone contacto fisico.
+    extended = {base["object_class"] for base in DISCOVERY_BASES.values()}
+    assert extended == {"cone", "backpack", "chair", "cup", "person"}
+    for object_class in extended - {"person"}:
+        affordances = affordances_for_object(object_class)
+        assert {"approach", "take_snapshot", "inspect_object"} <= set(affordances)
+        assert "push_object" not in affordances
+        assert "press_button" not in affordances
+    assert "hold_if_d1_validated" in affordances_for_object("backpack")
+    assert "hold_if_d1_validated" in affordances_for_object("cup")
+    assert "grasp_object" not in affordances_for_object("backpack")
+    assert "grasp_object" not in affordances_for_object("cone")
+    assert "grasp_object" not in affordances_for_object("chair")
+    person_affordances = affordances_for_object("person")
+    assert person_affordances == (
+        "approach",
+        "conversation",
+        "report_status",
+        "ask_for_permission",
+        "take_snapshot_with_permission",
+    )
+    # Aproximacion si, contacto no.
+    assert "push_object" not in person_affordances
+    assert "grasp_object" not in person_affordances
+    assert "press_button" not in person_affordances
+
+
+def test_discovery_marks_only_same_class_color_duplicates_ambiguous() -> None:
+    interactables = {
+        "ball_a": {
+            "label": "Pelota naranja A",
+            "object_class": "ball",
+            "color_name": "orange",
+            "x_m": 1.0,
+            "y_m": 0.0,
+            "approach_goal": {"x_m": 0.4, "y_m": 0.0, "yaw_deg": 0.0},
+            "risk": "low",
+        },
+        "ball_b": {
+            "label": "Pelota naranja B",
+            "object_class": "ball",
+            "color_name": "orange",
+            "x_m": 0.0,
+            "y_m": 1.0,
+            "approach_goal": {"x_m": 0.0, "y_m": 0.4, "yaw_deg": 90.0},
+            "risk": "low",
+        },
+        "bottle": {
+            "label": "Botella verde",
+            "object_class": "bottle",
+            "color_name": "green",
+            "x_m": -1.0,
+            "y_m": 0.0,
+            "approach_goal": {"x_m": -0.4, "y_m": 0.0, "yaw_deg": 180.0},
+            "risk": "fragile",
+        },
+    }
+
+    detections = {
+        item.object_id: item for item in build_detection_inventory(interactables)
+    }
+
+    assert detections["ball_a"].ambiguous is True
+    assert detections["ball_b"].ambiguous is True
+    assert detections["bottle"].ambiguous is False
+
+
+def test_discovery_count_is_seeded_and_configurable(monkeypatch) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "6")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "6")
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "11")
+    first = discovery_inventory_for_scenario("lab_discovery")
+    second = discovery_inventory_for_scenario("lab_discovery")
+
+    assert len(first["detections"]) == 7
+    assert first == second
+
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "12")
+    third = discovery_inventory_for_scenario("lab_discovery")
+
+    assert len(third["detections"]) == 7
+    assert [item["object_id"] for item in first["detections"]] != [
+        item["object_id"] for item in third["detections"]
+    ] or [item["x_m"] for item in first["detections"]] != [
+        item["x_m"] for item in third["detections"]
+    ]

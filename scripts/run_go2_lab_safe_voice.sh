@@ -32,6 +32,9 @@ Modo:
   pero TFG_GO2_REAL_MOTION_ENABLE=0. Movimiento, brazo y navegacion real quedan
   bloqueados. Solo se permite observabilidad, camara, estado y parada/abort como
   flujo logico sin publicar movimiento real.
+
+  La percepcion real YOLO26 se arranca siempre en HARDWARE_SAFE_LAB. Si faltan
+  ultralytics o los pesos locales, el arranque falla antes de abrir el panel.
 EOF
 }
 
@@ -121,6 +124,7 @@ latest_file="$repo_root/var/go2_lab_safe/latest_path.txt"
 model_cache_dir="$repo_root/var/cache/huggingface"
 mkdir -p "$log_dir" "$model_cache_dir" "$repo_root/var/go2_lab_safe"
 printf '%s\n' "$log_dir" >"$latest_file"
+touch "$log_dir/pids.env"
 
 wait_http_ready() {
   local timeout_seconds="${1:-240}"
@@ -191,6 +195,21 @@ if [[ "$run_probe" == "yes" ]]; then
     }
 fi
 
+echo "[TFG] Arrancando percepcion real YOLO26 (obligatoria en HARDWARE_SAFE_LAB)..."
+TFG_PERCEPTION_LOG_DIR="$log_dir" \
+TFG_PERCEPTION_PID_FILE="$log_dir/pids.env" \
+"$repo_root/scripts/run_yolo26_perception.sh" \
+  --profile HARDWARE_SAFE_LAB \
+  --backend yolo26 \
+  --image-topic "${TFG_PERCEPTION_IMAGE_TOPIC:-/frontvideostream}" \
+  --depth-topic "${TFG_PERCEPTION_DEPTH_TOPIC:-/camera/depth/image_rect_raw}" \
+  --camera-info-topic "${TFG_PERCEPTION_CAMERA_INFO_TOPIC:-/camera/color/camera_info}" \
+  >"$log_dir/yolo26_perception_start.log" 2>&1 || {
+    echo "[ERROR] No se pudo arrancar YOLO26. Revisa $log_dir/yolo26_perception_start.log" >&2
+    echo "[ERROR] Preparacion esperada: ./scripts/prepare_yolo26_perception.sh" >&2
+    exit 4
+  }
+
 profile="voice"
 service="voice-gateway-mock"
 case "$backend" in
@@ -230,7 +249,7 @@ if [[ "$gui" == "yes" ]]; then
   echo "[TFG] Abriendo RViz Go2 observabilidad/camara en segundo proceso..."
   nohup bash -lc "cd '$repo_root'; ./scripts/go2_rviz_observability.sh --interface '$interface'" \
     >"$log_dir/go2_rviz_observability.log" 2>&1 &
-  printf 'GO2_RVIZ_PID=%s\n' "$!" >"$log_dir/pids.env"
+  printf 'GO2_RVIZ_PID=%s\n' "$!" >>"$log_dir/pids.env"
 fi
 
 echo

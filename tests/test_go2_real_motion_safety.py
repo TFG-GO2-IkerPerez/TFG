@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 from task_manager.runtime import UnitreeRealRuntime
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -252,3 +253,71 @@ def test_motion_safety_snapshot_exposes_profile_and_gates(
     assert motion_safety["active_allowlist_profile"] == "micro_lab"
     assert "StopMove" in motion_safety["stop_routing"]
     assert motion_safety["command_set_verify_on_robot"] is True
+
+
+# --------------------------------------------------------------------------- #
+# 5. Escaneo 360 real por segmentos                                           #
+# --------------------------------------------------------------------------- #
+def test_environment_scan_builds_bounded_360_move_envelope(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    runtime = _audit_runtime(monkeypatch, tmp_path)
+
+    result = runtime.execute_environment_scan({})
+
+    assert result["action"] == "explore_environment"
+    assert result["parameters"]["scan_pattern"] == "in_place_360"
+    assert result["parameters"]["bounded"] is True
+    assert result["parameters"]["stop_after"] is True
+    assert result["parameters"]["stop_after_each_segment"] is True
+    assert result["parameters"]["perception_expected"] is True
+    assert result["parameters"]["inventory_topic"] == "/tfg/perception/inventory"
+    # micro_lab tiene 15 grados por tramo: un giro completo requiere 24 segmentos.
+    assert result["parameters"]["segment_count"] == 24
+    assert result["vendor_routing"]["api_name"] == "Move"
+    assert result["vendor_routing"]["capped_velocity"]["vx"] == pytest.approx(0.0)
+    assert result["vendor_routing"]["capped_velocity"]["vy"] == pytest.approx(0.0)
+    assert result["vendor_routing"]["capped_velocity"]["vyaw"] == pytest.approx(0.25)
+
+
+def test_environment_scan_is_used_by_high_level_dispatch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    runtime = _audit_runtime(monkeypatch, tmp_path)
+    command = HighLevelCommand(
+        raw_text="explora el laboratorio",
+        normalized_text="explora el laboratorio",
+        action=CommandAction.EXPLORE_ENVIRONMENT,
+        target=CommandTarget.TASK,
+        parameters={"direction": "cw"},
+    )
+
+    result = runtime.execute(command)
+
+    assert result["action"] == "explore_environment"
+    assert result["parameters"]["scan_pattern"] == "in_place_360"
+    assert result["parameters"]["vyaw"] < 0.0
+
+
+def test_environment_scan_blocked_without_real_motion_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = _audit_runtime(monkeypatch, tmp_path)
+
+    with pytest.raises(RuntimeError, match="Escaneo 360"):
+        runtime.execute_environment_scan({})
+
+
+def test_environment_scan_respects_freshness_gate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
+    runtime = _audit_runtime(
+        monkeypatch, tmp_path, odom_freshness_provider=lambda: None
+    )
+
+    with pytest.raises(RuntimeError, match="odometria"):
+        runtime.execute_environment_scan({})

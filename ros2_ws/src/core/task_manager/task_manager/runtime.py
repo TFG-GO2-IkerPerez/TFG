@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import time
@@ -382,6 +383,90 @@ class UnitreeRealRuntime:
             },
         )
 
+    def execute_environment_scan(
+        self, parameters: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Escaneo 360 acotado para descubrir objetos antes de interactuar.
+
+        En robot real `explore_environment` no debe degradar a un Move generico:
+        representa una rotacion en sitio por segmentos, con parada entre tramos y
+        expectativa explicita de percepcion. El bridge real sigue consumiendo un
+        envelope Sport Mode `Move`, pero recibe suficientes metadatos para ejecutar
+        una secuencia cerrada y frenada, no un giro indefinido.
+        """
+        if not (
+            self.real_motion_enabled
+            or self.real_navigation_enabled
+            or self.real_full_enabled
+        ):
+            raise RuntimeError(
+                "Escaneo 360 Go2 real no habilitado. Usa HARDWARE_MICRO_LAB "
+                "o activa TFG_GO2_REAL_MOTION_ENABLE=1 tras validar zona libre, "
+                "parada fisica y supervision."
+            )
+
+        requested = dict(parameters) if parameters else {}
+        profile_key = self._active_allowlist_profile()
+        profile = self._allowlist_profile(profile_key)
+        caps = profile.get("caps", {}) if isinstance(profile, dict) else {}
+        relative_limits = (
+            profile.get("relative_limits", {}) if isinstance(profile, dict) else {}
+        )
+
+        angular_cap = float(caps.get("angular_rad_s_max", 0.0))
+        turn_limit = float(relative_limits.get("turn_rad_max", 0.0))
+        if angular_cap <= GO2_ZERO_VELOCITY_EPS or turn_limit <= GO2_ZERO_VELOCITY_EPS:
+            raise RuntimeError(
+                f"El perfil '{profile_key}' no permite giro real suficiente para "
+                "un escaneo 360. Solo se permite StopMove."
+            )
+
+        total_yaw_rad = abs(float(requested.get("total_yaw_rad", math.tau)))
+        total_yaw_rad = max(min(total_yaw_rad, math.tau), math.radians(15.0))
+        min_segments = max(1, math.ceil(total_yaw_rad / turn_limit))
+        requested_segments = int(requested.get("segment_count", min_segments))
+        segment_count = min(max(requested_segments, min_segments), 48)
+        segment_yaw_rad = total_yaw_rad / segment_count
+
+        raw_direction = str(requested.get("direction", "ccw")).strip().lower()
+        direction = -1.0 if raw_direction in {"cw", "clockwise", "derecha"} else 1.0
+        raw_speed = abs(float(requested.get("angular_speed_rad_s", angular_cap)))
+        angular_speed = max(min(raw_speed, angular_cap), min(angular_cap, 0.05))
+        dwell_after_segment_s = max(
+            0.0, float(requested.get("dwell_after_segment_s", 0.25))
+        )
+        segment_duration_s = segment_yaw_rad / angular_speed
+        total_duration_s_max = segment_count * (
+            segment_duration_s + dwell_after_segment_s
+        )
+
+        return self._emit_command(
+            category="locomotion",
+            action=CommandAction.EXPLORE_ENVIRONMENT.value,
+            target="base",
+            parameters={
+                "scan_pattern": "in_place_360",
+                "total_yaw_rad": round(direction * total_yaw_rad, 6),
+                "absolute_total_yaw_rad": round(total_yaw_rad, 6),
+                "segment_count": segment_count,
+                "segment_yaw_rad": round(direction * segment_yaw_rad, 6),
+                "angular_speed_rad_s": round(direction * angular_speed, 6),
+                "vx": 0.0,
+                "vy": 0.0,
+                "vyaw": round(direction * angular_speed, 6),
+                "segment_duration_s": round(segment_duration_s, 3),
+                "dwell_after_segment_s": round(dwell_after_segment_s, 3),
+                "total_duration_s_max": round(total_duration_s_max, 3),
+                "bounded": True,
+                "stop_after": True,
+                "stop_after_each_segment": True,
+                "perception_expected": True,
+                "inventory_topic": "/tfg/perception/inventory",
+                "requested": requested,
+                "profile": profile_key,
+            },
+        )
+
     def execute_arm_action(
         self,
         action: str,
@@ -454,6 +539,8 @@ class UnitreeRealRuntime:
             return self.snapshot()
         if command.action == CommandAction.TAKE_SNAPSHOT:
             return self.take_snapshot(str(command.parameters.get("camera", "front")))
+        if command.action == CommandAction.EXPLORE_ENVIRONMENT:
+            return self.execute_environment_scan(command.parameters)
         if command.target.value == "arm" or command.action.value in GO2_ARM_ACTIONS:
             # Path del brazo D1: conserva la accion concreta y sus parametros en el
             # envelope (no se colapsa en set_arm_joint_positions({})). pick_marker_object

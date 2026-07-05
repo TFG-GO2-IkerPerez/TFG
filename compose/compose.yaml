@@ -5,7 +5,8 @@ x-common-env: &common-env
   TFG_COLCON_BUILD_BASE: /opt/tfg_ws/build
   TFG_COLCON_INSTALL_BASE: /opt/tfg_ws/install
   TFG_COLCON_LOG_BASE: /opt/tfg_ws/log
-  PYTHONPATH: /workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/core/safety_supervisor:/workspace/ros2_ws/src/mocks/mock_hw:/workspace/ros2_ws/src/core/task_manager:/workspace/ros2_ws/src/apps/voice_gateway
+  PYTHONPATH: /workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/core/safety_supervisor:/workspace/ros2_ws/src/mocks/mock_hw:/workspace/ros2_ws/src/core/task_manager:/workspace/ros2_ws/src/bridges/perception_bridge:/workspace/ros2_ws/src/apps/voice_gateway
+  TFG_SIM_SCENARIO: ${TFG_SIM_SCENARIO:-lab_semantic}
   RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
   CYCLONEDDS_URI: ${CYCLONEDDS_URI:-}
   ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-}

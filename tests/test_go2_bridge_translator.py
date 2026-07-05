@@ -11,7 +11,9 @@ from go2_bridge.envelope_translator import (
     DryRunBridge,
     EnvelopeTranslator,
     Go2Bridge,
+    ScanStep,
     VendorCommand,
+    plan_scan_segments,
 )
 from task_manager.go2_slam_adapter import Go2SlamAdapter
 from task_manager.runtime import GO2_BRIDGE_TOPIC as RUNTIME_BRIDGE_TOPIC
@@ -88,6 +90,122 @@ def test_bridge_blocks_acrobatics_independently() -> None:
     }
     with pytest.raises(ValueError, match="acrobacia"):
         EnvelopeTranslator().translate(envelope)
+
+
+def _move_envelope(capped: dict, parameters: dict | None = None) -> dict:
+    return {
+        "schema": "tfg.go2.real_command.v1",
+        "topic": GO2_BRIDGE_TOPIC,
+        "category": "locomotion",
+        "vendor_routing": {
+            "api_name": "Move",
+            "api_id": 1008,
+            "is_stop": False,
+            "capped_velocity": capped,
+        },
+        "parameters": parameters or {},
+    }
+
+
+def test_bridge_rejects_overcap_angular_velocity_independently() -> None:
+    # Aunque el envelope venga "firmado" por el runtime con vyaw=5.0, el bridge
+    # aplica su propio techo y lo rechaza fail-closed (defensa en profundidad real).
+    envelope = _move_envelope({"vx": 0.0, "vy": 0.0, "vyaw": 5.0})
+    with pytest.raises(ValueError, match="techo del bridge"):
+        EnvelopeTranslator().translate(envelope)
+
+
+def test_bridge_rejects_overcap_linear_velocity_independently() -> None:
+    envelope = _move_envelope({"vx": 9.0, "vy": 0.0, "vyaw": 0.0})
+    with pytest.raises(ValueError, match="techo del bridge"):
+        EnvelopeTranslator().translate(envelope)
+
+
+def test_bridge_rejects_overcap_scan_angular_speed() -> None:
+    envelope = _move_envelope(
+        {"vx": 0.0, "vy": 0.0, "vyaw": 0.25},
+        parameters={"angular_speed_rad_s": 7.0},
+    )
+    with pytest.raises(ValueError, match="techo del bridge"):
+        EnvelopeTranslator().translate(envelope)
+
+
+def test_bridge_accepts_bounded_scan_envelope(monkeypatch, tmp_path) -> None:
+    # El barrido 360 real del runtime pasa el techo del bridge y conserva su
+    # metadata de segmentos (envelope bien formado, no se rechaza).
+    runtime = _runtime(monkeypatch, tmp_path)
+    envelope = runtime.execute_environment_scan({})
+
+    vc = EnvelopeTranslator().translate(envelope)
+
+    assert vc.transport == "sport_api"
+    assert vc.parameters.get("scan_pattern")
+    assert int(vc.parameters.get("segment_count", 0)) > 0
+    assert abs(float(vc.parameters["vyaw"])) <= 1.5
+
+
+def test_scan_envelope_expands_into_finite_braked_sequence(
+    monkeypatch, tmp_path
+) -> None:
+    # El barrido 360 NO se ejecuta como un giro unico: se expande en una secuencia
+    # FINITA de rotaciones acotadas, cada una seguida de un freno, terminando parado.
+    runtime = _runtime(monkeypatch, tmp_path)
+    envelope = runtime.execute_environment_scan({})
+    segment_count = int(envelope["parameters"]["segment_count"])
+
+    dry = DryRunBridge()
+    sent = Go2Bridge(publisher=dry).handle_scan_envelope(envelope)
+
+    moves = [command for command in sent if not command.is_stop]
+    stops = [command for command in sent if command.is_stop]
+    assert len(moves) == segment_count  # una rotacion acotada por segmento
+    assert len(stops) == segment_count  # un freno por segmento
+    assert sent[-1].is_stop  # termina frenado, nunca giro indefinido
+    assert dry.sent == sent  # se publico exactamente la secuencia planificada
+    assert all(abs(float(c.parameters["vyaw"])) <= 1.5 for c in moves)
+    total_yaw = sum(abs(float(c.parameters["segment_yaw_rad"])) for c in moves)
+    assert total_yaw == pytest.approx(
+        float(envelope["parameters"]["absolute_total_yaw_rad"]), rel=1e-3
+    )
+
+
+def test_handle_envelope_autodetects_scan_and_publishes_sequence(
+    monkeypatch, tmp_path
+) -> None:
+    # El camino normal del nodo (handle_envelope) tambien expande el barrido.
+    runtime = _runtime(monkeypatch, tmp_path)
+    envelope = runtime.execute_environment_scan({})
+    segment_count = int(envelope["parameters"]["segment_count"])
+
+    dry = DryRunBridge()
+    Go2Bridge(publisher=dry).handle_envelope(envelope)
+
+    assert len([c for c in dry.sent if c.is_stop]) == segment_count
+    assert dry.sent[-1].is_stop
+
+
+def test_non_scan_envelope_is_not_expanded(monkeypatch, tmp_path) -> None:
+    runtime = _runtime(monkeypatch, tmp_path)
+    envelope = runtime.execute_locomotion_gait("move_forward", {"vx": 0.1})
+    dry = DryRunBridge()
+    sent = Go2Bridge(publisher=dry).handle_scan_envelope(envelope)
+    assert len(sent) == 1 and len(dry.sent) == 1
+
+
+def test_plan_scan_segments_is_pure_finite_and_braked(monkeypatch, tmp_path) -> None:
+    runtime = _runtime(monkeypatch, tmp_path)
+    envelope = runtime.execute_environment_scan({})
+    vc = EnvelopeTranslator().translate(envelope)
+    segment_count = int(envelope["parameters"]["segment_count"])
+
+    steps = plan_scan_segments(vc)
+
+    assert all(isinstance(step, ScanStep) for step in steps)
+    assert len(steps) == 2 * segment_count
+    assert steps[0].kind == "rotate" and steps[1].kind == "settle"
+    assert steps[-1].command.is_stop  # la secuencia acaba frenada
+    # hold_s no negativo (lo respeta el ejecutor real entre envios).
+    assert all(step.hold_s >= 0.0 for step in steps)
 
 
 def test_dry_run_bridge_records_without_publishing(monkeypatch, tmp_path) -> None:

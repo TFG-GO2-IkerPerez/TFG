@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import math
+import importlib.util
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+try:
+    from .sim_catalog import scenario_visual_catalog
+except ImportError:  # pragma: no cover - CLI/importlib fallback
+    catalog_path = Path(__file__).with_name("sim_catalog.py")
+    spec = importlib.util.spec_from_file_location("tfg_sim_catalog", catalog_path)
+    if spec is None or spec.loader is None:
+        raise
+    sim_catalog = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sim_catalog)
+    scenario_visual_catalog = sim_catalog.scenario_visual_catalog
+
+
+@dataclass(frozen=True)
+class SemanticDetection:
+    object_id: str
+    label: str
+    object_class: str
+    color: str
+    x_m: float
+    y_m: float
+    distance_m: float
+    bearing_deg: float
+    confidence: float
+    approach_goal: dict[str, float] | None
+    risk: str
+    affordances: tuple[str, ...]
+    ambiguous: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+_CLASS_AFFORDANCES: dict[str, tuple[str, ...]] = {
+    "ball": ("approach", "take_snapshot", "inspect_object", "push_object"),
+    "bottle": ("approach", "take_snapshot", "inspect_object", "grasp_object"),
+    "box": ("approach", "take_snapshot", "inspect_object"),
+    "button": ("approach", "take_snapshot", "press_button"),
+    # Clases extra de lab_discovery. La mochila solo anuncia una manipulacion
+    # condicionada: su peso y contenido no se conocen durante el reconocimiento.
+    "cone": ("approach", "take_snapshot", "inspect_object"),
+    "backpack": (
+        "approach",
+        "take_snapshot",
+        "inspect_object",
+        "hold_if_d1_validated",
+    ),
+    "chair": ("approach", "take_snapshot", "inspect_object"),
+    "cup": (
+        "approach",
+        "take_snapshot",
+        "inspect_object",
+        "hold_if_d1_validated",
+    ),
+    "person": (
+        "approach",
+        "conversation",
+        "report_status",
+        "ask_for_permission",
+        "take_snapshot_with_permission",
+    ),
+}
+
+_DEFAULT_AFFORDANCES = ("approach", "take_snapshot", "inspect_object")
+
+
+def normalize_angle_deg(angle: float) -> float:
+    return (angle + 180.0) % 360.0 - 180.0
+
+
+def affordances_for_object(object_class: str) -> tuple[str, ...]:
+    return _CLASS_AFFORDANCES.get(object_class, _DEFAULT_AFFORDANCES)
+
+
+def build_detection_inventory(
+    interactables: dict[str, dict[str, Any]],
+    *,
+    robot_x_m: float = 0.0,
+    robot_y_m: float = 0.0,
+    robot_yaw_deg: float = 0.0,
+    max_range_m: float = 3.4,
+) -> list[SemanticDetection]:
+    """Build a 360-degree semantic inventory from simulated ground truth.
+
+    The output intentionally mirrors what a real detector should provide after a
+    spin-in-place scan: class, color, approximate map pose, range, bearing and
+    affordances. It never authorizes motion by itself; safety still validates
+    approach goals and object actions downstream.
+    """
+
+    class_color_counts: dict[tuple[str, str], int] = {}
+    for item in interactables.values():
+        key = (
+            str(item.get("object_class", "unknown")),
+            str(item.get("color_name", "")),
+        )
+        class_color_counts[key] = class_color_counts.get(key, 0) + 1
+
+    detections: list[SemanticDetection] = []
+    for object_id, item in interactables.items():
+        x_m = float(item["x_m"])
+        y_m = float(item["y_m"])
+        dx = x_m - robot_x_m
+        dy = y_m - robot_y_m
+        distance = math.hypot(dx, dy)
+        if distance > max_range_m:
+            continue
+
+        object_class = str(item.get("object_class", "unknown"))
+        color = str(item.get("color_name", "unknown"))
+        bearing = normalize_angle_deg(math.degrees(math.atan2(dy, dx)) - robot_yaw_deg)
+        confidence = max(0.62, min(0.98, 0.98 - distance * 0.06))
+        approach_raw = item.get("approach_goal")
+        if isinstance(approach_raw, dict):
+            approach_goal: dict[str, float] | None = {
+                "x_m": float(approach_raw.get("x_m", x_m)),
+                "y_m": float(approach_raw.get("y_m", y_m)),
+                "yaw_deg": float(approach_raw.get("yaw_deg", 0.0)),
+            }
+        else:
+            approach_goal = None
+        detections.append(
+            SemanticDetection(
+                object_id=object_id,
+                label=str(item.get("label", object_id)),
+                object_class=object_class,
+                color=color,
+                x_m=x_m,
+                y_m=y_m,
+                distance_m=round(distance, 3),
+                bearing_deg=round(bearing, 1),
+                confidence=round(confidence, 3),
+                approach_goal=approach_goal,
+                risk=str(item.get("risk", "unknown")),
+                affordances=affordances_for_object(object_class),
+                ambiguous=class_color_counts.get((object_class, color), 0) > 1,
+            )
+        )
+
+    detections.sort(key=lambda item: (item.distance_m, item.object_id))
+    return detections
+
+
+def discovery_inventory_for_scenario(scenario: str = "lab_discovery") -> dict[str, Any]:
+    definition, _stations, interactables, _obstacles = scenario_visual_catalog(scenario)
+    detections = build_detection_inventory(interactables)
+    return {
+        "scenario": scenario,
+        "mode": "semantic_discovery_ground_truth",
+        "requires_real_perception_replacement": True,
+        "scenario_definition": definition,
+        "detections": [item.to_dict() for item in detections],
+    }

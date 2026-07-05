@@ -33,7 +33,7 @@ RUN mkdir -p /workspace /workspace/var/voice_gateway_activity /opt/tfg_ws/build 
 USER dev
 WORKDIR /workspace
 
-ENV PYTHONPATH=/workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/core/safety_supervisor:/workspace/ros2_ws/src/mocks/mock_hw:/workspace/ros2_ws/src/core/task_manager:/workspace/ros2_ws/src/apps/voice_gateway
+ENV PYTHONPATH=/workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/core/safety_supervisor:/workspace/ros2_ws/src/mocks/mock_hw:/workspace/ros2_ws/src/core/task_manager:/workspace/ros2_ws/src/bridges/perception_bridge:/workspace/ros2_ws/src/apps/voice_gateway
 
 LABEL org.opencontainers.image.title="robot-app-dev" \
       org.opencontainers.image.source="${SOURCE_REPO_URL}" \

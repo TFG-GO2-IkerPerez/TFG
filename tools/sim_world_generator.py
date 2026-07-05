@@ -175,6 +175,65 @@ class InteractableObjectFactory(WorldElementFactory):
                 color,
                 roll=1.570796,
             )
+        elif object_class == "cone":
+            # Cono de baliza: base cuadrada + cilindros menguantes + banda blanca
+            # reflectante. Geometria minimalista pero inequivocamente un cono.
+            white = (0.95, 0.95, 0.95)
+            self._add_box(link, "base", (0.0, 0.0, 0.02), (0.3, 0.3, 0.04), color)
+            self._add_cylinder(link, "tier_low", (0.0, 0.0, 0.1), 0.125, 0.12, color)
+            self._add_cylinder(link, "band", (0.0, 0.0, 0.185), 0.1, 0.05, white)
+            self._add_cylinder(link, "tier_mid", (0.0, 0.0, 0.245), 0.08, 0.1, color)
+            self._add_cylinder(link, "tip", (0.0, 0.0, 0.33), 0.04, 0.08, color)
+        elif object_class == "backpack":
+            # Mochila portable: cuerpo + bolsillo frontal + tapa + dos tirantes +
+            # asa superior. Reconocible y con colisiones cubiertas por la caja unica.
+            strap = (0.1, 0.1, 0.12)
+            self._add_box(link, "body", (0.0, 0.0, 0.24), (0.3, 0.18, 0.42), color)
+            self._add_box(link, "pocket", (0.0, 0.12, 0.18), (0.24, 0.08, 0.22), color)
+            self._add_box(link, "lid", (0.0, 0.02, 0.45), (0.3, 0.2, 0.06), color)
+            self._add_box(
+                link, "strap_left", (-0.1, -0.11, 0.26), (0.05, 0.04, 0.34), strap
+            )
+            self._add_box(
+                link, "strap_right", (0.1, -0.11, 0.26), (0.05, 0.04, 0.34), strap
+            )
+            self._add_cylinder(
+                link, "handle", (0.0, -0.02, 0.5), 0.03, 0.12, strap, roll=1.570796
+            )
+        elif object_class == "chair":
+            # Silla simple: asiento + respaldo + cuatro patas finas. La colision unica
+            # es conservadora (caja completa), el robot no debe meterse bajo el asiento.
+            leg = (0.28, 0.29, 0.32)
+            self._add_box(link, "seat", (0.0, 0.0, 0.44), (0.4, 0.4, 0.05), color)
+            self._add_box(link, "back", (0.0, -0.175, 0.66), (0.4, 0.05, 0.4), color)
+            for lx, ly, leg_name in (
+                (-0.17, -0.17, "leg_bl"),
+                (0.17, -0.17, "leg_br"),
+                (-0.17, 0.17, "leg_fl"),
+                (0.17, 0.17, "leg_fr"),
+            ):
+                self._add_cylinder(link, leg_name, (lx, ly, 0.21), 0.022, 0.42, leg)
+        elif object_class == "cup":
+            # Taza reconocible: vaso cilindrico, borde superior y asa lateral. El
+            # contacto se trata como fragil en HRI; aqui solo se visualiza y colisiona.
+            rim = (0.96, 0.96, 0.96)
+            handle = (0.7, 0.04, 0.04)
+            self._add_cylinder(link, "body", (0.0, 0.0, 0.095), 0.07, 0.17, color)
+            self._add_cylinder(link, "rim", (0.0, 0.0, 0.185), 0.078, 0.025, rim)
+            self._add_box(
+                link, "handle", (0.095, 0.0, 0.105), (0.04, 0.025, 0.12), handle
+            )
+        elif object_class == "person":
+            # Figura humana abstracta para validar percepcion y politicas sociales.
+            # No representa una meta de aproximacion fisica.
+            skin = (0.92, 0.74, 0.58)
+            dark = (0.05, 0.05, 0.08)
+            self._add_box(link, "torso", (0.0, 0.0, 0.95), (0.34, 0.20, 0.78), color)
+            self._add_sphere(link, "head", (0.0, 0.0, 1.43), 0.13, skin)
+            self._add_cylinder(link, "leg_left", (-0.09, 0.0, 0.43), 0.035, 0.78, dark)
+            self._add_cylinder(link, "leg_right", (0.09, 0.0, 0.43), 0.035, 0.78, dark)
+            self._add_cylinder(link, "arm_left", (-0.23, 0.0, 0.95), 0.028, 0.58, color)
+            self._add_cylinder(link, "arm_right", (0.23, 0.0, 0.95), 0.028, 0.58, color)
         else:
             raise ValueError(f"Unsupported interactable object class: {object_class}")
 
@@ -365,7 +424,8 @@ def build_sdf(*, scenario: str = "lab_semantic") -> ET.ElementTree:
     model = ET.SubElement(sdf, "model", {"name": "tfg_demo_stations"})
     ET.SubElement(model, "static").text = "true"
 
-    BoundaryFactory().append_to(model)
+    if bool(catalog.definition.get("physical_boundary", True)):
+        BoundaryFactory().append_to(model)
     for name, station in catalog.stations.items():
         StationFactory(name, station).append_to(model)
     for name, item in catalog.interactables.items():
@@ -422,8 +482,9 @@ def write_map(
                 wy = min_y + row_bottom * resolution
                 set_occupied(wx, wy)
 
-    for rect in BoundaryFactory().occupancy_rectangles():
-        fill_rect(rect, inflation=0.0)
+    if bool(catalog.definition.get("physical_boundary", True)):
+        for rect in BoundaryFactory().occupancy_rectangles():
+            fill_rect(rect, inflation=0.0)
     for index, obstacle in enumerate(catalog.obstacles, start=1):
         factory = ObstacleFactory(index, obstacle)
         for rect in factory.occupancy_rectangles():

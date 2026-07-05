@@ -10,13 +10,24 @@ from typing import Any, Callable
 from intent_parser import CommandAction, HighLevelCommand, RuleIntentParser
 from safety_supervisor import SafetySupervisor
 
+from .perceived_objects import (
+    PerceivedObjectResolution,
+    describe_detection,
+    perception_parameters,
+    resolve_perceived_object,
+)
+
 
 @dataclass
 class DialogueSession:
     session_id: str
     graph_node: str = "idle"
     target_object: str | None = None
+    target_object_id: str | None = None
     target_descriptor: str | None = None
+    target_perception_confidence: float | None = None
+    pending_parameter_overrides: dict[str, Any] = field(default_factory=dict)
+    pending_ambiguity_object_ids: list[str] = field(default_factory=list)
     last_candidate_action: str | None = None
     last_candidate_command_text: str | None = None
     safety_lock: str | None = None
@@ -45,8 +56,12 @@ class DialogueTurn:
     blocked: bool = False
     reason: str | None = None
     object_class: str | None = None
+    object_id: str | None = None
     object_label: str | None = None
     object_descriptor: str | None = None
+    perception_confidence: float | None = None
+    perception_source: str | None = None
+    ambiguity_candidates: list[dict[str, Any]] = field(default_factory=list)
     object_allowed_actions: list[str] = field(default_factory=list)
     object_blocked_actions: list[str] = field(default_factory=list)
     contingency: str | None = None
@@ -72,8 +87,12 @@ class DialogueTurn:
             "blocked": self.blocked,
             "reason": self.reason,
             "object_class": self.object_class,
+            "object_id": self.object_id,
             "object_label": self.object_label,
             "object_descriptor": self.object_descriptor,
+            "perception_confidence": self.perception_confidence,
+            "perception_source": self.perception_source,
+            "ambiguity_candidates": self.ambiguity_candidates,
             "object_allowed_actions": self.object_allowed_actions,
             "object_blocked_actions": self.object_blocked_actions,
             "contingency": self.contingency,
@@ -113,6 +132,8 @@ class DialogueManager:
         "button": ("boton", "pulsador", "interruptor", "button"),
         "box": ("caja", "paquete", "contenedor", "box"),
         "cone": ("cono", "baliza", "pilon", "cono naranja", "cone", "beacon"),
+        "backpack": ("mochila", "macuto", "backpack"),
+        "chair": ("silla", "asiento", "chair"),
         "tray": ("bandeja", "charola", "tray"),
         "tool": (
             "herramienta",
@@ -164,6 +185,7 @@ class DialogueManager:
         "negra",
         "blanco",
         "blanca",
+        "gris",
     )
     _LONG_RUNNING_ACTIONS = {
         "move_forward",
@@ -195,6 +217,7 @@ class DialogueManager:
         session_idle_timeout_s: float = 900.0,
         max_sessions: int = 64,
         clock: Callable[[], float] | None = None,
+        perception_inventory_provider: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         if session_idle_timeout_s <= 0:
             raise ValueError("session_idle_timeout_s must be positive.")
@@ -206,6 +229,7 @@ class DialogueManager:
         self.session_idle_timeout_s = float(session_idle_timeout_s)
         self.max_sessions = int(max_sessions)
         self._clock = clock or monotonic
+        self._perception_inventory_provider = perception_inventory_provider
         self.sessions: dict[str, DialogueSession] = {}
         self.expired_sessions_total = 0
         self.evicted_sessions_total = 0
@@ -360,7 +384,54 @@ class DialogueManager:
                 self._build_person_permission_turn(session, previous_graph_node)
             )
 
+        if (
+            session.graph_node == "clarifying_object"
+            and session.target_object
+            and not object_class
+        ):
+            perception_resolution = self._resolve_perceived_object(
+                clean_text,
+                session.target_object,
+                allowed_object_ids=set(session.pending_ambiguity_object_ids),
+            )
+            if perception_resolution.status == "ambiguous":
+                return finish(
+                    self._build_perception_clarification_turn(
+                        session,
+                        previous_graph_node,
+                        session.target_object,
+                        perception_resolution,
+                        action_intent=action_intent or session.last_candidate_action,
+                    )
+                )
+            if perception_resolution.resolved:
+                return finish(
+                    self._build_object_turn(
+                        session,
+                        previous_graph_node,
+                        clean_text,
+                        normalized,
+                        session.target_object,
+                        action_intent or session.last_candidate_action,
+                        perceived_object=perception_resolution.selected,
+                    )
+                )
+
         if object_class:
+            perception_resolution = self._resolve_perceived_object(
+                clean_text,
+                object_class,
+            )
+            if perception_resolution.status == "ambiguous":
+                return finish(
+                    self._build_perception_clarification_turn(
+                        session,
+                        previous_graph_node,
+                        object_class,
+                        perception_resolution,
+                        action_intent=action_intent,
+                    )
+                )
             return finish(
                 self._build_object_turn(
                     session,
@@ -369,6 +440,7 @@ class DialogueManager:
                     normalized,
                     object_class,
                     action_intent,
+                    perceived_object=perception_resolution.selected,
                 )
             )
 
@@ -382,6 +454,7 @@ class DialogueManager:
                     str(session.target_object),
                     action_intent,
                     object_descriptor_override=session.target_descriptor,
+                    perceived_object=self._session_perceived_object(session),
                 )
             )
 
@@ -411,7 +484,11 @@ class DialogueManager:
                 "graph_node": "idle",
                 "formal_state": self.formal_state_for("idle"),
                 "target_object": None,
+                "target_object_id": None,
                 "target_descriptor": None,
+                "target_perception_confidence": None,
+                "pending_parameter_overrides": {},
+                "pending_ambiguity_object_ids": [],
                 "safety_lock": None,
                 "last_outcome": None,
                 "last_reason": None,
@@ -429,7 +506,11 @@ class DialogueManager:
             "graph_node": session.graph_node,
             "formal_state": self.formal_state_for(session.graph_node),
             "target_object": session.target_object,
+            "target_object_id": session.target_object_id,
             "target_descriptor": session.target_descriptor,
+            "target_perception_confidence": session.target_perception_confidence,
+            "pending_parameter_overrides": dict(session.pending_parameter_overrides),
+            "pending_ambiguity_object_ids": list(session.pending_ambiguity_object_ids),
             "last_candidate_action": session.last_candidate_action,
             "last_candidate_command_text": session.last_candidate_command_text,
             "safety_lock": session.safety_lock,
@@ -536,6 +617,8 @@ class DialogueManager:
         session.last_reason = reason
         session.last_candidate_action = None
         session.last_candidate_command_text = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
         session.turns += 1
 
         if session.active_task:
@@ -573,6 +656,17 @@ class DialogueManager:
         action = str(runtime_state.get("action") or "")
         extra = runtime_state.get("extra")
         extra_data = extra if isinstance(extra, dict) else {}
+
+        if (
+            action == "explore_environment"
+            and phase in {"completed", "failed", "blocked", "canceled"}
+            and session.graph_node == "clarifying_object"
+        ):
+            # El escaneo 360 puede terminar y sincronizarse mientras el usuario ya
+            # esta resolviendo una ambiguedad ("la segunda"). No debe pisar el
+            # candidato ni la lista de object_id pendientes.
+            self._touch_session(session)
+            return self.snapshot(session_id)
 
         if extra_data.get("guided_route_active"):
             session.guided_route_id = str(extra_data.get("guided_route_id") or "guided")
@@ -615,9 +709,17 @@ class DialogueManager:
                 session.task_history = session.task_history[-10:]
                 session.active_task = None
                 session.last_outcome = phase
-                session.graph_node = (
-                    "task_complete" if phase == "completed" else "blocked_or_unknown"
-                )
+                # No pisar una aclaracion de objeto activa: si el usuario esta
+                # eligiendo ("la segunda"), la finalizacion tardia de CUALQUIER
+                # accion no debe cambiar el nodo y perder la desambiguacion. Antes
+                # solo se cubria explore_environment (guard de arriba); aqui se
+                # generaliza al resto de acciones para cerrar la carrera del todo.
+                if session.graph_node != "clarifying_object":
+                    session.graph_node = (
+                        "task_complete"
+                        if phase == "completed"
+                        else "blocked_or_unknown"
+                    )
         if phase == "awaiting_choice":
             session.graph_node = "object_affordance_menu"
             session.last_outcome = "awaiting_choice"
@@ -833,9 +935,21 @@ class DialogueManager:
             ),
             "target_kind": target_kind,
             "object_class": object_class,
+            "object_id": turn.object_id or session.target_object_id,
             "object_label": turn.object_label or object_profile.get("label"),
             "object_descriptor": turn.object_descriptor or session.target_descriptor,
             "object_color": color,
+            "perception_confidence": (
+                turn.perception_confidence or session.target_perception_confidence
+            ),
+            "perception_source": turn.perception_source,
+            "perception_validated": bool(
+                (turn.command or {})
+                .get("parameters", {})
+                .get("perception_validated", False)
+                if isinstance((turn.command or {}).get("parameters"), dict)
+                else False
+            ),
             "marker_id": marker_id,
             "requested_action": requested_action,
             "command_action": command_action,
@@ -1022,7 +1136,11 @@ class DialogueManager:
         context = self._context("idle")
         session.graph_node = "idle"
         session.target_object = None
+        session.target_object_id = None
         session.target_descriptor = None
+        session.target_perception_confidence = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
         session.last_candidate_action = None
         session.last_candidate_command_text = None
         session.safety_lock = None
@@ -1051,16 +1169,33 @@ class DialogueManager:
         action_intent: str | None,
         *,
         object_descriptor_override: str | None = None,
+        perceived_object: dict[str, Any] | None = None,
     ) -> DialogueTurn:
         object_profile = self._object_profile(object_class)
         allowed_actions = list(object_profile.get("allowed_actions", []))
         blocked_actions = list(object_profile.get("blocked_actions", []))
         object_label = str(object_profile.get("label", object_class))
-        object_descriptor = object_descriptor_override or self._describe_object(
-            object_label, normalized
+        object_descriptor = (
+            describe_detection(perceived_object)
+            if perceived_object
+            else (
+                object_descriptor_override
+                or self._describe_object(object_label, normalized)
+            )
+        )
+        parameter_overrides = (
+            perception_parameters(perceived_object) if perceived_object else {}
         )
         session.target_object = object_class
         session.target_descriptor = object_descriptor
+        session.target_object_id = (
+            str(perceived_object.get("object_id")) if perceived_object else None
+        )
+        session.target_perception_confidence = (
+            float(perceived_object.get("confidence", 0.0)) if perceived_object else None
+        )
+        session.pending_parameter_overrides = dict(parameter_overrides)
+        session.pending_ambiguity_object_ids = []
 
         if action_intent and self._is_action_blocked_for_object(
             action_intent, allowed_actions, blocked_actions
@@ -1068,6 +1203,8 @@ class DialogueManager:
             session.graph_node = "blocked_or_unknown"
             session.last_candidate_action = action_intent
             session.last_candidate_command_text = None
+            session.pending_parameter_overrides = {}
+            session.pending_ambiguity_object_ids = []
             session.last_outcome = "blocked"
             session.last_reason = str(
                 object_profile.get("reason", "accion bloqueada por affordance")
@@ -1087,8 +1224,13 @@ class DialogueManager:
                 blocked=True,
                 reason=session.last_reason,
                 object_class=object_class,
+                object_id=session.target_object_id,
                 object_label=object_label,
                 object_descriptor=object_descriptor,
+                perception_confidence=session.target_perception_confidence,
+                perception_source=(
+                    str(perceived_object.get("source")) if perceived_object else None
+                ),
                 object_allowed_actions=allowed_actions,
                 object_blocked_actions=blocked_actions,
                 suggested_replies=suggestions,
@@ -1098,7 +1240,10 @@ class DialogueManager:
             )
 
         candidate_command_text = self._candidate_command_for_object(
-            object_class, action_intent, normalized
+            object_class,
+            action_intent,
+            normalized,
+            perceived_object=perceived_object,
         )
         candidate_action = action_intent or "object_affordance_menu"
         graph_node = "object_affordance_menu"
@@ -1146,7 +1291,10 @@ class DialogueManager:
             )
 
         command_payload, safety_payload, execution_ready, requires_confirmation = (
-            self._evaluate_candidate_command(candidate_command_text)
+            self._evaluate_candidate_command(
+                candidate_command_text,
+                parameter_overrides=parameter_overrides,
+            )
         )
 
         session.graph_node = graph_node
@@ -1174,8 +1322,13 @@ class DialogueManager:
                 else "No hay primitiva ejecutable validada para esta opcion."
             ),
             object_class=object_class,
+            object_id=session.target_object_id,
             object_label=object_label,
             object_descriptor=object_descriptor,
+            perception_confidence=session.target_perception_confidence,
+            perception_source=(
+                str(perceived_object.get("source")) if perceived_object else None
+            ),
             object_allowed_actions=allowed_actions,
             object_blocked_actions=blocked_actions,
             suggested_replies=suggestions,
@@ -1184,6 +1337,64 @@ class DialogueManager:
             ),
             safety=safety_payload,
             command=command_payload,
+        )
+
+    def _build_perception_clarification_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        object_class: str,
+        resolution: PerceivedObjectResolution,
+        *,
+        action_intent: str | None = None,
+    ) -> DialogueTurn:
+        candidates = [
+            {
+                "object_id": str(item.get("object_id") or ""),
+                "label": str(item.get("label") or item.get("object_id") or "objeto"),
+                "description": describe_detection(item),
+                "color": item.get("color"),
+                "distance_m": item.get("distance_m"),
+                "bearing_deg": item.get("bearing_deg"),
+            }
+            for item in resolution.candidates
+        ]
+        descriptions = "; ".join(
+            f"{index + 1}: {item['description']}"
+            for index, item in enumerate(candidates[:4])
+        )
+        ordinal_replies = ("la primera", "la segunda", "la tercera")
+        suggestions = list(ordinal_replies[: len(candidates[:3])])
+        session.graph_node = "clarifying_object"
+        session.target_object = object_class
+        session.target_object_id = None
+        session.target_descriptor = None
+        session.target_perception_confidence = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = [
+            str(item.get("object_id") or "")
+            for item in resolution.candidates
+            if str(item.get("object_id") or "")
+        ]
+        session.last_candidate_action = action_intent
+        session.last_candidate_command_text = None
+        session.last_outcome = "needs_clarification"
+        session.last_reason = resolution.reason
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=(
+                f"He encontrado varias opciones. {descriptions}. "
+                "Indica color, izquierda o derecha, cercania, o el numero de la opcion."
+            ),
+            blocked=False,
+            reason=resolution.reason,
+            object_class=object_class,
+            ambiguity_candidates=candidates,
+            suggested_replies=suggestions,
+            next_step_options=[],
         )
 
     def _build_cancel_turn(
@@ -1237,6 +1448,8 @@ class DialogueManager:
         session.graph_node = graph_node
         session.last_candidate_action = None
         session.last_candidate_command_text = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
         session.last_outcome = "informative"
         session.last_reason = None
         session.turns += 1
@@ -1373,7 +1586,10 @@ class DialogueManager:
             )
 
         command_payload, safety_payload, execution_ready, requires_confirmation = (
-            self._evaluate_candidate_command(session.last_candidate_command_text)
+            self._evaluate_candidate_command(
+                session.last_candidate_command_text,
+                parameter_overrides=session.pending_parameter_overrides,
+            )
         )
         blocked = bool(safety_payload and safety_payload.get("allowed") is False)
         session.graph_node = (
@@ -1408,7 +1624,13 @@ class DialogueManager:
             blocked=blocked,
             reason=session.last_reason,
             object_class=session.target_object,
+            object_id=session.target_object_id,
             object_descriptor=session.target_descriptor,
+            perception_confidence=session.target_perception_confidence,
+            perception_source=str(
+                session.pending_parameter_overrides.get("perception_source") or ""
+            )
+            or None,
             suggested_replies=suggestions,
             next_step_options=self._next_step_options(
                 session, session.graph_node, suggested_replies=suggestions
@@ -1427,6 +1649,8 @@ class DialogueManager:
             session.graph_node = "blocked_or_unknown"
             session.last_candidate_action = None
             session.last_candidate_command_text = None
+            session.pending_parameter_overrides = {}
+            session.pending_ambiguity_object_ids = []
             session.last_outcome = "blocked"
             session.last_reason = "accion fuera del grafo HRI cerrado"
             session.turns += 1
@@ -1476,6 +1700,8 @@ class DialogueManager:
             str(candidate_action) if candidate_action else None
         )
         session.last_candidate_command_text = raw_text if command_payload else None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
         session.last_outcome = "blocked" if blocked else "candidate_ready"
         session.last_reason = (
             str(safety_payload.get("reason"))
@@ -1611,7 +1837,11 @@ class DialogueManager:
     ) -> DialogueTurn:
         session.graph_node = "object_not_found"
         session.target_object = "unknown"
+        session.target_object_id = None
         session.target_descriptor = "referencia ambigua"
+        session.target_perception_confidence = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
         session.last_candidate_action = action_intent
         session.last_candidate_command_text = None
         session.last_outcome = "needs_clarification"
@@ -1717,7 +1947,11 @@ class DialogueManager:
         safe_actions = [str(item) for item in contingency.get("safe_actions", [])]
         if graph_node == "emergency_stopped":
             session.target_object = None
+            session.target_object_id = None
             session.target_descriptor = None
+            session.target_perception_confidence = None
+            session.pending_parameter_overrides = {}
+            session.pending_ambiguity_object_ids = []
             session.last_candidate_action = None
             session.last_candidate_command_text = None
             session.safety_lock = contingency_id
@@ -1907,11 +2141,19 @@ class DialogueManager:
         return mapping.get(action)
 
     def _evaluate_candidate_command(
-        self, candidate_command_text: str | None
+        self,
+        candidate_command_text: str | None,
+        *,
+        parameter_overrides: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, bool, bool]:
         if not candidate_command_text:
             return None, None, False, False
         command = self.parser.parse(candidate_command_text, source="dialogue_candidate")
+        if parameter_overrides:
+            command.parameters = {
+                **command.parameters,
+                **dict(parameter_overrides),
+            }
         decision = self.safety_supervisor.evaluate(command)
         command_payload = self._dump_model(command)
         safety_payload = self._dump_model(decision)
@@ -1919,9 +2161,63 @@ class DialogueManager:
         requires_confirmation = bool(decision.requires_confirmation)
         return command_payload, safety_payload, execution_ready, requires_confirmation
 
+    def _resolve_perceived_object(
+        self,
+        text: str,
+        object_class: str,
+        *,
+        allowed_object_ids: set[str] | None = None,
+    ) -> PerceivedObjectResolution:
+        if self._perception_inventory_provider is None:
+            return PerceivedObjectResolution(
+                status="unavailable",
+                selected=None,
+                candidates=(),
+                reason="No hay proveedor de inventario perceptivo configurado.",
+            )
+        try:
+            inventory = self._perception_inventory_provider()
+        except Exception:
+            inventory = {}
+        return resolve_perceived_object(
+            inventory,
+            text=text,
+            object_class=object_class,
+            allowed_object_ids=allowed_object_ids,
+        )
+
+    def _session_perceived_object(
+        self,
+        session: DialogueSession,
+    ) -> dict[str, Any] | None:
+        if not session.target_object_id or self._perception_inventory_provider is None:
+            return None
+        try:
+            inventory = self._perception_inventory_provider()
+        except Exception:
+            return None
+        detections = inventory.get("detections") if isinstance(inventory, dict) else []
+        if not isinstance(detections, list):
+            return None
+        for item in detections:
+            if (
+                isinstance(item, dict)
+                and str(item.get("object_id") or "") == session.target_object_id
+            ):
+                return dict(item)
+        return None
+
     def _candidate_command_for_object(
-        self, object_class: str, action_intent: str | None, normalized: str
+        self,
+        object_class: str,
+        action_intent: str | None,
+        normalized: str,
+        *,
+        perceived_object: dict[str, Any] | None = None,
     ) -> str | None:
+        perceived_label = (
+            str(perceived_object.get("label") or "").strip() if perceived_object else ""
+        )
         if action_intent == "photo":
             return "robot, saca una foto"
         if object_class == "marker":
@@ -1933,17 +2229,17 @@ class DialogueManager:
             "push",
             "kick",
         }:
-            target = (
+            target = perceived_label or (
                 "la pelota naranja" if object_class == "ball" else "el objeto blando"
             )
             return f"robot, empuja {target}"
         if object_class in {"bottle", "soft_object"} and action_intent == "hold":
-            target = (
+            target = perceived_label or (
                 "la botella verde" if object_class == "bottle" else "el objeto blando"
             )
             return f"robot, coge {target}"
         if object_class == "button" and action_intent == "press":
-            return "robot, pulsa el boton rojo"
+            return f"robot, pulsa {perceived_label or 'el boton rojo'}"
         if object_class in {
             "ball",
             "soft_object",
@@ -1952,7 +2248,11 @@ class DialogueManager:
             "button",
             "cone",
             "cup",
+            "backpack",
+            "chair",
         } and action_intent in {"approach", "find", "go"}:
+            if perceived_label:
+                return f"robot, busca {perceived_label}"
             # Aproximarse/ir a un objeto fisico: reusar la frase del usuario para que
             # el parser la resuelva a un objetivo visual con las coords REALES del
             # objeto (color+clase). Antes devolvia None -> "habla pero no va".

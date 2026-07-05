@@ -20,10 +20,15 @@ if [[ -f "$latest_file" ]]; then
     if [[ -n "${GO2_RVIZ_PID:-}" ]]; then
       kill "$GO2_RVIZ_PID" >/dev/null 2>&1 || true
     fi
+    if [[ -n "${YOLO26_PERCEPTION_PID:-}" ]]; then
+      kill "$YOLO26_PERCEPTION_PID" >/dev/null 2>&1 || true
+    fi
   fi
 fi
 
 pkill -f "tools/go2_front_camera_bridge.py" >/dev/null 2>&1 || true
 pkill -f "go2_front_video_relay" >/dev/null 2>&1 || true
+pkill -f "perception_bridge.launch.py" >/dev/null 2>&1 || true
+pkill -f "yolo26_perception_node" >/dev/null 2>&1 || true
 
 echo "[PASS] Go2 lab safe voice parado."

@@ -60,8 +60,19 @@ versionados:
 ```
 
 Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
-`lab_interaction` y `lab_stress`. El default estable sigue siendo
+`lab_interaction`, `lab_discovery` y `lab_stress`. El default estable sigue siendo
 `lab_semantic`.
+
+`lab_discovery` representa el uso final de laboratorio abierto: sin paredes
+centrales, con objetos cercanos colocados por semilla y cantidad configurable
+por encima del conjunto obligatorio de discovery.
+Para inspeccionar el inventario antes de lanzar Gazebo:
+
+```bash
+python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 8 --max-objects 8
+TFG_DISCOVERY_SEED=77 TFG_DISCOVERY_MIN_OBJECTS=8 TFG_DISCOVERY_MAX_OBJECTS=8 \
+  ./scripts/run_voice_nav2_demo.sh --backend mock --scenario lab_discovery
+```
 
 ## Centro de Control
 
@@ -83,6 +94,43 @@ hayan quedado en `var/control_center/state.json` y permite generar paquetes de
 evidencia con tests seleccionados mas diagnostico Git/Docker/ROS. Los modos
 reales avanzados se arman desde la UI con confirmaciones explicitas; el modo por
 defecto sigue siendo `HARDWARE_SAFE_LAB`.
+
+## Percepcion YOLO26 real
+
+La captura de dataset es read-only: suscribe camara o copia imagenes locales, no
+publica movimiento ni descarga modelos:
+
+```bash
+./scripts/capture_yolo26_lab_dataset.sh \
+  --session-config config/perception/templates/capture_session.yaml \
+  --output /ruta/capturas/yolo26-lab-run01
+```
+
+La preparacion descarga dependencias/pesos solo de forma explicita. El runtime no
+descarga nada:
+
+```bash
+TFG_ULTRALYTICS_SPEC="ultralytics==<version-validada>" \
+./scripts/prepare_yolo26_perception.sh
+./scripts/export_yolo26_perception.sh \
+  /ruta/best.pt /ruta/evaluation.json /ruta/acceptance.json \
+  .deps/perception/deployment onnx
+```
+
+`prepare_yolo26_perception.sh` deja `perception-env-lock.json` y
+`perception-python.lock.txt`. Usa `--upgrade-deps` solo para abrir una nueva
+comparativa controlada de dependencias.
+
+Para perfiles reales con movimiento, configura el artefacto y su manifiesto:
+
+```bash
+export TFG_YOLO26_WEIGHTS="$PWD/.deps/perception/deployment/yolo26_lab.onnx"
+export TFG_YOLO26_DEPLOYMENT_MANIFEST="$PWD/.deps/perception/deployment/deployment_manifest.json"
+```
+
+`HARDWARE_SAFE_LAB` permite pesos no aceptados exclusivamente para observacion y
+calibracion read-only. Los perfiles `MICRO`, `MAPPED` y `FULL` fallan antes de
+arrancar ROS si falta el manifiesto o el hash no coincide.
 
 ## Regla de layout
 

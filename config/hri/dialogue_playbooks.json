@@ -427,6 +427,64 @@
       ]
     },
     {
+      "id": "backpack_is_observable_not_pushable",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona la mochila azul",
+          "expect": {
+            "object_class": "backpack",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true,
+            "object_allowed_contains": "approach_object"
+          }
+        },
+        {
+          "text": "robot, empuja la mochila",
+          "expect": {
+            "object_class": "backpack",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "object_blocked_contains": "push"
+          }
+        }
+      ]
+    },
+    {
+      "id": "chair_is_rigid_reference_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, acercate a la silla gris",
+          "expect": {
+            "object_class": "chair",
+            "formal_state": "object_reached",
+            "blocked": false,
+            "candidate_action": "approach",
+            "command_action": "find_visual_target",
+            "safety_allowed": true,
+            "object_allowed_contains": "approach_object"
+          }
+        },
+        {
+          "text": "robot, coge la silla",
+          "expect": {
+            "object_class": "chair",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "hold",
+            "command_action": null,
+            "object_blocked_contains": "grasp"
+          }
+        }
+      ]
+    },
+    {
       "id": "tool_contact_is_blocked",
       "profile": "SIMULATION",
       "turns": [

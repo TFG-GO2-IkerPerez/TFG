@@ -190,6 +190,7 @@ el editor grafico de Gazebo:
 | `lab_semantic` | demo principal abierta con estaciones, objetos y rutas guiadas |
 | `lab_obstacles` | pasillos, columnas, esquina ciega y costmaps |
 | `lab_interaction` | botella, pelota, caja, boton y ArUco mock |
+| `lab_discovery` | laboratorio abierto sin paredes fisicas; al menos 7 objetos cercanos generados por semilla y descubiertos por escaneo 360 |
 | `lab_stress` | escenario completo para recovery, geofence y saturacion |
 
 Ejemplo:
@@ -197,7 +198,32 @@ Ejemplo:
 ```bash
 python3 tools/sim_world_generator.py --list-scenarios
 python3 tools/sim_world_generator.py --scenario lab_interaction --sdf /tmp/lab_interaction.sdf --map-dir /tmp/lab_interaction_maps
+python3 tools/preview_lab_discovery_inventory.py --seed 42 --min-objects 8 --max-objects 8
 ```
+
+`lab_discovery` es el perfil que replica el uso previsto en laboratorio real:
+zona libre, sin paredes internas, objetos colocados alrededor del robot y
+descubrimiento inicial mediante giro 360. En simulacion el inventario procede de
+verdad controlada por semilla (`TFG_DISCOVERY_SEED`,
+`TFG_DISCOVERY_MIN_OBJECTS`, `TFG_DISCOVERY_MAX_OBJECTS`); en robot real esa
+misma salida debe sustituirse por fiduciales, YOLO26 y
+distancia validada por lidar/depth, manteniendo el mismo contrato HRI.
+
+El catalogo de objetos identificables de `lab_discovery` incluye pelota,
+botella, caja, boton, cono de baliza, mochila portable, silla, taza y persona.
+Estas clases adicionales viven solo en `lab_discovery` (no se inyectan en los
+escenarios con rutas Nav2 afinadas). Sus affordances son conservadoras:
+aproximarse, fotografiar e inspeccionar cuando existe objetivo seguro; mochila y
+taza solo admiten sujecion con D1 validado; persona es una entidad social y de
+seguridad, no genera `approach_goal`, no habilita contacto y exige permiso antes
+de cualquier captura dirigida. Empujar queda limitado a objetos robustos como la
+pelota y sigue pasando por el supervisor.
+
+Cuando `ROS_LOCALHOST_ONLY=1`, `run_voice_nav2_demo.sh` genera una configuracion
+CycloneDDS local con `MaxAutoParticipantIndex=512` y traduce la ruta para el
+gateway Docker (`/workspace/...`). Esto evita saturacion de participant indexes
+en sesiones con Gazebo, Nav2, RViz2, gateway y varios nodos de mock/percepcion
+en la misma maquina.
 
 Para regenerar mundo y mapa:
 

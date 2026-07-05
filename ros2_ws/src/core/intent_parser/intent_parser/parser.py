@@ -168,7 +168,15 @@ class RuleIntentParser:
     def _parse_status(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        status_words = ("estado", "status", "como estas", "diagnostico", "resume")
+        status_words = (
+            "estado",
+            "status",
+            "como estas",
+            "diagnostico",
+            "resume",
+            "que puedo hacer",
+            "que puedes hacer",
+        )
         if any(self._contains_phrase(normalized, word) for word in status_words):
             return HighLevelCommand(
                 raw_text=raw_text,
@@ -518,6 +526,9 @@ class RuleIntentParser:
             "rojo": "red",
             "roja": "red",
             "red": "red",
+            "gris": "gray",
+            "gray": "gray",
+            "grey": "gray",
         }
         object_aliases = {
             "punto": "target",
@@ -532,6 +543,13 @@ class RuleIntentParser:
             "taza": "cup",
             "caja": "box",
             "boton": "button",
+            "mochila": "backpack",
+            "macuto": "backpack",
+            "silla": "chair",
+            "asiento": "chair",
+            "persona": "person",
+            "humano": "person",
+            "usuario": "person",
         }
         task_words = (
             "busca",
@@ -568,6 +586,10 @@ class RuleIntentParser:
             return None
         if color is None and object_class == "target":
             return None
+        # Una persona SI se puede aproximar (a distancia social de seguridad) y
+        # observar, pero NUNCA empujar/agarrar/pulsar: ese contacto lo bloquea el
+        # SafetySupervisor. La distancia de parada la garantiza el standoff (mayor
+        # para persona) al construir el approach_goal.
         target_name = "_".join(
             item for item in (color, object_class or "target") if item
         )

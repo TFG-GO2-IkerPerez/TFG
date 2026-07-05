@@ -29,6 +29,70 @@
     conocidos a frases cerradas y deja ids abstractos como chips informativos,
 22. pasar a DDS real, robot, `MoveIt` util sobre brazo y percepcion con ArUco real.
 
+## Ruta 100%: entorno aleatorio, pre-reconocimiento y robot real
+
+Estado actual:
+
+- `lab_discovery` ya modela el uso objetivo: laboratorio abierto sin paredes
+  internas, objetos cercanos generados por semilla y reconocimiento 360 antes
+  de interactuar.
+- El adaptador simulado publica `/tfg/perception/detections` y el gateway lo
+  expone como `/api/perception/inventory` y `/api/environment`.
+- El Centro de Control muestra inventario reconocido para que el usuario sepa
+  que puede pedir tras explorar.
+
+Fases incrementales:
+
+1. **Inventario dinamico completo en HRI**:
+   - pasar el inventario percibido al `DialogueManager`;
+   - soportar aclaraciones por color, posicion, cercania e indice;
+   - bloquear ejecucion si hay dos objetos indistinguibles;
+   - pruebas: dos pelotas, dos botellas, objeto desconocido y objeto con baja
+     confianza.
+2. **Affordances sobre instancia descubierta**:
+   - `push_object` sobre pelota descubierta;
+   - `grasp_object` sobre botella descubierta como mock/D1 futuro;
+   - `press_button` sobre boton descubierto;
+   - `take_snapshot` e `inspect` sobre cualquier objeto validado;
+   - las acciones deben usar `object_id` activo, no coordenadas estaticas.
+3. **Percepcion real sustituible**:
+   - crear nodo `perception_yolo26_node`, obligatorio en perfiles hardware;
+   - entrada: imagen RGB y, si existe, depth/lidar;
+   - salida: mismo JSON de `/tfg/perception/detections`;
+   - primer modelo recomendado: YOLO26n; YOLO26s solo si la latencia real lo
+     permite;
+   - ArUco queda para zonas fijas/calibracion/botones, no para pelota.
+4. **Mapa local reconocido del laboratorio real**:
+   - arrancar en zona segura;
+   - giro 360 lento;
+   - registrar objetos, distancia y bearing;
+   - construir geofence local simple del cuadrado libre;
+   - no aceptar navegacion si el objeto no fue validado visualmente y por
+     distancia.
+5. **Navegacion local sin mapa fijo**:
+   - aproximacion por objetivo percibido con margen conservador;
+   - collision monitor y clamp como autoridad;
+   - abort siempre disponible;
+   - registrar rosbag de percepcion, odom, tf, action_state y comandos.
+6. **Robot real progresivo**:
+   - `HARDWARE_SAFE_LAB`: solo lectura, camara, rosbag, parada;
+   - `HARDWARE_MICRO_LAB`: giro/avance muy corto tras gates;
+   - `HARDWARE_MAPPED_LAB`: aproximacion a objeto reconocido dentro del cuadrado;
+   - `HARDWARE_FULL_LAB`: brazo/Go2 completo solo con evidencias presenciales.
+
+Tareas paralelas para Claude/otro agente:
+
+- mejorar primitivas SDF de objetos simples sin introducir meshes externos;
+- preparar `perception_yolo26_node` como paquete de produccion obligatorio para
+  perfiles hardware; el backend fake queda limitado a tests y simulacion;
+- extender el grafo HRI con seleccion de instancia descubierta;
+- ampliar evaluaciones de frases: "la pelota de la izquierda", "la botella mas
+  cercana", "el boton rojo", "ese objeto";
+- crear smokes de ciclo completo: explorar -> detectar -> aclarar -> elegir ->
+  ejecutar affordance -> reportar resultado;
+- documentar el protocolo fisico de laboratorio abierto: medidas, objetos
+  permitidos, operador, parada, zonas prohibidas y rosbag minimo.
+
 ## Bloque tecnico inmediato
 
 - seguir usando Windows para campanas mock, release y bundles,

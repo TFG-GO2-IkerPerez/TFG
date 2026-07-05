@@ -8,6 +8,9 @@ import math
 
 import pytest
 from mock_hw.sim_catalog import (
+    DISCOVERY_BASES,
+    DISCOVERY_DEFAULT_MAX_OBJECTS,
+    DISCOVERY_DEFAULT_MIN_OBJECTS,
     INTERACTABLE_OBJECTS,
     MARKER_GOALS,
     SCENARIOS,
@@ -18,6 +21,7 @@ from mock_hw.sim_catalog import (
 )
 from mock_hw.turtlebot_sim_adapter import RVIZ_LABEL_STYLES, _compact_label
 from mock_hw.turtlebot_sim_adapter import _goal_float
+import sim_world_generator as swg
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RVIZ_PROFILES = (
@@ -62,6 +66,7 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
         "lab_semantic",
         "lab_obstacles",
         "lab_interaction",
+        "lab_discovery",
         "lab_stress",
     }
 
@@ -73,6 +78,12 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
     )
     _, _, _, semantic_obstacles = scenario_visual_catalog("lab_semantic")
     _, _, _, obstacle_course = scenario_visual_catalog("lab_obstacles")
+    (
+        discovery_definition,
+        discovery_stations,
+        discovery_interactables,
+        discovery_obstacles,
+    ) = scenario_visual_catalog("lab_discovery")
 
     assert set(basic_stations) == {"safe_zone", "inspection_station", "checkpoint_32"}
     assert set(basic_interactables) == {"ball_orange", "bottle_green"}
@@ -91,9 +102,117 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
     }
     assert [item["short_label"] for item in semantic_obstacles] == ["RECOVERY"]
     assert len(obstacle_course) == 5
+    assert discovery_definition["physical_boundary"] is False
+    assert set(discovery_stations) == {"safe_zone", "checkpoint_32", "yellow_target"}
+    assert (
+        DISCOVERY_DEFAULT_MIN_OBJECTS
+        <= len(discovery_interactables)
+        <= DISCOVERY_DEFAULT_MAX_OBJECTS
+    )
+    assert {item["object_class"] for item in discovery_interactables.values()} >= {
+        "ball",
+        "bottle",
+        "box",
+        "button",
+    }
+    assert discovery_obstacles == []
 
     with pytest.raises(ValueError, match="Escenario no soportado"):
         scenario_visual_catalog("unknown")
+
+
+def test_lab_discovery_objects_are_seeded_and_inside_geofence(monkeypatch) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "77")
+    _, _, first, _ = scenario_visual_catalog("lab_discovery")
+    _, _, second, _ = scenario_visual_catalog("lab_discovery")
+
+    assert first == second
+    assert DISCOVERY_DEFAULT_MIN_OBJECTS <= len(first) <= DISCOVERY_DEFAULT_MAX_OBJECTS
+    assert {item["object_class"] for item in first.values()} >= {
+        "ball",
+        "bottle",
+        "box",
+        "button",
+    }
+
+    for key, item in first.items():
+        assert item["discovery"]["requires_perception"] is True, key
+        assert point_inside_geofence(float(item["x_m"]), float(item["y_m"])), key
+        # Las personas no exponen approach_goal (no son objetivo fisico). El resto
+        # de objetos si: cuando exista, debe caer dentro del geofence.
+        goal = item.get("approach_goal")
+        if goal:
+            assert point_inside_geofence(float(goal["x_m"]), float(goal["y_m"])), key
+
+
+def test_discovery_factory_renders_extended_object_classes() -> None:
+    # Toda base de descubrimiento debe renderizarse como SDF (visuales con
+    # geometria + material y una colision unica de caja) sin lanzar ValueError.
+    # El catalogo/escena lo mantiene Codex y puede crecer (p.ej. cup, person), por
+    # lo que NO fijamos el set exacto: solo exigimos que incluya las clases que
+    # introduje (Task A) y que cada base sea renderizable.
+    classes = {base["object_class"] for base in DISCOVERY_BASES.values()}
+    assert {"cone", "backpack", "chair"} <= classes
+    for key, base in DISCOVERY_BASES.items():
+        model = ET.Element("model")
+        swg.InteractableObjectFactory(key, dict(base)).append_to(model)
+        link = model.find("link")
+        assert link is not None, key
+        # Colision unica conservadora por objeto (caja).
+        assert link.find("collision/geometry/box") is not None, key
+        visuals = link.findall("visual")
+        assert visuals, key
+        for visual in visuals:
+            assert (
+                visual.find("geometry/box") is not None
+                or (visual.find("geometry/cylinder") is not None)
+                or (visual.find("geometry/sphere") is not None)
+            ), key
+            assert visual.find("material/diffuse") is not None, key
+    # Guarda Task A: mis tres objetos siguen siendo composites identificables.
+    for mine in ("cone_orange", "backpack_blue", "chair_gray"):
+        model = ET.Element("model")
+        swg.InteractableObjectFactory(mine, dict(DISCOVERY_BASES[mine])).append_to(
+            model
+        )
+        assert len(model.find("link").findall("visual")) >= 3, mine
+
+
+def test_discovery_classes_are_isolated_from_legacy_scenarios() -> None:
+    # Las clases nuevas viven SOLO en lab_discovery. Nunca deben entrar en los
+    # escenarios clasicos con rutas Nav2 afinadas (lab_semantic/stress/...).
+    extended = {base["object_class"] for base in DISCOVERY_BASES.values()}
+    assert extended.isdisjoint(
+        {item["object_class"] for item in INTERACTABLE_OBJECTS.values()}
+    )
+    for name in SCENARIOS:
+        if name == "lab_discovery":
+            continue
+        _definition, _stations, interactables, _obstacles = scenario_visual_catalog(
+            name
+        )
+        classes = {item["object_class"] for item in interactables.values()}
+        assert classes.isdisjoint(extended), name
+
+
+def test_lab_discovery_full_sdf_never_raises_for_any_seed(monkeypatch) -> None:
+    # El generador SDF debe soportar cualquier inventario por semilla: si una clase
+    # nueva aparece y la fabrica no la conoce, esto fallaria con ValueError.
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+    known_classes = {item["object_class"] for item in INTERACTABLE_OBJECTS.values()} | {
+        base["object_class"] for base in DISCOVERY_BASES.values()
+    }
+    for seed in range(12):
+        monkeypatch.setenv("TFG_DISCOVERY_SEED", str(seed))
+        tree = swg.build_sdf(scenario="lab_discovery")
+        links = [link.get("name") for link in tree.getroot().iter("link")]
+        assert any(name.startswith("interactable_") for name in links), seed
+        _definition, _stations, interactables, _obstacles = scenario_visual_catalog(
+            "lab_discovery"
+        )
+        for item in interactables.values():
+            assert item["object_class"] in known_classes, item["object_class"]
 
 
 def test_rviz_semantic_labels_are_compact_and_layered() -> None:
@@ -277,3 +396,24 @@ def test_turtlebot_adapter_has_nav_goal_timeout_guard() -> None:
     assert 'declare_parameter("nav_goal_timeout_s"' in ADAPTER_SOURCE
     assert "def _tick_nav_timeout" in ADAPTER_SOURCE
     assert 'nav2_status="timeout"' in ADAPTER_SOURCE
+
+
+def test_turtlebot_adapter_publishes_discovery_inventory_topic() -> None:
+    assert '"/tfg/perception/detections"' in ADAPTER_SOURCE
+    assert "discovery_inventory_for_scenario" in ADAPTER_SOURCE
+    assert 'self.scenario_name == "lab_discovery"' in ADAPTER_SOURCE
+    assert "rotating_discovery_ground_truth" in ADAPTER_SOURCE
+    assert "def _resolve_discovery_object" in ADAPTER_SOURCE
+    assert "Referencia ambigua" in ADAPTER_SOURCE
+    assert "self.visible_interactable_objects" in ADAPTER_SOURCE
+
+
+def test_discovery_inventory_is_published_only_after_full_rotation() -> None:
+    explore_block = ADAPTER_SOURCE.split('elif action == "explore_environment":', 1)[
+        1
+    ].split('elif action == "guided_demo_route":', 1)[0]
+    assert "pending_discovery_scan = True" in explore_block
+    assert "_publish_discovery_inventory()" not in explore_block
+    assert "motion_accumulated_rotation" in ADAPTER_SOURCE
+    assert "Reconocimiento 360 completado" in ADAPTER_SOURCE
+    assert "Primero debo completar el reconocimiento 360" in ADAPTER_SOURCE

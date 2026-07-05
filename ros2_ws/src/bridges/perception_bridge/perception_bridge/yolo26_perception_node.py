@@ -1,0 +1,415 @@
+"""Nodo ROS2 para deteccion YOLO26, localizacion depth+TF y health."""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any
+
+from .backends.mock import MockDetectorBackend
+from .color_classifier import estimate_color_bgr
+from .contracts import (
+    PERCEPTION_INVENTORY_TOPIC,
+    CameraIntrinsics,
+    LocalizedObservation,
+    stand_off_for_class,
+)
+from .health import build_health_snapshot, health_to_json
+from .image_conversion import color_image_to_bgr, depth_image_to_meters
+from .inventory import build_2d_inventory
+from .localization import (
+    build_approach_goal,
+    median_depth_in_bbox,
+    project_pixel_to_camera,
+    quaternion_yaw_deg,
+    rotate_and_translate_point,
+)
+from .readiness import PerceptionInputs
+from .tracking import LocalizedObjectRegistry
+
+PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
+
+try:  # pragma: no cover - depende del host ROS
+    import rclpy
+    from rclpy.duration import Duration
+    from rclpy.node import Node
+    from rclpy.qos import (
+        DurabilityPolicy,
+        QoSProfile,
+        ReliabilityPolicy,
+        qos_profile_sensor_data,
+    )
+    from rclpy.time import Time
+    from sensor_msgs.msg import CameraInfo, Image
+    from std_msgs.msg import String
+    from tf2_ros import Buffer, TransformException, TransformListener
+
+    _ROS_AVAILABLE = True
+except Exception:  # pragma: no cover - sin ROS en Windows/test
+    rclpy = None  # type: ignore[assignment]
+    Node = object  # type: ignore[assignment,misc]
+    CameraInfo = Image = String = Any  # type: ignore[assignment,misc]
+    _ROS_AVAILABLE = False
+
+
+class FrameRateLimiter:
+    def __init__(self, max_fps: float) -> None:
+        if max_fps <= 0.0:
+            raise ValueError("max_fps debe ser > 0.")
+        self._min_period_s = (1.0 / max_fps) * 0.999
+        self._last_time_s: float | None = None
+
+    def should_process(self, now_s: float) -> bool:
+        if self._last_time_s is None or now_s - self._last_time_s >= self._min_period_s:
+            self._last_time_s = now_s
+            return True
+        return False
+
+
+def inventory_qos() -> Any:  # pragma: no cover - requiere rclpy
+    qos = QoSProfile(depth=1)
+    qos.reliability = ReliabilityPolicy.RELIABLE
+    qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+    return qos
+
+
+def _transform_values(
+    transform: Any,
+) -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
+    translation = transform.transform.translation
+    rotation = transform.transform.rotation
+    return (
+        (float(translation.x), float(translation.y), float(translation.z)),
+        (float(rotation.x), float(rotation.y), float(rotation.z), float(rotation.w)),
+    )
+
+
+class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
+    """Publica inventario semantico y readiness sin autorizar movimiento."""
+
+    def __init__(self) -> None:
+        super().__init__("perception_bridge")
+        self._declare_parameters()
+        self.backend_name = str(self.get_parameter("backend").value).lower()
+        self.profile = str(self.get_parameter("deployment_profile").value).upper()
+        self.target_frame = str(self.get_parameter("frames.target").value)
+        self.camera_frame_override = str(self.get_parameter("frames.camera").value)
+        self.base_frame = str(self.get_parameter("frames.base").value)
+        self.depth_aligned = bool(self.get_parameter("depth_aligned_to_color").value)
+        self.stand_off_m = float(self.get_parameter("stand_off_m").value)
+        self.min_confidence = float(
+            self.get_parameter("readiness.min_confidence").value
+        )
+        self.max_frame_age_s = float(
+            self.get_parameter("readiness.max_frame_age_s").value
+        )
+        self.min_fps = float(self.get_parameter("readiness.min_fps").value)
+        self.min_safe_distance_m = float(
+            self.get_parameter("readiness.min_safe_distance_m").value
+        )
+
+        self.backend = self._build_backend()
+        max_fps = float(self.get_parameter("yolo26.max_fps").value)
+        self.rate_limiter = FrameRateLimiter(max_fps)
+        self.registry = LocalizedObjectRegistry(
+            merge_distance_m=float(
+                self.get_parameter("tracking.merge_distance_m").value
+            ),
+            retention_s=float(self.get_parameter("tracking.retention_s").value),
+        )
+        self.latest_depth: Any | None = None
+        self.latest_depth_time_s: float | None = None
+        self.intrinsics: CameraIntrinsics | None = None
+        self.last_frame_time_s: float | None = None
+        self.frame_times: deque[float] = deque(maxlen=max(5, int(max_fps * 2)))
+        self.last_detection_count = 0
+        self.last_max_confidence = 0.0
+        self.last_nearest_distance_m: float | None = None
+        self.detector_alive = True
+        self.tf_valid = False
+        self.last_error: str | None = None
+
+        self.tf_buffer = Buffer(cache_time=Duration(seconds=10.0))
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.inventory_publisher = self.create_publisher(
+            String, PERCEPTION_INVENTORY_TOPIC, inventory_qos()
+        )
+        self.health_publisher = self.create_publisher(
+            String, PERCEPTION_HEALTH_TOPIC, inventory_qos()
+        )
+        self.image_subscription = self.create_subscription(
+            Image,
+            str(self.get_parameter("topics.image").value),
+            self._on_image,
+            qos_profile_sensor_data,
+        )
+        self.depth_subscription = self.create_subscription(
+            Image,
+            str(self.get_parameter("topics.depth").value),
+            self._on_depth,
+            qos_profile_sensor_data,
+        )
+        self.info_subscription = self.create_subscription(
+            CameraInfo,
+            str(self.get_parameter("topics.camera_info").value),
+            self._on_camera_info,
+            qos_profile_sensor_data,
+        )
+        self.health_timer = self.create_timer(0.5, self._publish_health)
+        self.get_logger().info(
+            f"Perception bridge listo: backend={self.backend_name}, profile={self.profile}"
+        )
+
+    def _declare_parameters(self) -> None:
+        defaults = {
+            "backend": "yolo26",
+            "deployment_profile": "HARDWARE_SAFE_LAB",
+            "topics.image": "/frontvideostream",
+            "topics.depth": "/camera/depth/image_rect_raw",
+            "topics.camera_info": "/camera/color/camera_info",
+            "frames.camera": "",
+            "frames.target": "map",
+            "frames.base": "base_link",
+            "depth_aligned_to_color": True,
+            "stand_off_m": 0.55,
+            "yolo26.model": "yolo26n",
+            "yolo26.weights_path": "",
+            "yolo26.device": "cpu",
+            "yolo26.confidence": 0.35,
+            "yolo26.iou": 0.5,
+            "yolo26.max_fps": 10.0,
+            "tracking.merge_distance_m": 0.35,
+            "tracking.retention_s": 300.0,
+            "readiness.max_frame_age_s": 1.5,
+            "readiness.min_fps": 4.0,
+            "readiness.min_confidence": 0.4,
+            "readiness.min_safe_distance_m": 0.35,
+        }
+        for name, value in defaults.items():
+            self.declare_parameter(name, value)
+
+    def _build_backend(self) -> Any:
+        if self.backend_name in {"mock", "fake"}:
+            if self.profile.startswith("HARDWARE"):
+                raise RuntimeError(
+                    "El backend mock no esta permitido en perfiles HARDWARE_*."
+                )
+            return MockDetectorBackend()
+        from .backends.ultralytics_yolo26 import (
+            UltralyticsYolo26Backend,
+            Yolo26Config,
+        )
+
+        config = Yolo26Config(
+            model=str(self.get_parameter("yolo26.model").value),
+            weights_path=str(self.get_parameter("yolo26.weights_path").value) or None,
+            device=str(self.get_parameter("yolo26.device").value),
+            confidence=float(self.get_parameter("yolo26.confidence").value),
+            iou=float(self.get_parameter("yolo26.iou").value),
+            max_fps=float(self.get_parameter("yolo26.max_fps").value),
+        )
+        backend = UltralyticsYolo26Backend(config)
+        backend.load()
+        return backend
+
+    def _now_s(self) -> float:
+        return self.get_clock().now().nanoseconds / 1e9
+
+    @staticmethod
+    def _iso_now() -> str:
+        return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+    def _on_depth(self, msg: Any) -> None:
+        try:
+            self.latest_depth = depth_image_to_meters(msg)
+            self.latest_depth_time_s = self._now_s()
+        except (TypeError, ValueError) as exc:
+            self.latest_depth = None
+            self.last_error = f"depth invalido: {exc}"
+
+    def _on_camera_info(self, msg: Any) -> None:
+        try:
+            self.intrinsics = CameraIntrinsics(
+                fx=float(msg.k[0]),
+                fy=float(msg.k[4]),
+                cx=float(msg.k[2]),
+                cy=float(msg.k[5]),
+                width=int(msg.width),
+                height=int(msg.height),
+            )
+            if not self.intrinsics.is_valid():
+                self.intrinsics = None
+        except (AttributeError, IndexError, TypeError, ValueError):
+            self.intrinsics = None
+
+    def _lookup_transform(self, target: str, source: str) -> Any:
+        return self.tf_buffer.lookup_transform(
+            target, source, Time(), timeout=Duration(seconds=0.15)
+        )
+
+    def _localize(
+        self, detection: Any, camera_frame: str
+    ) -> LocalizedObservation | None:
+        if (
+            not self.depth_aligned
+            or self.latest_depth is None
+            or self.intrinsics is None
+        ):
+            return None
+        depth_m = median_depth_in_bbox(self.latest_depth, detection.bbox)
+        if depth_m is None:
+            return None
+        u, v = detection.bbox.center
+        point_camera = project_pixel_to_camera(u, v, depth_m, self.intrinsics)
+        try:
+            camera_tf = self._lookup_transform(self.target_frame, camera_frame)
+            base_tf = self._lookup_transform(self.target_frame, self.base_frame)
+        except TransformException:
+            self.tf_valid = False
+            return None
+        camera_translation, camera_rotation = _transform_values(camera_tf)
+        base_translation, base_rotation = _transform_values(base_tf)
+        object_x, object_y, _object_z = rotate_and_translate_point(
+            point_camera, camera_translation, camera_rotation
+        )
+        robot_x, robot_y = base_translation[:2]
+        dx, dy = object_x - robot_x, object_y - robot_y
+        distance_m = math.hypot(dx, dy)
+        robot_yaw = quaternion_yaw_deg(base_rotation)
+        bearing = (math.degrees(math.atan2(dy, dx)) - robot_yaw + 180.0) % 360.0 - 180.0
+        self.tf_valid = True
+        # Toda clase (incluida persona) recibe approach_goal: el robot puede
+        # aproximarse, pero el standoff por clase lo detiene a una distancia segura
+        # (mayor para persona). El contacto sigue bloqueado por el SafetySupervisor.
+        approach_goal = build_approach_goal(
+            robot_x,
+            robot_y,
+            object_x,
+            object_y,
+            stand_off_m=max(
+                self.stand_off_m, stand_off_for_class(str(detection.object_class))
+            ),
+        )
+        return LocalizedObservation(
+            detection=detection,
+            x_m=object_x,
+            y_m=object_y,
+            distance_m=distance_m,
+            bearing_deg=bearing,
+            frame_id=self.target_frame,
+            source="yolo26_depth_camera_info_tf",
+            approach_goal=approach_goal,
+        )
+
+    def _on_image(self, msg: Any) -> None:
+        now_s = self._now_s()
+        if not self.rate_limiter.should_process(now_s):
+            return
+        self.last_frame_time_s = now_s
+        self.frame_times.append(now_s)
+        try:
+            image = color_image_to_bgr(msg)
+            detections = self.backend.detect(image)
+            detections = [
+                replace(item, color=estimate_color_bgr(image, item.bbox) or item.color)
+                for item in detections
+            ]
+            self.detector_alive = True
+            self.last_error = None
+        except Exception as exc:
+            self.detector_alive = False
+            self.last_error = f"deteccion fallida: {exc}"
+            self.get_logger().error(self.last_error)
+            return
+
+        camera_frame = self.camera_frame_override or str(msg.header.frame_id)
+        localized = [
+            observation
+            for detection in detections
+            if (observation := self._localize(detection, camera_frame)) is not None
+        ]
+        if localized:
+            objects = self.registry.update(localized, now_s=now_s)
+            inventory = self.registry.inventory(now_s=now_s, updated_at=self._iso_now())
+            distances = [
+                item.distance_m for item in objects if item.distance_m is not None
+            ]
+            self.last_nearest_distance_m = min(distances) if distances else None
+        else:
+            inventory = build_2d_inventory(
+                detections,
+                updated_at=self._iso_now(),
+                source="yolo26_perception_2d",
+            )
+            self.last_nearest_distance_m = None
+        self.last_detection_count = len(detections)
+        self.last_max_confidence = max(
+            (item.confidence for item in detections), default=0.0
+        )
+        out = String()
+        out.data = inventory.to_json()
+        self.inventory_publisher.publish(out)
+
+    def _current_fps(self) -> float:
+        if len(self.frame_times) < 2:
+            return 0.0
+        elapsed = self.frame_times[-1] - self.frame_times[0]
+        return 0.0 if elapsed <= 0.0 else (len(self.frame_times) - 1) / elapsed
+
+    def _publish_health(self) -> None:
+        now_s = self._now_s()
+        age = (
+            None
+            if self.last_frame_time_s is None
+            else max(0.0, now_s - self.last_frame_time_s)
+        )
+        depth_age = (
+            None
+            if self.latest_depth_time_s is None
+            else max(0.0, now_s - self.latest_depth_time_s)
+        )
+        inputs = PerceptionInputs(
+            model_loaded=bool(self.backend.is_ready()),
+            detector_alive=self.detector_alive,
+            last_frame_age_s=age,
+            max_frame_age_s=self.max_frame_age_s,
+            detection_count=self.last_detection_count,
+            fps=self._current_fps(),
+            min_fps=self.min_fps,
+            max_confidence=self.last_max_confidence,
+            min_confidence=self.min_confidence,
+            calibration_valid=self.intrinsics is not None,
+            tf_valid=self.tf_valid,
+            depth_valid=depth_age is not None and depth_age <= self.max_frame_age_s,
+            nearest_distance_m=self.last_nearest_distance_m,
+            min_safe_distance_m=self.min_safe_distance_m,
+        )
+        snapshot = build_health_snapshot(
+            inputs,
+            updated_at=self._iso_now(),
+            backend_name=getattr(self.backend, "name", self.backend_name),
+            profile=self.profile,
+        )
+        if self.last_error:
+            snapshot["last_error"] = self.last_error
+        out = String()
+        out.data = health_to_json(snapshot)
+        self.health_publisher.publish(out)
+
+
+def main(args: Any = None) -> None:  # pragma: no cover - requiere ROS
+    if not _ROS_AVAILABLE:
+        raise RuntimeError("rclpy no esta disponible. Este nodo requiere ROS 2.")
+    rclpy.init(args=args)
+    node = Yolo26PerceptionNode()
+    try:
+        rclpy.spin(node)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

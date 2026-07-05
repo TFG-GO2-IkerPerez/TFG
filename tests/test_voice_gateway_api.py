@@ -344,6 +344,54 @@ def test_text_command_flow(tmp_path: Path) -> None:
     assert activity_payload["items"][0]["durations"]["total_seconds"] >= 0.0
 
 
+def test_text_command_recovers_misheard_unknown_via_speech_aid(tmp_path: Path) -> None:
+    # "aborda" es un mishear de "aborta" que el parser cerrado no entiende; la ayuda
+    # de voz lo recupera (re-parseado por el parser cerrado) y se ejecuta.
+    client = build_test_client(tmp_path)
+    response = client.post(
+        "/api/text-command",
+        json={"text": "aborda a zona segura", "auto_confirm": True, "source": "test"},
+    )
+    assert response.status_code == 200
+    assert response.json()["command"]["action"] == "emergency_abort_to_safe_zone"
+
+
+def test_text_command_recovers_fotografia_to_snapshot(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    response = client.post(
+        "/api/text-command",
+        json={"text": "saca una fotografia", "auto_confirm": True, "source": "test"},
+    )
+    assert response.status_code == 200
+    assert response.json()["command"]["action"] == "take_snapshot"
+
+
+def test_text_command_garbage_stays_unknown_not_invented(tmp_path: Path) -> None:
+    # No se inventa una accion: lo que no se entiende sigue UNKNOWN (sin ejecutar).
+    client = build_test_client(tmp_path)
+    response = client.post(
+        "/api/text-command",
+        json={"text": "ponme un cafe", "auto_confirm": True, "source": "test"},
+    )
+    assert response.status_code == 200
+    assert response.json()["command"]["action"] == "unknown"
+    assert response.json()["outcome"]["accepted"] is False
+
+
+def test_audio_command_recovers_misheard_unknown_via_speech_aid(
+    tmp_path: Path,
+) -> None:
+    # La VOZ es donde mas mishears hay: el mismo recobro aplica en /api/audio-command.
+    client = build_test_client(tmp_path)
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "aborda a zona segura", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+    assert response.status_code == 200
+    assert response.json()["command"]["action"] == "emergency_abort_to_safe_zone"
+
+
 def test_audio_command_requires_confirmation_for_arm(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -784,8 +832,8 @@ def test_hri_contract_audit_reports_complete_playbook_coverage(tmp_path: Path) -
     coverage = payload["playbook_coverage"]
     assert payload["version"] == "2026.05.hri-contract-audit-v2"
     assert payload["ready"] is True
-    assert payload["total_object_classes"] == 16
-    assert coverage["scenario_count"] >= 25
+    assert payload["total_object_classes"] == 18
+    assert coverage["scenario_count"] >= 29
     assert coverage["missing_object_classes"] == []
     assert coverage["missing_contingencies"] == []
     assert all(payload["readiness_checks"].values())
@@ -2111,6 +2159,333 @@ def test_environment_endpoint_loads_generated_interactable_objects(
     expected = {"bottle_green", "ball_orange", "box_blue", "button_red"}
     assert expected.issubset(zones)
     assert {zones[name]["kind"] for name in expected} == {"interactable_object"}
+
+
+def test_perception_inventory_endpoint_defaults_to_empty(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/perception/inventory")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["topic"] == "/tfg/perception/detections"
+    assert payload["inventory"]["available"] is False
+    assert payload["inventory"]["detection_count"] == 0
+
+
+def test_environment_endpoint_merges_perception_inventory(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "requires_real_perception_replacement": True,
+            "detections": [
+                {
+                    "object_id": "discovery_ball_orange_1",
+                    "label": "Pelota naranja descubierta",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "x_m": 1.25,
+                    "y_m": 0.8,
+                    "distance_m": 1.48,
+                    "bearing_deg": 32.0,
+                    "confidence": 0.86,
+                    "approach_goal": {"x_m": 1.25, "y_m": 0.2, "yaw_deg": 90.0},
+                    "affordances": ["approach_object", "take_snapshot", "push_object"],
+                },
+                {
+                    "object_id": "discovery_bottle_green_1",
+                    "label": "Botella verde dudosa",
+                    "object_class": "bottle",
+                    "color": "green",
+                    "x_m": -1.1,
+                    "y_m": 1.0,
+                    "confidence": 0.42,
+                    "ambiguous": True,
+                },
+            ],
+        }
+    )
+
+    response = client.get("/api/environment")
+
+    assert response.status_code == 200
+    payload = response.json()
+    zones = {item["name"]: item for item in payload["known_zones"]}
+    ball = zones["discovery_ball_orange_1"]
+    bottle = zones["discovery_bottle_green_1"]
+    assert ball["kind"] == "perceived_object"
+    assert ball["validated"] is True
+    assert ball["affordances"] == ["approach_object", "take_snapshot", "push_object"]
+    assert bottle["validated"] is False
+    assert bottle["ambiguous"] is True
+    assert payload["perception"]["available"] is True
+    assert payload["perception"]["detection_count"] == 2
+    assert payload["perception"]["summary"]["classes"] == {"ball": 1, "bottle": 1}
+    assert payload["perception"]["requires_real_perception_replacement"] is True
+
+
+def test_perception_inventory_keeps_ambiguous_localized_objects_valid(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "detections": [
+                {
+                    "object_id": "discovery_ball_blue_1",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "x_m": 0.8,
+                    "y_m": 0.4,
+                    "distance_m": 1.2,
+                    "bearing_deg": 35.0,
+                    "confidence": 0.94,
+                    "ambiguous": True,
+                    "approach_goal": {"x_m": 0.8, "y_m": 0.4, "yaw_deg": 20.0},
+                },
+                {
+                    "object_id": "discovery_ball_blue_2",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "x_m": 1.0,
+                    "y_m": -0.5,
+                    "distance_m": 1.5,
+                    "bearing_deg": -42.0,
+                    "confidence": 0.91,
+                    "ambiguous": True,
+                    "approach_goal": {"x_m": 1.0, "y_m": -0.5, "yaw_deg": -25.0},
+                },
+            ],
+        }
+    )
+
+    payload = client.get("/api/perception/inventory").json()["inventory"]
+
+    assert payload["summary"]["ambiguous_count"] == 2
+    assert payload["summary"]["validated_count"] == 2
+    assert all(item["validated"] is True for item in payload["detections"])
+
+
+def test_dialogue_disambiguates_duplicate_objects_and_executes_selected_id(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "perception-disambiguation"
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "source": "semantic_discovery_ground_truth",
+            "detections": [
+                {
+                    "object_id": "discovery_ball_blue_1",
+                    "label": "Pelota azul izquierda",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "distance_m": 1.2,
+                    "bearing_deg": 35.0,
+                    "confidence": 0.94,
+                    "approach_goal": {"x_m": 0.8, "y_m": 0.4, "yaw_deg": 20.0},
+                },
+                {
+                    "object_id": "discovery_ball_blue_2",
+                    "label": "Pelota azul derecha",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "distance_m": 1.5,
+                    "bearing_deg": -42.0,
+                    "confidence": 0.91,
+                    "approach_goal": {"x_m": 1.0, "y_m": -0.5, "yaw_deg": -25.0},
+                },
+                {
+                    "object_id": "discovery_ball_orange_1",
+                    "label": "Pelota naranja cercana",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "distance_m": 0.6,
+                    "bearing_deg": 4.0,
+                    "confidence": 0.96,
+                    "approach_goal": {"x_m": 0.2, "y_m": 0.0, "yaw_deg": 0.0},
+                },
+            ],
+        }
+    )
+
+    ambiguous = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "robot, acercate a la pelota azul",
+            "session_id": session_id,
+        },
+    )
+
+    assert ambiguous.status_code == 200
+    ambiguous_payload = ambiguous.json()
+    assert ambiguous_payload["graph_node"] == "clarifying_object"
+    assert ambiguous_payload["execution_ready"] is False
+    assert len(ambiguous_payload["ambiguity_candidates"]) == 2
+    client.app.state.dialogue_manager.sync_runtime_state(
+        session_id,
+        {
+            "available": True,
+            "action": "explore_environment",
+            "phase": "completed",
+            "message": "Reconocimiento 360 completado.",
+        },
+    )
+
+    selected = client.post(
+        "/api/dialogue-turn",
+        json={"text": "la segunda", "session_id": session_id},
+    )
+
+    assert selected.status_code == 200
+    selected_payload = selected.json()
+    assert selected_payload["object_id"] == "discovery_ball_blue_2"
+    assert selected_payload["execution_ready"] is True
+    assert selected_payload["command"]["parameters"]["object_id"] == (
+        "discovery_ball_blue_2"
+    )
+
+
+def test_dialogue_clarification_survives_late_non_explore_completion(
+    tmp_path: Path,
+) -> None:
+    # Regresion: la carrera no es solo con explore_environment. La finalizacion
+    # tardia de CUALQUIER accion (aqui go_to_pose) entre la pregunta ambigua y
+    # "la segunda" no debe perder la desambiguacion.
+    client = build_test_client(tmp_path)
+    session_id = "perception-disambiguation-race"
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "source": "semantic_discovery_ground_truth",
+            "detections": [
+                {
+                    "object_id": "discovery_ball_blue_1",
+                    "label": "Pelota azul izquierda",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "confidence": 0.94,
+                    "approach_goal": {"x_m": 0.8, "y_m": 0.4, "yaw_deg": 20.0},
+                },
+                {
+                    "object_id": "discovery_ball_blue_2",
+                    "label": "Pelota azul derecha",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "confidence": 0.91,
+                    "approach_goal": {"x_m": 1.0, "y_m": -0.5, "yaw_deg": -25.0},
+                },
+            ],
+        }
+    )
+
+    ambiguous = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, acercate a la pelota azul", "session_id": session_id},
+    )
+    assert ambiguous.status_code == 200
+    assert ambiguous.json()["graph_node"] == "clarifying_object"
+
+    # Una accion NO-explore termina justo ahora (la carrera que antes rompia).
+    client.app.state.dialogue_manager.sync_runtime_state(
+        session_id,
+        {
+            "available": True,
+            "action": "go_to_pose",
+            "phase": "completed",
+            "message": "Navegacion previa completada.",
+        },
+    )
+
+    selected = client.post(
+        "/api/dialogue-turn",
+        json={"text": "la segunda", "session_id": session_id},
+    )
+
+    assert selected.status_code == 200
+    selected_payload = selected.json()
+    assert selected_payload["object_id"] == "discovery_ball_blue_2"
+    assert selected_payload["execution_ready"] is True
+
+    executed = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": selected_payload["candidate_command_text"],
+            "explicit_confirm": True,
+        },
+    )
+
+    assert executed.status_code == 200
+    parameters = executed.json()["execution"]["command"]["parameters"]
+    assert parameters["object_id"] == "discovery_ball_blue_2"
+    assert parameters["target_name"] == "discovery_ball_blue_2"
+    assert parameters["perception_validated"] is True
+
+
+def test_text_command_rejects_stale_perception_override(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, busca la pelota azul",
+            "auto_confirm": True,
+            "parameter_overrides": {
+                "object_id": "object-that-does-not-exist",
+                "perception_validated": True,
+            },
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "stale_perception_target"
+
+
+def test_text_command_accepts_exact_ambiguous_perception_override(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "detections": [
+                {
+                    "object_id": "discovery_ball_blue_2",
+                    "label": "Pelota azul derecha",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "confidence": 0.91,
+                    "validated": True,
+                    "ambiguous": True,
+                    "approach_goal": {"x_m": 1.0, "y_m": -0.5, "yaw_deg": -25.0},
+                }
+            ],
+        }
+    )
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, busca la pelota azul",
+            "auto_confirm": True,
+            "parameter_overrides": {"object_id": "discovery_ball_blue_2"},
+        },
+    )
+
+    assert response.status_code == 200
+    parameters = response.json()["command"]["parameters"]
+    assert parameters["object_id"] == "discovery_ball_blue_2"
+    assert parameters["x_m"] == 1.0
+    assert parameters["y_m"] == -0.5
 
 
 def test_action_contract_examples_are_parseable() -> None:
