@@ -144,6 +144,10 @@ def test_manual_natural_queries_are_dialogue_only() -> None:
         "no se que hacer",
         "que puedo decirte",
         "dime tus opciones",
+        "quiero probar la demo",
+        "guiame por la demo",
+        "empezamos",
+        "por donde empiezo la simulacion",
     ):
         assert f'"{phrase}"' in control_js
     assert "function normalizeCommandText(text)" in control_js

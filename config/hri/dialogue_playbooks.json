@@ -1,5 +1,5 @@
 {
-  "version": "2026.07.hri-dialogue-playbooks-v3",
+  "version": "2026.07.hri-dialogue-playbooks-v4",
   "purpose": "Closed-world HRI conversation playbooks for non-expert laboratory users. These are executable regression scenarios, not prompt examples for a real LLM.",
   "default_profile": "SIMULATION",
   "scenarios": [
@@ -51,6 +51,56 @@
             "blocked": false,
             "command_action": null,
             "suggested_contains": "mira alrededor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo_start_entrypoints",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "quiero probar la demo",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot, explora el laboratorio",
+            "spoken_contains": "probar la demo"
+          }
+        },
+        {
+          "text": "guiame por la demo",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "inicia la ruta guiada de objetos",
+            "spoken_contains": "ruta guiada"
+          }
+        },
+        {
+          "text": "empezamos",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "haz la demo guiada de capacidades",
+            "spoken_contains": "no ejecutare movimiento"
+          }
+        },
+        {
+          "text": "por donde empiezo la simulacion",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot para",
+            "spoken_contains": "elige una orden concreta"
           }
         }
       ]

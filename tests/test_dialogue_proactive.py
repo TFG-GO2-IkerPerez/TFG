@@ -57,6 +57,12 @@ HELP_TRIGGERS = [
     "no se que hacer",
     "ayudame a empezar",
 ]
+DEMO_START_TRIGGERS = [
+    "quiero probar la demo",
+    "guiame por la demo",
+    "empezamos",
+    "por donde empiezo la simulacion",
+]
 
 
 @pytest.mark.parametrize("phrase", NEW_TRIGGERS)
@@ -80,6 +86,19 @@ def test_help_phrasings_get_capabilities_without_command(
     assert payload["graph_node"] == "free_conversation", phrase
     assert payload["command"] is None, phrase
     assert "mira alrededor" in payload["suggested_replies"], phrase
+
+
+@pytest.mark.parametrize("phrase", DEMO_START_TRIGGERS)
+def test_demo_start_phrasings_get_guided_entrypoints_without_command(
+    phrase: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+    payload = _dialogue(client, phrase, f"demo-start-{phrase.replace(' ', '-')}")
+    assert payload["blocked"] is False, phrase
+    assert payload["graph_node"] == "goal_selection", phrase
+    assert payload["command"] is None, phrase
+    assert "robot, explora el laboratorio" in payload["suggested_replies"], phrase
+    assert "inicia la ruta guiada de objetos" in payload["suggested_replies"], phrase
 
 
 def _executable_suggestions(payload: dict) -> list[str]:

@@ -123,11 +123,12 @@ def assert_expectations(payload: dict[str, Any], expect: dict[str, Any]) -> None
 
 def test_dialogue_playbooks_are_well_formed() -> None:
     playbooks = load_playbooks()
-    assert playbooks["version"] == "2026.07.hri-dialogue-playbooks-v3"
+    assert playbooks["version"] == "2026.07.hri-dialogue-playbooks-v4"
     scenario_ids = {scenario["id"] for scenario in playbooks["scenarios"]}
     assert {
         "capabilities_intro",
         "help_non_expert_entrypoints",
+        "demo_start_entrypoints",
         "bottle_safe_context",
         "ball_soft_push_candidate",
         "marker_reference_safe",

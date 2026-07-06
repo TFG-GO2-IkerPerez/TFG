@@ -62,8 +62,30 @@ CAPABILITY_HELP_PHRASES = (
     "tus opciones",
     "opciones",
 )
+DEMO_GUIDANCE_PHRASES = (
+    "quiero probar la demo",
+    "quiero hacer una demo",
+    "quiero ver una demo",
+    "probar la demo",
+    "hacer una demo",
+    "hazme una demo",
+    "ensename una demo",
+    "guiame por la demo",
+    "guia la demo",
+    "modo demo",
+    "arranca la demo",
+    "arrancar la demo",
+    "empezamos",
+    "vamos a empezar",
+    "primer paso",
+    "que hago primero",
+    "por donde empiezo la simulacion",
+    "por donde empezamos",
+)
 DIALOGUE_ONLY_TEXT_FRAGMENTS = tuple(
-    dict.fromkeys((*INVENTORY_REPORT_PHRASES, *CAPABILITY_HELP_PHRASES))
+    dict.fromkeys(
+        (*INVENTORY_REPORT_PHRASES, *CAPABILITY_HELP_PHRASES, *DEMO_GUIDANCE_PHRASES)
+    )
 )
 BACKEND_CONTRACT = {
     "contract": "semantic_interpreter_candidate_only",
@@ -290,11 +312,12 @@ class SemanticInterpreter:
     ) -> dict[str, Any]:
         inventory_report = is_inventory_report_text(raw_text)
         capability_help = is_capability_help_text(raw_text)
+        demo_guidance = is_demo_guidance_text(raw_text)
         if inventory_report:
             intent, requested_action = "report_inventory", "report"
             action = "report_status"
             parser_action = action
-        elif capability_help:
+        elif capability_help or demo_guidance:
             intent, requested_action = "ask_capabilities", "report"
             action = "report_status"
             parser_action = action
@@ -304,7 +327,7 @@ class SemanticInterpreter:
         ambiguity = "none" if intent != "unknown" else "insufficient_context"
         object_payload = (
             None
-            if inventory_report or capability_help
+            if inventory_report or capability_help or demo_guidance
             else self._object_payload(raw_text, parameters, speech)
         )
         clarification = None
@@ -446,6 +469,11 @@ def is_capability_help_text(text: str) -> bool:
     return any(
         normalize_text(phrase) in normalized for phrase in CAPABILITY_HELP_PHRASES
     )
+
+
+def is_demo_guidance_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(normalize_text(phrase) in normalized for phrase in DEMO_GUIDANCE_PHRASES)
 
 
 def normalize_color(value: Any) -> str | None:

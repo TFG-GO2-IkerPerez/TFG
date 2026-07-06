@@ -318,6 +318,9 @@ class DialogueManager:
                 self._build_inventory_summary_turn(session, previous_graph_node)
             )
 
+        if self._is_demo_start_request(normalized):
+            return finish(self._build_demo_start_turn(session, previous_graph_node))
+
         if self._is_capability_request(normalized):
             return finish(self._build_capability_turn(session, previous_graph_node))
 
@@ -477,6 +480,9 @@ class DialogueManager:
                     clean_text,
                 )
             )
+
+        if self._is_demo_start_request(normalized):
+            return finish(self._build_demo_start_turn(session, previous_graph_node))
 
         if self._is_recommendation_request(normalized):
             return finish(self._build_recommendation_turn(session, previous_graph_node))
@@ -1594,6 +1600,51 @@ class DialogueManager:
                 "robot, captura camara externa",
                 "robot, inspecciona el cono naranja",
                 "robot, inspecciona el marcador 23",
+                "robot para",
+            ],
+        )
+
+    def _build_demo_start_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        profile = self._deployment_profile()
+        if profile == "SIMULATION":
+            return self._build_conversation_turn(
+                session,
+                previous_graph_node,
+                graph_node="goal_selection",
+                spoken_response=(
+                    "Para probar la demo de forma ordenada, primero mira alrededor o "
+                    "lanza el reconocimiento del laboratorio. Despues puedes iniciar la "
+                    "ruta guiada de objetos o la demo guiada de capacidades. No ejecutare "
+                    "movimiento por una frase ambigua: elige una orden concreta y podras "
+                    "pararme con robot para."
+                ),
+                suggestions=[
+                    "mira alrededor",
+                    "robot, explora el laboratorio",
+                    "inicia la ruta guiada de objetos",
+                    "haz la demo guiada de capacidades",
+                    "robot, estado",
+                    "robot para",
+                ],
+            )
+
+        return self._build_conversation_turn(
+            session,
+            previous_graph_node,
+            graph_node="goal_selection",
+            spoken_response=(
+                "En robot real la demo empieza en modo seguro: estado, camara, foto, "
+                "inventario si hay percepcion y prueba de parada. El movimiento real "
+                "sigue bloqueado salvo perfil autorizado, checklist verde y confirmacion "
+                "humana."
+            ),
+            suggestions=[
+                "robot, estado",
+                "robot, saca una foto",
+                "robot, captura camara externa",
+                "robot, inspecciona el cono naranja",
                 "robot para",
             ],
         )
@@ -2780,6 +2831,31 @@ class DialogueManager:
                 "no se que pedir",
                 "no se que hacer",
                 "que puedo pedirte",
+            )
+        )
+
+    def _is_demo_start_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "quiero probar la demo",
+                "quiero hacer una demo",
+                "quiero ver una demo",
+                "probar la demo",
+                "hacer una demo",
+                "hazme una demo",
+                "ensename una demo",
+                "guiame por la demo",
+                "guia la demo",
+                "modo demo",
+                "arranca la demo",
+                "arrancar la demo",
+                "empezamos",
+                "vamos a empezar",
+                "primer paso",
+                "que hago primero",
+                "por donde empiezo la simulacion",
+                "por donde empezamos",
             )
         )
 

@@ -751,6 +751,10 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
         "no se que hacer",
         "que puedo decirte",
         "dime tus opciones",
+        "quiero probar la demo",
+        "guiame por la demo",
+        "empezamos",
+        "por donde empiezo la simulacion",
     } <= set(payload["backend_contract"]["dialogue_only_text_fragments"])
     assert payload["backend_contract"]["forbidden_capabilities"] == [
         "publish_ros",
@@ -1033,6 +1037,33 @@ def test_semantic_interpret_help_phrases_are_read_only_capability_requests(
         assert candidate["constraints"]["needs_motion"] is False
         assert candidate["constraints"]["needs_contact"] is False
         assert candidate["reparse_hint"]["canonical_text"] == "robot, estado"
+        assert candidate["safety"]["may_publish_ros"] is False
+        assert candidate["safety"]["may_call_task_manager"] is False
+
+
+def test_semantic_interpret_demo_start_phrases_are_read_only_guidance(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    for phrase in (
+        "quiero probar la demo",
+        "guiame por la demo",
+        "empezamos",
+        "por donde empiezo la simulacion",
+    ):
+        response = client.post("/api/semantic-interpret", json={"text": phrase})
+
+        assert response.status_code == 200
+        payload = response.json()
+        candidate = payload["candidate"]
+        assert payload["validation"]["schema_status"] == "ok"
+        assert payload["execution"]["executed"] is False
+        assert candidate["intent"] == "ask_capabilities"
+        assert candidate["requested_action"] == "report"
+        assert candidate["object"] is None
+        assert candidate["constraints"]["read_only"] is True
+        assert candidate["constraints"]["needs_motion"] is False
         assert candidate["safety"]["may_publish_ros"] is False
         assert candidate["safety"]["may_call_task_manager"] is False
 
@@ -1522,12 +1553,13 @@ def test_dialogue_playbooks_endpoint_exposes_executable_conversations(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.07.hri-dialogue-playbooks-v3"
+    assert payload["version"] == "2026.07.hri-dialogue-playbooks-v4"
     assert payload["current"]["deployment_profile"] == "SIMULATION"
     scenario_ids = {item["id"] for item in payload["scenarios"]}
     assert {
         "button_press_demo",
         "help_non_expert_entrypoints",
+        "demo_start_entrypoints",
         "bottle_grasp_candidate",
         "guided_objects_route",
         "box_pick_is_blocked",
@@ -1667,6 +1699,30 @@ def test_dialogue_turn_recommends_safe_starter_tasks(tmp_path: Path) -> None:
     assert "robot, estado" in payload["suggested_replies"]
     assert "robot, busca el cubo blando" in payload["suggested_replies"]
     assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
+
+
+def test_dialogue_turn_guides_demo_start_without_executing(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    for phrase in (
+        "quiero probar la demo",
+        "guiame por la demo",
+        "empezamos",
+        "por donde empiezo la simulacion",
+    ):
+        response = client.post(
+            "/api/dialogue-turn",
+            json={"text": phrase, "session_id": f"demo-start-{phrase}"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["graph_node"] == "goal_selection"
+        assert payload["blocked"] is False
+        assert payload["command"] is None
+        assert "probar la demo" in payload["spoken_response"].lower()
+        assert "robot, explora el laboratorio" in payload["suggested_replies"]
+        assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
 
 
 def test_dialogue_turn_recommends_hardware_safe_read_only_tasks(
