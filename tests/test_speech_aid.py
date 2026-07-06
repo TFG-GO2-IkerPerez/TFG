@@ -215,6 +215,9 @@ def test_colloquial_corpus_is_understood_or_confirmed_not_dropped() -> None:
         ("echa un vistazo", "explore_environment"),
         ("que puedes hacer ahora", "report_status"),
         ("dime tus opciones", "report_status"),
+        ("ayuda", "report_status"),
+        ("no se que hacer", "report_status"),
+        ("que puedo decirte", "report_status"),
         ("mirame la botella verde", "take_snapshot"),
     ]
     for text, expected in corpus:

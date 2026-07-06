@@ -14,7 +14,7 @@ EVALUATOR_PATH = REPO_ROOT / "tools/evaluate_hri_utterances.py"
 
 def test_non_expert_utterance_corpus_is_well_formed() -> None:
     corpus = json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
-    assert corpus["version"] == "2026.06.non-expert-utterance-corpus-v2"
+    assert corpus["version"] == "2026.07.non-expert-utterance-corpus-v3"
     assert corpus["minimum_pass_rate"] == 1.0
     assert len(corpus["scenarios"]) >= 18
     categories = {scenario["category"] for scenario in corpus["scenarios"]}

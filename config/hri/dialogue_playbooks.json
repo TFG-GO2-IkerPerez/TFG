@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.hri-dialogue-playbooks-v2",
+  "version": "2026.07.hri-dialogue-playbooks-v3",
   "purpose": "Closed-world HRI conversation playbooks for non-expert laboratory users. These are executable regression scenarios, not prompt examples for a real LLM.",
   "default_profile": "SIMULATION",
   "scenarios": [
@@ -14,7 +14,43 @@
             "formal_state": "asking_goal",
             "blocked": false,
             "command_action": null,
-            "suggested_contains": "robot, busca el cubo blando"
+            "suggested_contains": "mira alrededor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "help_non_expert_entrypoints",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ayuda",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "no se que hacer",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "que puedo decirte",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
           }
         }
       ]

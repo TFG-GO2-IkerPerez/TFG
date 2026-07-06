@@ -36,7 +36,8 @@ ASR_BIAS_PROMPT = (
     "gira a la izquierda, gira a la derecha, ve a la zona segura, vuelve al origen, "
     "ve a la zona de inspeccion, ve a la estacion de carga, explora el laboratorio, "
     "patrulla, aborta a zona segura, para, detente, estado, saca una foto, "
-    "que ves, opciones, ensename, muestrame, inspecciona, acercate, busca, "
+    "ayuda, no se que hacer, que puedo decirte, que ves, opciones, ensename, "
+    "muestrame, inspecciona, acercate, busca, "
     "ponte cerca de la pelota, "
     "empuja la pelota, "
     "coge la botella, pulsa el boton, "
@@ -209,6 +210,20 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "que tal vas",
         "que puedes hacer",
         "puedes hacer",
+        "ayuda",
+        "ayudame",
+        "no se que hacer",
+        "no se hacer",
+        "que puedo decir",
+        "puedo decir",
+        "que puedo decirte",
+        "puedo decirte",
+        "que te puedo pedir",
+        "te puedo pedir",
+        "que puedo pedirte",
+        "puedo pedirte",
+        "por donde empiezo",
+        "como te uso",
         "opciones",
         "tus opciones",
         "dime tus opciones",

@@ -47,10 +47,14 @@ def _dialogue(client: TestClient, text: str, session_id: str) -> dict:
 # Frases naturales nuevas que el robot debe entender como peticion de guia.
 NEW_TRIGGERS = [
     "guiame",
-    "por donde empiezo",
-    "no se que hacer",
     "dame ideas",
     "que me recomiendas",
+]
+HELP_TRIGGERS = [
+    "ayuda",
+    "que puedo decirte",
+    "por donde empiezo",
+    "no se que hacer",
     "ayudame a empezar",
 ]
 
@@ -64,6 +68,18 @@ def test_new_phrasings_get_proactive_guidance(
     assert payload["blocked"] is False, phrase
     assert payload["graph_node"] == "goal_selection", phrase
     assert payload["suggested_replies"], phrase
+
+
+@pytest.mark.parametrize("phrase", HELP_TRIGGERS)
+def test_help_phrasings_get_capabilities_without_command(
+    phrase: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+    payload = _dialogue(client, phrase, f"help-{phrase.replace(' ', '-')}")
+    assert payload["blocked"] is False, phrase
+    assert payload["graph_node"] == "free_conversation", phrase
+    assert payload["command"] is None, phrase
+    assert "mira alrededor" in payload["suggested_replies"], phrase
 
 
 def _executable_suggestions(payload: dict) -> list[str]:

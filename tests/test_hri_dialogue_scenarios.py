@@ -59,8 +59,21 @@ def test_non_expert_user_can_ask_capabilities_and_get_safe_options(
     assert payload["graph_node"] == "free_conversation"
     assert payload["blocked"] is False
     assert payload["command"] is None
-    assert "robot, busca el cubo blando" in payload["suggested_replies"]
+    assert "mira alrededor" in payload["suggested_replies"]
+    assert "robot, explora el laboratorio" in payload["suggested_replies"]
     assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
+
+    for phrase in ("ayuda", "no se que hacer", "que puedo decirte"):
+        help_payload = dialogue(
+            client,
+            phrase,
+            f"capabilities-flow-{phrase.replace(' ', '-')}",
+        )
+        assert help_payload["formal_state"] == "asking_goal"
+        assert help_payload["graph_node"] == "free_conversation"
+        assert help_payload["blocked"] is False
+        assert help_payload["command"] is None
+        assert "mira alrededor" in help_payload["suggested_replies"]
 
 
 def test_bottle_flow_keeps_context_and_blocks_followup_push(

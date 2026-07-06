@@ -2169,8 +2169,8 @@ class ControlCenterSupervisor:
                     mode="load",
                 ),
                 self._guide_prompt(
-                    "Tras arrancar: opciones",
-                    "dime tus opciones",
+                    "Tras arrancar: ayuda",
+                    "ayuda",
                     intent="capability_query",
                     mode="dialogue",
                 ),
@@ -2298,8 +2298,8 @@ class ControlCenterSupervisor:
                     intent="guided_demo_route",
                 ),
                 self._guide_prompt(
-                    "Capacidades",
-                    "dime tus opciones",
+                    "Ayuda",
+                    "ayuda",
                     intent="capability_query",
                     mode="dialogue",
                 ),

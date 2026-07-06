@@ -747,6 +747,9 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
     assert {
         "que ves",
         "mira alrededor",
+        "ayuda",
+        "no se que hacer",
+        "que puedo decirte",
         "dime tus opciones",
     } <= set(payload["backend_contract"]["dialogue_only_text_fragments"])
     assert payload["backend_contract"]["forbidden_capabilities"] == [
@@ -841,7 +844,7 @@ def test_dialogue_turn_attaches_non_actuating_semantic_interpreter_candidate(
     assert payload["semantic_frame"]["external_model"] == "disabled"
 
 
-def test_dialogue_turn_recovers_blocked_unknown_via_semantic_reparse(
+def test_dialogue_turn_recovers_blocked_status_question_via_semantic_reparse(
     tmp_path: Path,
 ) -> None:
     client = build_test_client(tmp_path)
@@ -849,7 +852,7 @@ def test_dialogue_turn_recovers_blocked_unknown_via_semantic_reparse(
     response = client.post(
         "/api/dialogue-turn",
         json={
-            "text": "dime tus opciones",
+            "text": "donde estas",
             "session_id": "semantic-dialogue-recovery",
         },
     )
@@ -868,6 +871,41 @@ def test_dialogue_turn_recovers_blocked_unknown_via_semantic_reparse(
     assert attached["execution_boundary"]["executed"] is False
     assert attached["execution_boundary"]["may_publish_ros"] is False
     assert attached["execution_boundary"]["may_call_task_manager"] is False
+
+
+def test_dialogue_turn_help_phrases_return_capabilities_without_command(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    for phrase in ("ayuda", "no se que hacer", "que puedo decirte"):
+        response = client.post(
+            "/api/dialogue-turn",
+            json={
+                "text": phrase,
+                "session_id": f"semantic-help-{phrase.replace(' ', '-')}",
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        attached = payload["semantic_interpreter"]
+        candidate = attached["candidate"]
+        assert payload["blocked"] is False
+        assert payload["command"] is None
+        assert payload["graph_node"] == "free_conversation"
+        assert payload["formal_state"] == "asking_goal"
+        assert "mira alrededor" in payload["suggested_replies"]
+        assert "robot, explora el laboratorio" in payload["suggested_replies"]
+        assert candidate["intent"] == "ask_capabilities"
+        assert candidate["requested_action"] == "report"
+        assert candidate["object"] is None
+        assert candidate["constraints"]["read_only"] is True
+        assert candidate["constraints"]["needs_motion"] is False
+        assert candidate["safety"]["may_publish_ros"] is False
+        assert candidate["safety"]["may_call_task_manager"] is False
+        assert attached["execution_boundary"]["executed"] is False
+        assert attached["recovery"] == {"applied": False}
 
 
 def test_dialogue_turn_inventory_colloquial_semantic_attachment_is_read_only(
@@ -968,6 +1006,35 @@ def test_semantic_interpret_endpoint_outputs_non_executing_candidate(
     assert candidate["reparse_hint"]["parser_source"] == "rule_intent_parser"
     assert candidate["constraints"]["needs_motion"] is True
     assert candidate["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_help_phrases_are_read_only_capability_requests(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    for phrase in ("ayuda", "no se que hacer", "que puedo decirte"):
+        response = client.post("/api/semantic-interpret", json={"text": phrase})
+
+        assert response.status_code == 200
+        payload = response.json()
+        candidate = payload["candidate"]
+        assert payload["validation"]["schema_status"] == "ok"
+        assert payload["execution"] == {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "executed": False,
+        }
+        assert candidate["intent"] == "ask_capabilities"
+        assert candidate["requested_action"] == "report"
+        assert candidate["object"] is None
+        assert candidate["requires_confirmation"] is False
+        assert candidate["constraints"]["read_only"] is True
+        assert candidate["constraints"]["needs_motion"] is False
+        assert candidate["constraints"]["needs_contact"] is False
+        assert candidate["reparse_hint"]["canonical_text"] == "robot, estado"
+        assert candidate["safety"]["may_publish_ros"] is False
+        assert candidate["safety"]["may_call_task_manager"] is False
 
 
 def test_semantic_interpret_understands_scan_and_contact_without_execution(
@@ -1455,11 +1522,12 @@ def test_dialogue_playbooks_endpoint_exposes_executable_conversations(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.hri-dialogue-playbooks-v2"
+    assert payload["version"] == "2026.07.hri-dialogue-playbooks-v3"
     assert payload["current"]["deployment_profile"] == "SIMULATION"
     scenario_ids = {item["id"] for item in payload["scenarios"]}
     assert {
         "button_press_demo",
+        "help_non_expert_entrypoints",
         "bottle_grasp_candidate",
         "guided_objects_route",
         "box_pick_is_blocked",

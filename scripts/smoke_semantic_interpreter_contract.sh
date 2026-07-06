@@ -107,6 +107,7 @@ if schema["properties"]["safety"]["properties"]["may_publish_ros"]["const"] is n
 
 cases = (
     ("acercate a la pelota naranja", "approach_object", "approach"),
+    ("ayuda", "ask_capabilities", "report"),
     ("mira que hay ahi", "scan_environment", "scan"),
     ("empuja la botella verde", "push_object", "push"),
     ("robot estado", "report_status", "report"),

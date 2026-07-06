@@ -122,7 +122,8 @@ def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> No
     }
     assert guide["voice_prompts"][0]["mode"] == "load"
     assert any(
-        item["command"] == "dime tus opciones" for item in guide["voice_prompts"]
+        item["command"] == "ayuda" and item["mode"] == "dialogue"
+        for item in guide["voice_prompts"]
     )
 
 
@@ -855,6 +856,7 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
             "dialogue_only_text_fragments": [
                 "que ves",
                 "mira alrededor",
+                "ayuda",
                 "dime tus opciones",
             ],
             "forbidden_capabilities": [
@@ -875,6 +877,7 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
     assert (
         "mira alrededor" in semantic["backend_contract"]["dialogue_only_text_fragments"]
     )
+    assert "ayuda" in semantic["backend_contract"]["dialogue_only_text_fragments"]
     assert "execute_motion" in semantic["backend_contract"]["forbidden_capabilities"]
 
 

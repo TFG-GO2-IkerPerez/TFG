@@ -105,15 +105,15 @@ def test_remaining_quick_commands_map_to_real_actions() -> None:
         and parser.parse(c).action == CommandAction.UNKNOWN
     ]
     assert unknown == [], f"sugerencias de la UI no entendidas por el parser: {unknown}"
-    assert {"dime tus opciones", "mira alrededor"} <= dialogue_commands
+    assert {"ayuda", "mira alrededor"} <= dialogue_commands
 
 
 def test_quick_commands_surface_natural_dialogue_without_direct_execution() -> None:
     html = CONTROL_HTML.read_text(encoding="utf-8")
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
-    assert "mira alrededor, dime tus opciones" in html
-    assert 'data-command="dime tus opciones" data-mode="dialogue"' in html
+    assert "ayuda, mira alrededor" in html
+    assert 'data-command="ayuda" data-mode="dialogue"' in html
     assert 'data-command="mira alrededor" data-mode="dialogue"' in html
     assert (
         'const defaultMode = isDialogueOnlyText(command) ? "dialogue" : "preview";'
@@ -140,6 +140,9 @@ def test_manual_natural_queries_are_dialogue_only() -> None:
         "que objetos ves",
         "que objetos hay",
         "mira alrededor",
+        "ayuda",
+        "no se que hacer",
+        "que puedo decirte",
         "dime tus opciones",
     ):
         assert f'"{phrase}"' in control_js

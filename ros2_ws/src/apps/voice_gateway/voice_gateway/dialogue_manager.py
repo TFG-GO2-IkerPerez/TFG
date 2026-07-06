@@ -1510,18 +1510,20 @@ class DialogueManager:
             response = (
                 "En este escenario puedo navegar con Nav2, buscar objetos, leer "
                 "marcadores, sacar fotos y ejecutar interacciones mock controladas. "
-                "La pelota admite empuje suave, la botella un agarre de demostracion "
-                "y el boton un pulsado autorizado. El cubo blando sirve para probar "
-                "contacto de baja energia. Tambien puedo guiarte por una ruta de "
-                "objetos o por un recorrido completo de capacidades."
+                "Si no sabes por donde empezar, pideme ayuda, preguntame que veo "
+                "o dime que objeto quieres inspeccionar. La pelota admite empuje "
+                "suave, la botella un agarre de demostracion y el boton un pulsado "
+                "autorizado. El cubo blando queda disponible para contacto de baja "
+                "energia. Tambien puedo guiarte por una ruta de objetos."
             )
             suggestions = [
                 "robot, estado",
+                "mira alrededor",
+                "robot, explora el laboratorio",
+                "ponte cerca de la pelota naranja",
                 "robot, saca una foto",
-                "robot, busca el cubo blando",
-                "robot, empuja la pelota naranja",
                 "inicia la ruta guiada de objetos",
-                "haz la demo guiada de capacidades",
+                "robot para",
             ]
         else:
             real_motion_enabled = self.safety_supervisor.real_motion_enabled
@@ -1533,8 +1535,8 @@ class DialogueManager:
             )
             suggestions = [
                 "robot, estado",
+                "mira alrededor",
                 "robot, captura camara externa",
-                "robot, saca una foto",
                 "robot para",
                 "recomiendame una tarea",
             ]
@@ -2834,14 +2836,29 @@ class DialogueManager:
         return any(
             self._contains_phrase(normalized, phrase)
             for phrase in (
+                "ayuda",
+                "ayudame",
                 "que puedes hacer",
                 "que tareas",
                 "capacidades",
                 "tus capacidades",
                 "opciones tienes",
+                "dime tus opciones",
+                "tus opciones",
+                "opciones",
                 "acciones permitidas",
                 "catalogo",
                 "que sabes hacer",
+                "que puedo decir",
+                "que puedo decirte",
+                "que te puedo pedir",
+                "que puedo pedirte",
+                "que hago ahora",
+                "no se que hacer",
+                "no se por donde empezar",
+                "por donde empiezo",
+                "como te uso",
+                "como funciona esto",
             )
         )
 

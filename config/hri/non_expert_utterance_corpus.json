@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.non-expert-utterance-corpus-v2",
+  "version": "2026.07.non-expert-utterance-corpus-v3",
   "purpose": "Offline acceptance corpus for natural laboratory-user phrasing. It evaluates the deterministic dialogue graph, not an external model.",
   "minimum_pass_rate": 1.0,
   "scenarios": [
@@ -28,6 +28,46 @@
           "expect": {
             "formal_state": "asking_goal",
             "blocked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "help_non_expert_entrypoints",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ayuda",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "no se que hacer",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "que puedo decirte",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
           }
         }
       ]
@@ -419,11 +459,12 @@
         {
           "text": "dime tus opciones",
           "expect": {
-            "command.action": "report_status",
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
             "blocked": false,
-            "semantic_frame.intent_type": "system_control",
-            "semantic_interpreter.recovery.applied": true,
-            "semantic_interpreter.recovery.canonical_text": "robot, estado"
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
           }
         }
       ]

@@ -162,7 +162,8 @@ capabilities_turn = sim.post("/api/dialogue-turn", json={"text": "explica tus ca
 expect(capabilities_turn["formal_state"] == "asking_goal", "capacidades no exponen estado formal esperado")
 expect(capabilities_turn["blocked"] is False, "capacidades no deben bloquearse")
 expect(capabilities_turn["command"] is None, "capacidades no deben generar comando ROS")
-expect("robot, busca el cubo blando" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan kit portable")
+expect("mira alrededor" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan inventario inicial")
+expect("robot, explora el laboratorio" in capabilities_turn["suggested_replies"], "capacidades sim no recomiendan scan-first")
 
 object_recommendation = sim.post("/api/dialogue-turn", json={"text": "que hago con la botella verde", "session_id": "baseline-object-rec"}).json()
 expect(object_recommendation["object_class"] == "bottle", "recomendacion sobre botella no usa ontologia")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,36 +13,6 @@ VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
 SUPPORTED_BACKENDS = ("rules", "local_model", "api_model")
 DEFAULT_BACKEND = "rules"
-DIALOGUE_ONLY_TEXT_FRAGMENTS = (
-    "que ves",
-    "que objetos ves",
-    "que objetos hay",
-    "dime que ves",
-    "dime que objetos hay",
-    "mira alrededor",
-    "echa un vistazo",
-    "echa 1 vistazo",
-    "mira por la sala",
-    "lista objetos",
-    "inventario",
-    "que puedes hacer",
-    "dime tus opciones",
-    "tus opciones",
-)
-BACKEND_CONTRACT = {
-    "contract": "semantic_interpreter_candidate_only",
-    "supported_backends": list(SUPPORTED_BACKENDS),
-    "default_backend": DEFAULT_BACKEND,
-    "fallback_required": True,
-    "timeout_required": True,
-    "allowed_outputs": [ROUTER],
-    "dialogue_only_text_fragments": list(DIALOGUE_ONLY_TEXT_FRAGMENTS),
-    "forbidden_capabilities": [
-        "publish_ros",
-        "call_task_manager",
-        "execute_motion",
-    ],
-}
 INVENTORY_REPORT_PHRASES = (
     "que ves",
     "qué ves",
@@ -60,7 +31,54 @@ INVENTORY_REPORT_PHRASES = (
     "lista objetos",
     "inventario",
 )
-
+CAPABILITY_HELP_PHRASES = (
+    "ayuda",
+    "ayudame",
+    "que puedes hacer",
+    "qué puedes hacer",
+    "que sabes hacer",
+    "qué sabes hacer",
+    "que puedo decir",
+    "qué puedo decir",
+    "que puedo decirte",
+    "qué puedo decirte",
+    "que te puedo pedir",
+    "qué te puedo pedir",
+    "que puedo pedirte",
+    "qué puedo pedirte",
+    "que hago ahora",
+    "qué hago ahora",
+    "no se que hacer",
+    "no sé qué hacer",
+    "no se por donde empezar",
+    "no sé por dónde empezar",
+    "por donde empiezo",
+    "por dónde empiezo",
+    "como te uso",
+    "cómo te uso",
+    "como funciona esto",
+    "cómo funciona esto",
+    "dime tus opciones",
+    "tus opciones",
+    "opciones",
+)
+DIALOGUE_ONLY_TEXT_FRAGMENTS = tuple(
+    dict.fromkeys((*INVENTORY_REPORT_PHRASES, *CAPABILITY_HELP_PHRASES))
+)
+BACKEND_CONTRACT = {
+    "contract": "semantic_interpreter_candidate_only",
+    "supported_backends": list(SUPPORTED_BACKENDS),
+    "default_backend": DEFAULT_BACKEND,
+    "fallback_required": True,
+    "timeout_required": True,
+    "allowed_outputs": [ROUTER],
+    "dialogue_only_text_fragments": list(DIALOGUE_ONLY_TEXT_FRAGMENTS),
+    "forbidden_capabilities": [
+        "publish_ros",
+        "call_task_manager",
+        "execute_motion",
+    ],
+}
 INTENT_BY_ACTION = {
     "find_visual_target": ("approach_object", "approach"),
     "inspect": ("inspect_object", "inspect"),
@@ -271,8 +289,13 @@ class SemanticInterpreter:
         speech: Any,
     ) -> dict[str, Any]:
         inventory_report = is_inventory_report_text(raw_text)
+        capability_help = is_capability_help_text(raw_text)
         if inventory_report:
             intent, requested_action = "report_inventory", "report"
+            action = "report_status"
+            parser_action = action
+        elif capability_help:
+            intent, requested_action = "ask_capabilities", "report"
             action = "report_status"
             parser_action = action
         else:
@@ -281,7 +304,7 @@ class SemanticInterpreter:
         ambiguity = "none" if intent != "unknown" else "insufficient_context"
         object_payload = (
             None
-            if inventory_report
+            if inventory_report or capability_help
             else self._object_payload(raw_text, parameters, speech)
         )
         clarification = None
@@ -406,12 +429,23 @@ def normalize_language(language: str) -> str:
 
 
 def normalize_text(text: str) -> str:
-    return re.sub(r"\s+", " ", str(text or "").lower()).strip()
+    folded = unicodedata.normalize("NFD", str(text or "").lower())
+    without_accents = "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", without_accents).strip()
 
 
 def is_inventory_report_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(phrase in normalized for phrase in INVENTORY_REPORT_PHRASES)
+    return any(
+        normalize_text(phrase) in normalized for phrase in INVENTORY_REPORT_PHRASES
+    )
+
+
+def is_capability_help_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(
+        normalize_text(phrase) in normalized for phrase in CAPABILITY_HELP_PHRASES
+    )
 
 
 def normalize_color(value: Any) -> str | None:
