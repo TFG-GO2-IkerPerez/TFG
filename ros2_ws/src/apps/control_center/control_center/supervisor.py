@@ -1977,9 +1977,12 @@ class ControlCenterSupervisor:
             "runtime_status": "unavailable",
             "configured_backend": "unavailable",
             "active_backend": "unavailable",
+            "supported_backends": [],
+            "default_backend": "unavailable",
             "optional_model_enabled": False,
             "may_publish_ros": False,
             "may_call_task_manager": False,
+            "backend_contract": {},
             "fallback": probe.get("error"),
         }
         data = probe.get("data", {})
@@ -1988,14 +1991,28 @@ class ControlCenterSupervisor:
         provider = data.get("provider", {})
         if not isinstance(provider, dict):
             provider = {}
+        backend_contract = provider.get("backend_contract")
+        if not isinstance(backend_contract, dict):
+            backend_contract = data.get("backend_contract", {})
+        if not isinstance(backend_contract, dict):
+            backend_contract = {}
         payload.update(
             {
                 "runtime_status": data.get("runtime_status", "unknown"),
                 "configured_backend": provider.get("configured_backend", "unknown"),
                 "active_backend": provider.get("active_backend", "unknown"),
+                "supported_backends": provider.get(
+                    "supported_backends",
+                    backend_contract.get("supported_backends", []),
+                ),
+                "default_backend": provider.get(
+                    "default_backend",
+                    backend_contract.get("default_backend", "unknown"),
+                ),
                 "optional_model_enabled": bool(provider.get("optional_model_enabled")),
                 "may_publish_ros": bool(provider.get("may_publish_ros")),
                 "may_call_task_manager": bool(provider.get("may_call_task_manager")),
+                "backend_contract": backend_contract,
                 "fallback": provider.get("fallback"),
             }
         )

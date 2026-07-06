@@ -127,6 +127,11 @@ Sirve para auditar por que una frase natural se ha conectado con una orden
 conocida; no publica ROS ni habilita acciones fuera del parser cerrado, el
 grafo, la confirmacion y la supervision de seguridad.
 
+El bloque `Contrato backends` muestra que backends de interpretacion estan
+admitidos (`rules`, `local_model`, `api_model`) y si el fallback determinista es
+obligatorio. Aunque se active un modelo local o API, su salida sigue siendo solo
+un candidato JSON validado.
+
 La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
 `lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
 `Parar runtime` o pulsa directamente `Lanzar simulacion` con

@@ -834,6 +834,36 @@ def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
     )
 
 
+def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.semantic_interpreter_status = lambda: {
+        "available": True,
+        "active_backend": "rules_fallback",
+        "configured_backend": "local_model",
+        "supported_backends": ["rules", "local_model", "api_model"],
+        "default_backend": "rules",
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "backend_contract": {
+            "fallback_required": True,
+            "forbidden_capabilities": [
+                "publish_ros",
+                "call_task_manager",
+                "execute_motion",
+            ],
+        },
+    }
+
+    state = supervisor.state()
+
+    semantic = state["semantic_interpreter"]
+    assert semantic["active_backend"] == "rules_fallback"
+    assert semantic["supported_backends"] == ["rules", "local_model", "api_model"]
+    assert semantic["default_backend"] == "rules"
+    assert semantic["backend_contract"]["fallback_required"] is True
+    assert "execute_motion" in semantic["backend_contract"]["forbidden_capabilities"]
+
+
 def test_ui_locks_block_normal_hri_when_runtime_is_busy(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     state = {
@@ -870,6 +900,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="repeat-real-scan-button"' in html
     assert 'id="semantic-backend-value"' in html
     assert 'id="semantic-boundary-value"' in html
+    assert 'id="semantic-contract-value"' in html
     assert 'id="semantic-canonical-value"' in html
     assert 'id="semantic-mapping-value"' in html
     assert 'id="semantic-reparse-boundary-value"' in html
@@ -881,6 +912,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "reparse_hint" in js
     assert "canonical_text" in js
     assert "semantic_interpreter" in js
+    assert "backend_contract" in js
+    assert "fallback obligatorio" in js
     assert "artifact-link" in css
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css

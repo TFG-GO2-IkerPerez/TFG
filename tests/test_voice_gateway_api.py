@@ -738,6 +738,17 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
     assert payload["runtime_status"] == "rules_backend_active_optional_models_disabled"
     assert payload["interpret_endpoint"] == "/api/semantic-interpret"
     assert payload["provider"]["active_backend"] == "rules"
+    assert payload["backend_contract"]["supported_backends"] == [
+        "rules",
+        "local_model",
+        "api_model",
+    ]
+    assert payload["backend_contract"]["fallback_required"] is True
+    assert payload["backend_contract"]["forbidden_capabilities"] == [
+        "publish_ros",
+        "call_task_manager",
+        "execute_motion",
+    ]
     assert (
         schema["$id"]
         == "https://tfg.local/schemas/semantic-interpreter-candidate-v2.json"
@@ -991,6 +1002,7 @@ def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
     payload = response.json()
     assert payload["provider"]["configured_backend"] == "local_model"
     assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert payload["provider"]["backend_contract"]["fallback_required"] is True
     assert payload["candidate"]["intent"] == "report_status"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
 

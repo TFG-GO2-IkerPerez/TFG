@@ -3371,6 +3371,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/semantic-interpreter-candidate-schema")
     async def semantic_interpreter_candidate_schema() -> dict[str, object]:
+        provider = app.state.semantic_interpreter.status()
         return {
             "version": "2026.07.semantic-interpreter-candidate-schema-endpoint-v2",
             "path": app.state.semantic_interpreter_candidate_schema_path,
@@ -3380,7 +3381,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             ),
             "runtime_status": "rules_backend_active_optional_models_disabled",
             "interpret_endpoint": "/api/semantic-interpret",
-            "provider": app.state.semantic_interpreter.status(),
+            "provider": provider,
+            "backend_contract": provider.get("backend_contract", {}),
             "schema": app.state.semantic_interpreter_candidate_schema,
         }
 

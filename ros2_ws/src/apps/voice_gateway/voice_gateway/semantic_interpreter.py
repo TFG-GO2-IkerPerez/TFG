@@ -10,6 +10,21 @@ from intent_parser.speech_aid import interpret as speech_aid_interpret
 
 VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
+SUPPORTED_BACKENDS = ("rules", "local_model", "api_model")
+DEFAULT_BACKEND = "rules"
+BACKEND_CONTRACT = {
+    "contract": "semantic_interpreter_candidate_only",
+    "supported_backends": list(SUPPORTED_BACKENDS),
+    "default_backend": DEFAULT_BACKEND,
+    "fallback_required": True,
+    "timeout_required": True,
+    "allowed_outputs": [ROUTER],
+    "forbidden_capabilities": [
+        "publish_ros",
+        "call_task_manager",
+        "execute_motion",
+    ],
+}
 
 INTENT_BY_ACTION = {
     "find_visual_target": ("approach_object", "approach"),
@@ -163,10 +178,13 @@ class SemanticInterpreter:
         return {
             "configured_backend": self.configured_backend,
             "active_backend": active_backend,
+            "supported_backends": list(SUPPORTED_BACKENDS),
+            "default_backend": DEFAULT_BACKEND,
             "optional_model_enabled": self.configured_backend
             in {"local_model", "api_model"},
             "may_publish_ros": False,
             "may_call_task_manager": False,
+            "backend_contract": BACKEND_CONTRACT,
             "fallback": (
                 None
                 if self.configured_backend == "rules"

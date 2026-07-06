@@ -76,6 +76,7 @@ const semanticCanonicalValue = document.getElementById("semantic-canonical-value
 const semanticMappingValue = document.getElementById("semantic-mapping-value");
 const semanticReparseBoundaryValue = document.getElementById("semantic-reparse-boundary-value");
 const semanticBackendValue = document.getElementById("semantic-backend-value");
+const semanticContractValue = document.getElementById("semantic-contract-value");
 const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
 const abortSafeButton = document.getElementById("abort-safe-button");
@@ -688,11 +689,12 @@ function renderOperationalGuide(payload) {
 }
 
 function renderSemanticInterpreterStatus(status) {
-  if (!semanticBackendValue || !semanticBoundaryValue) {
+  if (!semanticBackendValue || !semanticBoundaryValue || !semanticContractValue) {
     return;
   }
   if (!status || !status.available) {
     semanticBackendValue.textContent = "Gateway parado";
+    semanticContractValue.textContent = "rules offline";
     semanticBoundaryValue.textContent = "El parser cerrado local sigue disponible en tests; arranca el runtime para ver el backend HRI activo.";
     semanticBoundaryValue.dataset.tone = "warn";
     return;
@@ -700,6 +702,17 @@ function renderSemanticInterpreterStatus(status) {
   const active = status.active_backend || "unknown";
   const configured = status.configured_backend || "unknown";
   semanticBackendValue.textContent = `${formatToken(active)} (config: ${formatToken(configured)})`;
+  const contract = status.backend_contract || {};
+  const supportedBackends = Array.isArray(status.supported_backends)
+    ? status.supported_backends
+    : contract.supported_backends;
+  const supported = Array.isArray(supportedBackends) && supportedBackends.length
+    ? supportedBackends.map((item) => formatToken(item)).join(", ")
+    : "rules";
+  const fallbackRequired = contract.fallback_required === true || Boolean(status.fallback);
+  semanticContractValue.textContent = fallbackRequired
+    ? `${supported} · fallback obligatorio`
+    : `${supported} · fallback no declarado`;
   const fallback = status.fallback ? ` Fallback: ${status.fallback}` : "";
   const noExecution = !status.may_publish_ros && !status.may_call_task_manager;
   semanticBoundaryValue.textContent = noExecution
