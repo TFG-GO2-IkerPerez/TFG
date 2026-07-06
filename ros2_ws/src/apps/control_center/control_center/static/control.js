@@ -154,6 +154,21 @@ const longRunningActions = new Set([
   "press_button",
   "follow_object",
 ]);
+const dialogueOnlyTextFragments = [
+  "que ves",
+  "que objetos hay",
+  "dime que ves",
+  "dime que objetos hay",
+  "mira alrededor",
+  "echa un vistazo",
+  "echa 1 vistazo",
+  "mira por la sala",
+  "lista objetos",
+  "inventario",
+  "que puedes hacer",
+  "dime tus opciones",
+  "tus opciones",
+];
 const preferredMimeTypes = [
   "audio/webm;codecs=opus",
   "audio/webm",
@@ -177,6 +192,20 @@ function setPill(element, text, tone = "") {
   } else {
     delete element.dataset.tone;
   }
+}
+
+function normalizeCommandText(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isDialogueOnlyText(text) {
+  const normalized = normalizeCommandText(text);
+  return dialogueOnlyTextFragments.some((fragment) => normalized.includes(fragment));
 }
 
 function formatJson(data) {
@@ -1724,6 +1753,10 @@ async function previewTextCommand(text) {
   if (maybeHandleShortReply(clean)) {
     return;
   }
+  if (isDialogueOnlyText(clean)) {
+    await previewDialogueOnly(clean);
+    return;
+  }
   if (clean === lastHriPreviewText && Date.now() - lastHriPreviewAt < 2500) {
     recordingStatus.textContent = "Ya estoy procesando esa misma orden.";
     return;
@@ -2508,7 +2541,8 @@ function syncActionGraph(normalized) {
 document.querySelectorAll("[data-command]").forEach((button) => {
   button.addEventListener("click", () => {
     const command = String(button.dataset.command || "").trim();
-    const mode = String(button.dataset.mode || "preview");
+    const defaultMode = isDialogueOnlyText(command) ? "dialogue" : "preview";
+    const mode = String(button.dataset.mode || defaultMode);
     if (!command) {
       return;
     }

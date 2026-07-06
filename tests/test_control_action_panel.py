@@ -115,10 +115,39 @@ def test_quick_commands_surface_natural_dialogue_without_direct_execution() -> N
     assert "mira alrededor, dime tus opciones" in html
     assert 'data-command="dime tus opciones" data-mode="dialogue"' in html
     assert 'data-command="mira alrededor" data-mode="dialogue"' in html
-    assert 'const mode = String(button.dataset.mode || "preview");' in control_js
+    assert (
+        'const defaultMode = isDialogueOnlyText(command) ? "dialogue" : "preview";'
+        in control_js
+    )
+    assert "const mode = String(button.dataset.mode || defaultMode);" in control_js
     assert 'if (mode === "dialogue")' in control_js
     assert "previewDialogueOnly(command);" in control_js
     assert "previewTextCommand(command);" in control_js
+
+
+def test_manual_natural_queries_are_dialogue_only() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert "const dialogueOnlyTextFragments = [" in control_js
+    for phrase in (
+        "que ves",
+        "que objetos hay",
+        "mira alrededor",
+        "dime tus opciones",
+    ):
+        assert f'"{phrase}"' in control_js
+    assert "function normalizeCommandText(text)" in control_js
+    assert "function isDialogueOnlyText(text)" in control_js
+    start = control_js.find("async function previewTextCommand(text)")
+    end = control_js.find("async function previewAudio(blob)", start)
+    assert start != -1 and end != -1, "No se encontro previewTextCommand completo"
+    body = control_js[start:end]
+    assert "if (isDialogueOnlyText(clean))" in body
+    assert "await previewDialogueOnly(clean);" in body
+    assert (
+        'gatewayJson("/api/preview-command"'
+        not in body.split("if (isDialogueOnlyText(clean))", 1)[0]
+    )
 
 
 def test_action_graph_is_a_controller_not_only_preview() -> None:
