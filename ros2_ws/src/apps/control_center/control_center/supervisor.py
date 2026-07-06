@@ -2168,6 +2168,12 @@ class ControlCenterSupervisor:
                     intent="report_status",
                     mode="load",
                 ),
+                self._guide_prompt(
+                    "Tras arrancar: opciones",
+                    "dime tus opciones",
+                    intent="capability_query",
+                    mode="dialogue",
+                ),
             ]
             checklist.append(self._guide_check("Runtime", "warn", "sin arrancar"))
         elif not gateway_available:
@@ -2202,8 +2208,8 @@ class ControlCenterSupervisor:
                         priority=True,
                     ),
                     self._guide_prompt(
-                        "Que ves",
-                        "robot, que ves",
+                        "Mirar alrededor",
+                        "mira alrededor",
                         intent="inventory_query",
                         mode="dialogue",
                     ),
@@ -2229,18 +2235,18 @@ class ControlCenterSupervisor:
                 prompts = [
                     self._guide_prompt(
                         "Inventario",
-                        "robot, que ves",
+                        "mira alrededor",
                         intent="inventory_query",
                         mode="dialogue",
                     ),
                     self._guide_prompt(
-                        "Acercarse",
-                        f"robot, acercate a {object_phrase}",
+                        "Ponte cerca",
+                        f"ponte cerca de {object_phrase}",
                         intent="approach_object",
                     ),
                     self._guide_prompt(
-                        "Foto",
-                        f"robot, ensename {object_phrase}",
+                        "Mirar objeto",
+                        f"mirame {object_phrase}",
                         intent="take_snapshot",
                     ),
                     *prompts,
@@ -2248,7 +2254,7 @@ class ControlCenterSupervisor:
                 primary_action = {
                     "type": "voice_command",
                     "label": "Ver inventario",
-                    "command": "robot, que ves",
+                    "command": "mira alrededor",
                     "mode": "dialogue",
                 }
                 checklist.append(
@@ -2274,8 +2280,8 @@ class ControlCenterSupervisor:
             prompts = [
                 prompts[0],
                 self._guide_prompt(
-                    "Que ves",
-                    "robot, que ves",
+                    "Mirar alrededor",
+                    "mira alrededor",
                     intent="inventory_query",
                     mode="dialogue",
                 ),
@@ -2293,7 +2299,7 @@ class ControlCenterSupervisor:
                 ),
                 self._guide_prompt(
                     "Capacidades",
-                    "robot, que puedes hacer",
+                    "dime tus opciones",
                     intent="capability_query",
                     mode="dialogue",
                 ),

@@ -126,6 +126,14 @@ def test_dialogue_preview_does_not_auto_speak() -> None:
     )
 
 
+def test_operational_guide_dialogue_prompts_use_dialogue_preview() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert 'if (prompt.mode === "dialogue")' in control_js
+    assert "await previewDialogueOnly(command);" in control_js
+    assert "await previewTextCommand(command);" in control_js
+
+
 def test_simulation_ready_message_is_contextual_for_semantic_map() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 

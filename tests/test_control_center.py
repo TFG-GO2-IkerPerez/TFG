@@ -121,6 +121,9 @@ def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> No
         "backend": "whisper",
     }
     assert guide["voice_prompts"][0]["mode"] == "load"
+    assert any(
+        item["command"] == "dime tus opciones" for item in guide["voice_prompts"]
+    )
 
 
 def test_operational_guide_discovery_without_inventory_recommends_scan(
@@ -161,6 +164,7 @@ def test_operational_guide_discovery_without_inventory_recommends_scan(
     assert guide["primary_action"]["command"] == "robot, explora el laboratorio"
     assert guide["voice_prompts"][0]["intent"] == "explore_environment"
     assert guide["voice_prompts"][0]["priority"] is True
+    assert any(item["command"] == "mira alrededor" for item in guide["voice_prompts"])
 
 
 def test_operational_guide_inventory_ready_uses_natural_object_prompt(
@@ -213,9 +217,11 @@ def test_operational_guide_inventory_ready_uses_natural_object_prompt(
     prompts = {item["label"]: item for item in guide["voice_prompts"]}
     commands = [item["command"] for item in guide["voice_prompts"]]
     assert prompts["Inventario"]["mode"] == "dialogue"
-    assert "robot, acercate a la pelota azul" in commands
-    assert "robot, ensename la pelota azul" in commands
+    assert "mira alrededor" in commands
+    assert "ponte cerca de la pelota azul" in commands
+    assert "mirame la pelota azul" in commands
     assert guide["primary_action"]["mode"] == "dialogue"
+    assert guide["primary_action"]["command"] == "mira alrededor"
 
 
 def test_operational_guide_runtime_busy_only_priority_commands(
