@@ -19,6 +19,7 @@ Usar estos como comandos estables:
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion y limpieza de procesos.
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
+- `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
 - `benchmark_semantic_interpreters.sh`: benchmark offline de frases HRI contra `SemanticInterpreter`; mide latencia, schema y aciertos por campo sin red ni modelos.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.

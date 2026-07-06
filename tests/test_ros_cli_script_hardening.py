@@ -65,6 +65,28 @@ def test_control_center_desktop_launcher_is_canonical_entrypoint() -> None:
     assert 'gio set "$desktop_target" metadata::trusted true' in content
 
 
+def test_v2_desktop_installer_exposes_semantic_benchmark() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+
+    assert 'write_script "26-benchmark-comprension-hri.sh"' in content
+    assert "./scripts/benchmark_semantic_interpreters.sh" in content
+    assert "TFG_SEMANTIC_BENCHMARK_BACKEND:-rules" in content
+    assert 'write_entry "V2 26 Benchmark comprension HRI.desktop"' in content
+
+
+def test_v2_desktop_launcher_smoke_tracks_main_entries() -> None:
+    content = _read("scripts/smoke_v2_desktop_launchers.sh")
+
+    assert '"V2 00 Centro de Control.desktop|00-centro-control.sh"' in content
+    assert (
+        '"V2 26 Benchmark comprension HRI.desktop|26-benchmark-comprension-hri.sh"'
+        in content
+    )
+    assert "contains_stale_path" in content
+    assert "desktop-file-validate" in content
+    assert "./scripts/smoke_v2_desktop_launchers.sh --install" in content
+
+
 def test_v2_desktop_installer_creates_desktop_root() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
