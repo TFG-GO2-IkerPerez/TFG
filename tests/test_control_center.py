@@ -970,6 +970,9 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "candidate_status" in js
     assert "risk_level" in js
     assert "confidence" in js
+    assert "buildPerceptionObjectModels" in js
+    assert "canUsePerceptionPrompt" in js
+    assert "runPerceptionObjectCommand" in js
     assert "schema_status" in js
     assert "policy_status" in js
     assert "fallback obligatorio" in js
@@ -977,6 +980,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "semantic-candidate-panel" in css
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css
+    assert "perception-chip-actions" in css
     assert "health.motion_target_ready" in js
     assert "SpeechSynthesisUtterance" not in js
     assert ".speechSynthesis.speak" not in js

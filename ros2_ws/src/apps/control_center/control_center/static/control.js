@@ -556,6 +556,35 @@ const HRI_SUGGESTION_ACTIONS = {
   },
 };
 
+const PERCEPTION_OBJECT_LABELS_ES = {
+  ball: { article: "la", approach: "a la", noun: "pelota", masculine: false },
+  bottle: { article: "la", approach: "a la", noun: "botella", masculine: false },
+  box: { article: "la", approach: "a la", noun: "caja", masculine: false },
+  button: { article: "el", approach: "al", noun: "boton", masculine: true },
+  cone: { article: "el", approach: "al", noun: "cono", masculine: true },
+  backpack: { article: "la", approach: "a la", noun: "mochila", masculine: false },
+  chair: { article: "la", approach: "a la", noun: "silla", masculine: false },
+  cup: { article: "la", approach: "a la", noun: "taza", masculine: false },
+  person: { article: "la", approach: "a la", noun: "persona", masculine: false },
+};
+
+const PERCEPTION_COLOR_ES = {
+  red: { feminine: "roja", masculine: "rojo" },
+  orange: { feminine: "naranja", masculine: "naranja" },
+  yellow: { feminine: "amarilla", masculine: "amarillo" },
+  green: { feminine: "verde", masculine: "verde" },
+  blue: { feminine: "azul", masculine: "azul" },
+  purple: { feminine: "morada", masculine: "morado" },
+  black: { feminine: "negra", masculine: "negro" },
+  white: { feminine: "blanca", masculine: "blanco" },
+  gray: { feminine: "gris", masculine: "gris" },
+};
+
+const PERCEPTION_ORDINAL_ES = {
+  feminine: ["primera", "segunda", "tercera", "cuarta", "quinta"],
+  masculine: ["primer", "segundo", "tercer", "cuarto", "quinto"],
+};
+
 function resolveRuntimeSuggestion(raw) {
   const id = String(raw || "").trim();
   if (!id) {
@@ -571,6 +600,90 @@ function resolveRuntimeSuggestion(raw) {
     phrase: "",
     clickable: false,
   };
+}
+
+function cleanPerceptionLabel(value) {
+  return String(value || "").replace(/_/g, " ").trim();
+}
+
+function perceptionColorLabel(color, masculine = false) {
+  const key = String(color || "").trim().toLowerCase();
+  const mapped = PERCEPTION_COLOR_ES[key];
+  if (!mapped) {
+    return cleanPerceptionLabel(key);
+  }
+  return masculine ? mapped.masculine : mapped.feminine;
+}
+
+function buildPerceptionObjectModels(detections) {
+  const validItems = (Array.isArray(detections) ? detections : [])
+    .filter((item) => item && typeof item === "object")
+    .map((item, index) => ({ item, index }));
+  const totals = new Map();
+  validItems.forEach(({ item }) => {
+    const key = `${String(item.object_class || "")}:${String(item.color || "")}`;
+    totals.set(key, (totals.get(key) || 0) + 1);
+  });
+  const seen = new Map();
+  return validItems.map(({ item, index }) => {
+    const objectClass = String(item.object_class || "").trim().toLowerCase();
+    const color = String(item.color || "").trim().toLowerCase();
+    const meta = PERCEPTION_OBJECT_LABELS_ES[objectClass] || {
+      article: "el",
+      approach: "al",
+      noun: cleanPerceptionLabel(item.label || item.name || item.object_id || "objeto"),
+      masculine: true,
+    };
+    const key = `${objectClass}:${color}`;
+    const count = totals.get(key) || 0;
+    const order = seen.get(key) || 0;
+    seen.set(key, order + 1);
+    const ordinal = count > 1
+      ? PERCEPTION_ORDINAL_ES[meta.masculine ? "masculine" : "feminine"][order] || String(order + 1)
+      : "";
+    const colorLabel = perceptionColorLabel(color, meta.masculine);
+    const target = [ordinal, meta.noun, colorLabel].filter(Boolean).join(" ");
+    const queryCommand = `robot, que puedo hacer con ${meta.article} ${target}`.trim();
+    const approachCommand = objectClass === "person"
+      ? queryCommand
+      : `robot, acercate ${meta.approach} ${target}`.trim();
+    return {
+      item,
+      key: String(item.object_id || item.name || item.label || index),
+      label: cleanPerceptionLabel(item.label) || target,
+      target,
+      queryCommand,
+      approachCommand,
+      canApproach: objectClass !== "person" && Boolean(item.validated) && !Boolean(item.ambiguous),
+      validationReason: !item.validated
+        ? "Necesita validacion espacial antes de navegar."
+        : item.ambiguous
+          ? "Objeto ambiguo: pide aclaracion o repite el barrido."
+          : "",
+    };
+  });
+}
+
+function canUsePerceptionPrompt() {
+  if (!currentState?.gateway?.available || clientBusy || hriBusy) {
+    return false;
+  }
+  const actionState = runtimeStateFromControlState(currentState);
+  return !isRuntimeBusy(actionState) && !isRuntimeEmergency(actionState);
+}
+
+function runPerceptionObjectCommand(command, { dialogueOnly = false } = {}) {
+  const clean = String(command || "").trim();
+  if (!clean || !canUsePerceptionPrompt()) {
+    return;
+  }
+  textCommand.value = clean;
+  textCommand.focus();
+  if (dialogueOnly) {
+    previewDialogueOnly(clean);
+    return;
+  }
+  previewTextCommand(clean);
 }
 
 function renderNextChips(actions, guidedOptions = []) {
@@ -1042,21 +1155,56 @@ function renderPerceptionEnvironment(payload) {
     perceptionList.textContent = "No hay objetos percibidos publicados todavia.";
     return;
   }
-  detections.slice(0, 10).forEach((item) => {
-    const chip = document.createElement("span");
+  buildPerceptionObjectModels(detections).slice(0, 10).forEach((model) => {
+    const item = model.item;
+    const chip = document.createElement("article");
     chip.className = "perception-chip";
     chip.dataset.status = item.validated ? "ok" : "warn";
-    const label = document.createElement("span");
-    label.textContent = item.label || item.name || "Objeto";
+    const body = document.createElement("div");
+    body.className = "perception-chip-body";
+    const label = document.createElement("strong");
+    label.textContent = model.label || item.name || "Objeto";
     const detail = document.createElement("small");
     const parts = [
       item.object_class ? formatToken(item.object_class) : null,
       item.color ? formatToken(item.color) : null,
       Number.isFinite(Number(item.distance_m)) ? `${Number(item.distance_m).toFixed(2)} m` : null,
+      item.validated ? "validado" : "sin validacion espacial",
       item.ambiguous ? "ambiguo" : null,
     ].filter(Boolean);
     detail.textContent = parts.join(" · ");
-    chip.append(label, detail);
+    body.append(label, detail);
+
+    const actions = document.createElement("div");
+    actions.className = "perception-chip-actions";
+    const queryButton = document.createElement("button");
+    queryButton.type = "button";
+    queryButton.className = "button ghost small";
+    queryButton.textContent = "Opciones";
+    queryButton.title = model.queryCommand;
+    queryButton.setAttribute("aria-label", `Consultar opciones para ${model.target}`);
+    queryButton.disabled = !canUsePerceptionPrompt();
+    queryButton.addEventListener("click", () => runPerceptionObjectCommand(
+      model.queryCommand,
+      { dialogueOnly: true },
+    ));
+    actions.appendChild(queryButton);
+
+    if (model.approachCommand !== model.queryCommand) {
+      const approachButton = document.createElement("button");
+      approachButton.type = "button";
+      approachButton.className = "button secondary small";
+      approachButton.textContent = "Acercarse";
+      approachButton.title = model.validationReason || model.approachCommand;
+      approachButton.setAttribute("aria-label", `Acercarse a ${model.target}`);
+      approachButton.disabled = !model.canApproach || !canUsePerceptionPrompt();
+      approachButton.addEventListener("click", () => runPerceptionObjectCommand(
+        model.approachCommand,
+      ));
+      actions.appendChild(approachButton);
+    }
+
+    chip.append(body, actions);
     perceptionList.appendChild(chip);
   });
 }

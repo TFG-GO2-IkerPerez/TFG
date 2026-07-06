@@ -60,6 +60,15 @@ def test_control_center_exposes_perception_inventory_panel() -> None:
         assert marker in html, marker
     assert 'gatewayJson("/api/environment")' in js
     assert "renderPerceptionEnvironment" in js
+    assert "buildPerceptionObjectModels" in js
+    assert "runPerceptionObjectCommand" in js
+    assert "model.queryCommand" in js
+    assert "model.approachCommand" in js
+    assert "Consultar opciones para" in js
+    assert "Acercarse a" in js
+    assert 'item.validated ? "validado" : "sin validacion espacial"' in js
+    assert "previewDialogueOnly(clean)" in js
+    assert "previewTextCommand(clean)" in js
 
 
 def test_frontend_persists_trail_and_is_accessible() -> None:
