@@ -17,6 +17,18 @@ Humble, CycloneDDS, Gazebo, RViz2 y Centro de Control como UI canonica.
   https://docs.foxglove.dev/docs/getting-started/frameworks/ros2
 - OpenAI Structured Outputs:
   https://developers.openai.com/api/docs/guides/structured-outputs
+- OpenAI GPT-5.4 nano:
+  https://developers.openai.com/api/docs/models/gpt-5.4-nano
+- OpenAI API pricing:
+  https://developers.openai.com/api/docs/pricing
+- Gemini Structured Outputs:
+  https://ai.google.dev/gemini-api/docs/structured-output
+- Gemini 3.1 Flash-Lite:
+  https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite
+- Gemma 4:
+  https://ai.google.dev/gemma/docs/core
+- Qwen3:
+  https://qwenlm.github.io/blog/qwen3/
 - Ollama Structured Outputs:
   https://docs.ollama.com/capabilities/structured-outputs
 - llama.cpp grammars / JSON schema:
@@ -227,9 +239,32 @@ Desde `semantic_interpreter_candidate` v2, el candidato tambien expone
 `RuleIntentParser`; no autoriza ejecucion y no contiene topicos, servicios ni
 objetivos ROS.
 
-Llama 3.2 1B Instruct GGUF via llama.cpp es candidato razonable para una prueba
-local con gramatica/JSON, pero requiere revisar licencia/acceso a pesos y medir
-calidad en el corpus espanol del TFG. El default sigue siendo parser cerrado.
+Decision de modelos a 2026-07-06:
+
+- local generalista a benchmarkear primero: Qwen3 1.7B y Gemma 4 E2B/E4B,
+  porque las fuentes oficiales documentan pesos abiertos/capacidades
+  multilingues o function calling mas alineadas con parsing estructurado que la
+  referencia antigua de Llama 3.2 1B;
+- local ultra-ligero: familia Gemma orientada a function calling o rutas
+  equivalentes de pequeno tamano, solo si el corpus cerrado del TFG demuestra
+  que basta para `semantic_interpreter_candidate`;
+- cloud opcional: GPT-5.4 nano y Gemini 3.1 Flash-Lite son candidatos para
+  extraccion estructurada barata/rapida, siempre con clave/red/cuota, timeout y
+  fallback a `rules`;
+- escalado cloud para frases ambiguas: modelos mini/flash superiores solo si el
+  benchmark demuestra que el backend barato o local falla en ambiguedad real;
+- Llama 3.2 1B queda como baseline historico posible, no como primera eleccion.
+
+Ningun nombre de modelo se fija como dependencia del runtime. El criterio de
+entrada es pasar un corpus local con:
+
+```bash
+./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
+```
+
+Los backends `local_model` y `api_model` solo pueden activarse tras anadir su
+adaptador detras del mismo contrato, medir latencia/errores de schema y
+conservar `rules_fallback`. El default sigue siendo parser cerrado.
 
 ### TTS
 
@@ -369,10 +404,11 @@ grafo, confirmaciones, `SafetySupervisor`, `TaskManager` y estado ROS real.
 
 ## Siguientes fases recomendadas
 
-1. Ampliar corpus golden con frases largas y variaciones reales sobre objetos,
-   referencias espaciales, dudas, interrupciones y acciones prohibidas.
-2. Conectar la fachada `SemanticInterpreter` al `DialogueManager` detras de flag
-   para comparar candidato semantico frente al parser cerrado sin ejecutar.
+1. Ampliar el benchmark offline de `SemanticInterpreter` con frases largas y
+   variaciones reales sobre objetos, referencias espaciales, dudas,
+   interrupciones y acciones prohibidas.
+2. Anadir adaptadores `local_model`/`api_model` detras de flag, timeout y
+   fallback; comparar contra `rules` con el benchmark antes de exponerlos en UI.
 3. Benchmark de ASR local con GPU: latencia, RAM/VRAM, cortes half-duplex y
    ruido de laboratorio. Comparar faster-whisper frente a TensorRT-LLM solo con
    evidencia local.
