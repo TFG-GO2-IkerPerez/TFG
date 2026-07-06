@@ -47,6 +47,24 @@ def test_desktop_ros_status_uses_direct_cli() -> None:
     assert "tfg_reset_ros2_cli_daemon" in content
 
 
+def test_control_center_desktop_launcher_is_canonical_entrypoint() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+    start = content.find('write_script "00-centro-control.sh"')
+    end = content.find('write_script "00-lanzar-demo-voz-nav2.sh"', start)
+    assert start != -1 and end != -1
+    launcher = content[start:end]
+
+    assert "./scripts/tfg_control_center.sh" in launcher
+    assert "/demo" not in launcher
+    assert "run_voice_nav2_demo.sh" not in launcher
+    assert 'read -rp "Pulsa Enter para cerrar esta terminal..."' in launcher
+    assert (
+        'write_entry "V2 00 Centro de Control.desktop" "V2 00 Centro de Control"'
+        in content
+    )
+    assert 'gio set "$desktop_target" metadata::trusted true' in content
+
+
 def test_desktop_launchers_use_single_main_category() -> None:
     for script in (
         "scripts/install_v2_visualizacion_desktop.sh",
