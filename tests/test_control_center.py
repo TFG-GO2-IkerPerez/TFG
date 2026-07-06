@@ -280,6 +280,19 @@ def test_operational_guide_endpoint(tmp_path: Path) -> None:
     assert check["detail"] in {"rules", "rules_fallback", "unavailable", "unknown"}
 
 
+def test_state_exposes_semantic_benchmark_as_technical_test(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    response = client.get("/api/control/state")
+
+    assert response.status_code == 200
+    tests = response.json()["commands"]["tests"]
+    semantic_benchmark = tests["benchmark_semantic_interpreter"]
+    assert semantic_benchmark["label"] == "Benchmark comprension HRI"
+    assert semantic_benchmark["timeout"] == 60
+
+
 def test_start_simulation_rejects_transition_state(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor._set_state(mode="SIMULATION", operation="starting", status="starting")

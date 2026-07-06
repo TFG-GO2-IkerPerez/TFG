@@ -252,6 +252,17 @@ TECHNICAL_TESTS = {
         "command": ["bash", "scripts/smoke_tfg_control_center_graphical.sh"],
         "timeout": 600,
     },
+    "benchmark_semantic_interpreter": {
+        "label": "Benchmark comprension HRI",
+        "command": [
+            "bash",
+            "scripts/benchmark_semantic_interpreters.sh",
+            "--backend",
+            "rules",
+            "--compact",
+        ],
+        "timeout": 60,
+    },
     "preview_lab_discovery_map": {
         "label": "Preview mapa lab_discovery",
         "command": [
