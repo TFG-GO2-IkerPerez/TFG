@@ -252,6 +252,12 @@ def test_operator_launchers_endpoint_exposes_visual_tools_and_smokes(
         items["offline_release"]["command"]
         == "./scripts/validate_hri_offline_release.sh"
     )
+    assert items["semantic_interpreter_benchmark"]["mode"] == "OFFLINE"
+    assert (
+        items["semantic_interpreter_benchmark"]["command"]
+        == "./scripts/benchmark_semantic_interpreters.sh --backend rules --compact"
+    )
+    assert items["semantic_interpreter_benchmark"]["safety"] == "no_hardware"
     assert items["phase_audit"]["command"] == "./scripts/audit_hri_project_phases.sh"
     assert items["go2_safe_voice"]["mode"] == "HARDWARE_SAFE_LAB"
     assert items["go2_safe_voice"]["safety"] == "movement_blocked"

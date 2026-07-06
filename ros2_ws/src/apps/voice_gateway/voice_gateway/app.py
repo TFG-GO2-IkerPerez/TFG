@@ -1099,6 +1099,15 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
                     "purpose": "gate completa sin robot ni GUI antes de cambiar codigo o presentar",
                 },
                 {
+                    "id": "semantic_interpreter_benchmark",
+                    "label": "Benchmark interprete semantico",
+                    "desktop": "",
+                    "command": "./scripts/benchmark_semantic_interpreters.sh --backend rules --compact",
+                    "mode": "OFFLINE",
+                    "safety": "no_hardware",
+                    "purpose": "mide frases HRI, schema y fallback sin red, modelos ni ROS",
+                },
+                {
                     "id": "motion_smoke",
                     "label": "Smoke movimiento voz/Nav2",
                     "desktop": "",
