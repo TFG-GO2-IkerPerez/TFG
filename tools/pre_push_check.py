@@ -116,7 +116,12 @@ def ensure_dev_image(env: dict[str, str]) -> None:
 
 def main() -> int:
     env = build_env()
-    python = (
+    repo_venv_python = (
+        REPO_ROOT
+        / ".venv"
+        / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    )
+    python = (str(repo_venv_python) if repo_venv_python.exists() else None) or (
         sys.executable
         or shutil.which("python3")
         or shutil.which("python")
