@@ -106,6 +106,7 @@ def test_remaining_quick_commands_map_to_real_actions() -> None:
     ]
     assert unknown == [], f"sugerencias de la UI no entendidas por el parser: {unknown}"
     assert {"ayuda", "mira alrededor"} <= dialogue_commands
+    assert "haz la demo guiada de capacidades" in commands
 
 
 def test_quick_commands_surface_natural_dialogue_without_direct_execution() -> None:
