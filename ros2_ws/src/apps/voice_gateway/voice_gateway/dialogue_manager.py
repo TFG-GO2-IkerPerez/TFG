@@ -17,6 +17,42 @@ from .perceived_objects import (
     resolve_perceived_object,
 )
 
+GUIDE_OBJECT_LABELS_ES: dict[str, tuple[str, str]] = {
+    "backpack": ("la", "mochila"),
+    "ball": ("la", "pelota"),
+    "bottle": ("la", "botella"),
+    "box": ("la", "caja"),
+    "button": ("el", "boton"),
+    "chair": ("la", "silla"),
+    "cone": ("el", "cono"),
+    "cup": ("la", "taza"),
+    "person": ("la", "persona"),
+    "soft_object": ("el", "objeto blando"),
+}
+
+GUIDE_COLOR_LABELS_ES_MASC: dict[str, str] = {
+    "black": "negro",
+    "blue": "azul",
+    "brown": "marron",
+    "green": "verde",
+    "grey": "gris",
+    "gray": "gris",
+    "orange": "naranja",
+    "purple": "morado",
+    "red": "rojo",
+    "white": "blanco",
+    "yellow": "amarillo",
+}
+
+GUIDE_COLOR_LABELS_ES_FEM: dict[str, str] = {
+    **GUIDE_COLOR_LABELS_ES_MASC,
+    "black": "negra",
+    "purple": "morada",
+    "red": "roja",
+    "white": "blanca",
+    "yellow": "amarilla",
+}
+
 
 @dataclass
 class DialogueSession:
@@ -1513,6 +1549,9 @@ class DialogueManager:
     ) -> DialogueTurn:
         profile = self._deployment_profile()
         if profile == "SIMULATION":
+            inventory_response, inventory_suggestions = (
+                self._contextual_inventory_help()
+            )
             response = (
                 "En este escenario puedo navegar con Nav2, buscar objetos, leer "
                 "marcadores, sacar fotos y ejecutar interacciones mock controladas. "
@@ -1522,30 +1561,50 @@ class DialogueManager:
                 "autorizado. El cubo blando queda disponible para contacto de baja "
                 "energia. Tambien puedo guiarte por una ruta de objetos."
             )
-            suggestions = [
-                "robot, estado",
-                "mira alrededor",
-                "robot, explora el laboratorio",
-                "ponte cerca de la pelota naranja",
-                "robot, saca una foto",
-                "inicia la ruta guiada de objetos",
-                "robot para",
-            ]
+            if inventory_response:
+                response = f"{response} {inventory_response}"
+                suggestions = inventory_suggestions + [
+                    "robot, explora el laboratorio",
+                    "inicia la ruta guiada de objetos",
+                    "robot, estado",
+                    "robot para",
+                ]
+            else:
+                suggestions = [
+                    "robot, estado",
+                    "mira alrededor",
+                    "robot, explora el laboratorio",
+                    "ponte cerca de la pelota naranja",
+                    "robot, saca una foto",
+                    "inicia la ruta guiada de objetos",
+                    "robot para",
+                ]
         else:
             real_motion_enabled = self.safety_supervisor.real_motion_enabled
+            inventory_response, inventory_suggestions = (
+                self._contextual_inventory_help()
+            )
             response = (
                 "En laboratorio real seguro puedo explicar mi estado, capturar camara, "
                 "grabar evidencia y mantener parada disponible. Los micro-movimientos reales "
                 "estan implementados y se habilitan solo con el perfil explicito "
                 "TFG_GO2_REAL_MOTION_ENABLE=1."
             )
-            suggestions = [
-                "robot, estado",
-                "mira alrededor",
-                "robot, captura camara externa",
-                "robot para",
-                "recomiendame una tarea",
-            ]
+            if inventory_response:
+                response = f"{response} {inventory_response}"
+                suggestions = inventory_suggestions + [
+                    "robot, estado",
+                    "robot para",
+                    "recomiendame una tarea",
+                ]
+            else:
+                suggestions = [
+                    "robot, estado",
+                    "mira alrededor",
+                    "robot, captura camara externa",
+                    "robot para",
+                    "recomiendame una tarea",
+                ]
             if real_motion_enabled:
                 suggestions.insert(3, "robot, avanza 20 centimetros")
         return self._build_conversation_turn(
@@ -1890,12 +1949,22 @@ class DialogueManager:
             suggestions = self._safe_object_suggestions(session.target_object)
         else:
             graph_node = "goal_selection"
-            response = (
-                "Estas son las alternativas seguras disponibles ahora. "
-                "Si quieres una accion fisica, primero la convertire en candidata "
-                "y seguira pasando por seguridad."
+            inventory_response, inventory_suggestions = (
+                self._contextual_inventory_help()
             )
-            suggestions = list(self._context(graph_node).get("suggestions", []))
+            if inventory_response:
+                response = (
+                    f"{inventory_response} Si quieres una accion fisica, primero "
+                    "la convertire en candidata y seguira pasando por seguridad."
+                )
+                suggestions = inventory_suggestions
+            else:
+                response = (
+                    "Estas son las alternativas seguras disponibles ahora. "
+                    "Si quieres una accion fisica, primero la convertire en candidata "
+                    "y seguira pasando por seguridad."
+                )
+                suggestions = list(self._context(graph_node).get("suggestions", []))
 
         session.graph_node = graph_node
         session.last_outcome = "informative"
@@ -1919,20 +1988,11 @@ class DialogueManager:
     def _build_inventory_summary_turn(
         self, session: DialogueSession, previous_graph_node: str
     ) -> DialogueTurn:
-        inventory: dict[str, Any] = {}
-        if self._perception_inventory_provider is not None:
-            try:
-                candidate = self._perception_inventory_provider()
-                inventory = candidate if isinstance(candidate, dict) else {}
-            except Exception:
-                inventory = {}
-
-        raw_detections = (
-            inventory.get("detections") if inventory.get("available") else []
-        )
-        detections = [item for item in raw_detections if isinstance(item, dict)]
-        validated = [item for item in detections if bool(item.get("validated", True))]
-        described = [describe_detection(item) for item in validated[:4]]
+        validated = self._validated_inventory_detections()
+        described = [
+            describe_detection({**item, "label": self._guide_object_phrase(item)})
+            for item in validated[:4]
+        ]
         if described:
             extra = len(validated) - len(described)
             suffix = f"; y {extra} mas" if extra > 0 else ""
@@ -1942,7 +2002,9 @@ class DialogueManager:
                 "Puedo hacer una foto, pedirte que elijas una instancia o preparar "
                 "una aproximacion solo si el objeto esta localizado y validado."
             )
-            suggestions = ["take_snapshot", "safe_alternatives", "report_status"]
+            suggestions = self._inventory_object_suggestions(validated) + [
+                "robot, estado"
+            ]
         else:
             response = (
                 "No tengo un inventario perceptivo validado ahora mismo. "
@@ -1969,6 +2031,107 @@ class DialogueManager:
                 session, session.graph_node, suggested_replies=suggestions
             ),
         )
+
+    def _perception_inventory_snapshot(self) -> dict[str, Any]:
+        if self._perception_inventory_provider is None:
+            return {}
+        try:
+            inventory = self._perception_inventory_provider()
+        except Exception:
+            return {}
+        return inventory if isinstance(inventory, dict) else {}
+
+    @staticmethod
+    def _float_or_default(value: Any, fallback: float) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return fallback
+
+    def _validated_inventory_detections(self) -> list[dict[str, Any]]:
+        inventory = self._perception_inventory_snapshot()
+        raw_detections = (
+            inventory.get("detections") if inventory.get("available") else []
+        )
+        detections = [
+            dict(item)
+            for item in raw_detections
+            if isinstance(item, dict) and bool(item.get("validated", True))
+        ]
+        detections.sort(
+            key=lambda item: (
+                not bool(item.get("localized", False)),
+                self._float_or_default(item.get("distance_m"), 999.0),
+                str(item.get("object_id") or ""),
+            )
+        )
+        return detections
+
+    @staticmethod
+    def _guide_object_phrase(item: dict[str, Any]) -> str:
+        object_class = str(item.get("object_class") or "").strip().lower()
+        color = str(item.get("color") or "").strip().lower()
+        labels = GUIDE_OBJECT_LABELS_ES.get(object_class)
+        if labels:
+            article, noun = labels
+            color_labels = (
+                GUIDE_COLOR_LABELS_ES_FEM
+                if article == "la"
+                else GUIDE_COLOR_LABELS_ES_MASC
+            )
+            parts = [article, noun]
+            if color and color != "unknown":
+                parts.append(color_labels.get(color, color.replace("_", " ")))
+            return " ".join(parts).strip()
+        fallback = str(
+            item.get("label") or item.get("object_id") or "el objeto mas cercano"
+        ).strip()
+        return fallback.replace("_", " ")
+
+    def _contextual_inventory_help(self) -> tuple[str | None, list[str]]:
+        detections = self._validated_inventory_detections()
+        if not detections:
+            return None, []
+        described = [
+            describe_detection({**item, "label": self._guide_object_phrase(item)})
+            for item in detections[:3]
+        ]
+        extra = len(detections) - len(described)
+        suffix = f"; y {extra} mas" if extra > 0 else ""
+        response = (
+            "Ahora mismo tengo inventario validado: "
+            f"{'; '.join(described)}{suffix}. "
+            "Puedes pedirme aproximacion, foto o inspeccion sobre esos objetos; "
+            "si hay riesgo o ambiguedad pedire confirmacion."
+        )
+        return response, self._inventory_object_suggestions(detections)
+
+    def _inventory_object_suggestions(
+        self, detections: list[dict[str, Any]]
+    ) -> list[str]:
+        suggestions: list[str] = ["mira alrededor"]
+        for item in detections[:2]:
+            object_class = str(item.get("object_class") or "").strip().lower()
+            phrase = self._guide_object_phrase(item)
+            if object_class == "person":
+                suggestions.append("pide permiso a la persona")
+                continue
+            suggestions.extend(
+                [
+                    f"robot, busca {phrase}",
+                    f"robot, ensename {phrase}",
+                ]
+            )
+            if object_class in {"ball", "soft_object"}:
+                suggestions.append(f"robot, empuja {phrase}")
+            if len(suggestions) >= 6:
+                break
+        suggestions.extend(["robot, estado", "robot para"])
+        deduped: list[str] = []
+        for suggestion in suggestions:
+            if suggestion not in deduped:
+                deduped.append(suggestion)
+        return deduped[:7]
 
     def _build_ambiguous_reference_turn(
         self,
@@ -2281,7 +2444,11 @@ class DialogueManager:
             "robot para": "robot para",
             "reinicia conversacion": "reinicia conversacion",
             "cancela": "cancela",
+            "mira alrededor": "mira alrededor",
+            "inicia la ruta guiada de objetos": "inicia la ruta guiada de objetos",
         }
+        if action.startswith("robot,") or action.startswith("robot "):
+            return action
         return mapping.get(action)
 
     def _evaluate_candidate_command(
@@ -2930,6 +3097,8 @@ class DialogueManager:
                 "que te puedo pedir",
                 "que puedo pedirte",
                 "que hago ahora",
+                "que puedo hacer ahora",
+                "que opciones tengo",
                 "no se que hacer",
                 "no se por donde empezar",
                 "por donde empiezo",

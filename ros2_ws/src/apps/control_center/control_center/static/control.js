@@ -175,6 +175,8 @@ const fallbackDialogueOnlyTextFragments = [
   "que te puedo pedir",
   "que puedo pedirte",
   "que hago ahora",
+  "que puedo hacer ahora",
+  "que opciones tengo",
   "no se que hacer",
   "no se por donde empezar",
   "por donde empiezo",

@@ -52,6 +52,26 @@
             "command_action": null,
             "suggested_contains": "mira alrededor"
           }
+        },
+        {
+          "text": "que puedo hacer ahora",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "que opciones tengo",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
         }
       ]
     },

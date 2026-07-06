@@ -24,6 +24,39 @@ def build_test_client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(settings))
 
 
+def _localized_dialogue_inventory() -> dict[str, object]:
+    return {
+        "scenario": "lab_discovery",
+        "mode": "localized_3d",
+        "source": "test",
+        "available": True,
+        "detections": [
+            {
+                "object_id": "ball_blue_1",
+                "object_class": "ball",
+                "color": "blue",
+                "confidence": 0.94,
+                "validated": True,
+                "localized": True,
+                "distance_m": 1.1,
+                "bearing_deg": -12.0,
+                "approach_goal": {"x_m": 0.6, "y_m": -0.2, "yaw_deg": -8.0},
+            },
+            {
+                "object_id": "bottle_green_1",
+                "object_class": "bottle",
+                "color": "green",
+                "confidence": 0.9,
+                "validated": True,
+                "localized": True,
+                "distance_m": 1.8,
+                "bearing_deg": 22.0,
+                "approach_goal": {"x_m": 1.1, "y_m": 0.3, "yaw_deg": 12.0},
+            },
+        ],
+    }
+
+
 def test_health_endpoint(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -882,7 +915,13 @@ def test_dialogue_turn_help_phrases_return_capabilities_without_command(
 ) -> None:
     client = build_test_client(tmp_path)
 
-    for phrase in ("ayuda", "no se que hacer", "que puedo decirte"):
+    for phrase in (
+        "ayuda",
+        "no se que hacer",
+        "que puedo decirte",
+        "que puedo hacer ahora",
+        "que opciones tengo",
+    ):
         response = client.post(
             "/api/dialogue-turn",
             json={
@@ -910,6 +949,43 @@ def test_dialogue_turn_help_phrases_return_capabilities_without_command(
         assert candidate["safety"]["may_call_task_manager"] is False
         assert attached["execution_boundary"]["executed"] is False
         assert attached["recovery"] == {"applied": False}
+
+
+def test_dialogue_turn_help_uses_validated_inventory_context(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "que puedes hacer",
+            "session_id": "semantic-help-inventory",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["graph_node"] == "free_conversation"
+    assert "inventario validado" in payload["spoken_response"].lower()
+    assert "la pelota azul" in payload["spoken_response"].lower()
+    assert "la botella verde" in payload["spoken_response"].lower()
+    assert "robot, busca la pelota azul" in payload["suggested_replies"]
+    assert "robot, ensename la pelota azul" in payload["suggested_replies"]
+    assert "robot, busca la botella verde" in payload["suggested_replies"]
+    options = {item["id"]: item for item in payload["next_step_options"]}
+    assert options["robot, busca la pelota azul"]["enabled"] is True
+    assert options["robot, busca la pelota azul"]["command_text"] == (
+        "robot, busca la pelota azul"
+    )
+    assert options["robot, ensename la pelota azul"]["enabled"] is True
+    attached = payload["semantic_interpreter"]
+    assert attached["candidate"]["intent"] == "ask_capabilities"
+    assert attached["candidate"]["constraints"]["read_only"] is True
+    assert attached["execution_boundary"]["executed"] is False
 
 
 def test_dialogue_turn_inventory_colloquial_semantic_attachment_is_read_only(

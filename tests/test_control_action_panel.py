@@ -144,6 +144,8 @@ def test_manual_natural_queries_are_dialogue_only() -> None:
         "ayuda",
         "no se que hacer",
         "que puedo decirte",
+        "que puedo hacer ahora",
+        "que opciones tengo",
         "dime tus opciones",
         "quiero probar la demo",
         "guiame por la demo",
