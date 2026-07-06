@@ -163,6 +163,17 @@ El uso recomendado para exposicion tecnica y operacion diaria es:
 ./scripts/tfg_control_center.sh
 ```
 
+Para iterar sobre endpoints Python o la UI web sin levantar simulacion ni robot
+real, se puede arrancar Uvicorn con reload controlado:
+
+```bash
+./scripts/tfg_control_center.sh --dev-reload --no-browser
+```
+
+Este modo reinicia el worker de la API al guardar cambios y es solo para
+desarrollo. El lanzador lo rechaza junto a `--start-simulation`; para pruebas
+con Gazebo/RViz2/Nav2 o hardware se usa el modo normal.
+
 Este lanzador abre `http://127.0.0.1:8010/control` y desde ahi se pueden iniciar
 simulaciones, abrir Gazebo/RViz2/rqt, activar modo Go2 seguro, configurar
 `ROS_DOMAIN_ID`/CycloneDDS/perfil hardware, lanzar doctors, grabar `rosbag2`,

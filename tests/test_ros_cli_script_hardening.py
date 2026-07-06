@@ -65,6 +65,19 @@ def test_control_center_desktop_launcher_is_canonical_entrypoint() -> None:
     assert 'gio set "$desktop_target" metadata::trusted true' in content
 
 
+def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
+    content = _read("scripts/tfg_control_center.sh")
+
+    assert "--dev-reload" in content
+    assert 'dev_reload="no"' in content
+    assert 'dev_reload="yes"' in content
+    assert "control_center.app:create_app" in content
+    assert "--factory" in content
+    assert '--reload-dir "$repo_root/ros2_ws/src/apps/control_center"' in content
+    assert '[[ "$dev_reload" == "yes" && "$start_simulation" == "yes" ]]' in content
+    assert "no se combina con --start-simulation" in content
+
+
 def test_v2_desktop_installer_exposes_semantic_benchmark() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 

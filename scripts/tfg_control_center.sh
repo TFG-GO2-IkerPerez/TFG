@@ -6,6 +6,7 @@ host="${TFG_CONTROL_CENTER_HOST:-127.0.0.1}"
 port="${TFG_CONTROL_CENTER_PORT:-8010}"
 open_browser="yes"
 start_simulation="no"
+dev_reload="no"
 scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
 backend="${TFG_SIM_VOICE_BACKEND:-whisper}"
 visualizers="yes"
@@ -20,6 +21,8 @@ Opciones:
   --port PORT                 Puerto local. Default: 8010.
   --no-browser                No abre navegador.
   --start-simulation          Lanza simulacion tras arrancar el Centro.
+  --dev-reload                Recarga Uvicorn al editar codigo del Centro.
+                              Solo desarrollo; incompatible con --start-simulation.
   --scenario lab_*            Escenario inicial si se usa --start-simulation.
   --backend mock|whisper|openai
   --headless                  No abre Gazebo/RViz desde el arranque inicial.
@@ -50,6 +53,10 @@ while [[ $# -gt 0 ]]; do
       start_simulation="yes"
       shift
       ;;
+    --dev-reload)
+      dev_reload="yes"
+      shift
+      ;;
     --scenario)
       scenario="${2:?Falta escenario}"
       shift 2
@@ -73,6 +80,12 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$dev_reload" == "yes" && "$start_simulation" == "yes" ]]; then
+  echo "[FAIL] --dev-reload es solo para desarrollo web/API y no se combina con --start-simulation." >&2
+  echo "Arranca el Centro sin runtime pesado o usa el modo normal para simulacion." >&2
+  exit 2
+fi
 
 case "$port" in
   ''|*[!0-9]*)
@@ -314,13 +327,26 @@ echo "[TFG] Arrancando Centro de Control"
 echo "[TFG] URL:  $url"
 echo "[TFG] Logs: $log_file"
 echo "[TFG] No se lanza simulacion automaticamente salvo --start-simulation."
+if [[ "$dev_reload" == "yes" ]]; then
+  echo "[TFG] Modo dev reload activo: Uvicorn reiniciara la API al editar el Centro."
+  echo "[TFG] No usar este modo con robot real ni simulacion en curso."
+fi
 
 : >"$log_file"
-"$python_bin" -m uvicorn control_center.app:create_app \
-  --factory \
-  --host "$host" \
-  --port "$port" \
-  >>"$log_file" 2>&1 &
+uvicorn_args=(
+  -m uvicorn
+  control_center.app:create_app
+  --factory
+  --host "$host"
+  --port "$port"
+)
+if [[ "$dev_reload" == "yes" ]]; then
+  uvicorn_args+=(
+    --reload
+    --reload-dir "$repo_root/ros2_ws/src/apps/control_center"
+  )
+fi
+"$python_bin" "${uvicorn_args[@]}" >>"$log_file" 2>&1 &
 server_pid="$!"
 printf '%s\n' "$server_pid" >"$pid_file"
 
