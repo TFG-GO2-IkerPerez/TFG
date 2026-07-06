@@ -4,6 +4,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -115,7 +116,12 @@ def ensure_dev_image(env: dict[str, str]) -> None:
 
 def main() -> int:
     env = build_env()
-    python = shutil.which("python") or shutil.which("py")
+    python = (
+        sys.executable
+        or shutil.which("python3")
+        or shutil.which("python")
+        or shutil.which("py")
+    )
     if python is None:
         raise SystemExit("No se encontro Python para ejecutar el hook pre-push.")
 
