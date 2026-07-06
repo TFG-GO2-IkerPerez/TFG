@@ -88,6 +88,13 @@ def assert_valid(payload: dict[str, Any], *, intent: str, action: str) -> None:
         fail(f"candidato intento cruzar frontera de ejecucion: {safety}")
     if not safety["must_pass_graph_validation"] or not safety["must_pass_safety_supervisor"]:
         fail(f"candidato no exige validacion posterior: {safety}")
+    hint = candidate["reparse_hint"]
+    if hint["parser_source"] != "rule_intent_parser":
+        fail(f"hint usa parser no permitido: {hint}")
+    if action != "none" and not hint["canonical_text"]:
+        fail(f"hint no contiene frase canonica para {action}: {hint}")
+    if bool(hint["canonical_text"]) != hint["requires_reparse"]:
+        fail(f"hint inconsistente: {hint}")
 
 
 client = build_client("rules")

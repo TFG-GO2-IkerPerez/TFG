@@ -213,11 +213,19 @@ La frontera ya aterrizada es
 - `may_call_task_manager=false`;
 - `must_pass_graph_validation=true`;
 - `must_pass_safety_supervisor=true`;
+- `reparse_hint.canonical_text` como frase canonica auditable, no como orden
+  ROS;
 - no incluir campos de ejecucion como `cmd_vel`, `ros_topic` o objetivos Nav2.
 
 Por tanto, un modelo futuro solo puede proponer una interpretacion de lenguaje
 natural. La conversion a `semantic_frame`, las affordances, las confirmaciones y
 la ejecucion siguen bajo grafo cerrado, SafetySupervisor y TaskManager.
+
+Desde `semantic_interpreter_candidate` v2, el candidato tambien expone
+`reparse_hint`: una frase canonica y un motivo de mapeo (`object_action`,
+`speech_aid_recovery`, etc.). Ese hint solo sirve para volver al
+`RuleIntentParser`; no autoriza ejecucion y no contiene topicos, servicios ni
+objetivos ROS.
 
 Llama 3.2 1B Instruct GGUF via llama.cpp es candidato razonable para una prueba
 local con gramatica/JSON, pero requiere revisar licencia/acceso a pesos y medir

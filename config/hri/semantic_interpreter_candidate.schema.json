@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://tfg.local/schemas/semantic-interpreter-candidate-v1.json",
+  "$id": "https://tfg.local/schemas/semantic-interpreter-candidate-v2.json",
   "title": "TFG optional semantic interpreter candidate",
   "description": "Strict candidate contract for an optional natural-language model. It is never a ROS command and never authorizes execution.",
   "type": "object",
@@ -19,13 +19,14 @@
     "confidence",
     "ambiguity",
     "clarification_question",
+    "reparse_hint",
     "constraints",
     "safety",
     "candidate_status"
   ],
   "properties": {
     "version": {
-      "const": "2026.07.semantic-interpreter-candidate-v1"
+      "const": "2026.07.semantic-interpreter-candidate-v2"
     },
     "router": {
       "const": "semantic_interpreter_candidate"
@@ -190,6 +191,44 @@
         "string",
         "null"
       ]
+    },
+    "reparse_hint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_text",
+        "mapping_reason",
+        "parser_source",
+        "source_action",
+        "requires_reparse"
+      ],
+      "properties": {
+        "canonical_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mapping_reason": {
+          "enum": [
+            "direct_action",
+            "object_action",
+            "speech_aid_recovery",
+            "needs_clarification",
+            "unknown"
+          ]
+        },
+        "parser_source": {
+          "const": "rule_intent_parser"
+        },
+        "source_action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requires_reparse": {
+          "type": "boolean"
+        }
+      }
     },
     "constraints": {
       "type": "object",

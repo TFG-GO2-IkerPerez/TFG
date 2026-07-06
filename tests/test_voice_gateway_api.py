@@ -733,14 +733,14 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
     schema = payload["schema"]
     assert (
         payload["version"]
-        == "2026.07.semantic-interpreter-candidate-schema-endpoint-v1"
+        == "2026.07.semantic-interpreter-candidate-schema-endpoint-v2"
     )
     assert payload["runtime_status"] == "rules_backend_active_optional_models_disabled"
     assert payload["interpret_endpoint"] == "/api/semantic-interpret"
     assert payload["provider"]["active_backend"] == "rules"
     assert (
         schema["$id"]
-        == "https://tfg.local/schemas/semantic-interpreter-candidate-v1.json"
+        == "https://tfg.local/schemas/semantic-interpreter-candidate-v2.json"
     )
     assert schema["additionalProperties"] is False
     assert schema["properties"]["router"]["const"] == "semantic_interpreter_candidate"
@@ -751,6 +751,17 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
     ]
     assert "safety" in schema["required"]
     assert "constraints" in schema["required"]
+    assert "reparse_hint" in schema["required"]
+    reparse_hint_schema = schema["properties"]["reparse_hint"]
+    assert reparse_hint_schema["additionalProperties"] is False
+    assert (
+        reparse_hint_schema["properties"]["parser_source"]["const"]
+        == "rule_intent_parser"
+    )
+    assert (
+        "speech_aid_recovery"
+        in reparse_hint_schema["properties"]["mapping_reason"]["enum"]
+    )
     safety_schema = schema["properties"]["safety"]
     assert safety_schema["additionalProperties"] is False
     assert safety_schema["properties"]["may_publish_ros"]["const"] is False
@@ -872,6 +883,12 @@ def test_semantic_interpret_endpoint_outputs_non_executing_candidate(
     assert candidate["requested_action"] == "approach"
     assert candidate["object"]["class"] == "ball"
     assert candidate["object"]["color"] == "orange"
+    assert candidate["reparse_hint"]["mapping_reason"] == "object_action"
+    assert (
+        candidate["reparse_hint"]["canonical_text"]
+        == "robot, acercate a la pelota naranja"
+    )
+    assert candidate["reparse_hint"]["parser_source"] == "rule_intent_parser"
     assert candidate["constraints"]["needs_motion"] is True
     assert candidate["safety"]["may_publish_ros"] is False
 
@@ -917,6 +934,9 @@ def test_semantic_interpret_unknown_requires_clarification(
     assert candidate["ambiguity"] == "insufficient_context"
     assert candidate["requested_action"] == "none"
     assert candidate["clarification_question"]
+    assert candidate["reparse_hint"]["canonical_text"] is None
+    assert candidate["reparse_hint"]["requires_reparse"] is False
+    assert candidate["reparse_hint"]["mapping_reason"] == "needs_clarification"
 
 
 def test_semantic_interpret_uses_speech_aid_execute_recovery(
@@ -938,6 +958,12 @@ def test_semantic_interpret_uses_speech_aid_execute_recovery(
     assert candidate["candidate_status"] == "proposed"
     assert candidate["object"]["class"] == "bottle"
     assert candidate["object"]["color"] == "green"
+    assert candidate["reparse_hint"]["mapping_reason"] == "speech_aid_recovery"
+    assert (
+        candidate["reparse_hint"]["canonical_text"]
+        == "robot, ensename la botella verde"
+    )
+    assert candidate["reparse_hint"]["requires_reparse"] is True
     assert candidate["safety"]["may_publish_ros"] is False
 
 

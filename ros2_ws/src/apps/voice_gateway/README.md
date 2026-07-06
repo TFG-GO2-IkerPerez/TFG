@@ -30,7 +30,7 @@ dialogo proactivo cerrado y puente hacia el orquestador ROS.
 - `/api/dialogue-execute`
 - `/api/action-contract`: contrato cerrado de 28 acciones ejecutables
 - `/api/semantic-interpreter-candidate-schema`: contrato estricto del interprete
-  semantico opcional
+  semantico opcional, incluido `reparse_hint` con frase canonica auditable
 - `/api/semantic-interpret`: convierte texto natural en candidato JSON validado;
   no publica ROS ni llama a `TaskManager`
 - `/api/runtime/action-state`
@@ -44,7 +44,7 @@ El interprete semantico no ejecuta. Se usa en dos puntos controlados:
 - `VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE=1` adjunta evidencia
   `semantic_interpreter` a `/api/dialogue-turn`.
 - `VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVER_UNKNOWN_TEXT=1` permite que una
-  orden `unknown` se convierta en una frase canonica y se reparsee por
+  orden `unknown` se convierta en `reparse_hint.canonical_text` y se reparsee por
   `RuleIntentParser`. Si el parser cerrado no acepta esa frase, la orden sigue
   bloqueada.
 

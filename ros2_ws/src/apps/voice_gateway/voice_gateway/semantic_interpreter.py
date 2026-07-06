@@ -8,7 +8,7 @@ from intent_parser import RuleIntentParser
 from intent_parser.speech_aid import interpret as speech_aid_interpret
 
 
-VERSION = "2026.07.semantic-interpreter-candidate-v1"
+VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
 
 INTENT_BY_ACTION = {
@@ -44,6 +44,50 @@ OBJECT_CLASS_ALIASES = {
     "box_blue": "box",
     "button_red": "button",
     "soft_object": "soft_object",
+}
+
+OBJECT_CLASS_LABELS_ES = {
+    "ball": "pelota",
+    "bottle": "botella",
+    "button": "boton",
+    "box": "caja",
+    "cup": "taza",
+    "backpack": "mochila",
+    "chair": "silla",
+    "cone": "cono",
+    "person": "persona",
+    "soft_object": "objeto blando",
+    "target": "objetivo",
+}
+
+OBJECT_ARTICLES_ES = {
+    "button": "el",
+    "cone": "el",
+    "soft_object": "el",
+    "target": "el",
+}
+
+COLOR_LABELS_ES = {
+    "orange": "naranja",
+    "green": "verde",
+    "blue": "azul",
+    "red": "rojo",
+    "yellow": "amarillo",
+    "white": "blanco",
+    "black": "negro",
+    "gray": "gris",
+    "grey": "gris",
+    "purple": "morado",
+    "brown": "marron",
+}
+
+CANONICAL_ACTION_TEMPLATES_ES = {
+    "approach": "robot, acercate a {obj}",
+    "inspect": "robot, inspecciona {obj}",
+    "take_snapshot": "robot, ensename {obj}",
+    "push": "robot, empuja {obj}",
+    "grasp": "robot, coge {obj}",
+    "press": "robot, pulsa {obj}",
 }
 
 COLOR_WORDS = {
@@ -152,6 +196,7 @@ class SemanticInterpreter:
             raw_text,
             language=language,
             action=candidate_action,
+            parser_action=action,
             parameters=dict(command.parameters or {}),
             speech=speech,
         )
@@ -168,6 +213,7 @@ class SemanticInterpreter:
         *,
         language: str,
         action: str,
+        parser_action: str,
         parameters: dict[str, Any],
         speech: Any,
     ) -> dict[str, Any]:
@@ -188,6 +234,13 @@ class SemanticInterpreter:
             clarification = "Sobre que objeto quieres que actue?"
 
         risk_level = self._risk_level(requested_action, ambiguity)
+        reparse_hint = build_reparse_hint(
+            requested_action=requested_action,
+            object_payload=object_payload,
+            candidate_status=candidate_status,
+            parser_action=parser_action,
+            candidate_action=action,
+        )
         return {
             "version": VERSION,
             "router": ROUTER,
@@ -203,6 +256,7 @@ class SemanticInterpreter:
             "confidence": self._confidence_for(action, candidate_status),
             "ambiguity": ambiguity,
             "clarification_question": clarification,
+            "reparse_hint": reparse_hint,
             "constraints": {
                 "needs_perception": requested_action in PERCEPTION_ACTIONS,
                 "needs_motion": requested_action in MOTION_ACTIONS,
@@ -349,6 +403,93 @@ def distance_hint_from_text(text: str) -> float | None:
     return float(match.group(1).replace(",", "."))
 
 
+def object_phrase_from_payload(payload: dict[str, Any] | None) -> str | None:
+    if not isinstance(payload, dict):
+        return None
+    descriptor = str(payload.get("descriptor") or "").strip()
+    object_class = str(payload.get("class") or "").strip().lower()
+    color = str(payload.get("color") or "").strip().lower()
+    class_label = OBJECT_CLASS_LABELS_ES.get(object_class)
+    color_label = COLOR_LABELS_ES.get(color, color if color else "")
+    base = class_label or descriptor.replace("_", " ")
+    if not base:
+        return None
+    article = OBJECT_ARTICLES_ES.get(object_class, "la")
+    suffix = f" {color_label}" if color_label else ""
+    return f"{article} {base}{suffix}".strip()
+
+
+def canonical_text_from_candidate(candidate: dict[str, Any]) -> str | None:
+    hint = candidate.get("reparse_hint")
+    if isinstance(hint, dict):
+        canonical = hint.get("canonical_text")
+        if isinstance(canonical, str) and canonical.strip():
+            return canonical.strip()
+    return canonical_text_for_action(
+        str(candidate.get("requested_action") or ""),
+        candidate.get("object") if isinstance(candidate.get("object"), dict) else None,
+    )
+
+
+def canonical_text_for_action(
+    requested_action: str,
+    object_payload: dict[str, Any] | None,
+) -> str | None:
+    if requested_action == "scan":
+        return "robot, explora el laboratorio"
+    if requested_action == "report":
+        return "robot, estado"
+    if requested_action == "stop":
+        return "robot para"
+    if requested_action == "cancel":
+        return "robot cancela"
+
+    object_phrase = object_phrase_from_payload(object_payload)
+    if object_phrase is None:
+        return None
+    template = CANONICAL_ACTION_TEMPLATES_ES.get(requested_action)
+    return template.format(obj=object_phrase) if template else None
+
+
+def build_reparse_hint(
+    *,
+    requested_action: str,
+    object_payload: dict[str, Any] | None,
+    candidate_status: str,
+    parser_action: str,
+    candidate_action: str,
+) -> dict[str, Any]:
+    canonical_text = (
+        canonical_text_for_action(requested_action, object_payload)
+        if candidate_status == "proposed"
+        else None
+    )
+    if candidate_status != "proposed":
+        reason = "needs_clarification"
+    elif parser_action != candidate_action:
+        reason = "speech_aid_recovery"
+    elif requested_action in {
+        "approach",
+        "inspect",
+        "take_snapshot",
+        "push",
+        "grasp",
+        "press",
+    }:
+        reason = "object_action"
+    elif requested_action in {"scan", "report", "stop", "cancel"}:
+        reason = "direct_action"
+    else:
+        reason = "unknown"
+    return {
+        "canonical_text": canonical_text,
+        "mapping_reason": reason,
+        "parser_source": "rule_intent_parser",
+        "source_action": candidate_action,
+        "requires_reparse": canonical_text is not None,
+    }
+
+
 def validate_candidate_contract(
     candidate: dict[str, Any], schema: dict[str, Any]
 ) -> dict[str, Any]:
@@ -383,6 +524,27 @@ def validate_candidate_contract(
     confidence = candidate.get("confidence")
     if not isinstance(confidence, (int, float)) or not 0 <= float(confidence) <= 1:
         errors.append("invalid_confidence")
+    reparse_hint = candidate.get("reparse_hint")
+    if not isinstance(reparse_hint, dict):
+        errors.append("invalid_reparse_hint")
+    else:
+        if reparse_hint.get("parser_source") != "rule_intent_parser":
+            errors.append("invalid_reparse_parser_source")
+        if reparse_hint.get("mapping_reason") not in {
+            "direct_action",
+            "object_action",
+            "speech_aid_recovery",
+            "needs_clarification",
+            "unknown",
+        }:
+            errors.append("invalid_reparse_mapping_reason")
+        canonical_text = reparse_hint.get("canonical_text")
+        requires_reparse = reparse_hint.get("requires_reparse")
+        has_canonical_text = isinstance(canonical_text, str) and bool(
+            canonical_text.strip()
+        )
+        if bool(requires_reparse) != has_canonical_text:
+            errors.append("invalid_reparse_requirement")
     return {
         "schema_status": "ok" if not errors else "error",
         "policy_status": "ok" if not errors else "blocked",

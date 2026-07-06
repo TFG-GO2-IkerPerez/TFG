@@ -52,7 +52,7 @@ from .scan_first import (
     decision_payload,
     scan_gate_decision,
 )
-from .semantic_interpreter import SemanticInterpreter
+from .semantic_interpreter import SemanticInterpreter, canonical_text_from_candidate
 from .tts import TTSService
 
 
@@ -2946,6 +2946,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     def _canonical_text_from_semantic_candidate(
         candidate: dict[str, object],
     ) -> str | None:
+        canonical = canonical_text_from_candidate(candidate)
+        if canonical:
+            return canonical
         action = str(candidate.get("requested_action") or "")
         if action == "scan":
             return "robot, explora el laboratorio"
@@ -3369,7 +3372,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/semantic-interpreter-candidate-schema")
     async def semantic_interpreter_candidate_schema() -> dict[str, object]:
         return {
-            "version": "2026.07.semantic-interpreter-candidate-schema-endpoint-v1",
+            "version": "2026.07.semantic-interpreter-candidate-schema-endpoint-v2",
             "path": app.state.semantic_interpreter_candidate_schema_path,
             "purpose": (
                 "Contrato estricto para un interprete semantico opcional. "
