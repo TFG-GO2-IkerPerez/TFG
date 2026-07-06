@@ -870,13 +870,20 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="repeat-real-scan-button"' in html
     assert 'id="semantic-backend-value"' in html
     assert 'id="semantic-boundary-value"' in html
+    assert 'id="semantic-canonical-value"' in html
+    assert 'id="semantic-mapping-value"' in html
+    assert 'id="semantic-reparse-boundary-value"' in html
     assert "/api/runtime/events" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
+    assert "renderSemanticReparseHint" in js
+    assert "reparse_hint" in js
+    assert "canonical_text" in js
     assert "semantic_interpreter" in js
     assert "artifact-link" in css
     assert "semantic-status-panel" in css
+    assert "semantic-reparse-panel" in css
     assert "health.motion_target_ready" in js
     assert "SpeechSynthesisUtterance" not in js
     assert ".speechSynthesis.speak" not in js

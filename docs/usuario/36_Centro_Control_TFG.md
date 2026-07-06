@@ -121,6 +121,12 @@ En el flujo conversacional, `/api/dialogue-turn` adjunta tambien ese bloque
 las evidencias pueden mostrar que ha entendido la frase sin convertir el modelo
 en autoridad de ejecucion.
 
+El panel `Entendido como` muestra la frase canonica propuesta por
+`reparse_hint.canonical_text`, el motivo del mapeo y la frontera de ejecucion.
+Sirve para auditar por que una frase natural se ha conectado con una orden
+conocida; no publica ROS ni habilita acciones fuera del parser cerrado, el
+grafo, la confirmacion y la supervision de seguridad.
+
 La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
 `lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
 `Parar runtime` o pulsa directamente `Lanzar simulacion` con

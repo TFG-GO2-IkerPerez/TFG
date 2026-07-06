@@ -1358,6 +1358,7 @@ input::placeholder {
 .robot-reply span,
 .interpretation-grid span,
 .action-state-grid span,
+.semantic-reparse-panel span,
 .semantic-status-panel span {
   display: block;
   margin-bottom: 6px;
@@ -1381,6 +1382,19 @@ input::placeholder {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin: 12px 0;
+}
+
+.semantic-reparse-panel {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.32fr) minmax(180px, 0.24fr) 1fr;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid rgba(113, 221, 162, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(113, 221, 162, 0.07), transparent 84%),
+    var(--surface-3);
 }
 
 .action-state-grid {
@@ -1422,6 +1436,7 @@ input::placeholder {
 }
 
 .interpretation-grid article,
+.semantic-reparse-panel article,
 .action-state-grid article {
   min-height: 96px;
   padding: 14px;
@@ -1438,11 +1453,31 @@ input::placeholder {
 }
 
 .interpretation-grid strong,
+.semantic-reparse-panel strong,
 .action-state-grid strong,
 .semantic-status-panel strong {
   display: block;
   overflow-wrap: anywhere;
   color: var(--text-strong);
+}
+
+.semantic-reparse-boundary {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.semantic-reparse-boundary[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.semantic-reparse-boundary[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.semantic-reparse-boundary[data-tone="danger"] {
+  color: var(--danger);
 }
 
 .semantic-status-panel {
@@ -1669,6 +1704,8 @@ input::placeholder {
   .voice-workspace,
   .mission-guide-body,
   .interpretation-grid,
+  .semantic-reparse-panel,
+  .semantic-status-panel,
   .action-state-grid,
   .perception-panel,
   .contract-summary-grid,

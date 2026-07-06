@@ -72,6 +72,9 @@ const transcriptValue = document.getElementById("transcript-value");
 const intentValue = document.getElementById("intent-value");
 const safetyValue = document.getElementById("safety-value");
 const candidateValue = document.getElementById("candidate-value");
+const semanticCanonicalValue = document.getElementById("semantic-canonical-value");
+const semanticMappingValue = document.getElementById("semantic-mapping-value");
+const semanticReparseBoundaryValue = document.getElementById("semantic-reparse-boundary-value");
 const semanticBackendValue = document.getElementById("semantic-backend-value");
 const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
@@ -1456,11 +1459,68 @@ function setHriBusy(value) {
   renderUiLocks(currentState);
 }
 
-function resetCandidate() {
+function resetSemanticReparseHint() {
+  if (!semanticCanonicalValue || !semanticMappingValue || !semanticReparseBoundaryValue) {
+    return;
+  }
+  semanticCanonicalValue.textContent = "Sin frase canonica.";
+  semanticMappingValue.textContent = "Esperando interpretacion.";
+  semanticReparseBoundaryValue.textContent =
+    "La capa inteligente solo muestra una propuesta; ejecutar exige parser cerrado, grafo y safety.";
+  delete semanticReparseBoundaryValue.dataset.tone;
+}
+
+function renderSemanticReparseHint(dialogue) {
+  if (!semanticCanonicalValue || !semanticMappingValue || !semanticReparseBoundaryValue) {
+    return;
+  }
+  const semantic = dialogue?.semantic_interpreter || null;
+  const candidate = semantic?.candidate || null;
+  const hint = candidate?.reparse_hint || null;
+  if (!hint) {
+    resetSemanticReparseHint();
+    return;
+  }
+
+  const canonicalText = String(hint.canonical_text || "").trim();
+  const mappingReason = String(hint.mapping_reason || "unknown");
+  const sourceAction = String(hint.source_action || "").trim();
+  const validationOk = semantic?.validation?.schema_status === "ok"
+    && semantic?.validation?.policy_status === "ok";
+  const executionBoundary = semantic?.execution_boundary || {};
+  const nonActuating = executionBoundary.executed === false
+    && executionBoundary.may_publish_ros === false
+    && executionBoundary.may_call_task_manager === false;
+
+  semanticCanonicalValue.textContent = canonicalText || "Necesita aclaracion.";
+  semanticMappingValue.textContent = sourceAction
+    ? `${formatToken(mappingReason)} · ${formatToken(sourceAction)}`
+    : formatToken(mappingReason);
+  if (validationOk && nonActuating && canonicalText) {
+    semanticReparseBoundaryValue.textContent =
+      "Frase canonica auditable. Si confirmas, vuelve al parser cerrado; no cruza directo a ROS.";
+    semanticReparseBoundaryValue.dataset.tone = "ok";
+    return;
+  }
+  if (validationOk && nonActuating) {
+    semanticReparseBoundaryValue.textContent =
+      "La interpretacion no tiene frase ejecutable. El sistema debe preguntar o bloquear.";
+    semanticReparseBoundaryValue.dataset.tone = "warn";
+    return;
+  }
+  semanticReparseBoundaryValue.textContent =
+    "ATENCION: la frontera semantica no cumple el contrato no ejecutor.";
+  semanticReparseBoundaryValue.dataset.tone = "danger";
+}
+
+function resetCandidate(options = {}) {
   candidateCommandText = "";
   candidateActionName = "";
   candidateValue.textContent = "Sin candidato.";
   executeCandidateButton.disabled = true;
+  if (!options.keepSemanticHint) {
+    resetSemanticReparseHint();
+  }
   if (typeof hideActionGraphConfirm === "function") {
     hideActionGraphConfirm();
   }
@@ -1504,11 +1564,12 @@ function updateHriPreview(payload, dialogue = null) {
     ? `Bloqueo: ${formatToken(dialogue.safety_lock)}`
     : summarizeSafety(payload);
   renderCommandResult(dialogue ? { preview: payload, dialogue } : payload);
+  renderSemanticReparseHint(dialogue);
   if (dialogue?.spoken_response) {
     setRobotResponse(dialogue.spoken_response, { speak: false });
   }
   if (dialogue?.blocked) {
-    resetCandidate();
+    resetCandidate({ keepSemanticHint: true });
     executionStatus.textContent = dialogue.spoken_response || "Orden bloqueada por el grafo HRI.";
     return;
   }
@@ -1523,7 +1584,7 @@ function updateHriPreview(payload, dialogue = null) {
     renderUiLocks(currentState);
     return;
   }
-  resetCandidate();
+  resetCandidate({ keepSemanticHint: true });
   executionStatus.textContent = "Respuesta conversacional sin accion ROS pendiente.";
 }
 
