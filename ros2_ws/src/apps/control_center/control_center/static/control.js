@@ -75,6 +75,7 @@ const candidateValue = document.getElementById("candidate-value");
 const semanticCanonicalValue = document.getElementById("semantic-canonical-value");
 const semanticMappingValue = document.getElementById("semantic-mapping-value");
 const semanticReparseBoundaryValue = document.getElementById("semantic-reparse-boundary-value");
+const semanticCanonicalPreviewButton = document.getElementById("semantic-canonical-preview-button");
 const semanticCandidateActionValue = document.getElementById("semantic-candidate-action-value");
 const semanticCandidateObjectValue = document.getElementById("semantic-candidate-object-value");
 const semanticCandidateRiskValue = document.getElementById("semantic-candidate-risk-value");
@@ -116,6 +117,7 @@ let centerOnline = false;
 let clientBusy = false;
 let candidateCommandText = "";
 let candidateActionName = "";
+let semanticCanonicalCommandText = "";
 let dialogueSessionId = `control-${Date.now().toString(36)}`;
 let lastRobotResponse = "";
 let currentAudio = null;
@@ -1547,10 +1549,22 @@ function setHriBusy(value) {
   renderUiLocks(currentState);
 }
 
+function setSemanticCanonicalPreview(command) {
+  semanticCanonicalCommandText = String(command || "").trim();
+  if (!semanticCanonicalPreviewButton) {
+    return;
+  }
+  semanticCanonicalPreviewButton.disabled = !semanticCanonicalCommandText;
+  semanticCanonicalPreviewButton.title = semanticCanonicalCommandText
+    ? `Previsualizar con parser cerrado: ${semanticCanonicalCommandText}`
+    : "Sin frase canonica validada.";
+}
+
 function resetSemanticReparseHint() {
   if (!semanticCanonicalValue || !semanticMappingValue || !semanticReparseBoundaryValue) {
     return;
   }
+  setSemanticCanonicalPreview("");
   semanticCanonicalValue.textContent = "Sin frase canonica.";
   semanticMappingValue.textContent = "Esperando interpretacion.";
   semanticReparseBoundaryValue.textContent =
@@ -1688,17 +1702,20 @@ function renderSemanticReparseHint(dialogue) {
     ? `${formatToken(mappingReason)} · ${formatToken(sourceAction)}`
     : formatToken(mappingReason);
   if (validationOk && nonActuating && canonicalText) {
+    setSemanticCanonicalPreview(canonicalText);
     semanticReparseBoundaryValue.textContent =
       "Frase canonica auditable. Si confirmas, vuelve al parser cerrado; no cruza directo a ROS.";
     semanticReparseBoundaryValue.dataset.tone = "ok";
     return;
   }
   if (validationOk && nonActuating) {
+    setSemanticCanonicalPreview("");
     semanticReparseBoundaryValue.textContent =
       "La interpretacion no tiene frase ejecutable. El sistema debe preguntar o bloquear.";
     semanticReparseBoundaryValue.dataset.tone = "warn";
     return;
   }
+  setSemanticCanonicalPreview("");
   semanticReparseBoundaryValue.textContent =
     "ATENCION: la frontera semantica no cumple el contrato no ejecutor.";
   semanticReparseBoundaryValue.dataset.tone = "danger";
@@ -2733,6 +2750,16 @@ textCommandForm.addEventListener("submit", (event) => {
   if (text) {
     previewTextCommand(text);
   }
+});
+
+semanticCanonicalPreviewButton?.addEventListener("click", () => {
+  const command = semanticCanonicalCommandText.trim();
+  if (!command || semanticCanonicalPreviewButton.disabled) {
+    return;
+  }
+  textCommand.value = command;
+  recordingStatus.textContent = `Revisando frase canonica: "${command}".`;
+  previewTextCommand(command);
 });
 
 refreshButton.addEventListener("click", refreshState);

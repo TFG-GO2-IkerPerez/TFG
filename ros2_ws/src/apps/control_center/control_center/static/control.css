@@ -1484,6 +1484,16 @@ input::placeholder {
   color: var(--danger);
 }
 
+.semantic-reparse-actions {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+}
+
+.semantic-reparse-actions .button {
+  justify-self: start;
+}
+
 .semantic-candidate-panel {
   margin-top: -2px;
 }

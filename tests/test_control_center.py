@@ -942,6 +942,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="semantic-canonical-value"' in html
     assert 'id="semantic-mapping-value"' in html
     assert 'id="semantic-reparse-boundary-value"' in html
+    assert 'id="semantic-canonical-preview-button"' in html
     assert 'id="semantic-candidate-action-value"' in html
     assert 'id="semantic-candidate-object-value"' in html
     assert 'id="semantic-candidate-risk-value"' in html
@@ -953,6 +954,9 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "renderSemanticReparseHint" in js
     assert "reparse_hint" in js
     assert "canonical_text" in js
+    assert "setSemanticCanonicalPreview" in js
+    assert "semanticCanonicalPreviewButton" in js
+    assert "previewTextCommand(command)" in js
     assert "semantic_interpreter" in js
     assert "backend_contract" in js
     assert "renderSemanticCandidateSummary" in js
