@@ -2667,7 +2667,20 @@ class DialogueManager:
             word in normalized for word in ("saluda", "saludar", "habla", "conversa")
         ):
             return "converse"
-        if any(word in normalized for word in ("acercate", "aproximate", "aproxima")):
+        if any(
+            word in normalized
+            for word in (
+                "acercate",
+                "aproximate",
+                "aproxima",
+                "cerca de",
+                "junto a",
+                "al lado de",
+                "ponte cerca",
+                "ponte junto",
+                "ve junto",
+            )
+        ):
             return "approach"
         if any(word in normalized for word in ("busca", "encuentra", "localiza")):
             return "find"
@@ -2857,6 +2870,11 @@ class DialogueManager:
                 "que has encontrado",
                 "que has detectado",
                 "dime que ves",
+                "dime que objetos hay",
+                "mira alrededor",
+                "echa un vistazo",
+                "echa 1 vistazo",
+                "mira por la sala",
                 "lista objetos",
                 "inventario",
             )

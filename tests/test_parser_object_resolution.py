@@ -36,11 +36,15 @@ def test_approach_synonyms_all_reach_visual_target() -> None:
         "podrias acercarte un poco a la pelota naranja",
         "ponte cerca de la pelota naranja",
         "ve junto a la pelota naranja",
+        "ponte al lado de la botella verde",
     )
     for phrase in phrases:
         c = _p(phrase)
         assert c.action == CommandAction.FIND_VISUAL_TARGET, phrase
-        assert c.parameters["target_name"] == "orange_ball", phrase
+        if "botella" in phrase:
+            assert c.parameters["target_name"] == "green_bottle", phrase
+        else:
+            assert c.parameters["target_name"] == "orange_ball", phrase
 
 
 def test_known_objects_use_real_world_coords() -> None:

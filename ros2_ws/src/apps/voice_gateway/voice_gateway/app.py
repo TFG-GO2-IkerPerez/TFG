@@ -3000,6 +3000,56 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             return None
         return canonical, recovered
 
+    def _dialogue_turn_needs_semantic_recovery(turn) -> bool:
+        if not bool(getattr(turn, "blocked", False)):
+            return False
+        if getattr(turn, "command", None) is not None:
+            return False
+        if getattr(turn, "safety_lock", None) or getattr(turn, "contingency", None):
+            return False
+        return str(getattr(turn, "graph_node", "")) == "blocked_or_unknown"
+
+    def _semantic_dialogue_recovery(
+        text: str,
+        source: str,
+        turn,
+        semantic_attachment: dict[str, object],
+    ) -> str | None:
+        if not _dialogue_turn_needs_semantic_recovery(turn):
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        candidate = semantic_attachment.get("candidate")
+        if not isinstance(candidate, dict):
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        validation = semantic_attachment.get("validation")
+        if not isinstance(validation, dict):
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        if validation.get("schema_status") != "ok":
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        if validation.get("policy_status") != "ok":
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        if candidate.get("candidate_status") != "proposed":
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        if float(candidate.get("confidence") or 0.0) < 0.85:
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        recovery = _recover_unknown_text_via_semantic_interpreter(text, source)
+        if recovery is None:
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        canonical, _ = recovery
+        semantic_attachment["recovery"] = {
+            "applied": True,
+            "canonical_text": canonical,
+            "reason": "blocked_unknown_reparsed_by_closed_parser",
+        }
+        return canonical
+
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
@@ -3471,12 +3521,24 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 request.text,
                 session_id=request.session_id,
             )
+            semantic_attachment = dialogue_semantic_interpretation(request.text)
+            canonical_recovery = _semantic_dialogue_recovery(
+                request.text,
+                request.source,
+                turn,
+                semantic_attachment,
+            )
+            if canonical_recovery:
+                turn = app.state.dialogue_manager.process_turn(
+                    canonical_recovery,
+                    session_id=request.session_id,
+                )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         payload = turn.to_dict()
-        payload["semantic_interpreter"] = dialogue_semantic_interpretation(request.text)
+        payload["semantic_interpreter"] = semantic_attachment
         payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
             turn.graph_node
         )

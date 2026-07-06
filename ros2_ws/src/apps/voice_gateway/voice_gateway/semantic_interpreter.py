@@ -25,6 +25,24 @@ BACKEND_CONTRACT = {
         "execute_motion",
     ],
 }
+INVENTORY_REPORT_PHRASES = (
+    "que ves",
+    "qué ves",
+    "que objetos ves",
+    "qué objetos ves",
+    "que objetos hay",
+    "qué objetos hay",
+    "dime que ves",
+    "dime qué ves",
+    "dime que objetos hay",
+    "dime qué objetos hay",
+    "mira alrededor",
+    "echa un vistazo",
+    "echa 1 vistazo",
+    "mira por la sala",
+    "lista objetos",
+    "inventario",
+)
 
 INTENT_BY_ACTION = {
     "find_visual_target": ("approach_object", "approach"),
@@ -235,10 +253,20 @@ class SemanticInterpreter:
         parameters: dict[str, Any],
         speech: Any,
     ) -> dict[str, Any]:
-        intent, requested_action = INTENT_BY_ACTION.get(action, ("unknown", "none"))
+        inventory_report = is_inventory_report_text(raw_text)
+        if inventory_report:
+            intent, requested_action = "report_inventory", "report"
+            action = "report_status"
+            parser_action = action
+        else:
+            intent, requested_action = INTENT_BY_ACTION.get(action, ("unknown", "none"))
         candidate_status = "proposed" if intent != "unknown" else "needs_clarification"
         ambiguity = "none" if intent != "unknown" else "insufficient_context"
-        object_payload = self._object_payload(raw_text, parameters, speech)
+        object_payload = (
+            None
+            if inventory_report
+            else self._object_payload(raw_text, parameters, speech)
+        )
         clarification = None
         if intent == "unknown":
             clarification = "No he entendido la intencion. Dime una accion concreta o pregunta que puedo hacer."
@@ -362,6 +390,11 @@ def normalize_language(language: str) -> str:
 
 def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").lower()).strip()
+
+
+def is_inventory_report_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(phrase in normalized for phrase in INVENTORY_REPORT_PHRASES)
 
 
 def normalize_color(value: Any) -> str | None:

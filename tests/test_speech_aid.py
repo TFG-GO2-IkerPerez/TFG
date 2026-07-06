@@ -110,7 +110,18 @@ def test_vocabulary_keys_are_real_command_actions() -> None:
 def test_asr_bias_prompt_is_plain_and_useful() -> None:
     assert ASR_BIAS_PROMPT.isascii()
     assert len(ASR_BIAS_PROMPT) > 100
-    for word in ("robot", "pelota", "boton", "pinza", "aborta", "ensename", "silla"):
+    for word in (
+        "robot",
+        "pelota",
+        "boton",
+        "pinza",
+        "aborta",
+        "ensename",
+        "silla",
+        "opciones",
+        "que ves",
+        "ponte cerca",
+    ):
         assert word in ASR_BIAS_PROMPT
 
 
@@ -200,11 +211,36 @@ def test_colloquial_corpus_is_understood_or_confirmed_not_dropped() -> None:
         ("aborda a zona segura", "emergency_abort_to_safe_zone"),
         ("dame el estado", "report_status"),
         ("gira a la derecha", "turn_right"),
+        ("mira alrededor", "explore_environment"),
+        ("echa un vistazo", "explore_environment"),
+        ("que puedes hacer ahora", "report_status"),
+        ("dime tus opciones", "report_status"),
+        ("mirame la botella verde", "take_snapshot"),
     ]
     for text, expected in corpus:
         result = interpret(text)
         assert result.decision in {"execute", "confirm"}, (text, result.decision)
         assert result.action == expected, (text, result.action, expected)
+
+
+def test_colloquial_object_approach_maps_to_visual_target() -> None:
+    parser = RuleIntentParser()
+    cases = [
+        "ponte cerca de la pelota roja",
+        "ve junto a la pelota roja",
+        "ponte al lado de la botella verde",
+    ]
+    for text in cases:
+        result = interpret(text)
+        assert result.decision == "execute", (text, result.decision)
+        assert result.action == "find_visual_target", (text, result.action)
+        assert result.canonical_command, text
+        parsed = parser.parse(result.canonical_command, source="speech_aid_test")
+        assert parsed.action.value == "find_visual_target", (
+            text,
+            result.canonical_command,
+            parsed.action.value,
+        )
 
 
 def test_para_as_preposition_does_not_trigger_stop() -> None:

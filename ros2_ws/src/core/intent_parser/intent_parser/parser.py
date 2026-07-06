@@ -594,6 +594,7 @@ class RuleIntentParser:
             "ponte junto",
             "junto a",
             "cerca de",
+            "al lado de",
             "desplazate",
             "llega a",
             "navega hacia",

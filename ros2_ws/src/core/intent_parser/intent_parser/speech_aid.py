@@ -36,7 +36,9 @@ ASR_BIAS_PROMPT = (
     "gira a la izquierda, gira a la derecha, ve a la zona segura, vuelve al origen, "
     "ve a la zona de inspeccion, ve a la estacion de carga, explora el laboratorio, "
     "patrulla, aborta a zona segura, para, detente, estado, saca una foto, "
-    "ensename, muestrame, inspecciona, acercate, busca, empuja la pelota, "
+    "que ves, opciones, ensename, muestrame, inspecciona, acercate, busca, "
+    "ponte cerca de la pelota, "
+    "empuja la pelota, "
     "coge la botella, pulsa el boton, "
     "recoge la muestra, abre la pinza, cierra la pinza, prepara el brazo, repliega el "
     "brazo. Objetos: pelota, botella, caja, boton, cono, mochila, taza, persona, "
@@ -205,6 +207,11 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "donde estas",
         "como vas",
         "que tal vas",
+        "que puedes hacer",
+        "puedes hacer",
+        "opciones",
+        "tus opciones",
+        "dime tus opciones",
     ),
     "take_snapshot": (
         "saca una foto",
@@ -219,6 +226,7 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "ensenamelo",
         "muestrame",
         "muestramelo",
+        "mirame",
         "quiero verlo",
         "retrata",
     ),
@@ -248,6 +256,8 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "barrido 360",
         "hay ahi",
         "hay delante",
+        "alrededor",
+        "echa 1 vistazo",
         "date una vuelta",
     ),
     "patrol_route": ("patrulla la ruta", "patrulla", "haz una ronda", "ronda"),
@@ -423,6 +433,15 @@ OPTIONAL_OBJECT_TEMPLATES: dict[str, str] = {
     "take_snapshot": "robot, ensename {obj}",
 }
 
+OBJECT_APPROACH_HINTS: tuple[str, ...] = (
+    "cerca de",
+    "junto a",
+    "al lado de",
+    "ponte cerca",
+    "ponte junto",
+    "ve junto",
+)
+
 _CANONICAL_COLOR: dict[str, str] = {
     "roja": "rojo",
     "amarilla": "amarillo",
@@ -564,6 +583,10 @@ def _maybe_demote(decision: str, action: str | None, negated: bool) -> str:
     return decision
 
 
+def _object_approach_hint(normalized: str) -> bool:
+    return any(phrase in normalized for phrase in OBJECT_APPROACH_HINTS)
+
+
 def score_intents(normalized: str) -> list[tuple[str, float]]:
     tokens = normalized.split()
     scored = [
@@ -659,6 +682,22 @@ def interpret(text: str, *, rule_action: str | None = None) -> Interpretation:
         return Interpretation(normalized, None, 0.0, "clarify")
     top_action, top_score = ranked[0]
     runners = tuple(ranked[1:3])
+
+    if object_phrase and _object_approach_hint(normalized):
+        action = "find_visual_target"
+        decision = _maybe_demote("execute", action, negated)
+        canonical = OBJECT_DIRECTED_TEMPLATES[action].format(obj=object_phrase)
+        return Interpretation(
+            normalized_text=normalized,
+            action=action,
+            confidence=0.94,
+            decision=decision,
+            canonical_command=canonical,
+            description=ACTION_DESCRIPTIONS.get(action),
+            target_object=object_class,
+            target_color=color,
+            runners_up=runners,
+        )
 
     if top_action in OPTIONAL_OBJECT_TEMPLATES and object_phrase:
         decision = "execute" if top_score >= EXECUTE_THRESHOLD else "confirm"

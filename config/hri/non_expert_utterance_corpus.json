@@ -336,6 +336,99 @@
       ]
     },
     {
+      "id": "inventory_colloquial_look_around_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "mira alrededor",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        },
+        {
+          "text": "echa un vistazo",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        },
+        {
+          "text": "dime que objetos hay",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "approach_object_colloquial_nearby",
+      "category": "navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ponte cerca de la pelota roja",
+          "expect": {
+            "object_class": "ball",
+            "candidate_action": "approach",
+            "command.action": "find_visual_target",
+            "safety.allowed": true,
+            "safety.requires_confirmation": true,
+            "semantic_frame.motion_required": true,
+            "semantic_frame.perception_required": true
+          }
+        },
+        {
+          "text": "ponte al lado de la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "candidate_action": "approach",
+            "command.action": "find_visual_target",
+            "safety.allowed": true,
+            "safety.requires_confirmation": true,
+            "semantic_frame.motion_required": true,
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "status_options_colloquial",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que puedes hacer ahora",
+          "expect": {
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null
+          }
+        },
+        {
+          "text": "dime tus opciones",
+          "expect": {
+            "command.action": "report_status",
+            "blocked": false,
+            "semantic_frame.intent_type": "system_control",
+            "semantic_interpreter.recovery.applied": true,
+            "semantic_interpreter.recovery.canonical_text": "robot, estado"
+          }
+        }
+      ]
+    },
+    {
       "id": "hardware_micro_motion_remains_blocked",
       "category": "hardware_safe_lab",
       "profile": "HARDWARE_SAFE_LAB",

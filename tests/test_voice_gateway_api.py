@@ -836,6 +836,67 @@ def test_dialogue_turn_attaches_non_actuating_semantic_interpreter_candidate(
     assert payload["semantic_frame"]["external_model"] == "disabled"
 
 
+def test_dialogue_turn_recovers_blocked_unknown_via_semantic_reparse(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "dime tus opciones",
+            "session_id": "semantic-dialogue-recovery",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    attached = payload["semantic_interpreter"]
+    assert payload["blocked"] is False
+    assert payload["command"]["action"] == "report_status"
+    assert payload["semantic_frame"]["command_action"] == "report_status"
+    assert attached["recovery"] == {
+        "applied": True,
+        "canonical_text": "robot, estado",
+        "reason": "blocked_unknown_reparsed_by_closed_parser",
+    }
+    assert attached["execution_boundary"]["executed"] is False
+    assert attached["execution_boundary"]["may_publish_ros"] is False
+    assert attached["execution_boundary"]["may_call_task_manager"] is False
+
+
+def test_dialogue_turn_inventory_colloquial_semantic_attachment_is_read_only(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "mira alrededor",
+            "session_id": "semantic-dialogue-inventory",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    attached = payload["semantic_interpreter"]
+    candidate = attached["candidate"]
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["candidate_action"] == "perception_inventory_report"
+    assert payload["semantic_frame"]["intent_type"] == "vision_read_only"
+    assert candidate["intent"] == "report_inventory"
+    assert candidate["requested_action"] == "report"
+    assert candidate["object"] is None
+    assert candidate["constraints"]["read_only"] is True
+    assert candidate["constraints"]["needs_motion"] is False
+    assert candidate["reparse_hint"]["canonical_text"] == "robot, estado"
+    assert "alrededor" not in str(candidate["reparse_hint"]["canonical_text"])
+    assert attached["execution_boundary"]["executed"] is False
+    assert attached["execution_boundary"]["may_publish_ros"] is False
+
+
 def test_dialogue_turn_can_disable_semantic_interpreter_attachment(
     tmp_path: Path,
 ) -> None:
@@ -926,6 +987,30 @@ def test_semantic_interpret_understands_scan_and_contact_without_execution(
     assert push["constraints"]["needs_contact"] is True
     assert push["requires_confirmation"] is True
     assert push["safety"]["may_call_task_manager"] is False
+
+
+def test_semantic_interpret_inventory_questions_are_read_only_reports(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    for text in ("que ves ahora mismo", "mira alrededor", "dime que objetos hay"):
+        response = client.post("/api/semantic-interpret", json={"text": text})
+
+        assert response.status_code == 200
+        payload = response.json()
+        candidate = payload["candidate"]
+        assert payload["validation"]["schema_status"] == "ok"
+        assert candidate["intent"] == "report_inventory"
+        assert candidate["requested_action"] == "report"
+        assert candidate["candidate_status"] == "proposed"
+        assert candidate["object"] is None
+        assert candidate["requires_confirmation"] is False
+        assert candidate["constraints"]["read_only"] is True
+        assert candidate["constraints"]["needs_motion"] is False
+        assert candidate["constraints"]["needs_contact"] is False
+        assert candidate["reparse_hint"]["canonical_text"] == "robot, estado"
+        assert candidate["safety"]["may_publish_ros"] is False
 
 
 def test_semantic_interpret_unknown_requires_clarification(
