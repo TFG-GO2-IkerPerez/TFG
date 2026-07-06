@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-TOKEN_RE = re.compile(r"[A-Za-z?-?0-9_./:-]{2,}")
+TOKEN_RE = re.compile(r"(?u)[\w./:-]{2,}")
 DEFAULT_DIM = 384
 MAX_FILE_BYTES = 350_000
 
@@ -38,12 +38,18 @@ DEFAULT_INCLUDE_GLOBS = [
 ]
 
 PRIVATE_INCLUDE_GLOBS = [
+    "privado/00_MIGRACION_HECHA_DESDE_WINDOWS_WSL.md",
     "privado/00_NUEVO_AGENTE_START_HERE_2026-06-26.md",
+    "privado/03_CONTEXTO_NUEVO_CODEX.md",
+    "privado/04_PASOS_MANUALES_UBUNTU_NUEVO.md",
+    "privado/05_PROMPT_NUEVO_AGENT_CODEX_TFG.md",
     "privado/PROMPT_NUEVO_AGENTE_TFG.md",
     "privado/GOAL_COMPLETION_AUDIT_2026-06-26.md",
     "privado/AGENT_HANDOFF_TFG_COMPLETO.md",
     "privado/MIGRATION_COMMIT_PLAN_2026-06-26.md",
     "privado/RUNBOOK_DIA_GO2_REAL.md",
+    "privado/migration/*.md",
+    "privado/migration/NO_SECRETS_COPIED.txt",
 ]
 
 EXCLUDE_PARTS = {

@@ -215,6 +215,12 @@ def _int_from_summary(summary: object, key: str) -> int:
     return 0
 
 
+def _motion_ready_count_from_summary(summary: object) -> int:
+    if isinstance(summary, dict) and "motion_ready_count" in summary:
+        return _int_from_summary(summary, "motion_ready_count")
+    return _int_from_summary(summary, "validated_count")
+
+
 def scan_inputs_from_inventory(
     inventory: dict[str, object] | None,
     *,
@@ -233,7 +239,8 @@ def scan_inputs_from_inventory(
     timestamps; aqui se mantiene puro y sin reloj. Si no se aporta (None), el gate
     lo trata como caducado (fail-closed). En hardware el llamante debe ademas
     pasar `require_localized=True`, `perception_healthy` (desde readiness),
-    `scan_coverage_complete` y `operator_accepted`.
+    `scan_coverage_complete` y `operator_accepted`. Inventarios nuevos publican
+    `motion_ready_count`; inventarios antiguos caen a `validated_count`.
     """
 
     data = inventory if isinstance(inventory, dict) else {}
@@ -245,7 +252,7 @@ def scan_inputs_from_inventory(
         inventory_available=bool(data.get("available")),
         detection_count=detection_count,
         localized_count=_int_from_summary(summary, "localized_count"),
-        validated_count=_int_from_summary(summary, "validated_count"),
+        validated_count=_motion_ready_count_from_summary(summary),
         inventory_age_s=inventory_age_s,
         max_inventory_age_s=max_inventory_age_s,
         must_rescan=must_rescan,

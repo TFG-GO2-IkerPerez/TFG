@@ -111,7 +111,10 @@ El doctor del host acelerado valida ahora:
 
 - raiz Ubuntu >= 140 GiB;
 - espacio libre >= 45 GiB;
-- cache Docker BuildKit <= 30 GiB, o WARN si supera ese umbral.
+- cache Docker BuildKit <= 40 GiB por defecto, o WARN si supera ese umbral.
+  Durante rebuilds pesados de imagenes ROS/Gazebo se puede aceptar hasta 50 GiB
+  (`--max-cache-gib 50` o `TFG_MAX_DOCKER_BUILD_CACHE_GIB=50`) si quedan al
+  menos 45 GiB libres en `/`; para discos ajustados, usar 30 GiB.
 
 ## Toolchain IA y librerias externas
 

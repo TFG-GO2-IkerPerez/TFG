@@ -36,10 +36,12 @@ ASR_BIAS_PROMPT = (
     "gira a la izquierda, gira a la derecha, ve a la zona segura, vuelve al origen, "
     "ve a la zona de inspeccion, ve a la estacion de carga, explora el laboratorio, "
     "patrulla, aborta a zona segura, para, detente, estado, saca una foto, "
-    "inspecciona, acercate, busca, empuja la pelota, coge la botella, pulsa el boton, "
+    "ensename, muestrame, inspecciona, acercate, busca, empuja la pelota, "
+    "coge la botella, pulsa el boton, "
     "recoge la muestra, abre la pinza, cierra la pinza, prepara el brazo, repliega el "
     "brazo. Objetos: pelota, botella, caja, boton, cono, mochila, taza, persona, "
-    "marcador. Colores: naranja, verde, azul, rojo, amarillo."
+    "silla, marcador. Colores: naranja, verde, azul, rojo, amarillo, blanco, negro, "
+    "gris, morado, marron."
 )
 
 # Muletillas que no aportan a la orden.
@@ -212,6 +214,12 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "fotografia",
         "haz una foto",
         "hazme una foto",
+        "hazle una foto",
+        "ensename",
+        "ensenamelo",
+        "muestrame",
+        "muestramelo",
+        "quiero verlo",
         "retrata",
     ),
     "return_home": (
@@ -234,6 +242,12 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "mapea",
         "reconoce el entorno",
         "reconoce la sala",
+        "reconoce objetos",
+        "escanea",
+        "haz un barrido",
+        "barrido 360",
+        "hay ahi",
+        "hay delante",
         "date una vuelta",
     ),
     "patrol_route": ("patrulla la ruta", "patrulla", "haz una ronda", "ronda"),
@@ -260,7 +274,18 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "continua el recorrido",
     ),
     "go_to_pose": ("ve a", "vete a", "navega a", "dirigete a", "vamos a", "llevame a"),
-    "find_visual_target": ("busca", "encuentra", "localiza", "encuentrame", "buscame"),
+    "find_visual_target": (
+        "busca",
+        "encuentra",
+        "localiza",
+        "encuentrame",
+        "buscame",
+        "acercate",
+        "aproximate",
+        "aproxima",
+        "ve hacia",
+        "dirigete a",
+    ),
     "approach_marker": (
         "acercate al marcador",
         "ve al marcador",
@@ -348,6 +373,7 @@ OBJECT_VOCAB: dict[str, tuple[str, ...]] = {
     "bottle": ("botella", "botellin", "bote"),
     "box": ("caja", "cajita", "paquete"),
     "button": ("boton", "pulsador", "interruptor"),
+    "chair": ("silla", "asiento"),
     "cone": ("cono", "baliza"),
     "backpack": ("mochila", "bolsa", "macuto"),
     "cup": ("taza", "vaso", "tazon"),
@@ -359,6 +385,7 @@ OBJECT_DISPLAY: dict[str, str] = {
     "bottle": "la botella",
     "box": "la caja",
     "button": "el boton",
+    "chair": "la silla",
     "cone": "el cono",
     "backpack": "la mochila",
     "cup": "la taza",
@@ -378,6 +405,9 @@ COLOR_VOCAB: tuple[str, ...] = (
     "negro",
     "negra",
     "gris",
+    "morado",
+    "morada",
+    "marron",
 )
 # Verbos dirigidos a un objeto -> plantilla de comando canonico con {obj}. Todas
 # las frases las parsea el parser cerrado (verificado en tests). La navegacion a
@@ -389,12 +419,16 @@ OBJECT_DIRECTED_TEMPLATES: dict[str, str] = {
     "find_visual_target": "robot, busca {obj}",
     "inspect": "robot, inspecciona {obj}",
 }
+OPTIONAL_OBJECT_TEMPLATES: dict[str, str] = {
+    "take_snapshot": "robot, ensename {obj}",
+}
 
 _CANONICAL_COLOR: dict[str, str] = {
     "roja": "rojo",
     "amarilla": "amarillo",
     "blanca": "blanco",
     "negra": "negro",
+    "morada": "morado",
 }
 
 
@@ -555,8 +589,8 @@ def extract_target(normalized: str) -> tuple[str | None, str | None, str | None]
 
     tokens = normalized.split()
     token_set = set(tokens)
-    color = next((c for c in COLOR_VOCAB if c in token_set), None)
-    color = _CANONICAL_COLOR.get(color, color) if color else None
+    raw_color = next((c for c in COLOR_VOCAB if c in token_set), None)
+    color = _CANONICAL_COLOR.get(raw_color, raw_color) if raw_color else None
     object_class = None
     for candidate, synonyms in OBJECT_VOCAB.items():
         if any(syn in token_set for syn in synonyms):
@@ -565,8 +599,8 @@ def extract_target(normalized: str) -> tuple[str | None, str | None, str | None]
     if object_class is None:
         return None, color, None
     phrase = OBJECT_DISPLAY[object_class]
-    if color:
-        phrase = f"{phrase} {color}"
+    if raw_color:
+        phrase = f"{phrase} {raw_color}"
     return object_class, color, phrase
 
 
@@ -625,6 +659,22 @@ def interpret(text: str, *, rule_action: str | None = None) -> Interpretation:
         return Interpretation(normalized, None, 0.0, "clarify")
     top_action, top_score = ranked[0]
     runners = tuple(ranked[1:3])
+
+    if top_action in OPTIONAL_OBJECT_TEMPLATES and object_phrase:
+        decision = "execute" if top_score >= EXECUTE_THRESHOLD else "confirm"
+        decision = _maybe_demote(decision, top_action, negated)
+        canonical = OPTIONAL_OBJECT_TEMPLATES[top_action].format(obj=object_phrase)
+        return Interpretation(
+            normalized_text=normalized,
+            action=top_action,
+            confidence=round(top_score, 3),
+            decision=decision,
+            canonical_command=canonical,
+            description=ACTION_DESCRIPTIONS.get(top_action),
+            target_object=object_class,
+            target_color=color,
+            runners_up=runners,
+        )
 
     # Verbo dirigido a objeto (empuja/coge/pulsa/busca/inspecciona): construir el
     # comando canonico CON el objeto extraido. Si no hay objeto, pedirlo.

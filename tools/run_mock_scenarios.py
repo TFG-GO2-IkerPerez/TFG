@@ -84,7 +84,7 @@ def _campaigns() -> dict[str, Campaign]:
                     name="status",
                     request_kind="text",
                     text="estado",
-                    expect_action="status",
+                    expect_action="report_status",
                     expect_target="system",
                 ),
                 ScenarioStep(
@@ -275,7 +275,7 @@ def _campaigns() -> dict[str, Campaign]:
                     name="status_intro",
                     request_kind="text",
                     text="robot, estado",
-                    expect_action="status",
+                    expect_action="report_status",
                     expect_target="system",
                 ),
                 ScenarioStep(
@@ -373,7 +373,7 @@ def _campaigns() -> dict[str, Campaign]:
                     name="status_intro",
                     request_kind="text",
                     text="robot, estado",
-                    expect_action="status",
+                    expect_action="report_status",
                     expect_target="system",
                 ),
                 ScenarioStep(

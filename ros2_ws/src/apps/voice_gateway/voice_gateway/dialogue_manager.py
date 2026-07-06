@@ -308,6 +308,16 @@ class DialogueManager:
                 )
             )
 
+        if self._is_contextual_affordance_request(normalized, session):
+            return finish(
+                self._build_safe_alternatives_turn(session, previous_graph_node)
+            )
+
+        if self._is_inventory_request(normalized):
+            return finish(
+                self._build_inventory_summary_turn(session, previous_graph_node)
+            )
+
         if self._is_capability_request(normalized):
             return finish(self._build_capability_turn(session, previous_graph_node))
 
@@ -906,8 +916,18 @@ class DialogueManager:
         command = turn.command or {}
         command_action = self._value(command.get("action"))
         command_target = self._value(command.get("target"))
+        inherit_session_object = bool(
+            session.target_object
+            and not turn.object_class
+            and not detected_object_class
+            and (turn.candidate_action or detected_action_intent or command_action)
+            and turn.graph_node
+            not in {"free_conversation", "goal_selection", "blocked_or_unknown"}
+        )
         object_class = (
-            turn.object_class or detected_object_class or session.target_object
+            turn.object_class
+            or detected_object_class
+            or (session.target_object if inherit_session_object else None)
         )
         object_profile = self._object_profile(object_class) if object_class else {}
         requested_action = (
@@ -935,12 +955,24 @@ class DialogueManager:
             ),
             "target_kind": target_kind,
             "object_class": object_class,
-            "object_id": turn.object_id or session.target_object_id,
-            "object_label": turn.object_label or object_profile.get("label"),
-            "object_descriptor": turn.object_descriptor or session.target_descriptor,
+            "object_id": (
+                (turn.object_id or session.target_object_id) if object_class else None
+            ),
+            "object_label": (
+                (turn.object_label or object_profile.get("label"))
+                if object_class
+                else None
+            ),
+            "object_descriptor": (
+                (turn.object_descriptor or session.target_descriptor)
+                if object_class
+                else None
+            ),
             "object_color": color,
             "perception_confidence": (
-                turn.perception_confidence or session.target_perception_confidence
+                (turn.perception_confidence or session.target_perception_confidence)
+                if object_class
+                else None
             ),
             "perception_source": turn.perception_source,
             "perception_validated": bool(
@@ -982,6 +1014,8 @@ class DialogueManager:
             return "contingency"
         if turn.safety_lock:
             return "safety_lock"
+        if turn.candidate_action == "perception_inventory_report":
+            return "vision_read_only"
         if object_class:
             return "object_interaction"
         if command_target == "base":
@@ -1082,6 +1116,7 @@ class DialogueManager:
             "find",
             "approach_marker",
             "ask_for_marker",
+            "perception_inventory_report",
         }
         return bool(
             requested_action in perception_actions
@@ -1828,6 +1863,60 @@ class DialogueManager:
             ),
         )
 
+    def _build_inventory_summary_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        inventory: dict[str, Any] = {}
+        if self._perception_inventory_provider is not None:
+            try:
+                candidate = self._perception_inventory_provider()
+                inventory = candidate if isinstance(candidate, dict) else {}
+            except Exception:
+                inventory = {}
+
+        raw_detections = (
+            inventory.get("detections") if inventory.get("available") else []
+        )
+        detections = [item for item in raw_detections if isinstance(item, dict)]
+        validated = [item for item in detections if bool(item.get("validated", True))]
+        described = [describe_detection(item) for item in validated[:4]]
+        if described:
+            extra = len(validated) - len(described)
+            suffix = f"; y {extra} mas" if extra > 0 else ""
+            response = (
+                "Ahora mismo mi inventario perceptivo contiene: "
+                f"{'; '.join(described)}{suffix}. "
+                "Puedo hacer una foto, pedirte que elijas una instancia o preparar "
+                "una aproximacion solo si el objeto esta localizado y validado."
+            )
+            suggestions = ["take_snapshot", "safe_alternatives", "report_status"]
+        else:
+            response = (
+                "No tengo un inventario perceptivo validado ahora mismo. "
+                "Puedo hacer una foto sin moverme o iniciar el barrido 360 para "
+                "descubrir objetos antes de aceptar acciones sobre ellos."
+            )
+            suggestions = ["explore_environment", "take_snapshot", "report_status"]
+
+        session.graph_node = "goal_selection"
+        session.last_candidate_action = "perception_inventory_report"
+        session.last_candidate_command_text = None
+        session.last_outcome = "informative"
+        session.last_reason = None
+        session.turns += 1
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=response,
+            candidate_action="perception_inventory_report",
+            blocked=False,
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
+        )
+
     def _build_ambiguous_reference_turn(
         self,
         session: DialogueSession,
@@ -2036,6 +2125,7 @@ class DialogueManager:
             "confirm_execute": "Confirmar accion candidata",
             "take_snapshot": "Sacar foto",
             "photo": "Sacar foto",
+            "explore_environment": "Explorar laboratorio",
             "inspect": "Inspeccionar sin contacto",
             "inspect_object": "Inspeccionar objeto",
             "inspect_marker": "Inspeccionar marcador",
@@ -2112,6 +2202,7 @@ class DialogueManager:
             "confirm_execute": "confirmo",
             "take_snapshot": "robot, saca una foto",
             "photo": "robot, saca una foto",
+            "explore_environment": "robot, explora el laboratorio",
             "inspect": f"robot, inspecciona {target}",
             "inspect_object": f"robot, inspecciona {target}",
             "inspect_marker": f"robot, inspecciona el marcador {marker_id}",
@@ -2547,6 +2638,19 @@ class DialogueManager:
             return "photo"
         if any(
             word in normalized
+            for word in (
+                "ensename",
+                "ensena",
+                "muestrame",
+                "muestra",
+                "visualiza",
+                "ensenamelo",
+                "muestramelo",
+            )
+        ):
+            return "photo"
+        if any(
+            word in normalized
             for word in ("inspecciona", "inspeccionar", "mira", "revisa", "examina")
         ):
             return "inspect"
@@ -2678,6 +2782,25 @@ class DialogueManager:
             )
         )
 
+    def _is_contextual_affordance_request(
+        self, normalized: str, session: DialogueSession
+    ) -> bool:
+        if not session.target_object:
+            return False
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "que puedes hacer con eso",
+                "que puedes hacer con este",
+                "que puedes hacer con esta",
+                "que se puede hacer con eso",
+                "que hago con eso",
+                "que hago ahora con eso",
+                "opciones con eso",
+                "alternativas con eso",
+            )
+        )
+
     def _is_permission_grant(self, normalized: str) -> bool:
         return any(
             phrase in normalized
@@ -2719,6 +2842,23 @@ class DialogueManager:
                 "que esta pasando",
                 "como estas",
                 "informe",
+            )
+        )
+
+    def _is_inventory_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "que ves",
+                "que objetos ves",
+                "que hay delante",
+                "que hay enfrente",
+                "que hay ahi",
+                "que has encontrado",
+                "que has detectado",
+                "dime que ves",
+                "lista objetos",
+                "inventario",
             )
         )
 

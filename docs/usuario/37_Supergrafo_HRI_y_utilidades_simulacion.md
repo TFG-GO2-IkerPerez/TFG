@@ -78,6 +78,7 @@ Endpoints principales:
 | Endpoint | Uso |
 |---|---|
 | `GET /api/control/state` | estado global, modo, procesos, locks de UI |
+| `GET /api/control/operational-guide` | siguiente accion segura para la UI segun modo, gateway, inventario y `action_state` |
 | `GET /api/control/events` | progreso en directo por SSE |
 | `POST /api/control/start-simulation` | arranque transaccional de escenario simulado |
 | `POST /api/control/start-real-safe` | entrada a perfil real seguro |
@@ -400,7 +401,9 @@ y la misma logica queda preparada para Go2 real por perfiles seguros.
 
 - `config/hri/proactive_assistant_graph.json`: estados, objetos, affordances y contingencias.
 - `config/hri/dialogue_playbooks.json`: conversaciones esperadas y regresiones.
+- `config/hri/semantic_interpreter_candidate.schema.json`: contrato del candidato semantico no ejecutor.
 - `ros2_ws/src/apps/voice_gateway/voice_gateway/app.py`: contratos HRI y endpoints.
+- `ros2_ws/src/apps/voice_gateway/voice_gateway/semantic_interpreter.py`: fachada `rules` y fallback para interpretacion semantica.
 - `ros2_ws/src/apps/voice_gateway/voice_gateway/dialogue_manager.py`: motor de dialogo cerrado.
 - `ros2_ws/src/apps/control_center/control_center/app.py`: API del Centro de Control.
 - `ros2_ws/src/apps/control_center/control_center/supervisor.py`: supervisor de procesos, modos y herramientas.

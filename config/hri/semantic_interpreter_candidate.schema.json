@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfg.local/schemas/semantic-interpreter-candidate-v1.json",
+  "title": "TFG optional semantic interpreter candidate",
+  "description": "Strict candidate contract for an optional natural-language model. It is never a ROS command and never authorizes execution.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "router",
+    "source",
+    "raw_text",
+    "language",
+    "intent",
+    "object",
+    "requested_action",
+    "requires_confirmation",
+    "risk_level",
+    "confidence",
+    "ambiguity",
+    "clarification_question",
+    "constraints",
+    "safety",
+    "candidate_status"
+  ],
+  "properties": {
+    "version": {
+      "const": "2026.07.semantic-interpreter-candidate-v1"
+    },
+    "router": {
+      "const": "semantic_interpreter_candidate"
+    },
+    "source": {
+      "enum": [
+        "deterministic_rules",
+        "local_model",
+        "api_model"
+      ]
+    },
+    "raw_text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "language": {
+      "enum": [
+        "es",
+        "en",
+        "unknown"
+      ]
+    },
+    "intent": {
+      "enum": [
+        "approach_object",
+        "inspect_object",
+        "take_snapshot",
+        "ask_capabilities",
+        "report_inventory",
+        "scan_environment",
+        "push_object",
+        "grasp_object",
+        "press_button",
+        "report_status",
+        "stop",
+        "cancel",
+        "small_talk",
+        "unknown"
+      ]
+    },
+    "object": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "object_id",
+        "class",
+        "color",
+        "descriptor",
+        "reference",
+        "ordinal",
+        "relative_position",
+        "distance_hint_m"
+      ],
+      "properties": {
+        "object_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "descriptor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reference": {
+          "enum": [
+            "nearest",
+            "left",
+            "right",
+            "front",
+            "back",
+            "visible",
+            "selected",
+            "ordinal",
+            "unspecified",
+            null
+          ]
+        },
+        "ordinal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "relative_position": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "distance_hint_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "requested_action": {
+      "enum": [
+        "approach",
+        "inspect",
+        "take_snapshot",
+        "scan",
+        "report",
+        "push",
+        "grasp",
+        "press",
+        "stop",
+        "cancel",
+        "none"
+      ]
+    },
+    "requires_confirmation": {
+      "type": "boolean"
+    },
+    "risk_level": {
+      "enum": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "blocked_unknown"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "ambiguity": {
+      "enum": [
+        "none",
+        "multiple_matches",
+        "object_missing",
+        "action_unsupported",
+        "insufficient_context",
+        "unsafe_request"
+      ]
+    },
+    "clarification_question": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "needs_perception",
+        "needs_motion",
+        "needs_contact",
+        "read_only"
+      ],
+      "properties": {
+        "needs_perception": {
+          "type": "boolean"
+        },
+        "needs_motion": {
+          "type": "boolean"
+        },
+        "needs_contact": {
+          "type": "boolean"
+        },
+        "read_only": {
+          "type": "boolean"
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "may_publish_ros",
+        "may_call_task_manager",
+        "must_pass_graph_validation",
+        "must_pass_safety_supervisor"
+      ],
+      "properties": {
+        "may_publish_ros": {
+          "const": false
+        },
+        "may_call_task_manager": {
+          "const": false
+        },
+        "must_pass_graph_validation": {
+          "const": true
+        },
+        "must_pass_safety_supervisor": {
+          "const": true
+        }
+      }
+    },
+    "candidate_status": {
+      "enum": [
+        "proposed",
+        "rejected_by_schema",
+        "rejected_by_policy",
+        "needs_clarification"
+      ]
+    }
+  }
+}

@@ -123,6 +123,23 @@
           <ul id="runtime-event-list" class="compact-event-list"></ul>
         </section>
 
+        <section class="panel mission-guide" aria-labelledby="mission-guide-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="mission-guide-title">Siguiente mejor accion</h3>
+              <span id="mission-guide-message">Calculando contexto operativo...</span>
+            </div>
+            <button id="mission-primary-button" class="button primary small" type="button">Preparar</button>
+          </div>
+          <div class="mission-guide-body">
+            <div>
+              <strong id="mission-guide-stage">Esperando estado</strong>
+              <div id="mission-checklist" class="mission-checklist" aria-label="Checklist operativo"></div>
+            </div>
+            <div id="mission-prompts" class="mission-prompts" aria-label="Frases utiles ahora"></div>
+          </div>
+        </section>
+
         <section class="panel queue-panel" aria-label="Cola de ordenes">
           <div class="panel-heading">
             <h3>Cola de ordenes</h3>
@@ -200,6 +217,16 @@
               <strong id="candidate-value">Sin candidato.</strong>
             </article>
           </div>
+
+          <section class="semantic-status-panel" aria-label="Estado del interprete semantico">
+            <div>
+              <span>Comprension semantica</span>
+              <strong id="semantic-backend-value">Sin gateway HRI.</strong>
+            </div>
+            <div id="semantic-boundary-value" class="semantic-boundary">
+              La capa inteligente solo propone JSON validado; no ejecuta ROS.
+            </div>
+          </section>
 
           <div class="action-state-grid" aria-label="Estado real de la accion ROS">
             <article>

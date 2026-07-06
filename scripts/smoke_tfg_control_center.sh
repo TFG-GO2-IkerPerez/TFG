@@ -124,7 +124,7 @@ for key in ("action_contract", "runtime_contract", "go2_real_adapter_contract", 
 PY
 log "Contratos iniciales OK"
 
-post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"0","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
+post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"1","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
 python3 - "$log_dir/runtime_config.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))

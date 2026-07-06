@@ -25,16 +25,39 @@ dialogo proactivo cerrado y puente hacia el orquestador ROS.
 
 - `/api/text-command`
 - `/api/dialogue-turn`
+  - devuelve `semantic_frame` del grafo cerrado y adjunta
+    `semantic_interpreter` como candidato validado no actuante
 - `/api/dialogue-execute`
 - `/api/action-contract`: contrato cerrado de 28 acciones ejecutables
+- `/api/semantic-interpreter-candidate-schema`: contrato estricto del interprete
+  semantico opcional
+- `/api/semantic-interpret`: convierte texto natural en candidato JSON validado;
+  no publica ROS ni llama a `TaskManager`
 - `/api/runtime/action-state`
 - `/api/runtime/events`
 - `/api/runtime/policy`
+
+## SemanticInterpreter
+
+El interprete semantico no ejecuta. Se usa en dos puntos controlados:
+
+- `VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE=1` adjunta evidencia
+  `semantic_interpreter` a `/api/dialogue-turn`.
+- `VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVER_UNKNOWN_TEXT=1` permite que una
+  orden `unknown` se convierta en una frase canonica y se reparsee por
+  `RuleIntentParser`. Si el parser cerrado no acepta esa frase, la orden sigue
+  bloqueada.
 
 Durante una accion ocupada, las ordenes normales se rechazan con
 `409 runtime_busy`. Estado, parada y emergencia siguen disponibles. Los
 recorridos guiados usan `phase=awaiting_choice` para pausar en cada objetivo y
 aceptar una affordance contextual o `continue_guided_route`.
+
+`/api/runtime/policy` tambien fija el contrato de narracion para UI/voz: las
+acciones largas solo reciben una frase inicial de aceptacion. El exito no se
+anuncia hasta observar `action_state.phase=completed` por
+`/api/runtime/events` o `/api/runtime/action-state`; `failed`, `blocked`,
+`canceled` y `emergency_stopped` son terminales no exitosos.
 
 ## Estado
 

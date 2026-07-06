@@ -55,7 +55,28 @@ if command -v ubuntu-drivers >/dev/null 2>&1; then
     if dpkg -s "$recommended" >/dev/null 2>&1; then
       append_check "PASS" "nvidia_recommended_installed" "$recommended instalado"
     else
-      append_check "WARN" "nvidia_recommended_installed" "$recommended no instalado"
+      recommended_branch="$(printf '%s' "$recommended" | sed -nE 's/^nvidia-driver-([0-9]+).*/\1/p')"
+      same_branch_installed=""
+      if [[ -n "$recommended_branch" ]]; then
+        same_branch_installed="$(
+          {
+            dpkg-query -W -f='${binary:Package}\t${Status}\n' \
+              "nvidia-driver-${recommended_branch}" \
+              "nvidia-driver-${recommended_branch}-open" 2>/dev/null || true
+          } | awk -F '\t' '$2 == "install ok installed" {print $1; exit}'
+        )"
+      fi
+      smi_driver="$(
+        {
+          nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null || true
+        } | sed -n '1p' |
+          tr -d '[:space:]'
+      )"
+      if [[ -n "$same_branch_installed" && -n "$recommended_branch" && "$smi_driver" == "$recommended_branch".* ]]; then
+        append_check "PASS" "nvidia_recommended_installed" "$same_branch_installed instalado y activo en rama $smi_driver; equivalente operativo a $recommended"
+      else
+        append_check "WARN" "nvidia_recommended_installed" "$recommended no instalado"
+      fi
     fi
   else
     append_check "WARN" "nvidia_recommended_driver" "ubuntu-drivers no propone driver recomendado."
@@ -85,8 +106,8 @@ else
   append_check "WARN" "nvidia_smi" "nvidia-smi no disponible."
 fi
 
-if lsmod | grep -q '^nvidia'; then
-  append_check "PASS" "module:nvidia" "$(lsmod | awk '/^nvidia/ {print $1}' | paste -sd ',' -)"
+if awk '$1 ~ /^nvidia/ {found = 1} END {exit !found}' /proc/modules; then
+  append_check "PASS" "module:nvidia" "$(awk '$1 ~ /^nvidia/ {print $1}' /proc/modules | paste -sd ',' -)"
 else
   append_check "WARN" "module:nvidia" "Modulo nvidia no cargado."
 fi

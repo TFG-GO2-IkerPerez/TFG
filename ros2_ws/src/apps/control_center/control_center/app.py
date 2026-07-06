@@ -83,6 +83,8 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     static_dir = Path(__file__).resolve().parent / "static"
+    app.state.supervisor = resolved_supervisor
+    app.state.static_dir = static_dir
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     @app.get("/")
@@ -116,6 +118,10 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     @app.get("/api/control/action-context")
     async def action_context() -> dict[str, Any]:
         return resolved_supervisor.action_context()
+
+    @app.get("/api/control/operational-guide")
+    async def operational_guide() -> dict[str, Any]:
+        return resolved_supervisor.operational_guide()
 
     @app.post("/api/control/runtime-config")
     async def runtime_config(payload: RuntimeConfigRequest) -> dict[str, Any]:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from fastapi.testclient import TestClient
+from tests.asgi_client import ASGISyncClient as TestClient
 
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings

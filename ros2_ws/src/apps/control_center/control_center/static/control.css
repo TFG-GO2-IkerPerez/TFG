@@ -1068,6 +1068,92 @@ input::placeholder {
   font-size: 0.8rem;
 }
 
+.mission-guide {
+  border-color: rgba(106, 183, 255, 0.26);
+  background:
+    linear-gradient(180deg, rgba(106, 183, 255, 0.07), transparent 72%),
+    var(--surface-3);
+}
+
+.mission-guide-body {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(0, 1.2fr);
+  gap: 12px;
+  align-items: start;
+  margin-top: 10px;
+}
+
+#mission-guide-stage {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--text-strong);
+  font-size: 1.04rem;
+  line-height: 1.25;
+}
+
+.mission-checklist,
+.mission-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mission-check {
+  display: inline-grid;
+  gap: 2px;
+  min-height: 42px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255,255,255,0.035);
+}
+
+.mission-check[data-tone="ok"] {
+  border-color: rgba(var(--primary-rgb), 0.36);
+}
+
+.mission-check[data-tone="warn"] {
+  border-color: rgba(240, 182, 75, 0.44);
+}
+
+.mission-check[data-tone="danger"] {
+  border-color: rgba(255, 107, 107, 0.52);
+}
+
+.mission-check strong {
+  color: var(--text);
+  font-size: 0.82rem;
+}
+
+.mission-check small {
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+
+.mission-prompt {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid rgba(106, 183, 255, 0.42);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 850;
+}
+
+.mission-prompt[data-priority="true"] {
+  border-color: rgba(255, 107, 107, 0.48);
+}
+
+.mission-prompt:hover:not(:disabled) {
+  background: var(--surface-4);
+}
+
+.mission-prompt:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .sim-readiness-grid,
 .lab-safety-grid {
   display: grid;
@@ -1271,7 +1357,8 @@ input::placeholder {
 
 .robot-reply span,
 .interpretation-grid span,
-.action-state-grid span {
+.action-state-grid span,
+.semantic-status-panel span {
   display: block;
   margin-bottom: 6px;
   color: var(--muted-2);
@@ -1351,10 +1438,43 @@ input::placeholder {
 }
 
 .interpretation-grid strong,
-.action-state-grid strong {
+.action-state-grid strong,
+.semantic-status-panel strong {
   display: block;
   overflow-wrap: anywhere;
   color: var(--text-strong);
+}
+
+.semantic-status-panel {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.34fr) 1fr;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid rgba(106, 183, 255, 0.24);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(106, 183, 255, 0.07), transparent 80%),
+    var(--surface-3);
+}
+
+.semantic-boundary {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.semantic-boundary[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.semantic-boundary[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.semantic-boundary[data-tone="danger"] {
+  color: var(--danger-strong);
 }
 
 .perception-panel {
@@ -1547,6 +1667,7 @@ input::placeholder {
   .form-grid,
   .technical-grid,
   .voice-workspace,
+  .mission-guide-body,
   .interpretation-grid,
   .action-state-grid,
   .perception-panel,

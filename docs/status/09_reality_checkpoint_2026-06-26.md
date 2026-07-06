@@ -197,4 +197,6 @@ limpieza controlada de BuildKit. Ejecucion conservadora realizada en el host vie
 
 Resultado: se liberaron unos 53 GB de cache antigua. El sistema paso de 31 GB
 libres a 81 GB libres en `/`. Queda cache reciente para no penalizar todas las
-builds, pero el nuevo portatil debe mantenerla por debajo de 30 GB.
+builds. En el portatil Ubuntu nativo nuevo, el umbral operativo queda en 40 GiB,
+ampliable temporalmente a 50 GiB durante rebuilds pesados si el espacio libre de
+`/` sigue por encima del gate.

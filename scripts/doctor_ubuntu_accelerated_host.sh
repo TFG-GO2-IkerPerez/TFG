@@ -9,7 +9,7 @@ expected_gpu_regex="${TFG_EXPECTED_GPU_REGEX:-RTX 4060|GeForce RTX 4060|NVIDIA.*
 min_vram_mib="${TFG_MIN_GPU_MEMORY_MIB:-7000}"
 min_root_total_gib="${TFG_MIN_ROOT_TOTAL_GIB:-140}"
 min_root_free_gib="${TFG_MIN_ROOT_FREE_GIB:-45}"
-max_docker_build_cache_gib="${TFG_MAX_DOCKER_BUILD_CACHE_GIB:-30}"
+max_docker_build_cache_gib="${TFG_MAX_DOCKER_BUILD_CACHE_GIB:-40}"
 status="PASS"
 checks_file="$(mktemp)"
 trap 'rm -f "$checks_file"' EXIT

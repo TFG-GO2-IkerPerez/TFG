@@ -94,6 +94,33 @@ Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
 Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
 ordenes sugeridas y acceso a la consola HRI completa.
 
+El bloque `Siguiente mejor accion` actua como guia operativa contextual. No es
+un plan estatico: consulta modo, estado del gateway, fase real de
+`/tfg/hri/action_state`, inventario perceptivo y locks de la UI para proponer
+el siguiente paso seguro. Ejemplos:
+
+- en `IDLE` recomienda arrancar `lab_discovery` con voz local;
+- durante `starting` o `stopping` pide esperar y bloquea acciones;
+- durante `navigating` o `dwell` solo ofrece `estado`, `para` o `interrumpir`;
+- en `lab_discovery` sin inventario propone el barrido 360;
+- con inventario listo ofrece frases naturales como `robot, acercate a la
+  pelota azul` o `robot, ensename la botella verde`.
+
+Los botones de esa guia no publican ROS ni saltan el gateway. Las ordenes
+normales entran por previsualizacion/confirmacion, y las ordenes prioritarias
+usan el mismo camino reservado para seguridad (`estado`, `para`, `interrumpir`).
+
+El gateway dispone ademas de `/api/semantic-interpret` para convertir texto
+natural en un candidato semantico validado. Este candidato ayuda a evaluar la
+comprension de frases abiertas, pero no ejecuta tareas: cualquier accion real
+debe seguir pasando por el grafo HRI, confirmacion, `SafetySupervisor`,
+`TaskManager` y estado ROS.
+
+En el flujo conversacional, `/api/dialogue-turn` adjunta tambien ese bloque
+`semantic_interpreter` junto al `semantic_frame` cerrado del grafo. Asi la UI y
+las evidencias pueden mostrar que ha entendido la frase sin convertir el modelo
+en autoridad de ejecucion.
+
 La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
 `lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
 `Parar runtime` o pulsa directamente `Lanzar simulacion` con

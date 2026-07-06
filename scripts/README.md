@@ -19,6 +19,7 @@ Usar estos como comandos estables:
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion y limpieza de procesos.
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
+- `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
 - `export_ubuntu_migration_manifest.sh`: inventario local previo a migrar el host canonico a otro portatil Ubuntu.
@@ -39,6 +40,13 @@ Para validar el gateway sin levantar ROS ni esperar discovery DDS:
 VOICE_GATEWAY_TRANSCRIBER=mock \
 VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0 \
 python -m pytest tests/test_voice_gateway_api.py -ra -vv --maxfail=1 --durations=20
+```
+
+Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
+
+```bash
+./scripts/smoke_semantic_interpreter_contract.sh
+./scripts/smoke_hri_semantic_schema.sh
 ```
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
@@ -129,12 +137,15 @@ no elimina imagenes versionadas.
 
 ```bash
 ./scripts/prune_docker_build_cache.sh \
-  --execute --older-than 24h --all --aggressive-if-needed --max-cache-gib 30
+  --execute --older-than 24h --all --aggressive-if-needed --max-cache-gib 40
 ```
 
-Para un Ubuntu de 150 GB, mantener Build Cache por debajo de 30 GB salvo trabajo
-puntual de imagenes. El script revalida el umbral tras limpiar y devuelve WARN
-si no consigue bajarlo.
+En el portatil Ubuntu nativo RTX, mantener Build Cache por debajo de 40 GiB como
+umbral operativo normal. Durante rebuilds pesados de imagenes ROS/Gazebo se
+puede subir temporalmente a 50 GiB con `--max-cache-gib 50` o
+`TFG_MAX_DOCKER_BUILD_CACHE_GIB=50`, siempre que queden al menos 45 GiB libres
+en `/`. Para discos mas ajustados, usar 30 GiB. El script revalida el umbral
+tras limpiar y devuelve WARN si no consigue bajarlo.
 
 ## Centro de Control
 

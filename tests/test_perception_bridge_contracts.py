@@ -16,6 +16,8 @@ from perception_bridge.contracts import (
     PerceivedObject,
     affordances_for_class,
     clamp_confidence,
+    is_spatially_validated_source,
+    spatial_validation_modality,
 )
 from perception_bridge.inventory import build_2d_inventory, build_localized_inventory
 
@@ -43,6 +45,8 @@ def test_perceived_object_2d_never_exposes_coordinates() -> None:
     data = obj.to_dict()
     assert data["localized"] is False
     assert data["validated"] is False
+    assert data["motion_target_ready"] is False
+    assert data["spatial_validation"]["status"] == "not_localized"
     for forbidden in ("x_m", "y_m", "approach_goal", "distance_m", "bearing_deg"):
         assert forbidden not in data, forbidden
     assert data["object_id"] == data["name"] == "bottle_green_1"
@@ -63,6 +67,9 @@ def test_perceived_object_localized_exposes_validated_coordinates() -> None:
     data = PerceivedObject.from_observation(obs, object_id="ball_orange_1").to_dict()
     assert data["localized"] is True
     assert data["validated"] is True
+    assert data["motion_target_ready"] is True
+    assert data["spatial_validation"]["modality"] == "depth_tf"
+    assert data["spatial_validation"]["status"] == "validated"
     assert data["x_m"] == 1.5 and data["y_m"] == 0.2
     assert data["frame_id"] == "map"
     assert data["approach_goal"] == {"x_m": 1.0, "y_m": 0.2, "yaw_deg": 0.0}
@@ -75,6 +82,25 @@ def test_localized_low_confidence_is_not_validated() -> None:
         obs, object_id="box_blue_1", min_confidence=0.5
     )
     assert obj.localized is True and obj.validated is False
+    assert obj.motion_target_ready is False
+
+
+def test_localized_untrusted_spatial_source_is_not_motion_ready() -> None:
+    det = Detection2D("bottle", 0.95, BoundingBox2D(0, 0, 10, 20), color="green")
+    obs = LocalizedObservation(det, 1.2, -0.1, 1.2, -4.0, "map", "visual_pose_guess")
+    obj = PerceivedObject.from_observation(obs, object_id="bottle_green_1")
+    data = obj.to_dict()
+    assert obj.localized is True
+    assert obj.validated is False
+    assert data["motion_target_ready"] is False
+    assert data["spatial_validation"]["status"] == "untrusted_spatial_source"
+    assert data["x_m"] == 1.2
+
+
+def test_spatial_validation_sources_are_explicit() -> None:
+    assert spatial_validation_modality("yolo26_depth_camera_info_tf") == "depth_tf"
+    assert spatial_validation_modality("lidar_fusion") == "lidar"
+    assert is_spatially_validated_source("visual_pose_guess") is False
 
 
 def test_affordances_conservative_and_backpack_is_d1_gated() -> None:
@@ -144,6 +170,7 @@ def test_localized_inventory_includes_coordinates() -> None:
     item = inv.to_dict()["detections"][0]
     assert item["localized"] is True and item["x_m"] == 2.0
     assert inv.to_dict()["summary"]["localized_count"] == 1
+    assert inv.to_dict()["summary"]["motion_ready_count"] == 1
 
 
 def test_duplicate_localized_objects_are_valid_but_semantically_ambiguous() -> None:
@@ -164,3 +191,4 @@ def test_duplicate_localized_objects_are_valid_but_semantically_ambiguous() -> N
     ]
     assert all(item["ambiguous"] for item in items)
     assert all(item["validated"] for item in items)
+    assert all(item["motion_target_ready"] for item in items)

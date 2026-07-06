@@ -3,17 +3,20 @@ set -euo pipefail
 
 port="${VOICE_GATEWAY_PORT:-8000}"
 base_url="${VOICE_GATEWAY_URL:-http://127.0.0.1:${port}}"
-python_bin="${PYTHON:-python3}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
 
-if [[ "${TFG_TTS_SMOKE_OFFLINE:-0}" == "1" ]]; then
-  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ "${TFG_TTS_SMOKE_OFFLINE:-1}" == "1" ]]; then
   export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
   "$python_bin" - <<'PY'
 from __future__ import annotations
 
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
+from tools.asgi_sync_client import ASGISyncClient as TestClient
 
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings

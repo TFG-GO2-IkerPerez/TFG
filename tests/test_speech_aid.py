@@ -110,7 +110,7 @@ def test_vocabulary_keys_are_real_command_actions() -> None:
 def test_asr_bias_prompt_is_plain_and_useful() -> None:
     assert ASR_BIAS_PROMPT.isascii()
     assert len(ASR_BIAS_PROMPT) > 100
-    for word in ("robot", "pelota", "boton", "pinza", "aborta"):
+    for word in ("robot", "pelota", "boton", "pinza", "aborta", "ensename", "silla"):
         assert word in ASR_BIAS_PROMPT
 
 
@@ -128,6 +128,16 @@ def test_extract_target_reads_object_and_color() -> None:
     )
     # "bola" es sinonimo de pelota -> nombre canonico "la pelota".
     assert extract_target("empuja la bola") == ("ball", None, "la pelota")
+    assert extract_target("muestrame la silla azul") == (
+        "chair",
+        "azul",
+        "la silla azul",
+    )
+    assert extract_target("busca la silla morada") == (
+        "chair",
+        "morado",
+        "la silla morada",
+    )
     # Color femenino se normaliza para el comando canonico.
     assert extract_target("coge la caja roja")[1] == "rojo"
     # Sin objeto reconocible.
@@ -141,6 +151,8 @@ def test_object_directed_commands_execute_with_parseable_canonical() -> None:
         ("quiero que cojas la botella verde", "grasp_object", "grasp_object"),
         ("pulsa el boton rojo", "press_button", "press_button"),
         ("busca la pelota", "find_visual_target", "find_visual_target"),
+        ("aproximate a la silla azul", "find_visual_target", "find_visual_target"),
+        ("muestrame la silla azul", "take_snapshot", "take_snapshot"),
         # inspecciona+objeto: el parser lo resuelve como busqueda visual.
         ("inspecciona la caja azul", "inspect", "find_visual_target"),
     ]
@@ -179,6 +191,9 @@ def test_colloquial_corpus_is_understood_or_confirmed_not_dropped() -> None:
         ("oye para", "stop"),
         ("vuelve al origen", "return_home"),
         ("explora el laboratorio", "explore_environment"),
+        ("mira que hay ahi", "explore_environment"),
+        ("haz un barrido 360", "explore_environment"),
+        ("muestrame la silla azul", "take_snapshot"),
         ("quiero que cojas la botella verde", "grasp_object"),
         ("empuja la bola naranja porfa", "push_object"),
         ("pulsa el voton", "press_button"),

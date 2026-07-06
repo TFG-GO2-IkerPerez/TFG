@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 execute="false"
 older_than="${TFG_DOCKER_PRUNE_UNTIL:-168h}"
-max_cache_gib="${TFG_MAX_DOCKER_BUILD_CACHE_GIB:-30}"
+max_cache_gib="${TFG_MAX_DOCKER_BUILD_CACHE_GIB:-40}"
 all="false"
 aggressive_if_needed="false"
 log_dir="$repo_root/var/maintenance/docker-cache"

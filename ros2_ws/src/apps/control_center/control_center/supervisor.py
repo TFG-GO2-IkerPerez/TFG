@@ -74,10 +74,45 @@ GATEWAY_CONTRACT_ENDPOINTS = {
     "runtime_contract": "/api/runtime-contract",
     "go2_real_adapter_contract": "/api/go2-real-adapter-contract",
     "hri_contract_audit": "/api/hri-contract-audit",
+    "semantic_interpreter_candidate_schema": (
+        "/api/semantic-interpreter-candidate-schema"
+    ),
 }
 GATEWAY_READ_ENDPOINTS = {
     *GATEWAY_CONTRACT_ENDPOINTS.values(),
     "/api/perception/inventory",
+}
+BUSY_ACTION_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
+TERMINAL_ACTION_PHASES = {
+    "completed",
+    "failed",
+    "blocked",
+    "canceled",
+    "emergency_stopped",
+    "awaiting_choice",
+}
+GUIDE_OBJECT_LABELS_ES: dict[str, tuple[str, str]] = {
+    "backpack": ("la", "mochila"),
+    "ball": ("la", "pelota"),
+    "bottle": ("la", "botella"),
+    "box": ("la", "caja"),
+    "button": ("el", "boton"),
+    "chair": ("la", "silla"),
+    "cone": ("el", "cono"),
+    "cup": ("la", "taza"),
+    "person": ("la", "persona"),
+}
+GUIDE_COLOR_LABELS_ES: dict[str, str] = {
+    "black": "negra",
+    "blue": "azul",
+    "brown": "marron",
+    "green": "verde",
+    "grey": "gris",
+    "orange": "naranja",
+    "purple": "morada",
+    "red": "roja",
+    "white": "blanca",
+    "yellow": "amarilla",
 }
 
 REDACTION_TOKEN = "[REDACTED]"
@@ -493,11 +528,14 @@ class ControlCenterSupervisor:
         env = os.environ.copy()
         config = self._read_runtime_config()
         env["ROS_DOMAIN_ID"] = config["ros_domain_id"]
+        env["TFG_SIM_ROS_DOMAIN_ID"] = config["ros_domain_id"]
         env["RMW_IMPLEMENTATION"] = config["rmw_implementation"]
         if config["ros_localhost_only"]:
             env["ROS_LOCALHOST_ONLY"] = config["ros_localhost_only"]
+            env["TFG_SIM_ROS_LOCALHOST_ONLY"] = config["ros_localhost_only"]
         else:
             env.pop("ROS_LOCALHOST_ONLY", None)
+            env.pop("TFG_SIM_ROS_LOCALHOST_ONLY", None)
         env["TFG_TARGET_MODE"] = target_mode or config["target_mode"]
         return env
 
@@ -1834,6 +1872,7 @@ class ControlCenterSupervisor:
         data["runtime_config"] = self._read_runtime_config()
         data["display"] = self.display_status()
         data["gateway"] = self.gateway_health()
+        data["semantic_interpreter"] = self.semantic_interpreter_status()
         data["runtime_action"] = self.gateway_runtime_action_state()
         data["processes"] = self.process_snapshot()
         data["commands"] = {
@@ -1871,6 +1910,415 @@ class ControlCenterSupervisor:
         }
         data["ui_locks"] = self.ui_locks(data)
         return data
+
+    @staticmethod
+    def _guide_prompt(
+        label: str,
+        command: str,
+        *,
+        intent: str,
+        priority: bool = False,
+        mode: str = "preview",
+    ) -> dict[str, Any]:
+        return {
+            "label": label,
+            "command": command,
+            "intent": intent,
+            "priority": priority,
+            "mode": "priority" if priority else mode,
+        }
+
+    @staticmethod
+    def _guide_check(
+        label: str,
+        status: str,
+        detail: str,
+    ) -> dict[str, str]:
+        return {"label": label, "status": status, "detail": detail}
+
+    @staticmethod
+    def _guide_object_phrase(item: dict[str, Any]) -> str:
+        object_class = str(item.get("object_class") or "").strip().lower()
+        color = str(item.get("color") or "").strip().lower()
+        article, noun = GUIDE_OBJECT_LABELS_ES.get(object_class, ("el", "objeto"))
+        parts = [article, noun]
+        if color and color != "unknown":
+            parts.append(GUIDE_COLOR_LABELS_ES.get(color, color.replace("_", " ")))
+        phrase = " ".join(parts).strip()
+        if phrase != "el objeto":
+            return phrase
+        fallback = str(
+            item.get("label") or item.get("object_id") or "el objeto mas cercano"
+        ).strip()
+        return fallback.replace("_", " ")
+
+    def _perception_inventory_probe(self) -> dict[str, Any]:
+        probe = self._fetch_gateway_json("/api/perception/inventory", timeout=0.45)
+        data = probe.get("data", {})
+        if not isinstance(data, dict):
+            return {}
+        inventory = data.get("inventory", {})
+        if isinstance(inventory, dict):
+            return {
+                **inventory,
+                "scan_gate": data.get("scan_gate", {}),
+                "health": data.get("health", {}),
+            }
+        return {}
+
+    def semantic_interpreter_status(self) -> dict[str, Any]:
+        probe = self._fetch_gateway_json(
+            "/api/semantic-interpreter-candidate-schema",
+            timeout=0.45,
+        )
+        payload = {
+            "available": bool(probe.get("available")),
+            "url": probe.get("url"),
+            "runtime_status": "unavailable",
+            "configured_backend": "unavailable",
+            "active_backend": "unavailable",
+            "optional_model_enabled": False,
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "fallback": probe.get("error"),
+        }
+        data = probe.get("data", {})
+        if not isinstance(data, dict):
+            return payload
+        provider = data.get("provider", {})
+        if not isinstance(provider, dict):
+            provider = {}
+        payload.update(
+            {
+                "runtime_status": data.get("runtime_status", "unknown"),
+                "configured_backend": provider.get("configured_backend", "unknown"),
+                "active_backend": provider.get("active_backend", "unknown"),
+                "optional_model_enabled": bool(provider.get("optional_model_enabled")),
+                "may_publish_ros": bool(provider.get("may_publish_ros")),
+                "may_call_task_manager": bool(provider.get("may_call_task_manager")),
+                "fallback": provider.get("fallback"),
+            }
+        )
+        return payload
+
+    def operational_guide(self) -> dict[str, Any]:
+        state = self.state()
+        mode = str(state.get("mode") or "IDLE")
+        operation = str(state.get("operation") or "idle")
+        scenario = str(
+            state.get("scenario")
+            or state.get("runtime_config", {}).get("default_scenario")
+            or "lab_discovery"
+        )
+        gateway_available = bool(state.get("gateway", {}).get("available"))
+        semantic_interpreter = (
+            state.get("semantic_interpreter", {})
+            if isinstance(state.get("semantic_interpreter"), dict)
+            else {}
+        )
+        runtime_state = state.get("runtime_action", {}).get("state", {})
+        if not isinstance(runtime_state, dict):
+            runtime_state = {}
+        phase = str(runtime_state.get("phase") or "idle")
+        inventory = self._perception_inventory_probe() if gateway_available else {}
+        inventory_available = bool(inventory.get("available"))
+        detection_count = int(inventory.get("detection_count") or 0)
+        summary = inventory.get("summary") if isinstance(inventory, dict) else {}
+        motion_ready_count = (
+            int(summary.get("motion_ready_count") or 0)
+            if isinstance(summary, dict)
+            else 0
+        )
+
+        prompts = [
+            self._guide_prompt(
+                "Estado",
+                "robot, estado",
+                intent="report_status",
+                priority=True,
+            ),
+            self._guide_prompt(
+                "Parar",
+                "robot para",
+                intent="stop",
+                priority=True,
+            ),
+        ]
+        checklist = [
+            self._guide_check(
+                "Centro",
+                "ok" if state.get("status") == "ready" else "warn",
+                str(state.get("status") or "unknown"),
+            ),
+            self._guide_check(
+                "Gateway HRI",
+                "ok" if gateway_available else "warn",
+                "activo" if gateway_available else "parado",
+            ),
+            self._guide_check(
+                "Comprension",
+                (
+                    "ok"
+                    if semantic_interpreter.get("active_backend")
+                    in {"rules", "rules_fallback"}
+                    else "warn"
+                ),
+                str(semantic_interpreter.get("active_backend") or "unavailable"),
+            ),
+            self._guide_check(
+                "Accion ROS",
+                "warn" if phase in BUSY_ACTION_PHASES else "ok",
+                phase,
+            ),
+        ]
+        primary_action: dict[str, Any] | None = None
+        stage = "runtime_ready"
+        title = "Runtime estable"
+        message = "Puedes pedir una tarea o elegir una accion guiada."
+        guardrails = [
+            "Todas las ordenes normales pasan por previsualizacion y confirmacion.",
+            "Stop, estado e interrupciones siguen disponibles durante acciones largas.",
+        ]
+
+        if operation in TRANSITION_OPERATIONS:
+            stage = "transitioning"
+            title = "Cambio en curso"
+            message = (
+                "Espera a que termine el arranque o parada antes de enviar tareas."
+            )
+            prompts = prompts[:2]
+            checklist.append(
+                self._guide_check("Cambio de modo", "warn", "operacion en curso")
+            )
+        elif phase in BUSY_ACTION_PHASES:
+            stage = "runtime_busy"
+            title = "Accion en curso"
+            current = runtime_state.get("action") or "accion"
+            message = (
+                f"Estoy ejecutando {current}. Ahora solo conviene consultar estado, "
+                "parar o interrumpir."
+            )
+            prompts = [
+                prompts[0],
+                prompts[1],
+                self._guide_prompt(
+                    "Interrumpir",
+                    "cancela",
+                    intent="interrupt",
+                    priority=True,
+                ),
+            ]
+            primary_action = {
+                "type": "voice_command",
+                "label": "Consultar estado",
+                "command": "robot, estado",
+                "mode": "priority",
+            }
+        elif phase == "emergency_stopped":
+            stage = "emergency"
+            title = "Parada extrema activa"
+            message = (
+                "No envio tareas normales hasta revisar estado y preparar de nuevo."
+            )
+            primary_action = {
+                "type": "control",
+                "label": "Parar runtime",
+                "action": "stop_runtime",
+            }
+            checklist.append(self._guide_check("Parada", "block", "emergency_stopped"))
+        elif mode == "IDLE":
+            stage = "idle"
+            title = "Listo para arrancar"
+            message = (
+                "El camino recomendado es simulacion de descubrimiento con voz local."
+            )
+            primary_action = {
+                "type": "start_simulation",
+                "label": "Lanzar descubrimiento",
+                "scenario": "lab_discovery",
+                "backend": "whisper",
+            }
+            prompts = [
+                self._guide_prompt(
+                    "Tras arrancar: explorar",
+                    "robot, explora el laboratorio",
+                    intent="explore_environment",
+                    mode="load",
+                ),
+                self._guide_prompt(
+                    "Tras arrancar: estado",
+                    "robot, estado",
+                    intent="report_status",
+                    mode="load",
+                ),
+            ]
+            checklist.append(self._guide_check("Runtime", "warn", "sin arrancar"))
+        elif not gateway_available:
+            stage = "gateway_unavailable"
+            title = "Runtime sin voz"
+            message = "El Centro esta vivo, pero el gateway HRI no responde."
+            primary_action = {
+                "type": "control",
+                "label": "Parar y relanzar",
+                "action": "stop_runtime",
+            }
+            checklist.append(self._guide_check("Voz", "block", "gateway parado"))
+        elif mode == "SIMULATION" and scenario == "lab_discovery":
+            if not inventory_available or detection_count <= 0:
+                stage = "scan_required"
+                title = "Primero reconocer el laboratorio"
+                message = (
+                    "En descubrimiento no actuo sobre objetos hasta completar el "
+                    "barrido 360 y construir inventario."
+                )
+                primary_action = {
+                    "type": "voice_command",
+                    "label": "Reconocer entorno",
+                    "command": "robot, explora el laboratorio",
+                    "mode": "priority",
+                }
+                prompts = [
+                    self._guide_prompt(
+                        "Reconocer",
+                        "robot, explora el laboratorio",
+                        intent="explore_environment",
+                        priority=True,
+                    ),
+                    self._guide_prompt(
+                        "Que ves",
+                        "robot, que ves",
+                        intent="inventory_query",
+                        mode="dialogue",
+                    ),
+                    *prompts,
+                ]
+                checklist.append(
+                    self._guide_check("Inventario", "warn", "pendiente de barrido")
+                )
+            else:
+                stage = "inventory_ready"
+                title = "Inventario listo"
+                message = (
+                    f"He reconocido {detection_count} objetos. Puedes elegir por "
+                    "clase, color u ordinal si hay ambiguedad."
+                )
+                detections = inventory.get("detections", [])
+                first_object = (
+                    detections[0] if isinstance(detections, list) and detections else {}
+                )
+                object_phrase = self._guide_object_phrase(
+                    first_object if isinstance(first_object, dict) else {}
+                )
+                prompts = [
+                    self._guide_prompt(
+                        "Inventario",
+                        "robot, que ves",
+                        intent="inventory_query",
+                        mode="dialogue",
+                    ),
+                    self._guide_prompt(
+                        "Acercarse",
+                        f"robot, acercate a {object_phrase}",
+                        intent="approach_object",
+                    ),
+                    self._guide_prompt(
+                        "Foto",
+                        f"robot, ensename {object_phrase}",
+                        intent="take_snapshot",
+                    ),
+                    *prompts,
+                ]
+                primary_action = {
+                    "type": "voice_command",
+                    "label": "Ver inventario",
+                    "command": "robot, que ves",
+                    "mode": "dialogue",
+                }
+                checklist.append(
+                    self._guide_check(
+                        "Inventario",
+                        "ok",
+                        f"{detection_count} objetos, {motion_ready_count} motion-ready",
+                    )
+                )
+        elif mode.startswith("HARDWARE"):
+            stage = "real_safe"
+            title = "Robot real en modo seguro"
+            message = (
+                "Prioriza observabilidad, rosbag, camara, health y parada antes de "
+                "activar fases con movimiento."
+            )
+            primary_action = {
+                "type": "voice_command",
+                "label": "Consultar estado",
+                "command": "robot, estado",
+                "mode": "priority",
+            }
+            prompts = [
+                prompts[0],
+                self._guide_prompt(
+                    "Que ves",
+                    "robot, que ves",
+                    intent="inventory_query",
+                    mode="dialogue",
+                ),
+                prompts[1],
+            ]
+            checklist.append(
+                self._guide_check("Movimiento real", "block", "bloqueado por defecto")
+            )
+        else:
+            prompts = [
+                self._guide_prompt(
+                    "Ruta guiada",
+                    "inicia la ruta guiada de objetos",
+                    intent="guided_demo_route",
+                ),
+                self._guide_prompt(
+                    "Capacidades",
+                    "robot, que puedes hacer",
+                    intent="capability_query",
+                    mode="dialogue",
+                ),
+                self._guide_prompt(
+                    "Estado",
+                    "robot, estado",
+                    intent="report_status",
+                    priority=True,
+                ),
+                self._guide_prompt(
+                    "Parar",
+                    "robot para",
+                    intent="stop",
+                    priority=True,
+                ),
+            ]
+            primary_action = {
+                "type": "voice_command",
+                "label": "Ruta guiada",
+                "command": "inicia la ruta guiada de objetos",
+                "mode": "preview",
+            }
+
+        return {
+            "schema": "tfg.control_center.operational_guide.v1",
+            "stage": stage,
+            "title": title,
+            "message": message,
+            "mode": mode,
+            "scenario": scenario,
+            "runtime_phase": phase,
+            "primary_action": primary_action,
+            "voice_prompts": prompts[:6],
+            "checklist": checklist,
+            "guardrails": guardrails,
+            "inventory": {
+                "available": inventory_available,
+                "detection_count": detection_count,
+                "motion_ready_count": motion_ready_count,
+            },
+            "semantic_interpreter": semantic_interpreter,
+        }
 
     def action_context(self) -> dict[str, Any]:
         """Grafo de posibilidades anotado para el modo activo (dual-mode)."""

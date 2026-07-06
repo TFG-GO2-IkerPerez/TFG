@@ -21,6 +21,16 @@ from typing import Any
 PERCEPTION_INVENTORY_SCHEMA = "tfg.perception.inventory.v1"
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 
+SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
+    "depth_camera_info_tf": "depth_tf",
+    "depth_tf": "depth_tf",
+    "yolo26_depth_camera_info_tf": "depth_tf",
+    "lidar_fusion": "lidar",
+    "pointcloud_fusion": "lidar",
+    "scan_fusion": "lidar",
+    "yolo26_lidar_fusion": "lidar",
+}
+
 # Affordances conservadoras por clase. Duplicado a proposito respecto a
 # mock_hw.environment_discovery: el bridge de percepcion REAL no debe depender del
 # mock de simulacion. DEBE mantenerse en sincronia con _CLASS_AFFORDANCES de
@@ -70,6 +80,19 @@ def clamp_confidence(value: Any) -> float:
     except (TypeError, ValueError):
         raw = 0.0
     return round(max(0.0, min(1.0, raw)), 4)
+
+
+def spatial_validation_modality(source: str) -> str | None:
+    """Devuelve la modalidad espacial fiable declarada para una fuente."""
+
+    normalized = (source or "").strip().lower()
+    return SPATIAL_VALIDATION_SOURCES.get(normalized)
+
+
+def is_spatially_validated_source(source: str) -> bool:
+    """True si la fuente combina vision con geometria real util para movimiento."""
+
+    return spatial_validation_modality(source) is not None
 
 
 @dataclass(frozen=True)
@@ -163,7 +186,8 @@ class LocalizedObservation:
     """Deteccion 2D ya proyectada a un frame metrico (map/base_link).
 
     Solo se crea cuando hay depth + CameraInfo + TF validos o fusion lidar. La
-    presencia de esta estructura es lo que autoriza a exponer coordenadas.
+    presencia de esta estructura autoriza a exponer coordenadas, pero no cuenta
+    como objetivo fisico hasta que `source` este en SPATIAL_VALIDATION_SOURCES.
     """
 
     detection: Detection2D
@@ -210,6 +234,14 @@ class PerceivedObject:
     source: str = "perception_2d"
     bbox: BoundingBox2D | None = None
 
+    @property
+    def motion_target_ready(self) -> bool:
+        return (
+            self.localized
+            and self.validated
+            and is_spatially_validated_source(self.source)
+        )
+
     @classmethod
     def from_detection(
         cls,
@@ -251,7 +283,10 @@ class PerceivedObject:
         # Ambiguedad semantica y validez perceptiva son conceptos distintos.
         # Dos botellas iguales pueden estar bien localizadas; el HRI pedira al
         # usuario que elija una, pero no debe ocultarlas como detecciones invalidas.
-        validated = detection.confidence >= min_confidence
+        validated = (
+            detection.confidence >= min_confidence
+            and is_spatially_validated_source(observation.source)
+        )
         return cls(
             object_id=object_id,
             label=label or object_id,
@@ -273,6 +308,28 @@ class PerceivedObject:
             bbox=detection.bbox,
         )
 
+    def spatial_validation(self) -> dict[str, Any]:
+        modality = spatial_validation_modality(self.source)
+        if not self.localized:
+            status = "not_localized"
+            reason = "deteccion 2D: informa, pero no autoriza coordenadas"
+        elif modality is None:
+            status = "untrusted_spatial_source"
+            reason = "la fuente espacial no esta declarada como valida"
+        elif not self.validated:
+            status = "not_validated"
+            reason = "confianza insuficiente o validacion espacial fallida"
+        else:
+            status = "validated"
+            reason = "fuente espacial fiable y confianza suficiente"
+        return {
+            "source": self.source,
+            "modality": modality or "none",
+            "status": status,
+            "motion_target_ready": self.motion_target_ready,
+            "reason": reason,
+        }
+
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "object_id": self.object_id,
@@ -284,8 +341,10 @@ class PerceivedObject:
             "ambiguous": self.ambiguous,
             "localized": self.localized,
             "validated": self.validated,
+            "motion_target_ready": self.motion_target_ready,
             "risk": self.risk,
             "source": self.source,
+            "spatial_validation": self.spatial_validation(),
         }
         if self.color is not None:
             data["color"] = self.color
@@ -327,6 +386,9 @@ class PerceptionInventory:
             "colors": dict(sorted(colors.items())),
             "ambiguous_count": sum(1 for item in self.detections if item.ambiguous),
             "validated_count": sum(1 for item in self.detections if item.validated),
+            "motion_ready_count": sum(
+                1 for item in self.detections if item.motion_target_ready
+            ),
             "localized_count": sum(1 for item in self.detections if item.localized),
         }
 

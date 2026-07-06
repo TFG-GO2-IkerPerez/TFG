@@ -22,7 +22,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+from tools.asgi_sync_client import ASGISyncClient as TestClient
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
 

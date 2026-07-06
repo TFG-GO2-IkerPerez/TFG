@@ -10,6 +10,14 @@ from typing import Any
 ACTION_STATE_TOPIC = "/tfg/hri/action_state"
 SIM_STATUS_TOPIC = "/tfg/sim_demo/status"
 BUSY_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
+TERMINAL_PHASES = {
+    "completed",
+    "failed",
+    "blocked",
+    "canceled",
+    "emergency_stopped",
+    "awaiting_choice",
+}
 
 
 def utc_now_iso() -> str:

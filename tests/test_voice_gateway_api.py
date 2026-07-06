@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from fastapi.testclient import TestClient
 from intent_parser import RuleIntentParser
+from tests.asgi_client import ASGISyncClient as TestClient
 from voice_gateway.app import ACTION_CONTRACT, create_app
 from voice_gateway.config import get_settings
 
@@ -366,6 +366,27 @@ def test_text_command_recovers_fotografia_to_snapshot(tmp_path: Path) -> None:
     assert response.json()["command"]["action"] == "take_snapshot"
 
 
+def test_text_command_recovers_unknown_via_semantic_interpreter_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "ensenarme la botella verde",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "take_snapshot"
+    assert payload["command"]["source"] == "test+semantic_interpreter"
+    assert payload["outcome"]["executed"] is True
+
+
 def test_text_command_garbage_stays_unknown_not_invented(tmp_path: Path) -> None:
     # No se inventa una accion: lo que no se entiende sigue UNKNOWN (sin ejecutar).
     client = build_test_client(tmp_path)
@@ -638,6 +659,11 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
         == "/api/go2-real-adapter-contract"
     )
     assert payload["semantic_frame_schema_endpoint"] == "/api/semantic-frame-schema"
+    assert (
+        payload["semantic_interpreter_candidate_schema_endpoint"]
+        == "/api/semantic-interpreter-candidate-schema"
+    )
+    assert payload["semantic_interpret_endpoint"] == "/api/semantic-interpret"
     assert payload["assistant_graph_endpoint"] == "/api/assistant-graph"
     assert payload["assistant_capabilities_endpoint"] == "/api/assistant-capabilities"
     assert payload["dialogue_playbooks_endpoint"] == "/api/dialogue-playbooks"
@@ -695,6 +721,254 @@ def test_semantic_frame_schema_endpoint_exposes_strict_closed_router_contract(
     )
 
 
+def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/semantic-interpreter-candidate-schema")
+
+    assert response.status_code == 200
+    payload = response.json()
+    schema = payload["schema"]
+    assert (
+        payload["version"]
+        == "2026.07.semantic-interpreter-candidate-schema-endpoint-v1"
+    )
+    assert payload["runtime_status"] == "rules_backend_active_optional_models_disabled"
+    assert payload["interpret_endpoint"] == "/api/semantic-interpret"
+    assert payload["provider"]["active_backend"] == "rules"
+    assert (
+        schema["$id"]
+        == "https://tfg.local/schemas/semantic-interpreter-candidate-v1.json"
+    )
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["router"]["const"] == "semantic_interpreter_candidate"
+    assert schema["properties"]["source"]["enum"] == [
+        "deterministic_rules",
+        "local_model",
+        "api_model",
+    ]
+    assert "safety" in schema["required"]
+    assert "constraints" in schema["required"]
+    safety_schema = schema["properties"]["safety"]
+    assert safety_schema["additionalProperties"] is False
+    assert safety_schema["properties"]["may_publish_ros"]["const"] is False
+    assert safety_schema["properties"]["may_call_task_manager"]["const"] is False
+    assert safety_schema["properties"]["must_pass_graph_validation"]["const"] is True
+    assert safety_schema["properties"]["must_pass_safety_supervisor"]["const"] is True
+
+    property_names: set[str] = set()
+
+    def collect_property_names(node: object) -> None:
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict):
+                property_names.update(str(key) for key in properties)
+            for value in node.values():
+                collect_property_names(value)
+        elif isinstance(node, list):
+            for value in node:
+                collect_property_names(value)
+
+    collect_property_names(schema)
+    forbidden_execution_fields = {
+        "cmd_vel",
+        "ros_topic",
+        "ros_service",
+        "ros_action",
+        "task_manager_call",
+        "twist",
+        "pose_goal",
+        "nav2_goal",
+    }
+    assert property_names.isdisjoint(forbidden_execution_fields)
+
+
+def test_dialogue_turn_attaches_non_actuating_semantic_interpreter_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "robot, empuja la pelota naranja",
+            "session_id": "semantic-dialogue",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    attached = payload["semantic_interpreter"]
+    assert attached["enabled"] is True
+    assert attached["provider"]["active_backend"] == "rules"
+    assert attached["validation"]["schema_status"] == "ok"
+    assert attached["validation"]["policy_status"] == "ok"
+    assert attached["candidate"]["requested_action"] == "push"
+    assert attached["candidate"]["object"]["class"] == "ball"
+    assert attached["candidate"]["safety"]["may_publish_ros"] is False
+    assert attached["candidate"]["safety"]["may_call_task_manager"] is False
+    assert attached["execution_boundary"]["executed"] is False
+    assert payload["semantic_frame"]["router"] == "closed_graph_orchestrator"
+    assert payload["semantic_frame"]["external_model"] == "disabled"
+
+
+def test_dialogue_turn_can_disable_semantic_interpreter_attachment(
+    tmp_path: Path,
+) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_attach_dialogue=False,
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "robot, empuja la pelota naranja",
+            "session_id": "semantic-dialogue-disabled",
+        },
+    )
+
+    assert response.status_code == 200
+    attached = response.json()["semantic_interpreter"]
+    assert attached["enabled"] is False
+    assert attached["provider"]["active_backend"] == "rules"
+    assert "candidate" not in attached
+    assert attached["execution_boundary"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_endpoint_outputs_non_executing_candidate(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "acercate a la pelota naranja"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2026.07.semantic-interpret-endpoint-v1"
+    assert payload["schema_endpoint"] == "/api/semantic-interpreter-candidate-schema"
+    assert payload["validation"]["schema_status"] == "ok"
+    assert payload["execution"] == {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "executed": False,
+    }
+    candidate = payload["candidate"]
+    assert candidate["router"] == "semantic_interpreter_candidate"
+    assert candidate["source"] == "deterministic_rules"
+    assert candidate["intent"] == "approach_object"
+    assert candidate["requested_action"] == "approach"
+    assert candidate["object"]["class"] == "ball"
+    assert candidate["object"]["color"] == "orange"
+    assert candidate["constraints"]["needs_motion"] is True
+    assert candidate["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_understands_scan_and_contact_without_execution(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    scan = client.post(
+        "/api/semantic-interpret",
+        json={"text": "mira que hay ahi"},
+    ).json()["candidate"]
+    push = client.post(
+        "/api/semantic-interpret",
+        json={"text": "empuja la botella verde"},
+    ).json()["candidate"]
+
+    assert scan["intent"] == "scan_environment"
+    assert scan["requested_action"] == "scan"
+    assert scan["constraints"]["needs_motion"] is True
+    assert push["intent"] == "push_object"
+    assert push["requested_action"] == "push"
+    assert push["constraints"]["needs_contact"] is True
+    assert push["requires_confirmation"] is True
+    assert push["safety"]["may_call_task_manager"] is False
+
+
+def test_semantic_interpret_unknown_requires_clarification(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "ponme un cafe"},
+    )
+
+    assert response.status_code == 200
+    candidate = response.json()["candidate"]
+    assert candidate["intent"] == "unknown"
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "insufficient_context"
+    assert candidate["requested_action"] == "none"
+    assert candidate["clarification_question"]
+
+
+def test_semantic_interpret_uses_speech_aid_execute_recovery(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "ensenarme la botella verde"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    candidate = payload["candidate"]
+    assert payload["validation"]["schema_status"] == "ok"
+    assert candidate["intent"] == "take_snapshot"
+    assert candidate["requested_action"] == "take_snapshot"
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["object"]["class"] == "bottle"
+    assert candidate["object"]["color"] == "green"
+    assert candidate["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
+    tmp_path: Path,
+) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="local_model",
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "robot estado"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["configured_backend"] == "local_model"
+    assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert payload["candidate"]["intent"] == "report_status"
+    assert payload["candidate"]["safety"]["may_publish_ros"] is False
+
+
 def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     tmp_path: Path,
 ) -> None:
@@ -728,6 +1002,13 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
     assert (
         payload["linked_endpoints"]["semantic_frame_schema"]
         == "/api/semantic-frame-schema"
+    )
+    assert (
+        payload["linked_endpoints"]["semantic_interpreter_candidate_schema"]
+        == "/api/semantic-interpreter-candidate-schema"
+    )
+    assert (
+        payload["linked_endpoints"]["semantic_interpret"] == "/api/semantic-interpret"
     )
     assert (
         payload["linked_endpoints"]["go2_real_adapter_contract"]
@@ -1995,9 +2276,57 @@ def test_runtime_policy_endpoint_aligns_ui_and_server(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     payload = response.json()
+    assert payload["version"] == "2026.07.runtime-policy-v2"
     assert "go_to_pose" in payload["long_running_actions"]
     assert "stop" in payload["priority_actions"]
     assert "navigating" in payload["busy_phases"]
+    assert "completed" in payload["terminal_phases"]
+    assert "failed" in payload["terminal_phases"]
+    completion_policy = payload["completion_policy"]
+    assert completion_policy["truth_topic"] == "/tfg/hri/action_state"
+    assert completion_policy["snapshot_endpoint"] == "/api/runtime/action-state"
+    assert completion_policy["event_stream"] == "/api/runtime/events"
+    assert completion_policy["long_running_initial_speech"] == (
+        "acknowledge_start_only"
+    )
+    assert completion_policy["long_running_final_state_source"] == (
+        "/api/runtime/events"
+    )
+    assert completion_policy["success_phase"] == "completed"
+    assert completion_policy["ui_voice_must_not_claim_success_before_completed"] is True
+    assert "failed" in completion_policy["non_success_terminal_phases"]
+    assert "completed" not in completion_policy["non_success_terminal_phases"]
+
+
+def test_runtime_contract_links_completion_policy(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/runtime-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["safety_boundary"]["completion_requires_action_state"] is True
+    assert (
+        payload["safety_boundary"]["runtime_completion_policy"] == "/api/runtime/policy"
+    )
+    assert (
+        payload["linked_endpoints"]["runtime_completion_policy"]
+        == "/api/runtime/policy"
+    )
+
+
+def test_demo_runtime_policy_syncs_phase_sets_from_backend() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+
+    assert 'fetch("/api/runtime/policy")' in demo_js
+    assert "payload.long_running_actions" in demo_js
+    assert "payload.busy_phases" in demo_js
+    assert "BUSY_RUNTIME_PHASES.add" in demo_js
+    assert "payload.terminal_phases" in demo_js
+    assert "TERMINAL_RUNTIME_PHASES.add" in demo_js
 
 
 def test_gateway_cors_is_restricted_by_default() -> None:
@@ -2171,6 +2500,81 @@ def test_perception_inventory_endpoint_defaults_to_empty(tmp_path: Path) -> None
     assert payload["topic"] == "/tfg/perception/detections"
     assert payload["inventory"]["available"] is False
     assert payload["inventory"]["detection_count"] == 0
+
+
+def test_dialogue_inventory_question_without_scan_is_read_only(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "que ves ahora mismo", "session_id": "inventory-question"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidate_action"] == "perception_inventory_report"
+    assert payload["command"] is None
+    assert payload["blocked"] is False
+    assert payload["semantic_frame"]["intent_type"] == "vision_read_only"
+    assert payload["semantic_frame"]["perception_required"] is True
+    assert payload["semantic_frame"]["object_class"] is None
+    options = {item["id"]: item for item in payload["next_step_options"]}
+    assert options["explore_environment"]["command_text"] == (
+        "robot, explora el laboratorio"
+    )
+    assert options["explore_environment"]["enabled"] is True
+
+
+def test_dialogue_show_me_object_prepares_read_only_snapshot(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "ensename la botella verde", "session_id": "show-bottle"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["object_class"] == "bottle"
+    assert payload["candidate_action"] == "photo"
+    assert payload["candidate_command_text"] == "robot, saca una foto"
+    assert payload["command"]["action"] == "take_snapshot"
+    assert payload["safety"]["allowed"] is True
+    assert payload["semantic_frame"]["perception_required"] is True
+    assert payload["semantic_frame"]["contact_required"] is False
+
+
+def test_dialogue_contextual_affordance_question_uses_active_object(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "contextual-affordance"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "localiza el balon naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+    assert first.json()["object_class"] == "ball"
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "que puedes hacer con eso", "session_id": session_id},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["formal_state"] == "suggesting_affordances"
+    assert payload["object_class"] == "ball"
+    assert payload["blocked"] is False
+    assert "En este escenario puedo navegar" not in payload["spoken_response"]
+    option_ids = {item["id"] for item in payload["next_step_options"]}
+    assert {"take_snapshot", "push_object", "report_status"} <= option_ids
+    assert payload["semantic_frame"]["intent_type"] == "object_interaction"
+    assert payload["semantic_frame"]["object_class"] == "ball"
 
 
 def test_environment_endpoint_merges_perception_inventory(tmp_path: Path) -> None:

@@ -19,17 +19,37 @@ fi
 "$python_bin" - <<'PY'
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
+import httpx
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
 
 
-def build_client(profile: str) -> TestClient:
+class Client:
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    def get(self, path: str, **kwargs: Any) -> httpx.Response:
+        return asyncio.run(self._request("GET", path, **kwargs))
+
+    def post(self, path: str, **kwargs: Any) -> httpx.Response:
+        return asyncio.run(self._request("POST", path, **kwargs))
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=True)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as client:
+            return await client.request(method, path, **kwargs)
+
+
+def build_client(profile: str) -> Client:
     os.environ["TFG_TARGET_MODE"] = "HARDWARE" if profile == "hardware" else "SIMULATION"
     os.environ["TFG_GO2_REAL_MOTION_ENABLE"] = "0"
     root = Path(os.environ["TFG_REPO_ROOT"])
@@ -42,7 +62,7 @@ def build_client(profile: str) -> TestClient:
         activity_root=smoke_root / profile / "activity",
         diagnostics_root=smoke_root / profile / "diagnostics",
     )
-    return TestClient(create_app(settings))
+    return Client(create_app(settings))
 
 
 def fail(message: str) -> None:

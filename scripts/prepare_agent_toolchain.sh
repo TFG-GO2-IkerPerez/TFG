@@ -41,10 +41,31 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$repo_root"
-python3 -m venv "$venv_dir"
-# shellcheck disable=SC1091
-source "$venv_dir/bin/activate"
-python -m pip install --upgrade pip wheel >/dev/null
+python_cmd="python3"
+venv_ready="false"
+venv_error=""
+if python3 -Im ensurepip --version >/dev/null 2>&1; then
+  if python3 -m venv "$venv_dir"; then
+    # shellcheck disable=SC1091
+    source "$venv_dir/bin/activate"
+    python -m pip install --upgrade pip wheel >/dev/null
+    python_cmd="python"
+    venv_ready="true"
+  else
+    venv_error="no se pudo crear $venv_dir"
+  fi
+else
+  venv_error="python3 ensurepip no esta disponible; instala python3.10-venv"
+fi
+
+if [[ "$venv_ready" != "true" ]]; then
+  rm -rf "$venv_dir"
+  if [[ "$install_turbovec" == "true" ]]; then
+    echo "[FAIL] $venv_error antes de --install-turbovec." >&2
+    exit 1
+  fi
+  echo "[WARN] $venv_error; se usara python3 del sistema para el indice." >&2
+fi
 
 if [[ "$install_turbovec" == "true" ]]; then
   python -m pip install numpy turbovec
@@ -55,7 +76,7 @@ if [[ "$build_index" == "true" ]]; then
   if [[ "$include_private" == "true" ]]; then
     args+=(--include-private)
   fi
-  if python - <<'PY'
+  if "$python_cmd" - <<'PY'
 try:
     import turbovec  # noqa: F401
     import numpy  # noqa: F401
@@ -65,17 +86,27 @@ PY
   then
     args+=(--try-turbovec)
   fi
-  python tools/build_agent_context_index.py "${args[@]}"
-  python tools/build_agent_context_index.py search --index "$index_output" --query "migracion portatil nuevo docker cache codegraph" -k 5 || true
+  "$python_cmd" tools/build_agent_context_index.py "${args[@]}"
+  "$python_cmd" tools/build_agent_context_index.py search --index "$index_output" --query "migracion portatil nuevo docker cache codegraph" -k 5 || true
 fi
 
 cat <<EOF
 [PASS] Toolchain agente preparado
-Venv: $venv_dir
+Venv: $venv_dir ($venv_ready)
 Indice: $index_output
+EOF
 
+if [[ "$venv_ready" == "true" ]]; then
+  cat <<EOF
 Uso:
   source "$venv_dir/bin/activate"
   python tools/build_agent_context_index.py build --output "$index_output" --include-private --try-turbovec
   python tools/build_agent_context_index.py search --index "$index_output" --query "scan-first lab_discovery" -k 8
 EOF
+else
+  cat <<EOF
+Uso:
+  python3 tools/build_agent_context_index.py build --output "$index_output" --include-private
+  python3 tools/build_agent_context_index.py search --index "$index_output" --query "scan-first lab_discovery" -k 8
+EOF
+fi

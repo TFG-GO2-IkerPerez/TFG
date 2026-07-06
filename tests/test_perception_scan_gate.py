@@ -233,6 +233,28 @@ def test_scan_inputs_from_localized_inventory_payload() -> None:
     assert is_scan_ready(inputs) is True
 
 
+def test_scan_inputs_from_untrusted_localized_payload_blocks_hardware() -> None:
+    obs = LocalizedObservation(
+        Detection2D("bottle", 0.95, BoundingBox2D(0, 0, 10, 20), color="green"),
+        1.2,
+        -0.1,
+        1.2,
+        -4.0,
+        "map",
+        "visual_pose_guess",
+    )
+    payload = build_localized_inventory([obs], updated_at="t").to_dict()
+    assert payload["summary"]["localized_count"] == 1
+    assert payload["summary"]["validated_count"] == 0
+    assert payload["summary"]["motion_ready_count"] == 0
+    inputs = scan_inputs_from_inventory(
+        payload, inventory_age_s=1.0, require_localized=True
+    )
+    assert inputs.validated_count == 0
+    assert is_scan_ready(inputs) is False
+    assert gate_action("approach_marker", inputs).allowed is False
+
+
 def test_scan_inputs_without_age_is_not_ready() -> None:
     payload = build_2d_inventory(
         [Detection2D("ball", 0.9, BoundingBox2D(0, 0, 10, 10), color="orange")],

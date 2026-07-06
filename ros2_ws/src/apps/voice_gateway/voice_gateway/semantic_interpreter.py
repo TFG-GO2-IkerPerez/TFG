@@ -1,0 +1,408 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from intent_parser import RuleIntentParser
+from intent_parser.speech_aid import interpret as speech_aid_interpret
+
+
+VERSION = "2026.07.semantic-interpreter-candidate-v1"
+ROUTER = "semantic_interpreter_candidate"
+
+INTENT_BY_ACTION = {
+    "find_visual_target": ("approach_object", "approach"),
+    "inspect": ("inspect_object", "inspect"),
+    "take_snapshot": ("take_snapshot", "take_snapshot"),
+    "explore_environment": ("scan_environment", "scan"),
+    "report_status": ("report_status", "report"),
+    "status": ("report_status", "report"),
+    "stop": ("stop", "stop"),
+    "push_object": ("push_object", "push"),
+    "grasp_object": ("grasp_object", "grasp"),
+    "press_button": ("press_button", "press"),
+}
+
+CONTACT_ACTIONS = {"push", "grasp", "press"}
+MOTION_ACTIONS = {"approach", "scan", "push", "grasp", "press"}
+PERCEPTION_ACTIONS = {
+    "approach",
+    "inspect",
+    "take_snapshot",
+    "scan",
+    "push",
+    "grasp",
+    "press",
+}
+READ_ONLY_ACTIONS = {"inspect", "take_snapshot", "report", "cancel", "none"}
+
+OBJECT_CLASS_ALIASES = {
+    "ball_orange": "ball",
+    "ball_blue": "ball",
+    "bottle_green": "bottle",
+    "box_blue": "box",
+    "button_red": "button",
+    "soft_object": "soft_object",
+}
+
+COLOR_WORDS = {
+    "naranja": "orange",
+    "orange": "orange",
+    "verde": "green",
+    "green": "green",
+    "azul": "blue",
+    "blue": "blue",
+    "rojo": "red",
+    "roja": "red",
+    "red": "red",
+    "amarillo": "yellow",
+    "amarilla": "yellow",
+    "yellow": "yellow",
+    "blanco": "white",
+    "blanca": "white",
+    "white": "white",
+    "negro": "black",
+    "negra": "black",
+    "black": "black",
+    "gris": "gray",
+    "grey": "gray",
+    "gray": "gray",
+    "morado": "purple",
+    "morada": "purple",
+    "purple": "purple",
+    "marron": "brown",
+    "brown": "brown",
+}
+
+ORDINAL_WORDS = {
+    "primero": 1,
+    "primera": 1,
+    "segundo": 2,
+    "segunda": 2,
+    "tercero": 3,
+    "tercera": 3,
+    "cuarto": 4,
+    "cuarta": 4,
+}
+
+
+@dataclass(frozen=True)
+class SemanticInterpretationResult:
+    candidate: dict[str, Any]
+    validation: dict[str, Any]
+    provider: dict[str, Any]
+
+
+class SemanticInterpreter:
+    """Text-to-semantic-candidate facade.
+
+    It never executes anything. The candidate still has to pass graph validation,
+    SafetySupervisor and TaskManager before ROS can see an action.
+    """
+
+    def __init__(
+        self,
+        *,
+        parser: RuleIntentParser | None = None,
+        configured_backend: str = "rules",
+    ) -> None:
+        self.parser = parser or RuleIntentParser()
+        self.configured_backend = configured_backend.strip().lower() or "rules"
+
+    def status(self) -> dict[str, Any]:
+        active_backend = (
+            self.configured_backend
+            if self.configured_backend == "rules"
+            else "rules_fallback"
+        )
+        return {
+            "configured_backend": self.configured_backend,
+            "active_backend": active_backend,
+            "optional_model_enabled": self.configured_backend
+            in {"local_model", "api_model"},
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "fallback": (
+                None
+                if self.configured_backend == "rules"
+                else "Optional model backend not wired; using deterministic rules."
+            ),
+        }
+
+    def interpret(
+        self,
+        text: str,
+        *,
+        language: str = "es",
+        schema: dict[str, Any] | None = None,
+    ) -> SemanticInterpretationResult:
+        raw_text = str(text or "").strip()
+        command = self.parser.parse(raw_text, source="semantic_interpreter")
+        action = str(getattr(command.action, "value", command.action) or "unknown")
+        speech = speech_aid_interpret(raw_text, rule_action=action)
+        candidate_action = action
+        if (
+            action == "unknown"
+            and getattr(speech, "decision", None) == "execute"
+            and getattr(speech, "action", None)
+        ):
+            candidate_action = str(speech.action)
+        candidate = self._candidate_from_action(
+            raw_text,
+            language=language,
+            action=candidate_action,
+            parameters=dict(command.parameters or {}),
+            speech=speech,
+        )
+        validation = validate_candidate_contract(candidate, schema or {})
+        return SemanticInterpretationResult(
+            candidate=candidate,
+            validation=validation,
+            provider=self.status(),
+        )
+
+    def _candidate_from_action(
+        self,
+        raw_text: str,
+        *,
+        language: str,
+        action: str,
+        parameters: dict[str, Any],
+        speech: Any,
+    ) -> dict[str, Any]:
+        intent, requested_action = INTENT_BY_ACTION.get(action, ("unknown", "none"))
+        candidate_status = "proposed" if intent != "unknown" else "needs_clarification"
+        ambiguity = "none" if intent != "unknown" else "insufficient_context"
+        object_payload = self._object_payload(raw_text, parameters, speech)
+        clarification = None
+        if intent == "unknown":
+            clarification = "No he entendido la intencion. Dime una accion concreta o pregunta que puedo hacer."
+        elif (
+            requested_action
+            in {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
+            and not object_payload
+        ):
+            ambiguity = "object_missing"
+            candidate_status = "needs_clarification"
+            clarification = "Sobre que objeto quieres que actue?"
+
+        risk_level = self._risk_level(requested_action, ambiguity)
+        return {
+            "version": VERSION,
+            "router": ROUTER,
+            "source": "deterministic_rules",
+            "raw_text": raw_text,
+            "language": normalize_language(language),
+            "intent": intent,
+            "object": object_payload,
+            "requested_action": requested_action,
+            "requires_confirmation": requested_action
+            in {"approach", "scan", "push", "grasp", "press"},
+            "risk_level": risk_level,
+            "confidence": self._confidence_for(action, candidate_status),
+            "ambiguity": ambiguity,
+            "clarification_question": clarification,
+            "constraints": {
+                "needs_perception": requested_action in PERCEPTION_ACTIONS,
+                "needs_motion": requested_action in MOTION_ACTIONS,
+                "needs_contact": requested_action in CONTACT_ACTIONS,
+                "read_only": requested_action in READ_ONLY_ACTIONS,
+            },
+            "safety": {
+                "may_publish_ros": False,
+                "may_call_task_manager": False,
+                "must_pass_graph_validation": True,
+                "must_pass_safety_supervisor": True,
+            },
+            "candidate_status": candidate_status,
+        }
+
+    def _object_payload(
+        self, raw_text: str, parameters: dict[str, Any], speech: Any
+    ) -> dict[str, Any] | None:
+        normalized = normalize_text(raw_text)
+        object_class = str(parameters.get("object_class") or "").strip().lower() or None
+        target_name = str(parameters.get("target_name") or "").strip().lower()
+        object_id = str(parameters.get("object_id") or "").strip() or None
+        if object_class in OBJECT_CLASS_ALIASES:
+            object_class = OBJECT_CLASS_ALIASES[object_class]
+        if not object_class and target_name:
+            object_class = OBJECT_CLASS_ALIASES.get(target_name)
+        if not object_class:
+            object_class = getattr(speech, "target_object", None)
+        color = str(parameters.get("color") or "").strip().lower() or None
+        if not color:
+            color = color_from_text(normalized)
+        if not color:
+            color = normalize_color(getattr(speech, "target_color", None))
+        ordinal = ordinal_from_text(normalized)
+        reference = reference_from_text(normalized, ordinal)
+        distance_hint = distance_hint_from_text(normalized)
+        descriptor = target_name.replace("_", " ") if target_name else None
+        if not any(
+            [
+                object_class,
+                color,
+                object_id,
+                descriptor,
+                ordinal,
+                reference != "unspecified",
+            ]
+        ):
+            return None
+        return {
+            "object_id": object_id,
+            "class": object_class,
+            "color": color,
+            "descriptor": descriptor,
+            "reference": reference,
+            "ordinal": ordinal,
+            "relative_position": relative_position_from_text(normalized),
+            "distance_hint_m": distance_hint,
+        }
+
+    @staticmethod
+    def _confidence_for(action: str, candidate_status: str) -> float:
+        if candidate_status == "needs_clarification":
+            return 0.0 if action == "unknown" else 0.58
+        return 0.86 if action in {"find_visual_target", "explore_environment"} else 0.92
+
+    @staticmethod
+    def _risk_level(requested_action: str, ambiguity: str) -> str:
+        if ambiguity != "none":
+            return "blocked_unknown"
+        if requested_action in {"push", "grasp", "press"}:
+            return "medium"
+        if requested_action in {"approach", "scan"}:
+            return "low"
+        return "none"
+
+
+def normalize_language(language: str) -> str:
+    normalized = str(language or "").strip().lower()
+    if normalized.startswith("es"):
+        return "es"
+    if normalized.startswith("en"):
+        return "en"
+    return "unknown"
+
+
+def normalize_text(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "").lower()).strip()
+
+
+def normalize_color(value: Any) -> str | None:
+    if value is None:
+        return None
+    normalized = str(value).strip().lower()
+    return COLOR_WORDS.get(normalized, normalized or None)
+
+
+def color_from_text(text: str) -> str | None:
+    tokens = set(text.split())
+    for word, color in COLOR_WORDS.items():
+        if word in tokens:
+            return color
+    return None
+
+
+def ordinal_from_text(text: str) -> int | None:
+    tokens = text.split()
+    for token in tokens:
+        if token.isdigit():
+            value = int(token)
+            if value >= 1:
+                return value
+        if token in ORDINAL_WORDS:
+            return ORDINAL_WORDS[token]
+    return None
+
+
+def reference_from_text(text: str, ordinal: int | None) -> str:
+    if ordinal is not None:
+        return "ordinal"
+    if any(word in text for word in ("izquierda", "izquierdo")):
+        return "left"
+    if any(word in text for word in ("derecha", "derecho")):
+        return "right"
+    if any(word in text for word in ("delante", "frente", "enfrente")):
+        return "front"
+    if "detras" in text:
+        return "back"
+    if any(word in text for word in ("cercano", "cercana", "mas cerca")):
+        return "nearest"
+    if any(word in text for word in ("visible", "veo", "ves")):
+        return "visible"
+    return "unspecified"
+
+
+def relative_position_from_text(text: str) -> str | None:
+    reference = reference_from_text(text, None)
+    return None if reference == "unspecified" else reference
+
+
+def distance_hint_from_text(text: str) -> float | None:
+    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:m|metro|metros)", text)
+    if not match:
+        return None
+    return float(match.group(1).replace(",", "."))
+
+
+def validate_candidate_contract(
+    candidate: dict[str, Any], schema: dict[str, Any]
+) -> dict[str, Any]:
+    required = set(schema.get("required") or [])
+    top_level = set(candidate)
+    missing = sorted(required - top_level)
+    unexpected = sorted(top_level - required) if required else []
+    errors: list[str] = []
+    if missing:
+        errors.append(f"missing:{','.join(missing)}")
+    if unexpected:
+        errors.append(f"unexpected:{','.join(unexpected)}")
+    props = schema.get("properties") if isinstance(schema, dict) else {}
+    if isinstance(props, dict):
+        errors.extend(_check_const(candidate, props, "version"))
+        errors.extend(_check_const(candidate, props, "router"))
+        errors.extend(_check_enum(candidate, props, "source"))
+        errors.extend(_check_enum(candidate, props, "language"))
+        errors.extend(_check_enum(candidate, props, "intent"))
+        errors.extend(_check_enum(candidate, props, "requested_action"))
+        errors.extend(_check_enum(candidate, props, "risk_level"))
+        errors.extend(_check_enum(candidate, props, "ambiguity"))
+        errors.extend(_check_enum(candidate, props, "candidate_status"))
+    safety = candidate.get("safety")
+    if safety != {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "must_pass_graph_validation": True,
+        "must_pass_safety_supervisor": True,
+    }:
+        errors.append("invalid_safety_boundary")
+    confidence = candidate.get("confidence")
+    if not isinstance(confidence, (int, float)) or not 0 <= float(confidence) <= 1:
+        errors.append("invalid_confidence")
+    return {
+        "schema_status": "ok" if not errors else "error",
+        "policy_status": "ok" if not errors else "blocked",
+        "errors": errors,
+    }
+
+
+def _check_const(
+    candidate: dict[str, Any], properties: dict[str, Any], field: str
+) -> list[str]:
+    expected = properties.get(field, {}).get("const")
+    if expected is not None and candidate.get(field) != expected:
+        return [f"{field}_const"]
+    return []
+
+
+def _check_enum(
+    candidate: dict[str, Any], properties: dict[str, Any], field: str
+) -> list[str]:
+    enum = properties.get(field, {}).get("enum")
+    if enum and candidate.get(field) not in enum:
+        return [f"{field}_enum"]
+    return []

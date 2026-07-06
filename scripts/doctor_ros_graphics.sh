@@ -72,6 +72,10 @@ for env_name in WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR PULSE_SERVER; do
     append_check "PASS" "env:${env_name}" "$env_value"
   elif [[ "$headless_session" == "true" && "$env_name" != "XDG_RUNTIME_DIR" ]]; then
     append_check "SKIP" "env:${env_name}" "Variable no requerida en sesion SSH/headless."
+  elif [[ "$env_name" == "WAYLAND_DISPLAY" && -n "${DISPLAY:-}" ]]; then
+    append_check "SKIP" "env:${env_name}" "Sesion X11 activa via DISPLAY=${DISPLAY}; Wayland no requerido."
+  elif [[ "$env_name" == "PULSE_SERVER" && -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native" ]]; then
+    append_check "PASS" "env:${env_name}" "Socket PulseAudio/PipeWire por defecto disponible."
   else
     append_check "WARN" "env:${env_name}" "Variable vacia."
   fi

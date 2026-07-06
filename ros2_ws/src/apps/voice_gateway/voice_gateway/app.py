@@ -41,15 +41,18 @@ from .perception_events import (
 from .perceived_objects import perception_parameters
 from .ros_client import RosOrchestratorClient
 from .runtime_events import (
+    ACTION_STATE_TOPIC,
     BUSY_PHASES,
     RuntimeActionStateMonitor,
     RuntimeActionStateStore,
+    TERMINAL_PHASES,
 )
 from .scan_first import (
     ScanReviewStore,
     decision_payload,
     scan_gate_decision,
 )
+from .semantic_interpreter import SemanticInterpreter
 from .tts import TTSService
 
 
@@ -96,6 +99,12 @@ class DialogueTurnRequest(BaseModel):
     text: str
     session_id: str = "default"
     source: str = "dialogue"
+
+
+class SemanticInterpretRequest(BaseModel):
+    text: str
+    source: str = "semantic_interpret"
+    language: str | None = None
 
 
 class DialogueExecuteRequest(BaseModel):
@@ -1744,6 +1753,8 @@ def _runtime_contract_snapshot() -> dict[str, object]:
             "external_llm_may_publish_ros": False,
             "voice_gateway_may_publish_ros": False,
             "execution_gate": "SafetySupervisor -> TaskManager -> IPlatformRuntime",
+            "completion_requires_action_state": True,
+            "runtime_completion_policy": "/api/runtime/policy",
             "hardware_default": "read_only_stop_snapshot_status",
             "hardware_motion_default": "blocked",
             "micro_motion_status": (
@@ -1861,6 +1872,11 @@ def _runtime_contract_snapshot() -> dict[str, object]:
             "dialogue_session_health": "/api/dialogue-session-health",
             "go2_real_adapter_contract": "/api/go2-real-adapter-contract",
             "semantic_frame_schema": "/api/semantic-frame-schema",
+            "semantic_interpreter_candidate_schema": (
+                "/api/semantic-interpreter-candidate-schema"
+            ),
+            "semantic_interpret": "/api/semantic-interpret",
+            "runtime_completion_policy": "/api/runtime/policy",
             "lab_plan": "/api/lab-plan",
             "lab_session_checklist": "/api/lab-session-checklist",
             "lab_voice_cheatsheet": "/api/lab-voice-cheatsheet",
@@ -1948,6 +1964,31 @@ def _load_semantic_frame_schema() -> tuple[dict[str, object], str]:
             {
                 "$id": "missing",
                 "title": "semantic frame schema missing",
+                "type": "object",
+                "additionalProperties": False,
+                "required": [],
+                "properties": {},
+            },
+            str(schema_path),
+        )
+    return schema, str(schema_path)
+
+
+def _load_semantic_interpreter_candidate_schema() -> tuple[dict[str, object], str]:
+    schema_path = (
+        _find_repo_root()
+        / "config"
+        / "hri"
+        / "semantic_interpreter_candidate.schema.json"
+    )
+    try:
+        with schema_path.open("r", encoding="utf-8") as handle:
+            schema = json.load(handle)
+    except FileNotFoundError:
+        return (
+            {
+                "$id": "missing",
+                "title": "semantic interpreter candidate schema missing",
                 "type": "object",
                 "additionalProperties": False,
                 "required": [],
@@ -2679,6 +2720,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
     tts_service = TTSService(resolved_settings)
     hri_ledger = HriCommandLedger()
+    semantic_interpreter = SemanticInterpreter(
+        parser=parser,
+        configured_backend=resolved_settings.semantic_interpreter_backend,
+    )
 
     def _ledger_runtime_hook(state: dict[str, object]) -> None:
         hri_ledger.settle_from_runtime(state)
@@ -2751,6 +2796,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.activity_store = activity_store
     app.state.metrics_store = metrics_store
     app.state.tts_service = tts_service
+    app.state.semantic_interpreter = semantic_interpreter
     app.state.runtime_action_store = runtime_action_store
     app.state.perception_inventory_store = perception_inventory_store
     app.state.perception_health_store = perception_health_store
@@ -2769,6 +2815,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         app.state.semantic_frame_schema,
         app.state.semantic_frame_schema_path,
     ) = _load_semantic_frame_schema()
+    (
+        app.state.semantic_interpreter_candidate_schema,
+        app.state.semantic_interpreter_candidate_schema_path,
+    ) = _load_semantic_interpreter_candidate_schema()
     (
         app.state.go2_real_adapter_contract,
         app.state.go2_real_adapter_contract_path,
@@ -2812,6 +2862,140 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "inventory_updated_at": inventory.get("updated_at"),
             "health": perception_health_store.snapshot(),
         }
+
+    def dialogue_semantic_interpretation(text: str) -> dict[str, object]:
+        provider = semantic_interpreter.status()
+        boundary = {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "executed": False,
+            "authority": "dialogue_attachment_only",
+        }
+        if not resolved_settings.semantic_interpreter_attach_dialogue:
+            return {
+                "enabled": False,
+                "provider": provider,
+                "execution_boundary": boundary,
+                "reason": "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE=0",
+            }
+        started_at = perf_counter()
+        try:
+            result = semantic_interpreter.interpret(
+                text,
+                language=resolved_settings.language,
+                schema=app.state.semantic_interpreter_candidate_schema,
+            )
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            return {
+                "enabled": True,
+                "provider": provider,
+                "execution_boundary": boundary,
+                "error": str(exc),
+                "duration_seconds": round(perf_counter() - started_at, 6),
+            }
+        return {
+            "enabled": True,
+            "provider": result.provider,
+            "candidate": result.candidate,
+            "validation": result.validation,
+            "execution_boundary": boundary,
+            "duration_seconds": round(perf_counter() - started_at, 6),
+        }
+
+    def _object_phrase_from_semantic_candidate(
+        semantic_object: dict[str, object] | None,
+    ) -> str | None:
+        if not isinstance(semantic_object, dict):
+            return None
+        descriptor = str(semantic_object.get("descriptor") or "").strip()
+        object_class = str(semantic_object.get("class") or "").strip().lower()
+        color = str(semantic_object.get("color") or "").strip().lower()
+        class_label = {
+            "ball": "pelota",
+            "bottle": "botella",
+            "button": "boton",
+            "box": "caja",
+            "cup": "taza",
+            "backpack": "mochila",
+            "chair": "silla",
+            "cone": "cono",
+            "person": "persona",
+            "soft_object": "objeto blando",
+            "target": "objetivo",
+        }.get(object_class)
+        color_label = {
+            "orange": "naranja",
+            "green": "verde",
+            "blue": "azul",
+            "red": "rojo",
+            "yellow": "amarillo",
+            "white": "blanco",
+            "black": "negro",
+            "gray": "gris",
+            "grey": "gris",
+            "purple": "morado",
+            "brown": "marron",
+        }.get(color, color if color else "")
+        base = class_label or descriptor.replace("_", " ")
+        if not base:
+            return None
+        article = "el" if base == "boton" else "la"
+        suffix = f" {color_label}" if color_label else ""
+        return f"{article} {base}{suffix}".strip()
+
+    def _canonical_text_from_semantic_candidate(
+        candidate: dict[str, object],
+    ) -> str | None:
+        action = str(candidate.get("requested_action") or "")
+        if action == "scan":
+            return "robot, explora el laboratorio"
+        if action == "report":
+            return "robot, estado"
+        if action == "stop":
+            return "robot para"
+
+        object_phrase = _object_phrase_from_semantic_candidate(
+            candidate.get("object")
+            if isinstance(candidate.get("object"), dict)
+            else None
+        )
+        if object_phrase is None:
+            return None
+        templates = {
+            "approach": "robot, acercate a {obj}",
+            "inspect": "robot, inspecciona {obj}",
+            "take_snapshot": "robot, ensename {obj}",
+            "push": "robot, empuja {obj}",
+            "grasp": "robot, coge {obj}",
+            "press": "robot, pulsa {obj}",
+        }
+        template = templates.get(action)
+        return template.format(obj=object_phrase) if template else None
+
+    def _recover_unknown_text_via_semantic_interpreter(text: str, source: str):
+        if not resolved_settings.semantic_interpreter_recover_unknown_text:
+            return None
+        result = semantic_interpreter.interpret(
+            text,
+            language=resolved_settings.language,
+            schema=app.state.semantic_interpreter_candidate_schema,
+        )
+        candidate = result.candidate
+        if result.validation.get("schema_status") != "ok":
+            return None
+        if result.validation.get("policy_status") != "ok":
+            return None
+        if candidate.get("candidate_status") != "proposed":
+            return None
+        if float(candidate.get("confidence") or 0.0) < 0.85:
+            return None
+        canonical = _canonical_text_from_semantic_candidate(candidate)
+        if not canonical:
+            return None
+        recovered = parser.parse(canonical, source=f"{source}+semantic_interpreter")
+        if str(_label_value(recovered.action) or "") == "unknown":
+            return None
+        return canonical, recovered
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -2938,10 +3122,25 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/runtime/policy")
     async def runtime_policy() -> dict[str, object]:
         return {
-            "version": "2026.06.runtime-policy-v1",
+            "version": "2026.07.runtime-policy-v2",
             "long_running_actions": sorted(LONG_RUNNING_RUNTIME_ACTIONS),
             "priority_actions": sorted(PRIORITY_RUNTIME_ACTIONS),
             "busy_phases": sorted(BUSY_PHASES),
+            "terminal_phases": sorted(TERMINAL_PHASES),
+            "completion_policy": {
+                "truth_topic": ACTION_STATE_TOPIC,
+                "snapshot_endpoint": "/api/runtime/action-state",
+                "event_stream": "/api/runtime/events",
+                "long_running_initial_speech": "acknowledge_start_only",
+                "long_running_final_state_source": "/api/runtime/events",
+                "success_phase": "completed",
+                "non_success_terminal_phases": sorted(
+                    phase
+                    for phase in TERMINAL_PHASES
+                    if phase not in {"completed", "awaiting_choice"}
+                ),
+                "ui_voice_must_not_claim_success_before_completed": True,
+            },
             "server_guard": (
                 "El gateway rechaza con 409 runtime_busy las ordenes normales "
                 "mientras el estado runtime real este ocupado; las ordenes "
@@ -3054,6 +3253,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "runtime_contract_endpoint": "/api/runtime-contract",
             "go2_real_adapter_contract_endpoint": "/api/go2-real-adapter-contract",
             "semantic_frame_schema_endpoint": "/api/semantic-frame-schema",
+            "semantic_interpreter_candidate_schema_endpoint": (
+                "/api/semantic-interpreter-candidate-schema"
+            ),
+            "semantic_interpret_endpoint": "/api/semantic-interpret",
             "dynamic_environment": {
                 "status": "enabled",
                 "perception_topic": PERCEPTION_INVENTORY_TOPIC,
@@ -3163,6 +3366,44 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "schema": app.state.semantic_frame_schema,
         }
 
+    @app.get("/api/semantic-interpreter-candidate-schema")
+    async def semantic_interpreter_candidate_schema() -> dict[str, object]:
+        return {
+            "version": "2026.07.semantic-interpreter-candidate-schema-endpoint-v1",
+            "path": app.state.semantic_interpreter_candidate_schema_path,
+            "purpose": (
+                "Contrato estricto para un interprete semantico opcional. "
+                "Solo produce candidatos JSON; no autoriza ROS ni TaskManager."
+            ),
+            "runtime_status": "rules_backend_active_optional_models_disabled",
+            "interpret_endpoint": "/api/semantic-interpret",
+            "provider": app.state.semantic_interpreter.status(),
+            "schema": app.state.semantic_interpreter_candidate_schema,
+        }
+
+    @app.post("/api/semantic-interpret")
+    async def semantic_interpret(
+        request: SemanticInterpretRequest,
+    ) -> dict[str, object]:
+        result = app.state.semantic_interpreter.interpret(
+            request.text,
+            language=request.language or resolved_settings.language,
+            schema=app.state.semantic_interpreter_candidate_schema,
+        )
+        return {
+            "version": "2026.07.semantic-interpret-endpoint-v1",
+            "source": request.source,
+            "schema_endpoint": "/api/semantic-interpreter-candidate-schema",
+            "candidate": result.candidate,
+            "validation": result.validation,
+            "provider": result.provider,
+            "execution": {
+                "may_publish_ros": False,
+                "may_call_task_manager": False,
+                "executed": False,
+            },
+        }
+
     @app.get("/api/assistant-graph")
     async def assistant_graph() -> dict[str, object]:
         graph = app.state.assistant_graph
@@ -3230,6 +3471,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         payload = turn.to_dict()
+        payload["semantic_interpreter"] = dialogue_semantic_interpretation(request.text)
         payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
             turn.graph_node
         )
@@ -3708,6 +3950,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         command = parser.parse(text, source=source)
         if str(_label_value(command.action) or "") != "unknown":
             return text, command
+        semantic_recovery = _recover_unknown_text_via_semantic_interpreter(text, source)
+        if semantic_recovery is not None:
+            return semantic_recovery
         interpretation = _speech_aid_interpret(text, rule_action="unknown")
         if interpretation.decision == "execute" and interpretation.canonical_command:
             recovered = parser.parse(

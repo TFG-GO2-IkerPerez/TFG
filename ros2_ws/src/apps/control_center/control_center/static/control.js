@@ -72,12 +72,19 @@ const transcriptValue = document.getElementById("transcript-value");
 const intentValue = document.getElementById("intent-value");
 const safetyValue = document.getElementById("safety-value");
 const candidateValue = document.getElementById("candidate-value");
+const semanticBackendValue = document.getElementById("semantic-backend-value");
+const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
 const abortSafeButton = document.getElementById("abort-safe-button");
 const executionStatus = document.getElementById("execution-status");
 const runtimeLockMessage = document.getElementById("runtime-lock-message");
 const nextActionSummary = document.getElementById("next-action-summary");
 const runtimeEventList = document.getElementById("runtime-event-list");
+const missionGuideStage = document.getElementById("mission-guide-stage");
+const missionGuideMessage = document.getElementById("mission-guide-message");
+const missionPrimaryButton = document.getElementById("mission-primary-button");
+const missionChecklist = document.getElementById("mission-checklist");
+const missionPrompts = document.getElementById("mission-prompts");
 const runtimeActionValue = document.getElementById("runtime-action-value");
 const runtimePhaseValue = document.getElementById("runtime-phase-value");
 const runtimeGoalValue = document.getElementById("runtime-goal-value");
@@ -107,6 +114,7 @@ let currentAudio = null;
 let robotSpeaking = false;
 let runtimeActionState = null;
 let runtimeEventSource = null;
+let currentOperationalGuide = null;
 let lastRuntimeSpeechKey = "";
 let lastReadyAnnouncementKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
@@ -366,6 +374,9 @@ function renderUiLocks(state) {
       lockButton(button, !canOpenTools, reason);
     }
   });
+  if (currentOperationalGuide) {
+    renderOperationalGuide(currentOperationalGuide);
+  }
 }
 
 function formatNextActions(actions) {
@@ -521,6 +532,192 @@ function renderNextChips(actions, guidedOptions = []) {
   });
   if (!rendered) {
     runtimeNextOptionsValue.textContent = "-";
+  }
+}
+
+function canRunGuidePrompt(prompt) {
+  if (!prompt?.command) {
+    return false;
+  }
+  if (prompt.mode === "load") {
+    return true;
+  }
+  const priority = Boolean(prompt.priority) || prompt.mode === "priority" || isPriorityCommandText(prompt.command);
+  if (!currentState?.gateway?.available) {
+    return false;
+  }
+  if (clientBusy || hriBusy) {
+    return false;
+  }
+  const actionState = runtimeStateFromControlState(currentState);
+  return priority || (!isRuntimeBusy(actionState) && !isRuntimeEmergency(actionState));
+}
+
+function guideButtonTitle(prompt) {
+  if (prompt.mode === "load") {
+    return "Cargar frase para usarla al arrancar el gateway.";
+  }
+  if (!currentState?.gateway?.available) {
+    return "Gateway HRI parado: lanza simulacion o modo Go2 seguro.";
+  }
+  if (clientBusy || hriBusy) {
+    return "Hay una solicitud en curso.";
+  }
+  const priority = Boolean(prompt.priority) || prompt.mode === "priority" || isPriorityCommandText(prompt.command);
+  const actionState = runtimeStateFromControlState(currentState);
+  if ((isRuntimeBusy(actionState) || isRuntimeEmergency(actionState)) && !priority) {
+    return "Accion ROS en curso: solo estado, stop o interrupcion.";
+  }
+  return prompt.command || "";
+}
+
+async function runGuidePrompt(prompt) {
+  const command = String(prompt?.command || "").trim();
+  if (!command) {
+    return;
+  }
+  textCommand.value = command;
+  textCommand.focus();
+  if (prompt.mode === "load") {
+    recordingStatus.textContent = `Frase preparada: "${command}".`;
+    return;
+  }
+  if (prompt.mode === "priority" || prompt.priority || isPriorityCommandText(command)) {
+    await executeImmediateText(command, `Enviando: ${prompt.label || command}...`);
+    return;
+  }
+  if (prompt.mode === "dialogue") {
+    await previewDialogueOnly(command);
+    return;
+  }
+  await previewTextCommand(command);
+}
+
+async function runGuidePrimary() {
+  const action = currentOperationalGuide?.primary_action;
+  if (!action || missionPrimaryButton?.disabled) {
+    return;
+  }
+  if (action.type === "start_simulation") {
+    if (scenarioSelect && action.scenario) {
+      scenarioSelect.value = action.scenario;
+    }
+    if (backendSelect && action.backend) {
+      backendSelect.value = action.backend;
+    }
+    await startSimulation();
+    return;
+  }
+  if (action.type === "control" && action.action === "stop_runtime") {
+    await stopRuntime();
+    return;
+  }
+  if (action.type === "voice_command") {
+    await runGuidePrompt({
+      label: action.label,
+      command: action.command,
+      mode: action.mode || "preview",
+      priority: action.mode === "priority",
+    });
+  }
+}
+
+function checklistTone(status) {
+  if (status === "ok") {
+    return "ok";
+  }
+  if (status === "block") {
+    return "danger";
+  }
+  return "warn";
+}
+
+function renderOperationalGuide(payload) {
+  currentOperationalGuide = payload || null;
+  renderSemanticInterpreterStatus(payload?.semantic_interpreter || currentState?.semantic_interpreter || null);
+  if (!missionGuideStage || !missionGuideMessage || !missionPrimaryButton || !missionChecklist || !missionPrompts) {
+    return;
+  }
+  if (!payload) {
+    missionGuideStage.textContent = "Sin guia";
+    missionGuideMessage.textContent = "No se pudo calcular el contexto operativo.";
+    missionPrimaryButton.disabled = true;
+    missionChecklist.textContent = "";
+    missionPrompts.textContent = "";
+    return;
+  }
+  missionGuideStage.textContent = payload.title || formatToken(payload.stage);
+  missionGuideMessage.textContent = payload.message || "Runtime estable.";
+  missionChecklist.replaceChildren();
+  (payload.checklist || []).slice(0, 5).forEach((item) => {
+    const pill = document.createElement("span");
+    pill.className = "mission-check";
+    pill.dataset.tone = checklistTone(item.status);
+    const label = document.createElement("strong");
+    label.textContent = item.label || "Check";
+    const detail = document.createElement("small");
+    detail.textContent = item.detail || item.status || "-";
+    pill.append(label, detail);
+    missionChecklist.appendChild(pill);
+  });
+  missionPrompts.replaceChildren();
+  (payload.voice_prompts || []).slice(0, 6).forEach((prompt) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mission-prompt";
+    button.dataset.priority = prompt.priority ? "true" : "false";
+    button.textContent = prompt.label || prompt.command;
+    button.title = guideButtonTitle(prompt);
+    button.disabled = !canRunGuidePrompt(prompt);
+    button.addEventListener("click", () => runGuidePrompt(prompt));
+    missionPrompts.appendChild(button);
+  });
+  const primary = payload.primary_action;
+  if (primary) {
+    missionPrimaryButton.textContent = primary.label || "Preparar";
+    missionPrimaryButton.disabled = clientBusy || Boolean(currentState?.ui_locks?.transitioning);
+    missionPrimaryButton.title = primary.command || primary.action || primary.type || "";
+  } else {
+    missionPrimaryButton.textContent = "Preparar";
+    missionPrimaryButton.disabled = true;
+    missionPrimaryButton.title = "";
+  }
+}
+
+function renderSemanticInterpreterStatus(status) {
+  if (!semanticBackendValue || !semanticBoundaryValue) {
+    return;
+  }
+  if (!status || !status.available) {
+    semanticBackendValue.textContent = "Gateway parado";
+    semanticBoundaryValue.textContent = "El parser cerrado local sigue disponible en tests; arranca el runtime para ver el backend HRI activo.";
+    semanticBoundaryValue.dataset.tone = "warn";
+    return;
+  }
+  const active = status.active_backend || "unknown";
+  const configured = status.configured_backend || "unknown";
+  semanticBackendValue.textContent = `${formatToken(active)} (config: ${formatToken(configured)})`;
+  const fallback = status.fallback ? ` Fallback: ${status.fallback}` : "";
+  const noExecution = !status.may_publish_ros && !status.may_call_task_manager;
+  semanticBoundaryValue.textContent = noExecution
+    ? `Solo propone JSON validado; ROS pasa por grafo, SafetySupervisor y TaskManager.${fallback}`
+    : "ATENCION: el backend declara capacidad ejecutora; revisar contrato antes de usar.";
+  semanticBoundaryValue.dataset.tone = noExecution ? "ok" : "danger";
+}
+
+async function refreshOperationalGuide() {
+  try {
+    const payload = await api("/api/control/operational-guide");
+    renderOperationalGuide(payload);
+  } catch (error) {
+    renderOperationalGuide({
+      stage: "unavailable",
+      title: "Guia no disponible",
+      message: error.message,
+      checklist: [],
+      voice_prompts: [],
+      primary_action: null,
+    });
   }
 }
 
@@ -881,8 +1078,10 @@ function renderState(state) {
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
+  renderSemanticInterpreterStatus(state.semantic_interpreter || null);
   renderRuntimeAction(state.runtime_action?.state || {});
   refreshPerceptionEnvironment();
+  refreshOperationalGuide();
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
@@ -1400,6 +1599,49 @@ async function previewDialogue(text) {
   });
 }
 
+async function previewDialogueOnly(text) {
+  const clean = text.trim();
+  if (!clean || hriBusy) {
+    return;
+  }
+  if (maybeHandleShortReply(clean)) {
+    return;
+  }
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  setHriBusy(true);
+  resetCandidate();
+  recordingStatus.textContent = "Consultando dialogo HRI...";
+  executionStatus.textContent = "Procesando pregunta sin accion ROS directa.";
+  try {
+    const dialogue = await previewDialogue(clean);
+    updateHriPreview(
+      {
+        transcription: {
+          backend: "text",
+          transcript: clean,
+          language: "es",
+        },
+        command: {},
+        safety: { allowed: true },
+        preview: { would_execute: false, requires_confirmation: false },
+      },
+      dialogue,
+    );
+    recordingStatus.textContent = dialogue.execution_ready
+      ? "Revisa lo entendido y confirma si es correcto."
+      : "Respuesta de dialogo recibida.";
+  } catch (error) {
+    resetCandidate();
+    recordingStatus.textContent = `Error: ${error.message}`;
+    commandResult.textContent = `Gateway de voz no disponible o rechazo el dialogo: ${error.message}`;
+    setRobotResponse("No he podido completar el dialogo. Revisa que el gateway de voz este activo.");
+  } finally {
+    setHriBusy(false);
+  }
+}
+
 async function previewTextCommand(text) {
   const clean = text.trim();
   if (!clean || hriBusy) {
@@ -1728,6 +1970,7 @@ function connectRuntimeEvents() {
         addRuntimeActionEvent(payload.state);
         refreshHriQueue();
         refreshPerceptionEnvironment();
+        refreshOperationalGuide();
         if (
           String(payload.state.phase || "") === "completed"
           && String(payload.state.action || "") === "explore_environment"
@@ -2205,6 +2448,7 @@ textCommandForm.addEventListener("submit", (event) => {
 
 refreshButton.addEventListener("click", refreshState);
 connectionRetryButton.addEventListener("click", refreshState);
+missionPrimaryButton?.addEventListener("click", runGuidePrimary);
 startSimulationButton.addEventListener("click", startSimulation);
 startRealButton.addEventListener("click", startRealSafe);
 stopButton.addEventListener("click", stopRuntime);
@@ -2246,4 +2490,5 @@ connectRuntimeEvents();
 refreshState();
 refreshContracts();
 refreshActionGraph();
+refreshOperationalGuide();
 setInterval(refreshState, 10000);

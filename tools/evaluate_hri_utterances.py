@@ -27,9 +27,11 @@ for path in reversed(PYTHON_PATHS):
     path_text = str(path)
     if path_text not in sys.path:
         sys.path.insert(0, path_text)
+repo_text = str(REPO_ROOT)
+if repo_text not in sys.path:
+    sys.path.insert(0, repo_text)
 
-from fastapi.testclient import TestClient  # noqa: E402
-
+from tools.asgi_sync_client import ASGISyncClient as TestClient  # noqa: E402
 from voice_gateway.app import create_app  # noqa: E402
 from voice_gateway.config import get_settings  # noqa: E402
 

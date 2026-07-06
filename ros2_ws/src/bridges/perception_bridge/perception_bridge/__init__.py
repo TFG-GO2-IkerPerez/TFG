@@ -17,6 +17,8 @@ from .contracts import (
     PerceivedObject,
     PerceptionInventory,
     affordances_for_class,
+    is_spatially_validated_source,
+    spatial_validation_modality,
 )
 from .inventory import build_2d_inventory, build_localized_inventory
 from .readiness import (
@@ -37,6 +39,8 @@ __all__ = [
     "PerceivedObject",
     "PerceptionInventory",
     "affordances_for_class",
+    "is_spatially_validated_source",
+    "spatial_validation_modality",
     "build_2d_inventory",
     "build_localized_inventory",
     "PerceptionInputs",

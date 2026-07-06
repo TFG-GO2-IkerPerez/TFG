@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.asgi_client import ASGISyncClient as TestClient
 
 pytest.importorskip("fastapi")
 
@@ -105,6 +105,164 @@ def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
     final_state = wait_for_status(supervisor, "ready")
     assert final_state["operation"] == "running"
     assert final_state["scenario"] == "lab_basic"
+
+
+def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    guide = supervisor.operational_guide()
+
+    assert guide["schema"] == "tfg.control_center.operational_guide.v1"
+    assert guide["stage"] == "idle"
+    assert guide["primary_action"] == {
+        "type": "start_simulation",
+        "label": "Lanzar descubrimiento",
+        "scenario": "lab_discovery",
+        "backend": "whisper",
+    }
+    assert guide["voice_prompts"][0]["mode"] == "load"
+
+
+def test_operational_guide_discovery_without_inventory_recommends_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="SIMULATION",
+        operation="running",
+        status="ready",
+        scenario="lab_discovery",
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_health",
+        lambda: {"available": True, "url": "http://127.0.0.1:8000/api/health"},
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_runtime_action_state",
+        lambda: {"available": True, "state": {"phase": "idle"}},
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "_fetch_gateway_json",
+        lambda *_args, **_kwargs: {
+            "available": True,
+            "data": {
+                "inventory": {"available": False, "detection_count": 0},
+                "scan_gate": {"scan_ready": False},
+            },
+        },
+    )
+
+    guide = supervisor.operational_guide()
+
+    assert guide["stage"] == "scan_required"
+    assert guide["primary_action"]["command"] == "robot, explora el laboratorio"
+    assert guide["voice_prompts"][0]["intent"] == "explore_environment"
+    assert guide["voice_prompts"][0]["priority"] is True
+
+
+def test_operational_guide_inventory_ready_uses_natural_object_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="SIMULATION",
+        operation="running",
+        status="ready",
+        scenario="lab_discovery",
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_health",
+        lambda: {"available": True, "url": "http://127.0.0.1:8000/api/health"},
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_runtime_action_state",
+        lambda: {"available": True, "state": {"phase": "idle"}},
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "_fetch_gateway_json",
+        lambda *_args, **_kwargs: {
+            "available": True,
+            "data": {
+                "inventory": {
+                    "available": True,
+                    "detection_count": 1,
+                    "summary": {"motion_ready_count": 1},
+                    "detections": [
+                        {
+                            "object_id": "ball_blue_1",
+                            "label": "ball_blue_1",
+                            "object_class": "ball",
+                            "color": "blue",
+                        }
+                    ],
+                },
+                "scan_gate": {"scan_ready": True},
+            },
+        },
+    )
+
+    guide = supervisor.operational_guide()
+
+    assert guide["stage"] == "inventory_ready"
+    prompts = {item["label"]: item for item in guide["voice_prompts"]}
+    commands = [item["command"] for item in guide["voice_prompts"]]
+    assert prompts["Inventario"]["mode"] == "dialogue"
+    assert "robot, acercate a la pelota azul" in commands
+    assert "robot, ensename la pelota azul" in commands
+    assert guide["primary_action"]["mode"] == "dialogue"
+
+
+def test_operational_guide_runtime_busy_only_priority_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="SIMULATION",
+        operation="running",
+        status="ready",
+        scenario="lab_discovery",
+    )
+    monkeypatch.setattr(supervisor, "gateway_health", lambda: {"available": True})
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_runtime_action_state",
+        lambda: {
+            "available": True,
+            "state": {"phase": "navigating", "action": "find_visual_target"},
+        },
+    )
+
+    guide = supervisor.operational_guide()
+
+    assert guide["stage"] == "runtime_busy"
+    assert {item["intent"] for item in guide["voice_prompts"]} == {
+        "report_status",
+        "stop",
+        "interrupt",
+    }
+    assert all(item["priority"] for item in guide["voice_prompts"])
+
+
+def test_operational_guide_endpoint(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    response = client.get("/api/control/operational-guide")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema"] == "tfg.control_center.operational_guide.v1"
+    assert "semantic_interpreter" in payload
+    check = next(
+        item for item in payload["checklist"] if item["label"] == "Comprension"
+    )
+    assert check["detail"] in {"rules", "rules_fallback", "unavailable", "unknown"}
 
 
 def test_start_simulation_rejects_transition_state(tmp_path: Path) -> None:
@@ -710,10 +868,15 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="runtime-phase-value"' in html
     assert 'id="accept-real-scan-button"' in html
     assert 'id="repeat-real-scan-button"' in html
+    assert 'id="semantic-backend-value"' in html
+    assert 'id="semantic-boundary-value"' in html
     assert "/api/runtime/events" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
+    assert "renderSemanticInterpreterStatus" in js
+    assert "semantic_interpreter" in js
     assert "artifact-link" in css
+    assert "semantic-status-panel" in css
     assert "health.motion_target_ready" in js
     assert "SpeechSynthesisUtterance" not in js
     assert ".speechSynthesis.speak" not in js

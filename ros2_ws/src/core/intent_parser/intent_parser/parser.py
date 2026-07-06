@@ -200,6 +200,12 @@ class RuleIntentParser:
             "snapshot",
             "imagen",
             "camara",
+            "ensename",
+            "ensena",
+            "muestrame",
+            "visualiza",
+            "ensenamelo",
+            "muestramelo",
         )
         if not any(self._contains_phrase(normalized, word) for word in snapshot_words):
             return None
@@ -207,13 +213,17 @@ class RuleIntentParser:
         camera = "front"
         if "externa" in normalized or "realsense" in normalized:
             camera = "external"
+        parameters: dict[str, str] = {"camera": camera}
+        target_name = self._extract_target_name(normalized)
+        if target_name:
+            parameters["target_name"] = target_name
 
         return HighLevelCommand(
             raw_text=raw_text,
             normalized_text=normalized,
             action=CommandAction.TAKE_SNAPSHOT,
             target=CommandTarget.VISION,
-            parameters={"camera": camera},
+            parameters=parameters,
             confidence=0.93,
             source=source,
             matched_rule="take_snapshot",
@@ -333,11 +343,22 @@ class RuleIntentParser:
     def _parse_exploration(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        if not any(
-            word in normalized for word in ("explora", "explorar", "descubre", "mapea")
+        scan_phrases = (
+            "que hay ahi",
+            "que hay delante",
+            "que hay enfrente",
+            "haz un barrido",
+            "barrido 360",
+            "escanea",
+            "reconoce objetos",
+        )
+        direct_scan_request = any(phrase in normalized for phrase in scan_phrases)
+        if not direct_scan_request and not any(
+            word in normalized
+            for word in ("explora", "explorar", "descubre", "mapea", "reconoce")
         ):
             return None
-        if not any(
+        if not direct_scan_request and not any(
             word in normalized
             for word in ("laboratorio", "entorno", "mapa", "circuito")
         ):
@@ -557,9 +578,11 @@ class RuleIntentParser:
             "localiza",
             "ve a",
             "ve hacia",
+            "ve junto",
             "vete a",
             "vete hacia",
             "acercate",
+            "acercarte",
             "acerca a",
             "aproximate",
             "aproxima",
@@ -567,6 +590,10 @@ class RuleIntentParser:
             "muevete hacia",
             "anda a",
             "anda hacia",
+            "ponte cerca",
+            "ponte junto",
+            "junto a",
+            "cerca de",
             "desplazate",
             "llega a",
             "navega hacia",
@@ -1067,7 +1094,9 @@ class RuleIntentParser:
 
     def _extract_target_name(self, normalized: str) -> str | None:
         match = re.search(
-            r"(?:inspecciona|inspeccionar|revisa|examina|mira)\s+(?:el|la|los|las)?\s*(.+)",
+            r"(?:inspecciona|inspeccionar|revisa|examina|mira|ensename|ensena|"
+            r"muestrame|visualiza|captura|fotografia)\s+"
+            r"(?:a\s+)?(?:el|la|los|las)?\s*(.+)",
             normalized,
         )
         if not match:

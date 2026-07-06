@@ -679,6 +679,12 @@ async function refreshRuntimePolicy() {
   (payload.long_running_actions || []).forEach((action) => {
     longRunningActionNames.add(String(action));
   });
+  (payload.busy_phases || []).forEach((phase) => {
+    BUSY_RUNTIME_PHASES.add(String(phase));
+  });
+  (payload.terminal_phases || []).forEach((phase) => {
+    TERMINAL_RUNTIME_PHASES.add(String(phase));
+  });
 }
 
 function setStage(stage) {

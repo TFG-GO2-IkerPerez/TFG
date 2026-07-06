@@ -25,6 +25,9 @@ PYTHONPATHS = (
 
 
 def _configure_imports() -> None:
+    repo_text = str(REPO_ROOT)
+    if repo_text not in sys.path:
+        sys.path.insert(0, repo_text)
     for path in reversed(PYTHONPATHS):
         path_text = str(path)
         if path_text not in sys.path:
@@ -34,7 +37,7 @@ def _configure_imports() -> None:
 def _build_client(output_dir: Path):
     _configure_imports()
 
-    from fastapi.testclient import TestClient
+    from tools.asgi_sync_client import ASGISyncClient as TestClient
     from voice_gateway.app import create_app
     from voice_gateway.config import get_settings
 

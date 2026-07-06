@@ -1,0 +1,378 @@
+# Stack HRI inteligente en Ubuntu nativo
+
+Estado: 2026-07-05. Entorno objetivo: Ubuntu nativo nuevo con RTX 4060, ROS 2
+Humble, CycloneDDS, Gazebo, RViz2 y Centro de Control como UI canonica.
+
+## Fuentes oficiales revisadas
+
+- Nav2 Behavior Trees:
+  https://docs.nav2.org/behavior_trees/index.html
+- `nav2_behavior_tree` Humble:
+  https://docs.ros.org/en/humble/p/nav2_behavior_tree/
+- Ultralytics YOLO26:
+  https://docs.ultralytics.com/models/yolo26
+- faster-whisper / CTranslate2:
+  https://github.com/SYSTRAN/faster-whisper
+- Foxglove ROS 2:
+  https://docs.foxglove.dev/docs/getting-started/frameworks/ros2
+- OpenAI Structured Outputs:
+  https://developers.openai.com/api/docs/guides/structured-outputs
+- Ollama Structured Outputs:
+  https://docs.ollama.com/capabilities/structured-outputs
+- llama.cpp grammars / JSON schema:
+  https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md
+- NVIDIA TensorRT-LLM:
+  https://nvidia.github.io/TensorRT-LLM/
+- D-FINE:
+  https://github.com/Peterande/D-FINE
+- Meta Llama 3.2 1B Instruct:
+  https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct
+- NVIDIA SMI:
+  https://docs.nvidia.com/deploy/nvidia-smi/
+- ROS 2 Zenoh Humble:
+  https://docs.ros.org/en/humble/Installation/RMW-Implementations/Non-DDS-Implementations/Working-with-Zenoh.html
+- `zenoh-bridge-ros2dds`:
+  https://github.com/eclipse-zenoh/zenoh-plugin-ros2dds
+- `rmw_zenoh`:
+  https://github.com/ros2/rmw_zenoh
+- Piper actual:
+  https://github.com/OHF-voice/piper1-gpl
+
+## Diagnostico del repo
+
+El stack actual ya contiene las piezas principales del plan:
+
+- `DialogueManager` mantiene contexto, candidatos, confirmacion y
+  `semantic_frame` cerrado.
+- `/api/semantic-frame-schema` expone un schema estricto con
+  `external_model=disabled`.
+- `/api/semantic-interpreter-candidate-schema` expone el contrato futuro para un
+  parser IA opcional: candidato JSON, sin ROS ni `TaskManager`.
+- `/api/hri-contract-audit` audita acciones, perfiles, affordances y ejemplos.
+- `/tfg/hri/action_state` es la verdad runtime que impide anunciar exito antes
+  de recibir telemetria.
+- `/tfg/perception/detections` publica el inventario `tfg.perception.inventory.v1`.
+- `perception_bridge` ya separa deteccion 2D de observacion 3D validada.
+- `perception_bridge` expone `motion_target_ready`; solo es `true` cuando la
+  observacion esta localizada, supera confianza y viene de una fuente espacial
+  declarada como depth/TF o fusion LiDAR.
+- `lab_discovery` ya implementa scan-first e instancias ambiguas.
+
+Por tanto, el siguiente paso no es sustituir el grafo por un LLM. El paso
+correcto es mejorar comprension y percepcion alrededor del contrato existente.
+
+## Decision de arquitectura
+
+La ejecucion sigue esta autoridad:
+
+```text
+usuario
+  -> Centro de Control / voz
+  -> parser o interprete semantico opcional
+  -> semantic_frame validado
+  -> DialogueManager / grafo HRI / affordances
+  -> SafetySupervisor
+  -> TaskManager
+  -> ROS 2 / Nav2 / percepcion / robot
+  -> action_state como confirmacion
+```
+
+Reglas:
+
+- un modelo puede proponer JSON, no publicar ROS;
+- el JSON debe validar contra schema cerrado;
+- si no valida, se descarta y se pregunta;
+- `SafetySupervisor` y `TaskManager` siguen siendo autoridad;
+- la voz/UI solo anuncian finalizacion cuando `action_state.phase=completed`;
+- en hardware, deteccion 2D informa, pero no habilita navegacion;
+- una coordenada no cuenta como objetivo fisico si procede de una fuente visual
+  no declarada; el gate de hardware exige `motion_ready_count > 0`;
+- movimiento real sigue bloqueado salvo perfil, gates presenciales y
+  confirmacion.
+
+## Tecnologias candidatas
+
+### Nav2 Behavior Trees
+
+Nav2 BT se mantiene como motor de navegacion y recuperacion, no como grafo HRI.
+La documentacion oficial lo presenta como mecanismo reconfigurable dentro de
+Nav2. Encaja para acciones como navegar, pausar cerca de obstaculo o recuperar,
+pero no debe asumir conversacion, permisos ni politica de laboratorio.
+
+### Zenoh
+
+Zenoh es candidato serio para la fase de red real con Go2, especialmente si la
+camara/LiDAR por Wi-Fi muestra congelamientos por descubrimiento DDS o multicast.
+No sustituye ahora a CycloneDDS como baseline canonico de Humble.
+
+Decision local:
+
+- mantener ROS 2 Humble + CycloneDDS como runtime validado;
+- estudiar `zenoh-bridge-ros2dds` como puente de laboratorio porque conserva DDS
+  dentro de cada host y tuneliza entre maquinas;
+- tratar `rmw_zenoh_cpp` como perfil experimental aislado, nunca mezclado con
+  sesiones Humble/Jazzy/Kilted ni con smokes canonicos sin rollback;
+- medir antes de adoptar: perdida de frames, latencia de `/image`, `/scan`,
+  `/tf`, `/cmd_vel`, acciones Nav2, servicios y reconexion;
+- no prometer microsegundos ni 90% menos overhead sin evidencia local del
+  laboratorio.
+
+El criterio de salida para adoptarlo seria un informe reproducible:
+
+```text
+CycloneDDS baseline vs Zenoh bridge
+  -> mismo robot/red/rosbag
+  -> misma carga de camara + LiDAR + HRI
+  -> p50/p95 latencia, jitter, dropped frames, reconexion, CPU/RAM
+  -> rollback documentado a CycloneDDS
+```
+
+### YOLO26
+
+El camino real de percepcion sigue siendo YOLO26 con pesos locales. La pagina
+oficial documenta familia unificada, export ONNX/TensorRT/OpenVINO/CoreML y
+ruta NMS-free por defecto. La decision local se mantiene:
+
+- `YOLO26n` como baseline obligatorio;
+- `YOLO26s` solo tras benchmark en esta maquina, sensor y dataset;
+- runtime sin descargas;
+- bundle con hashes y manifiesto antes de perfiles con movimiento;
+- 2D solo informa; 3D validado abre candidatos, no ejecuta.
+
+### D-FINE / RT-DETR
+
+D-FINE queda como candidato de investigacion para Fase 4, no como reemplazo
+automatico de YOLO26. Antes de tocar el runtime real debe pasar:
+
+- benchmark local en RTX 4060 con la camara real o rosbag equivalente;
+- export reproducible ONNX/TensorRT sin descargas en caliente;
+- compatibilidad de clases del laboratorio;
+- licencia revisada;
+- publicacion al contrato `tfg.perception.inventory.v1`;
+- comparativa contra YOLO26n/YOLO26s en latencia, precision y estabilidad.
+
+La decision actual es mantener YOLO26 como baseline canonico y aceptar D-FINE
+solo si demuestra mejora medible en el dataset del TFG.
+
+### Fusion LiDAR / depth
+
+El inventario diferencia tres niveles:
+
+```text
+Detection2D -> informa clase/bbox/color, sin coordenadas ni movimiento
+LocalizedObservation -> expone coordenadas metricas
+motion_target_ready -> coordenada autorizable: confianza + depth/TF o LiDAR
+```
+
+Fuentes admitidas actualmente:
+
+- `depth_camera_info_tf`;
+- `yolo26_depth_camera_info_tf`;
+- `depth_tf`;
+- `lidar_fusion`;
+- `pointcloud_fusion`;
+- `scan_fusion`;
+- `yolo26_lidar_fusion`.
+
+Si una deteccion trae coordenadas desde una fuente no declarada, queda en el
+inventario como informacion visual, pero no incrementa `motion_ready_count` y
+el scan gate de hardware no desbloquea acciones sobre objetos.
+
+### ASR
+
+`faster-whisper` sigue siendo la mejor opcion local ya integrada. La fuente
+oficial indica CTranslate2, menor memoria y cuantizacion int8 CPU/GPU; tambien
+advierte compatibilidad CUDA/cuDNN por version de CTranslate2. En RTX 4060 8 GB
+tiene sentido benchmarkear `small`, `medium` o distil, pero el backend `mock`
+sigue siendo obligatorio para tests y release offline.
+
+TensorRT-LLM con Whisper Turbo queda como candidato de benchmark avanzado. No se
+mete como dependencia obligatoria hasta medir instalacion, VRAM, latencia real
+con microfono del laboratorio y estabilidad de apagado. El objetivo del TFG es
+voz local robusta y testeable; no perseguir una cifra teorica sin evidencia.
+
+### Parser semantico opcional
+
+OpenAI, Ollama y llama.cpp soportan salidas estructuradas/JSON schema con
+distintas garantias y limitaciones. Si se anade un modelo, su unico contrato es:
+
+```text
+natural_text -> semantic_frame_candidate.json
+```
+
+No reemplaza `RuleIntentParser` ni `DialogueManager`; como maximo propone campos
+que luego se validan, normalizan y comparan con el grafo. El default permanece
+`external_model=disabled` hasta tener schema, corpus, feature flag, latencia y
+tests de rechazo.
+
+La frontera ya aterrizada es
+`config/hri/semantic_interpreter_candidate.schema.json`, expuesta por
+`/api/semantic-interpreter-candidate-schema`. Ese contrato obliga a:
+
+- `may_publish_ros=false`;
+- `may_call_task_manager=false`;
+- `must_pass_graph_validation=true`;
+- `must_pass_safety_supervisor=true`;
+- no incluir campos de ejecucion como `cmd_vel`, `ros_topic` o objetivos Nav2.
+
+Por tanto, un modelo futuro solo puede proponer una interpretacion de lenguaje
+natural. La conversion a `semantic_frame`, las affordances, las confirmaciones y
+la ejecucion siguen bajo grafo cerrado, SafetySupervisor y TaskManager.
+
+Llama 3.2 1B Instruct GGUF via llama.cpp es candidato razonable para una prueba
+local con gramatica/JSON, pero requiere revisar licencia/acceso a pesos y medir
+calidad en el corpus espanol del TFG. El default sigue siendo parser cerrado.
+
+### TTS
+
+Piper continua como voz local preferente. La rama actual de Piper documenta
+motor local y rapido, pero con licencia GPL-3 en el repo OHF. No se debe
+vendorizar modelo/codigo sin revisar licencia; mantenerlo como dependencia
+externa opcional y conservar texto visible si falla.
+
+### Foxglove
+
+Foxglove Bridge es util para visualizacion web de topics y replay. La
+documentacion oficial recomienda `foxglove_bridge` sobre rosbridge para ROS 2.
+En este proyecto queda como observabilidad opcional; RViz2/Gazebo y Centro de
+Control siguen siendo flujo principal.
+
+## Primera fase aplicada
+
+Cambios de router cerrado aplicados en Ubuntu nativo:
+
+- `ensename/muestrame/visualiza <objeto>` se interpreta como captura read-only.
+- `que puedes hacer con eso` usa el objeto activo y muestra affordances, no
+  capacidades generales.
+- `que ves / que objetos ves / inventario` responde con resumen perceptivo
+  read-only; si no hay inventario validado propone foto o barrido 360.
+- `semantic_frame` deja de arrastrar objeto previo en turnos genericos.
+- El corpus no experto cubre las frases nuevas.
+
+Gates ejecutados:
+
+```bash
+python -m pytest tests/test_voice_gateway_api.py::test_dialogue_inventory_question_without_scan_is_read_only \
+  tests/test_voice_gateway_api.py::test_dialogue_show_me_object_prepares_read_only_snapshot \
+  tests/test_voice_gateway_api.py::test_dialogue_contextual_affordance_question_uses_active_object \
+  tests/test_hri_utterance_eval.py -q
+./scripts/smoke_hri_semantic_schema.sh
+python -m pytest tests/test_hri_dialogue_scenarios.py tests/test_hri_dialogue_playbooks.py \
+  tests/test_voice_gateway_api.py tests/test_perceived_object_resolution.py \
+  tests/test_voice_gateway_scan_first.py -q
+./scripts/smoke_hri_utterance_eval.sh
+```
+
+## Segunda fase aplicada
+
+Se creo el contrato `semantic_interpreter_candidate` para el parser inteligente
+opcional, sin habilitar ningun modelo ni cambiar el runtime:
+
+- nuevo schema estricto:
+  `config/hri/semantic_interpreter_candidate.schema.json`;
+- nuevo endpoint:
+  `/api/semantic-interpreter-candidate-schema`;
+- enlace desde `/api/action-contract` y `/api/runtime-contract`;
+- tests para bloquear campos de ejecucion ROS/TaskManager en el candidato.
+
+Esta fase deja preparado el borde `natural_text -> semantic_frame_candidate.json`
+sin permitir que un LLM controle el robot ni publique comandos.
+
+## Tercera fase aplicada
+
+Se reforzo el contrato de estado real desde ROS sin cambiar el runtime:
+
+- `/api/runtime/policy` documenta `terminal_phases` y `completion_policy`;
+- la fuente de verdad de finalizacion queda declarada como
+  `/tfg/hri/action_state`, visible por `/api/runtime/events` y
+  `/api/runtime/action-state`;
+- la UI `/demo` consume fases busy/terminal desde ese contrato para evitar
+  deriva con el backend;
+- `/api/runtime-contract` enlaza la politica de finalizacion y declara que la
+  voz/UI solo pueden anunciar exito de acciones largas tras
+  `action_state.phase=completed`.
+
+Esto convierte la regla "la telemetria confirma" en contrato auditable, no solo
+en convencion de implementacion.
+
+## Cuarta fase aplicada
+
+Se aterrizo el interlock espacial de percepcion:
+
+- `PerceivedObject.validated` ya no depende solo de confianza; exige fuente
+  espacial fiable;
+- cada deteccion publica `motion_target_ready` y `spatial_validation`;
+- el resumen del inventario publica `motion_ready_count`;
+- `scan_inputs_from_inventory(..., require_localized=True)` usa
+  `motion_ready_count` si esta disponible;
+- una pose procedente de una fuente visual no declarada queda bloqueada para
+  hardware aunque conserve coordenadas para inspeccion.
+
+Esto implementa la regla: la camara describe; depth/TF o LiDAR validan; el gate
+decide si puede convertirse en objetivo fisico.
+
+## Quinta fase aplicada
+
+Se anadio una guia operativa contextual al Centro de Control:
+
+- nuevo endpoint `GET /api/control/operational-guide`;
+- panel `Siguiente mejor accion` en la UI canonica;
+- arranque recomendado de `lab_discovery` desde `IDLE`;
+- bloqueo de acciones normales durante `starting`, `stopping` y fases busy de
+  `/tfg/hri/action_state`;
+- flujo scan-first: barrido 360 antes de actuar sobre objetos;
+- con inventario listo, sugerencias de voz naturales basadas en clase y color
+  del objeto (`la pelota azul`, `la botella verde`);
+- los botones no publican ROS: cargan texto, previsualizan o usan el carril de
+  prioridad ya existente para estado/parada/interrupcion.
+
+Esta fase convierte parte del conocimiento del stack en producto usable: el
+usuario no necesita recordar que decir ni cuando; la UI propone el siguiente
+paso compatible con el modo, el runtime y el inventario real disponible.
+
+## Sexta fase aplicada
+
+Se activo la primera fachada real de `SemanticInterpreter`, todavia sin modelos
+externos ni dependencias online:
+
+- nuevo modulo `voice_gateway.semantic_interpreter`;
+- nuevo endpoint `POST /api/semantic-interpret`;
+- backend `rules` como baseline determinista;
+- backends configurables `local_model`/`api_model` aceptados solo como estado
+  futuro y degradados a `rules_fallback`;
+- salida validada contra
+  `config/hri/semantic_interpreter_candidate.schema.json`;
+- el candidato declara siempre `may_publish_ros=false` y
+  `may_call_task_manager=false`;
+- soporte de intents de aproximacion, inspeccion, foto, barrido, empuje,
+  agarre, boton, estado, parada y desconocido con aclaracion;
+- `/api/dialogue-turn` adjunta `semantic_interpreter` como evidencia validada
+  no actuante junto al `semantic_frame` cerrado del grafo;
+- `/api/text-command` puede recuperar una orden `unknown` mediante
+  `SemanticInterpreter` solo como frase canonica reparseada por
+  `RuleIntentParser`; el candidato semantico nunca llega directo a ROS ni a
+  `TaskManager`;
+- tests de schema, no ejecucion, fallback, dialogo y frases naturales.
+
+Esta fase resuelve el hueco principal de usabilidad sin cambiar la autoridad de
+seguridad: el sistema ya dispone de una frontera `texto natural -> candidato
+semantico validado`, pero ese candidato sigue sin ejecutar nada hasta pasar por
+grafo, confirmaciones, `SafetySupervisor`, `TaskManager` y estado ROS real.
+
+## Siguientes fases recomendadas
+
+1. Ampliar corpus golden con frases largas y variaciones reales sobre objetos,
+   referencias espaciales, dudas, interrupciones y acciones prohibidas.
+2. Conectar la fachada `SemanticInterpreter` al `DialogueManager` detras de flag
+   para comparar candidato semantico frente al parser cerrado sin ejecutar.
+3. Benchmark de ASR local con GPU: latencia, RAM/VRAM, cortes half-duplex y
+   ruido de laboratorio. Comparar faster-whisper frente a TensorRT-LLM solo con
+   evidencia local.
+4. Benchmark YOLO26n/YOLO26s y D-FINE con dataset propio y export ONNX/TensorRT;
+   no cambiar hardware runtime sin manifiesto aceptado.
+5. Conectar panel de evidencia del Centro con latencias ASR/percepcion,
+   inventario actual y `action_state`.
+6. Evaluar Foxglove solo si mejora grabacion o depuracion sin sustituir RViz2.
+7. Mejorar limpieza de recursos con cierre ordenado de procesos y watchdog VRAM;
+   reservar `nvidia-smi --gpu-reset` para recuperacion manual de fallo, no para
+   cambios normales de modo.

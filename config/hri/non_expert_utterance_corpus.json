@@ -279,6 +279,63 @@
       ]
     },
     {
+      "id": "show_me_bottle_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ensename la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "candidate_action": "photo",
+            "command.action": "take_snapshot",
+            "safety.allowed": true,
+            "semantic_frame.intent_type": "object_interaction",
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "contextual_affordances_for_that_object",
+      "category": "object_safe_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "localiza el balon naranja",
+          "expect": {
+            "object_class": "ball",
+            "blocked": false
+          }
+        },
+        {
+          "text": "que puedes hacer con eso",
+          "expect": {
+            "object_class": "ball",
+            "formal_state": "suggesting_affordances",
+            "blocked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "inventory_question_without_scan_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que ves ahora mismo",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
       "id": "hardware_micro_motion_remains_blocked",
       "category": "hardware_safe_lab",
       "profile": "HARDWARE_SAFE_LAB",

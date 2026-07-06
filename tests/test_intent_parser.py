@@ -47,6 +47,20 @@ def test_parse_inspection_target() -> None:
     assert command.parameters["target_name"] == "panel electrico"
 
 
+def test_parse_show_me_object_as_read_only_snapshot() -> None:
+    parser = RuleIntentParser()
+
+    bottle = parser.parse("ensename la botella verde")
+    chair = parser.parse("robot, muestrame la silla azul")
+
+    assert bottle.action == CommandAction.TAKE_SNAPSHOT
+    assert bottle.target == CommandTarget.VISION
+    assert bottle.parameters["camera"] == "front"
+    assert bottle.parameters["target_name"] == "botella verde"
+    assert chair.action == CommandAction.TAKE_SNAPSHOT
+    assert chair.parameters["target_name"] == "silla azul"
+
+
 def test_parse_unknown_command() -> None:
     parser = RuleIntentParser()
 
@@ -182,6 +196,15 @@ def test_parse_guided_routes_and_continuation() -> None:
     assert capabilities.action == CommandAction.GUIDED_DEMO_ROUTE
     assert capabilities.parameters["route_name"] == "guided_capabilities"
     assert continuation.action == CommandAction.CONTINUE_GUIDED_ROUTE
+
+
+def test_parse_natural_scan_requests_as_environment_exploration() -> None:
+    parser = RuleIntentParser()
+
+    for text in ("mira que hay ahi", "haz un barrido 360", "escanea"):
+        command = parser.parse(text)
+        assert command.action == CommandAction.EXPLORE_ENVIRONMENT, text
+        assert command.parameters["route_name"] == "exploration"
 
 
 def test_parse_explicit_object_interactions() -> None:

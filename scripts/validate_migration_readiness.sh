@@ -18,6 +18,7 @@ Opciones:
   --source-host              Valida el host actual antes de commitear/pushear. Default.
   --target-host              Valida el portatil nuevo como host canonico.
   --allow-dirty              No falla si el repo tiene cambios locales; lo marca WARN.
+  --quick                    Modo corto explicito (default): omite gates largos.
   --full                     Ejecuta gates largos: pytest completo, release offline, inventario y smoke lab_discovery.
   --include-simulation-smoke Ejecuta solo el smoke lab_discovery adicional.
   --step-timeout SEGUNDOS    Timeout por paso. Default: $step_timeout.
@@ -48,6 +49,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --allow-dirty)
       allow_dirty="true"
+      shift
+      ;;
+    --quick)
+      full="false"
+      include_simulation_smoke="false"
       shift
       ;;
     --full)

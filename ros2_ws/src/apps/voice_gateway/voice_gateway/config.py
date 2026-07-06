@@ -22,6 +22,10 @@ class GatewaySettings:
     faster_whisper_beam_size: int
     vosk_model_path: str
     vosk_sample_rate_hz: int
+    semantic_interpreter_backend: str
+    semantic_interpreter_timeout_seconds: float
+    semantic_interpreter_attach_dialogue: bool
+    semantic_interpreter_recover_unknown_text: bool
     use_ros_orchestrator: bool
     ros_service_name: str
     static_dir: Path
@@ -94,6 +98,22 @@ def get_settings() -> GatewaySettings:
         vosk_sample_rate_hz=int(
             os.getenv("VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ", "16000")
         ),
+        semantic_interpreter_backend=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND", "rules"
+        )
+        .strip()
+        .lower(),
+        semantic_interpreter_timeout_seconds=float(
+            os.getenv("VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS", "0.8")
+        ),
+        semantic_interpreter_attach_dialogue=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE", "1"
+        ).lower()
+        in {"1", "true", "yes"},
+        semantic_interpreter_recover_unknown_text=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVER_UNKNOWN_TEXT", "1"
+        ).lower()
+        in {"1", "true", "yes"},
         use_ros_orchestrator=os.getenv(
             "VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "0"
         ).lower()

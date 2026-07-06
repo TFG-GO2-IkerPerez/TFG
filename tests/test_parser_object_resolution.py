@@ -33,6 +33,9 @@ def test_approach_synonyms_all_reach_visual_target() -> None:
         "dirigete a la pelota naranja",
         "muevete hacia la pelota naranja",
         "anda hacia la pelota naranja",
+        "podrias acercarte un poco a la pelota naranja",
+        "ponte cerca de la pelota naranja",
+        "ve junto a la pelota naranja",
     )
     for phrase in phrases:
         c = _p(phrase)
