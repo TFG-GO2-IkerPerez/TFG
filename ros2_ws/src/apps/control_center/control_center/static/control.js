@@ -75,6 +75,10 @@ const candidateValue = document.getElementById("candidate-value");
 const semanticCanonicalValue = document.getElementById("semantic-canonical-value");
 const semanticMappingValue = document.getElementById("semantic-mapping-value");
 const semanticReparseBoundaryValue = document.getElementById("semantic-reparse-boundary-value");
+const semanticCandidateActionValue = document.getElementById("semantic-candidate-action-value");
+const semanticCandidateObjectValue = document.getElementById("semantic-candidate-object-value");
+const semanticCandidateRiskValue = document.getElementById("semantic-candidate-risk-value");
+const semanticCandidateValidationValue = document.getElementById("semantic-candidate-validation-value");
 const semanticBackendValue = document.getElementById("semantic-backend-value");
 const semanticContractValue = document.getElementById("semantic-contract-value");
 const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
@@ -1554,6 +1558,109 @@ function resetSemanticReparseHint() {
   delete semanticReparseBoundaryValue.dataset.tone;
 }
 
+function resetSemanticCandidateSummary() {
+  if (
+    !semanticCandidateActionValue
+    || !semanticCandidateObjectValue
+    || !semanticCandidateRiskValue
+    || !semanticCandidateValidationValue
+  ) {
+    return;
+  }
+  semanticCandidateActionValue.textContent = "Sin candidato semantico.";
+  semanticCandidateObjectValue.textContent = "Sin objeto.";
+  semanticCandidateRiskValue.textContent = "-";
+  semanticCandidateValidationValue.textContent = "Esperando schema.";
+  delete semanticCandidateRiskValue.dataset.tone;
+  delete semanticCandidateValidationValue.dataset.tone;
+}
+
+function formatConfidence(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return "sin confianza";
+  }
+  return `${Math.round(Math.max(0, Math.min(1, number)) * 100)}%`;
+}
+
+function summarizeSemanticObject(objectPayload) {
+  if (!objectPayload || typeof objectPayload !== "object") {
+    return "Sin objeto.";
+  }
+  const parts = [];
+  const descriptor = String(objectPayload.descriptor || objectPayload.object_id || "").trim();
+  const objectClass = String(objectPayload.class || "").trim();
+  const color = String(objectPayload.color || "").trim();
+  const reference = String(objectPayload.reference || "").trim();
+  const relativePosition = String(objectPayload.relative_position || "").trim();
+  const distance = Number(objectPayload.distance_hint_m);
+
+  if (descriptor) {
+    parts.push(descriptor);
+  } else if (objectClass) {
+    parts.push(formatToken(objectClass));
+  }
+  if (color) {
+    parts.push(formatToken(color));
+  }
+  if (reference && reference !== "unspecified") {
+    parts.push(formatToken(reference));
+  }
+  if (relativePosition && relativePosition !== "unknown") {
+    parts.push(formatToken(relativePosition));
+  }
+  if (Number.isFinite(distance)) {
+    parts.push(`${distance.toFixed(1)} m`);
+  }
+  return parts.length ? parts.join(" · ") : "Objeto sin detalles.";
+}
+
+function renderSemanticCandidateSummary(dialogue) {
+  if (
+    !semanticCandidateActionValue
+    || !semanticCandidateObjectValue
+    || !semanticCandidateRiskValue
+    || !semanticCandidateValidationValue
+  ) {
+    return;
+  }
+  const semantic = dialogue?.semantic_interpreter || null;
+  const candidate = semantic?.candidate || null;
+  if (!candidate) {
+    resetSemanticCandidateSummary();
+    return;
+  }
+
+  const intent = formatToken(candidate.intent || "unknown");
+  const requestedAction = formatToken(candidate.requested_action || "none");
+  const candidateStatus = formatToken(candidate.candidate_status || "unknown");
+  const risk = formatToken(candidate.risk_level || "none");
+  const validation = semantic?.validation || {};
+  const schemaStatus = formatToken(validation.schema_status || "unknown");
+  const policyStatus = formatToken(validation.policy_status || "unknown");
+  const confirmation = candidate.requires_confirmation ? "confirmacion" : "sin confirmacion";
+  const ambiguity = String(candidate.ambiguity || "none");
+
+  semanticCandidateActionValue.textContent = `${intent} · ${requestedAction} · ${candidateStatus}`;
+  semanticCandidateObjectValue.textContent = summarizeSemanticObject(candidate.object);
+  semanticCandidateRiskValue.textContent = `${risk} · ${formatConfidence(candidate.confidence)} · ${confirmation}`;
+  semanticCandidateValidationValue.textContent = `${schemaStatus} / ${policyStatus}`;
+
+  delete semanticCandidateRiskValue.dataset.tone;
+  delete semanticCandidateValidationValue.dataset.tone;
+  if (risk.includes("blocked") || ambiguity !== "none") {
+    semanticCandidateRiskValue.dataset.tone = "warn";
+  } else if (risk === "medium") {
+    semanticCandidateRiskValue.dataset.tone = "warn";
+  } else {
+    semanticCandidateRiskValue.dataset.tone = "ok";
+  }
+  semanticCandidateValidationValue.dataset.tone =
+    validation.schema_status === "ok" && validation.policy_status === "ok"
+      ? "ok"
+      : "danger";
+}
+
 function renderSemanticReparseHint(dialogue) {
   if (!semanticCanonicalValue || !semanticMappingValue || !semanticReparseBoundaryValue) {
     return;
@@ -1604,6 +1711,7 @@ function resetCandidate(options = {}) {
   executeCandidateButton.disabled = true;
   if (!options.keepSemanticHint) {
     resetSemanticReparseHint();
+    resetSemanticCandidateSummary();
   }
   if (typeof hideActionGraphConfirm === "function") {
     hideActionGraphConfirm();
@@ -1663,6 +1771,7 @@ function updateHriPreview(payload, dialogue = null) {
     : summarizeSafety(payload);
   renderCommandResult(dialogue ? { preview: payload, dialogue } : payload);
   renderSemanticReparseHint(dialogue);
+  renderSemanticCandidateSummary(dialogue);
   if (dialogue?.spoken_response) {
     setRobotResponse(dialogue.spoken_response, { speak: false });
   }

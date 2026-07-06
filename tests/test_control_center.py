@@ -942,6 +942,10 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="semantic-canonical-value"' in html
     assert 'id="semantic-mapping-value"' in html
     assert 'id="semantic-reparse-boundary-value"' in html
+    assert 'id="semantic-candidate-action-value"' in html
+    assert 'id="semantic-candidate-object-value"' in html
+    assert 'id="semantic-candidate-risk-value"' in html
+    assert 'id="semantic-candidate-validation-value"' in html
     assert "/api/runtime/events" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
@@ -951,8 +955,15 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "canonical_text" in js
     assert "semantic_interpreter" in js
     assert "backend_contract" in js
+    assert "renderSemanticCandidateSummary" in js
+    assert "candidate_status" in js
+    assert "risk_level" in js
+    assert "confidence" in js
+    assert "schema_status" in js
+    assert "policy_status" in js
     assert "fallback obligatorio" in js
     assert "artifact-link" in css
+    assert "semantic-candidate-panel" in css
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css
     assert "health.motion_target_ready" in js

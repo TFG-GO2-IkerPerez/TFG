@@ -1358,6 +1358,7 @@ input::placeholder {
 .robot-reply span,
 .interpretation-grid span,
 .action-state-grid span,
+.semantic-candidate-panel span,
 .semantic-reparse-panel span,
 .semantic-status-panel span {
   display: block;
@@ -1377,6 +1378,7 @@ input::placeholder {
 }
 
 .interpretation-grid,
+.semantic-candidate-panel,
 .action-state-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1436,6 +1438,7 @@ input::placeholder {
 }
 
 .interpretation-grid article,
+.semantic-candidate-panel article,
 .semantic-reparse-panel article,
 .action-state-grid article {
   min-height: 96px;
@@ -1453,6 +1456,7 @@ input::placeholder {
 }
 
 .interpretation-grid strong,
+.semantic-candidate-panel strong,
 .semantic-reparse-panel strong,
 .action-state-grid strong,
 .semantic-status-panel strong {
@@ -1477,6 +1481,29 @@ input::placeholder {
 }
 
 .semantic-reparse-boundary[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.semantic-candidate-panel {
+  margin-top: -2px;
+}
+
+.semantic-candidate-panel article {
+  border-color: rgba(113, 221, 162, 0.22);
+  background:
+    linear-gradient(180deg, rgba(113, 221, 162, 0.06), transparent 82%),
+    var(--surface-3);
+}
+
+.semantic-candidate-panel strong[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.semantic-candidate-panel strong[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.semantic-candidate-panel strong[data-tone="danger"] {
   color: var(--danger);
 }
 
@@ -1705,6 +1732,7 @@ input::placeholder {
   .mission-guide-body,
   .interpretation-grid,
   .semantic-reparse-panel,
+  .semantic-candidate-panel,
   .semantic-status-panel,
   .action-state-grid,
   .perception-panel,
