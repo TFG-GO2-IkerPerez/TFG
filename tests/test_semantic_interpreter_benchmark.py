@@ -7,6 +7,7 @@ from pathlib import Path
 
 from benchmark_semantic_interpreters import (
     BenchmarkInputError,
+    DEFAULT_DATASET_PATH,
     SemanticInterpreter,
     benchmark_interpreter,
     default_cases,
@@ -48,13 +49,23 @@ def test_default_benchmark_passes_rules_contract() -> None:
     assert payload["ok"] is True
     assert payload["configured_backend"] == "rules"
     assert payload["active_backend"] == "rules"
-    assert payload["cases"] >= 6
+    assert payload["cases"] >= 20
     assert payload["passed_cases"] == payload["cases"]
     assert payload["schema_errors"] == 0
     assert payload["field_accuracy"] == 1.0
     assert payload["latency_ms_p50"] == 2.0
     assert payload["latency_ms_p95"] == 2.0
     assert payload["failures"] == []
+
+
+def test_default_dataset_is_versioned_local_corpus() -> None:
+    cases = default_cases()
+    case_ids = {case.case_id for case in cases}
+
+    assert DEFAULT_DATASET_PATH.is_file()
+    assert "approach_first_blue_ball" in case_ids
+    assert "unsupported_safe_zone_navigation" in case_ids
+    assert "unsupported_direct_turn" in case_ids
 
 
 def test_benchmark_reports_fallback_backend_without_model_download() -> None:

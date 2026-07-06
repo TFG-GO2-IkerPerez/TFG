@@ -30,6 +30,9 @@ REPORT_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
 DEFAULT_SCHEMA_PATH = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_candidate.schema.json"
 )
+DEFAULT_DATASET_PATH = (
+    REPO_ROOT / "config" / "hri" / "semantic_interpreter_benchmark_es.jsonl"
+)
 
 DEFAULT_CASES: tuple[dict[str, Any], ...] = (
     {
@@ -170,6 +173,8 @@ def percentile(values: Sequence[float], percent: float) -> float:
 
 
 def default_cases() -> list[BenchmarkCase]:
+    if DEFAULT_DATASET_PATH.is_file():
+        return load_cases(DEFAULT_DATASET_PATH)
     return [
         BenchmarkCase(
             case_id=str(item["id"]),
@@ -335,7 +340,15 @@ def build_parser() -> argparse.ArgumentParser:
         default="rules",
         help="Backend configurado. local_model/api_model usan fallback hasta estar cableados.",
     )
-    parser.add_argument("--dataset", type=Path, default=None)
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=None,
+        help=(
+            "JSON/JSONL local con casos; por defecto usa "
+            "config/hri/semantic_interpreter_benchmark_es.jsonl."
+        ),
+    )
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)
     parser.add_argument("--output", "--out", dest="output", type=Path, default=None)
     parser.add_argument("--compact", action="store_true")

@@ -52,6 +52,11 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 ./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
 ```
 
+El benchmark usa por defecto el corpus local versionado
+`config/hri/semantic_interpreter_benchmark_es.jsonl`. Ese fichero es el contrato
+de regresion para frases naturales antes de habilitar backends `local_model` o
+`api_model`.
+
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
 pytest, baseline y TTS con timeouts. Si se quiere la suite completa, usar
 `TFG_RELEASE_PYTEST_SCOPE=all`; por defecto se ejecuta el scope rapido para no
