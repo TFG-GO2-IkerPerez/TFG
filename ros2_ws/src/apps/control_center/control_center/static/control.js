@@ -2507,8 +2507,21 @@ function syncActionGraph(normalized) {
 
 document.querySelectorAll("[data-command]").forEach((button) => {
   button.addEventListener("click", () => {
-    textCommand.value = button.dataset.command;
-    previewTextCommand(button.dataset.command);
+    const command = String(button.dataset.command || "").trim();
+    const mode = String(button.dataset.mode || "preview");
+    if (!command) {
+      return;
+    }
+    textCommand.value = command;
+    if (mode === "dialogue") {
+      previewDialogueOnly(command);
+      return;
+    }
+    if (mode === "priority" || isPriorityCommandText(command)) {
+      executeImmediateText(command, `Enviando: ${button.textContent || command}...`);
+      return;
+    }
+    previewTextCommand(command);
   });
 });
 

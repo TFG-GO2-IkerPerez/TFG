@@ -94,9 +94,31 @@ def test_frontend_does_not_duplicate_static_catalog() -> None:
 def test_remaining_quick_commands_map_to_real_actions() -> None:
     html = CONTROL_HTML.read_text(encoding="utf-8")
     commands = re.findall(r'data-command="([^"]+)"', html)
+    dialogue_commands = set(
+        re.findall(r'data-command="([^"]+)"[^>]+data-mode="dialogue"', html)
+    )
     parser = RuleIntentParser()
-    unknown = [c for c in commands if parser.parse(c).action == CommandAction.UNKNOWN]
+    unknown = [
+        c
+        for c in commands
+        if c not in dialogue_commands
+        and parser.parse(c).action == CommandAction.UNKNOWN
+    ]
     assert unknown == [], f"sugerencias de la UI no entendidas por el parser: {unknown}"
+    assert {"dime tus opciones", "mira alrededor"} <= dialogue_commands
+
+
+def test_quick_commands_surface_natural_dialogue_without_direct_execution() -> None:
+    html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert "mira alrededor, dime tus opciones" in html
+    assert 'data-command="dime tus opciones" data-mode="dialogue"' in html
+    assert 'data-command="mira alrededor" data-mode="dialogue"' in html
+    assert 'const mode = String(button.dataset.mode || "preview");' in control_js
+    assert 'if (mode === "dialogue")' in control_js
+    assert "previewDialogueOnly(command);" in control_js
+    assert "previewTextCommand(command);" in control_js
 
 
 def test_action_graph_is_a_controller_not_only_preview() -> None:
