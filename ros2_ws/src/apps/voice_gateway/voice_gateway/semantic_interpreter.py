@@ -317,8 +317,14 @@ class SemanticInterpreter:
         inventory_report = is_inventory_report_text(raw_text)
         capability_help = is_capability_help_text(raw_text)
         demo_guidance = is_demo_guidance_text(raw_text)
+        object_payload = self._object_payload(raw_text, parameters, speech)
+        object_affordance_help = bool(capability_help and object_payload)
         if inventory_report:
             intent, requested_action = "report_inventory", "report"
+            action = "report_status"
+            parser_action = action
+        elif object_affordance_help:
+            intent, requested_action = "ask_capabilities", "report"
             action = "report_status"
             parser_action = action
         elif capability_help or demo_guidance:
@@ -331,8 +337,10 @@ class SemanticInterpreter:
         ambiguity = "none" if intent != "unknown" else "insufficient_context"
         object_payload = (
             None
-            if inventory_report or capability_help or demo_guidance
-            else self._object_payload(raw_text, parameters, speech)
+            if inventory_report
+            or (capability_help and not object_affordance_help)
+            or demo_guidance
+            else object_payload
         )
         clarification = None
         if intent == "unknown":
@@ -396,6 +404,8 @@ class SemanticInterpreter:
             object_class = OBJECT_CLASS_ALIASES[object_class]
         if not object_class and target_name:
             object_class = OBJECT_CLASS_ALIASES.get(target_name)
+        if not object_class:
+            object_class = object_class_from_text(normalized)
         if not object_class:
             object_class = getattr(speech, "target_object", None)
         color = str(parameters.get("color") or "").strip().lower() or None
@@ -495,6 +505,22 @@ def color_from_text(text: str) -> str | None:
     return None
 
 
+def object_class_from_text(text: str) -> str | None:
+    for object_class, label in OBJECT_CLASS_LABELS_ES.items():
+        aliases = {
+            normalize_text(label),
+            normalize_text(object_class.replace("_", " ")),
+        }
+        aliases.update(
+            normalize_text(alias.replace("_", " "))
+            for alias, canonical in OBJECT_CLASS_ALIASES.items()
+            if canonical == object_class
+        )
+        if any(re.search(rf"\b{re.escape(alias)}s?\b", text) for alias in aliases):
+            return object_class
+    return None
+
+
 def ordinal_from_text(text: str) -> int | None:
     tokens = text.split()
     for token in tokens:
@@ -572,6 +598,8 @@ def canonical_text_for_action(
     if requested_action == "scan":
         return "robot, explora el laboratorio"
     if requested_action == "report":
+        if object_payload:
+            return None
         return "robot, estado"
     if requested_action == "stop":
         return "robot para"

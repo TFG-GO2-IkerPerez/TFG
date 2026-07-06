@@ -1117,6 +1117,43 @@ def test_semantic_interpret_help_phrases_are_read_only_capability_requests(
         assert candidate["safety"]["may_call_task_manager"] is False
 
 
+@pytest.mark.parametrize(
+    ("phrase", "object_class", "color"),
+    (
+        ("que puedes hacer con la botella verde", "bottle", "green"),
+        ("opciones para la pelota azul", "ball", "blue"),
+    ),
+)
+def test_semantic_interpret_object_capability_phrases_keep_object_context(
+    tmp_path: Path, phrase: str, object_class: str, color: str
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/semantic-interpret", json={"text": phrase})
+
+    assert response.status_code == 200
+    payload = response.json()
+    candidate = payload["candidate"]
+    assert payload["validation"]["schema_status"] == "ok"
+    assert payload["execution"] == {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "executed": False,
+    }
+    assert candidate["intent"] == "ask_capabilities"
+    assert candidate["requested_action"] == "report"
+    assert candidate["object"]["class"] == object_class
+    assert candidate["object"]["color"] == color
+    assert candidate["requires_confirmation"] is False
+    assert candidate["constraints"]["read_only"] is True
+    assert candidate["constraints"]["needs_motion"] is False
+    assert candidate["constraints"]["needs_contact"] is False
+    assert candidate["reparse_hint"]["canonical_text"] is None
+    assert candidate["reparse_hint"]["requires_reparse"] is False
+    assert candidate["safety"]["may_publish_ros"] is False
+    assert candidate["safety"]["may_call_task_manager"] is False
+
+
 def test_semantic_interpret_demo_start_phrases_are_read_only_guidance(
     tmp_path: Path,
 ) -> None:
@@ -2944,6 +2981,11 @@ def test_dialogue_explicit_object_affordance_question_uses_inventory(
         payload["semantic_frame"]["execution_contract"]
         == "dialogue_candidate_without_runtime_command"
     )
+    semantic_candidate = payload["semantic_interpreter"]["candidate"]
+    assert semantic_candidate["intent"] == "ask_capabilities"
+    assert semantic_candidate["object"]["class"] == "bottle"
+    assert semantic_candidate["object"]["color"] == "green"
+    assert semantic_candidate["safety"]["may_publish_ros"] is False
 
     blocked = client.post(
         "/api/dialogue-turn",
