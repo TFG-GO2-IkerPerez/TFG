@@ -222,13 +222,15 @@ def test_operational_guide_inventory_ready_uses_natural_object_prompt(
     assert guide["stage"] == "inventory_ready"
     prompts = {item["label"]: item for item in guide["voice_prompts"]}
     commands = [item["command"] for item in guide["voice_prompts"]]
+    assert prompts["Que hago ahora"]["mode"] == "dialogue"
+    assert "que puedo hacer ahora" in commands
     assert prompts["Inventario"]["mode"] == "dialogue"
     assert "mira alrededor" in commands
     assert "ponte cerca de la pelota azul" in commands
     assert "mirame la pelota azul" in commands
     assert "haz la demo guiada de capacidades" in commands
     assert guide["primary_action"]["mode"] == "dialogue"
-    assert guide["primary_action"]["command"] == "mira alrededor"
+    assert guide["primary_action"]["command"] == "que puedo hacer ahora"
 
 
 def test_operational_guide_runtime_busy_only_priority_commands(

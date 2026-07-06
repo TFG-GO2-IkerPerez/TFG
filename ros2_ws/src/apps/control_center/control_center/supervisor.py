@@ -2240,6 +2240,12 @@ class ControlCenterSupervisor:
                 )
                 prompts = [
                     self._guide_prompt(
+                        "Que hago ahora",
+                        "que puedo hacer ahora",
+                        intent="capability_query",
+                        mode="dialogue",
+                    ),
+                    self._guide_prompt(
                         "Inventario",
                         "mira alrededor",
                         intent="inventory_query",
@@ -2264,8 +2270,8 @@ class ControlCenterSupervisor:
                 ]
                 primary_action = {
                     "type": "voice_command",
-                    "label": "Ver inventario",
-                    "command": "mira alrededor",
+                    "label": "Que puedo hacer",
+                    "command": "que puedo hacer ahora",
                     "mode": "dialogue",
                 }
                 checklist.append(
