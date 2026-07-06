@@ -11,7 +11,7 @@ old_target_dir="$desktop_root/V2 visualizacion"
 bin_dir="$HOME/.local/bin/tfg-v2"
 app_dir="$HOME/.local/share/applications"
 
-mkdir -p "$bin_dir" "$app_dir"
+mkdir -p "$bin_dir" "$app_dir" "$desktop_root"
 rm -f "$old_target_dir"/*.desktop "$old_target_dir"/README_USO.txt "$old_target_dir"/.tfg-generated-launchers
 rm -f "$old_target_dir"/bin/*.sh "$old_target_dir"/bin/*.c
 rmdir "$old_target_dir/bin" "$old_target_dir" >/dev/null 2>&1 || true

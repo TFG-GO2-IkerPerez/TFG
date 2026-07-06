@@ -65,6 +65,12 @@ def test_control_center_desktop_launcher_is_canonical_entrypoint() -> None:
     assert 'gio set "$desktop_target" metadata::trusted true' in content
 
 
+def test_v2_desktop_installer_creates_desktop_root() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+
+    assert 'mkdir -p "$bin_dir" "$app_dir" "$desktop_root"' in content
+
+
 def test_desktop_launchers_use_single_main_category() -> None:
     for script in (
         "scripts/install_v2_visualizacion_desktop.sh",
