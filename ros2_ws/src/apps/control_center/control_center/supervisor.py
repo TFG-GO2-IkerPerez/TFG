@@ -2174,6 +2174,12 @@ class ControlCenterSupervisor:
                     intent="capability_query",
                     mode="dialogue",
                 ),
+                self._guide_prompt(
+                    "Tras arrancar: demo guiada",
+                    "haz la demo guiada de capacidades",
+                    intent="guided_demo_route",
+                    mode="load",
+                ),
             ]
             checklist.append(self._guide_check("Runtime", "warn", "sin arrancar"))
         elif not gateway_available:
@@ -2249,6 +2255,11 @@ class ControlCenterSupervisor:
                         f"mirame {object_phrase}",
                         intent="take_snapshot",
                     ),
+                    self._guide_prompt(
+                        "Demo guiada",
+                        "haz la demo guiada de capacidades",
+                        intent="guided_demo_route",
+                    ),
                     *prompts,
                 ]
                 primary_action = {
@@ -2295,6 +2306,11 @@ class ControlCenterSupervisor:
                 self._guide_prompt(
                     "Ruta guiada",
                     "inicia la ruta guiada de objetos",
+                    intent="guided_demo_route",
+                ),
+                self._guide_prompt(
+                    "Demo guiada",
+                    "haz la demo guiada de capacidades",
                     intent="guided_demo_route",
                 ),
                 self._guide_prompt(

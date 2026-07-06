@@ -125,6 +125,11 @@ def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> No
         item["command"] == "ayuda" and item["mode"] == "dialogue"
         for item in guide["voice_prompts"]
     )
+    assert any(
+        item["command"] == "haz la demo guiada de capacidades"
+        and item["mode"] == "load"
+        for item in guide["voice_prompts"]
+    )
 
 
 def test_operational_guide_discovery_without_inventory_recommends_scan(
@@ -221,6 +226,7 @@ def test_operational_guide_inventory_ready_uses_natural_object_prompt(
     assert "mira alrededor" in commands
     assert "ponte cerca de la pelota azul" in commands
     assert "mirame la pelota azul" in commands
+    assert "haz la demo guiada de capacidades" in commands
     assert guide["primary_action"]["mode"] == "dialogue"
     assert guide["primary_action"]["command"] == "mira alrededor"
 
