@@ -947,6 +947,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="semantic-candidate-object-value"' in html
     assert 'id="semantic-candidate-risk-value"' in html
     assert 'id="semantic-candidate-validation-value"' in html
+    assert 'id="hri-alternatives-panel"' in html
+    assert 'id="hri-alternatives-list"' in html
     assert "/api/runtime/events" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
@@ -957,6 +959,11 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "setSemanticCanonicalPreview" in js
     assert "semanticCanonicalPreviewButton" in js
     assert "previewTextCommand(command)" in js
+    assert "renderHriAlternatives" in js
+    assert "suggested_replies" in js
+    assert "next_step_options" in js
+    assert "resolveRuntimeSuggestion(reply)" in js
+    assert "keepHriAlternatives" in js
     assert "semantic_interpreter" in js
     assert "backend_contract" in js
     assert "renderSemanticCandidateSummary" in js

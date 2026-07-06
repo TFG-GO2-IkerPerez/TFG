@@ -86,6 +86,9 @@ const semanticBoundaryValue = document.getElementById("semantic-boundary-value")
 const executeCandidateButton = document.getElementById("execute-candidate-button");
 const abortSafeButton = document.getElementById("abort-safe-button");
 const executionStatus = document.getElementById("execution-status");
+const hriAlternativesPanel = document.getElementById("hri-alternatives-panel");
+const hriAlternativesSummary = document.getElementById("hri-alternatives-summary");
+const hriAlternativesList = document.getElementById("hri-alternatives-list");
 const runtimeLockMessage = document.getElementById("runtime-lock-message");
 const nextActionSummary = document.getElementById("next-action-summary");
 const runtimeEventList = document.getElementById("runtime-event-list");
@@ -1730,6 +1733,9 @@ function resetCandidate(options = {}) {
     resetSemanticReparseHint();
     resetSemanticCandidateSummary();
   }
+  if (!options.keepHriAlternatives) {
+    resetHriAlternatives();
+  }
   if (typeof hideActionGraphConfirm === "function") {
     hideActionGraphConfirm();
   }
@@ -1778,6 +1784,107 @@ function dialogueOnlyPreviewPayload(transcription, fallbackTranscript = "") {
   };
 }
 
+function resetHriAlternatives() {
+  if (!hriAlternativesPanel || !hriAlternativesSummary || !hriAlternativesList) {
+    return;
+  }
+  hriAlternativesPanel.hidden = true;
+  hriAlternativesSummary.textContent = "Sin alternativas.";
+  hriAlternativesList.replaceChildren();
+}
+
+function optionCommandText(option) {
+  if (!option || typeof option !== "object") {
+    return "";
+  }
+  return String(option.command_text || option.command || option.phrase || "").trim();
+}
+
+function collectHriAlternatives(dialogue) {
+  const alternatives = [];
+  const seen = new Set();
+  const push = (item) => {
+    const command = String(item.command || "").trim();
+    const label = String(item.label || command || "").trim();
+    const key = command || label;
+    if (!key || seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    alternatives.push({
+      label: label || command,
+      command,
+      disabled: Boolean(item.disabled),
+      reason: item.reason || "",
+      priority: Boolean(item.priority) || isPriorityCommandText(command),
+      dialogueOnly: Boolean(item.dialogueOnly) || isDialogueOnlyText(command),
+    });
+  };
+
+  (dialogue?.next_step_options || []).forEach((option) => {
+    const mapped = resolveRuntimeSuggestion(option?.id || "");
+    const command = optionCommandText(option) || mapped?.phrase || "";
+    push({
+      label: option.label || mapped?.label || command,
+      command,
+      disabled: option.enabled === false || !command || option.requires_confirmation,
+      reason: option.reason || (
+        option.requires_confirmation
+          ? "Usa el boton de ejecucion confirmada para esta accion."
+          : ""
+      ),
+    });
+  });
+  (dialogue?.suggested_replies || []).forEach((reply) => {
+    const mapped = resolveRuntimeSuggestion(reply);
+    const command = mapped?.phrase || String(reply || "").trim();
+    push({ label: mapped?.label || command, command });
+  });
+  return alternatives.slice(0, 6);
+}
+
+function runHriAlternative(option) {
+  if (!option?.command || option.disabled || hriBusy) {
+    return;
+  }
+  textCommand.value = option.command;
+  if (option.priority) {
+    executeImmediateText(option.command, `Enviando: ${option.label}...`);
+    return;
+  }
+  if (option.dialogueOnly) {
+    previewDialogueOnly(option.command);
+    return;
+  }
+  previewTextCommand(option.command);
+}
+
+function renderHriAlternatives(dialogue) {
+  if (!hriAlternativesPanel || !hriAlternativesSummary || !hriAlternativesList) {
+    return;
+  }
+  const alternatives = collectHriAlternatives(dialogue);
+  if (!alternatives.length) {
+    resetHriAlternatives();
+    return;
+  }
+  hriAlternativesPanel.hidden = false;
+  hriAlternativesSummary.textContent = dialogue?.blocked
+    ? "Usa una de estas opciones para aclarar o desbloquear."
+    : "Puedes continuar con una de estas respuestas.";
+  hriAlternativesList.replaceChildren();
+  alternatives.forEach((option) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = option.priority ? "button secondary small" : "button ghost small";
+    button.textContent = option.label;
+    button.disabled = option.disabled;
+    button.title = option.reason || option.command || option.label;
+    button.addEventListener("click", () => runHriAlternative(option));
+    hriAlternativesList.appendChild(button);
+  });
+}
+
 function updateHriPreview(payload, dialogue = null) {
   const transcript = payload.transcription?.transcript || dialogue?.input_text || "Sin transcripcion.";
   const command = payload.command || {};
@@ -1789,11 +1896,12 @@ function updateHriPreview(payload, dialogue = null) {
   renderCommandResult(dialogue ? { preview: payload, dialogue } : payload);
   renderSemanticReparseHint(dialogue);
   renderSemanticCandidateSummary(dialogue);
+  renderHriAlternatives(dialogue);
   if (dialogue?.spoken_response) {
     setRobotResponse(dialogue.spoken_response, { speak: false });
   }
   if (dialogue?.blocked) {
-    resetCandidate({ keepSemanticHint: true });
+    resetCandidate({ keepSemanticHint: true, keepHriAlternatives: true });
     executionStatus.textContent = dialogue.spoken_response || "Orden bloqueada por el grafo HRI.";
     return;
   }
@@ -1808,7 +1916,7 @@ function updateHriPreview(payload, dialogue = null) {
     renderUiLocks(currentState);
     return;
   }
-  resetCandidate({ keepSemanticHint: true });
+  resetCandidate({ keepSemanticHint: true, keepHriAlternatives: true });
   executionStatus.textContent = "Respuesta conversacional sin accion ROS pendiente.";
 }
 
