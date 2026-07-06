@@ -2905,6 +2905,59 @@ def test_dialogue_contextual_affordance_question_uses_active_object(
     assert payload["semantic_frame"]["object_class"] == "ball"
 
 
+@pytest.mark.parametrize(
+    "text",
+    (
+        "que puedes hacer con la botella verde",
+        "opciones para la botella verde",
+    ),
+)
+def test_dialogue_explicit_object_affordance_question_uses_inventory(
+    tmp_path: Path, text: str
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = f"explicit-object-affordance-{text[:8]}"
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": text, "session_id": session_id},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "object_affordance_menu"
+    assert payload["formal_state"] == "suggesting_affordances"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["object_class"] == "bottle"
+    assert payload["object_id"] == "bottle_green_1"
+    assert payload["candidate_action"] == "object_affordance_menu"
+    assert "En este escenario puedo navegar" not in payload["spoken_response"]
+    assert "take_snapshot" in payload["object_allowed_actions"]
+    assert "push" in payload["object_blocked_actions"]
+    option_ids = {item["id"] for item in payload["next_step_options"]}
+    assert {"take_snapshot", "report_status"} <= option_ids
+    assert payload["semantic_frame"]["intent_type"] == "object_interaction"
+    assert payload["semantic_frame"]["object_class"] == "bottle"
+    assert (
+        payload["semantic_frame"]["execution_contract"]
+        == "dialogue_candidate_without_runtime_command"
+    )
+
+    blocked = client.post(
+        "/api/dialogue-turn",
+        json={"text": "empujala", "session_id": session_id},
+    )
+
+    assert blocked.status_code == 200
+    blocked_payload = blocked.json()
+    assert blocked_payload["blocked"] is True
+    assert blocked_payload["object_class"] == "bottle"
+    assert blocked_payload["object_id"] == "bottle_green_1"
+    assert blocked_payload["candidate_action"] == "push"
+
+
 def test_environment_endpoint_merges_perception_inventory(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
     client.app.state.perception_inventory_store.update(

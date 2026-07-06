@@ -349,6 +349,33 @@ class DialogueManager:
                 self._build_safe_alternatives_turn(session, previous_graph_node)
             )
 
+        if object_class and self._is_explicit_object_affordance_request(normalized):
+            perception_resolution = self._resolve_perceived_object(
+                clean_text,
+                object_class,
+            )
+            if perception_resolution.status == "ambiguous":
+                return finish(
+                    self._build_perception_clarification_turn(
+                        session,
+                        previous_graph_node,
+                        object_class,
+                        perception_resolution,
+                        action_intent="object_affordance_menu",
+                    )
+                )
+            return finish(
+                self._build_object_turn(
+                    session,
+                    previous_graph_node,
+                    clean_text,
+                    normalized,
+                    object_class,
+                    None,
+                    perceived_object=perception_resolution.selected,
+                )
+            )
+
         if self._is_inventory_request(normalized):
             return finish(
                 self._build_inventory_summary_turn(session, previous_graph_node)
@@ -3056,6 +3083,27 @@ class DialogueManager:
                 "que hago ahora con eso",
                 "opciones con eso",
                 "alternativas con eso",
+            )
+        )
+
+    def _is_explicit_object_affordance_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "que puedes hacer con",
+                "que puedo hacer con",
+                "que se puede hacer con",
+                "que hago con",
+                "que opciones hay para",
+                "opciones para",
+                "opciones con",
+                "alternativas para",
+                "alternativas con",
+                "acciones permitidas para",
+                "acciones permitidas con",
+                "capacidades para",
+                "ayuda con",
+                "ayudame con",
             )
         )
 
