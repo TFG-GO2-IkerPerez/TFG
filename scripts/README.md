@@ -20,6 +20,7 @@ Usar estos como comandos estables:
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion y limpieza de procesos.
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
+- `benchmark_semantic_interpreters.sh`: benchmark offline de frases HRI contra `SemanticInterpreter`; mide latencia, schema y aciertos por campo sin red ni modelos.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
 - `export_ubuntu_migration_manifest.sh`: inventario local previo a migrar el host canonico a otro portatil Ubuntu.
@@ -47,6 +48,7 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 ```bash
 ./scripts/smoke_semantic_interpreter_contract.sh
 ./scripts/smoke_hri_semantic_schema.sh
+./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
 ```
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
