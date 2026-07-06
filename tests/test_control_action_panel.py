@@ -129,6 +129,7 @@ def test_manual_natural_queries_are_dialogue_only() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
     assert "const dialogueOnlyTextFragments = [" in control_js
+    assert "function dialogueOnlyPreviewPayload(" in control_js
     for phrase in (
         "que ves",
         "que objetos hay",
@@ -148,6 +149,20 @@ def test_manual_natural_queries_are_dialogue_only() -> None:
         'gatewayJson("/api/preview-command"'
         not in body.split("if (isDialogueOnlyText(clean))", 1)[0]
     )
+
+
+def test_audio_natural_queries_drop_executable_preview_payload() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    start = control_js.find("async function previewAudio(blob)")
+    end = control_js.find("async function executeCandidate()", start)
+    assert start != -1 and end != -1, "No se encontro previewAudio completo"
+    body = control_js[start:end]
+    assert 'gatewayJson("/api/audio-preview"' in body
+    assert "if (isDialogueOnlyText(transcript))" in body
+    assert "dialogueOnlyPreviewPayload(payload.transcription, transcript)" in body
+    before_guard = body.split("if (isDialogueOnlyText(transcript))", 1)[0]
+    assert "updateHriPreview(payload, dialogue);" not in before_guard
 
 
 def test_action_graph_is_a_controller_not_only_preview() -> None:

@@ -1597,6 +1597,20 @@ function requireGatewayForHri() {
   return false;
 }
 
+function dialogueOnlyPreviewPayload(transcription, fallbackTranscript = "") {
+  const transcript = String(transcription?.transcript || fallbackTranscript || "").trim();
+  return {
+    transcription: transcription || {
+      backend: "text",
+      transcript,
+      language: "es",
+    },
+    command: {},
+    safety: { allowed: true },
+    preview: { would_execute: false, requires_confirmation: false },
+  };
+}
+
 function updateHriPreview(payload, dialogue = null) {
   const transcript = payload.transcription?.transcript || dialogue?.input_text || "Sin transcripcion.";
   const command = payload.command || {};
@@ -1719,19 +1733,7 @@ async function previewDialogueOnly(text) {
   executionStatus.textContent = "Procesando pregunta sin accion ROS directa.";
   try {
     const dialogue = await previewDialogue(clean);
-    updateHriPreview(
-      {
-        transcription: {
-          backend: "text",
-          transcript: clean,
-          language: "es",
-        },
-        command: {},
-        safety: { allowed: true },
-        preview: { would_execute: false, requires_confirmation: false },
-      },
-      dialogue,
-    );
+    updateHriPreview(dialogueOnlyPreviewPayload(null, clean), dialogue);
     recordingStatus.textContent = dialogue.execution_ready
       ? "Revisa lo entendido y confirma si es correcto."
       : "Respuesta de dialogo recibida.";
@@ -1819,6 +1821,21 @@ async function previewAudio(blob) {
       if (isShort) {
         setHriBusy(false);
         maybeHandleShortReply(transcript);
+        return;
+      }
+      if (isDialogueOnlyText(transcript)) {
+        const dialogue = await previewDialogue(transcript).catch((error) => ({
+          error: error.message,
+          spoken_response: `He transcrito el audio, pero no puedo completar el dialogo: ${error.message}`,
+          blocked: true,
+        }));
+        updateHriPreview(
+          dialogueOnlyPreviewPayload(payload.transcription, transcript),
+          dialogue,
+        );
+        recordingStatus.textContent = dialogue.execution_ready
+          ? "Revisa lo entendido y confirma si es correcto."
+          : "Respuesta de dialogo recibida.";
         return;
       }
     }
