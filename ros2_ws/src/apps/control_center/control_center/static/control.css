@@ -1983,7 +1983,7 @@ h1 {
 
 .queue-list li {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: baseline;
   padding: 6px 9px;
@@ -1991,6 +1991,11 @@ h1 {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   font-size: 0.84rem;
+}
+
+.queue-list .queue-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .queue-list .queue-state {
@@ -2004,6 +2009,18 @@ h1 {
   display: block;
   color: var(--muted);
   font-size: 0.76rem;
+}
+
+.queue-list .queue-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.queue-list .queue-actions button {
+  min-height: 28px;
+  padding-inline: 9px;
 }
 
 .queue-list li[data-state="executing"] { border-left-color: var(--accent); }
@@ -2021,8 +2038,20 @@ h1 {
 .queue-list li[data-state="blocked"] .queue-state,
 .queue-list li[data-state="emergency_cleared"] .queue-state { color: var(--danger); }
 .queue-list .queue-empty {
+  grid-template-columns: 1fr;
   border-left-color: var(--line);
   color: var(--muted-2);
+}
+
+@media (max-width: 620px) {
+  .queue-list li {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .queue-list .queue-actions {
+    justify-content: flex-start;
+  }
 }
 
 .artifact-title {

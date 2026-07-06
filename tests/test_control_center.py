@@ -973,6 +973,11 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "buildPerceptionObjectModels" in js
     assert "canUsePerceptionPrompt" in js
     assert "runPerceptionObjectCommand" in js
+    assert "queueEntryCanReview" in js
+    assert "reviewQueueEntry" in js
+    assert "previewTextCommand(text)" in js
+    assert 'gatewayJson("/api/hri/queue/cancel"' in js
+    assert "queue-actions" in css
     assert "schema_status" in js
     assert "policy_status" in js
     assert "fallback obligatorio" in js
