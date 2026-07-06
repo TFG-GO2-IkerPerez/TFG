@@ -88,7 +88,7 @@ Exec="$exec_path"
 Icon=$icon
 Terminal=false
 StartupNotify=true
-Categories=Development;Science;Robotics;
+Categories=Science;Robotics;
 EOF
   chmod +x "$app_target"
   cp "$app_target" "$desktop_target"

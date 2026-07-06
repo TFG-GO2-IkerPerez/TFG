@@ -159,7 +159,7 @@ Comment=$comment
 Exec=$exec_path
 Icon=$icon
 Terminal=$terminal
-Categories=Development;Science;Robotics;
+Categories=Science;Robotics;
 EOF
   chmod +x "$target"
   cp "$target" "$desktop_dir/$file"

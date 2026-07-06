@@ -45,3 +45,13 @@ def test_desktop_ros_status_uses_direct_cli() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
     assert "tfg_reset_ros2_cli_daemon" in content
+
+
+def test_desktop_launchers_use_single_main_category() -> None:
+    for script in (
+        "scripts/install_v2_visualizacion_desktop.sh",
+        "scripts/install_ubuntu_desktop_launchers.sh",
+    ):
+        content = _read(script)
+        assert "Categories=Science;Robotics;" in content
+        assert "Categories=Development;Science;Robotics;" not in content
