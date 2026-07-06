@@ -12,6 +12,22 @@ VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
 SUPPORTED_BACKENDS = ("rules", "local_model", "api_model")
 DEFAULT_BACKEND = "rules"
+DIALOGUE_ONLY_TEXT_FRAGMENTS = (
+    "que ves",
+    "que objetos ves",
+    "que objetos hay",
+    "dime que ves",
+    "dime que objetos hay",
+    "mira alrededor",
+    "echa un vistazo",
+    "echa 1 vistazo",
+    "mira por la sala",
+    "lista objetos",
+    "inventario",
+    "que puedes hacer",
+    "dime tus opciones",
+    "tus opciones",
+)
 BACKEND_CONTRACT = {
     "contract": "semantic_interpreter_candidate_only",
     "supported_backends": list(SUPPORTED_BACKENDS),
@@ -19,6 +35,7 @@ BACKEND_CONTRACT = {
     "fallback_required": True,
     "timeout_required": True,
     "allowed_outputs": [ROUTER],
+    "dialogue_only_text_fragments": list(DIALOGUE_ONLY_TEXT_FRAGMENTS),
     "forbidden_capabilities": [
         "publish_ros",
         "call_task_manager",

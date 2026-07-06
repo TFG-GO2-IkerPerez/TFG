@@ -744,6 +744,11 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
         "api_model",
     ]
     assert payload["backend_contract"]["fallback_required"] is True
+    assert {
+        "que ves",
+        "mira alrededor",
+        "dime tus opciones",
+    } <= set(payload["backend_contract"]["dialogue_only_text_fragments"])
     assert payload["backend_contract"]["forbidden_capabilities"] == [
         "publish_ros",
         "call_task_manager",

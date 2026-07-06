@@ -154,8 +154,9 @@ const longRunningActions = new Set([
   "press_button",
   "follow_object",
 ]);
-const dialogueOnlyTextFragments = [
+const fallbackDialogueOnlyTextFragments = [
   "que ves",
+  "que objetos ves",
   "que objetos hay",
   "dime que ves",
   "dime que objetos hay",
@@ -205,7 +206,14 @@ function normalizeCommandText(text) {
 
 function isDialogueOnlyText(text) {
   const normalized = normalizeCommandText(text);
-  return dialogueOnlyTextFragments.some((fragment) => normalized.includes(fragment));
+  const contractFragments =
+    currentState?.semantic_interpreter?.backend_contract?.dialogue_only_text_fragments;
+  const fragments = Array.isArray(contractFragments) && contractFragments.length
+    ? contractFragments
+    : fallbackDialogueOnlyTextFragments;
+  return fragments.some((fragment) =>
+    normalized.includes(normalizeCommandText(fragment)),
+  );
 }
 
 function formatJson(data) {

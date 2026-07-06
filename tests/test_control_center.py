@@ -852,6 +852,11 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
         "may_call_task_manager": False,
         "backend_contract": {
             "fallback_required": True,
+            "dialogue_only_text_fragments": [
+                "que ves",
+                "mira alrededor",
+                "dime tus opciones",
+            ],
             "forbidden_capabilities": [
                 "publish_ros",
                 "call_task_manager",
@@ -867,6 +872,9 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
     assert semantic["supported_backends"] == ["rules", "local_model", "api_model"]
     assert semantic["default_backend"] == "rules"
     assert semantic["backend_contract"]["fallback_required"] is True
+    assert (
+        "mira alrededor" in semantic["backend_contract"]["dialogue_only_text_fragments"]
+    )
     assert "execute_motion" in semantic["backend_contract"]["forbidden_capabilities"]
 
 

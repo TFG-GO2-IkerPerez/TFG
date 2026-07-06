@@ -128,10 +128,16 @@ def test_quick_commands_surface_natural_dialogue_without_direct_execution() -> N
 def test_manual_natural_queries_are_dialogue_only() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
-    assert "const dialogueOnlyTextFragments = [" in control_js
+    assert "const fallbackDialogueOnlyTextFragments = [" in control_js
     assert "function dialogueOnlyPreviewPayload(" in control_js
+    assert (
+        "currentState?.semantic_interpreter?.backend_contract?.dialogue_only_text_fragments"
+        in control_js
+    )
+    assert "fallbackDialogueOnlyTextFragments" in control_js
     for phrase in (
         "que ves",
+        "que objetos ves",
         "que objetos hay",
         "mira alrededor",
         "dime tus opciones",
