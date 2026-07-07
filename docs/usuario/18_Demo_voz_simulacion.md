@@ -99,10 +99,10 @@ Opciones:
 | Escenario | Uso recomendado |
 |---|---|
 | `lab_basic` | explicacion inicial y regresion visual rapida |
-| `lab_semantic` | demo principal abierta y estable; valor por defecto |
+| `lab_semantic` | mapa conocido tecnico para zonas, rutas cerradas y regresion Nav2 |
 | `lab_obstacles` | Nav2, pasillos, geofence, costmaps y recovery |
 | `lab_interaction` | botella, pelota, caja, boton y camaras mock |
-| `lab_discovery` | laboratorio abierto sin paredes fisicas; al menos 7 objetos cercanos por semilla e inventario semantico simulado |
+| `lab_discovery` | flujo principal de producto: laboratorio abierto, escaneo 360, inventario y acciones sobre objetos descubiertos |
 | `lab_stress` | objetivo imposible y pruebas severas |
 
 Cada arranque genera su SDF y mapa Nav2 en

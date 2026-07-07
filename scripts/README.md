@@ -83,8 +83,9 @@ versionados:
 ```
 
 Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
-`lab_interaction`, `lab_discovery` y `lab_stress`. El default estable sigue siendo
-`lab_semantic`.
+`lab_interaction`, `lab_discovery` y `lab_stress`. El default de producto del
+Centro de Control es `lab_discovery`; `lab_semantic` queda como escenario tecnico
+estable para rutas cerradas, regresion Nav2 y comparativas.
 
 `lab_discovery` representa el uso final de laboratorio abierto: sin paredes
 centrales, con objetos cercanos colocados por semilla y cantidad configurable
@@ -162,6 +163,9 @@ El uso recomendado para exposicion tecnica y operacion diaria es:
 ```bash
 ./scripts/tfg_control_center.sh
 ```
+
+Ese flujo abre el Centro con `lab_discovery` como escenario diario: primero
+reconocimiento 360, luego inventario y acciones guiadas por objetos detectados.
 
 Para iterar sobre endpoints Python o la UI web sin levantar simulacion ni robot
 real, se puede arrancar Uvicorn con reload controlado:

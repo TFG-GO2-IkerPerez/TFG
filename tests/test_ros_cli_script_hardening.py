@@ -69,6 +69,7 @@ def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
     content = _read("scripts/tfg_control_center.sh")
 
     assert "--dev-reload" in content
+    assert 'scenario="${TFG_SIM_SCENARIO:-lab_discovery}"' in content
     assert 'dev_reload="no"' in content
     assert 'dev_reload="yes"' in content
     assert "control_center.app:create_app" in content
@@ -85,6 +86,14 @@ def test_v2_desktop_installer_exposes_semantic_benchmark() -> None:
     assert "./scripts/benchmark_semantic_interpreters.sh" in content
     assert "TFG_SEMANTIC_BENCHMARK_BACKEND:-rules" in content
     assert 'write_entry "V2 26 Benchmark comprension HRI.desktop"' in content
+
+
+def test_desktop_scenario_picker_defaults_to_discovery() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+
+    assert "Seleccion [1-6, default 5]" in content
+    assert 'case "${choice:-5}"' in content
+    assert "lab_discovery   - laboratorio abierto con objetos descubiertos" in content
 
 
 def test_v2_desktop_launcher_smoke_tracks_main_entries() -> None:

@@ -59,17 +59,15 @@ Permite elegir escenario:
 - `lab_discovery`
 - `lab_stress`
 
-`lab_semantic` es el escenario recomendado para usuarios y grabaciones HRI:
-esta deliberadamente abierto, con objetos y estaciones visibles, para que la
-conversacion, las rutas guiadas y Nav2 se validen sin paredes centrales que
-solo introducen ruido. `lab_discovery` replica el uso previsto en laboratorio:
-zona abierta, sin paredes fisicas, robot centrado en `x=0.0`, `y=0.0`, al menos
-siete objetos cercanos colocados por semilla y escaneo semantico 360 antes de
-interactuar. La cantidad puede fijarse
+`lab_discovery` es el escenario recomendado para uso diario, voz natural y
+grabaciones del flujo sim-to-real: zona abierta, sin paredes fisicas, robot
+centrado en `x=0.0`, `y=0.0`, al menos siete objetos cercanos colocados por
+semilla y escaneo semantico 360 antes de interactuar. La cantidad puede fijarse
 para pruebas con `TFG_DISCOVERY_MIN_OBJECTS` y `TFG_DISCOVERY_MAX_OBJECTS`; el
 generador conserva siempre las clases obligatorias para probar ambiguedad,
 fragilidad y entidad humana: dos pelotas, botella, caja, boton, taza y persona.
-`lab_obstacles` y `lab_stress` son los
+`lab_semantic` queda como escenario tecnico estable para zonas, rutas guiadas y
+regresion Nav2 con mapa conocido. `lab_obstacles` y `lab_stress` son los
 escenarios correctos para demostrar costmaps, recovery, objetivo inalcanzable
 y geofence bajo condiciones mas duras.
 
@@ -133,7 +131,7 @@ obligatorio. Aunque se active un modelo local o API, su salida sigue siendo solo
 un candidato JSON validado.
 
 La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
-`lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
+`lab_discovery` a `lab_semantic`, `lab_obstacles`, `lab_interaction` u otro mapa, usa
 `Parar runtime` o pulsa directamente `Lanzar simulacion` con
 `force_stop_existing`: el backend ejecuta una parada transaccional antes de
 arrancar el nuevo escenario. Durante `starting` o `stopping`, la UI y el API
@@ -411,13 +409,15 @@ nativas desde el Centro; no estan embebidos en el navegador.
 
 1. Ejecutar `./scripts/tfg_control_center.sh`.
 2. Entrar en `Usar simulador`.
-3. Elegir `lab_semantic` o `lab_interaction`.
+3. Mantener `lab_discovery` salvo que quieras una regresion tecnica concreta.
 4. Pulsar `Lanzar simulacion`.
 5. Esperar estado `ready`.
-6. Usar comandos sugeridos o escribir ordenes.
-7. Abrir RViz2/Gazebo desde la propia web si no se abrieron.
-8. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
-9. Para cambiar de escenario o pasar a robot real, usar la propia web; no hace
+6. Ejecutar `robot, explora el laboratorio` si la guia lo propone.
+7. Usar inventario, comandos sugeridos o escribir ordenes naturales sobre los
+   objetos detectados.
+8. Abrir RViz2/Gazebo desde la propia web si no se abrieron.
+9. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
+10. Para cambiar de escenario o pasar a robot real, usar la propia web; no hace
    falta cerrar procesos manualmente.
 
 Mientras el runtime no este estable:

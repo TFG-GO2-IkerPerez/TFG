@@ -823,7 +823,7 @@ def test_control_center_payload_models_keep_safe_defaults() -> None:
     simulation = SimulationStartRequest()
     runtime = RuntimeConfigRequest(rmw_implementation="rmw_cyclonedds_cpp")
 
-    assert simulation.scenario == "lab_semantic"
+    assert simulation.scenario == "lab_discovery"
     assert simulation.backend == "whisper"
     assert simulation.force_stop_existing is True
     assert runtime.rmw_implementation == "rmw_cyclonedds_cpp"

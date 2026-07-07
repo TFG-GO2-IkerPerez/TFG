@@ -236,6 +236,30 @@ def test_simulation_ready_message_is_contextual_for_semantic_map() -> None:
     assert "botella, pelota, caja y boton" in control_js
 
 
+def test_control_center_defaults_to_discovery_scenario() -> None:
+    control_html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    scenario_select = re.search(
+        r'<select id="scenario-select">(?P<body>.*?)</select>',
+        control_html,
+        flags=re.S,
+    )
+    assert scenario_select is not None
+    select_body = scenario_select.group("body")
+
+    assert (
+        '<option value="lab_discovery" selected>Descubrimiento</option>' in select_body
+    )
+    assert '<option value="lab_semantic" selected>Semantico</option>' not in select_body
+    assert (
+        'const configuredScenario = state.runtime_config?.default_scenario || "lab_discovery";'
+        in control_js
+    )
+    assert "function syncScenarioSelectorFromConfig" in control_js
+    assert "scenarioSelectTouched = true;" in control_js
+
+
 def test_action_cards_do_not_advance_graph_before_runtime_completion() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 

@@ -118,6 +118,7 @@ let audioChunks = [];
 let hriBusy = false;
 let centerOnline = false;
 let clientBusy = false;
+let scenarioSelectTouched = false;
 let candidateCommandText = "";
 let candidateActionName = "";
 let semanticCanonicalCommandText = "";
@@ -1461,6 +1462,7 @@ function renderState(state) {
   renderRuntimeAction(state.runtime_action?.state || {});
   refreshPerceptionEnvironment();
   refreshOperationalGuide();
+  syncScenarioSelectorFromConfig(state);
   hostOutput.textContent = formatJson(state.host || {});
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
@@ -1541,6 +1543,18 @@ function setSelectValue(select, value) {
   }
 }
 
+function syncScenarioSelectorFromConfig(state) {
+  const configuredScenario = state.runtime_config?.default_scenario || "lab_discovery";
+  if (
+    scenarioSelect
+    && !scenarioSelectTouched
+    && state.mode === "IDLE"
+    && state.operation === "idle"
+  ) {
+    setSelectValue(scenarioSelect, configuredScenario);
+  }
+}
+
 function renderRuntimeConfig(config) {
   if (!config || Object.keys(config).length === 0) {
     runtimeConfigOutput.textContent = "Configuracion no disponible.";
@@ -1550,7 +1564,7 @@ function renderRuntimeConfig(config) {
   setSelectValue(configRmw, config.rmw_implementation || "rmw_cyclonedds_cpp");
   setSelectValue(configLocalhost, config.ros_localhost_only ?? "0");
   setSelectValue(configTargetMode, config.target_mode || "SIMULATION");
-  setSelectValue(configDefaultScenario, config.default_scenario || "lab_semantic");
+  setSelectValue(configDefaultScenario, config.default_scenario || "lab_discovery");
   setSelectValue(configDefaultBackend, config.default_backend || "whisper");
   configGo2Interface.value = config.go2_interface || "enp2s0";
   runtimeConfigOutput.textContent = formatJson(config);
@@ -3170,6 +3184,9 @@ closeToolsButton.addEventListener("click", closeTools);
 refreshDiagnosticsButton.addEventListener("click", refreshDiagnostics);
 refreshContractsButton.addEventListener("click", refreshContracts);
 saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
+scenarioSelect?.addEventListener("change", () => {
+  scenarioSelectTouched = true;
+});
 armRealModeButton.addEventListener("click", configureRealMode);
 acceptRealScanButton?.addEventListener("click", acceptRealScan);
 repeatRealScanButton?.addEventListener("click", repeatRealScan);

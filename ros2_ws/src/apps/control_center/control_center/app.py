@@ -12,13 +12,13 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .supervisor import ControlCenterSupervisor
+from .supervisor import ControlCenterSupervisor, DEFAULT_PRODUCT_SCENARIO
 
 EvidenceFilePath = Annotated[str, Query(..., min_length=1)]
 
 
 class SimulationStartRequest(BaseModel):
-    scenario: str = "lab_semantic"
+    scenario: str = DEFAULT_PRODUCT_SCENARIO
     backend: str = "whisper"
     visualizers: bool = True
     rebuild_gateway: bool = False

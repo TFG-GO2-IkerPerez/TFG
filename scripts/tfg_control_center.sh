@@ -7,7 +7,7 @@ port="${TFG_CONTROL_CENTER_PORT:-8010}"
 open_browser="yes"
 start_simulation="no"
 dev_reload="no"
-scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
+scenario="${TFG_SIM_SCENARIO:-lab_discovery}"
 backend="${TFG_SIM_VOICE_BACKEND:-whisper}"
 visualizers="yes"
 

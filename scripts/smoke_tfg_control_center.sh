@@ -11,6 +11,13 @@ log_dir="$repo_root/var/control_center/smokes/$timestamp"
 mkdir -p "$log_dir"
 
 center_pid=""
+runtime_config_file="$repo_root/var/control_center/runtime_config.json"
+runtime_config_backup="$log_dir/runtime_config.before.json"
+runtime_config_had_file="no"
+if [[ -f "$runtime_config_file" ]]; then
+  cp "$runtime_config_file" "$runtime_config_backup"
+  runtime_config_had_file="yes"
+fi
 
 log() {
   printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"
@@ -37,6 +44,11 @@ cleanup() {
     wait "$center_pid" >/dev/null 2>&1 || true
   fi
   cleanup_residuals
+  if [[ "$runtime_config_had_file" == "yes" ]]; then
+    cp "$runtime_config_backup" "$runtime_config_file" || true
+  else
+    rm -f "$runtime_config_file"
+  fi
 }
 trap cleanup EXIT
 

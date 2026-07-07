@@ -31,6 +31,7 @@ SIMULATION_SCENARIOS = {
     "lab_discovery": "Descubrimiento",
     "lab_stress": "Stress",
 }
+DEFAULT_PRODUCT_SCENARIO = "lab_discovery"
 
 VOICE_BACKENDS = {"mock", "whisper", "openai"}
 RMW_IMPLEMENTATIONS = {"rmw_cyclonedds_cpp"}
@@ -462,7 +463,7 @@ class ControlCenterSupervisor:
             "rmw_implementation": "rmw_cyclonedds_cpp",
             "ros_localhost_only": "0",
             "target_mode": "SIMULATION",
-            "default_scenario": "lab_semantic",
+            "default_scenario": DEFAULT_PRODUCT_SCENARIO,
             "default_backend": "whisper",
             "go2_interface": "enp2s0",
         }
@@ -499,7 +500,7 @@ class ControlCenterSupervisor:
         target_mode = str(config.get("target_mode", "SIMULATION")).strip()
         if target_mode not in PRODUCT_MODES or target_mode == "IDLE":
             raise ValueError(f"TFG_TARGET_MODE no soportado: {target_mode}")
-        scenario = str(config.get("default_scenario", "lab_semantic")).strip()
+        scenario = str(config.get("default_scenario", DEFAULT_PRODUCT_SCENARIO)).strip()
         if scenario not in SIMULATION_SCENARIOS:
             raise ValueError(f"Escenario por defecto no soportado: {scenario}")
         backend = str(config.get("default_backend", "whisper")).strip()
@@ -726,7 +727,7 @@ class ControlCenterSupervisor:
 
     def start_simulation(
         self,
-        scenario: str = "lab_semantic",
+        scenario: str = DEFAULT_PRODUCT_SCENARIO,
         backend: str = "whisper",
         visualizers: bool = True,
         rebuild_gateway: bool = False,
@@ -2036,7 +2037,7 @@ class ControlCenterSupervisor:
         scenario = str(
             state.get("scenario")
             or state.get("runtime_config", {}).get("default_scenario")
-            or "lab_discovery"
+            or DEFAULT_PRODUCT_SCENARIO
         )
         gateway_available = bool(state.get("gateway", {}).get("available"))
         semantic_interpreter = (
@@ -2389,7 +2390,7 @@ class ControlCenterSupervisor:
             "lab_discovery"
             if live_mode.startswith("HARDWARE")
             else live_scenario
-            or str(config.get("default_scenario", "lab_semantic")).strip()
+            or str(config.get("default_scenario", DEFAULT_PRODUCT_SCENARIO)).strip()
         )
         sim_permissive = os.environ.get("TFG_SIM_PERMISSIVE", "").strip().lower() in {
             "1",
