@@ -104,6 +104,11 @@ el siguiente paso seguro. Ejemplos:
 - con inventario listo ofrece frases naturales como `robot, acercate a la
   pelota azul` o `robot, ensename la botella verde`.
 
+Cada tarjeta de esa guia muestra la etiqueta humana, la frase exacta que se va
+a preparar/enviar y el modo de accion (`Preparar texto`, `Preguntar`,
+`Previsualizar` o `Enviar ahora`). Asi el usuario no tiene que adivinar que
+decirle al robot ni depender de tooltips ocultos.
+
 Los botones de esa guia no publican ROS ni saltan el gateway. Las ordenes
 normales entran por previsualizacion/confirmacion, y las ordenes prioritarias
 usan el mismo camino reservado para seguridad (`estado`, `para`, `interrumpir`).
@@ -124,6 +129,13 @@ El panel `Entendido como` muestra la frase canonica propuesta por
 Sirve para auditar por que una frase natural se ha conectado con una orden
 conocida; no publica ROS ni habilita acciones fuera del parser cerrado, el
 grafo, la confirmacion y la supervision de seguridad.
+
+El interprete semantico normaliza frases naturales de laboratorio y conserva el
+contexto de objeto sin ejecutar: por ejemplo `muestrame la taza roja de la
+izquierda`, `ensename la mochila negra del fondo`, `acercate al cono amarillo
+mas cercano` o `haz una foto de la caja azul a dos metros`. La salida sigue
+siendo un candidato JSON validado, con frase canonica auditable y sin permiso
+para publicar en ROS.
 
 El bloque `Contrato backends` muestra que backends de interpretacion estan
 admitidos (`rules`, `local_model`, `api_model`) y si el fallback determinista es
@@ -154,7 +166,9 @@ La consola integrada permite:
   no pisar la navegacion, mientras que `estado`, `para` y `emergencia` pasan
   siempre; la orden rechazada se reoferta cuando el runtime queda libre;
 - chips clicables de siguientes acciones: cargan la frase sugerida en la caja de
-  texto para previsualizarla y confirmarla;
+  texto para previsualizarla y confirmarla; la narracion usa frases cerradas
+  (`robot, estado`, `robot, vuelve a la zona segura`, etc.) en vez de ids
+  internos como `retry_safe`;
 - confirmar o descartar por voz: `si`/`vale`/`dale` confirma el candidato,
   `no`/`cancela` lo descarta y `repite` recupera la ultima orden;
 - escuchar y leer la respuesta del robot (Piper local; si Piper no da audio se
@@ -208,6 +222,12 @@ respaldo, tambien acepta el `action_state` publicado dentro de
 `/tfg/sim_demo/status`. La UI debe ver las mismas fases aunque el navegador o el
 gateway se conecten despues de que el adaptador ya haya publicado el primer
 estado.
+
+Cuando conviven el snapshot periodico del API y eventos SSE de
+`/api/runtime/events`, la UI escoge el `action_state.updated_at` mas reciente
+para bloquear o habilitar botones. Esto evita que un evento `navigating`,
+`blocked`, `completed` o `emergency_stopped` se vea pisado temporalmente por un
+snapshot antiguo.
 
 La orden que llega al adaptador de simulacion por `/hri/high_level_command` ya
 ha pasado por `SafetySupervisor` y `TaskManager`. Es un comando ejecutable

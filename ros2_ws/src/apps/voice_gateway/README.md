@@ -48,6 +48,14 @@ El interprete semantico no ejecuta. Se usa en dos puntos controlados:
   `RuleIntentParser`. Si el parser cerrado no acepta esa frase, la orden sigue
   bloqueada.
 
+El backend `rules` cubre frases naturales frecuentes de laboratorio sin llamar
+a modelos ni red. Normaliza alias de objeto y color (`bola`, `balon`, `vaso`,
+`macuto`, plurales de colores), referencias espaciales (`izquierda`, `derecha`,
+`fondo`, `mas cercano`) y distancias simples (`dos metros`). La frase canonica
+mantiene genero y articulos (`la taza roja`, `la mochila negra`, `al cono
+amarillo`) para que la recuperacion sea auditable y legible en el Centro de
+Control.
+
 Durante una accion ocupada, las ordenes normales se rechazan con
 `409 runtime_busy`. Estado, parada y emergencia siguen disponibles. Los
 recorridos guiados usan `phase=awaiting_choice` para pausar en cada objetivo y
