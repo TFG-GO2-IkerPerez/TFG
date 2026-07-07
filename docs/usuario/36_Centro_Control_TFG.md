@@ -192,8 +192,10 @@ En `lab_semantic` aparecen dos recorridos guiados principales:
 Cada recorrido navega mediante Nav2, se detiene en cada objetivo y publica
 `phase=awaiting_choice`. En ese estado la UI muestra las opciones exactas del
 objeto o zona y permite ejecutar una, pedir estado, detenerse o continuar con
-`siguiente objetivo`. Una foto, inspeccion o interaccion mock no destruye la
-ruta activa.
+`siguiente objetivo`. En esa pausa tambien se aceptan respuestas cortas
+contextuales como `continua`, `sigue`, `siguiente` o `vamos`; fuera de una ruta
+guiada no se convierten en navegacion. Una foto, inspeccion o interaccion mock
+no destruye la ruta activa.
 
 En simulacion, lo que hace seguro el movimiento es la cadena fail-closed
 `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`: el robot solo escucha

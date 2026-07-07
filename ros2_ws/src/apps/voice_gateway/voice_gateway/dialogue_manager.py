@@ -419,6 +419,15 @@ class DialogueManager:
         if self._is_confirmation_request(normalized):
             return finish(self._build_confirmation_turn(session, previous_graph_node))
 
+        if self._is_guided_continue_short_request(normalized, session):
+            return finish(
+                self._build_general_turn(
+                    session,
+                    previous_graph_node,
+                    "siguiente objetivo",
+                )
+            )
+
         preparsed = self.parser.parse(clean_text, source="dialogue_route_precheck")
         if preparsed.action in {
             CommandAction.GUIDED_DEMO_ROUTE,
@@ -3132,6 +3141,22 @@ class DialogueManager:
             "la ultima orden",
             "repite la ultima orden",
             "recupera la ultima orden",
+        }
+
+    def _is_guided_continue_short_request(
+        self, normalized: str, session: DialogueSession
+    ) -> bool:
+        if not session.guided_route_id:
+            return False
+        if session.graph_node != "object_affordance_menu":
+            return False
+        return normalized in {
+            "continua",
+            "continuar",
+            "sigue",
+            "siguiente",
+            "vamos",
+            "vamos al siguiente",
         }
 
     def _is_stop_request(self, normalized: str) -> bool:

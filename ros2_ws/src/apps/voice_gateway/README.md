@@ -59,7 +59,9 @@ Control.
 Durante una accion ocupada, las ordenes normales se rechazan con
 `409 runtime_busy`. Estado, parada y emergencia siguen disponibles. Los
 recorridos guiados usan `phase=awaiting_choice` para pausar en cada objetivo y
-aceptar una affordance contextual o `continue_guided_route`.
+aceptar una affordance contextual o `continue_guided_route`. En esa pausa,
+`continua`, `sigue`, `siguiente` y `vamos` se canonicalizan a `siguiente
+objetivo`; fuera de una ruta guiada no activan continuacion.
 
 Las respuestas cortas de confirmacion y cancelacion son parte del contrato de
 dialogo: `si`, `vale`, `dale`, `ok` y `de acuerdo` preparan el candidato
