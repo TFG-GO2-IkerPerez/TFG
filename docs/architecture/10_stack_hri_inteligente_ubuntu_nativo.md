@@ -229,6 +229,14 @@ La frontera ya aterrizada es
   ROS;
 - no incluir campos de ejecucion como `cmd_vel`, `ros_topic` o objetivos Nav2.
 
+El contrato semantico admite tambien destinos cerrados ya conocidos por el
+stack (`go_to_known_place`, `return_home`, `go_to_charging_station` y
+`emergency_abort_to_safe_zone`). Estos casos no transportan coordenadas libres:
+la navegacion normal a zona conocida sigue siendo confirmable/cancelable, y la
+contingencia de parada segura conserva su accion explicita. Todo vuelve a pasar
+por el `RuleIntentParser`, grafo, confirmacion cuando proceda y
+`SafetySupervisor`.
+
 Por tanto, un modelo futuro solo puede proponer una interpretacion de lenguaje
 natural. La conversion a `semantic_frame`, las affordances, las confirmaciones y
 la ejecucion siguen bajo grafo cerrado, SafetySupervisor y TaskManager.
@@ -388,7 +396,8 @@ externos ni dependencias online:
 - el candidato declara siempre `may_publish_ros=false` y
   `may_call_task_manager=false`;
 - soporte de intents de aproximacion, inspeccion, foto, barrido, empuje,
-  agarre, boton, estado, parada y desconocido con aclaracion;
+  agarre, boton, retorno al origen, zona de carga, zona segura, estado, parada
+  y desconocido con aclaracion;
 - `/api/dialogue-turn` adjunta `semantic_interpreter` como evidencia validada
   no actuante junto al `semantic_frame` cerrado del grafo;
 - `/api/text-command` puede recuperar una orden `unknown` mediante

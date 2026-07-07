@@ -64,7 +64,9 @@ def test_default_dataset_is_versioned_local_corpus() -> None:
 
     assert DEFAULT_DATASET_PATH.is_file()
     assert "approach_first_blue_ball" in case_ids
-    assert "unsupported_safe_zone_navigation" in case_ids
+    assert "safe_zone_direct_navigation" in case_ids
+    assert "return_home_origin" in case_ids
+    assert "charging_station_natural" in case_ids
     assert "unsupported_direct_turn" in case_ids
 
 

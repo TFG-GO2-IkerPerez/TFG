@@ -113,13 +113,32 @@ INTENT_BY_ACTION = {
     "report_status": ("report_status", "report"),
     "status": ("report_status", "report"),
     "stop": ("stop", "stop"),
+    "return_home": ("return_home", "return_home"),
+    "go_to_charging_station": (
+        "go_to_charging_station",
+        "go_to_charging_station",
+    ),
+    "emergency_abort_to_safe_zone": (
+        "emergency_abort_to_safe_zone",
+        "emergency_abort_to_safe_zone",
+    ),
     "push_object": ("push_object", "push"),
     "grasp_object": ("grasp_object", "grasp"),
     "press_button": ("press_button", "press"),
 }
 
 CONTACT_ACTIONS = {"push", "grasp", "press"}
-MOTION_ACTIONS = {"approach", "scan", "push", "grasp", "press"}
+MOTION_ACTIONS = {
+    "approach",
+    "scan",
+    "go_to_pose",
+    "push",
+    "grasp",
+    "press",
+    "return_home",
+    "go_to_charging_station",
+    "emergency_abort_to_safe_zone",
+}
 PERCEPTION_ACTIONS = {
     "approach",
     "inspect",
@@ -377,6 +396,11 @@ class SemanticInterpreter:
             intent, requested_action = "ask_capabilities", "report"
             action = "report_status"
             parser_action = action
+        elif (
+            action == "go_to_pose"
+            and str(parameters.get("location_name") or "").strip()
+        ):
+            intent, requested_action = "go_to_known_place", "go_to_pose"
         else:
             intent, requested_action = INTENT_BY_ACTION.get(action, ("unknown", "none"))
         candidate_status = "proposed" if intent != "unknown" else "needs_clarification"
@@ -418,7 +442,16 @@ class SemanticInterpreter:
             "object": object_payload,
             "requested_action": requested_action,
             "requires_confirmation": requested_action
-            in {"approach", "scan", "push", "grasp", "press"},
+            in {
+                "approach",
+                "scan",
+                "push",
+                "grasp",
+                "press",
+                "go_to_pose",
+                "return_home",
+                "go_to_charging_station",
+            },
             "risk_level": risk_level,
             "confidence": self._confidence_for(action, candidate_status),
             "ambiguity": ambiguity,
@@ -495,9 +528,17 @@ class SemanticInterpreter:
     def _risk_level(requested_action: str, ambiguity: str) -> str:
         if ambiguity != "none":
             return "blocked_unknown"
+        if requested_action == "emergency_abort_to_safe_zone":
+            return "high"
         if requested_action in {"push", "grasp", "press"}:
             return "medium"
-        if requested_action in {"approach", "scan"}:
+        if requested_action in {
+            "approach",
+            "scan",
+            "go_to_pose",
+            "return_home",
+            "go_to_charging_station",
+        }:
             return "low"
         return "none"
 
@@ -667,6 +708,12 @@ def canonical_text_for_action(
         return "robot para"
     if requested_action == "cancel":
         return "robot cancela"
+    if requested_action == "return_home":
+        return "robot, vuelve al origen"
+    if requested_action == "go_to_charging_station":
+        return "robot, ve a cargar"
+    if requested_action == "emergency_abort_to_safe_zone":
+        return "robot, parada segura"
 
     object_phrase = object_phrase_from_payload(object_payload)
     if object_phrase is None:
@@ -705,7 +752,16 @@ def build_reparse_hint(
         "press",
     }:
         reason = "object_action"
-    elif requested_action in {"scan", "report", "stop", "cancel"}:
+    elif requested_action in {
+        "scan",
+        "report",
+        "stop",
+        "cancel",
+        "go_to_pose",
+        "return_home",
+        "go_to_charging_station",
+        "emergency_abort_to_safe_zone",
+    }:
         reason = "direct_action"
     else:
         reason = "unknown"

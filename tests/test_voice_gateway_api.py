@@ -1099,6 +1099,86 @@ def test_semantic_interpret_endpoint_outputs_non_executing_candidate(
         "phrase",
         "intent",
         "requested_action",
+        "requires_confirmation",
+        "risk_level",
+        "canonical",
+    ),
+    (
+        (
+            "vuelve al origen",
+            "return_home",
+            "return_home",
+            True,
+            "low",
+            "robot, vuelve al origen",
+        ),
+        (
+            "ve a cargar",
+            "go_to_charging_station",
+            "go_to_charging_station",
+            True,
+            "low",
+            "robot, ve a cargar",
+        ),
+        (
+            "vuelve a la zona segura",
+            "go_to_known_place",
+            "go_to_pose",
+            True,
+            "low",
+            None,
+        ),
+        (
+            "parada segura",
+            "emergency_abort_to_safe_zone",
+            "emergency_abort_to_safe_zone",
+            False,
+            "high",
+            "robot, parada segura",
+        ),
+    ),
+)
+def test_semantic_interpret_known_navigation_targets_are_non_executing_candidates(
+    tmp_path: Path,
+    phrase: str,
+    intent: str,
+    requested_action: str,
+    requires_confirmation: bool,
+    risk_level: str,
+    canonical: str | None,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/semantic-interpret", json={"text": phrase})
+
+    assert response.status_code == 200
+    payload = response.json()
+    candidate = payload["candidate"]
+    assert payload["validation"]["schema_status"] == "ok"
+    assert payload["execution"] == {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "executed": False,
+    }
+    assert candidate["intent"] == intent
+    assert candidate["requested_action"] == requested_action
+    assert candidate["object"] is None
+    assert candidate["constraints"]["needs_motion"] is True
+    assert candidate["constraints"]["needs_perception"] is False
+    assert candidate["requires_confirmation"] is requires_confirmation
+    assert candidate["risk_level"] == risk_level
+    assert candidate["reparse_hint"]["mapping_reason"] == "direct_action"
+    assert candidate["reparse_hint"]["canonical_text"] == canonical
+    assert candidate["reparse_hint"]["requires_reparse"] is (canonical is not None)
+    assert candidate["safety"]["may_publish_ros"] is False
+    assert candidate["safety"]["may_call_task_manager"] is False
+
+
+@pytest.mark.parametrize(
+    (
+        "phrase",
+        "intent",
+        "requested_action",
         "object_class",
         "color",
         "reference",

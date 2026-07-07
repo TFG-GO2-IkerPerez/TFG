@@ -665,6 +665,8 @@ class RuleIntentParser:
             for phrase in (
                 "ve a",
                 "vete a",
+                "vuelve a",
+                "regresa a",
                 "navega a",
                 "ir a",
                 "vayas a",

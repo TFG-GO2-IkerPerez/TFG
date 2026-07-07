@@ -248,6 +248,21 @@ def test_parse_emergency_abort_to_safe_zone() -> None:
     assert command.parameters["location_name"] == "safe_zone"
 
 
+def test_parse_safe_zone_as_confirmable_known_navigation() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "robot, vuelve a la zona segura",
+        "robot, ve a la zona segura",
+        "robot, navega a zona segura",
+    ):
+        command = parser.parse(phrase)
+
+        assert command.action == CommandAction.GO_TO_POSE, phrase
+        assert command.target == CommandTarget.BASE
+        assert command.parameters["location_name"] == "safe_zone"
+
+
 def test_parse_charging_station() -> None:
     parser = RuleIntentParser()
 
