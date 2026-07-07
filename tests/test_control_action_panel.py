@@ -226,6 +226,22 @@ def test_operational_guide_dialogue_prompts_use_dialogue_preview() -> None:
     assert "await previewTextCommand(command);" in control_js
 
 
+def test_operational_guide_shows_exact_prompt_commands() -> None:
+    control_html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    control_css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert 'id="mission-primary-detail"' in control_html
+    assert "function guideActionModeLabel" in control_js
+    assert "function guidePrimaryDetail" in control_js
+    assert 'command.className = "mission-prompt-command";' in control_js
+    assert 'mode.className = "mission-prompt-mode";' in control_js
+    assert "guideActionModeLabel(prompt)" in control_js
+    assert ".mission-primary-action" in control_css
+    assert ".mission-prompt-command" in control_css
+    assert ".mission-prompt-mode" in control_css
+
+
 def test_simulation_ready_message_is_contextual_for_semantic_map() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 

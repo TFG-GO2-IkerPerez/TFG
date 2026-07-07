@@ -1083,6 +1083,22 @@ input::placeholder {
   margin-top: 10px;
 }
 
+.mission-primary-action {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  max-width: 280px;
+}
+
+.mission-primary-action small {
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 #mission-guide-stage {
   display: block;
   margin-bottom: 10px;
@@ -1132,17 +1148,44 @@ input::placeholder {
 }
 
 .mission-prompt {
+  display: inline-grid;
+  gap: 3px;
+  align-content: center;
+  justify-items: start;
+  min-width: min(220px, 100%);
+  max-width: 100%;
   min-height: 38px;
-  padding: 0 12px;
+  padding: 7px 12px;
   border: 1px solid rgba(106, 183, 255, 0.42);
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--text);
   font-weight: 850;
+  text-align: left;
 }
 
 .mission-prompt[data-priority="true"] {
   border-color: rgba(255, 107, 107, 0.48);
+}
+
+.mission-prompt-label {
+  font-size: 0.82rem;
+  line-height: 1.15;
+}
+
+.mission-prompt-command,
+.mission-prompt-mode {
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.mission-prompt-mode {
+  color: var(--primary-2);
+  text-transform: uppercase;
 }
 
 .mission-prompt:hover:not(:disabled) {

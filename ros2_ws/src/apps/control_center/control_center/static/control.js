@@ -95,6 +95,7 @@ const runtimeEventList = document.getElementById("runtime-event-list");
 const missionGuideStage = document.getElementById("mission-guide-stage");
 const missionGuideMessage = document.getElementById("mission-guide-message");
 const missionPrimaryButton = document.getElementById("mission-primary-button");
+const missionPrimaryDetail = document.getElementById("mission-primary-detail");
 const missionChecklist = document.getElementById("mission-checklist");
 const missionPrompts = document.getElementById("mission-prompts");
 const runtimeActionValue = document.getElementById("runtime-action-value");
@@ -752,8 +753,9 @@ function canRunGuidePrompt(prompt) {
 }
 
 function guideButtonTitle(prompt) {
+  const actionLabel = guideActionModeLabel(prompt);
   if (prompt.mode === "load") {
-    return "Cargar frase para usarla al arrancar el gateway.";
+    return `${actionLabel}: cargar frase para usarla al arrancar el gateway.`;
   }
   if (!currentState?.gateway?.available) {
     return "Gateway HRI parado: lanza simulacion o modo Go2 seguro.";
@@ -766,7 +768,50 @@ function guideButtonTitle(prompt) {
   if ((isRuntimeBusy(actionState) || isRuntimeEmergency(actionState)) && !priority) {
     return "Accion ROS en curso: solo estado, stop o interrupcion.";
   }
-  return prompt.command || "";
+  return `${actionLabel}: ${prompt.command || ""}`;
+}
+
+function guideActionModeLabel(prompt) {
+  if (prompt?.mode === "load") {
+    return "Preparar texto";
+  }
+  if (prompt?.mode === "dialogue") {
+    return "Preguntar";
+  }
+  if (
+    prompt?.mode === "priority"
+    || prompt?.priority
+    || isPriorityCommandText(prompt?.command || "")
+  ) {
+    return "Enviar ahora";
+  }
+  return "Previsualizar";
+}
+
+function guidePrimaryDetail(primary) {
+  if (!primary) {
+    return "Sin accion disponible.";
+  }
+  if (primary.type === "start_simulation") {
+    return (
+      `Arranca ${formatToken(primary.scenario || "lab_discovery")} `
+      + `con ${formatToken(primary.backend || "whisper")}.`
+    );
+  }
+  if (primary.type === "control") {
+    return primary.action === "stop_runtime"
+      ? "Detiene el runtime actual."
+      : formatToken(primary.action || "control");
+  }
+  if (primary.type === "voice_command") {
+    const prompt = {
+      command: primary.command,
+      mode: primary.mode || "preview",
+      priority: primary.mode === "priority",
+    };
+    return `${guideActionModeLabel(prompt)}: "${primary.command || ""}".`;
+  }
+  return formatToken(primary.type || "accion");
 }
 
 async function runGuidePrompt(prompt) {
@@ -840,6 +885,9 @@ function renderOperationalGuide(payload) {
     missionGuideStage.textContent = "Sin guia";
     missionGuideMessage.textContent = "No se pudo calcular el contexto operativo.";
     missionPrimaryButton.disabled = true;
+    if (missionPrimaryDetail) {
+      missionPrimaryDetail.textContent = "Sin accion disponible.";
+    }
     missionChecklist.textContent = "";
     missionPrompts.textContent = "";
     return;
@@ -864,9 +912,18 @@ function renderOperationalGuide(payload) {
     button.type = "button";
     button.className = "mission-prompt";
     button.dataset.priority = prompt.priority ? "true" : "false";
-    button.textContent = prompt.label || prompt.command;
+    const label = document.createElement("strong");
+    label.className = "mission-prompt-label";
+    label.textContent = prompt.label || prompt.command;
+    const command = document.createElement("small");
+    command.className = "mission-prompt-command";
+    command.textContent = prompt.command || "";
+    const mode = document.createElement("small");
+    mode.className = "mission-prompt-mode";
+    mode.textContent = guideActionModeLabel(prompt);
     button.title = guideButtonTitle(prompt);
     button.disabled = !canRunGuidePrompt(prompt);
+    button.append(label, command, mode);
     button.addEventListener("click", () => runGuidePrompt(prompt));
     missionPrompts.appendChild(button);
   });
@@ -875,10 +932,16 @@ function renderOperationalGuide(payload) {
     missionPrimaryButton.textContent = primary.label || "Preparar";
     missionPrimaryButton.disabled = clientBusy || Boolean(currentState?.ui_locks?.transitioning);
     missionPrimaryButton.title = primary.command || primary.action || primary.type || "";
+    if (missionPrimaryDetail) {
+      missionPrimaryDetail.textContent = guidePrimaryDetail(primary);
+    }
   } else {
     missionPrimaryButton.textContent = "Preparar";
     missionPrimaryButton.disabled = true;
     missionPrimaryButton.title = "";
+    if (missionPrimaryDetail) {
+      missionPrimaryDetail.textContent = "Sin accion disponible.";
+    }
   }
 }
 
