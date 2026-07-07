@@ -128,6 +128,8 @@ validate_source() {
   assert_source_contains 'write_entry "V2 00 Centro de Control.desktop"'
   assert_source_contains './scripts/tfg_control_center.sh'
   assert_source_contains 'benchmark_semantic_interpreters.sh'
+  assert_source_contains 'Seleccion [1-6, default 5]'
+  assert_source_contains 'case "${choice:-5}"'
   for script in "${scripts[@]}"; do
     assert_source_contains "write_script \"$script\""
   done
@@ -181,6 +183,12 @@ validate_installed() {
       fi
     done
   done
+  if ! grep -Fq 'Seleccion [1-6, default 5]' "$bin_dir/22-elegir-escenario-simulacion.sh"; then
+    fail "selector instalado no usa lab_discovery como default: $bin_dir/22-elegir-escenario-simulacion.sh"
+  fi
+  if ! grep -Fq 'case "${choice:-5}"' "$bin_dir/22-elegir-escenario-simulacion.sh"; then
+    fail "selector instalado no resuelve Enter a lab_discovery: $bin_dir/22-elegir-escenario-simulacion.sh"
+  fi
 }
 
 validate_source
