@@ -269,9 +269,48 @@ function evidenceFileUrl(relativePath) {
   return `/api/control/evidence/file?path=${encodeURIComponent(relativePath)}`;
 }
 
+function formatArtifactRatio(passed, total) {
+  if (Number.isFinite(Number(passed)) && Number.isFinite(Number(total))) {
+    return `${passed}/${total}`;
+  }
+  return "-";
+}
+
+function formatArtifactRate(value) {
+  return Number.isFinite(Number(value)) ? Number(value).toFixed(3) : "-";
+}
+
+function renderHriUtteranceArtifactSummary(artifacts) {
+  if (!artifacts || artifacts.kind !== "hri_utterance_eval" || !artifacts.summary) {
+    return null;
+  }
+  const summary = artifacts.summary;
+  const expectations = summary.expectation_summary || {};
+  const semantic = expectations.by_prefix?.semantic_interpreter || {};
+  const panel = document.createElement("div");
+  panel.className = "artifact-summary";
+  panel.textContent = [
+    `Escenarios: ${formatArtifactRatio(summary.passed_scenarios, summary.total_scenarios)}`,
+    `Turnos: ${summary.total_turns ?? "-"}`,
+    `Expectativas: ${formatArtifactRatio(expectations.passed, expectations.total)}`,
+    `SemanticInterpreter: ${formatArtifactRatio(semantic.passed, semantic.total)}`,
+    `Pass rate: ${formatArtifactRate(summary.pass_rate)}`,
+  ].join(" | ");
+  return panel;
+}
+
+function renderArtifactSummary(artifacts) {
+  return renderHriUtteranceArtifactSummary(artifacts);
+}
+
 function renderCommandResult(value) {
   commandResult.textContent = typeof value === "string" ? value : formatJson(value);
-  const files = value && value.artifacts && value.artifacts.files;
+  const artifacts = value && value.artifacts;
+  const summary = renderArtifactSummary(artifacts);
+  if (summary) {
+    commandResult.appendChild(summary);
+  }
+  const files = artifacts && artifacts.files;
   if (!files || typeof files !== "object") {
     return;
   }

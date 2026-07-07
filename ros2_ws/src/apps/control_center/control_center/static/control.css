@@ -2104,6 +2104,16 @@ h1 {
   white-space: pre-wrap;
 }
 
+.artifact-summary {
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin-top: 10px;
+  padding-left: 10px;
+  white-space: normal;
+  word-break: break-word;
+}
+
 .artifact-link {
   color: var(--accent-strong);
   display: block;

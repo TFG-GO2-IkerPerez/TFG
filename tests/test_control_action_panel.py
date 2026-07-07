@@ -136,6 +136,25 @@ def test_quick_commands_surface_natural_dialogue_without_direct_execution() -> N
     assert "previewTextCommand(command);" in control_js
 
 
+def test_frontend_summarizes_hri_utterance_test_artifacts() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert "function renderHriUtteranceArtifactSummary(artifacts)" in control_js
+    assert 'artifacts.kind !== "hri_utterance_eval"' in control_js
+    assert "summary.expectation_summary" in control_js
+    assert "semantic_interpreter" in control_js
+    assert "SemanticInterpreter:" in control_js
+    assert (
+        "formatArtifactRatio(summary.passed_scenarios, summary.total_scenarios)"
+        in control_js
+    )
+    assert "formatArtifactRate(summary.pass_rate)" in control_js
+    assert "renderArtifactSummary(artifacts)" in control_js
+    assert "commandResult.appendChild(summary)" in control_js
+    assert ".artifact-summary" in css
+
+
 def test_manual_natural_queries_are_dialogue_only() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
