@@ -1094,6 +1094,100 @@ def test_semantic_interpret_endpoint_outputs_non_executing_candidate(
     assert candidate["safety"]["may_publish_ros"] is False
 
 
+@pytest.mark.parametrize(
+    (
+        "phrase",
+        "intent",
+        "requested_action",
+        "object_class",
+        "color",
+        "reference",
+        "distance_hint_m",
+        "canonical",
+    ),
+    (
+        (
+            "muestrame la taza roja de la izquierda",
+            "take_snapshot",
+            "take_snapshot",
+            "cup",
+            "red",
+            "left",
+            None,
+            "robot, ensename la taza roja",
+        ),
+        (
+            "ensename la mochila negra del fondo",
+            "take_snapshot",
+            "take_snapshot",
+            "backpack",
+            "black",
+            "back",
+            None,
+            "robot, ensename la mochila negra",
+        ),
+        (
+            "acercate al cono amarillo mas cercano",
+            "approach_object",
+            "approach",
+            "cone",
+            "yellow",
+            "nearest",
+            None,
+            "robot, acercate al cono amarillo",
+        ),
+        (
+            "haz una foto de la caja azul a dos metros",
+            "take_snapshot",
+            "take_snapshot",
+            "box",
+            "blue",
+            "unspecified",
+            2.0,
+            "robot, ensename la caja azul",
+        ),
+    ),
+)
+def test_semantic_interpret_normalizes_natural_lab_object_phrases(
+    tmp_path: Path,
+    phrase: str,
+    intent: str,
+    requested_action: str,
+    object_class: str,
+    color: str,
+    reference: str,
+    distance_hint_m: float | None,
+    canonical: str,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post("/api/semantic-interpret", json={"text": phrase})
+
+    assert response.status_code == 200
+    payload = response.json()
+    candidate = payload["candidate"]
+    assert payload["validation"]["schema_status"] == "ok"
+    assert payload["execution"] == {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "executed": False,
+    }
+    assert candidate["intent"] == intent
+    assert candidate["requested_action"] == requested_action
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["object"]["class"] == object_class
+    assert candidate["object"]["color"] == color
+    assert candidate["object"]["reference"] == reference
+    assert candidate["object"]["relative_position"] == (
+        None if reference == "unspecified" else reference
+    )
+    assert candidate["object"]["distance_hint_m"] == distance_hint_m
+    assert candidate["reparse_hint"]["canonical_text"] == canonical
+    assert " a el " not in candidate["reparse_hint"]["canonical_text"]
+    assert candidate["safety"]["may_publish_ros"] is False
+    assert candidate["safety"]["may_call_task_manager"] is False
+
+
 def test_semantic_interpret_help_phrases_are_read_only_capability_requests(
     tmp_path: Path,
 ) -> None:

@@ -52,7 +52,11 @@ from .scan_first import (
     decision_payload,
     scan_gate_decision,
 )
-from .semantic_interpreter import SemanticInterpreter, canonical_text_from_candidate
+from .semantic_interpreter import (
+    SemanticInterpreter,
+    canonical_text_from_candidate,
+    object_phrase_from_payload,
+)
 from .tts import TTSService
 
 
@@ -2916,41 +2920,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     ) -> str | None:
         if not isinstance(semantic_object, dict):
             return None
-        descriptor = str(semantic_object.get("descriptor") or "").strip()
-        object_class = str(semantic_object.get("class") or "").strip().lower()
-        color = str(semantic_object.get("color") or "").strip().lower()
-        class_label = {
-            "ball": "pelota",
-            "bottle": "botella",
-            "button": "boton",
-            "box": "caja",
-            "cup": "taza",
-            "backpack": "mochila",
-            "chair": "silla",
-            "cone": "cono",
-            "person": "persona",
-            "soft_object": "objeto blando",
-            "target": "objetivo",
-        }.get(object_class)
-        color_label = {
-            "orange": "naranja",
-            "green": "verde",
-            "blue": "azul",
-            "red": "rojo",
-            "yellow": "amarillo",
-            "white": "blanco",
-            "black": "negro",
-            "gray": "gris",
-            "grey": "gris",
-            "purple": "morado",
-            "brown": "marron",
-        }.get(color, color if color else "")
-        base = class_label or descriptor.replace("_", " ")
-        if not base:
-            return None
-        article = "el" if base == "boton" else "la"
-        suffix = f" {color_label}" if color_label else ""
-        return f"{article} {base}{suffix}".strip()
+        return object_phrase_from_payload(dict(semantic_object))
 
     def _canonical_text_from_semantic_candidate(
         candidate: dict[str, object],

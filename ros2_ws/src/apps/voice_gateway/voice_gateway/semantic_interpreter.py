@@ -132,12 +132,22 @@ PERCEPTION_ACTIONS = {
 READ_ONLY_ACTIONS = {"inspect", "take_snapshot", "report", "cancel", "none"}
 
 OBJECT_CLASS_ALIASES = {
+    "asiento": "chair",
+    "balon": "ball",
     "ball_orange": "ball",
     "ball_blue": "ball",
+    "bola": "ball",
     "bottle_green": "bottle",
+    "botones": "button",
     "box_blue": "box",
     "button_red": "button",
+    "humano": "person",
+    "macuto": "backpack",
+    "pulsador": "button",
+    "pulsadores": "button",
     "soft_object": "soft_object",
+    "usuario": "person",
+    "vaso": "cup",
 }
 
 OBJECT_CLASS_LABELS_ES = {
@@ -175,6 +185,14 @@ COLOR_LABELS_ES = {
     "brown": "marron",
 }
 
+FEMININE_COLOR_LABELS_ES = {
+    "red": "roja",
+    "yellow": "amarilla",
+    "white": "blanca",
+    "black": "negra",
+    "purple": "morada",
+}
+
 CANONICAL_ACTION_TEMPLATES_ES = {
     "approach": "robot, acercate a {obj}",
     "inspect": "robot, inspecciona {obj}",
@@ -186,34 +204,62 @@ CANONICAL_ACTION_TEMPLATES_ES = {
 
 COLOR_WORDS = {
     "naranja": "orange",
+    "naranjas": "orange",
     "orange": "orange",
     "verde": "green",
+    "verdes": "green",
     "green": "green",
     "azul": "blue",
+    "azules": "blue",
     "blue": "blue",
     "rojo": "red",
     "roja": "red",
+    "rojos": "red",
+    "rojas": "red",
     "red": "red",
     "amarillo": "yellow",
     "amarilla": "yellow",
+    "amarillos": "yellow",
+    "amarillas": "yellow",
     "yellow": "yellow",
     "blanco": "white",
     "blanca": "white",
+    "blancos": "white",
+    "blancas": "white",
     "white": "white",
     "negro": "black",
     "negra": "black",
+    "negros": "black",
+    "negras": "black",
     "black": "black",
     "gris": "gray",
+    "grises": "gray",
     "grey": "gray",
     "gray": "gray",
     "morado": "purple",
     "morada": "purple",
+    "morados": "purple",
+    "moradas": "purple",
     "purple": "purple",
     "marron": "brown",
+    "marrones": "brown",
     "brown": "brown",
 }
 
+NUMBER_WORDS = {
+    "un": 1.0,
+    "una": 1.0,
+    "uno": 1.0,
+    "dos": 2.0,
+    "tres": 3.0,
+    "cuatro": 4.0,
+    "cinco": 5.0,
+    "medio": 0.5,
+    "media": 0.5,
+}
+
 ORDINAL_WORDS = {
+    "primer": 1,
     "primero": 1,
     "primera": 1,
     "segundo": 2,
@@ -542,7 +588,7 @@ def reference_from_text(text: str, ordinal: int | None) -> str:
         return "right"
     if any(word in text for word in ("delante", "frente", "enfrente")):
         return "front"
-    if "detras" in text:
+    if any(word in text for word in ("detras", "atras", "fondo", "trasera", "trasero")):
         return "back"
     if any(word in text for word in ("cercano", "cercana", "mas cerca")):
         return "nearest"
@@ -558,9 +604,25 @@ def relative_position_from_text(text: str) -> str | None:
 
 def distance_hint_from_text(text: str) -> float | None:
     match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:m|metro|metros)", text)
-    if not match:
-        return None
-    return float(match.group(1).replace(",", "."))
+    if match:
+        return float(match.group(1).replace(",", "."))
+    word_match = re.search(
+        rf"\b({'|'.join(re.escape(word) for word in NUMBER_WORDS)})\s*(?:m|metro|metros)\b",
+        text,
+    )
+    if word_match:
+        return NUMBER_WORDS[word_match.group(1)]
+    return None
+
+
+def color_label_for_object(color: str, object_class: str) -> str:
+    if OBJECT_ARTICLES_ES.get(object_class, "la") == "la":
+        return FEMININE_COLOR_LABELS_ES.get(color, COLOR_LABELS_ES.get(color, color))
+    return COLOR_LABELS_ES.get(color, color)
+
+
+def compact_spanish_prepositions(text: str) -> str:
+    return text.replace(" a el ", " al ")
 
 
 def object_phrase_from_payload(payload: dict[str, Any] | None) -> str | None:
@@ -570,7 +632,7 @@ def object_phrase_from_payload(payload: dict[str, Any] | None) -> str | None:
     object_class = str(payload.get("class") or "").strip().lower()
     color = str(payload.get("color") or "").strip().lower()
     class_label = OBJECT_CLASS_LABELS_ES.get(object_class)
-    color_label = COLOR_LABELS_ES.get(color, color if color else "")
+    color_label = color_label_for_object(color, object_class) if color else ""
     base = class_label or descriptor.replace("_", " ")
     if not base:
         return None
@@ -610,7 +672,11 @@ def canonical_text_for_action(
     if object_phrase is None:
         return None
     template = CANONICAL_ACTION_TEMPLATES_ES.get(requested_action)
-    return template.format(obj=object_phrase) if template else None
+    return (
+        compact_spanish_prepositions(template.format(obj=object_phrase))
+        if template
+        else None
+    )
 
 
 def build_reparse_hint(
