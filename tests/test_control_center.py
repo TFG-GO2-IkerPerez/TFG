@@ -228,9 +228,69 @@ def test_operational_guide_inventory_ready_uses_natural_object_prompt(
     assert "mira alrededor" in commands
     assert "ponte cerca de la pelota azul" in commands
     assert "mirame la pelota azul" in commands
-    assert "haz la demo guiada de capacidades" in commands
+    assert "robot, estado" in commands
+    assert "robot para" in commands
+    assert len(commands) == 6
     assert guide["primary_action"]["mode"] == "dialogue"
     assert guide["primary_action"]["command"] == "que puedo hacer ahora"
+
+
+def test_operational_guide_real_safe_uses_lab_voice_cheatsheet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="HARDWARE_SAFE_LAB",
+        operation="running",
+        status="ready",
+    )
+    monkeypatch.setattr(supervisor, "gateway_health", lambda: {"available": True})
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_runtime_action_state",
+        lambda: {"available": True, "state": {"phase": "idle"}},
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "_lab_voice_cheatsheet_probe",
+        lambda: {
+            "available": True,
+            "version": "test-cheatsheet",
+            "source_endpoint": "/api/lab-voice-cheatsheet",
+            "hardware_safe_now": [
+                {
+                    "phrase": "robot, saca una foto",
+                    "intent": "take_snapshot",
+                    "effect": "observabilidad sin movimiento",
+                },
+                {
+                    "phrase": "robot, captura camara externa",
+                    "intent": "take_snapshot",
+                    "effect": "captura segura",
+                },
+            ],
+            "hardware_recognized_but_blocked": [
+                {
+                    "phrase": "robot, avanza 20 centimetros",
+                    "intent": "move_forward",
+                    "reason": "bloqueado",
+                }
+            ],
+        },
+    )
+
+    guide = supervisor.operational_guide()
+
+    commands = [item["command"] for item in guide["voice_prompts"]]
+    prompts = {item["command"]: item for item in guide["voice_prompts"]}
+    assert guide["stage"] == "real_safe"
+    assert guide["voice_cheatsheet"]["available"] is True
+    assert guide["voice_cheatsheet"]["version"] == "test-cheatsheet"
+    assert "robot, saca una foto" in commands
+    assert "robot, captura camara externa" in commands
+    assert "robot, avanza 20 centimetros" not in commands
+    assert prompts["robot, saca una foto"]["source"] == "lab_voice_cheatsheet"
+    assert prompts["robot, saca una foto"]["mode"] == "preview"
 
 
 def test_operational_guide_runtime_busy_only_priority_commands(

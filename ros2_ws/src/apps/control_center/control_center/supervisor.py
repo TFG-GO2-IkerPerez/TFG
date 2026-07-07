@@ -81,6 +81,7 @@ GATEWAY_CONTRACT_ENDPOINTS = {
 }
 GATEWAY_READ_ENDPOINTS = {
     *GATEWAY_CONTRACT_ENDPOINTS.values(),
+    "/api/lab-voice-cheatsheet",
     "/api/perception/inventory",
 }
 BUSY_ACTION_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
@@ -2045,6 +2046,111 @@ class ControlCenterSupervisor:
             }
         return {}
 
+    def _lab_voice_cheatsheet_probe(self) -> dict[str, Any]:
+        probe = self._fetch_gateway_json("/api/lab-voice-cheatsheet", timeout=0.45)
+        data = probe.get("data", {})
+        if not isinstance(data, dict):
+            return {"available": False, "source_endpoint": "/api/lab-voice-cheatsheet"}
+        return {
+            **data,
+            "available": bool(probe.get("available")),
+            "source_endpoint": "/api/lab-voice-cheatsheet",
+        }
+
+    @staticmethod
+    def _guide_prompt_label_from_phrase(phrase: str) -> str:
+        clean = phrase.strip()
+        lowered = clean.lower()
+        if lowered == "robot para":
+            return "Parar"
+        if lowered.startswith("robot,"):
+            clean = clean.split(",", 1)[1].strip()
+        return clean[:1].upper() + clean[1:]
+
+    def _guide_prompts_from_cheatsheet(
+        self, cheatsheet: dict[str, Any], *, mode: str
+    ) -> list[dict[str, Any]]:
+        if not cheatsheet.get("available"):
+            return []
+        if mode.startswith("HARDWARE"):
+            entries = cheatsheet.get("hardware_safe_now", [])
+        elif mode == "SIMULATION":
+            entries = [
+                *(cheatsheet.get("simulation_only", []) or []),
+                *(cheatsheet.get("object_dialogue", []) or []),
+            ]
+        else:
+            entries = []
+        if not isinstance(entries, list):
+            return []
+        prompts: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            phrase = str(entry.get("phrase") or "").strip()
+            if not phrase:
+                continue
+            intent = str(entry.get("intent") or entry.get("expected") or "cheatsheet")
+            priority = intent in {"report_status", "stop"} or phrase == "robot para"
+            prompt = self._guide_prompt(
+                self._guide_prompt_label_from_phrase(phrase),
+                phrase,
+                intent=intent,
+                priority=priority,
+                mode="priority" if priority else "preview",
+            )
+            prompt["source"] = "lab_voice_cheatsheet"
+            prompt["detail"] = str(
+                entry.get("effect") or entry.get("reason") or ""
+            ).strip()
+            prompts.append(prompt)
+        return prompts
+
+    @staticmethod
+    def _select_guide_prompts(
+        prompts: list[dict[str, Any]], *, limit: int = 6
+    ) -> list[dict[str, Any]]:
+        unique: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for prompt in prompts:
+            command = str(prompt.get("command") or "").strip()
+            key = command or str(prompt.get("label") or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            unique.append(prompt)
+        if len(unique) <= limit:
+            return unique
+
+        selected = unique[:limit]
+        selected_keys = {
+            str(item.get("command") or item.get("label") or "").strip()
+            for item in selected
+        }
+        priority_prompts = [
+            item
+            for item in unique[limit:]
+            if bool(item.get("priority")) or item.get("mode") == "priority"
+        ]
+        for priority in priority_prompts:
+            key = str(priority.get("command") or priority.get("label") or "").strip()
+            if not key or key in selected_keys:
+                continue
+            for index in range(len(selected) - 1, -1, -1):
+                candidate = selected[index]
+                if not (
+                    bool(candidate.get("priority"))
+                    or candidate.get("mode") == "priority"
+                ):
+                    removed_key = str(
+                        candidate.get("command") or candidate.get("label") or ""
+                    ).strip()
+                    selected[index] = priority
+                    selected_keys.discard(removed_key)
+                    selected_keys.add(key)
+                    break
+        return selected
+
     def semantic_interpreter_status(self) -> dict[str, Any]:
         probe = self._fetch_gateway_json(
             "/api/semantic-interpreter-candidate-schema",
@@ -2124,6 +2230,9 @@ class ControlCenterSupervisor:
             int(summary.get("motion_ready_count") or 0)
             if isinstance(summary, dict)
             else 0
+        )
+        voice_cheatsheet = (
+            self._lab_voice_cheatsheet_probe() if gateway_available else {}
         )
 
         prompts = [
@@ -2433,9 +2542,19 @@ class ControlCenterSupervisor:
             "scenario": scenario,
             "runtime_phase": phase,
             "primary_action": primary_action,
-            "voice_prompts": prompts[:6],
+            "voice_prompts": self._select_guide_prompts(
+                [
+                    *prompts,
+                    *self._guide_prompts_from_cheatsheet(voice_cheatsheet, mode=mode),
+                ]
+            ),
             "checklist": checklist,
             "guardrails": guardrails,
+            "voice_cheatsheet": {
+                "available": bool(voice_cheatsheet.get("available")),
+                "version": voice_cheatsheet.get("version"),
+                "source_endpoint": voice_cheatsheet.get("source_endpoint"),
+            },
             "inventory": {
                 "available": inventory_available,
                 "detection_count": detection_count,

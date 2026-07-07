@@ -104,6 +104,14 @@ el siguiente paso seguro. Ejemplos:
 - con inventario listo ofrece frases naturales como `robot, acercate a la
   pelota azul` o `robot, ensename la botella verde`.
 
+Cuando el gateway HRI esta activo, la guia incorpora tambien frases del
+cheatsheet `/api/lab-voice-cheatsheet`: en modo robot real seguro solo expone
+frases `hardware_safe_now` como estado, foto o captura de camara; en simulacion
+puede exponer frases marcadas como `simulation_only`. Las frases reconocidas
+pero bloqueadas no se convierten en botones operativos. Si hay mas de seis
+sugerencias, `estado` y `robot para` se mantienen visibles antes que acciones
+de demostracion.
+
 Cada tarjeta de esa guia muestra la etiqueta humana, la frase exacta que se va
 a preparar/enviar y el modo de accion (`Preparar texto`, `Preguntar`,
 `Previsualizar` o `Enviar ahora`). Asi el usuario no tiene que adivinar que
