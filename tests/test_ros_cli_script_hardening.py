@@ -54,6 +54,9 @@ def test_control_center_desktop_launcher_is_canonical_entrypoint() -> None:
     assert start != -1 and end != -1
     launcher = content[start:end]
 
+    assert 'TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-' in content
+    assert 'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh' in launcher
+    assert 'cd "$HOME/TFG/TFG"' not in content
     assert "./scripts/tfg_control_center.sh" in launcher
     assert "/demo" not in launcher
     assert "run_voice_nav2_demo.sh" not in launcher

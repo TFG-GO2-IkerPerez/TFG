@@ -127,9 +127,14 @@ validate_source() {
   fi
   assert_source_contains 'write_entry "V2 00 Centro de Control.desktop"'
   assert_source_contains './scripts/tfg_control_center.sh'
+  assert_source_contains 'TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-'
+  assert_source_contains 'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh'
   assert_source_contains 'benchmark_semantic_interpreters.sh'
   assert_source_contains 'Seleccion [1-6, default 5]'
   assert_source_contains 'case "${choice:-5}"'
+  if grep -Fq 'cd "$HOME/TFG/TFG"' "$installer"; then
+    fail "installer contiene cd hardcodeado a HOME/TFG/TFG"
+  fi
   for script in "${scripts[@]}"; do
     assert_source_contains "write_script \"$script\""
   done
@@ -157,6 +162,10 @@ validate_installed() {
     if [[ ! -x "$bin_dir/$script" ]]; then
       fail "wrapper ausente o no ejecutable: $bin_dir/$script"
       continue
+    fi
+    if [[ "$script" != "01-abrir-panel-voz.sh" ]]; then
+      grep -Fq 'TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-' "$bin_dir/$script" \
+        || fail "wrapper no declara TFG_DESKTOP_REPO_ROOT: $bin_dir/$script"
     fi
     if contains_stale_path "$bin_dir/$script"; then
       fail "wrapper contiene ruta obsoleta: $bin_dir/$script"

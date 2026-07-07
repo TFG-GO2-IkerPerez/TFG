@@ -38,6 +38,12 @@ instancia previa creada por SSH sin `DISPLAY` y esta en `IDLE`, la cierra y la
 vuelve a levantar con la sesion grafica actual. Si hay una simulacion o robot
 real activo, no la cierra automaticamente.
 
+Los iconos V2 instalados por `scripts/install_v2_visualizacion_desktop.sh`
+guardan la ruta del repo desde la que se generaron y no dependen de que el
+proyecto viva siempre en `~/TFG/TFG`. Si se mueve el checkout, vuelve a ejecutar
+el instalador desde la nueva ruta o define `TFG_REPO_ROOT=/ruta/al/repo` antes
+de lanzar un icono.
+
 Si la web muestra `NetworkError when attempting to fetch resource`, significa
 que la pestana sigue abierta pero la API local se ha cerrado o ha sido parada
 por un smoke. La solucion correcta es relanzar `V2 00 Centro de Control` o

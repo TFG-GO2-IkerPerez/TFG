@@ -48,7 +48,12 @@ for legacy_entry in "${legacy_root_entries[@]}"; do
   rm -f "$desktop_root/$legacy_entry" "$app_dir/$legacy_entry"
 done
 
-terminal_launcher='run_in_terminal() {
+repo_env='TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-__TFG_REPO_ROOT__}"
+export TFG_DESKTOP_REPO_ROOT'
+repo_env="${repo_env/__TFG_REPO_ROOT__/$repo_root}"
+
+terminal_launcher="${repo_env}"'
+run_in_terminal() {
   local command="$1"
   if [[ -n "${TERMINAL:-}" ]]; then
     exec "$TERMINAL" -e bash -lc "$command"
@@ -98,103 +103,106 @@ EOF
 
 write_script "00-centro-control.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/tfg_control_center.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[FAIL] El Centro de Control se cerro con codigo $status. Revisa var/control_center/launcher/control_center_latest.log"; else echo "[INFO] El Centro de Control se ha cerrado. La pagina abierta ya no podra consultar la API hasta relanzar este icono."; fi; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[FAIL] El Centro de Control se cerro con codigo $status. Revisa var/control_center/launcher/control_center_latest.log"; else echo "[INFO] El Centro de Control se ha cerrado. La pagina abierta ya no podra consultar la API hasta relanzar este icono."; fi; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
 
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_voice_nav2_demo.sh --backend whisper; echo; echo "Demo con microfono real local lista. Si quieres cortar movimiento usa V2 05 PARADA EXTREMA; para cerrar todo usa V2 13 Parar demo."; exec bash'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.sh --backend whisper; echo; echo "Demo con microfono real local lista. Si quieres cortar movimiento usa V2 05 PARADA EXTREMA; para cerrar todo usa V2 13 Parar demo."; exec bash'"'"''
 
 write_script "01-abrir-panel-voz.sh" '#!/usr/bin/env bash
 xdg-open http://127.0.0.1:8000/demo >/dev/null 2>&1 || true'
 
 write_script "02-abrir-rviz-demo.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_ros_env.sh; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; unset ROS2CLI_NO_DAEMON; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; rviz_config="$PWD/config/rviz/voice_nav2_sim_demo.rviz"; rviz_software="$PWD/config/rviz/voice_nav2_sim_demo_software.rviz"; if [[ "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software" ]] && command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then rviz_config="$rviz_software"; echo "[WARN] llvmpipe detectado: RViz usa perfil software estable."; fi; echo "[TFG] Abriendo RViz: $rviz_config"; exec rviz2 -d "$rviz_config" --ros-args -p use_sim_time:=true'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; source ./scripts/source_ros_env.sh; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; unset ROS2CLI_NO_DAEMON; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; rviz_config="$PWD/config/rviz/voice_nav2_sim_demo.rviz"; rviz_software="$PWD/config/rviz/voice_nav2_sim_demo_software.rviz"; if [[ "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software" ]] && command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then rviz_config="$rviz_software"; echo "[WARN] llvmpipe detectado: RViz usa perfil software estable."; fi; echo "[TFG] Abriendo RViz: $rviz_config"; exec rviz2 -d "$rviz_config" --ros-args -p use_sim_time:=true'"'"''
 
 write_script "03-abrir-gazebo-cliente.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_ros_env.sh; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; export GAZEBO_MODEL_DATABASE_URI=""; echo "[TFG] Abriendo cliente Gazebo contra gzserver existente..."; exec gzclient'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; source ./scripts/source_ros_env.sh; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; export GAZEBO_MODEL_DATABASE_URI=""; echo "[TFG] Abriendo cliente Gazebo contra gzserver existente..."; exec gzclient'"'"''
 
 write_script "04-abrir-visualizadores.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; source ./scripts/source_ros_env.sh; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; export GAZEBO_MODEL_DATABASE_URI=""; unset ROS2CLI_NO_DAEMON; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; mkdir -p "$PWD/var/voice_nav2_demo"; rviz_config="$PWD/config/rviz/voice_nav2_sim_demo.rviz"; rviz_software="$PWD/config/rviz/voice_nav2_sim_demo_software.rviz"; if [[ "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software" ]] && command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then rviz_config="$rviz_software"; fi; nohup gzclient > "$PWD/var/voice_nav2_demo/manual_gzclient.log" 2>&1 & nohup rviz2 -d "$rviz_config" --ros-args -p use_sim_time:=true > "$PWD/var/voice_nav2_demo/manual_rviz2.log" 2>&1 & echo "[PASS] Visualizadores solicitados."; echo "RViz: $rviz_config"; echo "Logs: var/voice_nav2_demo/manual_*.log"; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; source ./scripts/source_ros_env.sh; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; export GAZEBO_MODEL_DATABASE_URI=""; unset ROS2CLI_NO_DAEMON; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; mkdir -p "$PWD/var/voice_nav2_demo"; rviz_config="$PWD/config/rviz/voice_nav2_sim_demo.rviz"; rviz_software="$PWD/config/rviz/voice_nav2_sim_demo_software.rviz"; if [[ "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software" ]] && command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then rviz_config="$rviz_software"; fi; nohup gzclient > "$PWD/var/voice_nav2_demo/manual_gzclient.log" 2>&1 & nohup rviz2 -d "$rviz_config" --ros-args -p use_sim_time:=true > "$PWD/var/voice_nav2_demo/manual_rviz2.log" 2>&1 & echo "[PASS] Visualizadores solicitados."; echo "RViz: $rviz_config"; echo "Logs: var/voice_nav2_demo/manual_*.log"; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
 
 write_script "05-parada-extrema.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/emergency_stop_sim.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/emergency_stop_sim.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "06-smoke-movimiento.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_motion.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/smoke_voice_nav2_motion.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "07-smoke-contrato-visual.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_contract.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/smoke_voice_nav2_contract.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "08-smoke-stress.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_stress.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/smoke_voice_nav2_stress.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "09-smoke-catalogo-acciones.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_voice_nav2_action_catalog.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/smoke_voice_nav2_action_catalog.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "25-smoke-seguridad-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_nav2_safety_layers.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/smoke_nav2_safety_layers.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "26-benchmark-comprension-hri.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/benchmark_semantic_interpreters.sh --backend "${TFG_SEMANTIC_BENCHMARK_BACKEND:-rules}" --compact; echo; echo "Benchmark offline terminado. No usa ROS, red, modelos ni robot real."; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/benchmark_semantic_interpreters.sh --backend "${TFG_SEMANTIC_BENCHMARK_BACKEND:-rules}" --compact; echo; echo "Benchmark offline terminado. No usa ROS, red, modelos ni robot real."; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "10-smoke-mundo-semantico.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/smoke_tfg_semantic_world.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/smoke_tfg_semantic_world.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "11-abrir-logs.sh" '#!/usr/bin/env bash
-xdg-open "$HOME/TFG/TFG/var/voice_nav2_demo/latest" >/dev/null 2>&1 || true'
+'"${repo_env}"'
+xdg-open "$TFG_DESKTOP_REPO_ROOT/var/voice_nav2_demo/latest" >/dev/null 2>&1 || true'
 
 write_script "12-estado-ros-demo.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; source /opt/ros/humble/setup.bash; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; source "$HOME/TFG/TFG/scripts/lib/ros2_cli_daemon.sh"; tfg_reset_ros2_cli_daemon; sleep 1; echo "Dominio de simulacion: $ROS_DOMAIN_ID"; echo; echo "Servicio HRI:"; ros2 service list | grep -E "^/hri/submit_high_level_command$" || true; echo; echo "Accion Nav2:"; ros2 action list | grep -E "^/navigate_to_pose$" || true; echo; echo "Topicos visuales:"; ros2 topic list | grep -E "^/cmd_vel$|^/map$|^/odom$|^/tf$|^/scan$|^/tfg/sim_demo/(status|scene|arm_mock|trail|front_camera/image_raw|external_camera/image_raw|d1_mock/joint_states)$" || true; echo; echo "Estado adaptador:"; timeout --kill-after=1s 8 ros2 topic echo --once /tfg/sim_demo/status || true; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; source /opt/ros/humble/setup.bash; export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"; export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"; else unset CYCLONEDDS_URI; fi; source "$TFG_DESKTOP_REPO_ROOT/scripts/lib/ros2_cli_daemon.sh"; tfg_reset_ros2_cli_daemon; sleep 1; echo "Dominio de simulacion: $ROS_DOMAIN_ID"; echo; echo "Servicio HRI:"; ros2 service list | grep -E "^/hri/submit_high_level_command$" || true; echo; echo "Accion Nav2:"; ros2 action list | grep -E "^/navigate_to_pose$" || true; echo; echo "Topicos visuales:"; ros2 topic list | grep -E "^/cmd_vel$|^/map$|^/odom$|^/tf$|^/scan$|^/tfg/sim_demo/(status|scene|arm_mock|trail|front_camera/image_raw|external_camera/image_raw|d1_mock/joint_states)$" || true; echo; echo "Estado adaptador:"; timeout --kill-after=1s 8 ros2 topic echo --once /tfg/sim_demo/status || true; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "13-parar-demo.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/stop_voice_nav2_demo.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/stop_voice_nav2_demo.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "14-regenerar-mundo-mapa.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/generate_tfg_semantic_world.sh; ./scripts/smoke_tfg_semantic_world.sh; echo; echo "SDF: config/gazebo/tfg_demo_stations.sdf"; echo "Mapa: config/maps/tfg_semantic_demo.yaml"; echo "Metadata: config/maps/tfg_semantic_demo_metadata.json"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/generate_tfg_semantic_world.sh; ./scripts/smoke_tfg_semantic_world.sh; echo; echo "SDF: config/gazebo/tfg_demo_stations.sdf"; echo "Mapa: config/maps/tfg_semantic_demo.yaml"; echo "Metadata: config/maps/tfg_semantic_demo_metadata.json"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "15-abrir-mapas.sh" '#!/usr/bin/env bash
-xdg-open "$HOME/TFG/TFG/config/maps" >/dev/null 2>&1 || true'
+'"${repo_env}"'
+xdg-open "$TFG_DESKTOP_REPO_ROOT/config/maps" >/dev/null 2>&1 || true'
 
 write_script "16-abrir-mundo-gazebo.sh" '#!/usr/bin/env bash
-xdg-open "$HOME/TFG/TFG/config/gazebo" >/dev/null 2>&1 || true'
+'"${repo_env}"'
+xdg-open "$TFG_DESKTOP_REPO_ROOT/config/gazebo" >/dev/null 2>&1 || true'
 
 write_script "17-lanzar-demo-tecnica-mock.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_voice_nav2_demo.sh --backend mock; echo; echo "Modo tecnico mock: prueba texto y smokes; el microfono no se transcribe."; exec bash'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.sh --backend mock; echo; echo "Modo tecnico mock: prueba texto y smokes; el microfono no se transcribe."; exec bash'"'"''
 
 write_script "18-go2-lab-voz-segura.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "19-go2-lab-marcadores.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/prepare_go2_lab_safe_assets.sh --open; echo; echo "Marcadores y checklist listos. Imprime 23, 32 y 40 antes de pedir aproximaciones reales."; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/prepare_go2_lab_safe_assets.sh --open; echo; echo "Marcadores y checklist listos. Imprime 23, 32 y 40 antes de pedir aproximaciones reales."; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "20-go2-lab-stop.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/stop_go2_lab_safe_voice.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/stop_go2_lab_safe_voice.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "21-go2-static-readiness.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "No se ha enviado movimiento real. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "No se ha enviado movimiento real. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "22-elegir-escenario-simulacion.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$HOME/TFG/TFG"; echo "Escenarios disponibles:"; echo "  1) lab_basic       - explicacion clara y regresion visual rapida"; echo "  2) lab_semantic    - demo tecnica con zonas y rutas cerradas"; echo "  3) lab_obstacles   - Nav2, geofence y recovery"; echo "  4) lab_interaction - objetos portables y camaras mock"; echo "  5) lab_discovery   - laboratorio abierto con objetos descubiertos"; echo "  6) lab_stress      - objetivo imposible y pruebas severas"; echo; read -rp "Seleccion [1-6, default 5]: " choice; case "${choice:-5}" in 1) scenario=lab_basic ;; 2) scenario=lab_semantic ;; 3) scenario=lab_obstacles ;; 4) scenario=lab_interaction ;; 5) scenario=lab_discovery ;; 6) scenario=lab_stress ;; *) echo "Seleccion no valida."; read -rp "Pulsa Enter para cerrar..." _; exit 2 ;; esac; echo; echo "Lanzando $scenario..."; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_SIM_VOICE_BACKEND:-whisper}" --scenario "$scenario"; echo; exec bash'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; echo "Escenarios disponibles:"; echo "  1) lab_basic       - explicacion clara y regresion visual rapida"; echo "  2) lab_semantic    - demo tecnica con zonas y rutas cerradas"; echo "  3) lab_obstacles   - Nav2, geofence y recovery"; echo "  4) lab_interaction - objetos portables y camaras mock"; echo "  5) lab_discovery   - laboratorio abierto con objetos descubiertos"; echo "  6) lab_stress      - objetivo imposible y pruebas severas"; echo; read -rp "Seleccion [1-6, default 5]: " choice; case "${choice:-5}" in 1) scenario=lab_basic ;; 2) scenario=lab_semantic ;; 3) scenario=lab_obstacles ;; 4) scenario=lab_interaction ;; 5) scenario=lab_discovery ;; 6) scenario=lab_stress ;; *) echo "Seleccion no valida."; read -rp "Pulsa Enter para cerrar..." _; exit 2 ;; esac; echo; echo "Lanzando $scenario..."; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_SIM_VOICE_BACKEND:-whisper}" --scenario "$scenario"; echo; exec bash'"'"''
 
 write_entry "V2 00 Centro de Control.desktop" "V2 00 Centro de Control" "Entrada unica renovada: simulador, robot real, voz, tests y evidencias" "$bin_dir/00-centro-control.sh" applications-engineering
 write_entry "V2 23 Demo voz real avanzada.desktop" "V2 23 Demo voz real avanzada" "Avanzado: arranca Gazebo/RViz2/Nav2 y ASR Whisper directos (la entrada principal es V2 00 Centro de Control)" "$bin_dir/00-lanzar-demo-voz-nav2.sh" audio-input-microphone
