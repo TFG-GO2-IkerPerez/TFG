@@ -291,6 +291,9 @@ def test_state_exposes_semantic_benchmark_as_technical_test(tmp_path: Path) -> N
     semantic_benchmark = tests["benchmark_semantic_interpreter"]
     assert semantic_benchmark["label"] == "Benchmark comprension HRI"
     assert semantic_benchmark["timeout"] == 60
+    utterance_eval = tests["smoke_hri_utterance_eval"]
+    assert utterance_eval["label"] == "Evaluacion frases HRI"
+    assert utterance_eval["timeout"] == 90
 
 
 def test_start_simulation_rejects_transition_state(tmp_path: Path) -> None:
@@ -651,6 +654,69 @@ def test_lab_discovery_preview_artifacts_are_reported_from_safe_evidence_root(
         == "application/json"
     )
     assert "/tmp/outside.svg" not in json.dumps(result["artifacts"])
+
+
+def test_hri_utterance_eval_artifact_is_reported_from_safe_evidence_root(
+    tmp_path: Path,
+) -> None:
+    repo = build_repo(tmp_path)
+    artifact_dir = repo / "var/control_center/evidence/hri_utterance"
+    artifact_dir.mkdir(parents=True)
+    report = artifact_dir / "latest.json"
+    report.write_text(
+        json.dumps(
+            {
+                "corpus_version": "2026.07-test",
+                "total_scenarios": 2,
+                "total_turns": 3,
+                "passed_scenarios": 2,
+                "failed_scenarios": 0,
+                "pass_rate": 1.0,
+                "expectation_summary": {
+                    "total": 4,
+                    "passed": 4,
+                    "failed": 0,
+                    "by_prefix": {"semantic_interpreter": {"total": 1, "passed": 1}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert command == [
+            "bash",
+            "-lc",
+            "TFG_HRI_UTTERANCE_REPORT="
+            "var/control_center/evidence/hri_utterance/latest.json "
+            "scripts/smoke_hri_utterance_eval.sh",
+        ]
+        stdout = kwargs["stdout"]
+        stdout.write(f"[INFO] Report: {report}\n")
+        stdout.write("[INFO] Report: /tmp/outside.json\n")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("smoke_hri_utterance_eval")
+
+    assert result["status"] == "PASS"
+    assert result["artifacts"]["kind"] == "hri_utterance_eval"
+    assert result["artifacts"]["files"]["report_json"]["path"] == str(report)
+    assert result["artifacts"]["summary"]["pass_rate"] == 1.0
+    assert (
+        result["artifacts"]["summary"]["expectation_summary"]["by_prefix"][
+            "semantic_interpreter"
+        ]["passed"]
+        == 1
+    )
+    assert "/tmp/outside.json" not in json.dumps(result["artifacts"])
 
 
 def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:

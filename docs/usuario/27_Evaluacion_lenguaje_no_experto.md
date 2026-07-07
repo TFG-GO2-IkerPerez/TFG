@@ -24,6 +24,16 @@ El informe JSON queda por defecto fuera del repo:
 /tmp/tfg_hri_utterance_eval.json
 ```
 
+Desde el Centro de Control, el mismo gate aparece como test tecnico
+`Evaluacion frases HRI`. En ese caso el lanzador fuerza la salida a:
+
+```text
+var/control_center/evidence/hri_utterance/latest.json
+```
+
+El resultado queda adjunto al run del test y puede exportarse junto con el
+paquete de evidencia del Centro.
+
 Para conservar una evidencia concreta:
 
 ```bash

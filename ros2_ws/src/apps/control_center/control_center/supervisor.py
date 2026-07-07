@@ -264,6 +264,17 @@ TECHNICAL_TESTS = {
         ],
         "timeout": 60,
     },
+    "smoke_hri_utterance_eval": {
+        "label": "Evaluacion frases HRI",
+        "command": [
+            "bash",
+            "-lc",
+            "TFG_HRI_UTTERANCE_REPORT="
+            "var/control_center/evidence/hri_utterance/latest.json "
+            "scripts/smoke_hri_utterance_eval.sh",
+        ],
+        "timeout": 90,
+    },
     "preview_lab_discovery_map": {
         "label": "Preview mapa lab_discovery",
         "command": [
@@ -1197,6 +1208,8 @@ class ControlCenterSupervisor:
         return resolved
 
     def _collect_test_artifacts(self, test_id: str, log_file: Path) -> dict[str, Any]:
+        if test_id == "smoke_hri_utterance_eval":
+            return self._collect_hri_utterance_eval_artifact(log_file)
         if test_id != "preview_lab_discovery_map":
             return {}
         try:
@@ -1244,6 +1257,60 @@ class ControlCenterSupervisor:
             "files": files,
             "directories": directories,
         }
+
+    def _collect_hri_utterance_eval_artifact(self, log_file: Path) -> dict[str, Any]:
+        try:
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return {}
+
+        allowed_root = (self.evidence_dir / "hri_utterance").resolve(strict=False)
+        for line in lines:
+            if not line.startswith("[INFO] Report:"):
+                continue
+            raw_path = line.split(":", 1)[1].strip()
+            candidate = Path(raw_path)
+            if not candidate.is_absolute():
+                candidate = self.repo_root / candidate
+            resolved = candidate.resolve(strict=False)
+            try:
+                resolved.relative_to(allowed_root)
+            except ValueError:
+                continue
+            if not resolved.is_file():
+                continue
+            try:
+                report = json.loads(resolved.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                report = {}
+            try:
+                relative_path = str(resolved.relative_to(self.repo_root))
+            except ValueError:
+                relative_path = str(resolved)
+            return {
+                "kind": "hri_utterance_eval",
+                "files": {
+                    "report_json": {
+                        "path": str(resolved),
+                        "relative_path": relative_path,
+                        "media_type": "application/json",
+                    }
+                },
+                "summary": {
+                    key: report.get(key)
+                    for key in (
+                        "corpus_version",
+                        "total_scenarios",
+                        "total_turns",
+                        "passed_scenarios",
+                        "failed_scenarios",
+                        "pass_rate",
+                        "expectation_summary",
+                    )
+                    if key in report
+                },
+            }
+        return {}
 
     def export_evidence(
         self, tests: list[str] | None = None, include_diagnostics: bool = True
