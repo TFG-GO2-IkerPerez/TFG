@@ -2972,7 +2972,13 @@ class DialogueManager:
             self._contains_phrase(normalized, phrase)
             for phrase in (
                 "confirmo",
+                "si",
                 "si confirma",
+                "vale",
+                "dale",
+                "ok",
+                "okay",
+                "de acuerdo",
                 "adelante",
                 "ejecuta",
                 "puedes hacerlo",
@@ -2981,15 +2987,48 @@ class DialogueManager:
         )
 
     def _is_cancel_request(self, normalized: str) -> bool:
+        if self._is_stop_request(normalized):
+            return False
+        if normalized in {"no", "mejor no", "no gracias"}:
+            return True
         return any(
             self._contains_phrase(normalized, phrase)
-            for phrase in ("cancela", "cancelar", "olvida", "no hagas nada", "descarta")
+            for phrase in (
+                "cancela",
+                "cancelar",
+                "cancelalo",
+                "cancelala",
+                "olvida",
+                "dejalo",
+                "dejalo estar",
+                "no hagas nada",
+                "descarta",
+                "descartalo",
+                "descartala",
+            )
         )
 
     def _is_stop_request(self, normalized: str) -> bool:
         return any(
             self._contains_phrase(normalized, phrase)
-            for phrase in ("stop", "para", "parar", "detente", "quieto", "aborta")
+            for phrase in (
+                "stop",
+                "para",
+                "parar",
+                "detente",
+                "quieto",
+                "aborta",
+                "interrumpe",
+                "no te muevas",
+                "no sigas",
+                "para ahora",
+                "para ya",
+                "detente ahora",
+                "interrumpe la orden",
+                "interrumpe la tarea",
+                "aborta la orden",
+                "aborta la tarea",
+            )
         )
 
     def _is_greeting_request(self, normalized: str) -> bool:

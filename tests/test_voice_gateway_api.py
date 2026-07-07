@@ -2100,6 +2100,33 @@ def test_dialogue_turn_confirms_previous_candidate_without_executing(
     assert "boton de ejecucion" in payload["spoken_response"].lower()
 
 
+@pytest.mark.parametrize("reply", ["si", "vale", "dale", "ok", "de acuerdo"])
+def test_dialogue_turn_confirms_candidate_with_natural_short_answers(
+    tmp_path: Path, reply: str
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = f"confirm-natural-{reply.replace(' ', '-')}"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+
+    confirm = client.post(
+        "/api/dialogue-turn",
+        json={"text": reply, "session_id": session_id},
+    )
+
+    assert confirm.status_code == 200
+    payload = confirm.json()
+    assert payload["candidate_action"] == "push"
+    assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
+    assert payload["command"]["action"] == "push_object"
+    assert payload["execution_ready"] is True
+    assert "boton de ejecucion" in payload["spoken_response"].lower()
+
+
 def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
     tmp_path: Path,
 ) -> None:
@@ -2236,6 +2263,68 @@ def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:
     assert state["last_candidate_command_text"] is None
     assert state["active_task"] is None
     assert state["recent_tasks"][-1]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "reply", ["no", "mejor no", "no gracias", "cancelalo", "dejalo estar"]
+)
+def test_dialogue_turn_cancels_candidate_with_natural_no_answers(
+    tmp_path: Path, reply: str
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = f"cancel-natural-{reply.replace(' ', '-')}"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": reply, "session_id": session_id},
+    )
+
+    assert cancel.status_code == 200
+    payload = cancel.json()
+    assert payload["graph_node"] == "idle"
+    assert payload["candidate_action"] is None
+    assert payload["command"] is None
+    state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert state["last_candidate_action"] is None
+    assert state["last_candidate_command_text"] is None
+    assert state["active_task"] is None
+    assert state["recent_tasks"][-1]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "reply", ["no para", "no te muevas", "no sigas", "interrumpe la orden"]
+)
+def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
+    tmp_path: Path, reply: str
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = f"stop-priority-{reply.replace(' ', '-')}"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+
+    stop = client.post(
+        "/api/dialogue-turn",
+        json={"text": reply, "session_id": session_id},
+    )
+
+    assert stop.status_code == 200
+    payload = stop.json()
+    assert payload["graph_node"] == "task_complete"
+    assert payload["command"]["action"] == "stop"
+    assert payload["candidate_command_text"] == reply
+    state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert state["last_candidate_action"] == "stop"
+    assert state["recent_tasks"][-1]["status"] != "cancelled"
 
 
 def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(

@@ -128,6 +128,21 @@ def test_parse_para_imperative_still_stops() -> None:
     assert trailing.action == CommandAction.STOP
 
 
+def test_parse_natural_stop_phrases() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "no te muevas",
+        "no sigas",
+        "para ahora",
+        "para ya",
+        "interrumpe la orden",
+    ):
+        command = parser.parse(phrase)
+        assert command.action == CommandAction.STOP
+        assert command.target == CommandTarget.SYSTEM
+
+
 def test_parse_strips_courtesy_fillers() -> None:
     parser = RuleIntentParser()
 

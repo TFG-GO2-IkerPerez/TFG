@@ -116,11 +116,25 @@ class RuleIntentParser:
             "parar",
             "cancela",
             "aborta",
+            "interrumpe",
             "quieto",
         )
-        if any(
-            self._contains_phrase(normalized, word) for word in stop_words
-        ) or self._is_stop_para(normalized):
+        stop_phrases = (
+            "no te muevas",
+            "no sigas",
+            "para ahora",
+            "para ya",
+            "detente ahora",
+            "interrumpe la orden",
+            "interrumpe la tarea",
+            "aborta la orden",
+            "aborta la tarea",
+        )
+        if (
+            any(self._contains_phrase(normalized, word) for word in stop_words)
+            or any(self._contains_phrase(normalized, phrase) for phrase in stop_phrases)
+            or self._is_stop_para(normalized)
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,

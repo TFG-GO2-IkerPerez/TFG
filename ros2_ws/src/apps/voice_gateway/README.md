@@ -61,6 +61,12 @@ Durante una accion ocupada, las ordenes normales se rechazan con
 recorridos guiados usan `phase=awaiting_choice` para pausar en cada objetivo y
 aceptar una affordance contextual o `continue_guided_route`.
 
+Las respuestas cortas de confirmacion y cancelacion son parte del contrato de
+dialogo: `si`, `vale`, `dale`, `ok` y `de acuerdo` preparan el candidato
+pendiente; `no`, `mejor no`, `no gracias` o `cancelalo` lo descartan. Las
+frases de parada tienen prioridad y se parsean como `stop`, por ejemplo
+`no para`, `no te muevas`, `no sigas` e `interrumpe la orden`.
+
 `/api/runtime/policy` tambien fija el contrato de narracion para UI/voz: las
 acciones largas solo reciben una frase inicial de aceptacion. El exito no se
 anuncia hasta observar `action_state.phase=completed` por

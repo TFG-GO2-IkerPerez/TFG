@@ -170,7 +170,9 @@ La consola integrada permite:
   (`robot, estado`, `robot, vuelve a la zona segura`, etc.) en vez de ids
   internos como `retry_safe`;
 - confirmar o descartar por voz: `si`/`vale`/`dale` confirma el candidato,
-  `no`/`cancela` lo descarta y `repite` recupera la ultima orden;
+  `no`/`cancela` lo descarta y `repite` recupera la ultima orden; las frases con
+  parada (`no para`, `no te muevas`, `no sigas`, `interrumpe la orden`) tienen
+  prioridad sobre la cancelacion de candidato;
 - escuchar y leer la respuesta del robot (Piper local; si Piper no da audio se
   muestra texto, sin voz del navegador);
 - confirmar explicitamente la ejecucion.
@@ -205,7 +207,8 @@ Flujo basico para usuario no tecnico:
 3. confirma diciendo `si` o pulsando confirmar (descarta con `no`);
 4. observa la accion actual y su fase real (`accepted -> navigating -> completed`);
 5. usa los chips para encadenar la siguiente accion;
-6. ante cualquier duda, di `para` o pulsa la parada roja.
+6. ante cualquier duda, di `para`, `no te muevas`, `interrumpe la orden` o pulsa
+   la parada roja.
 
 Los comandos sugeridos no ejecutan directamente acciones normales: primero se
 previsualizan y solo pasan al runtime tras pulsar `Ejecutar orden confirmada`.
