@@ -46,7 +46,9 @@ servidor. La UI `/demo` se suscribe al SSE `/api/runtime/events` y libera la
 accion en curso por estado ROS real (el guard temporal queda solo como
 respaldo); si una orden normal quedo bloqueada por `runtime_busy`, se guarda
 como candidata pendiente y se reoferta al terminar, exigiendo previsualizacion
-y confirmacion de nuevo.
+y confirmacion de nuevo. El Centro de Control muestra esa reoferta en la cola
+con estado diferenciado y texto operativo: `Revisar` carga/previsualiza la frase
+pero no ejecuta ni salta el guard de SafetySupervisor.
 
 CORS del gateway: los origenes permitidos se controlan con
 `VOICE_GATEWAY_ALLOWED_ORIGINS` (por defecto solo `127.0.0.1`/`localhost` en

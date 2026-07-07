@@ -303,6 +303,39 @@ def test_operational_guide_shows_voice_help_without_direct_execution() -> None:
     assert ".mission-help-chip" in css
 
 
+def test_hri_queue_explains_busy_reoffers_without_auto_execution() -> None:
+    control_html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert 'id="queue-status"' in control_html
+    assert "function renderQueueStatus(payload, entries)" in control_js
+    assert "function queueEntryHint(entry)" in control_js
+    assert 'rejected_runtime_busy: "Ocupado"' in control_js
+    assert 'queued_after_busy: "Reoferta"' in control_js
+    assert "Cola HRI no disponible" in control_js
+    assert (
+        "pulsa Revisar para previsualizar y confirmar; nunca se ejecuta sola"
+        in control_js
+    )
+    assert "Reoferta lista: carga la frase en la consola" in control_js
+    assert "Retenida porque ROS estaba ocupado" in control_js
+    assert "Revisar reoferta sin ejecutar" in control_js
+    assert "Descartar esta reoferta sin ejecutar" in control_js
+    assert 'command.className = "queue-command";' in control_js
+    assert 'hint.className = "queue-hint";' in control_js
+    review_start = control_js.find("async function reviewQueueEntry(entry)")
+    cancel_start = control_js.find("async function cancelQueueEntry(entry)")
+    assert review_start != -1 and cancel_start != -1
+    review_body = control_js[review_start:cancel_start]
+    assert "previewTextCommand(text)" in review_body
+    assert "executeCandidate" not in review_body
+    assert "executeImmediateText" not in review_body
+    assert ".queue-status" in css
+    assert ".queue-command" in css
+    assert ".queue-hint" in css
+
+
 def test_operational_guide_shows_exact_prompt_commands() -> None:
     control_html = CONTROL_HTML.read_text(encoding="utf-8")
     control_js = CONTROL_JS.read_text(encoding="utf-8")

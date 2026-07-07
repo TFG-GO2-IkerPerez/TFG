@@ -186,7 +186,10 @@ La consola integrada permite:
 - una cola de ordenes server-side (`/api/hri/queue`): mientras hay una accion
   larga en curso, una orden normal nueva se rechaza con `409 runtime_busy` para
   no pisar la navegacion, mientras que `estado`, `para` y `emergencia` pasan
-  siempre; la orden rechazada se reoferta cuando el runtime queda libre;
+  siempre; la orden rechazada se reoferta cuando el runtime queda libre; el
+  panel muestra si el runtime sigue ocupado, si hay reofertas listas y que
+  `Revisar` solo carga/previsualiza la frase antes de exigir una nueva
+  confirmacion humana;
 - chips clicables de siguientes acciones: cargan la frase sugerida en la caja de
   texto para previsualizarla y confirmarla; la narracion usa frases cerradas
   (`robot, estado`, `robot, vuelve a la zona segura`, etc.) en vez de ids

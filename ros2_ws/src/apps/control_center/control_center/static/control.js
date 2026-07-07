@@ -100,6 +100,7 @@ const missionChecklist = document.getElementById("mission-checklist");
 const missionPrompts = document.getElementById("mission-prompts");
 const missionVoiceHelp = document.getElementById("mission-voice-help");
 const missionBlockedPrompts = document.getElementById("mission-blocked-prompts");
+const queueStatus = document.getElementById("queue-status");
 const runtimeActionValue = document.getElementById("runtime-action-value");
 const runtimePhaseValue = document.getElementById("runtime-phase-value");
 const runtimeGoalValue = document.getElementById("runtime-goal-value");
@@ -1181,8 +1182,8 @@ const QUEUE_STATE_LABELS = {
   blocked: "Bloqueada",
   canceled: "Cancelada",
   emergency_cleared: "Emergencia",
-  rejected_runtime_busy: "Rechazada",
-  queued_after_busy: "Pendiente",
+  rejected_runtime_busy: "Ocupado",
+  queued_after_busy: "Reoferta",
   previewed: "Pendiente",
   awaiting_confirmation: "Pendiente",
 };
@@ -1204,9 +1205,72 @@ function queueEntryText(entry) {
   return String(entry?.text || "").trim();
 }
 
+function queueEntryState(entry) {
+  return String(entry?.state || "");
+}
+
+function queueEntriesInState(entries, state) {
+  return entries.filter((entry) => queueEntryState(entry) === state).length;
+}
+
+function renderQueueStatus(payload, entries) {
+  if (!queueStatus) {
+    return;
+  }
+  if (!payload) {
+    queueStatus.textContent = "Cola HRI no disponible: arranca simulacion o modo Go2 seguro para recuperar reofertas.";
+    queueStatus.dataset.tone = "warn";
+    return;
+  }
+  const runtime = payload?.runtime_state || {};
+  const runtimeAvailable = runtime.available !== false;
+  const runtimeBusy = runtimeAvailable && runtime.can_accept_normal_command === false;
+  const reoffered = queueEntriesInState(entries, "queued_after_busy");
+  const rejected = queueEntriesInState(entries, "rejected_runtime_busy");
+  if (runtimeBusy) {
+    queueStatus.textContent = "Runtime ocupado: espera a que termine o usa estado, para o emergencia. Las ordenes normales no pisan la tarea activa.";
+    queueStatus.dataset.tone = "warn";
+    return;
+  }
+  if (reoffered > 0) {
+    queueStatus.textContent = `${reoffered} reoferta${reoffered === 1 ? "" : "s"} lista${reoffered === 1 ? "" : "s"}: pulsa Revisar para previsualizar y confirmar; nunca se ejecuta sola.`;
+    queueStatus.dataset.tone = "ready";
+    return;
+  }
+  if (rejected > 0) {
+    queueStatus.textContent = "Hay ordenes normales retenidas por runtime_busy; se reofertaran cuando ROS confirme estado libre.";
+    queueStatus.dataset.tone = "warn";
+    return;
+  }
+  if (!entries.length) {
+    queueStatus.textContent = "Sin ordenes pendientes. Las reofertas se revisan antes de ejecutar.";
+    queueStatus.dataset.tone = "idle";
+    return;
+  }
+  queueStatus.textContent = "Ordenes recientes registradas. Las entradas pendientes se pueden revisar o cancelar desde aqui.";
+  queueStatus.dataset.tone = "idle";
+}
+
+function queueEntryHint(entry) {
+  const state = queueEntryState(entry);
+  if (state === "queued_after_busy") {
+    return "Reoferta lista: carga la frase en la consola y exige nueva previsualizacion/confirmacion.";
+  }
+  if (state === "rejected_runtime_busy") {
+    return "Retenida porque ROS estaba ocupado; espera a completed/failed/blocked o usa estado, para o emergencia.";
+  }
+  if (state === "executing") {
+    return "En curso: se cierra solo con action_state real; usa stop o PARADA ROJA si necesitas cortar.";
+  }
+  if (state === "awaiting_confirmation" || state === "previewed") {
+    return "Pendiente de revision humana; no se envia a ROS hasta confirmar.";
+  }
+  return "";
+}
+
 function queueEntryCanReview(entry) {
   const text = queueEntryText(entry);
-  if (!text || String(entry?.state || "") === "executing") {
+  if (!text || queueEntryState(entry) === "executing") {
     return false;
   }
   if (!currentState?.gateway?.available || clientBusy || hriBusy) {
@@ -1219,6 +1283,7 @@ function queueEntryCanReview(entry) {
 
 function queueEntryReviewTitle(entry) {
   const text = queueEntryText(entry);
+  const state = queueEntryState(entry);
   if (!text) {
     return "Entrada sin texto recuperable.";
   }
@@ -1235,6 +1300,9 @@ function queueEntryReviewTitle(entry) {
   ) {
     return "Accion ROS en curso: espera o usa una orden prioritaria.";
   }
+  if (state === "queued_after_busy") {
+    return `Revisar reoferta sin ejecutar: ${text}`;
+  }
   return `Revisar sin ejecutar: ${text}`;
 }
 
@@ -1247,7 +1315,7 @@ function queueEntryCanCancel(entry) {
 }
 
 function queueEntryCancelTitle(entry) {
-  const state = String(entry?.state || "");
+  const state = queueEntryState(entry);
   if (state === "executing") {
     return "Una orden en ejecucion se detiene con stop o PARADA ROJA, no desde la cola.";
   }
@@ -1256,7 +1324,10 @@ function queueEntryCancelTitle(entry) {
       ? "Entrada cerrada: usa Limpiar para retirarla."
       : "Esta entrada no admite cancelacion desde la cola.";
   }
-  return "Cancelar esta reoferta o previsualizacion pendiente.";
+  if (state === "queued_after_busy") {
+    return "Descartar esta reoferta sin ejecutar.";
+  }
+  return "Cancelar esta previsualizacion pendiente.";
 }
 
 async function reviewQueueEntry(entry) {
@@ -1304,6 +1375,7 @@ async function refreshHriQueue() {
     const payload = await gatewayJson("/api/hri/queue");
     queueList.replaceChildren();
     const entries = (payload.entries || []).slice(0, 7);
+    renderQueueStatus(payload, entries);
     if (!entries.length) {
       const empty = document.createElement("li");
       empty.className = "queue-empty";
@@ -1319,12 +1391,22 @@ async function refreshHriQueue() {
       state.textContent = QUEUE_STATE_LABELS[String(entry.state)] || String(entry.state);
       const body = document.createElement("span");
       body.className = "queue-body";
-      body.textContent = String(entry.text || "");
+      const command = document.createElement("span");
+      command.className = "queue-command";
+      command.textContent = String(entry.text || "");
+      body.appendChild(command);
       if (entry.reason) {
         const reason = document.createElement("span");
         reason.className = "queue-reason";
         reason.textContent = String(entry.reason);
         body.appendChild(reason);
+      }
+      const hintText = queueEntryHint(entry);
+      if (hintText) {
+        const hint = document.createElement("span");
+        hint.className = "queue-hint";
+        hint.textContent = hintText;
+        body.appendChild(hint);
       }
       const actions = document.createElement("span");
       actions.className = "queue-actions";
@@ -1355,6 +1437,7 @@ async function refreshHriQueue() {
       queueList.appendChild(item);
     });
   } catch {
+    renderQueueStatus(null, []);
     /* gateway apagado: la cola se rellenara cuando vuelva */
   }
 }
