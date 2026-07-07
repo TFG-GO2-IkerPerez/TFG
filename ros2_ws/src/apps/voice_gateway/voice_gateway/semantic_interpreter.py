@@ -25,11 +25,25 @@ INVENTORY_REPORT_PHRASES = (
     "dime que objetos hay",
     "dime qué objetos hay",
     "mira alrededor",
-    "echa un vistazo",
-    "echa 1 vistazo",
-    "mira por la sala",
     "lista objetos",
     "inventario",
+)
+SCAN_COMMAND_PHRASES = (
+    "mira que hay ahi",
+    "mira que hay ahí",
+    "que tienes delante",
+    "identifica que objetos tienes delante",
+    "observa la sala",
+    "observa el laboratorio",
+    "mira toda la sala",
+    "mira por la sala",
+    "echa un vistazo",
+    "echa 1 vistazo",
+    "escanea la habitacion",
+    "escanea la habitación",
+    "escanea el laboratorio",
+    "haz un barrido",
+    "barrido 360",
 )
 CAPABILITY_HELP_PHRASES = (
     "ayuda",
@@ -48,6 +62,8 @@ CAPABILITY_HELP_PHRASES = (
     "qué puedo pedirte",
     "que hago ahora",
     "qué hago ahora",
+    "que puedo hacer",
+    "qué puedo hacer",
     "que puedo hacer ahora",
     "qué puedo hacer ahora",
     "que opciones tengo",
@@ -62,6 +78,16 @@ CAPABILITY_HELP_PHRASES = (
     "cómo te uso",
     "como funciona esto",
     "cómo funciona esto",
+    "como paro",
+    "cómo paro",
+    "como paro el robot",
+    "cómo paro el robot",
+    "como se para",
+    "cómo se para",
+    "como detengo el robot",
+    "cómo detengo el robot",
+    "como cancelo la tarea",
+    "cómo cancelo la tarea",
     "dime tus opciones",
     "tus opciones",
     "opciones",
@@ -347,20 +373,40 @@ class SemanticInterpreter:
         command = self.parser.parse(raw_text, source="semantic_interpreter")
         action = str(getattr(command.action, "value", command.action) or "unknown")
         speech = speech_aid_interpret(raw_text, rule_action=action)
+        open_speech = (
+            speech_aid_interpret(raw_text)
+            if action in {"inspect", "report_status"}
+            else speech
+        )
+        speech_action = str(getattr(speech, "action", "") or "")
+        speech_decision = getattr(speech, "decision", None)
+        open_speech_action = str(getattr(open_speech, "action", "") or "")
+        open_speech_decision = getattr(open_speech, "decision", None)
         candidate_action = action
+        candidate_speech = speech
+        candidate_parameters = dict(command.parameters or {})
         if (
             action == "unknown"
-            and getattr(speech, "decision", None) in {"execute", "confirm"}
-            and getattr(speech, "action", None)
+            and speech_decision in {"execute", "confirm"}
+            and speech_action
         ):
-            candidate_action = str(speech.action)
+            candidate_action = speech_action
+        elif (
+            open_speech_action == "explore_environment"
+            and open_speech_decision in {"execute", "confirm"}
+            and action in {"inspect", "report_status"}
+            and is_scan_command_text(raw_text)
+        ):
+            candidate_action = open_speech_action
+            candidate_speech = open_speech
+            candidate_parameters = {}
         candidate = self._candidate_from_action(
             raw_text,
             language=language,
             action=candidate_action,
             parser_action=action,
-            parameters=dict(command.parameters or {}),
-            speech=speech,
+            parameters=candidate_parameters,
+            speech=candidate_speech,
         )
         validation = validate_candidate_contract(candidate, schema or {})
         return SemanticInterpretationResult(
@@ -384,7 +430,7 @@ class SemanticInterpreter:
         demo_guidance = is_demo_guidance_text(raw_text)
         object_payload = self._object_payload(raw_text, parameters, speech)
         object_affordance_help = bool(capability_help and object_payload)
-        if inventory_report:
+        if inventory_report and not is_scan_command_text(raw_text):
             intent, requested_action = "report_inventory", "report"
             action = "report_status"
             parser_action = action
@@ -563,6 +609,11 @@ def is_inventory_report_text(text: str) -> bool:
     return any(
         normalize_text(phrase) in normalized for phrase in INVENTORY_REPORT_PHRASES
     )
+
+
+def is_scan_command_text(text: str) -> bool:
+    normalized = normalize_text(text)
+    return any(normalize_text(phrase) in normalized for phrase in SCAN_COMMAND_PHRASES)
 
 
 def is_capability_help_text(text: str) -> bool:

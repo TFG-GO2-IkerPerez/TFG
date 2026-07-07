@@ -1293,7 +1293,12 @@ def test_semantic_interpret_help_phrases_are_read_only_capability_requests(
 ) -> None:
     client = build_test_client(tmp_path)
 
-    for phrase in ("ayuda", "no se que hacer", "que puedo decirte"):
+    for phrase in (
+        "ayuda",
+        "no se que hacer",
+        "que puedo decirte",
+        "como paro el robot",
+    ):
         response = client.post("/api/semantic-interpret", json={"text": phrase})
 
         assert response.status_code == 200
@@ -1321,6 +1326,7 @@ def test_semantic_interpret_help_phrases_are_read_only_capability_requests(
     ("phrase", "object_class", "color"),
     (
         ("que puedes hacer con la botella verde", "bottle", "green"),
+        ("que puedo hacer con la pelota", "ball", None),
         ("opciones para la pelota azul", "ball", "blue"),
     ),
 )
@@ -1395,6 +1401,8 @@ def test_semantic_interpret_understands_scan_and_contact_without_execution(
             "mira que hay ahi",
             "que tienes delante",
             "identifica que objetos tienes delante",
+            "mira toda la sala",
+            "escanea la habitacion",
         )
     ]
     push = client.post(
@@ -1419,7 +1427,12 @@ def test_semantic_interpret_inventory_questions_are_read_only_reports(
 ) -> None:
     client = build_test_client(tmp_path)
 
-    for text in ("que ves ahora mismo", "mira alrededor", "dime que objetos hay"):
+    for text in (
+        "que ves ahora mismo",
+        "mira alrededor",
+        "dime que ves",
+        "dime que objetos hay",
+    ):
         response = client.post("/api/semantic-interpret", json={"text": text})
 
         assert response.status_code == 200

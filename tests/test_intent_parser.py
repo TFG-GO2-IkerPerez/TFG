@@ -136,11 +136,25 @@ def test_parse_natural_stop_phrases() -> None:
         "no sigas",
         "para ahora",
         "para ya",
+        "corta la ejecucion",
         "interrumpe la orden",
     ):
         command = parser.parse(phrase)
         assert command.action == CommandAction.STOP
         assert command.target == CommandTarget.SYSTEM
+
+
+def test_parse_natural_safe_return_phrases() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "vuelve a un sitio seguro",
+        "vuelve a sitio seguro",
+        "llevame a un sitio seguro",
+    ):
+        command = parser.parse(phrase)
+        assert command.action == CommandAction.RETURN_HOME
+        assert command.target == CommandTarget.BASE
 
 
 def test_parse_strips_courtesy_fillers() -> None:

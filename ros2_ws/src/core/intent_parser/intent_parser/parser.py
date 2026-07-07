@@ -124,6 +124,9 @@ class RuleIntentParser:
             "no sigas",
             "para ahora",
             "para ya",
+            "corta la ejecucion",
+            "corta ejecucion",
+            "corta la tarea",
             "detente ahora",
             "interrumpe la orden",
             "interrumpe la tarea",
@@ -249,7 +252,11 @@ class RuleIntentParser:
         home_phrases = (
             "vuelve a casa",
             "vuelve al origen",
+            "vuelve a un sitio seguro",
+            "vuelve a sitio seguro",
             "regresa al origen",
+            "regresa a un sitio seguro",
+            "llevame a un sitio seguro",
             "return home",
             "home",
         )

@@ -420,11 +420,17 @@ seguridad:
 - preguntas espaciales como `que tienes delante` o
   `identifica que objetos tienes delante` se normalizan a barrido/scan y ya no
   se confunden con `move_forward`;
+- ordenes imperativas de barrido como `mira toda la sala` y `escanea la
+  habitacion` se separan de preguntas de inventario como `que ves`, `mira
+  alrededor` o `dime que objetos hay`;
 - frases de foto sobre objetos con referencia espacial, por ejemplo
   `fotografia la taza roja de la izquierda`, conservan el objeto/color/referencia
   y generan candidato `take_snapshot`;
 - variantes coloquiales de aproximacion como `colocate al lado de la pelota
   azul` generan candidato `approach_object` con frase canonica reparseable;
+- ayuda operacional como `como paro el robot` queda como consulta read-only de
+  capacidades, mientras `corta la ejecucion` se normaliza a parada y `vuelve a
+  un sitio seguro` a retorno seguro;
 - las palabras direccionales de una sola palabra (`izquierda`, `derecha`,
   `adelante`, `atras`) ya no roban por fuzzy matching una intencion de objeto
   mas especifica;
