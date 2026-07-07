@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .action_catalog import build_action_context
+from .gpu_watchdog import collect_resource_snapshot
 
 
 SIMULATION_SCENARIOS = {
@@ -1938,6 +1939,9 @@ class ControlCenterSupervisor:
                 tools.append({**entry, "alive": True})
         return {"tracked": pids, "tools": tools}
 
+    def resources_snapshot(self) -> dict[str, Any]:
+        return collect_resource_snapshot(runner=self._runner)
+
     def _resolve_latest_go2_pid_file(self) -> Path | None:
         latest_path = self.repo_root / "var" / "go2_lab_safe" / "latest_path.txt"
         try:
@@ -1955,6 +1959,7 @@ class ControlCenterSupervisor:
         data["semantic_interpreter"] = self.semantic_interpreter_status()
         data["runtime_action"] = self.gateway_runtime_action_state()
         data["processes"] = self.process_snapshot()
+        data["resources"] = self.resources_snapshot()
         data["commands"] = {
             "scenarios": SIMULATION_SCENARIOS,
             "voice_backends": sorted(VOICE_BACKENDS),

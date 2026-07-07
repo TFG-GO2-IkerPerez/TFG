@@ -462,6 +462,25 @@ Validacion aplicada:
 ./scripts/validate_hri_offline_release.sh
 ```
 
+## Watchdog de recursos aplicado
+
+El Centro de Control expone observabilidad local de recursos sin introducir una
+accion correctiva automatica:
+
+- endpoint `GET /api/control/resources` con contrato
+  `tfg.control_center.resources.v1`;
+- lectura de RAM desde `/proc/meminfo`;
+- lectura de GPU por NVML si existe o `nvidia-smi` como fallback;
+- resumen de VRAM/temperatura en la cabecera del Centro de Control;
+- panel tecnico `Recursos GPU/RAM` con detalle JSON plegable;
+- politica explicita: `gpu_reset_allowed=false`,
+  `shutdown_action=terminate_owned_processes_only` y `cloud_required=false`;
+- smoke `./scripts/smoke_gpu_watchdog.sh`.
+
+Esta fase evita usar `nvidia-smi --gpu-reset` como mecanismo normal de parada.
+La recuperacion de una GPU bloqueada queda como accion manual posterior a cerrar
+procesos propios y revisar consumidores restantes.
+
 ## Siguientes fases recomendadas
 
 1. Ampliar el benchmark offline de `SemanticInterpreter` con frases largas y
@@ -477,6 +496,5 @@ Validacion aplicada:
 5. Conectar panel de evidencia del Centro con latencias ASR/percepcion,
    inventario actual y `action_state`.
 6. Evaluar Foxglove solo si mejora grabacion o depuracion sin sustituir RViz2.
-7. Mejorar limpieza de recursos con cierre ordenado de procesos y watchdog VRAM;
-   reservar `nvidia-smi --gpu-reset` para recuperacion manual de fallo, no para
-   cambios normales de modo.
+7. Usar el watchdog de recursos para avisos de saturacion y cierre ordenado de
+   procesos propios, manteniendo cualquier reset de GPU como recuperacion manual.

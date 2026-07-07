@@ -11,6 +11,7 @@ const runtimeSummary = document.getElementById("runtime-summary");
 const scenarioSummary = document.getElementById("scenario-summary");
 const displaySummary = document.getElementById("display-summary");
 const rosSummary = document.getElementById("ros-summary");
+const gpuSummary = document.getElementById("gpu-summary");
 const processSummary = document.getElementById("process-summary");
 const refreshButton = document.getElementById("refresh-button");
 const emergencyButton = document.getElementById("emergency-button");
@@ -30,6 +31,7 @@ const textCommand = document.getElementById("text-command");
 const textCommandHint = document.getElementById("text-command-hint");
 const commandResult = document.getElementById("command-result");
 const hostOutput = document.getElementById("host-output");
+const resourcesOutput = document.getElementById("resources-output");
 const processOutput = document.getElementById("process-output");
 const logsOutput = document.getElementById("logs-output");
 const testsGrid = document.getElementById("tests-grid");
@@ -43,6 +45,7 @@ const rosbagPresetSelect = document.getElementById("rosbag-preset-select");
 const rosbagLabelInput = document.getElementById("rosbag-label-input");
 const rosbagOutput = document.getElementById("rosbag-output");
 const closeToolsButton = document.getElementById("close-tools-button");
+const refreshResourcesButton = document.getElementById("refresh-resources-button");
 const refreshDiagnosticsButton = document.getElementById("refresh-diagnostics-button");
 const diagnosticsOutput = document.getElementById("diagnostics-output");
 const refreshContractsButton = document.getElementById("refresh-contracts-button");
@@ -470,6 +473,22 @@ function countActiveProcesses(processes) {
   return tracked + tools;
 }
 
+function resourcesSummary(resources) {
+  const gpu = resources?.gpu || {};
+  const devices = Array.isArray(gpu.devices) ? gpu.devices : [];
+  if (!gpu.available || devices.length === 0) {
+    return "GPU no disponible";
+  }
+  const first = devices[0] || {};
+  const used = Number.isFinite(first.memory_used_mib) ? first.memory_used_mib : null;
+  const total = Number.isFinite(first.memory_total_mib) ? first.memory_total_mib : null;
+  const temperature = Number.isFinite(first.temperature_c) ? `${first.temperature_c}C` : "temp n/d";
+  if (used !== null && total !== null && total > 0) {
+    return `${used}/${total} MiB · ${temperature}`;
+  }
+  return `${first.name || "GPU"} · ${temperature}`;
+}
+
 function setClientBusy(value, message = "") {
   clientBusy = value;
   if (message) {
@@ -491,6 +510,7 @@ function setConnectionStatus(online, error = null) {
     runtimeSummary.textContent = "Centro desconectado";
     scenarioSummary.textContent = "Sin datos";
     displaySummary.textContent = "Sin API";
+    gpuSummary.textContent = "-";
     processSummary.textContent = "-";
   }
   renderUiLocks(currentState);
@@ -1828,6 +1848,7 @@ function renderState(state) {
   scenarioSummary.textContent = state.scenario ? formatToken(state.scenario) : "Sin escenario";
   displaySummary.textContent = state.display?.available ? "GNOME listo" : "Sin display";
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
+  gpuSummary.textContent = resourcesSummary(state.resources);
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
   renderSemanticInterpreterStatus(state.semantic_interpreter || null);
@@ -1836,6 +1857,7 @@ function renderState(state) {
   refreshOperationalGuide();
   syncScenarioSelectorFromConfig(state);
   hostOutput.textContent = formatJson(state.host || {});
+  resourcesOutput.textContent = formatJson(state.resources || {});
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
   if (state.real_mode_policy) {
@@ -2110,6 +2132,17 @@ async function refreshDiagnostics() {
     diagnosticsOutput.textContent = formatJson(result);
   } catch (error) {
     diagnosticsOutput.textContent = `ERROR: ${error.message}`;
+  }
+}
+
+async function refreshResources() {
+  resourcesOutput.textContent = "Consultando GPU y RAM local...";
+  try {
+    const result = await api("/api/control/resources");
+    resourcesOutput.textContent = formatJson(result);
+    gpuSummary.textContent = resourcesSummary(result);
+  } catch (error) {
+    resourcesOutput.textContent = `ERROR: ${error.message}`;
   }
 }
 
@@ -3556,6 +3589,7 @@ startRosbagButton.addEventListener("click", startRosbag);
 stopRosbagButton.addEventListener("click", stopRosbag);
 closeToolsButton.addEventListener("click", closeTools);
 refreshDiagnosticsButton.addEventListener("click", refreshDiagnostics);
+refreshResourcesButton?.addEventListener("click", refreshResources);
 refreshContractsButton.addEventListener("click", refreshContracts);
 saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 scenarioSelect?.addEventListener("change", () => {

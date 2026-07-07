@@ -208,6 +208,10 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     async def processes() -> dict[str, Any]:
         return resolved_supervisor.process_snapshot()
 
+    @app.get("/api/control/resources")
+    async def resources() -> dict[str, Any]:
+        return resolved_supervisor.resources_snapshot()
+
     @app.post("/api/control/rosbag/start")
     async def start_rosbag(payload: RosbagStartRequest) -> dict[str, Any]:
         try:

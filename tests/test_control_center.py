@@ -998,12 +998,30 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/api/control/start-simulation" in paths
     assert "/api/control/start-real-safe" in paths
     assert "/api/control/runtime-config" in paths
+    assert "/api/control/resources" in paths
     assert "/api/control/rosbag/start" in paths
     assert "/api/control/contracts" in paths
     assert "/api/control/evidence/export" in paths
     assert (
         supervisor.state()["commands"]["tools"]["rviz_sim"]["requires_display"] is True
     )
+
+
+def test_control_center_resources_endpoint_is_observability_only(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    app = create_app(supervisor)
+    client = TestClient(app)
+
+    response = client.get("/api/control/resources")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema"] == "tfg.control_center.resources.v1"
+    assert payload["policy"]["gpu_reset_allowed"] is False
+    assert payload["policy"]["shutdown_action"] == "terminate_owned_processes_only"
+    assert payload["policy"]["cloud_required"] is False
 
 
 def test_control_center_serves_only_safe_evidence_files(tmp_path: Path) -> None:
@@ -1109,6 +1127,17 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
     assert "execute_motion" in semantic["backend_contract"]["forbidden_capabilities"]
 
 
+def test_state_exposes_resource_snapshot(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    state = supervisor.state()
+
+    assert state["resources"]["schema"] == "tfg.control_center.resources.v1"
+    assert state["resources"]["policy"]["gpu_reset_allowed"] is False
+    assert "ram" in state["resources"]
+    assert "gpu" in state["resources"]
+
+
 def test_ui_locks_block_normal_hri_when_runtime_is_busy(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     state = {
@@ -1154,8 +1183,11 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="semantic-candidate-object-value"' in html
     assert 'id="semantic-candidate-risk-value"' in html
     assert 'id="semantic-candidate-validation-value"' in html
+    assert 'id="gpu-summary"' in html
+    assert 'id="resources-output"' in html
     assert 'id="hri-alternatives-panel"' in html
     assert 'id="hri-alternatives-list"' in html
+    assert "/api/control/resources" in js
     assert "/api/runtime/events" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js

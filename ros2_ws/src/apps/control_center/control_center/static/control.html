@@ -43,6 +43,10 @@
             <strong id="ros-summary">Dominio 42</strong>
           </article>
           <article>
+            <span>GPU</span>
+            <strong id="gpu-summary">Sin datos</strong>
+          </article>
+          <article>
             <span>Procesos</span>
             <strong id="process-summary">0 activos</strong>
           </article>
@@ -595,6 +599,16 @@
           <section class="panel">
             <h3>Host</h3>
             <pre id="host-output" class="output-box">Cargando host.</pre>
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>Recursos GPU/RAM</h3>
+                <span>Observabilidad local. No ejecuta reset de GPU ni acciones correctivas automaticas.</span>
+              </div>
+              <button id="refresh-resources-button" class="button secondary small" type="button">Actualizar recursos</button>
+            </div>
+            <pre id="resources-output" class="output-box">Cargando recursos.</pre>
           </section>
           <section class="panel">
             <h3>Procesos</h3>
