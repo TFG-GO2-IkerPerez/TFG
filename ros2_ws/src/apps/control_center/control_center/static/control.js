@@ -98,6 +98,7 @@ const missionPrimaryButton = document.getElementById("mission-primary-button");
 const missionPrimaryDetail = document.getElementById("mission-primary-detail");
 const missionChecklist = document.getElementById("mission-checklist");
 const missionPrompts = document.getElementById("mission-prompts");
+const missionBlockedPrompts = document.getElementById("mission-blocked-prompts");
 const runtimeActionValue = document.getElementById("runtime-action-value");
 const runtimePhaseValue = document.getElementById("runtime-phase-value");
 const runtimeGoalValue = document.getElementById("runtime-goal-value");
@@ -950,6 +951,39 @@ function checklistTone(status) {
   return "warn";
 }
 
+function renderBlockedVoicePrompts(blockedPrompts) {
+  if (!missionBlockedPrompts) {
+    return;
+  }
+  missionBlockedPrompts.replaceChildren();
+  const items = Array.isArray(blockedPrompts) ? blockedPrompts.slice(0, 6) : [];
+  missionBlockedPrompts.hidden = items.length === 0;
+  if (items.length === 0) {
+    return;
+  }
+  const title = document.createElement("strong");
+  title.className = "mission-blocked-title";
+  title.textContent = "Reconocido pero bloqueado";
+  missionBlockedPrompts.appendChild(title);
+  items.forEach((prompt) => {
+    const item = document.createElement("span");
+    item.className = "mission-blocked-prompt";
+    item.setAttribute("role", "note");
+    const label = document.createElement("strong");
+    label.className = "mission-blocked-label";
+    label.textContent = prompt.label || prompt.command || "Bloqueado";
+    const command = document.createElement("small");
+    command.className = "mission-blocked-command";
+    command.textContent = prompt.command || "";
+    const reason = document.createElement("small");
+    reason.className = "mission-blocked-reason";
+    reason.textContent = prompt.reason || prompt.detail || "Bloqueado por politica de seguridad.";
+    item.title = reason.textContent;
+    item.append(label, command, reason);
+    missionBlockedPrompts.appendChild(item);
+  });
+}
+
 function renderOperationalGuide(payload) {
   currentOperationalGuide = payload || null;
   renderSemanticInterpreterStatus(payload?.semantic_interpreter || currentState?.semantic_interpreter || null);
@@ -965,6 +999,7 @@ function renderOperationalGuide(payload) {
     }
     missionChecklist.textContent = "";
     missionPrompts.textContent = "";
+    renderBlockedVoicePrompts([]);
     return;
   }
   missionGuideStage.textContent = payload.title || formatToken(payload.stage);
@@ -1008,6 +1043,7 @@ function renderOperationalGuide(payload) {
     button.addEventListener("click", () => runGuidePrompt(prompt));
     missionPrompts.appendChild(button);
   });
+  renderBlockedVoicePrompts(payload.blocked_voice_prompts || []);
   const primary = payload.primary_action;
   if (primary) {
     missionPrimaryButton.textContent = primary.label || "Preparar";

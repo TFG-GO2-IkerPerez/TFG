@@ -256,6 +256,26 @@ def test_operational_guide_prompt_cards_show_safety_detail() -> None:
     assert ".mission-prompt-detail" in css
 
 
+def test_operational_guide_shows_blocked_voice_prompts_as_notes() -> None:
+    control_html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert 'id="mission-blocked-prompts"' in control_html
+    assert 'aria-label="Frases reconocidas pero bloqueadas"' in control_html
+    assert "blocked_voice_prompts" in control_js
+    assert "function renderBlockedVoicePrompts(blockedPrompts)" in control_js
+    start = control_js.find("function renderBlockedVoicePrompts(blockedPrompts)")
+    end = control_js.find("function renderOperationalGuide(payload)", start)
+    assert start != -1 and end != -1
+    body = control_js[start:end]
+    assert 'document.createElement("span")' in body
+    assert 'item.setAttribute("role", "note")' in body
+    assert "addEventListener" not in body
+    assert "runGuidePrompt" not in body
+    assert ".mission-blocked-prompt" in css
+
+
 def test_operational_guide_shows_exact_prompt_commands() -> None:
     control_html = CONTROL_HTML.read_text(encoding="utf-8")
     control_js = CONTROL_JS.read_text(encoding="utf-8")

@@ -2106,6 +2106,43 @@ class ControlCenterSupervisor:
             prompts.append(prompt)
         return prompts
 
+    def _blocked_guide_prompts_from_cheatsheet(
+        self, cheatsheet: dict[str, Any], *, mode: str
+    ) -> list[dict[str, Any]]:
+        if not cheatsheet.get("available") or not mode.startswith("HARDWARE"):
+            return []
+        entries = cheatsheet.get("hardware_recognized_but_blocked", [])
+        if not isinstance(entries, list):
+            return []
+
+        prompts: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            phrase = str(entry.get("phrase") or "").strip()
+            if not phrase or phrase in seen:
+                continue
+            seen.add(phrase)
+            intent = str(entry.get("intent") or entry.get("expected") or "blocked")
+            reason = str(
+                entry.get("reason")
+                or entry.get("effect")
+                or "bloqueado por modo seguro"
+            ).strip()
+            prompt = self._guide_prompt(
+                self._guide_prompt_label_from_phrase(phrase),
+                phrase,
+                intent=intent,
+                mode="blocked",
+            )
+            prompt["source"] = "lab_voice_cheatsheet"
+            prompt["blocked"] = True
+            prompt["detail"] = reason
+            prompt["reason"] = reason
+            prompts.append(prompt)
+        return prompts
+
     @staticmethod
     def _select_guide_prompts(
         prompts: list[dict[str, Any]], *, limit: int = 6
@@ -2547,6 +2584,12 @@ class ControlCenterSupervisor:
                     *prompts,
                     *self._guide_prompts_from_cheatsheet(voice_cheatsheet, mode=mode),
                 ]
+            ),
+            "blocked_voice_prompts": self._select_guide_prompts(
+                self._blocked_guide_prompts_from_cheatsheet(
+                    voice_cheatsheet,
+                    mode=mode,
+                )
             ),
             "checklist": checklist,
             "guardrails": guardrails,

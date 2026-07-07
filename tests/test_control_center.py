@@ -292,6 +292,12 @@ def test_operational_guide_real_safe_uses_lab_voice_cheatsheet(
     assert prompts["robot, saca una foto"]["source"] == "lab_voice_cheatsheet"
     assert prompts["robot, saca una foto"]["mode"] == "preview"
     assert prompts["robot, saca una foto"]["detail"] == "observabilidad sin movimiento"
+    blocked = {item["command"]: item for item in guide["blocked_voice_prompts"]}
+    assert set(blocked) == {"robot, avanza 20 centimetros"}
+    assert blocked["robot, avanza 20 centimetros"]["blocked"] is True
+    assert blocked["robot, avanza 20 centimetros"]["source"] == "lab_voice_cheatsheet"
+    assert blocked["robot, avanza 20 centimetros"]["reason"] == "bloqueado"
+    assert blocked["robot, avanza 20 centimetros"]["mode"] == "blocked"
 
 
 def test_operational_guide_runtime_busy_only_priority_commands(

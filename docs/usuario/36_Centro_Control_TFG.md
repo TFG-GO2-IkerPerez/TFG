@@ -183,6 +183,9 @@ La consola integrada permite:
   confirmable, sin ejecutarla directamente; las frases con parada (`no para`,
   `no te muevas`, `no sigas`, `interrumpe la orden`) tienen prioridad sobre la
   cancelacion de candidato;
+- ver, en modo robot real seguro, frases que el HRI reconoce pero mantiene
+  bloqueadas con su motivo; aparecen como avisos no operativos y no como
+  botones ejecutables;
 - escuchar y leer la respuesta del robot (Piper local; si Piper no da audio se
   muestra texto, sin voz del navegador);
 - confirmar explicitamente la ejecucion.
