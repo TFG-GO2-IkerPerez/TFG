@@ -827,8 +827,10 @@ function canRunGuidePrompt(prompt) {
 
 function guideButtonTitle(prompt) {
   const actionLabel = guideActionModeLabel(prompt);
+  const detail = String(prompt?.detail || "").trim();
+  const suffix = detail ? ` Detalle: ${detail}` : "";
   if (prompt.mode === "load") {
-    return `${actionLabel}: cargar frase para usarla al arrancar el gateway.`;
+    return `${actionLabel}: cargar frase para usarla al arrancar el gateway.${suffix}`;
   }
   if (!currentState?.gateway?.available) {
     return "Gateway HRI parado: lanza simulacion o modo Go2 seguro.";
@@ -841,7 +843,7 @@ function guideButtonTitle(prompt) {
   if ((isRuntimeBusy(actionState) || isRuntimeEmergency(actionState)) && !priority) {
     return "Accion ROS en curso: solo estado, stop o interrupcion.";
   }
-  return `${actionLabel}: ${prompt.command || ""}`;
+  return `${actionLabel}: ${prompt.command || ""}.${suffix}`;
 }
 
 function guideActionModeLabel(prompt) {
@@ -994,9 +996,15 @@ function renderOperationalGuide(payload) {
     const mode = document.createElement("small");
     mode.className = "mission-prompt-mode";
     mode.textContent = guideActionModeLabel(prompt);
+    const detail = document.createElement("small");
+    detail.className = "mission-prompt-detail";
+    detail.textContent = prompt.detail || "";
     button.title = guideButtonTitle(prompt);
     button.disabled = !canRunGuidePrompt(prompt);
     button.append(label, command, mode);
+    if (prompt.detail) {
+      button.appendChild(detail);
+    }
     button.addEventListener("click", () => runGuidePrompt(prompt));
     missionPrompts.appendChild(button);
   });

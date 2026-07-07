@@ -1174,13 +1174,21 @@ input::placeholder {
 }
 
 .mission-prompt-command,
-.mission-prompt-mode {
+.mission-prompt-mode,
+.mission-prompt-detail {
   color: var(--muted-2);
   font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 650;
   line-height: 1.2;
   overflow-wrap: anywhere;
+}
+
+.mission-prompt-detail {
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 0.72rem;
+  font-weight: 600;
 }
 
 .mission-prompt-mode {

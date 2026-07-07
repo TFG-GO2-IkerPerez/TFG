@@ -113,8 +113,9 @@ sugerencias, `estado` y `robot para` se mantienen visibles antes que acciones
 de demostracion.
 
 Cada tarjeta de esa guia muestra la etiqueta humana, la frase exacta que se va
-a preparar/enviar y el modo de accion (`Preparar texto`, `Preguntar`,
-`Previsualizar` o `Enviar ahora`). Asi el usuario no tiene que adivinar que
+a preparar/enviar, el modo de accion (`Preparar texto`, `Preguntar`,
+`Previsualizar` o `Enviar ahora`) y, cuando viene del cheatsheet, el efecto o
+motivo de seguridad de la frase. Asi el usuario no tiene que adivinar que
 decirle al robot ni depender de tooltips ocultos.
 
 Los botones de esa guia no publican ROS ni saltan el gateway. Las ordenes

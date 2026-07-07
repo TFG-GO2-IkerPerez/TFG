@@ -245,6 +245,17 @@ def test_operational_guide_dialogue_prompts_use_dialogue_preview() -> None:
     assert "await previewTextCommand(command);" in control_js
 
 
+def test_operational_guide_prompt_cards_show_safety_detail() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert 'const detail = String(prompt?.detail || "").trim();' in control_js
+    assert "mission-prompt-detail" in control_js
+    assert 'detail.textContent = prompt.detail || "";' in control_js
+    assert "button.appendChild(detail)" in control_js
+    assert ".mission-prompt-detail" in css
+
+
 def test_operational_guide_shows_exact_prompt_commands() -> None:
     control_html = CONTROL_HTML.read_text(encoding="utf-8")
     control_js = CONTROL_JS.read_text(encoding="utf-8")

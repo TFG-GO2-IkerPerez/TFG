@@ -291,6 +291,7 @@ def test_operational_guide_real_safe_uses_lab_voice_cheatsheet(
     assert "robot, avanza 20 centimetros" not in commands
     assert prompts["robot, saca una foto"]["source"] == "lab_voice_cheatsheet"
     assert prompts["robot, saca una foto"]["mode"] == "preview"
+    assert prompts["robot, saca una foto"]["detail"] == "observabilidad sin movimiento"
 
 
 def test_operational_guide_runtime_busy_only_priority_commands(
