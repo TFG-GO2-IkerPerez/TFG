@@ -1,5 +1,5 @@
 {
-  "version": "2026.07.non-expert-utterance-corpus-v4",
+  "version": "2026.07.non-expert-utterance-corpus-v5",
   "purpose": "Offline acceptance corpus for natural laboratory-user phrasing. It evaluates the deterministic dialogue graph, not an external model.",
   "minimum_pass_rate": 1.0,
   "scenarios": [
@@ -287,7 +287,11 @@
             "object_class": "charging_station",
             "candidate_action": "go",
             "command.action": "go_to_charging_station",
-            "safety.requires_confirmation": true
+            "safety.requires_confirmation": true,
+            "semantic_interpreter.candidate.intent": "go_to_charging_station",
+            "semantic_interpreter.candidate.requested_action": "go_to_charging_station",
+            "semantic_interpreter.candidate.requires_confirmation": true,
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, ve a cargar"
           }
         }
       ]
@@ -303,7 +307,11 @@
             "object_class": "safe_zone",
             "candidate_action": "go",
             "command.action": "go_to_pose",
-            "safety.requires_confirmation": true
+            "safety.requires_confirmation": true,
+            "semantic_interpreter.candidate.intent": "go_to_known_place",
+            "semantic_interpreter.candidate.requested_action": "go_to_pose",
+            "semantic_interpreter.candidate.requires_confirmation": true,
+            "semantic_interpreter.candidate.reparse_hint.requires_reparse": false
           }
         }
       ]

@@ -42,5 +42,11 @@ soportada hasta que:
 4. tiene regresión en corpus o playbook;
 5. no habilita movimiento real por defecto.
 
+El informe incluye `expectation_summary`: total de expectativas comprobadas,
+expectativas superadas y desglose por prefijo (`command`, `safety`,
+`semantic_interpreter`, etc.). El prefijo `semantic_interpreter` permite
+confirmar que la capa de comprension no actuante tambien entiende las frases
+coloquiales cubiertas, no solo que el grafo cierre el dialogo.
+
 Esta evaluacion mide robustez determinista dentro del alcance declarado. No
 pretende resolver lenguaje abierto ilimitado.
