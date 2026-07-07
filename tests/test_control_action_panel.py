@@ -296,6 +296,7 @@ def test_runtime_suggested_next_actions_are_resolved_safely() -> None:
 
     assert "const HRI_SUGGESTION_ACTIONS" in control_js
     assert "function resolveRuntimeSuggestion" in control_js
+    assert "function formatNextActionForSpeech" in control_js
     for suggestion_id in (
         "new_task",
         "retry_safe",
@@ -316,7 +317,22 @@ def test_runtime_suggested_next_actions_are_resolved_safely() -> None:
         'chip.title = suggestion.phrase || "Sugerencia informativa del runtime";'
         in control_js
     )
+    assert ".map((item) => formatNextActionForSpeech(item))" in control_js
+    assert "suggestion.phrase" in control_js
+    assert "`opcion ${suggestion.label}`" in control_js
     assert "HRI_SUGGESTION_PHRASES" not in control_js
+
+
+def test_runtime_state_from_control_state_prefers_fresh_sse_events() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert "function runtimeStateUpdatedMs(state)" in control_js
+    assert "const polledState = state?.runtime_action?.state || null;" in control_js
+    assert "const liveState = runtimeActionState || null;" in control_js
+    assert "runtimeStateUpdatedMs(polledState)" in control_js
+    assert "runtimeStateUpdatedMs(liveState)" in control_js
+    assert "liveUpdated >= polledUpdated" in control_js
+    assert "return polledState || liveState || {};" in control_js
 
 
 def test_discovery_graph_requires_scan_then_uses_detected_instances() -> None:

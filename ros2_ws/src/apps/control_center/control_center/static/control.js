@@ -311,8 +311,23 @@ function simulationReadyMessage(scenario) {
   return messages[key] || `Sistema preparado en ${formatToken(key || "escenario actual")}. Puedes pedirme una tarea, consultar mis capacidades o iniciar una ruta guiada. ¿Que quieres hacer?`;
 }
 
+function runtimeStateUpdatedMs(state) {
+  const parsed = Date.parse(String(state?.updated_at || ""));
+  return Number.isFinite(parsed) ? parsed : -1;
+}
+
 function runtimeStateFromControlState(state) {
-  return state?.runtime_action?.state || runtimeActionState || {};
+  const polledState = state?.runtime_action?.state || null;
+  const liveState = runtimeActionState || null;
+  if (polledState && liveState) {
+    const polledUpdated = runtimeStateUpdatedMs(polledState);
+    const liveUpdated = runtimeStateUpdatedMs(liveState);
+    if (liveUpdated >= 0 && (polledUpdated < 0 || liveUpdated >= polledUpdated)) {
+      return liveState;
+    }
+    return polledState;
+  }
+  return polledState || liveState || {};
 }
 
 function isRuntimeBusy(state = runtimeStateFromControlState(currentState)) {
@@ -469,7 +484,10 @@ function formatNextActions(actions) {
   if (!Array.isArray(actions) || actions.length === 0) {
     return "-";
   }
-  return actions.map((item) => formatToken(item)).join(", ");
+  const spoken = actions
+    .map((item) => formatNextActionForSpeech(item))
+    .filter(Boolean);
+  return spoken.length ? spoken.join(", ") : "-";
 }
 
 function buildRuntimeSpokenResponse(state) {
@@ -602,6 +620,22 @@ function resolveRuntimeSuggestion(raw) {
     phrase: "",
     clickable: false,
   };
+}
+
+function formatNextActionForSpeech(raw) {
+  const suggestion = resolveRuntimeSuggestion(raw);
+  if (!suggestion) {
+    return "";
+  }
+  if (suggestion.phrase) {
+    return suggestion.phrase;
+  }
+  if (suggestion.label) {
+    return suggestion.clickable
+      ? suggestion.label
+      : `opcion ${suggestion.label}`;
+  }
+  return formatToken(suggestion.id);
 }
 
 function cleanPerceptionLabel(value) {
