@@ -1,5 +1,5 @@
 {
-  "version": "2026.07.non-expert-utterance-corpus-v5",
+  "version": "2026.07.non-expert-utterance-corpus-v6",
   "purpose": "Offline acceptance corpus for natural laboratory-user phrasing. It evaluates the deterministic dialogue graph, not an external model.",
   "minimum_pass_rate": 1.0,
   "scenarios": [
@@ -261,6 +261,39 @@
       ]
     },
     {
+      "id": "inventory_localized_objects_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que objetos tienes localizados",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "report_inventory",
+            "semantic_interpreter.candidate.requested_action": "report",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, estado"
+          }
+        },
+        {
+          "text": "dime el inventario",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "report_inventory",
+            "semantic_interpreter.candidate.requested_action": "report",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, estado"
+          }
+        }
+      ]
+    },
+    {
       "id": "unknown_object_contact_is_blocked",
       "category": "object_safety",
       "profile": "SIMULATION",
@@ -272,6 +305,39 @@
             "candidate_action": "push",
             "blocked": true,
             "command": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "natural_scan_entrypoints_are_confirmed_motion",
+      "category": "navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "haz un escaneo",
+          "expect": {
+            "graph_node": "navigation_confirm",
+            "formal_state": "confirming_action",
+            "candidate_action": "explore_environment",
+            "blocked": false,
+            "command.action": "explore_environment",
+            "semantic_interpreter.candidate.intent": "scan_environment",
+            "semantic_interpreter.candidate.requested_action": "scan",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, explora el laboratorio"
+          }
+        },
+        {
+          "text": "revisa que hay en la sala",
+          "expect": {
+            "graph_node": "navigation_confirm",
+            "formal_state": "confirming_action",
+            "candidate_action": "explore_environment",
+            "blocked": false,
+            "command.action": "explore_environment",
+            "semantic_interpreter.candidate.intent": "scan_environment",
+            "semantic_interpreter.candidate.requested_action": "scan",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, explora el laboratorio"
           }
         }
       ]

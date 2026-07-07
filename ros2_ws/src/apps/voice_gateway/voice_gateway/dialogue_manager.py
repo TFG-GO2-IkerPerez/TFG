@@ -376,6 +376,20 @@ class DialogueManager:
                 )
             )
 
+        if self._is_explicit_scan_request(normalized):
+            return finish(
+                self._build_existing_command_turn(
+                    session,
+                    previous_graph_node,
+                    "robot, explora el laboratorio",
+                    spoken_response=(
+                        "Preparare un barrido del laboratorio. Primero lo dejo como "
+                        "accion candidata para que puedas confirmar antes de mover."
+                    ),
+                    graph_node="navigation_confirm",
+                )
+            )
+
         if self._is_inventory_request(normalized):
             return finish(
                 self._build_inventory_summary_turn(session, previous_graph_node)
@@ -3371,12 +3385,30 @@ class DialogueManager:
                 "que has detectado",
                 "dime que ves",
                 "dime que objetos hay",
+                "que objetos tienes localizados",
+                "dime el inventario",
                 "mira alrededor",
                 "echa un vistazo",
                 "echa 1 vistazo",
                 "mira por la sala",
                 "lista objetos",
                 "inventario",
+            )
+        )
+
+    def _is_explicit_scan_request(self, normalized: str) -> bool:
+        return any(
+            self._contains_phrase(normalized, phrase)
+            for phrase in (
+                "haz un escaneo",
+                "inicia el escaneo",
+                "haz un barrido",
+                "barrido 360",
+                "mira toda la sala",
+                "mira toda la habitacion",
+                "revisa que hay en la sala",
+                "escanea la habitacion",
+                "escanea el laboratorio",
             )
         )
 

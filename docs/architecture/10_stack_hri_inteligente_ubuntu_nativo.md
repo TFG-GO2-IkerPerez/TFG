@@ -423,6 +423,12 @@ seguridad:
 - ordenes imperativas de barrido como `mira toda la sala` y `escanea la
   habitacion` se separan de preguntas de inventario como `que ves`, `mira
   alrededor` o `dime que objetos hay`;
+- ordenes naturales adicionales como `haz un escaneo`, `inicia el escaneo` y
+  `revisa que hay en la sala` se enrutan a `explore_environment` como accion
+  candidata confirmable, no como ejecucion libre;
+- preguntas de estado perceptivo como `que objetos tienes localizados` y `dime
+  el inventario` quedan como `perception_inventory_report` read-only y no
+  generan `command`;
 - frases de foto sobre objetos con referencia espacial, por ejemplo
   `fotografia la taza roja de la izquierda`, conservan el objeto/color/referencia
   y generan candidato `take_snapshot`;
@@ -445,7 +451,12 @@ Validacion aplicada:
 .venv/bin/python -m pytest -q tests/test_speech_aid.py \
   tests/test_voice_gateway_api.py::test_semantic_interpret_normalizes_natural_lab_object_phrases \
   tests/test_voice_gateway_api.py::test_semantic_interpret_understands_scan_and_contact_without_execution \
+  tests/test_voice_gateway_api.py::test_semantic_interpret_inventory_questions_are_read_only_reports \
+  tests/test_hri_utterance_eval.py \
   tests/test_voice_gateway_api.py::test_semantic_interpreter_candidate_schema_is_non_executing_boundary
+.venv/bin/python tools/benchmark_semantic_interpreters.py --backend rules \
+  --output var/tmp/semantic-benchmark-current.json
+./scripts/smoke_hri_utterance_eval.sh
 .venv/bin/python -m pytest -q
 ./scripts/smoke_semantic_interpreter_contract.sh
 ./scripts/validate_hri_offline_release.sh

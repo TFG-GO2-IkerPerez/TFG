@@ -1402,6 +1402,10 @@ def test_semantic_interpret_understands_scan_and_contact_without_execution(
             "que tienes delante",
             "identifica que objetos tienes delante",
             "mira toda la sala",
+            "mira toda la habitacion",
+            "revisa que hay en la sala",
+            "haz un escaneo",
+            "inicia el escaneo",
             "escanea la habitacion",
         )
     ]
@@ -1432,6 +1436,8 @@ def test_semantic_interpret_inventory_questions_are_read_only_reports(
         "mira alrededor",
         "dime que ves",
         "dime que objetos hay",
+        "que objetos tienes localizados",
+        "dime el inventario",
     ):
         response = client.post("/api/semantic-interpret", json={"text": text})
 

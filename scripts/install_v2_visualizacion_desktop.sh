@@ -103,7 +103,7 @@ EOF
 
 write_script "00-centro-control.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[FAIL] El Centro de Control se cerro con codigo $status. Revisa var/control_center/launcher/control_center_latest.log"; else echo "[INFO] El Centro de Control se ha cerrado. La pagina abierta ya no podra consultar la API hasta relanzar este icono."; fi; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[FAIL] El Centro de Control termino con codigo $status. Revisa var/control_center/launcher/control_center_latest.log"; else echo "[INFO] El lanzador del Centro de Control ha terminado correctamente."; echo "[INFO] Si la pagina no responde, relanza este icono o revisa var/control_center/launcher/control_center_latest.log"; fi; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
 
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'

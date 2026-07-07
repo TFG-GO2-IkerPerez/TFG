@@ -368,8 +368,13 @@ class RuleIntentParser:
             "que hay ahi",
             "que hay delante",
             "que hay enfrente",
+            "haz un escaneo",
+            "inicia el escaneo",
             "haz un barrido",
             "barrido 360",
+            "mira toda la habitacion",
+            "mira toda la sala",
+            "revisa que hay en la sala",
             "escanea",
             "reconoce objetos",
         )

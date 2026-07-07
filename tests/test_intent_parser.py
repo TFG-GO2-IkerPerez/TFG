@@ -230,7 +230,15 @@ def test_parse_guided_routes_and_continuation() -> None:
 def test_parse_natural_scan_requests_as_environment_exploration() -> None:
     parser = RuleIntentParser()
 
-    for text in ("mira que hay ahi", "haz un barrido 360", "escanea"):
+    for text in (
+        "mira que hay ahi",
+        "haz un barrido 360",
+        "haz un escaneo",
+        "inicia el escaneo",
+        "mira toda la habitacion",
+        "revisa que hay en la sala",
+        "escanea",
+    ):
         command = parser.parse(text)
         assert command.action == CommandAction.EXPLORE_ENVIRONMENT, text
         assert command.parameters["route_name"] == "exploration"

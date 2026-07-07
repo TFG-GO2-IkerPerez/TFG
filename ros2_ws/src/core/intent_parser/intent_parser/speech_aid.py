@@ -287,7 +287,12 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "identifica objetos",
         "detecta objetos",
         "mira toda la sala",
+        "mira toda la habitacion",
         "mira alrededor",
+        "revisa que hay en la sala",
+        "revisa hay en la sala",
+        "haz un escaneo",
+        "inicia el escaneo",
         "escanea la habitacion",
         "escanea el laboratorio",
         "reconoce el entorno",
@@ -643,18 +648,29 @@ def _object_approach_hint(normalized: str) -> bool:
 
 def score_intents(normalized: str) -> list[tuple[str, float]]:
     tokens = normalized.split()
-    scored = [
-        (action, max(_phrase_score(p, normalized, tokens) for p in phrases))
-        for action, phrases in INTENT_SYNONYMS.items()
-    ]
+    scored_with_specificity: list[tuple[str, float, int]] = []
+    for action, phrases in INTENT_SYNONYMS.items():
+        phrase_scores = [
+            (_phrase_score(phrase, normalized, tokens), len(phrase.split()))
+            for phrase in phrases
+        ]
+        score, specificity = max(phrase_scores, key=lambda item: (item[0], item[1]))
+        scored_with_specificity.append((action, score, specificity))
     stop_score = _stop_command_score(tokens)
     if stop_score > 0.0:
-        scored = [
-            (action, max(score, stop_score) if action == "stop" else score)
-            for action, score in scored
+        scored_with_specificity = [
+            (
+                (action, max(score, stop_score), max(specificity, 1))
+                if action == "stop"
+                else (action, score, specificity)
+            )
+            for action, score, specificity in scored_with_specificity
         ]
-    scored.sort(key=lambda item: (item[1], item[0]), reverse=True)
-    return scored
+    scored_with_specificity.sort(
+        key=lambda item: (item[1], item[2], item[0]),
+        reverse=True,
+    )
+    return [(action, score) for action, score, _ in scored_with_specificity]
 
 
 def extract_target(normalized: str) -> tuple[str | None, str | None, str | None]:
