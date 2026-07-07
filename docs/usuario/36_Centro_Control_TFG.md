@@ -181,6 +181,8 @@ La consola integrada permite:
   clic envia; ya no hay que mantener pulsado;
 - cortar la voz activa del robot al empezar a grabar una nueva orden (half-duplex);
 - ver el texto reconocido antes de ejecutar;
+- ver bajo la caja de texto si la frase es consulta, orden prioritaria, orden
+  normal o una orden normal que debe esperar porque ROS esta ocupado;
 - ver intencion, seguridad y candidato ROS;
 - ver accion actual, fase real, destino y siguientes opciones;
 - una cola de ordenes server-side (`/api/hri/queue`): mientras hay una accion

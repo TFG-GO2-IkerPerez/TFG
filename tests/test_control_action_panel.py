@@ -292,7 +292,7 @@ def test_operational_guide_shows_voice_help_without_direct_execution() -> None:
     assert load_start != -1 and render_start != -1 and guide_start != -1
     load_body = control_js[load_start:render_start]
     render_body = control_js[render_start:guide_start]
-    assert "textCommand.value = phrase;" in load_body
+    assert "setTextCommandValue(phrase);" in load_body
     assert "previewTextCommand" not in load_body
     assert "executeImmediateText" not in load_body
     assert "runGuidePrompt" not in load_body
@@ -334,6 +334,36 @@ def test_hri_queue_explains_busy_reoffers_without_auto_execution() -> None:
     assert ".queue-status" in css
     assert ".queue-command" in css
     assert ".queue-hint" in css
+
+
+def test_text_command_hint_guides_busy_and_priority_input() -> None:
+    control_html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert 'id="text-command-hint"' in control_html
+    assert "function renderTextCommandHint" in control_js
+    assert "function setTextCommandValue" in control_js
+    assert (
+        "Orden prioritaria: puede enviarse aunque haya una accion ROS en curso."
+        in control_js
+    )
+    assert (
+        "Orden normal: puedes previsualizarla, pero ejecutar exige esperar"
+        in control_js
+    )
+    assert (
+        "Pregunta de ayuda/contexto: se consulta el dialogo y no se envia una accion ROS."
+        in control_js
+    )
+    assert "Gateway HRI parado" in control_js
+    assert "renderTextCommandHint();" in control_js
+    assert 'textCommand?.addEventListener("input"' in control_js
+    assert "setTextCommandValue(command)" in control_js
+    assert "setTextCommandValue(text)" in control_js
+    assert ".command-hint" in css
+    assert '.command-hint[data-tone="warn"]' in css
+    assert '.command-hint[data-tone="ready"]' in css
 
 
 def test_operational_guide_shows_exact_prompt_commands() -> None:

@@ -1372,7 +1372,33 @@ input::placeholder {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
+}
+
+.command-hint {
+  margin: 0 0 12px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.command-hint[data-tone="warn"] {
+  border-color: rgba(var(--warn-rgb), 0.42);
+  color: var(--warn);
+}
+
+.command-hint[data-tone="ready"] {
+  border-color: rgba(var(--ok-rgb), 0.42);
+  color: var(--ok);
+}
+
+.command-hint[data-tone="info"] {
+  border-color: rgba(var(--primary-rgb), 0.34);
+  color: var(--accent);
 }
 
 .hri-console {

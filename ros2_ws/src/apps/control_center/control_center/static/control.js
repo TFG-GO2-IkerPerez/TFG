@@ -27,6 +27,7 @@ const realVisualizersCheck = document.getElementById("real-visualizers-check");
 const realPreflightCheck = document.getElementById("real-preflight-check");
 const textCommandForm = document.getElementById("text-command-form");
 const textCommand = document.getElementById("text-command");
+const textCommandHint = document.getElementById("text-command-hint");
 const commandResult = document.getElementById("command-result");
 const hostOutput = document.getElementById("host-output");
 const processOutput = document.getElementById("process-output");
@@ -402,6 +403,55 @@ function isPriorityAction(action = "") {
   return priorityActions.has(String(action || "").toLowerCase());
 }
 
+function renderTextCommandHint(text = textCommand?.value || "") {
+  if (!textCommandHint) {
+    return;
+  }
+  const clean = String(text || "").trim();
+  const actionState = runtimeStateFromControlState(currentState);
+  const gatewayReady = centerOnline && Boolean(currentState?.gateway?.available);
+  let tone = "idle";
+  let message = "Escribe una frase natural; el sistema la previsualiza antes de tocar ROS.";
+  if (!centerOnline) {
+    tone = "warn";
+    message = "Centro desconectado: reabre el icono V2 00 o pulsa Reintentar antes de enviar voz/texto.";
+  } else if (!gatewayReady) {
+    tone = "warn";
+    message = "Gateway HRI parado: lanza simulacion o modo Go2 seguro para activar voz/texto.";
+  } else if (!clean) {
+    if (isRuntimeBusy(actionState)) {
+      tone = "warn";
+      message = "ROS esta ocupado: puedes consultar estado, pedir stop/interrupcion o esperar la finalizacion real.";
+    }
+  } else if (isDialogueOnlyText(clean)) {
+    tone = "info";
+    message = "Pregunta de ayuda/contexto: se consulta el dialogo y no se envia una accion ROS.";
+  } else if (isPriorityCommandText(clean)) {
+    tone = "ready";
+    message = "Orden prioritaria: puede enviarse aunque haya una accion ROS en curso.";
+  } else if (isRuntimeEmergency(actionState)) {
+    tone = "warn";
+    message = "Parada extrema activa: esta orden normal solo se revisa; prepara de nuevo antes de ejecutar.";
+  } else if (isRuntimeBusy(actionState)) {
+    tone = "warn";
+    message = "Orden normal: puedes previsualizarla, pero ejecutar exige esperar a que ROS quede libre.";
+  } else {
+    tone = "ready";
+    message = "Orden normal: previsualiza, revisa lo entendido y confirma antes de ejecutar.";
+  }
+  textCommandHint.textContent = message;
+  textCommandHint.dataset.tone = tone;
+}
+
+function setTextCommandValue(value) {
+  const clean = String(value || "");
+  if (textCommand) {
+    textCommand.value = clean;
+    textCommand.focus();
+  }
+  renderTextCommandHint(clean);
+}
+
 function isLongRunningAction(action = "") {
   return longRunningActions.has(String(action || "").toLowerCase());
 }
@@ -498,6 +548,7 @@ function renderUiLocks(state) {
   });
 
   runtimeLockMessage.textContent = online ? (runtimeReason || transitionReason) : offlineReason;
+  renderTextCommandHint();
   if (!online) {
     nextActionSummary.textContent = "Reintentar conexion";
   } else if (transitioning) {
@@ -755,8 +806,7 @@ function runPerceptionObjectCommand(command, { dialogueOnly = false } = {}) {
   if (!clean || !canUsePerceptionPrompt()) {
     return;
   }
-  textCommand.value = clean;
-  textCommand.focus();
+  setTextCommandValue(clean);
   if (dialogueOnly) {
     previewDialogueOnly(clean);
     return;
@@ -794,8 +844,7 @@ function renderNextChips(actions, guidedOptions = []) {
     chip.title = suggestion.phrase || "Sugerencia informativa del runtime";
     if (suggestion.clickable) {
       chip.addEventListener("click", () => {
-        textCommand.value = suggestion.phrase;
-        textCommand.focus();
+        setTextCommandValue(suggestion.phrase);
         recordingStatus.textContent = `Sugerencia cargada: "${suggestion.phrase}". Previsualiza y confirma.`;
       });
     } else {
@@ -897,8 +946,7 @@ async function runGuidePrompt(prompt) {
   if (!command) {
     return;
   }
-  textCommand.value = command;
-  textCommand.focus();
+  setTextCommandValue(command);
   if (prompt.mode === "load") {
     recordingStatus.textContent = `Frase preparada: "${command}".`;
     return;
@@ -991,8 +1039,7 @@ function loadVoiceHelpPhrase(item) {
   if (!phrase || !textCommand) {
     return;
   }
-  textCommand.value = phrase;
-  textCommand.focus();
+  setTextCommandValue(phrase);
   recordingStatus.textContent = `Frase cargada: "${phrase}".`;
 }
 
@@ -1335,8 +1382,7 @@ async function reviewQueueEntry(entry) {
   if (!text || !queueEntryCanReview(entry)) {
     return;
   }
-  textCommand.value = text;
-  textCommand.focus();
+  setTextCommandValue(text);
   recordingStatus.textContent = `Revisando desde la cola: "${text}".`;
   if (isDialogueOnlyText(text)) {
     await previewDialogueOnly(text);
@@ -1481,7 +1527,7 @@ function maybeHandleShortReply(text) {
   }
   if (/(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(normalized)) {
     if (lastExecutedHriText) {
-      textCommand.value = lastExecutedHriText;
+      setTextCommandValue(lastExecutedHriText);
       recordingStatus.textContent = `Repitiendo la ultima orden: "${lastExecutedHriText}". Revisa y previsualiza.`;
     } else {
       recordingStatus.textContent = "No hay una orden anterior que repetir todavia.";
@@ -2471,7 +2517,7 @@ function runHriAlternative(option) {
   if (!option?.command || option.disabled || hriBusy) {
     return;
   }
-  textCommand.value = option.command;
+  setTextCommandValue(option.command);
   if (option.priority) {
     executeImmediateText(option.command, `Enviando: ${option.label}...`);
     return;
@@ -3231,7 +3277,7 @@ function actionGraphRun(option, card) {
   if (!option.allowed) {
     return;
   }
-  textCommand.value = option.command;
+  setTextCommandValue(option.command);
   if (ACTION_GRAPH_INSTANT_KINDS.has(option.kind)) {
     hideActionGraphConfirm();
     executeImmediateText(option.command, `Enviando: ${option.label}...`);
@@ -3463,7 +3509,7 @@ document.querySelectorAll("[data-command]").forEach((button) => {
     if (!command) {
       return;
     }
-    textCommand.value = command;
+    setTextCommandValue(command);
     if (mode === "dialogue") {
       previewDialogueOnly(command);
       return;
@@ -3475,6 +3521,8 @@ document.querySelectorAll("[data-command]").forEach((button) => {
     previewTextCommand(command);
   });
 });
+
+textCommand?.addEventListener("input", () => renderTextCommandHint());
 
 textCommandForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -3489,7 +3537,7 @@ semanticCanonicalPreviewButton?.addEventListener("click", () => {
   if (!command || semanticCanonicalPreviewButton.disabled) {
     return;
   }
-  textCommand.value = command;
+  setTextCommandValue(command);
   recordingStatus.textContent = `Revisando frase canonica: "${command}".`;
   previewTextCommand(command);
 });
