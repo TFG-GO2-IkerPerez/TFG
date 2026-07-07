@@ -98,6 +98,7 @@ const missionPrimaryButton = document.getElementById("mission-primary-button");
 const missionPrimaryDetail = document.getElementById("mission-primary-detail");
 const missionChecklist = document.getElementById("mission-checklist");
 const missionPrompts = document.getElementById("mission-prompts");
+const missionVoiceHelp = document.getElementById("mission-voice-help");
 const missionBlockedPrompts = document.getElementById("mission-blocked-prompts");
 const runtimeActionValue = document.getElementById("runtime-action-value");
 const runtimePhaseValue = document.getElementById("runtime-phase-value");
@@ -984,6 +985,66 @@ function renderBlockedVoicePrompts(blockedPrompts) {
   });
 }
 
+function loadVoiceHelpPhrase(item) {
+  const phrase = String(item?.phrase || item?.command || "").trim();
+  if (!phrase || !textCommand) {
+    return;
+  }
+  textCommand.value = phrase;
+  textCommand.focus();
+  recordingStatus.textContent = `Frase cargada: "${phrase}".`;
+}
+
+function renderVoiceHelpSections(sections) {
+  if (!missionVoiceHelp) {
+    return;
+  }
+  missionVoiceHelp.replaceChildren();
+  const visibleSections = Array.isArray(sections)
+    ? sections.filter((section) => Array.isArray(section.items) && section.items.length > 0)
+    : [];
+  missionVoiceHelp.hidden = visibleSections.length === 0;
+  if (visibleSections.length === 0) {
+    return;
+  }
+  const title = document.createElement("strong");
+  title.className = "mission-help-title";
+  title.textContent = "Frases de referencia";
+  missionVoiceHelp.appendChild(title);
+  visibleSections.forEach((section) => {
+    const group = document.createElement("div");
+    group.className = "mission-help-section";
+    const heading = document.createElement("small");
+    heading.className = "mission-help-heading";
+    heading.textContent = section.title || formatToken(section.key || "voz");
+    group.appendChild(heading);
+    const list = document.createElement("div");
+    list.className = "mission-help-list";
+    section.items.slice(0, 6).forEach((item) => {
+      const phrase = item.phrase || item.command || "";
+      const blocked = item.status === "blocked";
+      const chip = document.createElement(blocked ? "span" : "button");
+      chip.className = "mission-help-chip";
+      chip.dataset.status = item.status || "available";
+      const label = document.createElement("strong");
+      label.textContent = item.label || phrase;
+      const command = document.createElement("small");
+      command.textContent = phrase;
+      chip.title = item.detail || phrase;
+      chip.append(label, command);
+      if (blocked) {
+        chip.setAttribute("role", "note");
+      } else {
+        chip.type = "button";
+        chip.addEventListener("click", () => loadVoiceHelpPhrase(item));
+      }
+      list.appendChild(chip);
+    });
+    group.appendChild(list);
+    missionVoiceHelp.appendChild(group);
+  });
+}
+
 function renderOperationalGuide(payload) {
   currentOperationalGuide = payload || null;
   renderSemanticInterpreterStatus(payload?.semantic_interpreter || currentState?.semantic_interpreter || null);
@@ -999,6 +1060,7 @@ function renderOperationalGuide(payload) {
     }
     missionChecklist.textContent = "";
     missionPrompts.textContent = "";
+    renderVoiceHelpSections([]);
     renderBlockedVoicePrompts([]);
     return;
   }
@@ -1043,6 +1105,7 @@ function renderOperationalGuide(payload) {
     button.addEventListener("click", () => runGuidePrompt(prompt));
     missionPrompts.appendChild(button);
   });
+  renderVoiceHelpSections(payload.voice_help_sections || []);
   renderBlockedVoicePrompts(payload.blocked_voice_prompts || []);
   const primary = payload.primary_action;
   if (primary) {

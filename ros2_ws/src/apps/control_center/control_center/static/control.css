@@ -1259,6 +1259,80 @@ input::placeholder {
   font-family: var(--font);
 }
 
+.mission-voice-help {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid rgba(106, 183, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(255,255,255,0.025);
+}
+
+.mission-voice-help[hidden] {
+  display: none;
+}
+
+.mission-help-title {
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.mission-help-section {
+  display: grid;
+  gap: 5px;
+}
+
+.mission-help-heading {
+  color: var(--muted-2);
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.mission-help-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mission-help-chip {
+  display: inline-grid;
+  gap: 2px;
+  max-width: min(260px, 100%);
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid rgba(106, 183, 255, 0.3);
+  border-radius: 8px;
+  background: rgba(106, 183, 255, 0.06);
+  color: var(--text);
+  font-weight: 800;
+  text-align: left;
+}
+
+.mission-help-chip[data-status="blocked"] {
+  border-color: rgba(240, 182, 75, 0.38);
+  background: rgba(240, 182, 75, 0.06);
+}
+
+.mission-help-chip strong {
+  font-size: 0.76rem;
+  line-height: 1.15;
+}
+
+.mission-help-chip small {
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.mission-help-chip:hover:not([data-status="blocked"]) {
+  background: rgba(106, 183, 255, 0.1);
+}
+
 .sim-readiness-grid,
 .lab-safety-grid {
   display: grid;

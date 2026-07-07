@@ -124,6 +124,13 @@ a preparar/enviar, el modo de accion (`Preparar texto`, `Preguntar`,
 motivo de seguridad de la frase. Asi el usuario no tiene que adivinar que
 decirle al robot ni depender de tooltips ocultos.
 
+Debajo de las acciones principales, la guia muestra tambien `Frases de
+referencia` por modo. En simulacion incluye ejemplos de descubrimiento y dialogo
+con objetos; en robot real seguro separa frases disponibles sin movimiento y
+frases reconocidas pero bloqueadas. Al pulsar una frase disponible solo se carga
+en la caja de texto para que el operador la revise; no se previsualiza ni se
+ejecuta automaticamente.
+
 Los botones de esa guia no publican ROS ni saltan el gateway. Las ordenes
 normales entran por previsualizacion/confirmacion, y las ordenes prioritarias
 usan el mismo camino reservado para seguridad (`estado`, `para`, `interrumpir`).

@@ -2143,6 +2143,65 @@ class ControlCenterSupervisor:
             prompts.append(prompt)
         return prompts
 
+    def _voice_help_sections_from_cheatsheet(
+        self, cheatsheet: dict[str, Any], *, mode: str
+    ) -> list[dict[str, Any]]:
+        if not cheatsheet.get("available"):
+            return []
+        if mode.startswith("HARDWARE"):
+            section_specs = [
+                ("hardware_safe_now", "Disponibles sin movimiento", "available"),
+                (
+                    "hardware_recognized_but_blocked",
+                    "Reconocidas pero bloqueadas",
+                    "blocked",
+                ),
+            ]
+        elif mode == "SIMULATION":
+            section_specs = [
+                ("simulation_only", "Simulacion", "available"),
+                ("object_dialogue", "Dialogo con objetos", "available"),
+            ]
+        else:
+            return []
+
+        sections: list[dict[str, Any]] = []
+        for key, title, status in section_specs:
+            entries = cheatsheet.get(key, [])
+            if not isinstance(entries, list):
+                continue
+            items: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                phrase = str(entry.get("phrase") or "").strip()
+                if not phrase or phrase in seen:
+                    continue
+                seen.add(phrase)
+                detail = str(entry.get("effect") or entry.get("reason") or "").strip()
+                items.append(
+                    {
+                        "label": self._guide_prompt_label_from_phrase(phrase),
+                        "phrase": phrase,
+                        "intent": str(
+                            entry.get("intent") or entry.get("expected") or key
+                        ),
+                        "status": status,
+                        "detail": detail,
+                    }
+                )
+            if items:
+                sections.append(
+                    {
+                        "key": key,
+                        "title": title,
+                        "status": status,
+                        "items": items[:6],
+                    }
+                )
+        return sections
+
     @staticmethod
     def _select_guide_prompts(
         prompts: list[dict[str, Any]], *, limit: int = 6
@@ -2598,6 +2657,10 @@ class ControlCenterSupervisor:
                 "version": voice_cheatsheet.get("version"),
                 "source_endpoint": voice_cheatsheet.get("source_endpoint"),
             },
+            "voice_help_sections": self._voice_help_sections_from_cheatsheet(
+                voice_cheatsheet,
+                mode=mode,
+            ),
             "inventory": {
                 "available": inventory_available,
                 "detection_count": detection_count,

@@ -266,7 +266,7 @@ def test_operational_guide_shows_blocked_voice_prompts_as_notes() -> None:
     assert "blocked_voice_prompts" in control_js
     assert "function renderBlockedVoicePrompts(blockedPrompts)" in control_js
     start = control_js.find("function renderBlockedVoicePrompts(blockedPrompts)")
-    end = control_js.find("function renderOperationalGuide(payload)", start)
+    end = control_js.find("function loadVoiceHelpPhrase(item)", start)
     assert start != -1 and end != -1
     body = control_js[start:end]
     assert 'document.createElement("span")' in body
@@ -274,6 +274,33 @@ def test_operational_guide_shows_blocked_voice_prompts_as_notes() -> None:
     assert "addEventListener" not in body
     assert "runGuidePrompt" not in body
     assert ".mission-blocked-prompt" in css
+
+
+def test_operational_guide_shows_voice_help_without_direct_execution() -> None:
+    control_html = CONTROL_HTML.read_text(encoding="utf-8")
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    css = (STATIC / "control.css").read_text(encoding="utf-8")
+
+    assert 'id="mission-voice-help"' in control_html
+    assert 'aria-label="Ayuda de voz por modo"' in control_html
+    assert "voice_help_sections" in control_js
+    assert "function renderVoiceHelpSections(sections)" in control_js
+    assert "function loadVoiceHelpPhrase(item)" in control_js
+    load_start = control_js.find("function loadVoiceHelpPhrase(item)")
+    render_start = control_js.find("function renderVoiceHelpSections(sections)")
+    guide_start = control_js.find("function renderOperationalGuide(payload)")
+    assert load_start != -1 and render_start != -1 and guide_start != -1
+    load_body = control_js[load_start:render_start]
+    render_body = control_js[render_start:guide_start]
+    assert "textCommand.value = phrase;" in load_body
+    assert "previewTextCommand" not in load_body
+    assert "executeImmediateText" not in load_body
+    assert "runGuidePrompt" not in load_body
+    assert 'document.createElement(blocked ? "span" : "button")' in render_body
+    assert 'chip.setAttribute("role", "note")' in render_body
+    assert "loadVoiceHelpPhrase(item)" in render_body
+    assert ".mission-voice-help" in css
+    assert ".mission-help-chip" in css
 
 
 def test_operational_guide_shows_exact_prompt_commands() -> None:

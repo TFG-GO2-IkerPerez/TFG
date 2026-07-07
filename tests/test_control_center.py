@@ -298,6 +298,80 @@ def test_operational_guide_real_safe_uses_lab_voice_cheatsheet(
     assert blocked["robot, avanza 20 centimetros"]["source"] == "lab_voice_cheatsheet"
     assert blocked["robot, avanza 20 centimetros"]["reason"] == "bloqueado"
     assert blocked["robot, avanza 20 centimetros"]["mode"] == "blocked"
+    sections = {item["key"]: item for item in guide["voice_help_sections"]}
+    assert set(sections) == {
+        "hardware_safe_now",
+        "hardware_recognized_but_blocked",
+    }
+    assert sections["hardware_safe_now"]["status"] == "available"
+    assert sections["hardware_safe_now"]["items"][0]["phrase"] == "robot, saca una foto"
+    assert sections["hardware_recognized_but_blocked"]["status"] == "blocked"
+    assert (
+        sections["hardware_recognized_but_blocked"]["items"][0]["phrase"]
+        == "robot, avanza 20 centimetros"
+    )
+
+
+def test_operational_guide_simulation_exposes_cheatsheet_help_sections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="SIMULATION",
+        operation="running",
+        status="ready",
+        scenario="lab_semantic",
+    )
+    monkeypatch.setattr(supervisor, "gateway_health", lambda: {"available": True})
+    monkeypatch.setattr(
+        supervisor,
+        "gateway_runtime_action_state",
+        lambda: {"available": True, "state": {"phase": "idle"}},
+    )
+    monkeypatch.setattr(supervisor, "_perception_inventory_probe", lambda: {})
+    monkeypatch.setattr(
+        supervisor,
+        "_lab_voice_cheatsheet_probe",
+        lambda: {
+            "available": True,
+            "version": "test-cheatsheet",
+            "source_endpoint": "/api/lab-voice-cheatsheet",
+            "simulation_only": [
+                {
+                    "phrase": "robot, busca la pelota naranja",
+                    "intent": "find_visual_target",
+                    "effect": "solo simulacion",
+                }
+            ],
+            "object_dialogue": [
+                {
+                    "phrase": "que puedes hacer con la botella",
+                    "intent": "capability_query",
+                    "effect": "dialogo",
+                }
+            ],
+            "hardware_recognized_but_blocked": [
+                {
+                    "phrase": "robot, avanza 20 centimetros",
+                    "intent": "move_forward",
+                    "reason": "hardware bloqueado",
+                }
+            ],
+        },
+    )
+
+    guide = supervisor.operational_guide()
+
+    sections = {item["key"]: item for item in guide["voice_help_sections"]}
+    assert set(sections) == {"simulation_only", "object_dialogue"}
+    assert sections["simulation_only"]["status"] == "available"
+    assert sections["simulation_only"]["items"][0]["phrase"] == (
+        "robot, busca la pelota naranja"
+    )
+    assert sections["object_dialogue"]["items"][0]["phrase"] == (
+        "que puedes hacer con la botella"
+    )
+    assert all(section["status"] == "available" for section in sections.values())
 
 
 def test_operational_guide_runtime_busy_only_priority_commands(
