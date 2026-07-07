@@ -350,7 +350,7 @@ class SemanticInterpreter:
         candidate_action = action
         if (
             action == "unknown"
-            and getattr(speech, "decision", None) == "execute"
+            and getattr(speech, "decision", None) in {"execute", "confirm"}
             and getattr(speech, "action", None)
         ):
             candidate_action = str(speech.action)

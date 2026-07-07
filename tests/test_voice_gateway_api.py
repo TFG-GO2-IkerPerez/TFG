@@ -1226,6 +1226,26 @@ def test_semantic_interpret_known_navigation_targets_are_non_executing_candidate
             2.0,
             "robot, ensename la caja azul",
         ),
+        (
+            "fotografia la taza roja de la izquierda",
+            "take_snapshot",
+            "take_snapshot",
+            "cup",
+            "red",
+            "left",
+            None,
+            "robot, ensename la taza roja",
+        ),
+        (
+            "colocate al lado de la pelota azul",
+            "approach_object",
+            "approach",
+            "ball",
+            "blue",
+            "unspecified",
+            None,
+            "robot, acercate a la pelota azul",
+        ),
     ),
 )
 def test_semantic_interpret_normalizes_natural_lab_object_phrases(
@@ -1366,18 +1386,27 @@ def test_semantic_interpret_understands_scan_and_contact_without_execution(
 ) -> None:
     client = build_test_client(tmp_path)
 
-    scan = client.post(
-        "/api/semantic-interpret",
-        json={"text": "mira que hay ahi"},
-    ).json()["candidate"]
+    scan_candidates = [
+        client.post(
+            "/api/semantic-interpret",
+            json={"text": phrase},
+        ).json()["candidate"]
+        for phrase in (
+            "mira que hay ahi",
+            "que tienes delante",
+            "identifica que objetos tienes delante",
+        )
+    ]
     push = client.post(
         "/api/semantic-interpret",
         json={"text": "empuja la botella verde"},
     ).json()["candidate"]
 
-    assert scan["intent"] == "scan_environment"
-    assert scan["requested_action"] == "scan"
-    assert scan["constraints"]["needs_motion"] is True
+    for scan in scan_candidates:
+        assert scan["intent"] == "scan_environment"
+        assert scan["requested_action"] == "scan"
+        assert scan["constraints"]["needs_motion"] is True
+        assert scan["reparse_hint"]["canonical_text"] == "robot, explora el laboratorio"
     assert push["intent"] == "push_object"
     assert push["requested_action"] == "push"
     assert push["constraints"]["needs_contact"] is True

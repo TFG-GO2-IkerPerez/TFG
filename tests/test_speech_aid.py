@@ -203,8 +203,14 @@ def test_colloquial_corpus_is_understood_or_confirmed_not_dropped() -> None:
         ("vuelve al origen", "return_home"),
         ("explora el laboratorio", "explore_environment"),
         ("mira que hay ahi", "explore_environment"),
+        ("que tienes delante", "explore_environment"),
+        ("identifica que objetos tienes delante", "explore_environment"),
+        ("observa la sala", "explore_environment"),
         ("haz un barrido 360", "explore_environment"),
         ("muestrame la silla azul", "take_snapshot"),
+        ("toma una foto de la botella verde", "take_snapshot"),
+        ("fotografia la taza roja", "take_snapshot"),
+        ("retratame la caja azul", "take_snapshot"),
         ("quiero que cojas la botella verde", "grasp_object"),
         ("empuja la bola naranja porfa", "push_object"),
         ("pulsa el voton", "press_button"),
@@ -232,6 +238,8 @@ def test_colloquial_object_approach_maps_to_visual_target() -> None:
         "ponte cerca de la pelota roja",
         "ve junto a la pelota roja",
         "ponte al lado de la botella verde",
+        "colocate junto a la taza roja",
+        "colocate al lado de la pelota azul",
     ]
     for text in cases:
         result = interpret(text)
@@ -244,6 +252,14 @@ def test_colloquial_object_approach_maps_to_visual_target() -> None:
             result.canonical_command,
             parsed.action.value,
         )
+
+
+def test_spatial_query_does_not_move_forward() -> None:
+    for text in ("que tienes delante", "identifica que objetos tienes delante"):
+        result = interpret(text)
+        assert result.action == "explore_environment", (text, result.action)
+        assert result.action != "move_forward"
+        assert result.canonical_command == "robot, explora el laboratorio"
 
 
 def test_para_as_preposition_does_not_trigger_stop() -> None:

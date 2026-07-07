@@ -411,6 +411,40 @@ seguridad: el sistema ya dispone de una frontera `texto natural -> candidato
 semantico validado`, pero ese candidato sigue sin ejecutar nada hasta pasar por
 grafo, confirmaciones, `SafetySupervisor`, `TaskManager` y estado ROS real.
 
+## Septima fase aplicada
+
+Se amplio la comprension natural del `SemanticInterpreter` y de `speech_aid`
+para reducir friccion en el Centro de Control sin relajar la frontera de
+seguridad:
+
+- preguntas espaciales como `que tienes delante` o
+  `identifica que objetos tienes delante` se normalizan a barrido/scan y ya no
+  se confunden con `move_forward`;
+- frases de foto sobre objetos con referencia espacial, por ejemplo
+  `fotografia la taza roja de la izquierda`, conservan el objeto/color/referencia
+  y generan candidato `take_snapshot`;
+- variantes coloquiales de aproximacion como `colocate al lado de la pelota
+  azul` generan candidato `approach_object` con frase canonica reparseable;
+- las palabras direccionales de una sola palabra (`izquierda`, `derecha`,
+  `adelante`, `atras`) ya no roban por fuzzy matching una intencion de objeto
+  mas especifica;
+- el `SemanticInterpreter` acepta recuperaciones `execute` y `confirm` de
+  `speech_aid` como candidatos no actuantes cuando el parser cerrado cae a
+  `unknown`; la ejecucion sigue bloqueada hasta pasar por grafo, safety y
+  confirmaciones.
+
+Validacion aplicada:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_speech_aid.py \
+  tests/test_voice_gateway_api.py::test_semantic_interpret_normalizes_natural_lab_object_phrases \
+  tests/test_voice_gateway_api.py::test_semantic_interpret_understands_scan_and_contact_without_execution \
+  tests/test_voice_gateway_api.py::test_semantic_interpreter_candidate_schema_is_non_executing_boundary
+.venv/bin/python -m pytest -q
+./scripts/smoke_semantic_interpreter_contract.sh
+./scripts/validate_hri_offline_release.sh
+```
+
 ## Siguientes fases recomendadas
 
 1. Ampliar el benchmark offline de `SemanticInterpreter` con frases largas y

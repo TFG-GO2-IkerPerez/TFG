@@ -35,10 +35,11 @@ ASR_BIAS_PROMPT = (
     "Ordenes a un robot de laboratorio. Vocabulario: robot, avanza, retrocede, "
     "gira a la izquierda, gira a la derecha, ve a la zona segura, vuelve al origen, "
     "ve a la zona de inspeccion, ve a la estacion de carga, explora el laboratorio, "
+    "observa la sala, identifica objetos, que tienes delante, "
     "patrulla, aborta a zona segura, para, detente, estado, saca una foto, "
     "ayuda, no se que hacer, que puedo decirte, que ves, opciones, ensename, "
-    "muestrame, inspecciona, acercate, busca, "
-    "ponte cerca de la pelota, "
+    "muestrame, fotografia, retrata, inspecciona, acercate, busca, "
+    "ponte cerca de la pelota, colocate al lado de la botella, "
     "empuja la pelota, "
     "coge la botella, pulsa el boton, "
     "recoge la muestra, abre la pinza, cierra la pinza, prepara el brazo, repliega el "
@@ -129,6 +130,12 @@ _STOP_MODIFIERS: frozenset[str] = frozenset(
 # (salvo acciones de seguridad, que siempre es seguro ejecutar).
 _NEGATION_LEADS: frozenset[str] = frozenset({"no", "nada", "tampoco", "nunca", "jamas"})
 _SAFETY_ACTIONS: frozenset[str] = frozenset({"stop", "emergency_abort_to_safe_zone"})
+_SPATIAL_ACTIONS: frozenset[str] = frozenset(
+    {"move_forward", "move_backward", "turn_left", "turn_right"}
+)
+_EXACT_ONLY_SINGLE_TOKENS: frozenset[str] = frozenset(
+    {"adelante", "atras", "izquierda", "derecha"}
+)
 
 _UNITS = {
     "cero": 0,
@@ -234,6 +241,7 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "captura",
         "imagen",
         "fotografia",
+        "toma una foto",
         "haz una foto",
         "hazme una foto",
         "hazle una foto",
@@ -244,6 +252,7 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "mirame",
         "quiero verlo",
         "retrata",
+        "retratame",
     ),
     "return_home": (
         "vuelve a la zona segura",
@@ -263,9 +272,17 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "explora",
         "descubre",
         "mapea",
+        "observa la sala",
+        "observa el laboratorio",
+        "identifica objetos",
+        "detecta objetos",
         "reconoce el entorno",
         "reconoce la sala",
         "reconoce objetos",
+        "que tienes delante",
+        "que ves delante",
+        "que hay enfrente",
+        "que tienes enfrente",
         "escanea",
         "haz un barrido",
         "barrido 360",
@@ -308,6 +325,9 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "acercate",
         "aproximate",
         "aproxima",
+        "colocate al lado",
+        "colocate junto",
+        "ponte al lado",
         "ve hacia",
         "dirigete a",
     ),
@@ -454,7 +474,10 @@ OBJECT_APPROACH_HINTS: tuple[str, ...] = (
     "al lado de",
     "ponte cerca",
     "ponte junto",
+    "ponte al lado",
     "ve junto",
+    "colocate al lado",
+    "colocate junto",
 )
 
 _CANONICAL_COLOR: dict[str, str] = {
@@ -532,6 +555,8 @@ def _phrase_score(phrase: str, text: str, tokens: list[str]) -> float:
         # "fotomontaje". Mishear real -> COMMON_MISHEARS (exacto), no este fuzzy.
         if phrase in tokens:
             return 1.0
+        if phrase in _EXACT_ONLY_SINGLE_TOKENS:
+            return 0.0
         best = max(
             (SequenceMatcher(None, phrase, tok).ratio() for tok in tokens), default=0.0
         )
@@ -713,6 +738,44 @@ def interpret(text: str, *, rule_action: str | None = None) -> Interpretation:
             target_color=color,
             runners_up=runners,
         )
+
+    if object_phrase:
+        score_by_action = dict(ranked)
+        object_action_order = tuple(OPTIONAL_OBJECT_TEMPLATES) + tuple(
+            OBJECT_DIRECTED_TEMPLATES
+        )
+        object_candidates = [
+            (action, score_by_action.get(action, 0.0), index)
+            for index, action in enumerate(object_action_order)
+            if score_by_action.get(action, 0.0) >= CONFIRM_THRESHOLD
+        ]
+        if object_candidates:
+            object_action, object_score, _ = max(
+                object_candidates,
+                key=lambda item: (item[1], -item[2]),
+            )
+            if object_score >= top_score or (
+                top_action in _SPATIAL_ACTIONS and object_score >= EXECUTE_THRESHOLD
+            ):
+                decision = "execute" if object_score >= EXECUTE_THRESHOLD else "confirm"
+                decision = _maybe_demote(decision, object_action, negated)
+                templates = (
+                    OPTIONAL_OBJECT_TEMPLATES
+                    if object_action in OPTIONAL_OBJECT_TEMPLATES
+                    else OBJECT_DIRECTED_TEMPLATES
+                )
+                canonical = templates[object_action].format(obj=object_phrase)
+                return Interpretation(
+                    normalized_text=normalized,
+                    action=object_action,
+                    confidence=round(object_score, 3),
+                    decision=decision,
+                    canonical_command=canonical,
+                    description=ACTION_DESCRIPTIONS.get(object_action),
+                    target_object=object_class,
+                    target_color=color,
+                    runners_up=runners,
+                )
 
     if top_action in OPTIONAL_OBJECT_TEMPLATES and object_phrase:
         decision = "execute" if top_score >= EXECUTE_THRESHOLD else "confirm"
