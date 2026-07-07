@@ -413,6 +413,9 @@ class DialogueManager:
                 )
             )
 
+        if self._is_repeat_request(normalized):
+            return finish(self._build_repeat_turn(session, previous_graph_node))
+
         if self._is_confirmation_request(normalized):
             return finish(self._build_confirmation_turn(session, previous_graph_node))
 
@@ -1814,6 +1817,118 @@ class DialogueManager:
             command=command_payload,
         )
 
+    def _latest_replayable_command(
+        self, session: DialogueSession
+    ) -> tuple[str, str | None, str | None, str | None] | None:
+        if session.last_candidate_command_text:
+            return (
+                session.last_candidate_command_text,
+                session.last_candidate_action,
+                session.target_object,
+                session.target_descriptor,
+            )
+        active_status = (
+            str(session.active_task.get("status") or "")
+            if isinstance(session.active_task, dict)
+            else ""
+        )
+        if active_status in {"executing", "navigating", "awaiting_choice"}:
+            return None
+        for record in reversed(session.task_history):
+            command_text = str(record.get("command_text") or "").strip()
+            if not command_text:
+                continue
+            status = str(record.get("status") or "")
+            if status in {"emergency_locked", "emergency_review"}:
+                continue
+            candidate_action = str(record.get("candidate_action") or "") or None
+            object_class = str(record.get("object_class") or "") or None
+            object_descriptor = str(record.get("object_descriptor") or "") or None
+            return command_text, candidate_action, object_class, object_descriptor
+        return None
+
+    def _build_repeat_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        replay = self._latest_replayable_command(session)
+        if not replay:
+            session.graph_node = "goal_selection"
+            session.last_outcome = "needs_task"
+            session.last_reason = "no replayable command"
+            session.turns += 1
+            suggestions = list(self._context("goal_selection").get("suggestions", []))
+            return DialogueTurn(
+                session_id=session.session_id,
+                graph_node=session.graph_node,
+                previous_graph_node=previous_graph_node,
+                spoken_response=(
+                    "No tengo una orden anterior que recuperar. "
+                    "Dime primero que tarea quieres preparar."
+                ),
+                suggested_replies=suggestions,
+                next_step_options=self._next_step_options(
+                    session, session.graph_node, suggested_replies=suggestions
+                ),
+            )
+
+        command_text, candidate_action, object_class, object_descriptor = replay
+        command_payload, safety_payload, execution_ready, requires_confirmation = (
+            self._evaluate_candidate_command(command_text)
+        )
+        blocked = bool(safety_payload and safety_payload.get("allowed") is False)
+        resolved_action = candidate_action or (
+            self._value(command_payload.get("action")) if command_payload else None
+        )
+        session.graph_node = (
+            "blocked_or_unknown"
+            if blocked
+            else self._graph_node_for_command_payload(command_payload)
+        )
+        session.last_candidate_action = (
+            str(resolved_action) if resolved_action else None
+        )
+        session.last_candidate_command_text = command_text if command_payload else None
+        session.target_object = object_class or session.target_object
+        session.target_descriptor = object_descriptor or session.target_descriptor
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
+        session.last_outcome = "blocked" if blocked else "candidate_replayed"
+        session.last_reason = (
+            str(safety_payload.get("reason"))
+            if safety_payload and safety_payload.get("reason")
+            else None
+        )
+        session.turns += 1
+        suggestions = list(self._context(session.graph_node).get("suggestions", []))
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=(
+                self._blocked_response(safety_payload)
+                if blocked
+                else (
+                    f"Recupero la ultima orden: {command_text}. "
+                    "La dejo como candidato; confirma con si, vale o el boton de ejecucion."
+                )
+            ),
+            candidate_action=session.last_candidate_action,
+            candidate_command_text=session.last_candidate_command_text,
+            execution_ready=execution_ready,
+            requires_confirmation=requires_confirmation,
+            blocked=blocked,
+            reason=session.last_reason,
+            object_class=session.target_object,
+            object_descriptor=session.target_descriptor,
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
+            safety_lock=session.safety_lock,
+            safety=safety_payload,
+            command=command_payload,
+        )
+
     def _build_general_turn(
         self, session: DialogueSession, previous_graph_node: str, raw_text: str
     ) -> DialogueTurn:
@@ -3007,6 +3122,17 @@ class DialogueManager:
                 "descartala",
             )
         )
+
+    def _is_repeat_request(self, normalized: str) -> bool:
+        return normalized in {
+            "repite",
+            "repetir",
+            "otra vez",
+            "ultima orden",
+            "la ultima orden",
+            "repite la ultima orden",
+            "recupera la ultima orden",
+        }
 
     def _is_stop_request(self, normalized: str) -> bool:
         return any(

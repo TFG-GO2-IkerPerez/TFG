@@ -2127,6 +2127,84 @@ def test_dialogue_turn_confirms_candidate_with_natural_short_answers(
     assert "boton de ejecucion" in payload["spoken_response"].lower()
 
 
+@pytest.mark.parametrize("reply", ["repite", "otra vez", "ultima orden"])
+def test_dialogue_turn_repeats_pending_candidate_without_executing(
+    tmp_path: Path, reply: str
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = f"repeat-pending-{reply.replace(' ', '-')}"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
+    )
+    assert first.status_code == 200
+
+    repeat = client.post(
+        "/api/dialogue-turn",
+        json={"text": reply, "session_id": session_id},
+    )
+
+    assert repeat.status_code == 200
+    payload = repeat.json()
+    assert payload["candidate_action"] == "push"
+    assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
+    assert payload["command"]["action"] == "push_object"
+    assert payload["execution_ready"] is True
+    assert "recupero la ultima orden" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_repeat_recovers_cancelled_candidate_without_executing(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "repeat-cancelled-candidate"
+    command_text = "robot, empuja la pelota naranja"
+
+    first = client.post(
+        "/api/dialogue-turn",
+        json={"text": command_text, "session_id": session_id},
+    )
+    assert first.status_code == 200
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": "no", "session_id": session_id},
+    )
+    assert cancel.status_code == 200
+    assert cancel.json()["candidate_action"] is None
+
+    repeat = client.post(
+        "/api/dialogue-turn",
+        json={"text": "repite", "session_id": session_id},
+    )
+
+    assert repeat.status_code == 200
+    payload = repeat.json()
+    assert payload["candidate_action"] == "push"
+    assert payload["candidate_command_text"] == command_text
+    assert payload["command"]["action"] == "push_object"
+    assert payload["execution_ready"] is True
+    state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert state["last_candidate_action"] == "push"
+    assert state["last_candidate_command_text"] == command_text
+
+
+def test_dialogue_turn_repeat_without_history_asks_for_task(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    repeat = client.post(
+        "/api/dialogue-turn",
+        json={"text": "repite", "session_id": "repeat-empty"},
+    )
+
+    assert repeat.status_code == 200
+    payload = repeat.json()
+    assert payload["graph_node"] == "goal_selection"
+    assert payload["candidate_action"] is None
+    assert payload["command"] is None
+    assert "no tengo una orden anterior" in payload["spoken_response"].lower()
+
+
 def test_dialogue_execute_consumes_confirmed_candidate_and_rejects_replay(
     tmp_path: Path,
 ) -> None:
