@@ -265,6 +265,16 @@ TECHNICAL_TESTS = {
         "command": ["bash", "scripts/doctor_ros_lab_network.sh"],
         "timeout": 120,
     },
+    "go2_static_readiness": {
+        "label": "Readiness Go2 estatico",
+        "command": [
+            "bash",
+            "scripts/go2_lab_static_readiness.sh",
+            "--no-preflight",
+            "--no-probe",
+        ],
+        "timeout": 120,
+    },
     "smoke_contract": {
         "label": "Smoke contrato voz/Nav2",
         "command": ["bash", "scripts/smoke_voice_nav2_contract.sh"],

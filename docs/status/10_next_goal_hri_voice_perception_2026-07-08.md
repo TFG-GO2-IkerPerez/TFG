@@ -50,6 +50,10 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - El panel HRI del Centro de Control muestra tambien el estado Gemini/API:
   proveedor, modelo, timeout, si hay `GEMINI_API_KEY` y si el sistema esta en
   fallback. Sigue siendo observabilidad; el backend no puede ejecutar ROS.
+- El Centro de Control expone el test tecnico `go2_static_readiness`, que ejecuta
+  `scripts/go2_lab_static_readiness.sh --no-preflight --no-probe` desde el
+  allowlist de pruebas. Es una auditoria de solo lectura para preparar
+  sim-to-real y generar evidencia sin activar movimiento real.
 
 ## Objetivo Del Siguiente Goal
 
