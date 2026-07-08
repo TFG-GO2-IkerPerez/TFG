@@ -2959,7 +2959,60 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         template = templates.get(action)
         return template.format(obj=object_phrase) if template else None
 
-    def _recover_unknown_text_via_semantic_interpreter(text: str, source: str):
+    def _candidate_semantic_recovery(
+        *,
+        candidate: dict[str, object],
+        validation: dict[str, object],
+        source: str,
+        provider: dict[str, object] | None = None,
+    ) -> dict[str, object] | None:
+        if validation.get("schema_status") != "ok":
+            return None
+        if validation.get("policy_status") != "ok":
+            return None
+        if candidate.get("candidate_status") != "proposed":
+            return None
+        confidence = float(candidate.get("confidence") or 0.0)
+        min_confidence = resolved_settings.semantic_interpreter_recovery_min_confidence
+        if confidence < min_confidence:
+            return None
+        canonical = _canonical_text_from_semantic_candidate(candidate)
+        if not canonical:
+            return None
+        recovered = parser.parse(canonical, source=f"{source}+semantic_interpreter")
+        if str(_label_value(recovered.action) or "") == "unknown":
+            return None
+        return {
+            "applied": True,
+            "method": "semantic_interpreter",
+            "canonical_text": canonical,
+            "reason": "unknown_intent_reparsed_by_closed_parser",
+            "confidence": round(confidence, 3),
+            "min_confidence": round(min_confidence, 3),
+            "candidate_source": candidate.get("source"),
+            "active_backend": (provider or {}).get("active_backend"),
+            "command": recovered,
+        }
+
+    def _semantic_recovery_public(
+        recovery: dict[str, object] | None,
+    ) -> dict[str, object]:
+        if not recovery or not recovery.get("applied"):
+            return {"applied": False}
+        return {
+            "applied": True,
+            "method": recovery.get("method"),
+            "canonical_text": recovery.get("canonical_text"),
+            "reason": recovery.get("reason"),
+            "confidence": recovery.get("confidence"),
+            "min_confidence": recovery.get("min_confidence"),
+            "candidate_source": recovery.get("candidate_source"),
+            "active_backend": recovery.get("active_backend"),
+        }
+
+    def _recover_unknown_text_via_semantic_interpreter(
+        text: str, source: str
+    ) -> dict[str, object] | None:
         if not resolved_settings.semantic_interpreter_recover_unknown_text:
             return None
         result = semantic_interpreter.interpret(
@@ -2968,21 +3021,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             schema=app.state.semantic_interpreter_candidate_schema,
         )
         candidate = result.candidate
-        if result.validation.get("schema_status") != "ok":
-            return None
-        if result.validation.get("policy_status") != "ok":
-            return None
-        if candidate.get("candidate_status") != "proposed":
-            return None
-        if float(candidate.get("confidence") or 0.0) < 0.85:
-            return None
-        canonical = _canonical_text_from_semantic_candidate(candidate)
-        if not canonical:
-            return None
-        recovered = parser.parse(canonical, source=f"{source}+semantic_interpreter")
-        if str(_label_value(recovered.action) or "") == "unknown":
-            return None
-        return canonical, recovered
+        return _candidate_semantic_recovery(
+            candidate=candidate,
+            validation=result.validation,
+            source=source,
+            provider=result.provider,
+        )
 
     def _dialogue_turn_needs_semantic_recovery(turn) -> bool:
         if getattr(turn, "command", None) is not None:
@@ -3022,20 +3066,27 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if candidate.get("candidate_status") != "proposed":
             semantic_attachment["recovery"] = {"applied": False}
             return None
-        if float(candidate.get("confidence") or 0.0) < 0.85:
+        if (
+            float(candidate.get("confidence") or 0.0)
+            < resolved_settings.semantic_interpreter_recovery_min_confidence
+        ):
             semantic_attachment["recovery"] = {"applied": False}
             return None
-        recovery = _recover_unknown_text_via_semantic_interpreter(text, source)
+        recovery = _candidate_semantic_recovery(
+            candidate=candidate,
+            validation=validation,
+            source=source,
+            provider=(
+                semantic_attachment.get("provider")
+                if isinstance(semantic_attachment.get("provider"), dict)
+                else None
+            ),
+        )
         if recovery is None:
             semantic_attachment["recovery"] = {"applied": False}
             return None
-        canonical, _ = recovery
-        semantic_attachment["recovery"] = {
-            "applied": True,
-            "canonical_text": canonical,
-            "reason": "unknown_intent_reparsed_by_closed_parser",
-        }
-        return canonical
+        semantic_attachment["recovery"] = _semantic_recovery_public(recovery)
+        return str(recovery["canonical_text"])
 
     static_dir = Path(resolved_settings.static_dir)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -4004,35 +4055,50 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         """Parsea con el parser cerrado y, si NO entiende, intenta recuperar.
 
         La parte central del TFG es que el robot nos entienda. Si el parser cerrado
-        devuelve UNKNOWN, la ayuda de voz (fuzzy + mishears tipicos de ASR) propone
-        un comando CANONICO que se RE-PARSEA por el MISMO parser cerrado (la unica
-        autoridad voz->accion; sin LLM). Solo se recupera con alta confianza
-        (decision execute) y si el canonico re-parsea a una accion valida. Devuelve
-        (texto_efectivo, comando): el texto efectivo es el canonico recuperado, para
-        que TODOS los caminos (incluido el orquestador ROS que reparsea el texto)
-        ejecuten lo mismo. El texto original se conserva para trazas/transcripcion.
+        devuelve UNKNOWN, el SemanticInterpreter opcional y la ayuda de voz pueden
+        proponer un comando CANONICO. Ese canonico se RE-PARSEA por el MISMO parser
+        cerrado: ningun modelo publica ROS ni ejecuta acciones. Solo se recupera
+        con confianza suficiente y si el canonico re-parsea a una accion valida.
+        Devuelve (texto_efectivo, comando, recuperacion): el texto efectivo es el
+        canonico recuperado, para que TODOS los caminos ejecuten lo mismo. El texto
+        original se conserva para trazas/transcripcion.
         """
         command = parser.parse(text, source=source)
         if str(_label_value(command.action) or "") != "unknown":
-            return text, command
+            return text, command, {"applied": False}
         semantic_recovery = _recover_unknown_text_via_semantic_interpreter(text, source)
         if semantic_recovery is not None:
-            return semantic_recovery
+            return (
+                str(semantic_recovery["canonical_text"]),
+                semantic_recovery["command"],
+                semantic_recovery,
+            )
         interpretation = _speech_aid_interpret(text, rule_action="unknown")
         if interpretation.decision == "execute" and interpretation.canonical_command:
             recovered = parser.parse(
                 interpretation.canonical_command, source=f"{source}+speech_aid"
             )
             if str(_label_value(recovered.action) or "") != "unknown":
-                return interpretation.canonical_command, recovered
-        return text, command
+                return (
+                    interpretation.canonical_command,
+                    recovered,
+                    {
+                        "applied": True,
+                        "method": "speech_aid",
+                        "canonical_text": interpretation.canonical_command,
+                        "reason": "speech_aid_reparsed_by_closed_parser",
+                    },
+                )
+        return text, command, {"applied": False}
 
     @app.post("/api/text-command")
     async def text_command(request: TextCommandRequest) -> dict[str, object]:
         command_id = build_command_id()
         total_started_at = perf_counter()
         parsing_started_at = perf_counter()
-        effective_text, command = _recover_unknown_text(request.text, request.source)
+        effective_text, command, semantic_recovery = _recover_unknown_text(
+            request.text, request.source
+        )
         guard_action = str(_label_value(command.action) or "")
         _enforce_scan_first_gate(
             command_id=command_id,
@@ -4096,6 +4162,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 },
                 "command": _dump_model(command),
                 "outcome": outcome,
+                "semantic_recovery": _semantic_recovery_public(semantic_recovery),
             }
             durations = _round_durations(
                 parsing_seconds=parsing_seconds,
@@ -4172,6 +4239,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                         confirmation_count=request.confirmation_count,
                     ),
                     parameter_overrides=parameter_overrides,
+                )
+                payload["semantic_recovery"] = _semantic_recovery_public(
+                    semantic_recovery
                 )
                 execution_seconds = perf_counter() - execution_started_at
             except RuntimeError as exc:
@@ -4250,6 +4320,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             },
             "command": _dump_model(command),
             "outcome": _dump_model(outcome),
+            "semantic_recovery": _semantic_recovery_public(semantic_recovery),
         }
         durations = _round_durations(
             parsing_seconds=parsing_seconds,
@@ -4509,8 +4580,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         # la ayuda de voz) para conocer la accion y aplica la MISMA puerta que
         # texto/grafo ANTES de cualquier despacho. Sin esto una orden hablada sobre
         # un objeto evitaria el barrido. effective_transcript = canonico recuperado.
-        effective_transcript, audio_command_intent = _recover_unknown_text(
-            transcription.transcript, "audio"
+        effective_transcript, audio_command_intent, semantic_recovery = (
+            _recover_unknown_text(transcription.transcript, "audio")
         )
         _enforce_scan_first_gate(
             command_id=command_id,
@@ -4565,6 +4636,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
 
             payload["transcription"] = _dump_model(transcription)
+            payload["semantic_recovery"] = _semantic_recovery_public(semantic_recovery)
             durations = _round_durations(
                 transcription_seconds=transcription_seconds,
                 execution_seconds=execution_seconds,
@@ -4618,6 +4690,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "transcription": _dump_model(transcription),
             "command": _dump_model(command),
             "outcome": _dump_model(outcome),
+            "semantic_recovery": _semantic_recovery_public(semantic_recovery),
         }
         durations = _round_durations(
             transcription_seconds=transcription_seconds,

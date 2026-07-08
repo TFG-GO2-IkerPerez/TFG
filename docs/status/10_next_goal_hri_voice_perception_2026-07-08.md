@@ -52,6 +52,14 @@ La rama `feature/environment-discovery-hri` ya contiene:
   Gemini solo se llama si rules devuelve `unknown`, `needs_clarification`,
   ambiguedad o baja confianza. Frases claras como `robot estado` no consumen
   RPM.
+- El flujo de comando real (`/api/text-command` y `/api/audio-command`) expone
+  `semantic_recovery`: indica si una frase `unknown` fue recuperada por
+  `SemanticInterpreter` o ayuda de voz, que frase canonica se reparseo y que
+  backend la propuso. La recuperacion minima configurable es
+  `VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVERY_MIN_CONFIDENCE=0.80`.
+- `/api/dialogue-turn` reutiliza el candidato `semantic_interpreter` ya adjunto
+  para recuperar el turno y evita una segunda llamada Gemini para la misma
+  frase. Esto mantiene viable el modo cloud con limites bajos de RPM.
 - Se puede preparar una lista de modelos con
   `VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`. Si un modelo devuelve
   `429`, `503` o timeout, queda en backoff y el siguiente modelo configurado se

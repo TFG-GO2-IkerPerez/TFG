@@ -47,6 +47,10 @@ El interprete semantico no ejecuta. Se usa en dos puntos controlados:
   orden `unknown` se convierta en `reparse_hint.canonical_text` y se reparsee por
   `RuleIntentParser`. Si el parser cerrado no acepta esa frase, la orden sigue
   bloqueada.
+- `VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVERY_MIN_CONFIDENCE=0.80` fija el
+  umbral minimo para aceptar una recuperacion semantica. El valor por defecto
+  esta por debajo de las respuestas compactas de Gemini usadas en los tests
+  (`0.82`), pero la ejecucion sigue pasando por el parser cerrado y Safety.
 
 El backend `rules` cubre frases naturales frecuentes de laboratorio sin llamar
 a modelos ni red. Normaliza alias de objeto y color (`bola`, `balon`, `vaso`,
@@ -62,6 +66,10 @@ o `VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini` mas
 `semantic_interpreter_candidate`; si falta clave, falla la red, falla el schema o
 aparece una accion critica sin evidencia local, vuelve a `rules_fallback`. No
 publica ROS, no llama TaskManager y no envia imagenes ni telemetria sensible.
+Aunque este backend este activo, se llama solo cuando `rules` no resuelve bien
+la frase o necesita aclaracion; una orden clara como `robot estado` no gasta
+RPM. En `/api/dialogue-turn`, la misma evidencia `semantic_interpreter` se
+reutiliza para recuperar el comando y evitar una segunda llamada cloud.
 
 La clave se configura en el entorno local, nunca en Git:
 

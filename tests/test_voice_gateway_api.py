@@ -497,6 +497,96 @@ def test_text_command_recovers_unknown_via_semantic_interpreter_candidate(
     assert payload["command"]["action"] == "take_snapshot"
     assert payload["command"]["source"] == "test+semantic_interpreter"
     assert payload["outcome"]["executed"] is True
+    recovery = payload["semantic_recovery"]
+    assert recovery["applied"] is True
+    assert recovery["method"] == "semantic_interpreter"
+    assert recovery["canonical_text"] == "robot, ensename la botella verde"
+    assert recovery["candidate_source"] == "deterministic_rules"
+
+
+def test_text_command_cloud_semantic_recovery_uses_configurable_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "take_snapshot",
+                "requested_action": "take_snapshot",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.82,
+            }
+            return json.dumps({"output_text": json.dumps(candidate)}).encode("utf-8")
+
+    def _fake_urlopen(request: object, timeout: float) -> _FakeResponse:
+        nonlocal calls
+        calls += 1
+        assert timeout == 2.0
+        body = json.loads(request.data.decode("utf-8"))
+        assert body["model"] == "gemini-test"
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.0,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-test",
+        semantic_interpreter_gemini_endpoint=(
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
+        ),
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "blorpea la naranja",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "take_snapshot"
+    assert payload["command"]["source"] == "test+semantic_interpreter"
+    assert payload["outcome"]["executed"] is True
+    recovery = payload["semantic_recovery"]
+    assert recovery == {
+        "applied": True,
+        "method": "semantic_interpreter",
+        "canonical_text": "robot, ensename la pelota naranja",
+        "reason": "unknown_intent_reparsed_by_closed_parser",
+        "confidence": 0.82,
+        "min_confidence": 0.8,
+        "candidate_source": "api_model",
+        "active_backend": "cloud_gemini",
+    }
+    assert calls == 1
 
 
 def test_text_command_garbage_stays_unknown_not_invented(tmp_path: Path) -> None:
@@ -981,14 +1071,93 @@ def test_dialogue_turn_recovers_unknown_status_question_via_semantic_reparse(
     assert payload["blocked"] is False
     assert payload["command"]["action"] == "report_status"
     assert payload["semantic_frame"]["command_action"] == "report_status"
-    assert attached["recovery"] == {
-        "applied": True,
-        "canonical_text": "robot, estado",
-        "reason": "unknown_intent_reparsed_by_closed_parser",
-    }
+    recovery = attached["recovery"]
+    assert recovery["applied"] is True
+    assert recovery["method"] == "semantic_interpreter"
+    assert recovery["canonical_text"] == "robot, estado"
+    assert recovery["reason"] == "unknown_intent_reparsed_by_closed_parser"
+    assert recovery["candidate_source"] == "deterministic_rules"
     assert attached["execution_boundary"]["executed"] is False
     assert attached["execution_boundary"]["may_publish_ros"] is False
     assert attached["execution_boundary"]["may_call_task_manager"] is False
+
+
+def test_dialogue_turn_cloud_recovery_reuses_attached_candidate_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "take_snapshot",
+                "requested_action": "take_snapshot",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.82,
+            }
+            return json.dumps({"output_text": json.dumps(candidate)}).encode("utf-8")
+
+    def _fake_urlopen(_request: object, timeout: float) -> _FakeResponse:
+        nonlocal calls
+        assert timeout == 2.0
+        calls += 1
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.0,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-test",
+        semantic_interpreter_gemini_endpoint=(
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
+        ),
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "blorpea la naranja",
+            "session_id": "semantic-dialogue-cloud-recovery",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    attached = payload["semantic_interpreter"]
+    assert payload["command"]["action"] == "take_snapshot"
+    assert payload["semantic_frame"]["command_action"] == "take_snapshot"
+    assert attached["provider"]["active_backend"] == "cloud_gemini"
+    assert attached["candidate"]["source"] == "api_model"
+    recovery = attached["recovery"]
+    assert recovery["applied"] is True
+    assert recovery["canonical_text"] == "robot, ensename la pelota naranja"
+    assert recovery["candidate_source"] == "api_model"
+    assert recovery["active_backend"] == "cloud_gemini"
+    assert calls == 1
 
 
 def test_dialogue_turn_help_phrases_return_capabilities_without_command(

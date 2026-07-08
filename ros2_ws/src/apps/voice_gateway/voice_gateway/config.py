@@ -31,6 +31,7 @@ class GatewaySettings:
     semantic_interpreter_gemini_endpoint: str
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
+    semantic_interpreter_recovery_min_confidence: float
     use_ros_orchestrator: bool
     ros_service_name: str
     static_dir: Path
@@ -64,6 +65,16 @@ def _parse_allowed_origins(raw: str) -> tuple[str, ...]:
 
 def _parse_csv(raw: str) -> tuple[str, ...]:
     return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
+def _bounded_float(
+    raw: str, *, default: float, minimum: float, maximum: float
+) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
 
 
 def get_settings() -> GatewaySettings:
@@ -143,6 +154,15 @@ def get_settings() -> GatewaySettings:
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVER_UNKNOWN_TEXT", "1"
         ).lower()
         in {"1", "true", "yes"},
+        semantic_interpreter_recovery_min_confidence=_bounded_float(
+            os.getenv(
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVERY_MIN_CONFIDENCE",
+                "0.80",
+            ),
+            default=0.80,
+            minimum=0.0,
+            maximum=1.0,
+        ),
         use_ros_orchestrator=os.getenv(
             "VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "0"
         ).lower()

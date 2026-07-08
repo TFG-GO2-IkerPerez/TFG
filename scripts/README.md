@@ -105,13 +105,17 @@ primero `rules`. Solo llama a Gemini cuando el candidato local queda como
 varios modelos sin coste durante la peticion:
 
 ```bash
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVERY_MIN_CONFIDENCE=0.80
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
 ```
 
 Si un modelo cae en `429`, `503` o timeout, queda en backoff y se prueba el
 siguiente configurado. Si ninguno esta disponible, se devuelve
-`rules_fallback` y se pide aclaracion cuando proceda.
+`rules_fallback` y se pide aclaracion cuando proceda. El flujo de comando real
+tambien expone `semantic_recovery` en `/api/text-command` y `/api/audio-command`
+para ver si una frase rara fue reescrita por `rules`, Gemini o ayuda de voz antes
+de pasar por el parser cerrado.
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
 pytest, baseline y TTS con timeouts. Si se quiere la suite completa, usar
