@@ -346,6 +346,26 @@ function formatToken(value) {
   return value ? String(value).replace(/_/g, " ") : "-";
 }
 
+function runtimeElapsedLabel(state) {
+  const startedAt = Date.parse(String(state?.started_at || ""));
+  if (!Number.isFinite(startedAt)) {
+    return "";
+  }
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const minutes = Math.floor(elapsedSeconds / 60);
+  const seconds = elapsedSeconds % 60;
+  if (minutes <= 0) {
+    return `${seconds}s`;
+  }
+  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+}
+
+function runtimeSummaryLabel(state) {
+  const base = `${formatToken(state.mode)} / ${formatToken(state.operation)}`;
+  const elapsed = runtimeElapsedLabel(state);
+  return elapsed ? `${base} · ${elapsed}` : base;
+}
+
 function simulationReadyMessage(scenario) {
   const key = String(scenario || "");
   const messages = {
@@ -1908,7 +1928,7 @@ function renderState(state) {
   setPill(modePill, `Modo: ${state.mode}`, statusTone);
   setPill(operationPill, `Estado: ${state.operation}`, statusTone);
   setPill(gatewayPill, state.gateway?.available ? "Gateway: activo" : "Gateway: parado", state.gateway?.available ? "ok" : "warn");
-  runtimeSummary.textContent = `${formatToken(state.mode)} / ${formatToken(state.operation)}`;
+  runtimeSummary.textContent = runtimeSummaryLabel(state);
   scenarioSummary.textContent = state.scenario ? formatToken(state.scenario) : "Sin escenario";
   displaySummary.textContent = state.display?.available ? "GNOME listo" : "Sin display";
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
