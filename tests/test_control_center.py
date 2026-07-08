@@ -483,6 +483,9 @@ def test_state_exposes_semantic_benchmark_as_technical_test(tmp_path: Path) -> N
     semantic_benchmark = tests["benchmark_semantic_interpreter"]
     assert semantic_benchmark["label"] == "Benchmark comprension HRI"
     assert semantic_benchmark["timeout"] == 60
+    gemini_smoke = tests["smoke_semantic_gemini_config"]
+    assert gemini_smoke["label"] == "Smoke Gemini semantico"
+    assert gemini_smoke["timeout"] == 60
     utterance_eval = tests["smoke_hri_utterance_eval"]
     assert utterance_eval["label"] == "Evaluacion frases HRI"
     assert utterance_eval["timeout"] == 90
@@ -772,6 +775,30 @@ def test_run_test_uses_allowlisted_command(tmp_path: Path) -> None:
 
     assert result["status"] == "PASS"
     assert result["test"] == "doctor_bootstrap_ready"
+
+
+def test_semantic_gemini_smoke_is_allowlisted_from_control_center(
+    tmp_path: Path,
+) -> None:
+    seen: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("smoke_semantic_gemini_config")
+
+    assert result["status"] == "PASS"
+    assert result["test"] == "smoke_semantic_gemini_config"
+    assert seen == [["bash", "scripts/smoke_semantic_gemini_config.sh"]]
 
 
 def test_lab_discovery_preview_is_allowlisted_from_control_center(
