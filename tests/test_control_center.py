@@ -1093,7 +1093,7 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
         "available": True,
         "active_backend": "rules_fallback",
         "configured_backend": "local_model",
-        "supported_backends": ["rules", "local_model", "api_model"],
+        "supported_backends": ["rules", "local_model", "api_model", "cloud_gemini"],
         "default_backend": "rules",
         "may_publish_ros": False,
         "may_call_task_manager": False,
@@ -1117,7 +1117,12 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
 
     semantic = state["semantic_interpreter"]
     assert semantic["active_backend"] == "rules_fallback"
-    assert semantic["supported_backends"] == ["rules", "local_model", "api_model"]
+    assert semantic["supported_backends"] == [
+        "rules",
+        "local_model",
+        "api_model",
+        "cloud_gemini",
+    ]
     assert semantic["default_backend"] == "rules"
     assert semantic["backend_contract"]["fallback_required"] is True
     assert (

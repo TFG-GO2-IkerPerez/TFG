@@ -336,9 +336,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--backend",
-        choices=("rules", "local_model", "api_model"),
+        choices=("rules", "local_model", "api_model", "cloud_gemini"),
         default="rules",
-        help="Backend configurado. local_model/api_model usan fallback hasta estar cableados.",
+        help=(
+            "Backend configurado. local_model usa fallback; cloud_gemini/api_model "
+            "solo llaman API si hay GEMINI_API_KEY."
+        ),
     )
     parser.add_argument(
         "--dataset",

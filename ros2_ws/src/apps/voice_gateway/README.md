@@ -56,6 +56,13 @@ mantiene genero y articulos (`la taza roja`, `la mochila negra`, `al cono
 amarillo`) para que la recuperacion sea auditable y legible en el Centro de
 Control.
 
+`cloud_gemini` es opcional y se activa solo con `TFG_SEMANTIC_BACKEND=cloud`
+o `VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini` mas
+`GEMINI_API_KEY`. Usa Gemini Structured Outputs para proponer el mismo
+`semantic_interpreter_candidate`; si falta clave, falla la red, falla el schema o
+aparece una accion critica sin evidencia local, vuelve a `rules_fallback`. No
+publica ROS, no llama TaskManager y no envia imagenes ni telemetria sensible.
+
 Durante una accion ocupada, las ordenes normales se rechazan con
 `409 runtime_busy`. Estado, parada y emergencia siguen disponibles. Los
 recorridos guiados usan `phase=awaiting_choice` para pausar en cada objetivo y

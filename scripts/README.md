@@ -57,8 +57,9 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 
 El benchmark usa por defecto el corpus local versionado
 `config/hri/semantic_interpreter_benchmark_es.jsonl`. Ese fichero es el contrato
-de regresion para frases naturales antes de habilitar backends `local_model` o
-`api_model`.
+de regresion para frases naturales antes de habilitar backends `local_model`,
+`api_model` o `cloud_gemini`. Sin `GEMINI_API_KEY`, `cloud_gemini` debe caer a
+`rules_fallback` y conservar los mismos resultados offline.
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
 pytest, baseline y TTS con timeouts. Si se quiere la suite completa, usar

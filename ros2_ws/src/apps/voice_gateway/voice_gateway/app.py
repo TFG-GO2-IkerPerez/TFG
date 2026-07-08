@@ -2736,6 +2736,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     semantic_interpreter = SemanticInterpreter(
         parser=parser,
         configured_backend=resolved_settings.semantic_interpreter_backend,
+        timeout_seconds=resolved_settings.semantic_interpreter_timeout_seconds,
+        gemini_api_key=resolved_settings.semantic_interpreter_gemini_api_key,
+        gemini_model=resolved_settings.semantic_interpreter_gemini_model,
+        gemini_endpoint=resolved_settings.semantic_interpreter_gemini_endpoint,
     )
 
     def _ledger_runtime_hook(state: dict[str, object]) -> None:
@@ -3404,6 +3408,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/semantic-interpreter-candidate-schema")
     async def semantic_interpreter_candidate_schema() -> dict[str, object]:
         provider = app.state.semantic_interpreter.status()
+        runtime_status = (
+            "rules_backend_active_optional_models_disabled"
+            if provider.get("configured_backend") == "rules"
+            else f"semantic_interpreter_{provider.get('active_backend', 'unknown')}"
+        )
         return {
             "version": "2026.07.semantic-interpreter-candidate-schema-endpoint-v2",
             "path": app.state.semantic_interpreter_candidate_schema_path,
@@ -3411,7 +3420,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "Contrato estricto para un interprete semantico opcional. "
                 "Solo produce candidatos JSON; no autoriza ROS ni TaskManager."
             ),
-            "runtime_status": "rules_backend_active_optional_models_disabled",
+            "runtime_status": runtime_status,
             "interpret_endpoint": "/api/semantic-interpret",
             "provider": provider,
             "backend_contract": provider.get("backend_contract", {}),

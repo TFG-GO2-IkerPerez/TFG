@@ -214,8 +214,7 @@ natural_text -> semantic_frame_candidate.json
 
 No reemplaza `RuleIntentParser` ni `DialogueManager`; como maximo propone campos
 que luego se validan, normalizan y comparan con el grafo. El default permanece
-`external_model=disabled` hasta tener schema, corpus, feature flag, latencia y
-tests de rechazo.
+`rules` y no requiere red, claves ni modelos.
 
 La frontera ya aterrizada es
 `config/hri/semantic_interpreter_candidate.schema.json`, expuesta por
@@ -270,9 +269,12 @@ entrada es pasar un corpus local con:
 ./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
 ```
 
-Los backends `local_model` y `api_model` solo pueden activarse tras anadir su
-adaptador detras del mismo contrato, medir latencia/errores de schema y
-conservar `rules_fallback`. El default sigue siendo parser cerrado.
+El backend `cloud_gemini` ya esta cableado como adaptador opcional de Gemini
+Structured Outputs, detras de `TFG_SEMANTIC_BACKEND=cloud` o
+`VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini`. Solo llama a la API
+si existe `GEMINI_API_KEY`; si no hay clave, hay timeout, error de red, JSON no
+valido, schema incorrecto o una accion critica sin evidencia local, vuelve a
+`rules_fallback`. `local_model` queda como backend futuro.
 
 ### TTS
 
@@ -383,14 +385,15 @@ paso compatible con el modo, el runtime y el inventario real disponible.
 
 ## Sexta fase aplicada
 
-Se activo la primera fachada real de `SemanticInterpreter`, todavia sin modelos
-externos ni dependencias online:
+Se activo la primera fachada real de `SemanticInterpreter`:
 
 - nuevo modulo `voice_gateway.semantic_interpreter`;
 - nuevo endpoint `POST /api/semantic-interpret`;
-- backend `rules` como baseline determinista;
-- backends configurables `local_model`/`api_model` aceptados solo como estado
-  futuro y degradados a `rules_fallback`;
+- backend `rules` como baseline determinista y default offline;
+- backend `cloud_gemini` opcional, no actuante, con Gemini Structured Outputs y
+  fallback a `rules`;
+- backend `local_model` aceptado solo como estado futuro y degradado a
+  `rules_fallback`;
 - salida validada contra
   `config/hri/semantic_interpreter_candidate.schema.json`;
 - el candidato declara siempre `may_publish_ros=false` y
@@ -405,6 +408,23 @@ externos ni dependencias online:
   `RuleIntentParser`; el candidato semantico nunca llega directo a ROS ni a
   `TaskManager`;
 - tests de schema, no ejecucion, fallback, dialogo y frases naturales.
+
+Para activar el modo cloud de forma explicita:
+
+```bash
+TFG_SEMANTIC_BACKEND=cloud \
+GEMINI_API_KEY=... \
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=2.0 \
+./scripts/tfg_control_center.sh
+```
+
+La clave no se versiona ni se propaga a logs. El backend solo envia texto
+reconocido y contexto semantico minimo; no envia imagenes, rosbag, mapas ni
+telemetria sensible. La respuesta del modelo se normaliza localmente: `source`
+pasa a `api_model`, `may_publish_ros=false`, `may_call_task_manager=false` y el
+`reparse_hint` se regenera en codigo. Si el modelo intenta convertir texto sin
+sentido en `stop`, `cancel` o `emergency_abort_to_safe_zone` sin que el parser
+local detecte una orden critica, el candidato se rechaza y se usa `rules`.
 
 Esta fase resuelve el hueco principal de usabilidad sin cambiar la autoridad de
 seguridad: el sistema ya dispone de una frontera `texto natural -> candidato
@@ -505,8 +525,8 @@ procesos propios y revisar consumidores restantes.
 1. No ampliar masivamente frases HRI sin evidencia. Mantener un benchmark
    pequeno y representativo sobre objetos, referencias espaciales, dudas,
    interrupciones y acciones prohibidas.
-2. Anadir adaptadores `local_model`/`api_model` detras de flag, timeout y
-   fallback; comparar contra `rules` con el benchmark antes de exponerlos en UI.
+2. Medir `cloud_gemini` contra `rules` con corpus pequeno antes de recomendarlo
+   para una demo; mantenerlo apagado si no aporta mejora clara.
 3. Benchmark de ASR local con GPU: latencia, RAM/VRAM, cortes half-duplex y
    ruido de laboratorio. Comparar faster-whisper frente a TensorRT-LLM solo con
    evidencia local.

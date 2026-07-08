@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -781,6 +782,7 @@ def test_semantic_interpreter_candidate_schema_is_non_executing_boundary(
         "rules",
         "local_model",
         "api_model",
+        "cloud_gemini",
     ]
     assert payload["backend_contract"]["fallback_required"] is True
     assert {
@@ -1533,6 +1535,166 @@ def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
     assert payload["provider"]["active_backend"] == "rules_fallback"
     assert payload["provider"]["backend_contract"]["fallback_required"] is True
     assert payload["candidate"]["intent"] == "report_status"
+    assert payload["candidate"]["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
+    tmp_path: Path,
+) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_gemini_api_key="",
+    )
+    client = TestClient(create_app(settings))
+
+    schema_response = client.get("/api/semantic-interpreter-candidate-schema")
+    response = client.post("/api/semantic-interpret", json={"text": "robot estado"})
+
+    assert schema_response.status_code == 200
+    assert (
+        schema_response.json()["runtime_status"]
+        == "semantic_interpreter_rules_fallback"
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["configured_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert payload["provider"]["cloud"]["api_key_configured"] is False
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert payload["candidate"]["intent"] == "report_status"
+    assert payload["candidate"]["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "approach_object",
+                "requested_action": "approach",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.84,
+            }
+            return json.dumps({"output_text": json.dumps(candidate)}).encode("utf-8")
+
+    def _fake_urlopen(request: object, timeout: float) -> _FakeResponse:
+        captured["timeout"] = timeout
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["headers"] = dict(request.headers)
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.0,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-test",
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "acercate a la esfera naranja"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    candidate = payload["candidate"]
+    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["cloud"]["attempted"] is True
+    assert payload["validation"]["schema_status"] == "ok"
+    assert candidate["source"] == "api_model"
+    assert candidate["intent"] == "approach_object"
+    assert candidate["requested_action"] == "approach"
+    assert candidate["object"]["class"] == "ball"
+    assert candidate["object"]["color"] == "orange"
+    assert candidate["safety"]["may_publish_ros"] is False
+    assert candidate["safety"]["may_call_task_manager"] is False
+    assert captured["timeout"] == 2.0
+    request_body = captured["body"]
+    assert request_body["model"] == "gemini-test"
+    assert request_body["response_format"]["mime_type"] == "application/json"
+
+
+def test_semantic_interpret_cloud_cannot_turn_unknown_text_into_emergency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "emergency_abort_to_safe_zone",
+                "requested_action": "emergency_abort_to_safe_zone",
+                "object": None,
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.99,
+            }
+            return json.dumps({"output_text": json.dumps(candidate)}).encode("utf-8")
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        lambda *_args, **_kwargs: _FakeResponse(),
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_gemini_api_key="test-key",
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post("/api/semantic-interpret", json={"text": "ponme un cafe"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert "critical_action_requires_local_evidence" in payload["provider"]["fallback"]
+    assert payload["candidate"]["intent"] == "unknown"
+    assert payload["candidate"]["requested_action"] == "none"
+    assert payload["candidate"]["candidate_status"] == "needs_clarification"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
 
 

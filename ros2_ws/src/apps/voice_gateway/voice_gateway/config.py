@@ -24,6 +24,9 @@ class GatewaySettings:
     vosk_sample_rate_hz: int
     semantic_interpreter_backend: str
     semantic_interpreter_timeout_seconds: float
+    semantic_interpreter_gemini_api_key: str
+    semantic_interpreter_gemini_model: str
+    semantic_interpreter_gemini_endpoint: str
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
     use_ros_orchestrator: bool
@@ -99,13 +102,23 @@ def get_settings() -> GatewaySettings:
             os.getenv("VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ", "16000")
         ),
         semantic_interpreter_backend=os.getenv(
-            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND", "rules"
+            "TFG_SEMANTIC_BACKEND",
+            os.getenv("VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND", "rules"),
         )
         .strip()
         .lower(),
         semantic_interpreter_timeout_seconds=float(
             os.getenv("VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS", "0.8")
         ),
+        semantic_interpreter_gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        semantic_interpreter_gemini_model=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL",
+            "gemini-3.5-flash",
+        ).strip(),
+        semantic_interpreter_gemini_endpoint=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_ENDPOINT",
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+        ).strip(),
         semantic_interpreter_attach_dialogue=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE", "1"
         ).lower()

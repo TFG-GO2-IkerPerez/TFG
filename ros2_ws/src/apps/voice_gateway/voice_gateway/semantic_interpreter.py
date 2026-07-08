@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import copy
+import json
 import re
 import unicodedata
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,8 +15,26 @@ from intent_parser.speech_aid import interpret as speech_aid_interpret
 
 VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
-SUPPORTED_BACKENDS = ("rules", "local_model", "api_model")
+SUPPORTED_BACKENDS = ("rules", "local_model", "api_model", "cloud_gemini")
 DEFAULT_BACKEND = "rules"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_GEMINI_ENDPOINT = (
+    "https://generativelanguage.googleapis.com/v1beta/interactions"
+)
+CLOUD_BACKENDS = {"api_model", "cloud_gemini"}
+CRITICAL_ACTIONS = {"stop", "cancel", "emergency_abort_to_safe_zone"}
+CRITICAL_TEXT_HINTS = (
+    "aborta",
+    "abort",
+    "alto",
+    "cancela",
+    "cancel",
+    "deten",
+    "emergencia",
+    "para",
+    "parada",
+    "stop",
+)
 INVENTORY_REPORT_PHRASES = (
     "que ves",
     "qué ves",
@@ -344,31 +366,58 @@ class SemanticInterpreter:
         *,
         parser: RuleIntentParser | None = None,
         configured_backend: str = "rules",
+        timeout_seconds: float = 0.8,
+        gemini_api_key: str = "",
+        gemini_model: str = DEFAULT_GEMINI_MODEL,
+        gemini_endpoint: str = DEFAULT_GEMINI_ENDPOINT,
     ) -> None:
         self.parser = parser or RuleIntentParser()
-        self.configured_backend = configured_backend.strip().lower() or "rules"
+        self.configured_backend = normalize_backend(configured_backend)
+        self.timeout_seconds = max(0.1, float(timeout_seconds or 0.8))
+        self.gemini_api_key = str(gemini_api_key or "").strip()
+        self.gemini_model = str(gemini_model or DEFAULT_GEMINI_MODEL).strip()
+        self.gemini_endpoint = str(gemini_endpoint or DEFAULT_GEMINI_ENDPOINT).strip()
 
-    def status(self) -> dict[str, Any]:
-        active_backend = (
-            self.configured_backend
-            if self.configured_backend == "rules"
-            else "rules_fallback"
-        )
+    def status(
+        self,
+        *,
+        active_backend: str | None = None,
+        fallback: str | None = None,
+        cloud_attempted: bool = False,
+    ) -> dict[str, Any]:
+        backend = self.configured_backend
+        cloud_ready = backend in CLOUD_BACKENDS and bool(self.gemini_api_key)
+        resolved_active_backend = active_backend
+        if resolved_active_backend is None:
+            if backend == "rules":
+                resolved_active_backend = "rules"
+            elif cloud_ready:
+                resolved_active_backend = "cloud_gemini"
+            else:
+                resolved_active_backend = "rules_fallback"
+        fallback_reason = fallback
+        if fallback_reason is None and backend != "rules" and not cloud_ready:
+            fallback_reason = (
+                "Optional model backend unavailable; using deterministic rules."
+            )
         return {
-            "configured_backend": self.configured_backend,
-            "active_backend": active_backend,
+            "configured_backend": backend,
+            "active_backend": resolved_active_backend,
             "supported_backends": list(SUPPORTED_BACKENDS),
             "default_backend": DEFAULT_BACKEND,
-            "optional_model_enabled": self.configured_backend
-            in {"local_model", "api_model"},
+            "optional_model_enabled": backend in {"local_model", *CLOUD_BACKENDS},
             "may_publish_ros": False,
             "may_call_task_manager": False,
             "backend_contract": BACKEND_CONTRACT,
-            "fallback": (
-                None
-                if self.configured_backend == "rules"
-                else "Optional model backend not wired; using deterministic rules."
-            ),
+            "fallback": fallback_reason,
+            "cloud": {
+                "provider": "gemini",
+                "configured": backend in CLOUD_BACKENDS,
+                "api_key_configured": bool(self.gemini_api_key),
+                "model": self.gemini_model,
+                "timeout_seconds": self.timeout_seconds,
+                "attempted": cloud_attempted,
+            },
         }
 
     def interpret(
@@ -379,6 +428,68 @@ class SemanticInterpreter:
         schema: dict[str, Any] | None = None,
     ) -> SemanticInterpretationResult:
         raw_text = str(text or "").strip()
+        candidate = self._rules_candidate(raw_text, language=language)
+        validation = validate_candidate_contract(candidate, schema or {})
+        if self.configured_backend not in CLOUD_BACKENDS:
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(),
+            )
+        if not self.gemini_api_key:
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(
+                    active_backend="rules_fallback",
+                    fallback="GEMINI_API_KEY not configured; using deterministic rules.",
+                ),
+            )
+        try:
+            cloud_candidate = self._cloud_gemini_candidate(
+                raw_text,
+                language=language,
+                schema=schema or {},
+                rules_candidate=candidate,
+            )
+            cloud_validation = validate_candidate_contract(
+                cloud_candidate, schema or {}
+            )
+            policy_errors = cloud_candidate_policy_errors(
+                cloud_candidate,
+                rules_candidate=candidate,
+                raw_text=raw_text,
+            )
+            if policy_errors:
+                raise CloudSemanticInterpreterError(
+                    "cloud_candidate_rejected:" + ",".join(policy_errors)
+                )
+            if cloud_validation.get("schema_status") != "ok":
+                raise CloudSemanticInterpreterError(
+                    "cloud_candidate_schema_error:"
+                    + ",".join(cloud_validation.get("errors") or [])
+                )
+            return SemanticInterpretationResult(
+                candidate=cloud_candidate,
+                validation=cloud_validation,
+                provider=self.status(
+                    active_backend="cloud_gemini",
+                    fallback=None,
+                    cloud_attempted=True,
+                ),
+            )
+        except CloudSemanticInterpreterError as exc:
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(
+                    active_backend="rules_fallback",
+                    fallback=str(exc),
+                    cloud_attempted=True,
+                ),
+            )
+
+    def _rules_candidate(self, raw_text: str, *, language: str) -> dict[str, Any]:
         command = self.parser.parse(raw_text, source="semantic_interpreter")
         action = str(getattr(command.action, "value", command.action) or "unknown")
         speech = speech_aid_interpret(raw_text, rule_action=action)
@@ -409,7 +520,7 @@ class SemanticInterpreter:
             candidate_action = open_speech_action
             candidate_speech = open_speech
             candidate_parameters = {}
-        candidate = self._candidate_from_action(
+        return self._candidate_from_action(
             raw_text,
             language=language,
             action=candidate_action,
@@ -417,11 +528,56 @@ class SemanticInterpreter:
             parameters=candidate_parameters,
             speech=candidate_speech,
         )
-        validation = validate_candidate_contract(candidate, schema or {})
-        return SemanticInterpretationResult(
-            candidate=candidate,
-            validation=validation,
-            provider=self.status(),
+
+    def _cloud_gemini_candidate(
+        self,
+        raw_text: str,
+        *,
+        language: str,
+        schema: dict[str, Any],
+        rules_candidate: dict[str, Any],
+    ) -> dict[str, Any]:
+        request_body = {
+            "model": self.gemini_model,
+            "input": build_cloud_semantic_prompt(
+                raw_text,
+                language=language,
+                rules_candidate=rules_candidate,
+            ),
+            "response_format": {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": schema_for_gemini(schema),
+            },
+        }
+        request = urllib.request.Request(
+            self.gemini_endpoint,
+            data=json.dumps(request_body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.gemini_api_key,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(
+                request, timeout=self.timeout_seconds
+            ) as response:
+                response_body = response.read().decode("utf-8")
+        except (OSError, urllib.error.URLError) as exc:
+            raise CloudSemanticInterpreterError(f"cloud_request_failed:{exc}") from exc
+        try:
+            payload = json.loads(response_body)
+            candidate_payload = json.loads(extract_gemini_output_text(payload))
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise CloudSemanticInterpreterError("cloud_response_invalid_json") from exc
+        if not isinstance(candidate_payload, dict):
+            raise CloudSemanticInterpreterError("cloud_response_not_object")
+        return normalize_cloud_candidate(
+            candidate_payload,
+            raw_text=raw_text,
+            language=language,
+            rules_candidate=rules_candidate,
         )
 
     def _candidate_from_action(
@@ -596,6 +752,351 @@ class SemanticInterpreter:
         }:
             return "low"
         return "none"
+
+
+class CloudSemanticInterpreterError(RuntimeError):
+    pass
+
+
+def normalize_backend(value: str) -> str:
+    backend = str(value or "").strip().lower()
+    if backend in {"cloud", "gemini", "cloud_gemini"}:
+        return "cloud_gemini"
+    if backend in SUPPORTED_BACKENDS:
+        return backend
+    return "rules"
+
+
+def build_cloud_semantic_prompt(
+    raw_text: str,
+    *,
+    language: str,
+    rules_candidate: dict[str, Any],
+) -> str:
+    return (
+        "Eres un traductor semantico para un robot ROS2 de laboratorio. "
+        "Devuelve solo un JSON que cumpla el schema recibido. No ejecutes, "
+        "no inventes coordenadas, no generes comandos ROS y no elijas stop, "
+        "cancel o emergency_abort_to_safe_zone salvo que el usuario lo pida "
+        "explicitamente. Si falta contexto, usa intent unknown, "
+        "requested_action none y candidate_status needs_clarification.\n"
+        f"Idioma: {normalize_language(language)}\n"
+        f"Texto reconocido: {raw_text}\n"
+        "Candidato local de referencia, solo como fallback conservador:\n"
+        f"{json.dumps(rules_candidate, ensure_ascii=False, sort_keys=True)}"
+    )
+
+
+def schema_for_gemini(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return a compact JSON Schema subset for Gemini structured outputs."""
+
+    def scrub(node: Any) -> Any:
+        if isinstance(node, dict):
+            cleaned: dict[str, Any] = {}
+            for key, value in node.items():
+                if key in {"$schema", "$id", "additionalProperties"}:
+                    continue
+                if key == "const":
+                    cleaned["enum"] = [value]
+                    continue
+                cleaned[key] = scrub(value)
+            return cleaned
+        if isinstance(node, list):
+            return [scrub(item) for item in node]
+        return copy.deepcopy(node)
+
+    return scrub(schema) if schema else {"type": "object"}
+
+
+def extract_gemini_output_text(payload: dict[str, Any]) -> str:
+    for key in ("output_text", "text"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    output = payload.get("output")
+    if isinstance(output, list):
+        for item in output:
+            text = _extract_text_from_nested_payload(item)
+            if text:
+                return text
+    candidates = payload.get("candidates")
+    if isinstance(candidates, list):
+        for item in candidates:
+            text = _extract_text_from_nested_payload(item)
+            if text:
+                return text
+    if {"version", "router"} <= set(payload):
+        return json.dumps(payload)
+    raise ValueError("missing Gemini output text")
+
+
+def _extract_text_from_nested_payload(payload: Any) -> str | None:
+    if isinstance(payload, str) and payload.strip():
+        return payload.strip()
+    if not isinstance(payload, dict):
+        return None
+    for key in ("text", "output_text"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    content = payload.get("content")
+    if isinstance(content, dict):
+        parts = content.get("parts")
+        if isinstance(parts, list):
+            for part in parts:
+                text = _extract_text_from_nested_payload(part)
+                if text:
+                    return text
+    parts = payload.get("parts")
+    if isinstance(parts, list):
+        for part in parts:
+            text = _extract_text_from_nested_payload(part)
+            if text:
+                return text
+    return None
+
+
+def normalize_cloud_candidate(
+    candidate: dict[str, Any],
+    *,
+    raw_text: str,
+    language: str,
+    rules_candidate: dict[str, Any],
+) -> dict[str, Any]:
+    requested_action = str(candidate.get("requested_action") or "none").strip()
+    candidate_status = str(candidate.get("candidate_status") or "").strip()
+    if candidate_status not in {
+        "proposed",
+        "rejected_by_schema",
+        "rejected_by_policy",
+        "needs_clarification",
+    }:
+        candidate_status = "needs_clarification"
+    ambiguity = str(candidate.get("ambiguity") or "").strip()
+    if ambiguity not in {
+        "none",
+        "multiple_matches",
+        "object_missing",
+        "action_unsupported",
+        "insufficient_context",
+        "unsafe_request",
+    }:
+        ambiguity = "none" if candidate_status == "proposed" else "insufficient_context"
+    object_payload = normalize_cloud_object(candidate.get("object"))
+    if (
+        requested_action
+        in {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
+        and object_payload is None
+        and candidate_status == "proposed"
+    ):
+        candidate_status = "needs_clarification"
+        ambiguity = "object_missing"
+    intent = normalize_cloud_intent(
+        candidate.get("intent"),
+        requested_action=requested_action,
+        object_payload=object_payload,
+    )
+    if requested_action == "none":
+        candidate_status = "needs_clarification"
+        ambiguity = "insufficient_context"
+        intent = "unknown"
+    clarification = candidate.get("clarification_question")
+    if candidate_status == "needs_clarification" and not clarification:
+        clarification = (
+            "No he entendido la intencion. Dime una accion concreta o pregunta "
+            "que puedo hacer."
+        )
+    reparse_hint = build_reparse_hint(
+        requested_action=requested_action,
+        object_payload=object_payload,
+        candidate_status=candidate_status,
+        parser_action=str(
+            rules_candidate.get("reparse_hint", {}).get("source_action")
+            or rules_candidate.get("requested_action")
+            or "unknown"
+        ),
+        candidate_action=f"api_model:{requested_action}",
+    )
+    return {
+        "version": VERSION,
+        "router": ROUTER,
+        "source": "api_model",
+        "raw_text": raw_text,
+        "language": normalize_language(language),
+        "intent": intent,
+        "object": object_payload,
+        "requested_action": requested_action,
+        "requires_confirmation": requested_action
+        in {
+            "approach",
+            "scan",
+            "push",
+            "grasp",
+            "press",
+            "go_to_pose",
+            "return_home",
+            "go_to_charging_station",
+        },
+        "risk_level": SemanticInterpreter._risk_level(requested_action, ambiguity),
+        "confidence": clamp_confidence(candidate.get("confidence")),
+        "ambiguity": ambiguity,
+        "clarification_question": clarification,
+        "reparse_hint": reparse_hint,
+        "constraints": {
+            "needs_perception": requested_action in PERCEPTION_ACTIONS,
+            "needs_motion": requested_action in MOTION_ACTIONS,
+            "needs_contact": requested_action in CONTACT_ACTIONS,
+            "read_only": requested_action in READ_ONLY_ACTIONS,
+        },
+        "safety": {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "must_pass_graph_validation": True,
+            "must_pass_safety_supervisor": True,
+        },
+        "candidate_status": candidate_status,
+    }
+
+
+def normalize_cloud_object(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    object_class = value.get("class")
+    if object_class is not None:
+        object_class = OBJECT_CLASS_ALIASES.get(
+            str(object_class).strip().lower(),
+            str(object_class).strip().lower(),
+        )
+    color = normalize_color(value.get("color"))
+    reference = value.get("reference")
+    if reference not in {
+        "nearest",
+        "left",
+        "right",
+        "front",
+        "back",
+        "visible",
+        "selected",
+        "ordinal",
+        "unspecified",
+        None,
+    }:
+        reference = "unspecified"
+    ordinal = value.get("ordinal")
+    if not isinstance(ordinal, int) or ordinal < 1:
+        ordinal = None
+    distance_hint = value.get("distance_hint_m")
+    if not isinstance(distance_hint, (int, float)) or float(distance_hint) < 0:
+        distance_hint = None
+    normalized = {
+        "object_id": (
+            value.get("object_id") if isinstance(value.get("object_id"), str) else None
+        ),
+        "class": object_class or None,
+        "color": color,
+        "descriptor": (
+            value.get("descriptor")
+            if isinstance(value.get("descriptor"), str)
+            else None
+        ),
+        "reference": reference or "unspecified",
+        "ordinal": ordinal,
+        "relative_position": (
+            value.get("relative_position")
+            if isinstance(value.get("relative_position"), str)
+            else None
+        ),
+        "distance_hint_m": (
+            float(distance_hint) if isinstance(distance_hint, (int, float)) else None
+        ),
+    }
+    if not any(
+        [
+            normalized["object_id"],
+            normalized["class"],
+            normalized["color"],
+            normalized["descriptor"],
+            normalized["ordinal"],
+            normalized["reference"] != "unspecified",
+            normalized["relative_position"],
+            normalized["distance_hint_m"] is not None,
+        ]
+    ):
+        return None
+    return normalized
+
+
+def normalize_cloud_intent(
+    value: Any, *, requested_action: str, object_payload: dict[str, Any] | None
+) -> str:
+    intent = str(value or "").strip()
+    if requested_action == "report" and intent in {
+        "ask_capabilities",
+        "report_inventory",
+        "report_status",
+        "small_talk",
+    }:
+        return intent
+    if requested_action == "none":
+        return "unknown"
+    by_action = {
+        "approach": "approach_object",
+        "inspect": "inspect_object",
+        "take_snapshot": "take_snapshot",
+        "scan": "scan_environment",
+        "push": "push_object",
+        "grasp": "grasp_object",
+        "press": "press_button",
+        "go_to_pose": "go_to_known_place",
+        "return_home": "return_home",
+        "go_to_charging_station": "go_to_charging_station",
+        "emergency_abort_to_safe_zone": "emergency_abort_to_safe_zone",
+        "stop": "stop",
+        "cancel": "cancel",
+    }
+    if requested_action in by_action:
+        return by_action[requested_action]
+    return (
+        intent
+        if intent
+        else ("unknown" if object_payload is None else "inspect_object")
+    )
+
+
+def clamp_confidence(value: Any) -> float:
+    if isinstance(value, (int, float)):
+        return min(1.0, max(0.0, float(value)))
+    return 0.74
+
+
+def cloud_candidate_policy_errors(
+    candidate: dict[str, Any],
+    *,
+    rules_candidate: dict[str, Any],
+    raw_text: str,
+) -> list[str]:
+    errors: list[str] = []
+    requested_action = str(candidate.get("requested_action") or "")
+    if requested_action in CRITICAL_ACTIONS:
+        rules_action = str(rules_candidate.get("requested_action") or "")
+        if rules_action != requested_action and not contains_critical_text(raw_text):
+            errors.append("critical_action_requires_local_evidence")
+    if (
+        requested_action
+        in {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
+        and candidate.get("candidate_status") == "proposed"
+        and not isinstance(candidate.get("object"), dict)
+    ):
+        errors.append("object_action_requires_object")
+    return errors
+
+
+def contains_critical_text(raw_text: str) -> bool:
+    normalized = normalize_text(raw_text)
+    return any(
+        re.search(rf"\b{re.escape(hint)}\w*\b", normalized)
+        for hint in CRITICAL_TEXT_HINTS
+    )
 
 
 def normalize_language(language: str) -> str:
