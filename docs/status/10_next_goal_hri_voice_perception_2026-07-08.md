@@ -1,0 +1,120 @@
+# Next Goal HRI Voz Y Percepcion
+
+Fecha: 2026-07-08
+Entorno objetivo: Ubuntu nativo, ROS2 Humble, CycloneDDS, NVIDIA RTX 4060 Laptop GPU
+
+## Estado De Partida
+
+La rama `feature/environment-discovery-hri` ya contiene:
+
+- `SemanticInterpreter` como capa no actuante para estructurar lenguaje natural;
+- backend `cloud_gemini` opcional con fallback a `rules`;
+- `unknown_intent` tratado como aclaracion, no como emergencia;
+- inventario perceptivo con bloqueo de movimiento si no hay validacion espacial;
+- watchdog GPU visible desde el Centro de Control;
+- smoke grafico del Centro de Control aislado en `ROS_LOCALHOST_ONLY=1`;
+- endpoint `/api/asr/status` para comprobar si el ASR esta listo sin cargar modelos.
+
+## Objetivo Del Siguiente Goal
+
+Cerrar el bucle de uso por voz para simulacion y preparacion sim-to-real:
+
+```text
+microfono o texto
+  -> ASR local/cloud opcional
+  -> SemanticInterpreter validado
+  -> grafo HRI y affordances
+  -> SafetySupervisor
+  -> TaskManager / ROS2
+  -> action_state real
+  -> respuesta hablada local
+  -> evidencia en Centro de Control
+```
+
+El resultado debe ser usable por una persona no experta sin memorizar comandos
+exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
+
+## Principios Cerrados
+
+- Local-first: el sistema debe funcionar sin internet.
+- Cloud opcional: solo mejora comprension semantica, nunca parada ni control.
+- ASR local recomendado: `faster-whisper` con modelo local preparado antes de la demo.
+- TTS local: Piper sigue siendo la unica voz automatica preferente.
+- Percepcion local: la camara no se envia a cloud.
+- LiDAR/scan valida distancia u ocupacion; no se promete precision 3D fina sin calibracion.
+- SafetySupervisor conserva la autoridad final.
+- No usar `nvidia-smi --gpu-reset` como parada normal.
+- No introducir frameworks nuevos de agentes o Pydantic AI sin prueba minima aislada.
+
+## Trabajo Recomendado
+
+### 1. Preparacion ASR Local
+
+- Crear un doctor/smoke de readiness ASR que consulte `/api/asr/status`.
+- Documentar donde debe vivir el modelo local de `faster-whisper`.
+- Evitar cualquier descarga en runtime de demo.
+- Medir latencia de una muestra corta en CPU/GPU si el modelo ya existe localmente.
+
+### 2. Bucle Voz HRI Minimalista
+
+- Mantener un corpus pequeno y representativo.
+- Cubrir solo clases de uso reales: escanear, estado, acercarse, foto, inspeccionar,
+  parar, confirmar, cancelar y pedir capacidades.
+- No ampliar cientos de frases sin evidencia.
+- Priorizar recuperacion segura: aclarar, preguntar, bloquear o proponer escaneo.
+
+### 3. Centro De Control Como Producto
+
+- Mostrar en el primer flujo visible:
+  - ASR activo y readiness;
+  - backend semantico activo;
+  - accion ROS actual;
+  - objetos detectados;
+  - bloqueo o motivo de no movimiento;
+  - GPU/RAM;
+  - boton rojo persistente.
+- Mantener JSON tecnico plegado o en paneles secundarios.
+
+### 4. Percepcion Y Validacion Espacial
+
+- Consolidar `/api/perception/inventory` como fuente de UI.
+- Seguir bloqueando movimiento hacia objetos visual-only en hardware.
+- Medir candidatos de vision por evidencia local: YOLO26, YOLO-World, D-FINE u otros.
+- No sustituir el runtime por un modelo nuevo sin benchmark reproducible.
+
+### 5. Cloud Semantico Opcional
+
+- Evaluar `cloud_gemini` solo con corpus pequeno y coste/latencia medidos.
+- Mantener timeout corto y fallback a `rules`.
+- No enviar imagen, rosbag, mapas privados ni telemetria extensa.
+
+## Criterio De Aceptacion
+
+Antes de considerar cerrado el siguiente goal:
+
+```bash
+git diff --check
+.venv/bin/python -m pytest -q --maxfail=1 tests/test_voice_gateway_api.py tests/test_control_center.py
+./scripts/validate_hri_offline_release.sh
+./scripts/smoke_tfg_control_center.sh
+./scripts/smoke_perception_inventory.sh
+./scripts/smoke_gpu_watchdog.sh
+./scripts/smoke_v2_desktop_launchers.sh --installed
+```
+
+Si se toca simulacion grafica:
+
+```bash
+DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 \
+  ./scripts/smoke_tfg_control_center_graphical.sh
+```
+
+## No Hacer En Esta Fase
+
+- No reescribir el gateway.
+- No meter un LLM local pesado como dependencia obligatoria.
+- No depender de API cloud para una demo critica.
+- No aceptar `unknown_intent` como parada o abort por defecto.
+- No prometer agarre fino con LiDAR 2D.
+- No mezclar cambios de la rama Windows archivada sin review por piezas.
+- No cambiar CycloneDDS por Zenoh como default sin medicion de red real.

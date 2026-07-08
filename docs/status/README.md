@@ -3,6 +3,7 @@
 ## Orden de lectura recomendado
 
 - roadmap maestro: [04_roadmap_fases.md](04_roadmap_fases.md)
+- siguiente goal HRI/voz/percepcion: [10_next_goal_hri_voice_perception_2026-07-08.md](10_next_goal_hri_voice_perception_2026-07-08.md)
 - checkpoint operativo actual: [09_reality_checkpoint_2026-06-26.md](09_reality_checkpoint_2026-06-26.md)
 - checkpoint anterior: [08_reality_checkpoint_2026-06-14.md](08_reality_checkpoint_2026-06-14.md)
 - checkpoint anterior: [07_reality_checkpoint_2026-06-13.md](07_reality_checkpoint_2026-06-13.md)
