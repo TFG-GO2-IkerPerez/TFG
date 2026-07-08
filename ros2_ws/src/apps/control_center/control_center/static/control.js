@@ -2566,6 +2566,14 @@ function renderSemanticReparseHint(dialogue) {
   const canonicalText = String(hint.canonical_text || "").trim();
   const mappingReason = String(hint.mapping_reason || "unknown");
   const sourceAction = String(hint.source_action || "").trim();
+  const recovery = semantic?.recovery || {};
+  const recoveryApplied = Boolean(recovery.applied);
+  const recoveryBackend = String(
+    recovery.active_backend || recovery.candidate_source || recovery.method || "",
+  ).trim();
+  const recoverySummary = recoveryApplied
+    ? `recuperado por ${formatToken(recoveryBackend || "semantic interpreter")} (${formatConfidence(recovery.confidence)})`
+    : "";
   const validationOk = semantic?.validation?.schema_status === "ok"
     && semantic?.validation?.policy_status === "ok";
   const executionBoundary = semantic?.execution_boundary || {};
@@ -2574,13 +2582,18 @@ function renderSemanticReparseHint(dialogue) {
     && executionBoundary.may_call_task_manager === false;
 
   semanticCanonicalValue.textContent = canonicalText || "Necesita aclaracion.";
-  semanticMappingValue.textContent = sourceAction
+  const mappingText = sourceAction
     ? `${formatToken(mappingReason)} · ${formatToken(sourceAction)}`
     : formatToken(mappingReason);
+  semanticMappingValue.textContent = [mappingText, recoverySummary]
+    .filter(Boolean)
+    .join(" · ");
   if (validationOk && nonActuating && canonicalText) {
     setSemanticCanonicalPreview(canonicalText);
     semanticReparseBoundaryValue.textContent =
-      "Frase canonica auditable. Si confirmas, vuelve al parser cerrado; no cruza directo a ROS.";
+      recoveryApplied
+        ? "Frase recuperada y auditable. Si confirmas, vuelve al parser cerrado; no cruza directo a ROS."
+        : "Frase canonica auditable. Si confirmas, vuelve al parser cerrado; no cruza directo a ROS.";
     semanticReparseBoundaryValue.dataset.tone = "ok";
     return;
   }

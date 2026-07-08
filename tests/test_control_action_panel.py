@@ -161,6 +161,17 @@ def test_frontend_summarizes_hri_utterance_test_artifacts() -> None:
     assert ".artifact-summary" in css
 
 
+def test_frontend_surfaces_semantic_recovery_evidence() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert "const recovery = semantic?.recovery || {};" in control_js
+    assert "const recoveryApplied = Boolean(recovery.applied);" in control_js
+    assert "recuperado por" in control_js
+    assert "recovery.active_backend" in control_js
+    assert "recovery.candidate_source" in control_js
+    assert "Frase recuperada y auditable." in control_js
+
+
 def test_manual_natural_queries_are_dialogue_only() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
