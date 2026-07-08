@@ -32,6 +32,35 @@ class InstantPopen:
         return 0
 
 
+class MilestonePopen:
+    pid = 43211
+
+    def __init__(self, command: list[str], **kwargs: Any) -> None:
+        self.command = command
+        self.returncode = 0
+        stdout = kwargs.get("stdout")
+        if stdout is not None:
+            stdout.write(
+                "\n".join(
+                    [
+                        "Summary: 8 packages finished [4.03s]",
+                        "[PASS] Gazebo factory listo: /spawn_entity disponible.",
+                        "[PASS] Nav2 operativo y pose inicial publicada.",
+                        "[TFG] Arrancando Voice Gateway en Docker host-network...",
+                        "[PASS] Demo lista",
+                    ]
+                )
+                + "\n"
+            )
+            stdout.flush()
+
+    def poll(self) -> int:
+        return self.returncode
+
+    def wait(self) -> int:
+        raise AssertionError("poll path should be used for milestone-capable popen")
+
+
 def build_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
@@ -105,6 +134,28 @@ def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
     final_state = wait_for_status(supervisor, "ready")
     assert final_state["operation"] == "running"
     assert final_state["scenario"] == "lab_basic"
+
+
+def test_start_simulation_emits_startup_milestones_from_start_log(
+    tmp_path: Path,
+) -> None:
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=fake_runner,
+        popen_factory=MilestonePopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    state = supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+
+    assert state["status"] == "ready"
+    messages = [event.message for event in supervisor._events]
+    assert "Paquetes ROS preparados." in messages
+    assert "Gazebo listo para insertar el robot." in messages
+    assert "Nav2 operativo y pose inicial publicada." in messages
+    assert "Voice Gateway arrancando en red local." in messages
+    assert "Demo lista." in messages
 
 
 def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> None:

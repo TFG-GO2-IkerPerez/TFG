@@ -28,6 +28,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - Durante transiciones, el resumen de siguiente accion muestra el ultimo evento
   reciente del supervisor (`Paso: Ejecutando arranque`, `Paso: Runtime listo`,
   etc.) en vez de quedarse en un mensaje generico.
+- El supervisor convierte hitos estables de `start.log` en eventos visibles:
+  paquetes ROS preparados, Gazebo listo, cadena `cmd_vel_safe`, Nav2 operativo,
+  build/arranque del gateway y demo lista.
 
 ## Objetivo Del Siguiente Goal
 

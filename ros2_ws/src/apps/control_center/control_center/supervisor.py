@@ -44,6 +44,50 @@ SIMULATION_RESIDUAL_PATTERN = (
     "turtlebot_hri_adapter|controller_server|planner_server|bt_navigator|"
     "waypoint_follower|velocity_smoother"
 )
+STARTUP_LOG_MILESTONES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "ros_build",
+        "Summary:",
+        "info",
+        "Paquetes ROS preparados.",
+    ),
+    (
+        "gazebo_factory",
+        "Gazebo factory listo",
+        "pass",
+        "Gazebo listo para insertar el robot.",
+    ),
+    (
+        "cmd_vel_safe",
+        "cadena fail-closed lista",
+        "pass",
+        "Cadena de seguridad /cmd_vel_safe lista.",
+    ),
+    (
+        "nav2_ready",
+        "Nav2 operativo",
+        "pass",
+        "Nav2 operativo y pose inicial publicada.",
+    ),
+    (
+        "gateway_build",
+        "PROGRESO: build gateway sigue activo",
+        "info",
+        "Build del gateway de voz en progreso.",
+    ),
+    (
+        "voice_gateway",
+        "Arrancando Voice Gateway",
+        "info",
+        "Voice Gateway arrancando en red local.",
+    ),
+    (
+        "demo_ready",
+        "[PASS] Demo lista",
+        "pass",
+        "Demo lista.",
+    ),
+)
 
 ROSBAG_PRESETS = {
     "simulation_core": [
@@ -923,6 +967,46 @@ class ControlCenterSupervisor:
         )
         thread.start()
 
+    def _emit_startup_milestones(
+        self,
+        run_id: str,
+        log_file: Path,
+        emitted: set[str],
+        read_offset: int,
+    ) -> int:
+        try:
+            with log_file.open("r", encoding="utf-8", errors="replace") as handle:
+                handle.seek(read_offset)
+                chunk = handle.read()
+                new_offset = handle.tell()
+        except OSError:
+            return read_offset
+        if not chunk:
+            return read_offset
+        for key, marker, level, message in STARTUP_LOG_MILESTONES:
+            if key in emitted or marker not in chunk:
+                continue
+            emitted.add(key)
+            self.emit(level, message, {"run_id": run_id, "marker": key})
+        return new_offset
+
+    def _wait_start_process_with_milestones(
+        self, run_id: str, log_file: Path, proc: subprocess.Popen[str]
+    ) -> int:
+        poll = getattr(proc, "poll", None)
+        if not callable(poll):
+            return int(proc.wait())
+        emitted: set[str] = set()
+        read_offset = 0
+        while True:
+            return_code = poll()
+            read_offset = self._emit_startup_milestones(
+                run_id, log_file, emitted, read_offset
+            )
+            if return_code is not None:
+                return int(return_code)
+            time.sleep(1.0)
+
     def _run_start_job(
         self, run_id: str, run_dir: Path, command: list[str], mode: str
     ) -> None:
@@ -941,7 +1025,9 @@ class ControlCenterSupervisor:
                 start_new_session=True,
             )
             (run_dir / "wrapper_pid.txt").write_text(str(proc.pid), encoding="utf-8")
-            return_code = proc.wait()
+            return_code = self._wait_start_process_with_milestones(
+                run_id, log_file, proc
+            )
         if return_code == 0:
             self._set_state(operation="running", status="ready", last_error=None)
             self.emit(
