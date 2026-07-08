@@ -121,6 +121,20 @@ def test_graphical_control_center_smoke_forces_single_host_ros() -> None:
     assert "Runtime ROS local aislado configurado para smoke grafico" in content
 
 
+def test_control_center_smoke_validates_startup_milestone_events() -> None:
+    content = _read("scripts/smoke_tfg_control_center.sh")
+
+    assert "$api_base/events?last_id=0" in content
+    assert "control_events.sse" in content
+    assert "Paquetes ROS preparados." in content
+    assert "Gazebo listo para insertar el robot." in content
+    assert "Cadena de seguridad /cmd_vel_safe lista." in content
+    assert "Nav2 operativo y pose inicial publicada." in content
+    assert "Voice Gateway arrancando en red local." in content
+    assert "Demo lista." in content
+    assert "Eventos de arranque OK" in content
+
+
 def test_v2_desktop_installer_creates_desktop_root() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 

@@ -17,7 +17,7 @@ Usar estos como comandos estables:
 - `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only.
 - `stop_go2_lab_safe_voice.sh`: cierre del panel Go2 seguro.
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
-- `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion y limpieza de procesos.
+- `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion, eventos de hitos de arranque y limpieza de procesos.
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.

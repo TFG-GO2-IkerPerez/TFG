@@ -191,6 +191,35 @@ done
 [[ "$ready" == "yes" ]] || fail "La simulacion no llego a ready/running."
 log "Start simulation OK"
 
+curl --max-time 4 -fsS -N "$api_base/events?last_id=0" \
+  >"$log_dir/control_events.sse" 2>"$log_dir/control_events.err" || true
+python3 - "$log_dir/control_events.sse" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+events = []
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    if not line.startswith("data:"):
+        continue
+    try:
+        events.append(json.loads(line.split("data:", 1)[1].strip()))
+    except json.JSONDecodeError:
+        pass
+messages = {str(event.get("message", "")) for event in events}
+expected = {
+    "Paquetes ROS preparados.",
+    "Gazebo listo para insertar el robot.",
+    "Cadena de seguridad /cmd_vel_safe lista.",
+    "Nav2 operativo y pose inicial publicada.",
+    "Voice Gateway arrancando en red local.",
+    "Demo lista.",
+}
+missing = sorted(expected - messages)
+assert not missing, {"missing": missing, "messages": sorted(messages)}
+PY
+log "Eventos de arranque OK"
+
 curl -fsS "$api_base/contracts" >"$log_dir/contracts_runtime.json"
 python3 - "$log_dir/contracts_runtime.json" <<'PY'
 import json, sys

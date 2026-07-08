@@ -31,6 +31,8 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - El supervisor convierte hitos estables de `start.log` en eventos visibles:
   paquetes ROS preparados, Gazebo listo, cadena `cmd_vel_safe`, Nav2 operativo,
   build/arranque del gateway y demo lista.
+- El smoke headless del Centro de Control valida que esos hitos llegan por
+  `/api/control/events` durante un arranque real antes de aceptar el runtime.
 
 ## Objetivo Del Siguiente Goal
 
