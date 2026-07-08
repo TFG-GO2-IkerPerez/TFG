@@ -69,4 +69,9 @@ def test_control_center_ui_exposes_resource_widgets() -> None:
     assert 'id="resources-output"' in html
     assert "Recursos GPU/RAM" in html
     assert "resourcesSummary" in js
+    assert "resourcesTone" in js
+    assert "renderResourcesSummary" in js
+    assert "gpu_vram_high" in js
+    assert "gpu_temperature_high" in js
+    assert "gpuSummary.dataset.tone" in js
     assert "state.resources" in js

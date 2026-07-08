@@ -506,10 +506,30 @@ function resourcesSummary(resources) {
   const used = Number.isFinite(first.memory_used_mib) ? first.memory_used_mib : null;
   const total = Number.isFinite(first.memory_total_mib) ? first.memory_total_mib : null;
   const temperature = Number.isFinite(first.temperature_c) ? `${first.temperature_c}C` : "temp n/d";
+  const warnings = new Set(Array.isArray(gpu.warnings) ? gpu.warnings : []);
+  const health = warnings.has("gpu_vram_high")
+    ? "VRAM alta"
+    : warnings.has("gpu_temperature_high")
+      ? "Temp alta"
+      : "OK";
   if (used !== null && total !== null && total > 0) {
-    return `${used}/${total} MiB · ${temperature}`;
+    return `${used}/${total} MiB · ${temperature} · ${health}`;
   }
-  return `${first.name || "GPU"} · ${temperature}`;
+  return `${first.name || "GPU"} · ${temperature} · ${health}`;
+}
+
+function resourcesTone(resources) {
+  const gpu = resources?.gpu || {};
+  if (!gpu.available) {
+    return "warn";
+  }
+  const warnings = Array.isArray(gpu.warnings) ? gpu.warnings : [];
+  return warnings.length ? "warn" : "ok";
+}
+
+function renderResourcesSummary(resources) {
+  gpuSummary.textContent = resourcesSummary(resources);
+  gpuSummary.dataset.tone = resourcesTone(resources);
 }
 
 function recentSupervisorEventLabel(maxAgeSeconds = 180) {
@@ -1948,7 +1968,7 @@ function renderState(state) {
   scenarioSummary.textContent = state.scenario ? formatToken(state.scenario) : "Sin escenario";
   displaySummary.textContent = state.display?.available ? "GNOME listo" : "Sin display";
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
-  gpuSummary.textContent = resourcesSummary(state.resources);
+  renderResourcesSummary(state.resources);
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
   renderAsrStatus(state.gateway?.body?.asr || null);
@@ -2241,7 +2261,7 @@ async function refreshResources() {
   try {
     const result = await api("/api/control/resources");
     resourcesOutput.textContent = formatJson(result);
-    gpuSummary.textContent = resourcesSummary(result);
+    renderResourcesSummary(result);
   } catch (error) {
     resourcesOutput.textContent = `ERROR: ${error.message}`;
   }

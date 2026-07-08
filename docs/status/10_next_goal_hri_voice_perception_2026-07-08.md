@@ -33,6 +33,8 @@ La rama `feature/environment-discovery-hri` ya contiene:
   build/arranque del gateway y demo lista.
 - El smoke headless del Centro de Control valida que esos hitos llegan por
   `/api/control/events` durante un arranque real antes de aceptar el runtime.
+- El mismo smoke captura `/api/control/resources` y exige schema/politica segura
+  de GPU/RAM: observabilidad local, sin `gpu-reset` y sin dependencia cloud.
 
 ## Objetivo Del Siguiente Goal
 

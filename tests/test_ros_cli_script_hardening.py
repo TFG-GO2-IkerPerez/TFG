@@ -124,6 +124,13 @@ def test_graphical_control_center_smoke_forces_single_host_ros() -> None:
 def test_control_center_smoke_validates_startup_milestone_events() -> None:
     content = _read("scripts/smoke_tfg_control_center.sh")
 
+    assert "$api_base/resources" in content
+    assert "resources.json" in content
+    assert "tfg.control_center.resources.v1" in content
+    assert "gpu_reset_allowed" in content
+    assert "terminate_owned_processes_only" in content
+    assert "cloud_required" in content
+    assert "Recursos GPU/RAM OK" in content
     assert "$api_base/events?last_id=0" in content
     assert "control_events.sse" in content
     assert "Paquetes ROS preparados." in content

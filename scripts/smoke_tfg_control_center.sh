@@ -136,6 +136,31 @@ for key in ("action_contract", "runtime_contract", "go2_real_adapter_contract", 
 PY
 log "Contratos iniciales OK"
 
+curl -fsS "$api_base/resources" >"$log_dir/resources.json"
+python3 - "$log_dir/resources.json" <<'PY'
+import json
+import sys
+
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d.get("schema") == "tfg.control_center.resources.v1", d.get("schema")
+policy = d.get("policy") or {}
+assert policy.get("gpu_reset_allowed") is False, policy
+assert policy.get("shutdown_action") == "terminate_owned_processes_only", policy
+assert policy.get("cloud_required") is False, policy
+ram = d.get("ram") or {}
+gpu = d.get("gpu") or {}
+assert isinstance(ram.get("available"), bool), ram
+assert isinstance(gpu.get("available"), bool), gpu
+assert isinstance(gpu.get("warnings", []), list), gpu
+if gpu.get("available"):
+    devices = gpu.get("devices") or []
+    assert devices, gpu
+    first = devices[0]
+    assert "memory_total_mib" in first, first
+    assert "memory_used_mib" in first, first
+PY
+log "Recursos GPU/RAM OK"
+
 post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"1","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
 python3 - "$log_dir/runtime_config.json" <<'PY'
 import json, sys
