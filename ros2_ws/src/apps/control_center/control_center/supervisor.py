@@ -82,6 +82,7 @@ GATEWAY_CONTRACT_ENDPOINTS = {
 }
 GATEWAY_READ_ENDPOINTS = {
     *GATEWAY_CONTRACT_ENDPOINTS.values(),
+    "/api/asr/status",
     "/api/lab-voice-cheatsheet",
     "/api/perception/inventory",
 }

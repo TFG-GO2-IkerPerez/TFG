@@ -20,7 +20,7 @@ from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
 
 from .activity_store import ActivityStore
-from .asr import build_transcriber
+from .asr import build_transcriber, transcriber_status
 from .config import GatewaySettings, get_settings
 from .dialogue_manager import DialogueManager
 from .observability import (
@@ -3056,6 +3056,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "transcriber": resolved_settings.transcriber_backend,
+            "asr": transcriber_status(resolved_settings, transcriber),
             "language": resolved_settings.language,
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
             "run_id": run_id,
@@ -3078,6 +3079,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 **perception_health_store.snapshot(),
             },
         }
+
+    @app.get("/api/asr/status")
+    async def asr_status() -> dict[str, object]:
+        return transcriber_status(resolved_settings, transcriber)
 
     @app.get("/api/runtime/action-state")
     async def runtime_action_state() -> dict[str, object]:
@@ -3333,6 +3338,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "dialogue_execute_endpoint": "/api/dialogue-execute",
             "dialogue_session_health_endpoint": "/api/dialogue-session-health",
             "hri_contract_audit_endpoint": "/api/hri-contract-audit",
+            "asr_status_endpoint": "/api/asr/status",
             "tts_status_endpoint": "/api/tts/status",
             "tts_speak_endpoint": "/api/tts/speak",
         }

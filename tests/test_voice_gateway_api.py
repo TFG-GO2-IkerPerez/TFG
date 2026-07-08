@@ -9,6 +9,7 @@ pytest.importorskip("fastapi")
 from intent_parser import RuleIntentParser
 from tests.asgi_client import ASGISyncClient as TestClient
 from voice_gateway.app import ACTION_CONTRACT, create_app
+from voice_gateway.asr import transcriber_status
 from voice_gateway.config import get_settings
 
 
@@ -67,6 +68,10 @@ def test_health_endpoint(tmp_path: Path) -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["transcriber"] == "mock"
+    assert payload["asr"]["schema"] == "tfg.voice_gateway.asr.status.v1"
+    assert payload["asr"]["backend"] == "mock"
+    assert payload["asr"]["offline_ready"] is True
+    assert payload["asr"]["execution_boundary"]["may_publish_ros"] is False
     assert payload["mode"] == "mock_runtime"
     assert payload["target_mode"] in {"SIMULATION", "HARDWARE"}
     assert payload["deployment_profile"] in {
@@ -78,6 +83,50 @@ def test_health_endpoint(tmp_path: Path) -> None:
         "HARDWARE_FULL_LAB",
     }
     assert payload["run_id"].startswith("run-")
+
+
+def test_asr_status_endpoint_reports_non_actuating_mock_backend(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/asr/status")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["backend"] == "mock"
+    assert payload["available"] is True
+    assert payload["offline_ready"] is True
+    assert payload["release_ready"] is True
+    assert payload["execution_boundary"] == {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "may_generate_motion_command": False,
+        "role": "audio_to_text_only",
+    }
+
+
+def test_faster_whisper_status_is_config_only_and_flags_remote_model(
+    tmp_path: Path,
+) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="faster_whisper",
+        faster_whisper_model="small",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+    )
+
+    payload = transcriber_status(settings)
+
+    assert payload["backend"] == "faster_whisper"
+    assert payload["requires_network"] is True
+    assert payload["offline_ready"] is False
+    assert payload["release_ready"] is False
+    assert payload["execution_boundary"]["may_call_task_manager"] is False
+    assert payload["config"]["model"] == "small"
+    assert payload["config"]["model_is_local_path"] is False
+    assert "descarga" in " ".join(payload["warnings"])
 
 
 def test_favicon_endpoint(tmp_path: Path) -> None:
@@ -710,6 +759,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert payload["dialogue_turn_endpoint"] == "/api/dialogue-turn"
     assert payload["dialogue_execute_endpoint"] == "/api/dialogue-execute"
     assert payload["hri_contract_audit_endpoint"] == "/api/hri-contract-audit"
+    assert payload["asr_status_endpoint"] == "/api/asr/status"
     assert payload["tts_status_endpoint"] == "/api/tts/status"
     assert payload["tts_speak_endpoint"] == "/api/tts/speak"
     required_profiles = {

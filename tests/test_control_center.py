@@ -1177,6 +1177,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="runtime-phase-value"' in html
     assert 'id="accept-real-scan-button"' in html
     assert 'id="repeat-real-scan-button"' in html
+    assert 'id="asr-backend-value"' in html
     assert 'id="semantic-backend-value"' in html
     assert 'id="semantic-boundary-value"' in html
     assert 'id="semantic-contract-value"' in html
@@ -1197,6 +1198,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
+    assert "renderAsrStatus" in js
+    assert "state.gateway?.body?.asr" in js
     assert "renderSemanticReparseHint" in js
     assert "reparse_hint" in js
     assert "canonical_text" in js

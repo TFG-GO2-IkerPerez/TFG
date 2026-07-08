@@ -84,6 +84,7 @@ const semanticCandidateActionValue = document.getElementById("semantic-candidate
 const semanticCandidateObjectValue = document.getElementById("semantic-candidate-object-value");
 const semanticCandidateRiskValue = document.getElementById("semantic-candidate-risk-value");
 const semanticCandidateValidationValue = document.getElementById("semantic-candidate-validation-value");
+const asrBackendValue = document.getElementById("asr-backend-value");
 const semanticBackendValue = document.getElementById("semantic-backend-value");
 const semanticContractValue = document.getElementById("semantic-contract-value");
 const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
@@ -1236,6 +1237,31 @@ function renderSemanticInterpreterStatus(status) {
   semanticBoundaryValue.dataset.tone = noExecution ? "ok" : "danger";
 }
 
+function renderAsrStatus(status) {
+  if (!asrBackendValue) {
+    return;
+  }
+  if (!status) {
+    asrBackendValue.textContent = "Gateway parado";
+    asrBackendValue.title = "Arranca el runtime para ver el backend ASR activo.";
+    return;
+  }
+  const backend = formatToken(status.backend || "unknown");
+  const mode = formatToken(status.mode || (status.cloud_required ? "cloud" : "local"));
+  const ready = status.offline_ready
+    ? "offline listo"
+    : status.available
+      ? "revisar release"
+      : "no disponible";
+  const warnings = Array.isArray(status.warnings)
+    ? status.warnings.filter(Boolean)
+    : [];
+  asrBackendValue.textContent = `${backend} · ${mode} · ${ready}`;
+  asrBackendValue.title = warnings.length
+    ? warnings.join(" ")
+    : String(status.reason || "ASR solo transcribe audio; no ejecuta ROS.");
+}
+
 async function refreshOperationalGuide() {
   try {
     const payload = await api("/api/control/operational-guide");
@@ -1869,6 +1895,7 @@ function renderState(state) {
   gpuSummary.textContent = resourcesSummary(state.resources);
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
+  renderAsrStatus(state.gateway?.body?.asr || null);
   renderSemanticInterpreterStatus(state.semantic_interpreter || null);
   renderRuntimeAction(state.runtime_action?.state || {});
   refreshPerceptionEnvironment();

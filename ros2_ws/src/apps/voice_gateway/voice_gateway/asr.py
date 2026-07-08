@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import tempfile
@@ -44,6 +45,170 @@ class MockTranscriber(BaseTranscriber):
             mock_transcript or f"audio recibido ({filename}, {len(audio_bytes)} bytes)"
         )
         return TranscriptionResult(backend="mock", transcript=transcript, language="es")
+
+
+def _module_available(module_name: str) -> bool:
+    return importlib.util.find_spec(module_name) is not None
+
+
+def _path_like_model_reference(value: str) -> bool:
+    stripped = value.strip()
+    return stripped.startswith(("/", ".", "~")) or "/" in stripped or "\\" in stripped
+
+
+def transcriber_status(
+    settings: GatewaySettings,
+    transcriber: BaseTranscriber | None = None,
+) -> dict[str, object]:
+    backend = settings.transcriber_backend.strip().lower()
+    active_class = transcriber.__class__.__name__ if transcriber is not None else None
+    payload: dict[str, object] = {
+        "schema": "tfg.voice_gateway.asr.status.v1",
+        "backend": backend,
+        "active_backend_class": active_class,
+        "language": settings.language,
+        "execution_boundary": {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "may_generate_motion_command": False,
+            "role": "audio_to_text_only",
+        },
+        "local_first": backend in {"mock", "faster_whisper", "vosk"},
+        "cloud_required": backend in {"openai", "openai_transcribe"},
+        "requires_network": False,
+        "available": False,
+        "offline_ready": False,
+        "release_ready": False,
+        "warnings": [],
+        "config": {},
+    }
+
+    warnings: list[str] = []
+    config: dict[str, object] = {}
+
+    if backend == "mock":
+        payload.update(
+            {
+                "available": True,
+                "offline_ready": True,
+                "release_ready": True,
+                "mode": "deterministic_mock",
+                "reason": "Backend mock siempre disponible para tests y demo sin audio real.",
+            }
+        )
+    elif backend == "faster_whisper":
+        package_available = _module_available("faster_whisper")
+        model = settings.faster_whisper_model.strip()
+        model_is_path = _path_like_model_reference(model)
+        model_path_exists = False
+        model_path = ""
+        if model_is_path:
+            resolved_model_path = Path(model).expanduser()
+            model_path = str(resolved_model_path)
+            model_path_exists = resolved_model_path.exists()
+            if not model_path_exists:
+                warnings.append("La ruta local del modelo faster-whisper no existe.")
+        else:
+            warnings.append(
+                "El modelo faster-whisper no es una ruta local; puede resolver cache "
+                "o intentar descarga fuera del contrato offline."
+            )
+        if not package_available:
+            warnings.append("El paquete faster-whisper no esta instalado.")
+        config = {
+            "model": model,
+            "model_is_local_path": model_is_path,
+            "model_path": model_path or None,
+            "model_path_exists": model_path_exists if model_is_path else None,
+            "device": settings.faster_whisper_device,
+            "compute_type": settings.faster_whisper_compute_type,
+            "vad_filter": settings.faster_whisper_vad_filter,
+            "beam_size": settings.faster_whisper_beam_size,
+            "package_available": package_available,
+        }
+        payload.update(
+            {
+                "available": package_available,
+                "offline_ready": package_available
+                and model_is_path
+                and model_path_exists,
+                "release_ready": package_available
+                and model_is_path
+                and model_path_exists,
+                "requires_network": not model_is_path,
+                "mode": "local_asr",
+                "reason": (
+                    "faster-whisper es valido para ASR local si el paquete y una ruta "
+                    "de modelo local existen antes de la demo."
+                ),
+            }
+        )
+    elif backend in {"openai", "openai_transcribe"}:
+        configured = bool(settings.openai_api_key.strip())
+        if not configured:
+            warnings.append("OPENAI_API_KEY no esta configurada.")
+        payload.update(
+            {
+                "available": configured,
+                "offline_ready": False,
+                "release_ready": False,
+                "requires_network": True,
+                "mode": "cloud_asr",
+                "reason": (
+                    "ASR cloud solo es aceptable como opcion explicita; la demo "
+                    "critica debe conservar fallback local/mock."
+                ),
+            }
+        )
+        config = {
+            "model": settings.openai_transcribe_model,
+            "base_url_configured": bool(settings.openai_base_url.strip()),
+            "api_key_configured": configured,
+        }
+    elif backend == "vosk":
+        package_available = _module_available("vosk")
+        model_path = Path(settings.vosk_model_path).expanduser()
+        model_path_configured = bool(settings.vosk_model_path.strip())
+        model_path_exists = model_path.exists() if model_path_configured else False
+        if not package_available:
+            warnings.append("El paquete vosk no esta instalado.")
+        if not model_path_configured:
+            warnings.append("VOICE_GATEWAY_VOSK_MODEL_PATH no esta configurado.")
+        elif not model_path_exists:
+            warnings.append("La ruta local del modelo Vosk no existe.")
+        config = {
+            "model_path": str(model_path) if model_path_configured else None,
+            "model_path_exists": model_path_exists if model_path_configured else None,
+            "sample_rate_hz": settings.vosk_sample_rate_hz,
+            "package_available": package_available,
+        }
+        payload.update(
+            {
+                "available": package_available
+                and model_path_configured
+                and model_path_exists,
+                "offline_ready": package_available
+                and model_path_configured
+                and model_path_exists,
+                "release_ready": package_available
+                and model_path_configured
+                and model_path_exists,
+                "mode": "local_asr",
+                "reason": "Vosk requiere paquete y modelo local preinstalados.",
+            }
+        )
+    else:
+        warnings.append(f"Backend ASR desconocido: {backend or '<vacio>'}.")
+        payload.update(
+            {
+                "mode": "unknown",
+                "reason": "Configura VOICE_GATEWAY_TRANSCRIBER=mock, faster_whisper, vosk u openai.",
+            }
+        )
+
+    payload["warnings"] = warnings
+    payload["config"] = config
+    return payload
 
 
 class OpenAITranscriber(BaseTranscriber):

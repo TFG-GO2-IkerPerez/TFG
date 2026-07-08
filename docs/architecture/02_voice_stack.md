@@ -143,7 +143,7 @@ Usa `mock`: valida todo de forma reproducible y abre la pantalla visual.
 .\scripts\run_voice_demo.ps1 -Backend whisper
 ```
 
-Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. La primera ejecucion puede descargar el modelo. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
+Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. Para una release offline no debe depender de una descarga en caliente: configura `VOICE_GATEWAY_FASTER_WHISPER_MODEL` con una ruta local ya preparada y comprueba `/api/asr/status` antes de la demo. Si el modelo es un identificador como `small`, el endpoint lo marcara como riesgo de descarga/cache no determinista. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
 
 ```bash
 ./scripts/run_voice_nav2_demo.sh --backend whisper
@@ -157,6 +157,16 @@ $env:OPENAI_API_KEY="<clave>"
 ```
 
 Usa transcripcion cloud OpenAI. Solo debe usarse si hay clave, red y cuota; si no, se vuelve a `mock` o `whisper`.
+
+Endpoint de introspeccion ASR:
+
+```text
+/api/asr/status
+```
+
+Este endpoint no carga modelos ni transcribe audio; solo expone backend activo,
+preparacion offline, riesgo de red, configuracion no sensible y frontera de no
+actuacion. El Centro de Control lo muestra como "Oido / ASR".
 
 ## Contrato de acciones 2026.05
 
