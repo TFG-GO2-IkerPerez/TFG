@@ -96,6 +96,11 @@ display_available="$(json_get 'str(d.get("display", {}).get("available", False))
 [[ "$display_available" == "true" ]] || fail "El Centro no detecta sesion grafica disponible."
 log "Sesion grafica OK"
 
+post_json "runtime-config" \
+  '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"1"}' \
+  "$log_dir/runtime_config.json"
+log "Runtime ROS local aislado configurado para smoke grafico"
+
 post_json "start-simulation" \
   "{\"scenario\":\"$scenario\",\"backend\":\"$backend\",\"visualizers\":true,\"rebuild_gateway\":false,\"force_stop_existing\":true}" \
   "$log_dir/start_simulation.json"

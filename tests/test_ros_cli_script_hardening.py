@@ -112,6 +112,15 @@ def test_v2_desktop_launcher_smoke_tracks_main_entries() -> None:
     assert "./scripts/smoke_v2_desktop_launchers.sh --install" in content
 
 
+def test_graphical_control_center_smoke_forces_single_host_ros() -> None:
+    content = _read("scripts/smoke_tfg_control_center_graphical.sh")
+
+    assert 'post_json "runtime-config"' in content
+    assert '"ros_localhost_only":"1"' in content
+    assert '"rmw_implementation":"rmw_cyclonedds_cpp"' in content
+    assert "Runtime ROS local aislado configurado para smoke grafico" in content
+
+
 def test_v2_desktop_installer_creates_desktop_root() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
