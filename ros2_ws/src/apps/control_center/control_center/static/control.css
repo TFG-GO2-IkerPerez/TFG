@@ -1766,7 +1766,11 @@ input::placeholder {
 
 .semantic-status-panel {
   display: grid;
-  grid-template-columns: minmax(190px, 0.28fr) minmax(220px, 0.34fr) 1fr;
+  grid-template-columns:
+    minmax(150px, 0.2fr)
+    minmax(210px, 0.28fr)
+    minmax(240px, 0.32fr)
+    1fr;
   gap: 10px;
   margin: 12px 0;
   padding: 12px;

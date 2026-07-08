@@ -1151,6 +1151,14 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
         "default_backend": "rules",
         "may_publish_ros": False,
         "may_call_task_manager": False,
+        "cloud": {
+            "provider": "gemini",
+            "configured": True,
+            "api_key_configured": False,
+            "model": "gemini-test",
+            "timeout_seconds": 2.0,
+            "attempted": False,
+        },
         "backend_contract": {
             "fallback_required": True,
             "dialogue_only_text_fragments": [
@@ -1171,6 +1179,9 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
 
     semantic = state["semantic_interpreter"]
     assert semantic["active_backend"] == "rules_fallback"
+    assert semantic["cloud"]["configured"] is True
+    assert semantic["cloud"]["api_key_configured"] is False
+    assert semantic["cloud"]["model"] == "gemini-test"
     assert semantic["supported_backends"] == [
         "rules",
         "local_model",
@@ -1233,6 +1244,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="repeat-real-scan-button"' in html
     assert 'id="asr-backend-value"' in html
     assert 'id="semantic-backend-value"' in html
+    assert 'id="semantic-cloud-value"' in html
     assert 'id="semantic-boundary-value"' in html
     assert 'id="semantic-contract-value"' in html
     assert 'id="semantic-canonical-value"' in html
@@ -1253,6 +1265,10 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
+    assert "semanticCloudValue" in js
+    assert "sin GEMINI_API_KEY" in js
+    assert "api_key_configured" in js
+    assert "timeout_seconds" in js
     assert "renderAsrStatus" in js
     assert "asrReadinessLabel" in js
     assert "state.gateway?.body?.asr" in js

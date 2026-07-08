@@ -87,6 +87,7 @@ const semanticCandidateRiskValue = document.getElementById("semantic-candidate-r
 const semanticCandidateValidationValue = document.getElementById("semantic-candidate-validation-value");
 const asrBackendValue = document.getElementById("asr-backend-value");
 const semanticBackendValue = document.getElementById("semantic-backend-value");
+const semanticCloudValue = document.getElementById("semantic-cloud-value");
 const semanticContractValue = document.getElementById("semantic-contract-value");
 const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
@@ -1267,6 +1268,10 @@ function renderSemanticInterpreterStatus(status) {
   }
   if (!status || !status.available) {
     semanticBackendValue.textContent = "Gateway parado";
+    if (semanticCloudValue) {
+      semanticCloudValue.textContent = "Sin runtime HRI.";
+      semanticCloudValue.dataset.tone = "warn";
+    }
     semanticContractValue.textContent = "rules offline";
     semanticBoundaryValue.textContent = "El parser cerrado local sigue disponible en tests; arranca el runtime para ver el backend HRI activo.";
     semanticBoundaryValue.dataset.tone = "warn";
@@ -1275,6 +1280,17 @@ function renderSemanticInterpreterStatus(status) {
   const active = status.active_backend || "unknown";
   const configured = status.configured_backend || "unknown";
   semanticBackendValue.textContent = `${formatToken(active)} (config: ${formatToken(configured)})`;
+  const cloud = status.cloud && typeof status.cloud === "object" ? status.cloud : {};
+  if (semanticCloudValue) {
+    const provider = formatToken(cloud.provider || "gemini");
+    const model = cloud.model ? formatToken(cloud.model) : "modelo sin fijar";
+    const timeout = cloud.timeout_seconds ? `${cloud.timeout_seconds}s` : "timeout default";
+    const keyState = cloud.api_key_configured ? "clave configurada" : "sin GEMINI_API_KEY";
+    const modeState = cloud.configured ? "activado" : "apagado";
+    const attempted = cloud.attempted ? " · intento API en ultimo parse" : "";
+    semanticCloudValue.textContent = `${provider} ${modeState} · ${keyState} · ${model} · ${timeout}${attempted}`;
+    semanticCloudValue.dataset.tone = cloud.configured && !cloud.api_key_configured ? "warn" : "ok";
+  }
   const contract = status.backend_contract || {};
   const supportedBackends = Array.isArray(status.supported_backends)
     ? status.supported_backends

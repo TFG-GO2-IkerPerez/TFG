@@ -2362,6 +2362,14 @@ class ControlCenterSupervisor:
             "may_call_task_manager": False,
             "backend_contract": {},
             "fallback": probe.get("error"),
+            "cloud": {
+                "provider": "gemini",
+                "configured": False,
+                "api_key_configured": False,
+                "model": None,
+                "timeout_seconds": None,
+                "attempted": False,
+            },
         }
         data = probe.get("data", {})
         if not isinstance(data, dict):
@@ -2374,6 +2382,9 @@ class ControlCenterSupervisor:
             backend_contract = data.get("backend_contract", {})
         if not isinstance(backend_contract, dict):
             backend_contract = {}
+        cloud = provider.get("cloud")
+        if not isinstance(cloud, dict):
+            cloud = payload["cloud"]
         payload.update(
             {
                 "runtime_status": data.get("runtime_status", "unknown"),
@@ -2392,6 +2403,14 @@ class ControlCenterSupervisor:
                 "may_call_task_manager": bool(provider.get("may_call_task_manager")),
                 "backend_contract": backend_contract,
                 "fallback": provider.get("fallback"),
+                "cloud": {
+                    "provider": str(cloud.get("provider") or "gemini"),
+                    "configured": bool(cloud.get("configured")),
+                    "api_key_configured": bool(cloud.get("api_key_configured")),
+                    "model": cloud.get("model"),
+                    "timeout_seconds": cloud.get("timeout_seconds"),
+                    "attempted": bool(cloud.get("attempted")),
+                },
             }
         )
         return payload

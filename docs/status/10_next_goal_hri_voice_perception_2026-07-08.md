@@ -47,6 +47,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
+- El panel HRI del Centro de Control muestra tambien el estado Gemini/API:
+  proveedor, modelo, timeout, si hay `GEMINI_API_KEY` y si el sistema esta en
+  fallback. Sigue siendo observabilidad; el backend no puede ejecutar ROS.
 
 ## Objetivo Del Siguiente Goal
 
