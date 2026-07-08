@@ -14,6 +14,8 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - watchdog GPU visible desde el Centro de Control;
 - smoke grafico del Centro de Control aislado en `ROS_LOCALHOST_ONLY=1`;
 - endpoint `/api/asr/status` para comprobar si el ASR esta listo sin cargar modelos.
+- panel de inventario que muestra cuantos objetos tienen movimiento validado y
+  el motivo visible cuando un objeto queda limitado a observacion.
 
 ## Objetivo Del Siguiente Goal
 

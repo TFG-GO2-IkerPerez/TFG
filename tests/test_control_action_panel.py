@@ -69,6 +69,10 @@ def test_control_center_exposes_perception_inventory_panel() -> None:
     assert "motion_target_ready" in js
     assert "spatial_validation" in js
     assert 'motionReady ? "movimiento validado" : "solo observacion"' in js
+    assert "motion_ready_count" in js
+    assert "perception-chip-reason" in js
+    assert "model.validationReason" in js
+    assert 'reason.setAttribute("role", "note")' in js
     assert "previewDialogueOnly(clean)" in js
     assert "previewTextCommand(clean)" in js
 

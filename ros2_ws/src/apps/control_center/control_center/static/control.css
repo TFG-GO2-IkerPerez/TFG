@@ -1873,6 +1873,14 @@ input::placeholder {
   line-height: 1.25;
 }
 
+.perception-chip-reason {
+  margin: 7px 0 0;
+  color: var(--warn);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.28;
+}
+
 .perception-chip[data-status="warn"] {
   border-color: rgba(var(--warn-rgb),0.46);
   color: var(--warn);

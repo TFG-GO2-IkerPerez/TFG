@@ -1713,7 +1713,13 @@ function renderPerceptionEnvironment(payload) {
   const classText = Object.entries(classes)
     .map(([name, count]) => `${count} ${formatToken(name)}`)
     .join(", ");
-  perceptionSummary.textContent = `${perception.detection_count || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`;
+  const motionReadyCount = Number.isFinite(Number(perception.summary?.motion_ready_count))
+    ? Number(perception.summary.motion_ready_count)
+    : detections.filter((item) => Boolean(item?.motion_target_ready)).length;
+  perceptionSummary.textContent = [
+    `${perception.detection_count || detections.length || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`,
+    `${motionReadyCount} con movimiento validado.`,
+  ].join(" ");
   perceptionList.replaceChildren();
   if (!detections.length) {
     perceptionList.textContent = "No hay objetos percibidos publicados todavia.";
@@ -1746,6 +1752,13 @@ function renderPerceptionEnvironment(payload) {
     ].filter(Boolean);
     detail.textContent = parts.join(" · ");
     body.append(label, detail);
+    if (model.validationReason) {
+      const reason = document.createElement("p");
+      reason.className = "perception-chip-reason";
+      reason.textContent = model.validationReason;
+      reason.setAttribute("role", "note");
+      body.appendChild(reason);
+    }
 
     const actions = document.createElement("div");
     actions.className = "perception-chip-actions";
