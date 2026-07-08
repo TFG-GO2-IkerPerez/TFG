@@ -27,6 +27,7 @@ class GatewaySettings:
     semantic_interpreter_timeout_seconds: float
     semantic_interpreter_gemini_api_key: str
     semantic_interpreter_gemini_model: str
+    semantic_interpreter_gemini_models: tuple[str, ...]
     semantic_interpreter_gemini_endpoint: str
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
@@ -59,6 +60,10 @@ class GatewaySettings:
 def _parse_allowed_origins(raw: str) -> tuple[str, ...]:
     origins = tuple(origin.strip() for origin in raw.split(",") if origin.strip())
     return origins or GatewaySettings.allowed_origins
+
+
+def _parse_csv(raw: str) -> tuple[str, ...]:
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
 
 
 def get_settings() -> GatewaySettings:
@@ -118,11 +123,17 @@ def get_settings() -> GatewaySettings:
         semantic_interpreter_gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         semantic_interpreter_gemini_model=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL",
-            "gemini-3.5-flash",
+            "gemini-2.5-flash-lite",
         ).strip(),
+        semantic_interpreter_gemini_models=_parse_csv(
+            os.getenv(
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS",
+                "gemini-2.5-flash-lite,gemini-2.5-flash",
+            )
+        ),
         semantic_interpreter_gemini_endpoint=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_ENDPOINT",
-            "https://generativelanguage.googleapis.com/v1beta/interactions",
+            "",
         ).strip(),
         semantic_interpreter_attach_dialogue=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE", "1"

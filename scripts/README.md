@@ -78,13 +78,40 @@ cp .env.example .env
 $EDITOR .env
 # Dentro de .env:
 # TFG_SEMANTIC_BACKEND=cloud
-# GEMINI_API_KEY=tu_clave_de_Google_AI_Studio
+# GEMINI_API_KEY=
+# Pega la clave real solo en .env local, despues del signo igual.
 ./scripts/tfg_control_center.sh
 ```
 
 `scripts/tfg_control_center.sh` carga `.env` si existe. `run_voice_nav2_demo.sh`
 tambien lo hace al arrancar el gateway. La clave no debe aparecer en commits,
 logs de evidencia ni documentacion publica.
+
+Para validar la clave real sin gastar varias llamadas ni mover ROS:
+
+```bash
+./scripts/smoke_semantic_gemini_live.sh --require-key
+```
+
+Ese smoke hace una unica interpretacion. Si Google responde por cuota, RPM o
+alta demanda, el resultado aceptado es `rules_fallback` seguro; si se quiere
+exigir una respuesta cloud real, usar `--require-cloud`. El backend aplica
+backoff local tras `429`, `503` o timeout para no consumir el limite de
+peticiones por minuto en bucle.
+
+Politica de uso cloud: aunque `TFG_SEMANTIC_BACKEND=cloud`, el gateway usa
+primero `rules`. Solo llama a Gemini cuando el candidato local queda como
+`unknown`, `needs_clarification`, ambiguo o de confianza baja. Para preparar
+varios modelos sin coste durante la peticion:
+
+```bash
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
+```
+
+Si un modelo cae en `429`, `503` o timeout, queda en backoff y se prueba el
+siguiente configurado. Si ninguno esta disponible, se devuelve
+`rules_fallback` y se pide aclaracion cuando proceda.
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
 pytest, baseline y TTS con timeouts. Si se quiere la suite completa, usar

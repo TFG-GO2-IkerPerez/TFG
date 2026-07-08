@@ -44,12 +44,25 @@ La rama `feature/environment-discovery-hri` ya contiene:
   sin `GEMINI_API_KEY` cae a `rules_fallback`; con clave falsa se comprueba la
   peticion Gemini Structured Outputs y que el candidato no puede publicar ROS ni
   llamar a `TaskManager`.
+- `smoke_semantic_gemini_live.sh --require-key` valida la clave real desde
+  `.env` con una unica llamada. Si Gemini devuelve cuota/RPM/alta demanda, el
+  smoke acepta `rules_fallback` seguro; `--require-cloud` fuerza que la llamada
+  real responda como `cloud_gemini`.
+- La politica runtime es `rules-first`: con `TFG_SEMANTIC_BACKEND=cloud`,
+  Gemini solo se llama si rules devuelve `unknown`, `needs_clarification`,
+  ambiguedad o baja confianza. Frases claras como `robot estado` no consumen
+  RPM.
+- Se puede preparar una lista de modelos con
+  `VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`. Si un modelo devuelve
+  `429`, `503` o timeout, queda en backoff y el siguiente modelo configurado se
+  intenta antes de caer a `rules_fallback`.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
 - El panel HRI del Centro de Control muestra tambien el estado Gemini/API:
-  proveedor, modelo, timeout, si hay `GEMINI_API_KEY` y si el sistema esta en
-  fallback. Sigue siendo observabilidad; el backend no puede ejecutar ROS.
+  proveedor, modelo, timeout, si hay `GEMINI_API_KEY`, fallback y backoff por
+  limite de frecuencia o alta demanda. Sigue siendo observabilidad; el backend
+  no puede ejecutar ROS.
 - El Centro de Control expone el test tecnico `go2_static_readiness`, que ejecuta
   `scripts/go2_lab_static_readiness.sh --no-preflight --no-ping --no-probe`
   desde el allowlist de pruebas. Es una auditoria de solo lectura para preparar

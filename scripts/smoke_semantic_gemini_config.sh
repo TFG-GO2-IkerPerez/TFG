@@ -72,6 +72,7 @@ def build_client(
         semantic_interpreter_timeout_seconds=timeout_seconds,
         semantic_interpreter_gemini_api_key=api_key,
         semantic_interpreter_gemini_model=model,
+        semantic_interpreter_gemini_models=(model,),
         semantic_interpreter_gemini_endpoint=(
             "https://generativelanguage.googleapis.com/v1beta/interactions"
         ),
@@ -86,7 +87,7 @@ if schema_payload["runtime_status"] != "semantic_interpreter_rules_fallback":
     fail(f"schema no anuncia fallback sin clave: {schema_payload['runtime_status']}")
 fallback_payload = no_key.post(
     "/api/semantic-interpret",
-    json={"text": "robot estado"},
+    json={"text": "ve con la cosa naranja"},
 ).json()
 provider = fallback_payload["provider"]
 if provider["configured_backend"] != "cloud_gemini":
@@ -139,7 +140,7 @@ semantic_module.urllib.request.urlopen = fake_urlopen
 cloud = build_client(api_key="test-key-never-used", model="gemini-test")
 cloud_payload = cloud.post(
     "/api/semantic-interpret",
-    json={"text": "acercate a la esfera naranja"},
+    json={"text": "ve con la cosa naranja"},
 ).json()
 cloud_provider = cloud_payload["provider"]
 if cloud_provider["active_backend"] != "cloud_gemini":

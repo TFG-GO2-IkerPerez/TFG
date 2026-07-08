@@ -534,9 +534,32 @@ Dentro de `.env`:
 
 ```bash
 TFG_SEMANTIC_BACKEND=cloud
-GEMINI_API_KEY=tu_clave_de_Google_AI_Studio
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=2.0
+GEMINI_API_KEY=
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=6.0
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
 ```
+
+Pega la clave real solo en `.env` local, en la variable `GEMINI_API_KEY`. No pegues
+la clave en `.env.example`, en documentacion ni en comandos que vayan a logs.
+`.env` esta ignorado por Git y es el unico sitio previsto para el token API
+local.
+
+Para comprobar la clave sin mover simulacion ni robot:
+
+```bash
+./scripts/smoke_semantic_gemini_live.sh --require-key
+```
+
+Si Google limita RPM/cuota o devuelve alta demanda, el sistema cae a
+`rules_fallback` y sigue usable. Para una prueba estricta de respuesta cloud
+real se puede usar `--require-cloud`, sabiendo que consume una peticion y puede
+fallar si el proyecto esta limitado.
+
+En uso normal, aunque el backend cloud este activado, las frases que el parser
+local entiende bien no llaman a Gemini. La API queda reservada para recuperar
+frases ambiguas o no entendidas; si no hay modelo online disponible, el robot
+pide aclaracion en lugar de inventar una accion.
 
 Despues arrancar:
 

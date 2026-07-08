@@ -1,4 +1,6 @@
+import io
 import json
+import urllib.error
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from tests.asgi_client import ASGISyncClient as TestClient
 from voice_gateway.app import ACTION_CONTRACT, create_app
 from voice_gateway.asr import FasterWhisperTranscriber, transcriber_status
 from voice_gateway.config import get_settings
+from voice_gateway.semantic_interpreter import extract_gemini_candidate_payload
 
 
 def build_test_client(tmp_path: Path) -> TestClient:
@@ -1625,7 +1628,9 @@ def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
     client = TestClient(create_app(settings))
 
     schema_response = client.get("/api/semantic-interpreter-candidate-schema")
-    response = client.post("/api/semantic-interpret", json={"text": "robot estado"})
+    response = client.post(
+        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+    )
 
     assert schema_response.status_code == 200
     assert (
@@ -1638,8 +1643,48 @@ def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
     assert payload["provider"]["active_backend"] == "rules_fallback"
     assert payload["provider"]["cloud"]["api_key_configured"] is False
     assert payload["candidate"]["source"] == "deterministic_rules"
-    assert payload["candidate"]["intent"] == "report_status"
+    assert payload["candidate"]["intent"] == "unknown"
+    assert payload["candidate"]["candidate_status"] == "needs_clarification"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_cloud_skips_api_when_rules_are_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def _fake_urlopen(*_args: object, **_kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        raise AssertionError("Gemini must not be called for clear rules candidates")
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_gemini_api_key="test-key",
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post("/api/semantic-interpret", json={"text": "robot estado"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["configured_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "rules"
+    assert payload["provider"]["cloud"]["attempted"] is False
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert payload["candidate"]["intent"] == "report_status"
+    assert calls == 0
 
 
 def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
@@ -1691,12 +1736,15 @@ def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
         semantic_interpreter_timeout_seconds=2.0,
         semantic_interpreter_gemini_api_key="test-key",
         semantic_interpreter_gemini_model="gemini-test",
+        semantic_interpreter_gemini_endpoint=(
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
+        ),
     )
     client = TestClient(create_app(settings))
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "acercate a la esfera naranja"},
+        json={"text": "ve con la cosa naranja"},
     )
 
     assert response.status_code == 200
@@ -1716,6 +1764,262 @@ def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
     request_body = captured["body"]
     assert request_body["model"] == "gemini-test"
     assert request_body["response_format"]["mime_type"] == "application/json"
+
+
+def test_semantic_interpret_cloud_gemini_generate_content_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "approach_object",
+                "requested_action": "approach",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.82,
+            }
+            return json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [{"text": json.dumps(candidate)}],
+                            }
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+
+    def _fake_urlopen(request: object, timeout: float) -> _FakeResponse:
+        calls.append(
+            {
+                "url": request.full_url,
+                "timeout": timeout,
+                "body": json.loads(request.data.decode("utf-8")),
+            }
+        )
+        if len(calls) == 1:
+            raise urllib.error.URLError("timed out")
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.5,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-test",
+        semantic_interpreter_gemini_endpoint=(
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
+        ),
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "ve con la cosa naranja"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["cloud"]["attempted"] is True
+    assert payload["validation"]["schema_status"] == "ok"
+    assert payload["candidate"]["source"] == "api_model"
+    assert payload["candidate"]["intent"] == "approach_object"
+    assert payload["candidate"]["safety"]["may_publish_ros"] is False
+    assert len(calls) == 2
+    assert calls[0]["timeout"] == 2.5
+    assert "interactions" in calls[0]["url"]
+    first_body = calls[0]["body"]
+    assert first_body["response_format"]["mime_type"] == "application/json"
+    assert "schema" in first_body["response_format"]
+    assert calls[1]["url"].endswith("/models/gemini-test:generateContent")
+    fallback_body = calls[1]["body"]
+    assert fallback_body["generationConfig"]["responseMimeType"] == "application/json"
+    assert "responseSchema" in fallback_body["generationConfig"]
+
+
+def test_semantic_interpret_cloud_accepts_structured_generate_content_payload() -> None:
+    candidate = {
+        "intent": "approach_object",
+        "requested_action": "approach",
+        "object": {"class": "ball", "color": "orange", "reference": "nearest"},
+        "ambiguity": "none",
+        "candidate_status": "proposed",
+        "confidence": 0.82,
+    }
+    payload = {"candidates": [{"content": {"parts": [candidate]}}]}
+
+    assert extract_gemini_candidate_payload(payload) == candidate
+
+
+def test_semantic_interpret_cloud_rate_limit_enters_local_backoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def _fake_urlopen(request: object, timeout: float) -> object:
+        nonlocal calls
+        calls += 1
+        raise urllib.error.HTTPError(
+            request.full_url,
+            503,
+            "Service Unavailable",
+            {},
+            io.BytesIO(
+                b'{"error":{"code":503,"message":"high demand","status":"UNAVAILABLE"}}'
+            ),
+        )
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.5,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-test",
+        semantic_interpreter_gemini_models=("gemini-test",),
+    )
+    client = TestClient(create_app(settings))
+
+    first = client.post(
+        "/api/semantic-interpret", json={"text": "haz una comprobacion rara"}
+    )
+    second = client.post(
+        "/api/semantic-interpret", json={"text": "haz una comprobacion rara"}
+    )
+
+    assert first.status_code == 200
+    first_payload = first.json()
+    assert first_payload["provider"]["active_backend"] == "rules_fallback"
+    assert first_payload["provider"]["cloud"]["attempted"] is True
+    assert "HTTP 503" in first_payload["provider"]["fallback"]
+    assert second.status_code == 200
+    second_payload = second.json()
+    assert second_payload["provider"]["active_backend"] == "rules_fallback"
+    assert second_payload["provider"]["cloud"]["attempted"] is False
+    assert second_payload["provider"]["cloud"]["backoff_active"] is True
+    assert second_payload["provider"]["cloud"]["backoff_reason"] == "unavailable"
+    assert "Gemini temporarily unavailable" in second_payload["provider"]["fallback"]
+    assert "reason=unavailable" in second_payload["provider"]["fallback"]
+    assert calls == 1
+
+
+def test_semantic_interpret_cloud_tries_next_configured_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "approach_object",
+                "requested_action": "approach",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.82,
+            }
+            return json.dumps(
+                {
+                    "candidates": [
+                        {"content": {"parts": [{"text": json.dumps(candidate)}]}}
+                    ]
+                }
+            ).encode("utf-8")
+
+    def _fake_urlopen(request: object, timeout: float) -> object:
+        calls.append(request.full_url)
+        if "gemini-a" in request.full_url:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                503,
+                "Service Unavailable",
+                {},
+                io.BytesIO(
+                    b'{"error":{"code":503,"message":"high demand","status":"UNAVAILABLE"}}'
+                ),
+            )
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.5,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-a",
+        semantic_interpreter_gemini_models=("gemini-a", "gemini-b"),
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["cloud"]["models"] == ["gemini-a", "gemini-b"]
+    assert payload["provider"]["cloud"]["backoff_models"]["gemini-a"]["reason"] == (
+        "unavailable"
+    )
+    assert payload["candidate"]["source"] == "api_model"
+    assert payload["candidate"]["intent"] == "approach_object"
+    assert len(calls) == 2
+    assert "gemini-a" in calls[0]
+    assert "gemini-b" in calls[1]
 
 
 def test_semantic_interpret_cloud_cannot_turn_unknown_text_into_emergency(

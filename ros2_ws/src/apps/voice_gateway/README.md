@@ -69,7 +69,8 @@ La clave se configura en el entorno local, nunca en Git:
 cp .env.example .env
 # editar .env:
 # TFG_SEMANTIC_BACKEND=cloud
-# GEMINI_API_KEY=tu_clave_de_Google_AI_Studio
+# GEMINI_API_KEY=
+# pegar la clave real solo en .env local, despues del signo igual
 ./scripts/tfg_control_center.sh
 ```
 

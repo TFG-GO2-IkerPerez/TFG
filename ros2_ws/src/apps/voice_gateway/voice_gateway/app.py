@@ -2739,6 +2739,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         timeout_seconds=resolved_settings.semantic_interpreter_timeout_seconds,
         gemini_api_key=resolved_settings.semantic_interpreter_gemini_api_key,
         gemini_model=resolved_settings.semantic_interpreter_gemini_model,
+        gemini_models=resolved_settings.semantic_interpreter_gemini_models,
         gemini_endpoint=resolved_settings.semantic_interpreter_gemini_endpoint,
     )
 

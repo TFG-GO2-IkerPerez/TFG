@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -17,9 +18,13 @@ VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
 SUPPORTED_BACKENDS = ("rules", "local_model", "api_model", "cloud_gemini")
 DEFAULT_BACKEND = "rules"
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
-DEFAULT_GEMINI_ENDPOINT = (
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+DEFAULT_GEMINI_ENDPOINT = ""
+DEFAULT_GEMINI_INTERACTIONS_ENDPOINT = (
     "https://generativelanguage.googleapis.com/v1beta/interactions"
+)
+DEFAULT_GEMINI_GENERATE_CONTENT_BASE = (
+    "https://generativelanguage.googleapis.com/v1beta/models"
 )
 CLOUD_BACKENDS = {"api_model", "cloud_gemini"}
 CRITICAL_ACTIONS = {"stop", "cancel", "emergency_abort_to_safe_zone"}
@@ -369,14 +374,22 @@ class SemanticInterpreter:
         timeout_seconds: float = 0.8,
         gemini_api_key: str = "",
         gemini_model: str = DEFAULT_GEMINI_MODEL,
+        gemini_models: tuple[str, ...] = (),
         gemini_endpoint: str = DEFAULT_GEMINI_ENDPOINT,
     ) -> None:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
         self.timeout_seconds = max(0.1, float(timeout_seconds or 0.8))
         self.gemini_api_key = str(gemini_api_key or "").strip()
-        self.gemini_model = str(gemini_model or DEFAULT_GEMINI_MODEL).strip()
-        self.gemini_endpoint = str(gemini_endpoint or DEFAULT_GEMINI_ENDPOINT).strip()
+        self.gemini_models = normalize_gemini_models(gemini_model, gemini_models)
+        self.gemini_model = self.gemini_models[0]
+        configured_endpoint = str(gemini_endpoint or DEFAULT_GEMINI_ENDPOINT).strip()
+        self.gemini_endpoint_configured = bool(configured_endpoint)
+        self.gemini_endpoint = configured_endpoint or gemini_generate_content_endpoint(
+            self.gemini_model
+        )
+        self._cloud_model_backoff_until: dict[str, float] = {}
+        self._cloud_model_backoff_reason: dict[str, str] = {}
 
     def status(
         self,
@@ -387,6 +400,8 @@ class SemanticInterpreter:
     ) -> dict[str, Any]:
         backend = self.configured_backend
         cloud_ready = backend in CLOUD_BACKENDS and bool(self.gemini_api_key)
+        backoff_status = self._cloud_backoff_status()
+        backoff_remaining = float(backoff_status.get("max_remaining_seconds", 0.0))
         resolved_active_backend = active_backend
         if resolved_active_backend is None:
             if backend == "rules":
@@ -415,8 +430,13 @@ class SemanticInterpreter:
                 "configured": backend in CLOUD_BACKENDS,
                 "api_key_configured": bool(self.gemini_api_key),
                 "model": self.gemini_model,
+                "models": list(self.gemini_models),
                 "timeout_seconds": self.timeout_seconds,
                 "attempted": cloud_attempted,
+                "backoff_active": backoff_remaining > 0,
+                "backoff_remaining_seconds": round(backoff_remaining, 1),
+                "backoff_reason": str(backoff_status.get("reason") or ""),
+                "backoff_models": backoff_status.get("models", {}),
             },
         }
 
@@ -436,6 +456,12 @@ class SemanticInterpreter:
                 validation=validation,
                 provider=self.status(),
             )
+        if not should_attempt_cloud_for_candidate(candidate, validation):
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(active_backend="rules", cloud_attempted=False),
+            )
         if not self.gemini_api_key:
             return SemanticInterpretationResult(
                 candidate=candidate,
@@ -445,12 +471,30 @@ class SemanticInterpreter:
                     fallback="GEMINI_API_KEY not configured; using deterministic rules.",
                 ),
             )
+        available_models = self._available_gemini_models()
+        if not available_models:
+            backoff_status = self._cloud_backoff_status()
+            backoff_remaining = float(backoff_status.get("max_remaining_seconds", 0.0))
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(
+                    active_backend="rules_fallback",
+                    fallback=(
+                        "Gemini temporarily unavailable; using deterministic "
+                        f"rules for {backoff_remaining:.0f}s. "
+                        f"reason={backoff_status.get('reason') or 'cloud_error'}"
+                    ),
+                    cloud_attempted=False,
+                ),
+            )
         try:
             cloud_candidate = self._cloud_gemini_candidate(
                 raw_text,
                 language=language,
                 schema=schema or {},
                 rules_candidate=candidate,
+                models=available_models,
             )
             cloud_validation = validate_candidate_contract(
                 cloud_candidate, schema or {}
@@ -488,6 +532,44 @@ class SemanticInterpreter:
                     cloud_attempted=True,
                 ),
             )
+
+    def _cloud_backoff_status(self) -> dict[str, Any]:
+        now = time.monotonic()
+        models: dict[str, dict[str, Any]] = {}
+        max_remaining = 0.0
+        reason = ""
+        for model, until in self._cloud_model_backoff_until.items():
+            remaining = max(0.0, until - now)
+            if remaining <= 0:
+                continue
+            model_reason = self._cloud_model_backoff_reason.get(model, "")
+            models[model] = {
+                "remaining_seconds": round(remaining, 1),
+                "reason": model_reason,
+            }
+            if remaining > max_remaining:
+                max_remaining = remaining
+                reason = model_reason
+        return {
+            "max_remaining_seconds": max_remaining,
+            "reason": reason,
+            "models": models,
+        }
+
+    def _available_gemini_models(self) -> tuple[str, ...]:
+        now = time.monotonic()
+        return tuple(
+            model
+            for model in self.gemini_models
+            if self._cloud_model_backoff_until.get(model, 0.0) <= now
+        )
+
+    def _record_cloud_backoff(self, model: str, reason: str) -> None:
+        seconds = cloud_backoff_seconds_for_error(reason)
+        if seconds <= 0:
+            return
+        self._cloud_model_backoff_until[model] = time.monotonic() + seconds
+        self._cloud_model_backoff_reason[model] = cloud_error_kind(reason)
 
     def _rules_candidate(self, raw_text: str, *, language: str) -> dict[str, Any]:
         command = self.parser.parse(raw_text, source="semantic_interpreter")
@@ -536,22 +618,78 @@ class SemanticInterpreter:
         language: str,
         schema: dict[str, Any],
         rules_candidate: dict[str, Any],
+        models: tuple[str, ...],
     ) -> dict[str, Any]:
-        request_body = {
-            "model": self.gemini_model,
-            "input": build_cloud_semantic_prompt(
-                raw_text,
-                language=language,
-                rules_candidate=rules_candidate,
-            ),
-            "response_format": {
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": schema_for_gemini(schema),
-            },
-        }
+        prompt = build_cloud_semantic_prompt(
+            raw_text,
+            language=language,
+            rules_candidate=rules_candidate,
+        )
+        gemini_schema = schema_for_gemini(schema)
+        errors: list[str] = []
+        for model in models:
+            endpoint = self._gemini_endpoint_for_model(model)
+            request_body = build_gemini_request_body(
+                endpoint,
+                model=model,
+                prompt=prompt,
+                schema=gemini_schema,
+            )
+            try:
+                return self._request_gemini_candidate(
+                    endpoint,
+                    request_body,
+                    raw_text=raw_text,
+                    language=language,
+                    rules_candidate=rules_candidate,
+                )
+            except CloudSemanticInterpreterError as exc:
+                error_text = str(exc)
+                errors.append(f"{model}:{error_text}")
+                self._record_cloud_backoff(model, error_text)
+                fallback_endpoint = gemini_generate_content_endpoint(model)
+                if normalize_endpoint(endpoint) != normalize_endpoint(
+                    fallback_endpoint
+                ):
+                    fallback_body = build_gemini_generate_content_body(
+                        prompt=prompt,
+                        schema=gemini_schema,
+                    )
+                    try:
+                        return self._request_gemini_candidate(
+                            fallback_endpoint,
+                            fallback_body,
+                            raw_text=raw_text,
+                            language=language,
+                            rules_candidate=rules_candidate,
+                        )
+                    except CloudSemanticInterpreterError as fallback_exc:
+                        fallback_error = str(fallback_exc)
+                        errors.append(
+                            f"{model}:generate_content_failed:{fallback_error}"
+                        )
+                        self._record_cloud_backoff(model, fallback_error)
+
+        raise CloudSemanticInterpreterError("; ".join(errors))
+
+    def _gemini_endpoint_for_model(self, model: str) -> str:
+        if not self.gemini_endpoint_configured:
+            return gemini_generate_content_endpoint(model)
+        if is_generate_content_endpoint(self.gemini_endpoint):
+            return self.gemini_endpoint
+        return self.gemini_endpoint
+
+    def _request_gemini_candidate(
+        self,
+        endpoint: str,
+        request_body: dict[str, Any],
+        *,
+        raw_text: str,
+        language: str,
+        rules_candidate: dict[str, Any],
+    ) -> dict[str, Any]:
         request = urllib.request.Request(
-            self.gemini_endpoint,
+            endpoint,
             data=json.dumps(request_body).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
@@ -564,11 +702,22 @@ class SemanticInterpreter:
                 request, timeout=self.timeout_seconds
             ) as response:
                 response_body = response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")
+            except OSError:
+                detail = ""
+            compact_detail = " ".join(detail.split())[:280]
+            message = f"cloud_request_failed:HTTP {exc.code}"
+            if compact_detail:
+                message = f"{message}:{compact_detail}"
+            raise CloudSemanticInterpreterError(message) from exc
         except (OSError, urllib.error.URLError) as exc:
             raise CloudSemanticInterpreterError(f"cloud_request_failed:{exc}") from exc
         try:
             payload = json.loads(response_body)
-            candidate_payload = json.loads(extract_gemini_output_text(payload))
+            candidate_payload = extract_gemini_candidate_payload(payload)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise CloudSemanticInterpreterError("cloud_response_invalid_json") from exc
         if not isinstance(candidate_payload, dict):
@@ -758,6 +907,65 @@ class CloudSemanticInterpreterError(RuntimeError):
     pass
 
 
+def cloud_error_kind(reason: str) -> str:
+    lowered = str(reason or "").lower()
+    if (
+        "http 429" in lowered
+        or "quota" in lowered
+        or "rate limit" in lowered
+        or "rate_limited" in lowered
+        or "too many requests" in lowered
+    ):
+        return "rate_limited"
+    if "http 503" in lowered or "unavailable" in lowered or "high demand" in lowered:
+        return "unavailable"
+    if "timed out" in lowered or "timeout" in lowered or "temporarily" in lowered:
+        return "timeout"
+    return "cloud_error"
+
+
+def cloud_backoff_seconds_for_error(reason: str) -> float:
+    kind = cloud_error_kind(reason)
+    if kind == "rate_limited":
+        return 60.0
+    if kind in {"unavailable", "timeout"}:
+        return 30.0
+    return 0.0
+
+
+def normalize_gemini_models(
+    primary_model: str, configured_models: tuple[str, ...]
+) -> tuple[str, ...]:
+    raw_models = (primary_model, *configured_models)
+    models: list[str] = []
+    for model in raw_models:
+        clean = str(model or "").strip()
+        if clean and clean not in models:
+            models.append(clean)
+    return tuple(models) or (DEFAULT_GEMINI_MODEL,)
+
+
+def should_attempt_cloud_for_candidate(
+    candidate: dict[str, Any],
+    validation: dict[str, Any],
+) -> bool:
+    if validation.get("schema_status") != "ok":
+        return True
+    if candidate.get("candidate_status") != "proposed":
+        return True
+    if candidate.get("ambiguity") != "none":
+        return True
+    if candidate.get("intent") == "unknown":
+        return True
+    if candidate.get("requested_action") == "none":
+        return True
+    try:
+        confidence = float(candidate.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        return True
+    return confidence < 0.85
+
+
 def normalize_backend(value: str) -> str:
     backend = str(value or "").strip().lower()
     if backend in {"cloud", "gemini", "cloud_gemini"}:
@@ -773,6 +981,7 @@ def build_cloud_semantic_prompt(
     language: str,
     rules_candidate: dict[str, Any],
 ) -> str:
+    compact_candidate = compact_rules_candidate_for_cloud(rules_candidate)
     return (
         "Eres un traductor semantico para un robot ROS2 de laboratorio. "
         "Devuelve solo un JSON que cumpla el schema recibido. No ejecutes, "
@@ -783,12 +992,202 @@ def build_cloud_semantic_prompt(
         f"Idioma: {normalize_language(language)}\n"
         f"Texto reconocido: {raw_text}\n"
         "Candidato local de referencia, solo como fallback conservador:\n"
-        f"{json.dumps(rules_candidate, ensure_ascii=False, sort_keys=True)}"
+        f"{json.dumps(compact_candidate, ensure_ascii=False, sort_keys=True)}"
+    )
+
+
+def compact_rules_candidate_for_cloud(candidate: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "intent": candidate.get("intent"),
+        "requested_action": candidate.get("requested_action"),
+        "object": candidate.get("object"),
+        "ambiguity": candidate.get("ambiguity"),
+        "candidate_status": candidate.get("candidate_status"),
+        "clarification_question": candidate.get("clarification_question"),
+    }
+
+
+def build_gemini_request_body(
+    endpoint: str,
+    *,
+    model: str,
+    prompt: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    if is_generate_content_endpoint(endpoint):
+        return build_gemini_generate_content_body(prompt=prompt, schema=schema)
+    return {
+        "model": model,
+        "input": prompt,
+        "response_format": {
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": schema,
+        },
+    }
+
+
+def build_gemini_generate_content_body(
+    *,
+    prompt: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": schema,
+            "temperature": 0,
+            "candidateCount": 1,
+            "maxOutputTokens": 512,
+        },
+    }
+
+
+def is_generate_content_endpoint(endpoint: str) -> bool:
+    return ":generateContent" in str(endpoint or "")
+
+
+def gemini_generate_content_endpoint(model: str) -> str:
+    model_name = str(model or DEFAULT_GEMINI_MODEL).strip()
+    if model_name.startswith("models/"):
+        model_name = model_name.split("/", 1)[1]
+    return f"{DEFAULT_GEMINI_GENERATE_CONTENT_BASE}/{model_name}:generateContent"
+
+
+def normalize_endpoint(endpoint: str) -> str:
+    return str(endpoint or "").strip().rstrip("/")
+
+
+def compact_gemini_semantic_candidate_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "required": [
+            "intent",
+            "requested_action",
+            "object",
+            "ambiguity",
+            "candidate_status",
+            "confidence",
+        ],
+        "properties": {
+            "intent": {
+                "type": "string",
+                "enum": [
+                    "approach_object",
+                    "inspect_object",
+                    "take_snapshot",
+                    "ask_capabilities",
+                    "report_inventory",
+                    "scan_environment",
+                    "push_object",
+                    "grasp_object",
+                    "press_button",
+                    "report_status",
+                    "go_to_known_place",
+                    "return_home",
+                    "go_to_charging_station",
+                    "emergency_abort_to_safe_zone",
+                    "stop",
+                    "cancel",
+                    "small_talk",
+                    "unknown",
+                ],
+            },
+            "requested_action": {
+                "type": "string",
+                "enum": [
+                    "approach",
+                    "inspect",
+                    "take_snapshot",
+                    "scan",
+                    "report",
+                    "push",
+                    "grasp",
+                    "press",
+                    "go_to_pose",
+                    "return_home",
+                    "go_to_charging_station",
+                    "emergency_abort_to_safe_zone",
+                    "stop",
+                    "cancel",
+                    "none",
+                ],
+            },
+            "object": {
+                "type": "object",
+                "nullable": True,
+                "properties": {
+                    "object_id": {"type": "string", "nullable": True},
+                    "class": {"type": "string", "nullable": True},
+                    "color": {"type": "string", "nullable": True},
+                    "descriptor": {"type": "string", "nullable": True},
+                    "reference": {
+                        "type": "string",
+                        "nullable": True,
+                        "enum": [
+                            "nearest",
+                            "left",
+                            "right",
+                            "front",
+                            "back",
+                            "visible",
+                            "selected",
+                            "ordinal",
+                            "unspecified",
+                        ],
+                    },
+                    "ordinal": {"type": "integer", "nullable": True},
+                    "relative_position": {"type": "string", "nullable": True},
+                    "distance_hint_m": {"type": "number", "nullable": True},
+                },
+            },
+            "ambiguity": {
+                "type": "string",
+                "enum": [
+                    "none",
+                    "multiple_matches",
+                    "object_missing",
+                    "action_unsupported",
+                    "insufficient_context",
+                    "unsafe_request",
+                ],
+            },
+            "candidate_status": {
+                "type": "string",
+                "enum": [
+                    "proposed",
+                    "rejected_by_schema",
+                    "rejected_by_policy",
+                    "needs_clarification",
+                ],
+            },
+            "confidence": {"type": "number"},
+            "clarification_question": {"type": "string", "nullable": True},
+        },
+    }
+
+
+def is_semantic_interpreter_candidate_schema(schema: dict[str, Any]) -> bool:
+    properties = schema.get("properties") if isinstance(schema, dict) else {}
+    if not isinstance(properties, dict):
+        return False
+    router = properties.get("router")
+    if isinstance(router, dict) and router.get("const") == ROUTER:
+        return True
+    return (
+        str(schema.get("title") or "")
+        .strip()
+        .lower()
+        .startswith("tfg optional semantic interpreter candidate")
     )
 
 
 def schema_for_gemini(schema: dict[str, Any]) -> dict[str, Any]:
     """Return a compact JSON Schema subset for Gemini structured outputs."""
+
+    if is_semantic_interpreter_candidate_schema(schema):
+        return compact_gemini_semantic_candidate_schema()
 
     def scrub(node: Any) -> Any:
         if isinstance(node, dict):
@@ -796,8 +1195,22 @@ def schema_for_gemini(schema: dict[str, Any]) -> dict[str, Any]:
             for key, value in node.items():
                 if key in {"$schema", "$id", "additionalProperties"}:
                     continue
+                if key == "type" and isinstance(value, list):
+                    non_null_types = [item for item in value if item != "null"]
+                    if len(non_null_types) == 1:
+                        cleaned["type"] = non_null_types[0]
+                        if len(non_null_types) != len(value):
+                            cleaned["nullable"] = True
+                        continue
                 if key == "const":
-                    cleaned["enum"] = [value]
+                    if isinstance(value, bool):
+                        cleaned["type"] = "boolean"
+                    else:
+                        cleaned["enum"] = [value]
+                    continue
+                if key == "enum" and isinstance(value, list) and None in value:
+                    cleaned["enum"] = [item for item in value if item is not None]
+                    cleaned["nullable"] = True
                     continue
                 cleaned[key] = scrub(value)
             return cleaned
@@ -806,6 +1219,13 @@ def schema_for_gemini(schema: dict[str, Any]) -> dict[str, Any]:
         return copy.deepcopy(node)
 
     return scrub(schema) if schema else {"type": "object"}
+
+
+def extract_gemini_candidate_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    candidate = _extract_candidate_from_nested_payload(payload)
+    if candidate is not None:
+        return candidate
+    return json.loads(extract_gemini_output_text(payload))
 
 
 def extract_gemini_output_text(payload: dict[str, Any]) -> str:
@@ -828,6 +1248,27 @@ def extract_gemini_output_text(payload: dict[str, Any]) -> str:
     if {"version", "router"} <= set(payload):
         return json.dumps(payload)
     raise ValueError("missing Gemini output text")
+
+
+def _extract_candidate_from_nested_payload(payload: Any) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    if {"intent", "requested_action"} <= set(payload):
+        return payload
+    content = payload.get("content")
+    if isinstance(content, dict):
+        candidate = _extract_candidate_from_nested_payload(content)
+        if candidate is not None:
+            return candidate
+    for key in ("parts", "output", "candidates"):
+        items = payload.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            candidate = _extract_candidate_from_nested_payload(item)
+            if candidate is not None:
+                return candidate
+    return None
 
 
 def _extract_text_from_nested_payload(payload: Any) -> str | None:

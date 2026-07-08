@@ -271,9 +271,16 @@ entrada es pasar un corpus local con:
 
 El backend `cloud_gemini` ya esta cableado como adaptador opcional de Gemini
 Structured Outputs, detras de `TFG_SEMANTIC_BACKEND=cloud` o
-`VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini`. Solo llama a la API
-si existe `GEMINI_API_KEY`; si no hay clave, hay timeout, error de red, JSON no
-valido, schema incorrecto o una accion critica sin evidencia local, vuelve a
+`VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini`. Por defecto usa
+`gemini-2.5-flash-lite` y el endpoint `generateContent` con un schema compacto;
+el contrato completo se reconstruye y valida localmente despues. La politica es
+`rules-first`: solo llama a la API si existe `GEMINI_API_KEY` y el candidato
+local queda en `unknown`, `needs_clarification`, ambiguedad o baja confianza.
+Frases claras no consumen RPM. Se puede declarar una lista de modelos con
+`VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`; si un modelo tiene timeout,
+limite de frecuencia o alta demanda, queda en backoff y se intenta el siguiente.
+Si no hay clave, no hay modelo disponible, hay error de red, JSON no valido,
+schema incorrecto o una accion critica sin evidencia local, vuelve a
 `rules_fallback`. `local_model` queda como backend futuro.
 
 ### TTS
@@ -412,9 +419,8 @@ Se activo la primera fachada real de `SemanticInterpreter`:
 Para activar el modo cloud de forma explicita:
 
 ```bash
-TFG_SEMANTIC_BACKEND=cloud \
-GEMINI_API_KEY=... \
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=2.0 \
+cp .env.example .env
+# editar .env: activar TFG_SEMANTIC_BACKEND y pegar GEMINI_API_KEY
 ./scripts/tfg_control_center.sh
 ```
 
