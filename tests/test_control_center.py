@@ -1285,8 +1285,18 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
             "configured": True,
             "api_key_configured": False,
             "model": "gemini-test",
+            "models": ["gemini-test", "gemini-backup"],
             "timeout_seconds": 2.0,
             "attempted": False,
+            "backoff_active": True,
+            "backoff_remaining_seconds": 28.4,
+            "backoff_reason": "rate_limited",
+            "backoff_models": {
+                "gemini-test": {
+                    "remaining_seconds": 28.4,
+                    "reason": "rate_limited",
+                }
+            },
         },
         "backend_contract": {
             "fallback_required": True,
@@ -1311,6 +1321,12 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
     assert semantic["cloud"]["configured"] is True
     assert semantic["cloud"]["api_key_configured"] is False
     assert semantic["cloud"]["model"] == "gemini-test"
+    assert semantic["cloud"]["models"] == ["gemini-test", "gemini-backup"]
+    assert semantic["cloud"]["backoff_active"] is True
+    assert semantic["cloud"]["backoff_reason"] == "rate_limited"
+    assert (
+        semantic["cloud"]["backoff_models"]["gemini-test"]["reason"] == "rate_limited"
+    )
     assert semantic["supported_backends"] == [
         "rules",
         "local_model",
@@ -1324,6 +1340,64 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
     )
     assert "ayuda" in semantic["backend_contract"]["dialogue_only_text_fragments"]
     assert "execute_motion" in semantic["backend_contract"]["forbidden_capabilities"]
+
+
+def test_semantic_interpreter_status_preserves_cloud_backoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    monkeypatch.setattr(
+        supervisor,
+        "_fetch_gateway_json",
+        lambda *_args, **_kwargs: {
+            "available": True,
+            "data": {
+                "runtime_status": "semantic_interpreter_cloud_gemini",
+                "provider": {
+                    "configured_backend": "cloud_gemini",
+                    "active_backend": "rules_fallback",
+                    "supported_backends": ["rules", "cloud_gemini"],
+                    "default_backend": "rules",
+                    "optional_model_enabled": True,
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "fallback": "Gemini temporarily unavailable",
+                    "cloud": {
+                        "provider": "gemini",
+                        "configured": True,
+                        "api_key_configured": True,
+                        "model": "gemini-2.5-flash-lite",
+                        "models": ["gemini-2.5-flash-lite", "gemini-2.5-flash"],
+                        "timeout_seconds": 6.0,
+                        "attempted": False,
+                        "backoff_active": True,
+                        "backoff_remaining_seconds": 29.7,
+                        "backoff_reason": "unavailable",
+                        "backoff_models": {
+                            "gemini-2.5-flash-lite": {
+                                "remaining_seconds": 29.7,
+                                "reason": "unavailable",
+                            }
+                        },
+                    },
+                    "backend_contract": {"fallback_required": True},
+                },
+            },
+        },
+    )
+
+    status = supervisor.semantic_interpreter_status()
+
+    assert status["active_backend"] == "rules_fallback"
+    assert status["cloud"]["api_key_configured"] is True
+    assert status["cloud"]["models"] == ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    assert status["cloud"]["backoff_active"] is True
+    assert status["cloud"]["backoff_reason"] == "unavailable"
+    assert (
+        status["cloud"]["backoff_models"]["gemini-2.5-flash-lite"]["reason"]
+        == "unavailable"
+    )
 
 
 def test_state_exposes_resource_snapshot(tmp_path: Path) -> None:
@@ -1397,6 +1471,9 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "semanticCloudValue" in js
     assert "sin GEMINI_API_KEY" in js
     assert "api_key_configured" in js
+    assert "backoff_active" in js
+    assert "backoff_remaining_seconds" in js
+    assert "Modelos preparados" in js
     assert "timeout_seconds" in js
     assert "renderAsrStatus" in js
     assert "asrReadinessLabel" in js

@@ -61,8 +61,10 @@ La rama `feature/environment-discovery-hri` ya contiene:
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
 - El panel HRI del Centro de Control muestra tambien el estado Gemini/API:
   proveedor, modelo, timeout, si hay `GEMINI_API_KEY`, fallback y backoff por
-  limite de frecuencia o alta demanda. Sigue siendo observabilidad; el backend
-  no puede ejecutar ROS.
+  limite de frecuencia o alta demanda. La UI conserva la lista de modelos
+  preparados en el tooltip del estado cloud para diagnosticar rapido si el
+  sistema esta usando el modelo primario o esperando recuperacion. Sigue siendo
+  observabilidad; el backend no puede ejecutar ROS.
 - El Centro de Control expone el test tecnico `go2_static_readiness`, que ejecuta
   `scripts/go2_lab_static_readiness.sh --no-preflight --no-ping --no-probe`
   desde el allowlist de pruebas. Es una auditoria de solo lectura para preparar

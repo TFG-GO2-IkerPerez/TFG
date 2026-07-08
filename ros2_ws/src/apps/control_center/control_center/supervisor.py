@@ -2464,8 +2464,13 @@ class ControlCenterSupervisor:
                 "configured": False,
                 "api_key_configured": False,
                 "model": None,
+                "models": [],
                 "timeout_seconds": None,
                 "attempted": False,
+                "backoff_active": False,
+                "backoff_remaining_seconds": 0.0,
+                "backoff_reason": "",
+                "backoff_models": {},
             },
         }
         data = probe.get("data", {})
@@ -2505,8 +2510,23 @@ class ControlCenterSupervisor:
                     "configured": bool(cloud.get("configured")),
                     "api_key_configured": bool(cloud.get("api_key_configured")),
                     "model": cloud.get("model"),
+                    "models": (
+                        cloud.get("models")
+                        if isinstance(cloud.get("models"), list)
+                        else []
+                    ),
                     "timeout_seconds": cloud.get("timeout_seconds"),
                     "attempted": bool(cloud.get("attempted")),
+                    "backoff_active": bool(cloud.get("backoff_active")),
+                    "backoff_remaining_seconds": cloud.get(
+                        "backoff_remaining_seconds", 0.0
+                    ),
+                    "backoff_reason": str(cloud.get("backoff_reason") or ""),
+                    "backoff_models": (
+                        cloud.get("backoff_models")
+                        if isinstance(cloud.get("backoff_models"), dict)
+                        else {}
+                    ),
                 },
             }
         )

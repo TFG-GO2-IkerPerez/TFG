@@ -1283,13 +1283,21 @@ function renderSemanticInterpreterStatus(status) {
   const cloud = status.cloud && typeof status.cloud === "object" ? status.cloud : {};
   if (semanticCloudValue) {
     const provider = formatToken(cloud.provider || "gemini");
+    const models = Array.isArray(cloud.models) ? cloud.models.filter(Boolean) : [];
     const model = cloud.model ? formatToken(cloud.model) : "modelo sin fijar";
+    const modelCount = models.length > 1 ? ` +${models.length - 1}` : "";
     const timeout = cloud.timeout_seconds ? `${cloud.timeout_seconds}s` : "timeout default";
     const keyState = cloud.api_key_configured ? "clave configurada" : "sin GEMINI_API_KEY";
     const modeState = cloud.configured ? "activado" : "apagado";
     const attempted = cloud.attempted ? " · intento API en ultimo parse" : "";
-    semanticCloudValue.textContent = `${provider} ${modeState} · ${keyState} · ${model} · ${timeout}${attempted}`;
-    semanticCloudValue.dataset.tone = cloud.configured && !cloud.api_key_configured ? "warn" : "ok";
+    const backoffSeconds = Number(cloud.backoff_remaining_seconds);
+    const backoff = cloud.backoff_active
+      ? ` · backoff ${Number.isFinite(backoffSeconds) ? Math.ceil(backoffSeconds) : "?"}s`
+        + `${cloud.backoff_reason ? `: ${formatToken(cloud.backoff_reason)}` : ""}`
+      : "";
+    semanticCloudValue.textContent = `${provider} ${modeState} · ${keyState} · ${model}${modelCount} · ${timeout}${attempted}${backoff}`;
+    semanticCloudValue.title = models.length ? `Modelos preparados: ${models.join(", ")}` : "";
+    semanticCloudValue.dataset.tone = cloud.backoff_active || (cloud.configured && !cloud.api_key_configured) ? "warn" : "ok";
   }
   const contract = status.backend_contract || {};
   const supportedBackends = Array.isArray(status.supported_backends)
