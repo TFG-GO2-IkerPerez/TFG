@@ -2741,6 +2741,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         gemini_model=resolved_settings.semantic_interpreter_gemini_model,
         gemini_models=resolved_settings.semantic_interpreter_gemini_models,
         gemini_endpoint=resolved_settings.semantic_interpreter_gemini_endpoint,
+        cloud_min_interval_seconds=(
+            resolved_settings.semantic_interpreter_cloud_min_interval_seconds
+        ),
     )
 
     def _ledger_runtime_hook(state: dict[str, object]) -> None:

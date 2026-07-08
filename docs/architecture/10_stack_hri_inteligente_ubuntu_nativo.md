@@ -279,9 +279,12 @@ local queda en `unknown`, `needs_clarification`, ambiguedad o baja confianza.
 Frases claras no consumen RPM. Se puede declarar una lista de modelos con
 `VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`; si un modelo tiene timeout,
 limite de frecuencia o alta demanda, queda en backoff y se intenta el siguiente.
-Si no hay clave, no hay modelo disponible, hay error de red, JSON no valido,
-schema incorrecto o una accion critica sin evidencia local, vuelve a
-`rules_fallback`. `local_model` queda como backend futuro.
+Tambien hay un cooldown preventivo por modelo,
+`VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS`, para no gastar
+cuotas free tier bajas en rafagas de voz incierta. Si no hay clave, no hay modelo
+disponible, el cooldown sigue activo, hay error de red, JSON no valido, schema
+incorrecto o una accion critica sin evidencia local, vuelve a `rules_fallback`.
+`local_model` queda como backend futuro.
 
 ### TTS
 

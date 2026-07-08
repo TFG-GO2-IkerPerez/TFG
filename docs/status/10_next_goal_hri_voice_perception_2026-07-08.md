@@ -14,6 +14,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - watchdog GPU visible desde el Centro de Control;
 - smoke grafico del Centro de Control aislado en `ROS_LOCALHOST_ONLY=1`;
 - endpoint `/api/asr/status` para comprobar si el ASR esta listo sin cargar modelos.
+- script `prepare_faster_whisper_asr.sh` para auditar o precachear un modelo
+  local de ASR antes de la demo. Por defecto no descarga; `--execute` es
+  obligatorio para preparar el modelo y genera `var/asr/faster_whisper_local.env`.
 - panel de inventario que muestra cuantos objetos tienen movimiento validado y
   el motivo visible cuando un objeto queda limitado a observacion.
 - dialogo HRI que distingue entre objeto observado y objetivo movible: si falta
@@ -119,7 +122,10 @@ exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
 ### 1. Preparacion ASR Local
 
 - Mantener `scripts/smoke_asr_readiness.sh` como gate de readiness ASR.
-- Documentar donde debe vivir el modelo local de `faster-whisper`.
+- Usar `scripts/prepare_faster_whisper_asr.sh --model small` como auditoria seca.
+- Usar `scripts/prepare_faster_whisper_asr.sh --execute --model small` solo en
+  preparacion controlada, nunca durante el runtime de demo.
+- Activar voz local real con `source var/asr/faster_whisper_local.env`.
 - Evitar cualquier descarga en runtime de demo.
 - Mantener `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0` por defecto;
   usar `1` solo para preparar/cachear modelos antes de una demo.

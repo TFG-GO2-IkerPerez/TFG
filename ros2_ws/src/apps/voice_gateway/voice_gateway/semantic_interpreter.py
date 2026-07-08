@@ -376,6 +376,7 @@ class SemanticInterpreter:
         gemini_model: str = DEFAULT_GEMINI_MODEL,
         gemini_models: tuple[str, ...] = (),
         gemini_endpoint: str = DEFAULT_GEMINI_ENDPOINT,
+        cloud_min_interval_seconds: float = 12.0,
     ) -> None:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
@@ -388,8 +389,12 @@ class SemanticInterpreter:
         self.gemini_endpoint = configured_endpoint or gemini_generate_content_endpoint(
             self.gemini_model
         )
+        self.cloud_min_interval_seconds = max(
+            0.0, float(cloud_min_interval_seconds or 0.0)
+        )
         self._cloud_model_backoff_until: dict[str, float] = {}
         self._cloud_model_backoff_reason: dict[str, str] = {}
+        self._cloud_model_last_attempt_at: dict[str, float] = {}
 
     def status(
         self,
@@ -402,6 +407,8 @@ class SemanticInterpreter:
         cloud_ready = backend in CLOUD_BACKENDS and bool(self.gemini_api_key)
         backoff_status = self._cloud_backoff_status()
         backoff_remaining = float(backoff_status.get("max_remaining_seconds", 0.0))
+        cooldown_status = self._cloud_cooldown_status()
+        cooldown_remaining = float(cooldown_status.get("max_remaining_seconds", 0.0))
         resolved_active_backend = active_backend
         if resolved_active_backend is None:
             if backend == "rules":
@@ -437,6 +444,10 @@ class SemanticInterpreter:
                 "backoff_remaining_seconds": round(backoff_remaining, 1),
                 "backoff_reason": str(backoff_status.get("reason") or ""),
                 "backoff_models": backoff_status.get("models", {}),
+                "min_interval_seconds": self.cloud_min_interval_seconds,
+                "cooldown_active": cooldown_remaining > 0,
+                "cooldown_remaining_seconds": round(cooldown_remaining, 1),
+                "cooldown_models": cooldown_status.get("models", {}),
             },
         }
 
@@ -475,15 +486,27 @@ class SemanticInterpreter:
         if not available_models:
             backoff_status = self._cloud_backoff_status()
             backoff_remaining = float(backoff_status.get("max_remaining_seconds", 0.0))
+            cooldown_status = self._cloud_cooldown_status()
+            cooldown_remaining = float(
+                cooldown_status.get("max_remaining_seconds", 0.0)
+            )
+            wait_seconds = max(backoff_remaining, cooldown_remaining)
+            reason = (
+                backoff_status.get("reason")
+                if backoff_remaining >= cooldown_remaining
+                else "rate_limit_guard"
+            ) or "cloud_error"
+            message = "Gemini temporarily unavailable"
+            if cooldown_remaining > backoff_remaining:
+                message = "Gemini recovery cooldown active"
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
                 provider=self.status(
                     active_backend="rules_fallback",
                     fallback=(
-                        "Gemini temporarily unavailable; using deterministic "
-                        f"rules for {backoff_remaining:.0f}s. "
-                        f"reason={backoff_status.get('reason') or 'cloud_error'}"
+                        f"{message}; using deterministic rules for "
+                        f"{wait_seconds:.0f}s. reason={reason}"
                     ),
                     cloud_attempted=False,
                 ),
@@ -556,13 +579,47 @@ class SemanticInterpreter:
             "models": models,
         }
 
+    def _cloud_cooldown_status(self) -> dict[str, Any]:
+        if self.cloud_min_interval_seconds <= 0:
+            return {"max_remaining_seconds": 0.0, "models": {}}
+        now = time.monotonic()
+        models: dict[str, dict[str, Any]] = {}
+        max_remaining = 0.0
+        for model, last_attempt_at in self._cloud_model_last_attempt_at.items():
+            remaining = max(
+                0.0,
+                self.cloud_min_interval_seconds - (now - last_attempt_at),
+            )
+            if remaining <= 0:
+                continue
+            models[model] = {
+                "remaining_seconds": round(remaining, 1),
+                "reason": "rate_limit_guard",
+            }
+            max_remaining = max(max_remaining, remaining)
+        return {
+            "max_remaining_seconds": max_remaining,
+            "models": models,
+        }
+
     def _available_gemini_models(self) -> tuple[str, ...]:
         now = time.monotonic()
-        return tuple(
-            model
-            for model in self.gemini_models
-            if self._cloud_model_backoff_until.get(model, 0.0) <= now
-        )
+        models: list[str] = []
+        for model in self.gemini_models:
+            if self._cloud_model_backoff_until.get(model, 0.0) > now:
+                continue
+            if self.cloud_min_interval_seconds > 0:
+                last_attempt_at = self._cloud_model_last_attempt_at.get(model)
+                if (
+                    last_attempt_at is not None
+                    and now - last_attempt_at < self.cloud_min_interval_seconds
+                ):
+                    continue
+            models.append(model)
+        return tuple(models)
+
+    def _record_cloud_attempt(self, model: str) -> None:
+        self._cloud_model_last_attempt_at[model] = time.monotonic()
 
     def _record_cloud_backoff(self, model: str, reason: str) -> None:
         seconds = cloud_backoff_seconds_for_error(reason)
@@ -635,6 +692,7 @@ class SemanticInterpreter:
                 prompt=prompt,
                 schema=gemini_schema,
             )
+            self._record_cloud_attempt(model)
             try:
                 return self._request_gemini_candidate(
                     endpoint,

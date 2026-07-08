@@ -535,7 +535,8 @@ Dentro de `.env`:
 ```bash
 TFG_SEMANTIC_BACKEND=cloud
 GEMINI_API_KEY=
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=6.0
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=2.0
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS=12.0
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
 ```
@@ -544,6 +545,12 @@ Pega la clave real solo en `.env` local, en la variable `GEMINI_API_KEY`. No peg
 la clave en `.env.example`, en documentacion ni en comandos que vayan a logs.
 `.env` esta ignorado por Git y es el unico sitio previsto para el token API
 local.
+
+Con `TFG_SEMANTIC_BACKEND=cloud`, Gemini sigue siendo recuperacion `rules-first`:
+solo se llama si las reglas locales dejan la frase en `unknown`, ambigua o con
+baja confianza. El intervalo de 12 segundos protege cuotas bajas como 5 RPM; si
+la recuperacion cloud no esta disponible, el robot vuelve a `rules_fallback` y
+no ejecuta nada que no entienda.
 
 Para comprobar la clave sin mover simulacion ni robot:
 

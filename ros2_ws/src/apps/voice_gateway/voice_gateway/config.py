@@ -29,6 +29,7 @@ class GatewaySettings:
     semantic_interpreter_gemini_model: str
     semantic_interpreter_gemini_models: tuple[str, ...]
     semantic_interpreter_gemini_endpoint: str
+    semantic_interpreter_cloud_min_interval_seconds: float
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
     semantic_interpreter_recovery_min_confidence: float
@@ -146,6 +147,15 @@ def get_settings() -> GatewaySettings:
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_ENDPOINT",
             "",
         ).strip(),
+        semantic_interpreter_cloud_min_interval_seconds=_bounded_float(
+            os.getenv(
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS",
+                "12.0",
+            ),
+            default=12.0,
+            minimum=0.0,
+            maximum=120.0,
+        ),
         semantic_interpreter_attach_dialogue=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE", "1"
         ).lower()

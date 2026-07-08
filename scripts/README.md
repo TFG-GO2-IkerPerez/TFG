@@ -28,6 +28,10 @@ Usar estos como comandos estables:
 - `smoke_semantic_gemini_config.sh`: gate sin red del backend opcional Gemini; valida fallback sin `GEMINI_API_KEY` y request con JSON Schema usando clave falsa.
 - `smoke_perception_inventory.sh`: gate offline del inventario perceptivo; valida contratos y endpoints `/api/perception/inventory` + `/api/environment` con LiDAR/fusion como objetivo movible y vision 2D como solo observacion.
 - `smoke_asr_readiness.sh`: gate offline del ASR; valida `/api/asr/status`, que `mock` esta listo y que `faster-whisper` no local queda bloqueado por defecto para evitar descargas/cache en runtime.
+- `prepare_faster_whisper_asr.sh`: prepara o audita un modelo local de
+  `faster-whisper` antes de la demo. Por defecto es dry-run; solo descarga con
+  `--execute`, escribe `var/asr/faster_whisper_local.env` y deja el runtime con
+  `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0`.
 - `smoke_hri_utterance_eval.sh`: gate offline del corpus de frases no expertas; desde el Centro de Control se lanza como test tecnico y conserva el informe JSON en `var/control_center/evidence/hri_utterance/`.
 - `smoke_gpu_watchdog.sh`: gate offline del endpoint `/api/control/resources`; valida RAM/GPU y la politica segura sin `gpu-reset`.
 - `benchmark_semantic_interpreters.sh`: benchmark offline de frases HRI contra `SemanticInterpreter`; mide latencia, schema y aciertos por campo sin red ni modelos.
@@ -64,6 +68,25 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 ./scripts/smoke_hri_semantic_schema.sh
 ./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
 ```
+
+Para preparar voz local real sin descargas durante la demo:
+
+```bash
+# Auditoria sin descarga ni carga de modelo.
+./scripts/prepare_faster_whisper_asr.sh --model small
+
+# Preparacion explicita fuera de runtime; requiere red y dependencias instaladas.
+./scripts/prepare_faster_whisper_asr.sh --execute --model small
+
+# Activar en una terminal concreta antes de lanzar el Centro de Control.
+source var/asr/faster_whisper_local.env
+./scripts/smoke_asr_readiness.sh
+./scripts/tfg_control_center.sh
+```
+
+`--load-test` instancia el modelo para verificar que CTranslate2 puede abrirlo,
+pero puede consumir CPU/GPU/VRAM. Usarlo solo en preparacion, no como parte de
+parada ni de un flujo de robot real en marcha.
 
 El benchmark usa por defecto el corpus local versionado
 `config/hri/semantic_interpreter_benchmark_es.jsonl`. Ese fichero es el contrato
