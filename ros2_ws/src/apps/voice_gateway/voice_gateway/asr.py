@@ -56,6 +56,15 @@ def _path_like_model_reference(value: str) -> bool:
     return stripped.startswith(("/", ".", "~")) or "/" in stripped or "\\" in stripped
 
 
+def _resolve_faster_whisper_model(settings: GatewaySettings) -> tuple[str, bool, bool]:
+    model = settings.faster_whisper_model.strip()
+    model_is_path = _path_like_model_reference(model)
+    if not model_is_path:
+        return model, False, False
+    resolved_model_path = Path(model).expanduser()
+    return str(resolved_model_path), True, resolved_model_path.exists()
+
+
 def transcriber_status(
     settings: GatewaySettings,
     transcriber: BaseTranscriber | None = None,
@@ -98,28 +107,38 @@ def transcriber_status(
         )
     elif backend == "faster_whisper":
         package_available = _module_available("faster_whisper")
-        model = settings.faster_whisper_model.strip()
-        model_is_path = _path_like_model_reference(model)
-        model_path_exists = False
-        model_path = ""
+        model_path, model_is_path, model_path_exists = _resolve_faster_whisper_model(
+            settings
+        )
+        model_download_allowed = settings.faster_whisper_allow_model_download
         if model_is_path:
-            resolved_model_path = Path(model).expanduser()
-            model_path = str(resolved_model_path)
-            model_path_exists = resolved_model_path.exists()
             if not model_path_exists:
                 warnings.append("La ruta local del modelo faster-whisper no existe.")
         else:
-            warnings.append(
-                "El modelo faster-whisper no es una ruta local; puede resolver cache "
-                "o intentar descarga fuera del contrato offline."
-            )
+            if model_download_allowed:
+                warnings.append(
+                    "El modelo faster-whisper no es una ruta local; puede resolver "
+                    "cache o intentar descarga fuera del contrato offline."
+                )
+            else:
+                warnings.append(
+                    "El modelo faster-whisper no es una ruta local y el runtime "
+                    "bloqueara el arranque para evitar descargas en demo."
+                )
         if not package_available:
             warnings.append("El paquete faster-whisper no esta instalado.")
+        runtime_start_allowed = package_available and (
+            (model_is_path and model_path_exists)
+            or (not model_is_path and model_download_allowed)
+        )
         config = {
-            "model": model,
+            "model": settings.faster_whisper_model.strip(),
+            "model_reference": model_path,
             "model_is_local_path": model_is_path,
-            "model_path": model_path or None,
+            "model_path": model_path if model_is_path else None,
             "model_path_exists": model_path_exists if model_is_path else None,
+            "model_download_allowed": model_download_allowed,
+            "runtime_start_allowed": runtime_start_allowed,
             "device": settings.faster_whisper_device,
             "compute_type": settings.faster_whisper_compute_type,
             "vad_filter": settings.faster_whisper_vad_filter,
@@ -128,7 +147,7 @@ def transcriber_status(
         }
         payload.update(
             {
-                "available": package_available,
+                "available": runtime_start_allowed,
                 "offline_ready": package_available
                 and model_is_path
                 and model_path_exists,
@@ -270,6 +289,22 @@ class OpenAITranscriber(BaseTranscriber):
 
 class FasterWhisperTranscriber(BaseTranscriber):
     def __init__(self, settings: GatewaySettings) -> None:
+        model_reference, model_is_path, model_path_exists = (
+            _resolve_faster_whisper_model(settings)
+        )
+        if model_is_path and not model_path_exists:
+            raise RuntimeError(
+                "VOICE_GATEWAY_FASTER_WHISPER_MODEL apunta a una ruta local "
+                f"inexistente: {model_reference}"
+            )
+        if not model_is_path and not settings.faster_whisper_allow_model_download:
+            raise RuntimeError(
+                "VOICE_GATEWAY_FASTER_WHISPER_MODEL debe apuntar a una ruta local "
+                "existente para evitar descargas en runtime. Prepara el modelo "
+                "antes de la demo o usa "
+                "VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=1 solo en una "
+                "fase de preparacion controlada."
+            )
         try:
             from faster_whisper import WhisperModel
         except ImportError as exc:
@@ -280,7 +315,7 @@ class FasterWhisperTranscriber(BaseTranscriber):
 
         self.settings = settings
         self.model = WhisperModel(
-            settings.faster_whisper_model,
+            model_reference,
             device=settings.faster_whisper_device,
             compute_type=settings.faster_whisper_compute_type,
         )

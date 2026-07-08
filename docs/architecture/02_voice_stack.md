@@ -143,7 +143,7 @@ Usa `mock`: valida todo de forma reproducible y abre la pantalla visual.
 .\scripts\run_voice_demo.ps1 -Backend whisper
 ```
 
-Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. Para una release offline no debe depender de una descarga en caliente: configura `VOICE_GATEWAY_FASTER_WHISPER_MODEL` con una ruta local ya preparada y comprueba `/api/asr/status` antes de la demo. Si el modelo es un identificador como `small`, el endpoint lo marcara como riesgo de descarga/cache no determinista. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
+Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. Para una release offline no debe depender de una descarga en caliente: configura `VOICE_GATEWAY_FASTER_WHISPER_MODEL` con una ruta local ya preparada y comprueba `/api/asr/status` antes de la demo. Si el modelo es un identificador como `small`, el gateway bloquea el arranque por defecto para evitar descargas en runtime. `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=1` solo debe usarse en una fase de preparacion controlada, no durante una demo critica. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
 
 ```bash
 ./scripts/run_voice_nav2_demo.sh --backend whisper

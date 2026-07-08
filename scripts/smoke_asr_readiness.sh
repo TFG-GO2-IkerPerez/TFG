@@ -23,7 +23,7 @@ from pathlib import Path
 
 from tests.asgi_client import ASGISyncClient
 from voice_gateway.app import create_app
-from voice_gateway.asr import transcriber_status
+from voice_gateway.asr import FasterWhisperTranscriber, transcriber_status
 from voice_gateway.config import get_settings
 
 
@@ -77,17 +77,31 @@ if faster_status.get("backend") != "faster_whisper":
     fail(f"status faster-whisper inesperado: {faster_status}")
 if faster_status.get("requires_network") is not True:
     fail("un identificador de modelo faster-whisper debe marcar riesgo de red/cache")
+if faster_status.get("available") is not False:
+    fail("faster-whisper con modelo no local no debe estar disponible por defecto")
 if faster_status.get("release_ready") is not False:
     fail("faster-whisper con modelo no local no debe pasar release_ready")
+if faster_status.get("config", {}).get("model_download_allowed") is not False:
+    fail("las descargas de modelo faster-whisper deben estar desactivadas por defecto")
+if faster_status.get("config", {}).get("runtime_start_allowed") is not False:
+    fail("el runtime no debe arrancar faster-whisper con modelo no local por defecto")
 faster_boundary = faster_status.get("execution_boundary", {})
 if faster_boundary.get("may_generate_motion_command"):
     fail(f"ASR no puede generar movimiento: {faster_boundary}")
 warnings = " ".join(str(item) for item in faster_status.get("warnings", []))
-if "descarga" not in warnings:
-    fail(f"falta warning de descarga/cache para faster-whisper: {warnings}")
+if "bloqueara" not in warnings:
+    fail(f"falta warning de bloqueo para faster-whisper: {warnings}")
+
+try:
+    FasterWhisperTranscriber(faster_settings)
+except RuntimeError as exc:
+    if "ruta local" not in str(exc):
+        fail(f"bloqueo faster-whisper inesperado: {exc}")
+else:
+    fail("FasterWhisperTranscriber permitio un modelo no local sin opt-in")
 
 print(
     "[PASS] ASR readiness: mock offline listo; "
-    "faster-whisper no-local marcado como riesgo de descarga"
+    "faster-whisper no-local bloqueado por defecto"
 )
 PY

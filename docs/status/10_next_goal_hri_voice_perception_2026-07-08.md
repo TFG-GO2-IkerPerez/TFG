@@ -53,6 +53,8 @@ exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
 - Mantener `scripts/smoke_asr_readiness.sh` como gate de readiness ASR.
 - Documentar donde debe vivir el modelo local de `faster-whisper`.
 - Evitar cualquier descarga en runtime de demo.
+- Mantener `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0` por defecto;
+  usar `1` solo para preparar/cachear modelos antes de una demo.
 - Medir latencia de una muestra corta en CPU/GPU si el modelo ya existe localmente.
 
 ### 2. Bucle Voz HRI Minimalista

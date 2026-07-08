@@ -9,7 +9,7 @@ pytest.importorskip("fastapi")
 from intent_parser import RuleIntentParser
 from tests.asgi_client import ASGISyncClient as TestClient
 from voice_gateway.app import ACTION_CONTRACT, create_app
-from voice_gateway.asr import transcriber_status
+from voice_gateway.asr import FasterWhisperTranscriber, transcriber_status
 from voice_gateway.config import get_settings
 
 
@@ -123,10 +123,30 @@ def test_faster_whisper_status_is_config_only_and_flags_remote_model(
     assert payload["requires_network"] is True
     assert payload["offline_ready"] is False
     assert payload["release_ready"] is False
+    assert payload["available"] is False
     assert payload["execution_boundary"]["may_call_task_manager"] is False
     assert payload["config"]["model"] == "small"
     assert payload["config"]["model_is_local_path"] is False
-    assert "descarga" in " ".join(payload["warnings"])
+    assert payload["config"]["model_download_allowed"] is False
+    assert payload["config"]["runtime_start_allowed"] is False
+    assert "bloqueara" in " ".join(payload["warnings"])
+
+
+def test_faster_whisper_runtime_blocks_downloadable_model_by_default(
+    tmp_path: Path,
+) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="faster_whisper",
+        faster_whisper_model="small",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+    )
+
+    with pytest.raises(RuntimeError, match="ruta local"):
+        FasterWhisperTranscriber(settings)
 
 
 def test_favicon_endpoint(tmp_path: Path) -> None:

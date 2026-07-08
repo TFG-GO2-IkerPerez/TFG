@@ -15,6 +15,7 @@ class GatewaySettings:
     faster_whisper_model: str
     faster_whisper_device: str
     faster_whisper_compute_type: str
+    faster_whisper_allow_model_download: bool
     faster_whisper_initial_prompt: str
     faster_whisper_vad_filter: bool
     faster_whisper_vad_min_silence_ms: int
@@ -79,6 +80,10 @@ def get_settings() -> GatewaySettings:
         faster_whisper_compute_type=os.getenv(
             "VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE", "int8"
         ),
+        faster_whisper_allow_model_download=os.getenv(
+            "VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD", "0"
+        ).lower()
+        in {"1", "true", "yes"},
         faster_whisper_initial_prompt=os.getenv(
             "VOICE_GATEWAY_FASTER_WHISPER_INITIAL_PROMPT",
             (
