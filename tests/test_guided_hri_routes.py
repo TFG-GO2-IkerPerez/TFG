@@ -180,4 +180,6 @@ def test_dialogue_does_not_continue_guided_route_from_short_word_without_context
 
     assert turn.candidate_action is None
     assert turn.command is None
-    assert turn.graph_node == "blocked_or_unknown"
+    assert turn.graph_node == "unknown_intent"
+    assert turn.blocked is False
+    assert turn.semantic_frame["intent_type"] == "unknown_intent"

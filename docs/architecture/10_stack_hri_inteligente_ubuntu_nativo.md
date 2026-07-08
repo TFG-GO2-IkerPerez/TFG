@@ -462,6 +462,25 @@ Validacion aplicada:
 ./scripts/validate_hri_offline_release.sh
 ```
 
+## Unknown intent como aclaracion segura
+
+Las frases que no encajan en el contrato cerrado no se tratan como parada,
+aborto ni bloqueo de seguridad. El `DialogueManager` las enruta a
+`unknown_intent`:
+
+- no crea `command`;
+- no genera accion candidata;
+- mantiene `execution_ready=false`;
+- devuelve `semantic_frame.intent_type=unknown_intent`;
+- usa `execution_contract=dialogue_only`;
+- pregunta por una tarea concreta y propone acciones basicas seguras:
+  estado, foto, busqueda/escaneo o cancelacion.
+
+Esto conserva el comportamiento fail-closed sin presentar una incomprension
+normal de voz como si fuese un fallo de SafetySupervisor. Los bloqueos reales
+de objetos peligrosos, perfiles no permitidos o acciones fisicas siguen usando
+`blocked_or_unknown` y `formal_state=blocked_by_safety`.
+
 ## Watchdog de recursos aplicado
 
 El Centro de Control expone observabilidad local de recursos sin introducir una
@@ -483,8 +502,8 @@ procesos propios y revisar consumidores restantes.
 
 ## Siguientes fases recomendadas
 
-1. Ampliar el benchmark offline de `SemanticInterpreter` con frases largas y
-   variaciones reales sobre objetos, referencias espaciales, dudas,
+1. No ampliar masivamente frases HRI sin evidencia. Mantener un benchmark
+   pequeno y representativo sobre objetos, referencias espaciales, dudas,
    interrupciones y acciones prohibidas.
 2. Anadir adaptadores `local_model`/`api_model` detras de flag, timeout y
    fallback; comparar contra `rules` con el benchmark antes de exponerlos en UI.

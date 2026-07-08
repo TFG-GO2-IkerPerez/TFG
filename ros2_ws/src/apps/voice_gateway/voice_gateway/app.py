@@ -2980,13 +2980,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         return canonical, recovered
 
     def _dialogue_turn_needs_semantic_recovery(turn) -> bool:
-        if not bool(getattr(turn, "blocked", False)):
-            return False
         if getattr(turn, "command", None) is not None:
             return False
         if getattr(turn, "safety_lock", None) or getattr(turn, "contingency", None):
             return False
-        return str(getattr(turn, "graph_node", "")) == "blocked_or_unknown"
+        graph_node = str(getattr(turn, "graph_node", ""))
+        if graph_node == "unknown_intent":
+            return not bool(getattr(turn, "blocked", False))
+        return graph_node == "blocked_or_unknown" and bool(
+            getattr(turn, "blocked", False)
+        )
 
     def _semantic_dialogue_recovery(
         text: str,
@@ -3025,7 +3028,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         semantic_attachment["recovery"] = {
             "applied": True,
             "canonical_text": canonical,
-            "reason": "blocked_unknown_reparsed_by_closed_parser",
+            "reason": "unknown_intent_reparsed_by_closed_parser",
         }
         return canonical
 
@@ -3301,7 +3304,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 ),
             },
             "safety": {
-                "unknown": "blocked",
+                "unknown": "dialogue_clarification_no_execution",
                 "arm": "requires_confirmation",
                 "navigation": "requires_confirmation",
                 "geofence": "software_polygon_blocks_outside_goals",

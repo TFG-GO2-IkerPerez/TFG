@@ -675,7 +675,7 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert "find_visual_target" in actions
     assert "pick_marker_object" in actions
     assert payload["version"] == "2026.06.sim-real-lab-contract-v11"
-    assert payload["safety"]["unknown"] == "blocked"
+    assert payload["safety"]["unknown"] == "dialogue_clarification_no_execution"
     assert payload["safety"]["hard_stop_endpoint"] == "/api/emergency-stop"
     assert (
         payload["dynamic_environment"]["update_endpoint"] == "/api/update-environment"
@@ -887,7 +887,7 @@ def test_dialogue_turn_attaches_non_actuating_semantic_interpreter_candidate(
     assert payload["semantic_frame"]["external_model"] == "disabled"
 
 
-def test_dialogue_turn_recovers_blocked_status_question_via_semantic_reparse(
+def test_dialogue_turn_recovers_unknown_status_question_via_semantic_reparse(
     tmp_path: Path,
 ) -> None:
     client = build_test_client(tmp_path)
@@ -909,7 +909,7 @@ def test_dialogue_turn_recovers_blocked_status_question_via_semantic_reparse(
     assert attached["recovery"] == {
         "applied": True,
         "canonical_text": "robot, estado",
-        "reason": "blocked_unknown_reparsed_by_closed_parser",
+        "reason": "unknown_intent_reparsed_by_closed_parser",
     }
     assert attached["execution_boundary"]["executed"] is False
     assert attached["execution_boundary"]["may_publish_ros"] is False
@@ -1968,6 +1968,32 @@ def test_dialogue_turn_greeting_is_conversational_not_blocked(tmp_path: Path) ->
     assert payload["command"] is None
     assert "asistente de laboratorio" in payload["spoken_response"].lower()
     assert "recomiendame una tarea" in payload["suggested_replies"]
+
+
+def test_dialogue_turn_unknown_intent_asks_clarification_not_safety_block(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "ponme un cafe", "session_id": "unknown-intent-test"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "unknown_intent"
+    assert payload["formal_state"] == "recovering"
+    assert payload["blocked"] is False
+    assert payload["candidate_action"] is None
+    assert payload["candidate_command_text"] is None
+    assert payload["execution_ready"] is False
+    assert payload["command"] is None
+    assert payload["active_task"]["status"] == "unknown_intent"
+    assert payload["semantic_frame"]["intent_type"] == "unknown_intent"
+    assert payload["semantic_frame"]["execution_contract"] == "dialogue_only"
+    assert "no he entendido" in payload["spoken_response"].lower()
+    assert "report_status" in payload["suggested_replies"]
 
 
 def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) -> None:

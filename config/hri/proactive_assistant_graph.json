@@ -109,7 +109,22 @@
         "known_place_selected",
         "object_requested",
         "area_requested",
+        "unknown_intent",
         "blocked_or_unknown"
+      ]
+    },
+    "unknown_intent": {
+      "prompt": "No he entendido una tarea concreta dentro del contrato seguro. Pide estado, escaneo, foto o una accion sobre un objeto detectado.",
+      "suggestions": [
+        "report_status",
+        "take_snapshot",
+        "find_object",
+        "demo_capabilities",
+        "cancel"
+      ],
+      "next": [
+        "goal_selection",
+        "idle"
       ]
     },
     "known_place_selected": {
@@ -1113,7 +1128,7 @@
     "manipulating_mock": "manipulation_confirm",
     "blocked_by_safety": "blocked_or_unknown",
     "task_completed": "task_complete",
-    "recovering": "blocked_or_unknown",
+    "recovering": "blocked_or_unknown|unknown_intent",
     "emergency_stopped": "task_complete"
   }
 }

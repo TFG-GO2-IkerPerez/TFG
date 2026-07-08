@@ -16,6 +16,7 @@ from .perceived_objects import (
     perception_parameters,
     resolve_perceived_object,
 )
+from .response_planner import DialogueResponsePlanner
 
 GUIDE_OBJECT_LABELS_ES: dict[str, tuple[str, str]] = {
     "backpack": ("la", "mochila"),
@@ -254,6 +255,7 @@ class DialogueManager:
         max_sessions: int = 64,
         clock: Callable[[], float] | None = None,
         perception_inventory_provider: Callable[[], dict[str, Any]] | None = None,
+        response_planner: DialogueResponsePlanner | None = None,
     ) -> None:
         if session_idle_timeout_s <= 0:
             raise ValueError("session_idle_timeout_s must be positive.")
@@ -266,6 +268,7 @@ class DialogueManager:
         self.max_sessions = int(max_sessions)
         self._clock = clock or monotonic
         self._perception_inventory_provider = perception_inventory_provider
+        self.response_planner = response_planner or DialogueResponsePlanner()
         self.sessions: dict[str, DialogueSession] = {}
         self.expired_sessions_total = 0
         self.evicted_sessions_total = 0
@@ -987,6 +990,8 @@ class DialogueManager:
             return "blocked"
         if turn.blocked:
             return "blocked"
+        if turn.graph_node == "unknown_intent":
+            return "unknown_intent"
         if turn.requires_confirmation and turn.execution_ready:
             return "awaiting_confirmation"
         if turn.execution_ready:
@@ -1109,6 +1114,8 @@ class DialogueManager:
             return "contingency"
         if turn.safety_lock:
             return "safety_lock"
+        if turn.graph_node == "unknown_intent":
+            return "unknown_intent"
         if turn.candidate_action == "perception_inventory_report":
             return "vision_read_only"
         if object_class:
@@ -1233,6 +1240,8 @@ class DialogueManager:
             return 0.86
         if object_class:
             return 0.78
+        if turn.graph_node == "unknown_intent":
+            return 0.0
         if turn.graph_node in {"free_conversation", "idle", "goal_selection"}:
             return 0.72
         return 0.0 if turn.blocked else 0.5
@@ -1930,10 +1939,7 @@ class DialogueManager:
             spoken_response=(
                 self._blocked_response(safety_payload)
                 if blocked
-                else (
-                    f"Recupero la ultima orden: {command_text}. "
-                    "La dejo como candidato; confirma con si, vale o el boton de ejecucion."
-                )
+                else self.response_planner.for_replayed_command(command_text)
             ),
             candidate_action=session.last_candidate_action,
             candidate_command_text=session.last_candidate_command_text,
@@ -1957,26 +1963,21 @@ class DialogueManager:
     ) -> DialogueTurn:
         command = self.parser.parse(raw_text, source="dialogue")
         if command.action == CommandAction.UNKNOWN:
-            context = self._context("blocked_or_unknown")
-            session.graph_node = "blocked_or_unknown"
+            context = self._context("unknown_intent")
+            session.graph_node = "unknown_intent"
             session.last_candidate_action = None
             session.last_candidate_command_text = None
             session.pending_parameter_overrides = {}
             session.pending_ambiguity_object_ids = []
-            session.last_outcome = "blocked"
-            session.last_reason = "accion fuera del grafo HRI cerrado"
+            session.last_outcome = "unknown_intent"
+            session.last_reason = "unknown_intent"
             session.turns += 1
             suggestions = list(context.get("suggestions", []))
             return DialogueTurn(
                 session_id=session.session_id,
                 graph_node=session.graph_node,
                 previous_graph_node=previous_graph_node,
-                spoken_response=(
-                    "No he podido convertir eso en una tarea segura del catalogo. "
-                    "Puedo hacer una foto, dar estado, ir a un punto conocido en simulacion "
-                    "o pedirte que marques el objeto."
-                ),
-                blocked=True,
+                spoken_response=self.response_planner.for_unknown_intent(),
                 reason=session.last_reason,
                 suggested_replies=suggestions,
                 next_step_options=self._next_step_options(
@@ -2763,66 +2764,12 @@ class DialogueManager:
         return None
 
     def _response_for_command(self, command: HighLevelCommand) -> str:
-        if command.action in {CommandAction.REPORT_STATUS, CommandAction.STATUS}:
-            return "Voy a revisar mi estado y las capacidades disponibles."
-        if command.action == CommandAction.TAKE_SNAPSHOT:
-            return "Voy a capturar una imagen sin mover el robot."
-        if command.action == CommandAction.STOP:
-            return "Parada recibida. Detengo cualquier accion pendiente."
-        if command.action == CommandAction.GUIDED_DEMO_ROUTE:
-            return (
-                "Preparare un recorrido interactivo. Me detendre en cada objetivo "
-                "y esperare tu decision antes de continuar."
-            )
-        if command.action == CommandAction.CONTINUE_GUIDED_ROUTE:
-            return "Preparare el siguiente tramo del recorrido guiado."
-        if command.action == CommandAction.PUSH_OBJECT:
-            return "Preparare un empuje suave, acotado y reversible sobre el objeto."
-        if command.action == CommandAction.GRASP_OBJECT:
-            return "Preparare el agarre suave con el brazo sobre el objeto validado."
-        if command.action == CommandAction.PRESS_BUTTON:
-            return "Preparare un unico pulsado sobre el boton de demostracion."
-        if command.target.value == "base":
-            return "Esta tarea implica movimiento. La preparo como accion candidata y pedire confirmacion si procede."
-        if command.target.value == "arm":
-            return (
-                "Esta tarea implica brazo. La preparo, pero solo se ejecutara "
-                "si el perfil y la seguridad lo permiten."
-            )
-        return "He interpretado la tarea y la paso por la capa de seguridad."
+        return self.response_planner.for_command(command)
 
     def _confirmation_response(
         self, action: str | None, target_descriptor: str | None
     ) -> str:
-        target = target_descriptor or "el objetivo indicado"
-        responses = {
-            "push": (
-                f"Entendido: preparare un empuje suave sobre {target}. "
-                "La parada seguira disponible durante toda la accion."
-            ),
-            "hold": (
-                f"Confirmado: preparare el agarre de {target} con fuerza suave "
-                "y sin desplazar la base."
-            ),
-            "press": (
-                "Confirmado: preparare un unico pulsado sobre el boton conocido."
-            ),
-            "go": (f"Destino confirmado: iniciare la navegacion hacia {target}."),
-            "approach": (
-                f"Aproximacion confirmada: mantendre distancia de observacion ante {target}."
-            ),
-            "inspect": (
-                f"Inspeccion confirmada para {target}; registrare el resultado al terminar."
-            ),
-        }
-        response = responses.get(
-            action,
-            "Confirmacion recibida. La accion queda preparada y mantiene todos "
-            "los controles de seguridad activos.",
-        )
-        return (
-            f"{response} Usa el boton de ejecucion para autorizar el envio al runtime."
-        )
+        return self.response_planner.for_confirmation(action, target_descriptor)
 
     def _graph_node_for_command(self, command: HighLevelCommand) -> str:
         if command.action in {
@@ -2877,12 +2824,7 @@ class DialogueManager:
         return "goal_selection"
 
     def _blocked_response(self, safety_payload: dict[str, Any] | None) -> str:
-        reason = safety_payload.get("reason") if safety_payload else None
-        return (
-            "No puedo ejecutar esa accion en el estado actual. "
-            f"{reason or 'La politica de seguridad la ha bloqueado.'} "
-            "Puedo proponerte una alternativa de solo lectura o pedir una confirmacion valida."
-        )
+        return self.response_planner.for_blocked(safety_payload)
 
     def _safe_object_suggestions(self, object_class: str) -> list[str]:
         profile = self._object_profile(object_class)
