@@ -75,6 +75,7 @@ const recordLabel = document.getElementById("record-label");
 const transcriptValue = document.getElementById("transcript-value");
 const intentValue = document.getElementById("intent-value");
 const safetyValue = document.getElementById("safety-value");
+const hriBlockReasonValue = document.getElementById("hri-block-reason-value");
 const candidateValue = document.getElementById("candidate-value");
 const semanticCanonicalValue = document.getElementById("semantic-canonical-value");
 const semanticMappingValue = document.getElementById("semantic-mapping-value");
@@ -2489,6 +2490,9 @@ function resetCandidate(options = {}) {
   candidateCommandText = "";
   candidateActionName = "";
   candidateValue.textContent = "Sin candidato.";
+  if (!options.keepHriBlockReason) {
+    resetHriBlockReason();
+  }
   executeCandidateButton.disabled = true;
   if (!options.keepSemanticHint) {
     resetSemanticReparseHint();
@@ -2500,6 +2504,31 @@ function resetCandidate(options = {}) {
   if (typeof hideActionGraphConfirm === "function") {
     hideActionGraphConfirm();
   }
+}
+
+function resetHriBlockReason() {
+  if (!hriBlockReasonValue) {
+    return;
+  }
+  hriBlockReasonValue.textContent = "Sin bloqueo HRI.";
+  delete hriBlockReasonValue.dataset.tone;
+}
+
+function renderHriBlockReason(dialogue) {
+  if (!hriBlockReasonValue) {
+    return;
+  }
+  if (!dialogue?.blocked && !dialogue?.reason && !dialogue?.safety_lock) {
+    resetHriBlockReason();
+    return;
+  }
+  const reason = String(
+    dialogue.reason
+      || dialogue.safety_lock
+      || "Bloqueado por el grafo HRI o por seguridad.",
+  ).trim();
+  hriBlockReasonValue.textContent = reason || "Bloqueado por el grafo HRI.";
+  hriBlockReasonValue.dataset.tone = dialogue?.blocked ? "warn" : "ok";
 }
 
 function summarizeSafety(payload) {
@@ -2658,11 +2687,16 @@ function updateHriPreview(payload, dialogue = null) {
   renderSemanticReparseHint(dialogue);
   renderSemanticCandidateSummary(dialogue);
   renderHriAlternatives(dialogue);
+  renderHriBlockReason(dialogue);
   if (dialogue?.spoken_response) {
     setRobotResponse(dialogue.spoken_response, { speak: false });
   }
   if (dialogue?.blocked) {
-    resetCandidate({ keepSemanticHint: true, keepHriAlternatives: true });
+    resetCandidate({
+      keepSemanticHint: true,
+      keepHriAlternatives: true,
+      keepHriBlockReason: true,
+    });
     executionStatus.textContent = dialogue.spoken_response || "Orden bloqueada por el grafo HRI.";
     return;
   }

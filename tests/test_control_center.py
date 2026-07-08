@@ -1192,6 +1192,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="semantic-candidate-object-value"' in html
     assert 'id="semantic-candidate-risk-value"' in html
     assert 'id="semantic-candidate-validation-value"' in html
+    assert 'id="hri-block-reason-value"' in html
     assert 'id="gpu-summary"' in html
     assert 'id="resources-output"' in html
     assert 'id="hri-alternatives-panel"' in html
@@ -1217,6 +1218,10 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "semantic_interpreter" in js
     assert "backend_contract" in js
     assert "renderSemanticCandidateSummary" in js
+    assert "renderHriBlockReason" in js
+    assert "dialogue.reason" in js
+    assert "hriBlockReasonValue.dataset.tone" in js
+    assert "keepHriBlockReason" in js
     assert "candidate_status" in js
     assert "risk_level" in js
     assert "confidence" in js
@@ -1233,6 +1238,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "fallback obligatorio" in js
     assert "artifact-link" in css
     assert "semantic-candidate-panel" in css
+    assert '.interpretation-grid strong[data-tone="warn"]' in css
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css
     assert "perception-chip-actions" in css

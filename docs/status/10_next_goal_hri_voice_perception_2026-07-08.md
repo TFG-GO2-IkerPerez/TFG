@@ -19,6 +19,8 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - dialogo HRI que distingue entre objeto observado y objetivo movible: si falta
   validacion espacial, bloquea acercamiento y ofrece foto, inspeccion sin contacto
   o repetir reconocimiento.
+- Centro de Control con motivo HRI visible en cada turno bloqueado, separado del
+  resumen general de seguridad y persistente tras limpiar candidatos ROS.
 
 ## Objetivo Del Siguiente Goal
 

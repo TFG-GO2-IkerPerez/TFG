@@ -1593,6 +1593,10 @@ input::placeholder {
   margin: 12px 0;
 }
 
+.interpretation-grid {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
 .semantic-reparse-panel {
   display: grid;
   grid-template-columns: minmax(190px, 0.32fr) minmax(180px, 0.24fr) 1fr;
@@ -1670,6 +1674,18 @@ input::placeholder {
   display: block;
   overflow-wrap: anywhere;
   color: var(--text-strong);
+}
+
+.interpretation-grid strong[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.interpretation-grid strong[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.interpretation-grid strong[data-tone="danger"] {
+  color: var(--danger);
 }
 
 .semantic-reparse-boundary {
