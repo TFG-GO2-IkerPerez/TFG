@@ -862,7 +862,6 @@ def _dynamic_object_options(
         item
         for item in detections
         if isinstance(item, dict)
-        and bool(item.get("validated", True))
         and str(item.get("object_class") or "") in _OBJECT_CLASS_ES
     ]
     valid.sort(
@@ -879,7 +878,7 @@ def _dynamic_object_options(
         key = (str(item.get("object_class")), str(item.get("color") or ""))
         totals[key] = totals.get(key, 0) + 1
 
-    allowed, confirm, reason = availability("nav", mode, policy=policy)
+    nav_allowed, nav_confirm, nav_reason = availability("nav", mode, policy=policy)
     options: list[dict[str, Any]] = []
     for item in valid:
         object_class = str(item.get("object_class"))
@@ -919,6 +918,29 @@ def _dynamic_object_options(
                 }
             )
             continue
+        spatial = item.get("spatial_validation")
+        spatial_reason = ""
+        if isinstance(spatial, dict):
+            spatial_reason = str(spatial.get("reason") or "")
+        has_motion_contract = "motion_target_ready" in item or isinstance(spatial, dict)
+        motion_ready = (
+            bool(item.get("motion_target_ready"))
+            if has_motion_contract
+            else bool(item.get("validated", True))
+        )
+        ambiguous = bool(item.get("ambiguous"))
+        allowed = nav_allowed and motion_ready and not ambiguous
+        if not nav_allowed:
+            reason = nav_reason
+        elif ambiguous:
+            reason = "Objeto ambiguo: pide aclaracion o repite el barrido."
+        elif not motion_ready:
+            reason = (
+                spatial_reason
+                or "Necesita validacion espacial antes de navegar hacia el objeto."
+            )
+        else:
+            reason = nav_reason
         article = "al" if object_class in _MASCULINE_CLASSES else "a la"
         options.append(
             {
@@ -927,12 +949,14 @@ def _dynamic_object_options(
                 "label": str(item.get("label") or target).replace("_", " "),
                 "kind": "nav",
                 "allowed": allowed,
-                "requires_confirm": confirm,
+                "requires_confirm": nav_confirm,
                 "reason": reason,
-                "recommended": len(options) == 0,
+                "recommended": len(options) == 0 and allowed,
                 "next_node": "cerca_objeto",
                 "object_id": item.get("object_id"),
                 "perception_confidence": item.get("confidence"),
+                "motion_target_ready": motion_ready,
+                "spatial_validation": spatial if isinstance(spatial, dict) else None,
             }
         )
     return options

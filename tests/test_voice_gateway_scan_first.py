@@ -26,7 +26,7 @@ def _localized_inventory() -> dict[str, object]:
     return {
         "scenario": "lab_discovery",
         "mode": "localized_3d",
-        "source": "test",
+        "source": "lidar_fusion",
         "detections": [
             {
                 "object_id": "ball_orange_1",

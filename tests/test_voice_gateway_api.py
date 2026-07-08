@@ -29,7 +29,7 @@ def _localized_dialogue_inventory() -> dict[str, object]:
     return {
         "scenario": "lab_discovery",
         "mode": "localized_3d",
-        "source": "test",
+        "source": "semantic_discovery_ground_truth",
         "available": True,
         "detections": [
             {

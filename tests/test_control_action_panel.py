@@ -66,7 +66,9 @@ def test_control_center_exposes_perception_inventory_panel() -> None:
     assert "model.approachCommand" in js
     assert "Consultar opciones para" in js
     assert "Acercarse a" in js
-    assert 'item.validated ? "validado" : "sin validacion espacial"' in js
+    assert "motion_target_ready" in js
+    assert "spatial_validation" in js
+    assert 'motionReady ? "movimiento validado" : "solo observacion"' in js
     assert "previewDialogueOnly(clean)" in js
     assert "previewTextCommand(clean)" in js
 
@@ -585,3 +587,66 @@ def test_discovery_graph_uses_gateway_scan_gate_state() -> None:
     assert graph["scan_phase"] == "scan_stale"
     assert graph["start"] == "reconocimiento"
     assert "caducado" in graph["nodes"]["reconocimiento"]["hint"]
+
+
+def test_discovery_graph_blocks_motion_without_spatial_validation() -> None:
+    context = build_action_context(
+        "SIMULATION",
+        scenario="lab_discovery",
+        perception_inventory={
+            "available": True,
+            "detection_count": 1,
+            "detections": [
+                {
+                    "object_id": "bottle_green_1",
+                    "label": "Botella verde",
+                    "object_class": "bottle",
+                    "color": "green",
+                    "confidence": 0.93,
+                    "validated": False,
+                    "motion_target_ready": False,
+                    "spatial_validation": {
+                        "status": "untrusted_spatial_source",
+                        "reason": "la fuente espacial no esta declarada como valida",
+                    },
+                }
+            ],
+        },
+    )
+
+    option = context["graph"]["nodes"]["objetos"]["options"][0]
+    assert option["command"] == "robot, acercate a la botella verde"
+    assert option["allowed"] is False
+    assert option["motion_target_ready"] is False
+    assert "fuente espacial" in option["reason"]
+
+
+def test_discovery_graph_allows_motion_with_spatial_validation() -> None:
+    context = build_action_context(
+        "SIMULATION",
+        scenario="lab_discovery",
+        perception_inventory={
+            "available": True,
+            "detection_count": 1,
+            "detections": [
+                {
+                    "object_id": "ball_orange_1",
+                    "label": "Pelota naranja",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "confidence": 0.93,
+                    "validated": True,
+                    "motion_target_ready": True,
+                    "spatial_validation": {
+                        "status": "validated",
+                        "reason": "fuente espacial fiable y confianza suficiente",
+                    },
+                }
+            ],
+        },
+    )
+
+    option = context["graph"]["nodes"]["objetos"]["options"][0]
+    assert option["command"] == "robot, acercate a la pelota naranja"
+    assert option["allowed"] is True
+    assert option["motion_target_ready"] is True

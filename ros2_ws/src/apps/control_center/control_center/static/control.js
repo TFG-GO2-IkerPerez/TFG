@@ -796,6 +796,16 @@ function buildPerceptionObjectModels(detections) {
     const approachCommand = objectClass === "person"
       ? queryCommand
       : `robot, acercate ${meta.approach} ${target}`.trim();
+    const spatial = item.spatial_validation && typeof item.spatial_validation === "object"
+      ? item.spatial_validation
+      : {};
+    const motionReady = Object.prototype.hasOwnProperty.call(item, "motion_target_ready")
+      ? Boolean(item.motion_target_ready)
+      : Boolean(item.validated);
+    const validationReason = spatial.reason
+      || (!motionReady
+        ? "Necesita validacion espacial antes de navegar."
+        : "");
     return {
       item,
       key: String(item.object_id || item.name || item.label || index),
@@ -803,9 +813,9 @@ function buildPerceptionObjectModels(detections) {
       target,
       queryCommand,
       approachCommand,
-      canApproach: objectClass !== "person" && Boolean(item.validated) && !Boolean(item.ambiguous),
-      validationReason: !item.validated
-        ? "Necesita validacion espacial antes de navegar."
+      canApproach: objectClass !== "person" && motionReady && !Boolean(item.ambiguous),
+      validationReason: !motionReady
+        ? validationReason
         : item.ambiguous
           ? "Objeto ambiguo: pide aclaracion o repite el barrido."
           : "",
@@ -1685,9 +1695,15 @@ function renderPerceptionEnvironment(payload) {
   }
   buildPerceptionObjectModels(detections).slice(0, 10).forEach((model) => {
     const item = model.item;
+    const spatial = item.spatial_validation && typeof item.spatial_validation === "object"
+      ? item.spatial_validation
+      : {};
+    const motionReady = Object.prototype.hasOwnProperty.call(item, "motion_target_ready")
+      ? Boolean(item.motion_target_ready)
+      : Boolean(item.validated);
     const chip = document.createElement("article");
     chip.className = "perception-chip";
-    chip.dataset.status = item.validated ? "ok" : "warn";
+    chip.dataset.status = motionReady ? "ok" : "warn";
     const body = document.createElement("div");
     body.className = "perception-chip-body";
     const label = document.createElement("strong");
@@ -1697,7 +1713,9 @@ function renderPerceptionEnvironment(payload) {
       item.object_class ? formatToken(item.object_class) : null,
       item.color ? formatToken(item.color) : null,
       Number.isFinite(Number(item.distance_m)) ? `${Number(item.distance_m).toFixed(2)} m` : null,
-      item.validated ? "validado" : "sin validacion espacial",
+      motionReady ? "movimiento validado" : "solo observacion",
+      item.source ? `fuente ${formatToken(item.source)}` : null,
+      spatial.modality && spatial.modality !== "none" ? formatToken(spatial.modality) : null,
       item.ambiguous ? "ambiguo" : null,
     ].filter(Boolean);
     detail.textContent = parts.join(" · ");

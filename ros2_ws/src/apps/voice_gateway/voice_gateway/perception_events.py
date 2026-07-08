@@ -10,6 +10,18 @@ from typing import Any
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
 
+SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
+    "depth_camera_info_tf": "depth_tf",
+    "depth_tf": "depth_tf",
+    "yolo26_depth_camera_info_tf": "depth_tf",
+    "lidar_fusion": "lidar",
+    "pointcloud_fusion": "lidar",
+    "scan_fusion": "lidar",
+    "yolo26_lidar_fusion": "lidar",
+    # Sim-only inventory from mock_hw: trusted for Gazebo/lab_discovery, not for real robot.
+    "semantic_discovery_ground_truth": "sim_ground_truth",
+}
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -37,9 +49,43 @@ def _string_list(value: Any) -> list[str] | None:
     return items if len(items) == len(value) else None
 
 
+def _spatial_validation_modality(source: str) -> str | None:
+    return SPATIAL_VALIDATION_SOURCES.get((source or "").strip().lower())
+
+
+def _spatial_validation_record(
+    *,
+    source: str,
+    localized: bool,
+    validated: bool,
+    motion_target_ready: bool,
+) -> dict[str, Any]:
+    modality = _spatial_validation_modality(source)
+    if not localized:
+        status = "not_localized"
+        reason = "deteccion 2D: informa, pero no autoriza coordenadas"
+    elif modality is None:
+        status = "untrusted_spatial_source"
+        reason = "la fuente espacial no esta declarada como valida"
+    elif not validated:
+        status = "not_validated"
+        reason = "confianza insuficiente o validacion espacial fallida"
+    else:
+        status = "validated"
+        reason = "fuente espacial fiable y confianza suficiente"
+    return {
+        "source": source,
+        "modality": modality or "none",
+        "status": status,
+        "motion_target_ready": motion_target_ready,
+        "reason": reason,
+    }
+
+
 def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
     object_id = str(raw.get("object_id") or raw.get("name") or "unknown_object")
     label = str(raw.get("label") or object_id)
+    item_source = str(raw.get("source") or source)
     confidence = _clamp_confidence(raw.get("confidence", 0.0))
     ambiguous = bool(raw.get("ambiguous", False))
     x_m = _float_or_none(raw.get("x_m"))
@@ -56,18 +102,28 @@ def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
         or approach_has_pose
     )
     if "validated" in raw:
-        validated = bool(raw.get("validated"))
+        candidate_validated = bool(raw.get("validated"))
     else:
-        validated = confidence >= 0.5 and localized
+        candidate_validated = confidence >= 0.5 and localized
+    modality = _spatial_validation_modality(item_source)
+    validated = candidate_validated and localized and modality is not None
+    motion_target_ready = localized and validated and modality is not None
     record: dict[str, Any] = {
         "name": object_id,
         "object_id": object_id,
         "label": label,
         "kind": "perceived_object",
-        "source": source,
+        "source": item_source,
         "confidence": confidence,
         "localized": localized,
         "validated": validated,
+        "motion_target_ready": motion_target_ready,
+        "spatial_validation": _spatial_validation_record(
+            source=item_source,
+            localized=localized,
+            validated=validated,
+            motion_target_ready=motion_target_ready,
+        ),
         "ambiguous": ambiguous,
     }
     for key in (
@@ -111,6 +167,8 @@ def default_perception_inventory() -> dict[str, Any]:
             "colors": {},
             "ambiguous_count": 0,
             "validated_count": 0,
+            "motion_ready_count": 0,
+            "localized_count": 0,
         },
     }
 
@@ -154,6 +212,9 @@ def normalize_inventory(payload: dict[str, Any]) -> dict[str, Any]:
             ),
             "validated_count": sum(
                 1 for item in detections if bool(item.get("validated"))
+            ),
+            "motion_ready_count": sum(
+                1 for item in detections if bool(item.get("motion_target_ready"))
             ),
             "localized_count": sum(
                 1 for item in detections if bool(item.get("localized"))
