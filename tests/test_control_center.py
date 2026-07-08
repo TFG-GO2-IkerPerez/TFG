@@ -435,6 +435,9 @@ def test_state_exposes_semantic_benchmark_as_technical_test(tmp_path: Path) -> N
     utterance_eval = tests["smoke_hri_utterance_eval"]
     assert utterance_eval["label"] == "Evaluacion frases HRI"
     assert utterance_eval["timeout"] == 90
+    asr_readiness = tests["smoke_asr_readiness"]
+    assert asr_readiness["label"] == "Smoke readiness ASR"
+    assert asr_readiness["timeout"] == 60
 
 
 def test_start_simulation_rejects_transition_state(tmp_path: Path) -> None:

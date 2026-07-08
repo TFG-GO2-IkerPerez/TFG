@@ -50,7 +50,7 @@ exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
 
 ### 1. Preparacion ASR Local
 
-- Crear un doctor/smoke de readiness ASR que consulte `/api/asr/status`.
+- Mantener `scripts/smoke_asr_readiness.sh` como gate de readiness ASR.
 - Documentar donde debe vivir el modelo local de `faster-whisper`.
 - Evitar cualquier descarga en runtime de demo.
 - Medir latencia de una muestra corta en CPU/GPU si el modelo ya existe localmente.
@@ -96,6 +96,7 @@ Antes de considerar cerrado el siguiente goal:
 git diff --check
 .venv/bin/python -m pytest -q --maxfail=1 tests/test_voice_gateway_api.py tests/test_control_center.py
 ./scripts/validate_hri_offline_release.sh
+./scripts/smoke_asr_readiness.sh
 ./scripts/smoke_tfg_control_center.sh
 ./scripts/smoke_perception_inventory.sh
 ./scripts/smoke_gpu_watchdog.sh

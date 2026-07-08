@@ -246,6 +246,11 @@ TECHNICAL_TESTS = {
         "command": ["bash", "scripts/validate_hri_offline_release.sh"],
         "timeout": 300,
     },
+    "smoke_asr_readiness": {
+        "label": "Smoke readiness ASR",
+        "command": ["bash", "scripts/smoke_asr_readiness.sh"],
+        "timeout": 60,
+    },
     "smoke_control_center": {
         "label": "Smoke Centro de Control",
         "command": ["bash", "scripts/smoke_tfg_control_center.sh"],
