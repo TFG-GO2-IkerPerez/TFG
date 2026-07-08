@@ -13,6 +13,8 @@ from safety_supervisor import SafetySupervisor
 from .perceived_objects import (
     PerceivedObjectResolution,
     describe_detection,
+    motion_block_reason,
+    motion_target_ready,
     perception_parameters,
     resolve_perceived_object,
 )
@@ -52,6 +54,16 @@ GUIDE_COLOR_LABELS_ES_FEM: dict[str, str] = {
     "red": "roja",
     "white": "blanca",
     "yellow": "amarilla",
+}
+
+MOTION_REQUIRING_OBJECT_ACTIONS = {
+    "approach",
+    "find",
+    "go",
+    "push",
+    "kick",
+    "hold",
+    "press",
 }
 
 
@@ -1376,6 +1388,49 @@ class DialogueManager:
                 next_step_options=self._next_step_options(
                     session, session.graph_node, suggested_replies=suggestions
                 ),
+            )
+
+        if (
+            perceived_object
+            and action_intent in MOTION_REQUIRING_OBJECT_ACTIONS
+            and not motion_target_ready(perceived_object)
+        ):
+            session.graph_node = "blocked_or_unknown"
+            session.last_candidate_action = action_intent
+            session.last_candidate_command_text = None
+            session.last_outcome = "blocked"
+            session.last_reason = motion_block_reason(perceived_object)
+            session.turns += 1
+            suggestions = [
+                "take_snapshot",
+                "inspect",
+                "explore_environment",
+                "report_status",
+            ]
+            return DialogueTurn(
+                session_id=session.session_id,
+                graph_node=session.graph_node,
+                previous_graph_node=previous_graph_node,
+                spoken_response=(
+                    f"Veo {object_descriptor}, pero no puedo moverme hacia ese "
+                    f"objetivo todavia: {session.last_reason}. Puedo hacer una "
+                    "foto, inspeccionarlo sin contacto o repetir el reconocimiento 360."
+                ),
+                candidate_action=action_intent,
+                blocked=True,
+                reason=session.last_reason,
+                object_class=object_class,
+                object_id=session.target_object_id,
+                object_label=object_label,
+                object_descriptor=object_descriptor,
+                perception_confidence=session.target_perception_confidence,
+                perception_source=str(perceived_object.get("source") or ""),
+                object_allowed_actions=allowed_actions,
+                object_blocked_actions=blocked_actions,
+                suggested_replies=suggestions,
+                next_step_options=[
+                    self._next_step_option(session, action) for action in suggestions
+                ],
             )
 
         candidate_command_text = self._candidate_command_for_object(

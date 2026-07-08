@@ -113,4 +113,6 @@ def test_unvalidated_detection_is_not_motion_target() -> None:
         inventory, text="ve a la botella verde", object_class="bottle"
     )
 
-    assert result.status == "not_found"
+    assert result.status == "observed_not_motion_ready"
+    assert result.selected["object_id"] == "discovery_bottle_green_unsafe"
+    assert "validacion espacial" in result.reason

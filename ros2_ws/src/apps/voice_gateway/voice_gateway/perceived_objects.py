@@ -61,6 +61,25 @@ def describe_detection(item: dict[str, Any]) -> str:
     return f"{label}, {_position_label(item)}{distance_text}"
 
 
+def motion_target_ready(item: dict[str, Any]) -> bool:
+    if "motion_target_ready" in item:
+        return bool(item.get("motion_target_ready"))
+    if "validated" in item:
+        return bool(item.get("validated"))
+    return True
+
+
+def motion_block_reason(item: dict[str, Any]) -> str:
+    spatial = item.get("spatial_validation")
+    if isinstance(spatial, dict):
+        reason = str(spatial.get("reason") or "").strip()
+        if reason:
+            return reason
+    if not bool(item.get("localized", True)):
+        return "deteccion 2D: informa, pero no autoriza coordenadas"
+    return "necesita validacion espacial antes de autorizar movimiento"
+
+
 @dataclass(frozen=True)
 class PerceivedObjectResolution:
     status: str
@@ -97,7 +116,6 @@ def resolve_perceived_object(
         for item in raw_detections
         if isinstance(item, dict)
         and str(item.get("object_class") or "") == object_class
-        and bool(item.get("validated", True))
         and (
             allowed_object_ids is None
             or str(item.get("object_id") or "") in allowed_object_ids
@@ -108,7 +126,7 @@ def resolve_perceived_object(
             status="not_found",
             selected=None,
             candidates=(),
-            reason=f"No se ha validado ningun objeto de clase {object_class}.",
+            reason=f"No se ha observado ningun objeto de clase {object_class}.",
         )
 
     requested_id = next(
@@ -203,8 +221,19 @@ def resolve_perceived_object(
                 [detections[ordinal_index]] if ordinal_index < len(detections) else []
             )
 
+    ready_detections = [item for item in detections if motion_target_ready(item)]
+    if ready_detections:
+        detections = ready_detections
+
     if len(detections) == 1:
         selected = detections[0]
+        if not motion_target_ready(selected):
+            return PerceivedObjectResolution(
+                status="observed_not_motion_ready",
+                selected=selected,
+                candidates=(selected,),
+                reason=motion_block_reason(selected),
+            )
         return PerceivedObjectResolution(
             status="resolved",
             selected=selected,

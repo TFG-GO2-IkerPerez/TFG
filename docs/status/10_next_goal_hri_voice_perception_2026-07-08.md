@@ -16,6 +16,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - endpoint `/api/asr/status` para comprobar si el ASR esta listo sin cargar modelos.
 - panel de inventario que muestra cuantos objetos tienen movimiento validado y
   el motivo visible cuando un objeto queda limitado a observacion.
+- dialogo HRI que distingue entre objeto observado y objetivo movible: si falta
+  validacion espacial, bloquea acercamiento y ofrece foto, inspeccion sin contacto
+  o repetir reconocimiento.
 
 ## Objetivo Del Siguiente Goal
 

@@ -3653,6 +3653,59 @@ def test_dialogue_explicit_object_affordance_question_uses_inventory(
     assert blocked_payload["candidate_action"] == "push"
 
 
+def test_dialogue_explains_seen_object_without_spatial_motion_contract(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "visual-only-object-block"
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "visual_pose_guess",
+            "source": "visual_pose_guess",
+            "detections": [
+                {
+                    "object_id": "bottle_green_visual_1",
+                    "label": "Botella verde",
+                    "object_class": "bottle",
+                    "color": "green",
+                    "confidence": 0.93,
+                    "x_m": 1.1,
+                    "y_m": 0.3,
+                    "distance_m": 1.4,
+                    "bearing_deg": 15.0,
+                }
+            ],
+        }
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "robot, acercate a la botella verde",
+            "session_id": session_id,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is True
+    assert payload["execution_ready"] is False
+    assert payload["command"] is None
+    assert payload["object_id"] == "bottle_green_visual_1"
+    assert payload["candidate_action"] == "approach"
+    assert "fuente espacial" in payload["reason"]
+    assert "Veo Botella verde" in payload["spoken_response"]
+    assert "foto" in payload["spoken_response"]
+    option_ids = {item["id"] for item in payload["next_step_options"]}
+    assert {"take_snapshot", "inspect", "explore_environment", "report_status"} <= (
+        option_ids
+    )
+    assert (
+        payload["semantic_frame"]["execution_contract"] == "blocked_by_graph_or_safety"
+    )
+
+
 def test_environment_endpoint_merges_perception_inventory(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
     client.app.state.perception_inventory_store.update(
