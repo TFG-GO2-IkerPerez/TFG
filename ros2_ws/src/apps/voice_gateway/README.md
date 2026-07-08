@@ -63,6 +63,20 @@ o `VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini` mas
 aparece una accion critica sin evidencia local, vuelve a `rules_fallback`. No
 publica ROS, no llama TaskManager y no envia imagenes ni telemetria sensible.
 
+La clave se configura en el entorno local, nunca en Git:
+
+```bash
+cp .env.example .env
+# editar .env:
+# TFG_SEMANTIC_BACKEND=cloud
+# GEMINI_API_KEY=tu_clave_de_Google_AI_Studio
+./scripts/tfg_control_center.sh
+```
+
+`scripts/tfg_control_center.sh` y `scripts/run_voice_nav2_demo.sh` cargan `.env`
+si existe. La demo critica sigue funcionando con `rules` aunque no haya internet,
+clave ni cuota API.
+
 Durante una accion ocupada, las ordenes normales se rechazan con
 `409 runtime_busy`. Estado, parada y emergencia siguen disponibles. Los
 recorridos guiados usan `phase=awaiting_choice` para pausar en cada objetivo y

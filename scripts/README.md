@@ -21,7 +21,8 @@ Usar estos como comandos estables:
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
-- `smoke_perception_inventory.sh`: gate offline del inventario perceptivo; valida que solo fuentes depth/LiDAR o ground truth de simulacion habilitan `motion_target_ready`.
+- `smoke_semantic_gemini_config.sh`: gate sin red del backend opcional Gemini; valida fallback sin `GEMINI_API_KEY` y request con JSON Schema usando clave falsa.
+- `smoke_perception_inventory.sh`: gate offline del inventario perceptivo; valida contratos y endpoints `/api/perception/inventory` + `/api/environment` con LiDAR/fusion como objetivo movible y vision 2D como solo observacion.
 - `smoke_asr_readiness.sh`: gate offline del ASR; valida `/api/asr/status`, que `mock` esta listo y que `faster-whisper` no local queda bloqueado por defecto para evitar descargas/cache en runtime.
 - `smoke_hri_utterance_eval.sh`: gate offline del corpus de frases no expertas; desde el Centro de Control se lanza como test tecnico y conserva el informe JSON en `var/control_center/evidence/hri_utterance/`.
 - `smoke_gpu_watchdog.sh`: gate offline del endpoint `/api/control/resources`; valida RAM/GPU y la politica segura sin `gpu-reset`.
@@ -52,6 +53,7 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 
 ```bash
 ./scripts/smoke_semantic_interpreter_contract.sh
+./scripts/smoke_semantic_gemini_config.sh
 ./scripts/smoke_asr_readiness.sh
 ./scripts/smoke_perception_inventory.sh
 ./scripts/smoke_hri_utterance_eval.sh
@@ -64,6 +66,21 @@ El benchmark usa por defecto el corpus local versionado
 de regresion para frases naturales antes de habilitar backends `local_model`,
 `api_model` o `cloud_gemini`. Sin `GEMINI_API_KEY`, `cloud_gemini` debe caer a
 `rules_fallback` y conservar los mismos resultados offline.
+
+Para probar Gemini en el Centro de Control sin subir secretos a Git:
+
+```bash
+cp .env.example .env
+$EDITOR .env
+# Dentro de .env:
+# TFG_SEMANTIC_BACKEND=cloud
+# GEMINI_API_KEY=tu_clave_de_Google_AI_Studio
+./scripts/tfg_control_center.sh
+```
+
+`scripts/tfg_control_center.sh` carga `.env` si existe. `run_voice_nav2_demo.sh`
+tambien lo hace al arrancar el gateway. La clave no debe aparecer en commits,
+logs de evidencia ni documentacion publica.
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
 pytest, baseline y TTS con timeouts. Si se quiere la suite completa, usar

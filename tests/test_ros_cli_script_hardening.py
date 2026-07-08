@@ -142,6 +142,42 @@ def test_control_center_smoke_validates_startup_milestone_events() -> None:
     assert "Eventos de arranque OK" in content
 
 
+def test_control_center_launcher_loads_local_env_for_optional_backends() -> None:
+    content = _read("scripts/tfg_control_center.sh")
+
+    assert 'if [[ -f "$repo_root/.env" ]]; then' in content
+    assert 'source "$repo_root/.env"' in content
+    assert "control_center.app:create_app" in content
+
+
+def test_semantic_gemini_smoke_is_offline_and_non_actuating() -> None:
+    content = _read("scripts/smoke_semantic_gemini_config.sh")
+
+    assert 'semantic_interpreter_backend="cloud_gemini"' in content
+    assert 'api_key=""' in content
+    assert "test-key-never-used" in content
+    assert "fake_urlopen" in content
+    assert "generativelanguage.googleapis.com/v1beta/interactions" in content
+    assert "response_format" in content
+    assert "application/json" in content
+    assert 'may_publish_ros"] is not False' in content
+    assert 'may_call_task_manager"] is not False' in content
+    assert "fallback sin clave" in content
+
+
+def test_perception_inventory_smoke_validates_endpoint_and_motion_gate() -> None:
+    content = _read("scripts/smoke_perception_inventory.sh")
+
+    assert 'client.get("/api/perception/inventory")' in content
+    assert 'client.get("/api/environment")' in content
+    assert '"source": "lidar_fusion"' in content
+    assert '"source": "camera_2d"' in content
+    assert "motion_target_ready" in content
+    assert "spatial_validation" in content
+    assert "scan_ready" in content
+    assert "perception inventory endpoint: lidar ready, visual-only blocked" in content
+
+
 def test_v2_desktop_installer_creates_desktop_root() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 

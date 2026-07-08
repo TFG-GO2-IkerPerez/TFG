@@ -418,6 +418,11 @@ VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=2.0 \
 ./scripts/tfg_control_center.sh
 ```
 
+Para uso repetible desde el acceso de escritorio, copiar `.env.example` a
+`.env`, poner ahi `TFG_SEMANTIC_BACKEND=cloud` y `GEMINI_API_KEY`, y arrancar
+`./scripts/tfg_control_center.sh`. El fichero `.env` esta ignorado por Git y el
+lanzador principal lo carga antes de iniciar Uvicorn.
+
 La clave no se versiona ni se propaga a logs. El backend solo envia texto
 reconocido y contexto semantico minimo; no envia imagenes, rosbag, mapas ni
 telemetria sensible. La respuesta del modelo se normaliza localmente: `source`

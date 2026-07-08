@@ -37,6 +37,16 @@ La rama `feature/environment-discovery-hri` ya contiene:
   `/api/control/events` durante un arranque real antes de aceptar el runtime.
 - El mismo smoke captura `/api/control/resources` y exige schema/politica segura
   de GPU/RAM: observabilidad local, sin `gpu-reset` y sin dependencia cloud.
+- `smoke_perception_inventory.sh` valida ya el contrato vivo de inventario:
+  `/api/perception/inventory`, `/api/environment`, objetivo validado por LiDAR
+  y bloqueo de deteccion solo visual para movimiento.
+- `smoke_semantic_gemini_config.sh` valida el backend `cloud_gemini` sin red:
+  sin `GEMINI_API_KEY` cae a `rules_fallback`; con clave falsa se comprueba la
+  peticion Gemini Structured Outputs y que el candidato no puede publicar ROS ni
+  llamar a `TaskManager`.
+- El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
+  copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
+  `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
 
 ## Objetivo Del Siguiente Goal
 

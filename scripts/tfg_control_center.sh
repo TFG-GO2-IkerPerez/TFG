@@ -2,6 +2,14 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ -f "$repo_root/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$repo_root/.env"
+  set +a
+fi
+
 host="${TFG_CONTROL_CENTER_HOST:-127.0.0.1}"
 port="${TFG_CONTROL_CENTER_PORT:-8010}"
 open_browser="yes"

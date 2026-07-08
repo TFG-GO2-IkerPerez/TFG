@@ -516,6 +516,37 @@ En Ubuntu sera:
 
 Ese archivo no se sube a Git. La plantilla versionada es `.env.example`.
 
+### Gemini opcional para interpretacion semantica
+
+Gemini no sustituye al parser cerrado ni al `SafetySupervisor`. Solo puede
+proponer un `semantic_interpreter_candidate` validado; si falla, el sistema
+vuelve a `rules_fallback`.
+
+En Ubuntu nativo:
+
+```bash
+cd ~/TFG/TFG
+cp .env.example .env
+nano .env
+```
+
+Dentro de `.env`:
+
+```bash
+TFG_SEMANTIC_BACKEND=cloud
+GEMINI_API_KEY=tu_clave_de_Google_AI_Studio
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS=2.0
+```
+
+Despues arrancar:
+
+```bash
+./scripts/tfg_control_center.sh
+```
+
+Si no hay internet, cuota o clave API, la demo sigue usando `rules`; parada,
+estado, navegacion basica, Safety y ROS no dependen de Gemini.
+
 ## Estrategia de modelos 2026-05-21
 
 El stack no debe fijarse a un unico nombre de modelo porque OpenAI, Google y otros proveedores estan cambiando rapido sus familias de audio.
