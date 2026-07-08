@@ -1294,6 +1294,28 @@ function renderSemanticInterpreterStatus(status) {
   semanticBoundaryValue.dataset.tone = noExecution ? "ok" : "danger";
 }
 
+function asrReadinessLabel(status) {
+  const config = status?.config && typeof status.config === "object" ? status.config : {};
+  if (status?.backend === "faster_whisper") {
+    if (config.package_available === false) {
+      return "paquete falta";
+    }
+    if (config.model_is_local_path === false && config.runtime_start_allowed === false) {
+      return "modelo no local bloqueado";
+    }
+    if (config.model_is_local_path === true && config.model_path_exists === true) {
+      return "modelo local OK";
+    }
+    if (config.model_is_local_path === true && config.model_path_exists === false) {
+      return "ruta local no existe";
+    }
+  }
+  if (status?.cloud_required) {
+    return status.available ? "cloud configurado" : "cloud sin clave";
+  }
+  return status?.offline_ready ? "local" : "";
+}
+
 function renderAsrStatus(status) {
   if (!asrBackendValue) {
     return;
@@ -1314,7 +1336,10 @@ function renderAsrStatus(status) {
   const warnings = Array.isArray(status.warnings)
     ? status.warnings.filter(Boolean)
     : [];
-  asrBackendValue.textContent = `${backend} · ${mode} · ${ready}`;
+  const readiness = asrReadinessLabel(status);
+  asrBackendValue.textContent = [backend, mode, ready, readiness]
+    .filter(Boolean)
+    .join(" · ");
   asrBackendValue.dataset.tone = status.offline_ready
     ? "ok"
     : status.available

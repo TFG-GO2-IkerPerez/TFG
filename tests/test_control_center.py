@@ -1254,6 +1254,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
     assert "renderAsrStatus" in js
+    assert "asrReadinessLabel" in js
     assert "state.gateway?.body?.asr" in js
     assert "runtimeSummaryLabel(state)" in js
     assert "state?.started_at" in js
@@ -1275,6 +1276,9 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "backend_contract" in js
     assert "renderSemanticCandidateSummary" in js
     assert "renderHriBlockReason" in js
+    assert "modelo no local bloqueado" in js
+    assert "modelo local OK" in js
+    assert "paquete falta" in js
     assert "dialogue.reason" in js
     assert "hriBlockReasonValue.dataset.tone" in js
     assert "keepHriBlockReason" in js

@@ -23,6 +23,8 @@ La rama `feature/environment-discovery-hri` ya contiene:
   resumen general de seguridad y persistente tras limpiar candidatos ROS.
 - Estado ASR visible con tono operativo en el panel HRI: offline listo, revisar
   release o no disponible, sin cargar modelos ni depender de red.
+- El estado ASR muestra tambien causa operativa legible: modelo local OK, ruta
+  inexistente, paquete ausente o modelo no local bloqueado por contrato offline.
 - Resumen de runtime con duracion visible desde `started_at`, para que un
   arranque largo de Gazebo/Nav2 no parezca bloqueo silencioso.
 - Durante transiciones, el resumen de siguiente accion muestra el ultimo evento
