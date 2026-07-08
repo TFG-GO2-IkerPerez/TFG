@@ -1206,6 +1206,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "state.gateway?.body?.asr" in js
     assert "runtimeSummaryLabel(state)" in js
     assert "state?.started_at" in js
+    assert "recentSupervisorEventLabel" in js
+    assert "Paso: ${stepSummary}" in js
     assert "asrBackendValue.dataset.tone" in js
     assert "renderSemanticReparseHint" in js
     assert "reparse_hint" in js

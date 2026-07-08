@@ -138,6 +138,7 @@ let currentAudio = null;
 let robotSpeaking = false;
 let runtimeActionState = null;
 let runtimeEventSource = null;
+let lastSupervisorEvent = null;
 let currentOperationalGuide = null;
 let lastRuntimeSpeechKey = "";
 let lastReadyAnnouncementKey = "";
@@ -511,6 +512,18 @@ function resourcesSummary(resources) {
   return `${first.name || "GPU"} · ${temperature}`;
 }
 
+function recentSupervisorEventLabel(maxAgeSeconds = 180) {
+  const message = String(lastSupervisorEvent?.message || "").trim();
+  if (!message) {
+    return "";
+  }
+  const eventTime = Date.parse(String(lastSupervisorEvent?.time || ""));
+  if (Number.isFinite(eventTime) && Date.now() - eventTime > maxAgeSeconds * 1000) {
+    return "";
+  }
+  return message;
+}
+
 function setClientBusy(value, message = "") {
   clientBusy = value;
   if (message) {
@@ -591,10 +604,13 @@ function renderUiLocks(state) {
 
   runtimeLockMessage.textContent = online ? (runtimeReason || transitionReason) : offlineReason;
   renderTextCommandHint();
+  const stepSummary = recentSupervisorEventLabel();
   if (!online) {
     nextActionSummary.textContent = "Reintentar conexion";
   } else if (transitioning) {
-    nextActionSummary.textContent = "Espera: cambio en curso";
+    nextActionSummary.textContent = stepSummary
+      ? `Paso: ${stepSummary}`
+      : "Espera: cambio en curso";
   } else if (runtimeBusy) {
     nextActionSummary.textContent = "En ejecucion: estado, stop o interrupcion";
   } else if (runtimeEmergency) {
@@ -3129,6 +3145,7 @@ async function exportEvidence() {
 }
 
 function addEvent(event) {
+  lastSupervisorEvent = event;
   const item = document.createElement("li");
   const time = document.createElement("time");
   time.textContent = (event.time || "").slice(11, 19);

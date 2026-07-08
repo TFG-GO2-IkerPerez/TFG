@@ -25,6 +25,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
   release o no disponible, sin cargar modelos ni depender de red.
 - Resumen de runtime con duracion visible desde `started_at`, para que un
   arranque largo de Gazebo/Nav2 no parezca bloqueo silencioso.
+- Durante transiciones, el resumen de siguiente accion muestra el ultimo evento
+  reciente del supervisor (`Paso: Ejecutando arranque`, `Paso: Runtime listo`,
+  etc.) en vez de quedarse en un mensaje generico.
 
 ## Objetivo Del Siguiente Goal
 
