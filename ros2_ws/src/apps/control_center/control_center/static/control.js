@@ -1245,6 +1245,7 @@ function renderAsrStatus(status) {
   if (!status) {
     asrBackendValue.textContent = "Gateway parado";
     asrBackendValue.title = "Arranca el runtime para ver el backend ASR activo.";
+    asrBackendValue.dataset.tone = "warn";
     return;
   }
   const backend = formatToken(status.backend || "unknown");
@@ -1258,6 +1259,11 @@ function renderAsrStatus(status) {
     ? status.warnings.filter(Boolean)
     : [];
   asrBackendValue.textContent = `${backend} · ${mode} · ${ready}`;
+  asrBackendValue.dataset.tone = status.offline_ready
+    ? "ok"
+    : status.available
+      ? "warn"
+      : "danger";
   asrBackendValue.title = warnings.length
     ? warnings.join(" ")
     : String(status.reason || "ASR solo transcribe audio; no ejecuta ROS.");

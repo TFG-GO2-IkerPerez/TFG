@@ -21,6 +21,8 @@ La rama `feature/environment-discovery-hri` ya contiene:
   o repetir reconocimiento.
 - Centro de Control con motivo HRI visible en cada turno bloqueado, separado del
   resumen general de seguridad y persistente tras limpiar candidatos ROS.
+- Estado ASR visible con tono operativo en el panel HRI: offline listo, revisar
+  release o no disponible, sin cargar modelos ni depender de red.
 
 ## Objetivo Del Siguiente Goal
 

@@ -1204,6 +1204,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "renderSemanticInterpreterStatus" in js
     assert "renderAsrStatus" in js
     assert "state.gateway?.body?.asr" in js
+    assert "asrBackendValue.dataset.tone" in js
     assert "renderSemanticReparseHint" in js
     assert "reparse_hint" in js
     assert "canonical_text" in js
@@ -1239,6 +1240,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "artifact-link" in css
     assert "semantic-candidate-panel" in css
     assert '.interpretation-grid strong[data-tone="warn"]' in css
+    assert '.semantic-status-panel strong[data-tone="danger"]' in css
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css
     assert "perception-chip-actions" in css

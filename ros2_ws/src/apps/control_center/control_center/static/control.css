@@ -1688,6 +1688,18 @@ input::placeholder {
   color: var(--danger);
 }
 
+.semantic-status-panel strong[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.semantic-status-panel strong[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.semantic-status-panel strong[data-tone="danger"] {
+  color: var(--danger);
+}
+
 .semantic-reparse-boundary {
   align-self: center;
   color: var(--muted);
