@@ -830,6 +830,7 @@ def test_go2_static_readiness_is_allowlisted_from_control_center(
             "bash",
             "scripts/go2_lab_static_readiness.sh",
             "--no-preflight",
+            "--no-ping",
             "--no-probe",
         ]
     ]
@@ -945,6 +946,7 @@ def test_go2_static_readiness_artifacts_are_reported_from_safe_root(
             "bash",
             "scripts/go2_lab_static_readiness.sh",
             "--no-preflight",
+            "--no-ping",
             "--no-probe",
         ]
         stdout = kwargs["stdout"]

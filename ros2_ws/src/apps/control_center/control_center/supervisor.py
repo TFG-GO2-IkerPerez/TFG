@@ -271,6 +271,7 @@ TECHNICAL_TESTS = {
             "bash",
             "scripts/go2_lab_static_readiness.sh",
             "--no-preflight",
+            "--no-ping",
             "--no-probe",
         ],
         "timeout": 120,

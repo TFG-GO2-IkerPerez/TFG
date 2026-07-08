@@ -16,7 +16,8 @@ Usar estos como comandos estables:
 - `go2_lab_day.sh`: jornada Go2 segura por subcomandos.
 - `go2_lab_static_readiness.sh`: auditoria estatica Go2 de solo lectura; desde
   el Centro de Control se ofrece como test tecnico `go2_static_readiness` con
-  `--no-preflight --no-probe` para preparacion sim-to-real sin movimiento.
+  `--no-preflight --no-ping --no-probe` para preparacion sim-to-real sin
+  movimiento ni dependencia de IPs del robot.
 - `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only.
 - `stop_go2_lab_safe_voice.sh`: cierre del panel Go2 seguro.
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.

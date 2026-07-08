@@ -30,7 +30,7 @@
 
 ## Nivel 4. Hardware (gated, robot real)
 
-- preparacion sin robot (validable hoy): `validate_go2_real_adapter_contract.sh`, `go2_lab_static_readiness.sh --no-preflight --no-probe`, `smoke_go2_lab_safe_rehearsal.sh`, `go2_lab_day.sh prepare`
+- preparacion sin robot (validable hoy): `validate_go2_real_adapter_contract.sh`, `go2_lab_static_readiness.sh --no-preflight --no-ping --no-probe`, `smoke_go2_lab_safe_rehearsal.sh`, `go2_lab_day.sh prepare`
 - con robot y red reales: `preflight_go2_ethernet.sh`, `go2_lab_static_readiness.sh --interface enp2s0`, `run_go2_lab_safe_voice.sh`
 - arranca en `HARDWARE_SAFE_LAB` (solo lectura/parada). Los perfiles `HARDWARE_MICRO_LAB` / `MAPPED_LAB` / `FULL_LAB` requieren flags `TFG_GO2_REAL_*_ENABLE` explicitos y validacion presencial; ningun movimiento real sin gates.
 - CycloneDDS en la interfaz Ethernet del Go2; bridges go2/d1 como scaffolding documentado.

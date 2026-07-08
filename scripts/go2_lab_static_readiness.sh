@@ -10,6 +10,7 @@ domain_id="${ROS_DOMAIN_ID:-0}"
 run_preflight="yes"
 open_ufw="yes"
 run_probe="yes"
+run_ping="yes"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -27,6 +28,7 @@ Opciones:
   --domain ID            ROS_DOMAIN_ID del Go2. Default: $domain_id
   --no-preflight         No configura IP/UFW/DDS; solo audita el entorno actual.
   --no-open-ufw          No solicita reglas UFW multicast/unicast.
+  --no-ping              No comprueba IPs conocidas del Go2.
   --no-probe             No ejecuta probe_go2_observability.sh.
 
 Garantia:
@@ -55,6 +57,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-open-ufw)
       open_ufw="no"
+      shift
+      ;;
+    --no-ping)
+      run_ping="no"
       shift
       ;;
     --no-probe)
@@ -192,13 +198,17 @@ else
 fi
 
 phase "Ping robot conocido"
-for robot_ip in ${TFG_GO2_ROBOT_IPS:-192.168.123.18 192.168.123.161}; do
-  if ping -c 1 -W 2 "$robot_ip" >"$log_dir/ping_$robot_ip.txt" 2>&1; then
-    pass "Ping OK a $robot_ip."
-  else
-    warn "Sin ping a $robot_ip. Revisa cable, IP de host o robot encendido."
-  fi
-done
+if [[ "$run_ping" == "yes" ]]; then
+  for robot_ip in ${TFG_GO2_ROBOT_IPS:-192.168.123.18 192.168.123.161}; do
+    if ping -c 1 -W 2 "$robot_ip" >"$log_dir/ping_$robot_ip.txt" 2>&1; then
+      pass "Ping OK a $robot_ip."
+    else
+      warn "Sin ping a $robot_ip. Revisa cable, IP de host o robot encendido."
+    fi
+  done
+else
+  warn "Ping robot omitido por --no-ping."
+fi
 
 phase "ROS graph de solo lectura"
 if run_timeout "$log_dir/topics.txt" ros2 topic list && [[ -s "$log_dir/topics.txt" ]]; then
