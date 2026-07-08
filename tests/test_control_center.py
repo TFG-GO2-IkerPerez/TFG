@@ -912,6 +912,72 @@ def test_lab_discovery_preview_artifacts_are_reported_from_safe_evidence_root(
     assert "/tmp/outside.svg" not in json.dumps(result["artifacts"])
 
 
+def test_go2_static_readiness_artifacts_are_reported_from_safe_root(
+    tmp_path: Path,
+) -> None:
+    repo = build_repo(tmp_path)
+    artifact_dir = repo / "var/go2_lab_safe/static_readiness_unit"
+    artifact_dir.mkdir(parents=True)
+    (artifact_dir / "summary.txt").write_text(
+        "\n".join(
+            [
+                "Go2 static readiness",
+                "status=WARN",
+                "interface=enp2s0",
+                "ros_domain_id=42",
+                "rmw=rmw_cyclonedds_cpp",
+                "pass=4",
+                "warn=2",
+                "fail=0",
+                f"logs={artifact_dir}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (artifact_dir / "env.txt").write_text("ROS_DOMAIN_ID=42\n", encoding="utf-8")
+    (artifact_dir / "blocked_motion_policy.txt").write_text(
+        "No ejecutar movimiento real.\n", encoding="utf-8"
+    )
+
+    def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert command == [
+            "bash",
+            "scripts/go2_lab_static_readiness.sh",
+            "--no-preflight",
+            "--no-probe",
+        ]
+        stdout = kwargs["stdout"]
+        stdout.write(f"Logs: {artifact_dir}\n")
+        stdout.write("logs=/tmp/outside\n")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("go2_static_readiness")
+
+    assert result["status"] == "PASS"
+    assert result["artifacts"]["kind"] == "go2_static_readiness"
+    assert result["artifacts"]["summary"]["status"] == "WARN"
+    assert result["artifacts"]["summary"]["pass"] == 4
+    assert result["artifacts"]["summary"]["warn"] == 2
+    assert result["artifacts"]["summary"]["fail"] == 0
+    assert result["artifacts"]["files"]["summary_txt"]["path"] == str(
+        artifact_dir / "summary.txt"
+    )
+    assert (
+        result["artifacts"]["files"]["blocked_motion_policy_txt"]["media_type"]
+        == "text/plain"
+    )
+    assert "/tmp/outside" not in json.dumps(result["artifacts"])
+
+
 def test_hri_utterance_eval_artifact_is_reported_from_safe_evidence_root(
     tmp_path: Path,
 ) -> None:

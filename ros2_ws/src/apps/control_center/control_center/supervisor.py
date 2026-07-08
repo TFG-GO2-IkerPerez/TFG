@@ -1319,6 +1319,8 @@ class ControlCenterSupervisor:
     def _collect_test_artifacts(self, test_id: str, log_file: Path) -> dict[str, Any]:
         if test_id == "smoke_hri_utterance_eval":
             return self._collect_hri_utterance_eval_artifact(log_file)
+        if test_id == "go2_static_readiness":
+            return self._collect_go2_static_readiness_artifact(log_file)
         if test_id != "preview_lab_discovery_map":
             return {}
         try:
@@ -1366,6 +1368,85 @@ class ControlCenterSupervisor:
             "files": files,
             "directories": directories,
         }
+
+    def _collect_go2_static_readiness_artifact(self, log_file: Path) -> dict[str, Any]:
+        try:
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return {}
+
+        raw_dirs: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("logs="):
+                raw_dirs.append(stripped.split("=", 1)[1].strip())
+            elif stripped.startswith("Logs:"):
+                raw_dirs.append(stripped.split(":", 1)[1].strip())
+
+        allowed_root = (self.repo_root / "var" / "go2_lab_safe").resolve(strict=False)
+        for raw_dir in reversed(raw_dirs):
+            candidate = Path(raw_dir)
+            if not candidate.is_absolute():
+                candidate = self.repo_root / candidate
+            resolved = candidate.resolve(strict=False)
+            try:
+                resolved.relative_to(allowed_root)
+            except ValueError:
+                continue
+            if not resolved.is_dir() or not resolved.name.startswith(
+                "static_readiness_"
+            ):
+                continue
+            summary_file = resolved / "summary.txt"
+            if not summary_file.is_file():
+                continue
+            try:
+                summary_lines = summary_file.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            summary: dict[str, Any] = {}
+            for item in summary_lines:
+                if "=" not in item:
+                    continue
+                key, value = item.split("=", 1)
+                key = key.strip()
+                value = value.strip()
+                if key in {"pass", "warn", "fail"} and value.isdigit():
+                    summary[key] = int(value)
+                else:
+                    summary[key] = value
+
+            files: dict[str, dict[str, str]] = {}
+            for key, filename, media_type in (
+                ("summary_txt", "summary.txt", "text/plain"),
+                ("env_txt", "env.txt", "text/plain"),
+                (
+                    "blocked_motion_policy_txt",
+                    "blocked_motion_policy.txt",
+                    "text/plain",
+                ),
+                ("webrtc_catalog_json", "webrtc_catalog.json", "application/json"),
+            ):
+                path = resolved / filename
+                if not path.is_file():
+                    continue
+                try:
+                    relative_path = str(path.relative_to(self.repo_root))
+                except ValueError:
+                    relative_path = str(path)
+                files[key] = {
+                    "path": str(path),
+                    "relative_path": relative_path,
+                    "media_type": media_type,
+                }
+
+            return {
+                "kind": "go2_static_readiness",
+                "summary": summary,
+                "files": files,
+                "directories": [str(resolved)],
+            }
+        return {}
 
     def _collect_hri_utterance_eval_artifact(self, log_file: Path) -> dict[str, Any]:
         try:

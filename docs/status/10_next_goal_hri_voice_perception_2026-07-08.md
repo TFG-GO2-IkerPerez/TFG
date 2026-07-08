@@ -54,6 +54,10 @@ La rama `feature/environment-discovery-hri` ya contiene:
   `scripts/go2_lab_static_readiness.sh --no-preflight --no-probe` desde el
   allowlist de pruebas. Es una auditoria de solo lectura para preparar
   sim-to-real y generar evidencia sin activar movimiento real.
+- Ese test recoge como artefacto estructurado el `summary.txt` generado bajo
+  `var/go2_lab_safe/static_readiness_*`: `status`, `pass`, `warn`, `fail`,
+  entorno ROS y politica de movimiento bloqueado, ignorando rutas fuera del
+  arbol seguro de evidencias Go2.
 
 ## Objetivo Del Siguiente Goal
 
