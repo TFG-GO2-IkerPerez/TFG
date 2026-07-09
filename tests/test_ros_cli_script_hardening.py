@@ -82,6 +82,13 @@ def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
     assert "no se combina con --start-simulation" in content
 
 
+def test_hri_offline_release_includes_local_semantic_model_gate() -> None:
+    content = _read("scripts/validate_hri_offline_release.sh")
+
+    assert 'run_external_check "semantic_local_model"' in content
+    assert "smoke_semantic_local_model_config.sh" in content
+
+
 def test_v2_desktop_installer_exposes_semantic_benchmark() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 

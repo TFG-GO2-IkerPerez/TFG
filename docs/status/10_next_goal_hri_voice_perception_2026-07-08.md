@@ -75,6 +75,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - `smoke_semantic_local_model_config.sh` valida esa cadena sin red ni modelo
   real: servidor falso loopback, frase clara resuelta por `rules`, frase ambigua
   recuperada por `local_model`, Gemini no intentado y endpoint externo bloqueado.
+- `validate_hri_offline_release.sh` incluye ese smoke como paso
+  `semantic_local_model`, de modo que el fallback local se valida dentro del gate
+  offline antes de preparar simulacion o robot real.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
@@ -168,7 +171,8 @@ exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
   (`sv.Detections`, ByteTrack/BoT-SORT, anotadores y zonas de imagen) si reduce
   codigo especifico de modelo. No convertirlo en dependencia obligatoria hasta
   medir latencia, CPU/RAM, estabilidad de IDs y compatibilidad con el contrato
-  `/api/perception/inventory`.
+  `/api/perception/inventory`. La decision queda acotada en
+  `docs/architecture/12_supervision_perception_adapter.md`.
 - No sustituir el runtime por un modelo nuevo sin benchmark reproducible.
 
 ### 5. Cloud Semantico Opcional
