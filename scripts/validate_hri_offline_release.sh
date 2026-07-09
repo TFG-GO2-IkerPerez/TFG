@@ -273,6 +273,8 @@ run_external_check "asr_readiness" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_asr_readiness.sh"
 run_external_check "semantic_local_model" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_semantic_local_model_config.sh"
+run_external_check "semantic_gemini_config" "$external_step_timeout_s" \
+  "$repo_root/scripts/smoke_semantic_gemini_config.sh"
 run_external_check "gpu_watchdog" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_gpu_watchdog.sh"
 run_external_check "perception_inventory_audit" "$external_step_timeout_s" \

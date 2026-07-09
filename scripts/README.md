@@ -168,8 +168,9 @@ para ver si una frase rara fue reescrita por `rules`, Gemini o ayuda de voz ante
 de pasar por el parser cerrado.
 
 `validate_hri_offline_release.sh` fuerza ese mismo modo offline y envuelve
-pytest, readiness ASR, modelo semantico local, watchdog GPU, inventario
-perceptivo, baseline y TTS con timeouts. Si se quiere la suite completa, usar
+pytest, readiness ASR, modelo semantico local, Gemini sin red, watchdog GPU,
+inventario perceptivo, baseline y TTS con timeouts. Si se quiere la suite
+completa, usar
 `TFG_RELEASE_PYTEST_SCOPE=all`; por defecto se ejecuta el scope rapido para no
 dejar procesos silenciosos.
 

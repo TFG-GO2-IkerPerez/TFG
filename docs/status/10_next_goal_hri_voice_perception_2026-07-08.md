@@ -81,6 +81,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - El mismo gate ejecuta tambien `smoke_asr_readiness.sh` y
   `smoke_gpu_watchdog.sh`: ASR queda validado sin descargas en runtime y la
   telemetria de recursos confirma politica segura sin `gpu-reset`.
+- El smoke `smoke_semantic_gemini_config.sh` tambien queda dentro del gate
+  offline: valida fallback sin clave y peticion con JSON Schema mediante clave
+  falsa, sin llamada real ni consumo de cuota.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.

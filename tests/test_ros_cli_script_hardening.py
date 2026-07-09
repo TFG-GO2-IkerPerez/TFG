@@ -89,6 +89,8 @@ def test_hri_offline_release_includes_hri_resource_gates() -> None:
     assert "smoke_asr_readiness.sh" in content
     assert 'run_external_check "semantic_local_model"' in content
     assert "smoke_semantic_local_model_config.sh" in content
+    assert 'run_external_check "semantic_gemini_config"' in content
+    assert "smoke_semantic_gemini_config.sh" in content
     assert 'run_external_check "gpu_watchdog"' in content
     assert "smoke_gpu_watchdog.sh" in content
 
