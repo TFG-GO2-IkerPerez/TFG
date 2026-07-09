@@ -1436,6 +1436,48 @@ def test_state_exposes_resource_snapshot(tmp_path: Path) -> None:
     assert state["resources"]["policy"]["gpu_reset_allowed"] is False
     assert "ram" in state["resources"]
     assert "gpu" in state["resources"]
+    assert state["release_gate"]["schema"] == (
+        "tfg.control_center.hri_offline_release.v1"
+    )
+    assert state["release_gate"]["available"] is False
+    assert state["release_gate"]["status"] == "missing"
+
+
+def test_state_exposes_latest_hri_offline_release_gate(tmp_path: Path) -> None:
+    repo = build_repo(tmp_path)
+    release_dir = repo / "var" / "hri_offline_release"
+    release_dir.mkdir(parents=True)
+    (release_dir / "latest.json").write_text(
+        json.dumps(
+            {
+                "status": "PASS",
+                "timestamp": "20260709-145957",
+                "scope": "offline_hri_no_robot_no_ros_gui",
+                "checks": [
+                    {"name": "asr_readiness", "status": "PASS"},
+                    {"name": "semantic_gemini_config", "status": "PASS"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    release_gate = supervisor.state()["release_gate"]
+
+    assert release_gate["available"] is True
+    assert release_gate["status"] == "PASS"
+    assert release_gate["timestamp"] == "20260709-145957"
+    assert release_gate["check_count"] == 2
+    assert release_gate["passed_count"] == 2
+    assert release_gate["failed_count"] == 0
+    assert release_gate["summary_path"] == "var/hri_offline_release/latest.json"
 
 
 def test_ui_locks_block_normal_hri_when_runtime_is_busy(tmp_path: Path) -> None:
@@ -1487,6 +1529,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="semantic-candidate-validation-value"' in html
     assert 'id="hri-block-reason-value"' in html
     assert 'id="gpu-summary"' in html
+    assert 'id="release-summary"' in html
     assert 'id="resources-output"' in html
     assert 'id="hri-alternatives-panel"' in html
     assert 'id="hri-alternatives-list"' in html
@@ -1508,6 +1551,9 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "runtimeSummaryLabel(state)" in js
     assert "state?.started_at" in js
     assert "recentSupervisorEventLabel" in js
+    assert "renderReleaseGateSummary" in js
+    assert "state.release_gate" in js
+    assert "release_gate" in js
     assert "Paso: ${stepSummary}" in js
     assert "asrBackendValue.dataset.tone" in js
     assert "renderSemanticReparseHint" in js

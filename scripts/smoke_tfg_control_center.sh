@@ -105,6 +105,7 @@ curl -fsS "$base_url/control" >"$log_dir/control.html"
 grep -q 'Centro de Control' "$log_dir/control.html" || fail "La UI no contiene titulo esperado."
 grep -q 'Consola de voz HRI' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
 grep -q 'Progreso del runtime' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
+grep -q 'id="release-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen del gate release."
 log "HTML /control OK"
 
 curl -fsS "$api_base/state" >"$log_dir/state_initial.json"
@@ -113,6 +114,9 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d["mode"] in {"IDLE", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB", "HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB", "SIMULATION"}
 assert "real_mode_policies" in d["commands"]
+assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v1"
+assert "status" in d["release_gate"]
+assert "summary_path" in d["release_gate"]
 assert d["ui_locks"]["can_start_simulation"] is True
 assert d["ui_locks"]["can_stop"] is False
 PY

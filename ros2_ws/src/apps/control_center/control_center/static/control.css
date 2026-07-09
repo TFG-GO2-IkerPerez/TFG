@@ -259,7 +259,7 @@ h3 {
 .ops-dashboard {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -294,6 +294,18 @@ h3 {
   color: var(--text-strong);
   font-size: 0.86rem;
   line-height: 1.2;
+}
+
+.ops-dashboard strong[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.ops-dashboard strong[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.ops-dashboard strong[data-tone="danger"] {
+  color: var(--danger-strong);
 }
 
 .connection-banner {

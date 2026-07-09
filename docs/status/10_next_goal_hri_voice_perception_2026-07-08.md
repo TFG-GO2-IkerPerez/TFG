@@ -84,6 +84,10 @@ La rama `feature/environment-discovery-hri` ya contiene:
 - El smoke `smoke_semantic_gemini_config.sh` tambien queda dentro del gate
   offline: valida fallback sin clave y peticion con JSON Schema mediante clave
   falsa, sin llamada real ni consumo de cuota.
+- El Centro de Control expone el ultimo `validate_hri_offline_release.sh` como
+  `release_gate` en `/api/control/state` y lo resume en la cabecera como
+  `Release PASS`, para que el operador sepa si el cierre offline esta verde
+  antes de arrancar simulacion o preparar robot real.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.

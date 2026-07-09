@@ -137,6 +137,9 @@ def test_graphical_control_center_smoke_forces_single_host_ros() -> None:
 def test_control_center_smoke_validates_startup_milestone_events() -> None:
     content = _read("scripts/smoke_tfg_control_center.sh")
 
+    assert 'id="release-summary"' in content
+    assert 'd["release_gate"]["schema"]' in content
+    assert "tfg.control_center.hri_offline_release.v1" in content
     assert "$api_base/resources" in content
     assert "resources.json" in content
     assert "tfg.control_center.resources.v1" in content

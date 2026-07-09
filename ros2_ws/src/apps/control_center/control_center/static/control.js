@@ -12,6 +12,7 @@ const scenarioSummary = document.getElementById("scenario-summary");
 const displaySummary = document.getElementById("display-summary");
 const rosSummary = document.getElementById("ros-summary");
 const gpuSummary = document.getElementById("gpu-summary");
+const releaseSummary = document.getElementById("release-summary");
 const processSummary = document.getElementById("process-summary");
 const refreshButton = document.getElementById("refresh-button");
 const emergencyButton = document.getElementById("emergency-button");
@@ -533,6 +534,24 @@ function renderResourcesSummary(resources) {
   gpuSummary.dataset.tone = resourcesTone(resources);
 }
 
+function renderReleaseGateSummary(releaseGate) {
+  const status = String(releaseGate?.status || "missing");
+  const count = Number(releaseGate?.check_count || 0);
+  const failed = Number(releaseGate?.failed_count || 0);
+  if (status === "PASS" && failed === 0) {
+    releaseSummary.textContent = count ? `PASS (${count})` : "PASS";
+    releaseSummary.dataset.tone = "ok";
+    return;
+  }
+  if (!releaseGate?.available) {
+    releaseSummary.textContent = "Sin gate";
+    releaseSummary.dataset.tone = "warn";
+    return;
+  }
+  releaseSummary.textContent = failed ? `${status} (${failed} fallos)` : status;
+  releaseSummary.dataset.tone = status === "FAIL" ? "danger" : "warn";
+}
+
 function recentSupervisorEventLabel(maxAgeSeconds = 180) {
   const message = String(lastSupervisorEvent?.message || "").trim();
   if (!message) {
@@ -567,6 +586,7 @@ function setConnectionStatus(online, error = null) {
     scenarioSummary.textContent = "Sin datos";
     displaySummary.textContent = "Sin API";
     gpuSummary.textContent = "-";
+    releaseSummary.textContent = "-";
     processSummary.textContent = "-";
   }
   renderUiLocks(currentState);
@@ -2047,6 +2067,7 @@ function renderState(state) {
   displaySummary.textContent = state.display?.available ? "GNOME listo" : "Sin display";
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
   renderResourcesSummary(state.resources);
+  renderReleaseGateSummary(state.release_gate);
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
   renderAsrStatus(state.gateway?.body?.asr || null);
@@ -2056,7 +2077,10 @@ function renderState(state) {
   refreshOperationalGuide();
   syncScenarioSelectorFromConfig(state);
   hostOutput.textContent = formatJson(state.host || {});
-  resourcesOutput.textContent = formatJson(state.resources || {});
+  resourcesOutput.textContent = formatJson({
+    resources: state.resources || {},
+    release_gate: state.release_gate || {},
+  });
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
   if (state.real_mode_policy) {

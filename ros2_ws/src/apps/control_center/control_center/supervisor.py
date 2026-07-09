@@ -2136,6 +2136,56 @@ class ControlCenterSupervisor:
     def resources_snapshot(self) -> dict[str, Any]:
         return collect_resource_snapshot(runner=self._runner)
 
+    def hri_offline_release_snapshot(self) -> dict[str, Any]:
+        latest_json = self.repo_root / "var" / "hri_offline_release" / "latest.json"
+        base: dict[str, Any] = {
+            "schema": "tfg.control_center.hri_offline_release.v1",
+            "available": False,
+            "status": "missing",
+            "summary_path": "var/hri_offline_release/latest.json",
+            "message": "Ejecuta ./scripts/validate_hri_offline_release.sh antes de la demo.",
+        }
+        try:
+            payload = json.loads(latest_json.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return base
+        except (OSError, json.JSONDecodeError) as exc:
+            return {
+                **base,
+                "status": "invalid",
+                "message": f"No se pudo leer el ultimo gate offline: {exc}",
+            }
+
+        checks = payload.get("checks") if isinstance(payload, dict) else None
+        check_list = checks if isinstance(checks, list) else []
+        failed_checks = [
+            str(item.get("name"))
+            for item in check_list
+            if isinstance(item, dict) and item.get("status") != "PASS"
+        ]
+        passed_checks = [
+            str(item.get("name"))
+            for item in check_list
+            if isinstance(item, dict) and item.get("status") == "PASS"
+        ]
+        status = str(payload.get("status") or "unknown")
+        return {
+            **base,
+            "available": True,
+            "status": status,
+            "timestamp": payload.get("timestamp"),
+            "scope": payload.get("scope"),
+            "check_count": len(check_list),
+            "passed_count": len(passed_checks),
+            "failed_count": len(failed_checks),
+            "failed_checks": failed_checks,
+            "message": (
+                "Gate offline HRI validado."
+                if status == "PASS" and not failed_checks
+                else "Revisar gate offline HRI antes de la demo."
+            ),
+        }
+
     def _resolve_latest_go2_pid_file(self) -> Path | None:
         latest_path = self.repo_root / "var" / "go2_lab_safe" / "latest_path.txt"
         try:
@@ -2154,6 +2204,7 @@ class ControlCenterSupervisor:
         data["runtime_action"] = self.gateway_runtime_action_state()
         data["processes"] = self.process_snapshot()
         data["resources"] = self.resources_snapshot()
+        data["release_gate"] = self.hri_offline_release_snapshot()
         data["commands"] = {
             "scenarios": SIMULATION_SCENARIOS,
             "voice_backends": sorted(VOICE_BACKENDS),
