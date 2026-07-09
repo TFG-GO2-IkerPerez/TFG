@@ -2694,6 +2694,16 @@ class ControlCenterSupervisor:
             if isinstance(state.get("semantic_interpreter"), dict)
             else {}
         )
+        release_gate = (
+            state.get("release_gate", {})
+            if isinstance(state.get("release_gate"), dict)
+            else {}
+        )
+        go2_readiness = (
+            state.get("go2_readiness", {})
+            if isinstance(state.get("go2_readiness"), dict)
+            else {}
+        )
         runtime_state = state.get("runtime_action", {}).get("state", {})
         if not isinstance(runtime_state, dict):
             runtime_state = {}
@@ -2752,6 +2762,46 @@ class ControlCenterSupervisor:
                 phase,
             ),
         ]
+        release_status = str(release_gate.get("status") or "missing")
+        release_failed = int(release_gate.get("failed_count") or 0)
+        release_checks = int(release_gate.get("check_count") or 0)
+        release_ok = (
+            bool(release_gate.get("available"))
+            and release_status == "PASS"
+            and release_failed == 0
+        )
+        release_blocked = bool(release_gate.get("available")) and (
+            release_failed > 0 or release_status == "invalid"
+        )
+        checklist.append(
+            self._guide_check(
+                "Release offline",
+                "ok" if release_ok else "block" if release_blocked else "warn",
+                f"PASS ({release_checks} checks)" if release_ok else release_status,
+            )
+        )
+        go2_status = str(go2_readiness.get("status") or "missing")
+        go2_fail = int(go2_readiness.get("fail") or 0)
+        go2_warn = int(go2_readiness.get("warn") or 0)
+        go2_ok = (
+            bool(go2_readiness.get("available"))
+            and go2_status == "PASS"
+            and go2_fail == 0
+        )
+        go2_blocked = bool(go2_readiness.get("available")) and (
+            go2_fail > 0 or go2_status == "invalid"
+        )
+        checklist.append(
+            self._guide_check(
+                "Go2 estatico",
+                "ok" if go2_ok else "block" if go2_blocked else "warn",
+                (
+                    f"{go2_status}: {go2_warn} avisos, {go2_fail} fallos"
+                    if go2_readiness.get("available")
+                    else go2_status
+                ),
+            )
+        )
         primary_action: dict[str, Any] | None = None
         stage = "runtime_ready"
         title = "Runtime estable"

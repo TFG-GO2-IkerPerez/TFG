@@ -183,6 +183,70 @@ def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> No
     )
 
 
+def test_operational_guide_includes_release_and_go2_readiness_checks(
+    tmp_path: Path,
+) -> None:
+    repo = build_repo(tmp_path)
+    release_dir = repo / "var" / "hri_offline_release"
+    release_dir.mkdir(parents=True)
+    (release_dir / "latest.json").write_text(
+        json.dumps(
+            {
+                "status": "PASS",
+                "timestamp": "20260709-145957",
+                "scope": "offline_hri_no_robot_no_ros_gui",
+                "checks": [
+                    {"name": "asr_readiness", "status": "PASS"},
+                    {"name": "gpu_watchdog", "status": "PASS"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    readiness_dir = repo / "var" / "go2_lab_safe" / "static_readiness_unit"
+    readiness_dir.mkdir(parents=True)
+    (repo / "var" / "go2_lab_safe" / "static_readiness_latest.txt").write_text(
+        str(readiness_dir) + "\n",
+        encoding="utf-8",
+    )
+    (readiness_dir / "summary.txt").write_text(
+        "\n".join(
+            [
+                "Go2 static readiness",
+                "status=WARN",
+                "pass=5",
+                "warn=24",
+                "fail=0",
+                f"logs={readiness_dir}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    checklist = {
+        item["label"]: item for item in supervisor.operational_guide()["checklist"]
+    }
+
+    assert checklist["Release offline"] == {
+        "label": "Release offline",
+        "status": "ok",
+        "detail": "PASS (2 checks)",
+    }
+    assert checklist["Go2 estatico"] == {
+        "label": "Go2 estatico",
+        "status": "warn",
+        "detail": "WARN: 24 avisos, 0 fallos",
+    }
+
+
 def test_operational_guide_discovery_without_inventory_recommends_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
