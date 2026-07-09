@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -407,6 +408,8 @@ class SemanticInterpreter:
         self._cloud_model_backoff_until: dict[str, float] = {}
         self._cloud_model_backoff_reason: dict[str, str] = {}
         self._cloud_model_last_attempt_at: dict[str, float] = {}
+        self._cloud_state_lock = threading.RLock()
+        self._cloud_request_lock = threading.Lock()
 
     def status(
         self,
@@ -494,6 +497,7 @@ class SemanticInterpreter:
                 "models": list(self.gemini_models),
                 "timeout_seconds": self.timeout_seconds,
                 "attempted": cloud_attempted,
+                "request_in_flight": self._cloud_request_lock.locked(),
                 "backoff_active": backoff_remaining > 0,
                 "backoff_remaining_seconds": round(backoff_remaining, 1),
                 "backoff_reason": str(backoff_status.get("reason") or ""),
@@ -632,6 +636,20 @@ class SemanticInterpreter:
                     cloud_attempted=False,
                 ),
             )
+        if not self._cloud_request_lock.acquire(blocking=False):
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(
+                    active_backend="rules_fallback",
+                    fallback=(
+                        "Gemini recovery already in progress; using deterministic "
+                        "rules without consuming another request."
+                    ),
+                    cloud_attempted=False,
+                    local_attempted=bool(local_error),
+                ),
+            )
         try:
             cloud_candidate = self._cloud_gemini_candidate(
                 raw_text,
@@ -677,6 +695,8 @@ class SemanticInterpreter:
                     local_attempted=bool(local_error),
                 ),
             )
+        finally:
+            self._cloud_request_lock.release()
 
     def _should_attempt_local_model(self) -> bool:
         if not is_loopback_http_endpoint(self.local_endpoint):
@@ -739,22 +759,23 @@ class SemanticInterpreter:
         )
 
     def _cloud_backoff_status(self) -> dict[str, Any]:
-        now = time.monotonic()
-        models: dict[str, dict[str, Any]] = {}
-        max_remaining = 0.0
-        reason = ""
-        for model, until in self._cloud_model_backoff_until.items():
-            remaining = max(0.0, until - now)
-            if remaining <= 0:
-                continue
-            model_reason = self._cloud_model_backoff_reason.get(model, "")
-            models[model] = {
-                "remaining_seconds": round(remaining, 1),
-                "reason": model_reason,
-            }
-            if remaining > max_remaining:
-                max_remaining = remaining
-                reason = model_reason
+        with self._cloud_state_lock:
+            now = time.monotonic()
+            models: dict[str, dict[str, Any]] = {}
+            max_remaining = 0.0
+            reason = ""
+            for model, until in self._cloud_model_backoff_until.items():
+                remaining = max(0.0, until - now)
+                if remaining <= 0:
+                    continue
+                model_reason = self._cloud_model_backoff_reason.get(model, "")
+                models[model] = {
+                    "remaining_seconds": round(remaining, 1),
+                    "reason": model_reason,
+                }
+                if remaining > max_remaining:
+                    max_remaining = remaining
+                    reason = model_reason
         return {
             "max_remaining_seconds": max_remaining,
             "reason": reason,
@@ -764,51 +785,55 @@ class SemanticInterpreter:
     def _cloud_cooldown_status(self) -> dict[str, Any]:
         if self.cloud_min_interval_seconds <= 0:
             return {"max_remaining_seconds": 0.0, "models": {}}
-        now = time.monotonic()
-        models: dict[str, dict[str, Any]] = {}
-        max_remaining = 0.0
-        for model, last_attempt_at in self._cloud_model_last_attempt_at.items():
-            remaining = max(
-                0.0,
-                self.cloud_min_interval_seconds - (now - last_attempt_at),
-            )
-            if remaining <= 0:
-                continue
-            models[model] = {
-                "remaining_seconds": round(remaining, 1),
-                "reason": "rate_limit_guard",
-            }
-            max_remaining = max(max_remaining, remaining)
+        with self._cloud_state_lock:
+            now = time.monotonic()
+            models: dict[str, dict[str, Any]] = {}
+            max_remaining = 0.0
+            for model, last_attempt_at in self._cloud_model_last_attempt_at.items():
+                remaining = max(
+                    0.0,
+                    self.cloud_min_interval_seconds - (now - last_attempt_at),
+                )
+                if remaining <= 0:
+                    continue
+                models[model] = {
+                    "remaining_seconds": round(remaining, 1),
+                    "reason": "rate_limit_guard",
+                }
+                max_remaining = max(max_remaining, remaining)
         return {
             "max_remaining_seconds": max_remaining,
             "models": models,
         }
 
     def _available_gemini_models(self) -> tuple[str, ...]:
-        now = time.monotonic()
-        models: list[str] = []
-        for model in self.gemini_models:
-            if self._cloud_model_backoff_until.get(model, 0.0) > now:
-                continue
-            if self.cloud_min_interval_seconds > 0:
-                last_attempt_at = self._cloud_model_last_attempt_at.get(model)
-                if (
-                    last_attempt_at is not None
-                    and now - last_attempt_at < self.cloud_min_interval_seconds
-                ):
+        with self._cloud_state_lock:
+            now = time.monotonic()
+            models: list[str] = []
+            for model in self.gemini_models:
+                if self._cloud_model_backoff_until.get(model, 0.0) > now:
                     continue
-            models.append(model)
-        return tuple(models)
+                if self.cloud_min_interval_seconds > 0:
+                    last_attempt_at = self._cloud_model_last_attempt_at.get(model)
+                    if (
+                        last_attempt_at is not None
+                        and now - last_attempt_at < self.cloud_min_interval_seconds
+                    ):
+                        continue
+                models.append(model)
+            return tuple(models)
 
     def _record_cloud_attempt(self, model: str) -> None:
-        self._cloud_model_last_attempt_at[model] = time.monotonic()
+        with self._cloud_state_lock:
+            self._cloud_model_last_attempt_at[model] = time.monotonic()
 
     def _record_cloud_backoff(self, model: str, reason: str) -> None:
         seconds = cloud_backoff_seconds_for_error(reason)
         if seconds <= 0:
             return
-        self._cloud_model_backoff_until[model] = time.monotonic() + seconds
-        self._cloud_model_backoff_reason[model] = cloud_error_kind(reason)
+        with self._cloud_state_lock:
+            self._cloud_model_backoff_until[model] = time.monotonic() + seconds
+            self._cloud_model_backoff_reason[model] = cloud_error_kind(reason)
 
     def _rules_candidate(self, raw_text: str, *, language: str) -> dict[str, Any]:
         command = self.parser.parse(raw_text, source="semantic_interpreter")

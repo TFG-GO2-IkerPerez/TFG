@@ -296,10 +296,13 @@ modelos con `VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`; si un modelo
 tiene timeout, limite de frecuencia o alta demanda, queda en backoff y se intenta
 el siguiente. Tambien hay un cooldown preventivo por modelo,
 `VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS`, para no gastar
-cuotas free tier bajas en rafagas de voz incierta. Si no hay clave, no hay modelo
-local disponible, no hay modelo cloud disponible, el cooldown sigue activo, hay
-error de red, JSON no valido, schema incorrecto o una accion critica sin
-evidencia local, vuelve a `rules_fallback`.
+cuotas free tier bajas en rafagas de voz incierta. Una compuerta `single-flight`
+permite una sola recuperacion cloud simultanea: las peticiones concurrentes
+vuelven inmediatamente a reglas y el estado expone `request_in_flight`, sin
+consumir otra RPM. Si no hay clave, no hay modelo local disponible, no hay modelo
+cloud disponible, el cooldown sigue activo, hay error de red, JSON no valido,
+schema incorrecto o una accion critica sin evidencia local, vuelve a
+`rules_fallback`.
 
 ### TTS
 

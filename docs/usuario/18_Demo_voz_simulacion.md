@@ -582,6 +582,11 @@ local entiende bien no llaman a Gemini. La API queda reservada para recuperar
 frases ambiguas o no entendidas; si no hay modelo online disponible, el robot
 pide aclaracion en lugar de inventar una accion.
 
+Solo se permite una recuperacion Gemini simultanea. Si llega otra frase mientras
+la primera peticion sigue en curso, el proveedor informa
+`cloud.request_in_flight=true` y responde con `rules_fallback` sin esperar ni
+gastar otra peticion de la cuota.
+
 Despues arrancar:
 
 ```bash

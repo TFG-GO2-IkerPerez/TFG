@@ -13,7 +13,10 @@ from tests.asgi_client import ASGISyncClient as TestClient
 from voice_gateway.app import ACTION_CONTRACT, create_app
 from voice_gateway.asr import FasterWhisperTranscriber, transcriber_status
 from voice_gateway.config import get_settings
-from voice_gateway.semantic_interpreter import extract_gemini_candidate_payload
+from voice_gateway.semantic_interpreter import (
+    SemanticInterpreter,
+    extract_gemini_candidate_payload,
+)
 
 
 def build_test_client(tmp_path: Path) -> TestClient:
@@ -2415,6 +2418,37 @@ def test_semantic_interpret_cloud_cooldown_protects_low_rpm_quota(
     assert "reason=rate_limit_guard" in provider["fallback"]
     assert second_payload["candidate"]["source"] == "deterministic_rules"
     assert calls == 1
+
+
+def test_semantic_interpret_cloud_single_flight_avoids_concurrent_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _unexpected_urlopen(_request: object, timeout: float) -> object:
+        raise AssertionError("Concurrent Gemini recovery must not consume a request")
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _unexpected_urlopen,
+    )
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        timeout_seconds=2.5,
+        gemini_api_key="test-key",
+        gemini_model="gemini-test",
+        gemini_models=("gemini-test",),
+        cloud_min_interval_seconds=60.0,
+    )
+
+    assert interpreter._cloud_request_lock.acquire(blocking=False)
+    try:
+        result = interpreter.interpret("haz una comprobacion rara")
+        assert result.provider["active_backend"] == "rules_fallback"
+        assert result.provider["cloud"]["attempted"] is False
+        assert result.provider["cloud"]["request_in_flight"] is True
+        assert "already in progress" in result.provider["fallback"]
+        assert result.candidate["source"] == "deterministic_rules"
+    finally:
+        interpreter._cloud_request_lock.release()
 
 
 def test_semantic_interpret_cloud_tries_next_configured_model(
