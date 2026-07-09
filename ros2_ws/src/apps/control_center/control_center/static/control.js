@@ -1281,7 +1281,20 @@ function renderSemanticInterpreterStatus(status) {
   const configured = status.configured_backend || "unknown";
   semanticBackendValue.textContent = `${formatToken(active)} (config: ${formatToken(configured)})`;
   const cloud = status.cloud && typeof status.cloud === "object" ? status.cloud : {};
+  const localModel = status.local_model && typeof status.local_model === "object" ? status.local_model : {};
   if (semanticCloudValue) {
+    const localReady = Boolean(localModel.configured && localModel.endpoint_configured && localModel.endpoint_is_loopback);
+    const localBlocked = Boolean(localModel.endpoint_configured && !localModel.endpoint_is_loopback);
+    const localName = localModel.model ? formatToken(localModel.model) : "modelo local";
+    const localFormat = localModel.format ? formatToken(localModel.format) : "formato default";
+    const localState = localModel.configured
+      ? localReady
+        ? `${localName} ${localFormat} listo`
+        : localModel.endpoint_configured
+          ? "endpoint local no loopback"
+          : "local sin endpoint"
+      : "local apagado";
+    const localAttempted = localModel.attempted ? " · intento local en ultimo parse" : "";
     const provider = formatToken(cloud.provider || "gemini");
     const models = Array.isArray(cloud.models) ? cloud.models.filter(Boolean) : [];
     const model = cloud.model ? formatToken(cloud.model) : "modelo sin fijar";
@@ -1295,9 +1308,25 @@ function renderSemanticInterpreterStatus(status) {
       ? ` · backoff ${Number.isFinite(backoffSeconds) ? Math.ceil(backoffSeconds) : "?"}s`
         + `${cloud.backoff_reason ? `: ${formatToken(cloud.backoff_reason)}` : ""}`
       : "";
-    semanticCloudValue.textContent = `${provider} ${modeState} · ${keyState} · ${model}${modelCount} · ${timeout}${attempted}${backoff}`;
-    semanticCloudValue.title = models.length ? `Modelos preparados: ${models.join(", ")}` : "";
-    semanticCloudValue.dataset.tone = cloud.backoff_active || (cloud.configured && !cloud.api_key_configured) ? "warn" : "ok";
+    semanticCloudValue.textContent = [
+      `Local ${localState}${localAttempted}`,
+      `${provider} ${modeState}`,
+      keyState,
+      `${model}${modelCount}`,
+      timeout,
+    ].concat([attempted, backoff].filter(Boolean)).join(" · ");
+    semanticCloudValue.title = [
+      localModel.first_before_cloud
+        ? "Cadena: rules -> local_model -> Gemini -> rules_fallback"
+        : "Cadena: rules -> Gemini -> rules_fallback",
+      models.length ? `Modelos preparados Gemini: ${models.join(", ")}` : "",
+    ].filter(Boolean).join(" | ");
+    semanticCloudValue.dataset.tone =
+      localBlocked
+      || (cloud.backoff_active && !localReady)
+      || (cloud.configured && !cloud.api_key_configured && !localReady)
+        ? "warn"
+        : "ok";
   }
   const contract = status.backend_contract || {};
   const supportedBackends = Array.isArray(status.supported_backends)
