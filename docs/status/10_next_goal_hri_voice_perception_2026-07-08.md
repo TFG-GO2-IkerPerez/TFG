@@ -88,6 +88,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
   `release_gate` en `/api/control/state` y lo resume en la cabecera como
   `Release PASS`, para que el operador sepa si el cierre offline esta verde
   antes de arrancar simulacion o preparar robot real.
+- Tambien expone el ultimo `go2_lab_static_readiness.sh` como `go2_readiness`
+  en `/api/control/state` y lo resume en la cabecera como `Go2 WARN/PASS`, sin
+  enviar movimiento real ni hacer probes desde la UI.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.

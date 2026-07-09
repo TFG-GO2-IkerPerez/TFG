@@ -106,6 +106,7 @@ grep -q 'Centro de Control' "$log_dir/control.html" || fail "La UI no contiene t
 grep -q 'Consola de voz HRI' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
 grep -q 'Progreso del runtime' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
 grep -q 'id="release-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen del gate release."
+grep -q 'id="go2-readiness-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen de readiness Go2."
 log "HTML /control OK"
 
 curl -fsS "$api_base/state" >"$log_dir/state_initial.json"
@@ -117,6 +118,9 @@ assert "real_mode_policies" in d["commands"]
 assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v1"
 assert "status" in d["release_gate"]
 assert "summary_path" in d["release_gate"]
+assert d["go2_readiness"]["schema"] == "tfg.control_center.go2_static_readiness.v1"
+assert "status" in d["go2_readiness"]
+assert "summary_path" in d["go2_readiness"]
 assert d["ui_locks"]["can_start_simulation"] is True
 assert d["ui_locks"]["can_stop"] is False
 PY

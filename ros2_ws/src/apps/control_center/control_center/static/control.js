@@ -13,6 +13,7 @@ const displaySummary = document.getElementById("display-summary");
 const rosSummary = document.getElementById("ros-summary");
 const gpuSummary = document.getElementById("gpu-summary");
 const releaseSummary = document.getElementById("release-summary");
+const go2ReadinessSummary = document.getElementById("go2-readiness-summary");
 const processSummary = document.getElementById("process-summary");
 const refreshButton = document.getElementById("refresh-button");
 const emergencyButton = document.getElementById("emergency-button");
@@ -552,6 +553,26 @@ function renderReleaseGateSummary(releaseGate) {
   releaseSummary.dataset.tone = status === "FAIL" ? "danger" : "warn";
 }
 
+function renderGo2ReadinessSummary(readiness) {
+  const status = String(readiness?.status || "missing");
+  if (!readiness?.available) {
+    go2ReadinessSummary.textContent = "Sin readiness";
+    go2ReadinessSummary.dataset.tone = "warn";
+    return;
+  }
+  const fail = Number(readiness?.fail || 0);
+  const warn = Number(readiness?.warn || 0);
+  if (status === "PASS" && fail === 0 && warn === 0) {
+    go2ReadinessSummary.textContent = "PASS";
+    go2ReadinessSummary.dataset.tone = "ok";
+    return;
+  }
+  go2ReadinessSummary.textContent = fail
+    ? `${status} (${fail} fallos)`
+    : `${status} (${warn} avisos)`;
+  go2ReadinessSummary.dataset.tone = fail ? "danger" : "warn";
+}
+
 function recentSupervisorEventLabel(maxAgeSeconds = 180) {
   const message = String(lastSupervisorEvent?.message || "").trim();
   if (!message) {
@@ -587,6 +608,7 @@ function setConnectionStatus(online, error = null) {
     displaySummary.textContent = "Sin API";
     gpuSummary.textContent = "-";
     releaseSummary.textContent = "-";
+    go2ReadinessSummary.textContent = "-";
     processSummary.textContent = "-";
   }
   renderUiLocks(currentState);
@@ -2068,6 +2090,7 @@ function renderState(state) {
   rosSummary.textContent = `Dominio ${state.runtime_config?.ros_domain_id || "42"}`;
   renderResourcesSummary(state.resources);
   renderReleaseGateSummary(state.release_gate);
+  renderGo2ReadinessSummary(state.go2_readiness);
   processSummary.textContent = `${countActiveProcesses(state.processes)} activos`;
   renderDisplayAvailability(state);
   renderAsrStatus(state.gateway?.body?.asr || null);
@@ -2080,6 +2103,7 @@ function renderState(state) {
   resourcesOutput.textContent = formatJson({
     resources: state.resources || {},
     release_gate: state.release_gate || {},
+    go2_readiness: state.go2_readiness || {},
   });
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});

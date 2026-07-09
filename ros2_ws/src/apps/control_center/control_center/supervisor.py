@@ -2186,6 +2186,96 @@ class ControlCenterSupervisor:
             ),
         }
 
+    def go2_static_readiness_snapshot(self) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "schema": "tfg.control_center.go2_static_readiness.v1",
+            "available": False,
+            "status": "missing",
+            "summary_path": "var/go2_lab_safe/static_readiness_latest.txt",
+            "message": "Ejecuta el readiness Go2 estatico antes de preparar robot real.",
+        }
+        pointer = (
+            self.repo_root / "var" / "go2_lab_safe" / "static_readiness_latest.txt"
+        )
+        try:
+            raw_target = pointer.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return base
+        except OSError as exc:
+            return {
+                **base,
+                "status": "invalid",
+                "message": f"No se pudo leer el puntero de readiness Go2: {exc}",
+            }
+        if not raw_target:
+            return base
+        candidate = Path(raw_target)
+        if not candidate.is_absolute():
+            candidate = self.repo_root / candidate
+        allowed_root = (self.repo_root / "var" / "go2_lab_safe").resolve(strict=False)
+        resolved = candidate.resolve(strict=False)
+        try:
+            relative_dir = resolved.relative_to(allowed_root)
+        except ValueError:
+            return {
+                **base,
+                "status": "invalid",
+                "message": "El puntero de readiness Go2 apunta fuera de var/go2_lab_safe.",
+            }
+        if not resolved.name.startswith("static_readiness_"):
+            return {
+                **base,
+                "status": "invalid",
+                "message": "El puntero de readiness Go2 no apunta a static_readiness_*.",
+            }
+        summary_file = resolved / "summary.txt"
+        try:
+            summary_lines = summary_file.read_text(encoding="utf-8").splitlines()
+        except OSError as exc:
+            return {
+                **base,
+                "status": "invalid",
+                "message": f"No se pudo leer summary.txt de readiness Go2: {exc}",
+            }
+        summary: dict[str, Any] = {}
+        for line in summary_lines:
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip()
+            if key in {"pass", "warn", "fail"} and value.isdigit():
+                summary[key] = int(value)
+            else:
+                summary[key] = value
+        status = str(summary.get("status") or "unknown")
+        fail_count = int(summary.get("fail") or 0)
+        warn_count = int(summary.get("warn") or 0)
+        return {
+            **base,
+            "available": True,
+            "status": status,
+            "summary_path": str(
+                Path("var") / "go2_lab_safe" / relative_dir / "summary.txt"
+            ),
+            "interface": summary.get("interface"),
+            "ros_domain_id": summary.get("ros_domain_id"),
+            "rmw": summary.get("rmw"),
+            "ros_localhost_only": summary.get("ros_localhost_only"),
+            "pass": int(summary.get("pass") or 0),
+            "warn": warn_count,
+            "fail": fail_count,
+            "message": (
+                "Go2 static readiness sin fallos."
+                if status == "PASS" and fail_count == 0
+                else (
+                    "Go2 readiness con advertencias; revisar antes de robot real."
+                    if fail_count == 0
+                    else "Go2 readiness tiene fallos; no preparar robot real."
+                )
+            ),
+        }
+
     def _resolve_latest_go2_pid_file(self) -> Path | None:
         latest_path = self.repo_root / "var" / "go2_lab_safe" / "latest_path.txt"
         try:
@@ -2205,6 +2295,7 @@ class ControlCenterSupervisor:
         data["processes"] = self.process_snapshot()
         data["resources"] = self.resources_snapshot()
         data["release_gate"] = self.hri_offline_release_snapshot()
+        data["go2_readiness"] = self.go2_static_readiness_snapshot()
         data["commands"] = {
             "scenarios": SIMULATION_SCENARIOS,
             "voice_backends": sorted(VOICE_BACKENDS),

@@ -1441,6 +1441,11 @@ def test_state_exposes_resource_snapshot(tmp_path: Path) -> None:
     )
     assert state["release_gate"]["available"] is False
     assert state["release_gate"]["status"] == "missing"
+    assert state["go2_readiness"]["schema"] == (
+        "tfg.control_center.go2_static_readiness.v1"
+    )
+    assert state["go2_readiness"]["available"] is False
+    assert state["go2_readiness"]["status"] == "missing"
 
 
 def test_state_exposes_latest_hri_offline_release_gate(tmp_path: Path) -> None:
@@ -1478,6 +1483,55 @@ def test_state_exposes_latest_hri_offline_release_gate(tmp_path: Path) -> None:
     assert release_gate["passed_count"] == 2
     assert release_gate["failed_count"] == 0
     assert release_gate["summary_path"] == "var/hri_offline_release/latest.json"
+
+
+def test_state_exposes_latest_go2_static_readiness(tmp_path: Path) -> None:
+    repo = build_repo(tmp_path)
+    readiness_dir = repo / "var" / "go2_lab_safe" / "static_readiness_unit"
+    readiness_dir.mkdir(parents=True)
+    (repo / "var" / "go2_lab_safe" / "static_readiness_latest.txt").write_text(
+        str(readiness_dir) + "\n",
+        encoding="utf-8",
+    )
+    (readiness_dir / "summary.txt").write_text(
+        "\n".join(
+            [
+                "Go2 static readiness",
+                "status=WARN",
+                "interface=enp2s0",
+                "ros_domain_id=0",
+                "rmw=rmw_cyclonedds_cpp",
+                "ros_localhost_only=unset",
+                "pass=5",
+                "warn=24",
+                "fail=0",
+                f"logs={readiness_dir}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    readiness = supervisor.state()["go2_readiness"]
+
+    assert readiness["available"] is True
+    assert readiness["status"] == "WARN"
+    assert readiness["interface"] == "enp2s0"
+    assert readiness["ros_domain_id"] == "0"
+    assert readiness["rmw"] == "rmw_cyclonedds_cpp"
+    assert readiness["pass"] == 5
+    assert readiness["warn"] == 24
+    assert readiness["fail"] == 0
+    assert readiness["summary_path"] == (
+        "var/go2_lab_safe/static_readiness_unit/summary.txt"
+    )
 
 
 def test_ui_locks_block_normal_hri_when_runtime_is_busy(tmp_path: Path) -> None:
@@ -1530,6 +1584,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="hri-block-reason-value"' in html
     assert 'id="gpu-summary"' in html
     assert 'id="release-summary"' in html
+    assert 'id="go2-readiness-summary"' in html
     assert 'id="resources-output"' in html
     assert 'id="hri-alternatives-panel"' in html
     assert 'id="hri-alternatives-list"' in html
@@ -1552,8 +1607,11 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "state?.started_at" in js
     assert "recentSupervisorEventLabel" in js
     assert "renderReleaseGateSummary" in js
+    assert "renderGo2ReadinessSummary" in js
     assert "state.release_gate" in js
+    assert "state.go2_readiness" in js
     assert "release_gate" in js
+    assert "go2_readiness" in js
     assert "Paso: ${stepSummary}" in js
     assert "asrBackendValue.dataset.tone" in js
     assert "renderSemanticReparseHint" in js
