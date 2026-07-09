@@ -72,6 +72,9 @@ La rama `feature/environment-discovery-hri` ya contiene:
   acepta endpoints `127.0.0.1`, `localhost` o `::1` en formatos `openai_chat`,
   `ollama_chat` o `llama_completion`; no arranca, descarga ni llama endpoints
   externos como backend local.
+- `smoke_semantic_local_model_config.sh` valida esa cadena sin red ni modelo
+  real: servidor falso loopback, frase clara resuelta por `rules`, frase ambigua
+  recuperada por `local_model`, Gemini no intentado y endpoint externo bloqueado.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
@@ -183,6 +186,7 @@ git diff --check
 .venv/bin/python -m pytest -q --maxfail=1 tests/test_voice_gateway_api.py tests/test_control_center.py
 ./scripts/validate_hri_offline_release.sh
 ./scripts/smoke_asr_readiness.sh
+./scripts/smoke_semantic_local_model_config.sh
 ./scripts/smoke_tfg_control_center.sh
 ./scripts/smoke_perception_inventory.sh
 ./scripts/smoke_gpu_watchdog.sh

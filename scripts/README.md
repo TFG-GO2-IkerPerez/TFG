@@ -25,6 +25,7 @@ Usar estos como comandos estables:
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
+- `smoke_semantic_local_model_config.sh`: gate sin red del backend `local_model`; levanta un servidor falso en `127.0.0.1` y valida `rules -> local_model -> rules_fallback` sin Gemini ni ROS.
 - `smoke_semantic_gemini_config.sh`: gate sin red del backend opcional Gemini; valida fallback sin `GEMINI_API_KEY` y request con JSON Schema usando clave falsa.
 - `smoke_perception_inventory.sh`: gate offline del inventario perceptivo; valida contratos y endpoints `/api/perception/inventory` + `/api/environment` con LiDAR/fusion como objetivo movible y vision 2D como solo observacion.
 - `smoke_asr_readiness.sh`: gate offline del ASR; valida `/api/asr/status`, que `mock` esta listo y que `faster-whisper` no local queda bloqueado por defecto para evitar descargas/cache en runtime.
@@ -61,6 +62,7 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 
 ```bash
 ./scripts/smoke_semantic_interpreter_contract.sh
+./scripts/smoke_semantic_local_model_config.sh
 ./scripts/smoke_semantic_gemini_config.sh
 ./scripts/smoke_asr_readiness.sh
 ./scripts/smoke_perception_inventory.sh
@@ -150,6 +152,12 @@ bloquea y se usa `rules_fallback`. La cadena efectiva queda:
 
 ```text
 rules -> local_model -> Gemini -> rules_fallback
+```
+
+Para validar esa cadena sin arrancar un modelo real ni gastar red:
+
+```bash
+./scripts/smoke_semantic_local_model_config.sh
 ```
 
 Si un modelo cae en `429`, `503` o timeout, queda en backoff y se prueba el

@@ -486,6 +486,9 @@ def test_state_exposes_semantic_benchmark_as_technical_test(tmp_path: Path) -> N
     gemini_smoke = tests["smoke_semantic_gemini_config"]
     assert gemini_smoke["label"] == "Smoke Gemini semantico"
     assert gemini_smoke["timeout"] == 60
+    local_model_smoke = tests["smoke_semantic_local_model_config"]
+    assert local_model_smoke["label"] == "Smoke modelo local semantico"
+    assert local_model_smoke["timeout"] == 60
     go2_static_readiness = tests["go2_static_readiness"]
     assert go2_static_readiness["label"] == "Readiness Go2 estatico"
     assert go2_static_readiness["timeout"] == 120
@@ -802,6 +805,30 @@ def test_semantic_gemini_smoke_is_allowlisted_from_control_center(
     assert result["status"] == "PASS"
     assert result["test"] == "smoke_semantic_gemini_config"
     assert seen == [["bash", "scripts/smoke_semantic_gemini_config.sh"]]
+
+
+def test_semantic_local_model_smoke_is_allowlisted_from_control_center(
+    tmp_path: Path,
+) -> None:
+    seen: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("smoke_semantic_local_model_config")
+
+    assert result["status"] == "PASS"
+    assert result["test"] == "smoke_semantic_local_model_config"
+    assert seen == [["bash", "scripts/smoke_semantic_local_model_config.sh"]]
 
 
 def test_go2_static_readiness_is_allowlisted_from_control_center(

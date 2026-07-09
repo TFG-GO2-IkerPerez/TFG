@@ -332,6 +332,11 @@ TECHNICAL_TESTS = {
         "command": ["bash", "scripts/smoke_semantic_gemini_config.sh"],
         "timeout": 60,
     },
+    "smoke_semantic_local_model_config": {
+        "label": "Smoke modelo local semantico",
+        "command": ["bash", "scripts/smoke_semantic_local_model_config.sh"],
+        "timeout": 60,
+    },
     "smoke_hri_utterance_eval": {
         "label": "Evaluacion frases HRI",
         "command": [
