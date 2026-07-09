@@ -269,8 +269,12 @@ run_external_check "git_diff_check" "$external_step_timeout_s" git diff --check
 run_external_check "pytest_fast_offline" "$pytest_timeout_s" \
   env PYTHONUNBUFFERED=1 VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0 \
   "$python_bin" -m pytest -ra -vv --maxfail=1 --durations=20 "${pytest_targets[@]}"
+run_external_check "asr_readiness" "$external_step_timeout_s" \
+  "$repo_root/scripts/smoke_asr_readiness.sh"
 run_external_check "semantic_local_model" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_semantic_local_model_config.sh"
+run_external_check "gpu_watchdog" "$external_step_timeout_s" \
+  "$repo_root/scripts/smoke_gpu_watchdog.sh"
 run_external_check "perception_inventory_audit" "$external_step_timeout_s" \
   "$repo_root/scripts/audit_perception_inventory_contract.sh" \
     --generate-lab-discovery \

@@ -82,11 +82,15 @@ def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
     assert "no se combina con --start-simulation" in content
 
 
-def test_hri_offline_release_includes_local_semantic_model_gate() -> None:
+def test_hri_offline_release_includes_hri_resource_gates() -> None:
     content = _read("scripts/validate_hri_offline_release.sh")
 
+    assert 'run_external_check "asr_readiness"' in content
+    assert "smoke_asr_readiness.sh" in content
     assert 'run_external_check "semantic_local_model"' in content
     assert "smoke_semantic_local_model_config.sh" in content
+    assert 'run_external_check "gpu_watchdog"' in content
+    assert "smoke_gpu_watchdog.sh" in content
 
 
 def test_v2_desktop_installer_exposes_semantic_benchmark() -> None:
