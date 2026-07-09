@@ -30,6 +30,10 @@ class GatewaySettings:
     semantic_interpreter_gemini_models: tuple[str, ...]
     semantic_interpreter_gemini_endpoint: str
     semantic_interpreter_cloud_min_interval_seconds: float
+    semantic_interpreter_local_endpoint: str
+    semantic_interpreter_local_model: str
+    semantic_interpreter_local_format: str
+    semantic_interpreter_local_first_before_cloud: bool
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
     semantic_interpreter_recovery_min_confidence: float
@@ -156,6 +160,22 @@ def get_settings() -> GatewaySettings:
             minimum=0.0,
             maximum=120.0,
         ),
+        semantic_interpreter_local_endpoint=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT",
+            "",
+        ).strip(),
+        semantic_interpreter_local_model=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL",
+            "semantic-local",
+        ).strip(),
+        semantic_interpreter_local_format=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT",
+            "openai_chat",
+        ).strip(),
+        semantic_interpreter_local_first_before_cloud=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD", "1"
+        ).lower()
+        in {"1", "true", "yes"},
         semantic_interpreter_attach_dialogue=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE", "1"
         ).lower()

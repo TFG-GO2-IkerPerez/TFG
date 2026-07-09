@@ -6,6 +6,7 @@ import re
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -27,6 +28,9 @@ DEFAULT_GEMINI_GENERATE_CONTENT_BASE = (
     "https://generativelanguage.googleapis.com/v1beta/models"
 )
 CLOUD_BACKENDS = {"api_model", "cloud_gemini"}
+LOCAL_MODEL_FORMATS = {"openai_chat", "ollama_chat", "llama_completion"}
+DEFAULT_LOCAL_MODEL_FORMAT = "openai_chat"
+DEFAULT_LOCAL_MODEL_NAME = "semantic-local"
 CRITICAL_ACTIONS = {"stop", "cancel", "emergency_abort_to_safe_zone"}
 CRITICAL_TEXT_HINTS = (
     "aborta",
@@ -377,6 +381,10 @@ class SemanticInterpreter:
         gemini_models: tuple[str, ...] = (),
         gemini_endpoint: str = DEFAULT_GEMINI_ENDPOINT,
         cloud_min_interval_seconds: float = 12.0,
+        local_endpoint: str = "",
+        local_model: str = DEFAULT_LOCAL_MODEL_NAME,
+        local_format: str = DEFAULT_LOCAL_MODEL_FORMAT,
+        local_first_before_cloud: bool = True,
     ) -> None:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
@@ -392,6 +400,10 @@ class SemanticInterpreter:
         self.cloud_min_interval_seconds = max(
             0.0, float(cloud_min_interval_seconds or 0.0)
         )
+        self.local_endpoint = str(local_endpoint or "").strip()
+        self.local_model = str(local_model or DEFAULT_LOCAL_MODEL_NAME).strip()
+        self.local_format = normalize_local_model_format(local_format)
+        self.local_first_before_cloud = bool(local_first_before_cloud)
         self._cloud_model_backoff_until: dict[str, float] = {}
         self._cloud_model_backoff_reason: dict[str, str] = {}
         self._cloud_model_last_attempt_at: dict[str, float] = {}
@@ -402,9 +414,13 @@ class SemanticInterpreter:
         active_backend: str | None = None,
         fallback: str | None = None,
         cloud_attempted: bool = False,
+        local_attempted: bool = False,
     ) -> dict[str, Any]:
         backend = self.configured_backend
         cloud_ready = backend in CLOUD_BACKENDS and bool(self.gemini_api_key)
+        local_endpoint_configured = bool(self.local_endpoint)
+        local_endpoint_is_loopback = is_loopback_http_endpoint(self.local_endpoint)
+        local_ready = local_endpoint_configured and local_endpoint_is_loopback
         backoff_status = self._cloud_backoff_status()
         backoff_remaining = float(backoff_status.get("max_remaining_seconds", 0.0))
         cooldown_status = self._cloud_cooldown_status()
@@ -413,12 +429,39 @@ class SemanticInterpreter:
         if resolved_active_backend is None:
             if backend == "rules":
                 resolved_active_backend = "rules"
+            elif local_ready and (
+                backend == "local_model"
+                or (backend in CLOUD_BACKENDS and self.local_first_before_cloud)
+            ):
+                resolved_active_backend = "local_model"
             elif cloud_ready:
                 resolved_active_backend = "cloud_gemini"
             else:
                 resolved_active_backend = "rules_fallback"
         fallback_reason = fallback
-        if fallback_reason is None and backend != "rules" and not cloud_ready:
+        if (
+            fallback_reason is None
+            and backend == "local_model"
+            and not local_endpoint_configured
+        ):
+            fallback_reason = "Local semantic model endpoint not configured; using deterministic rules."
+        elif (
+            fallback_reason is None
+            and backend == "local_model"
+            and not local_endpoint_is_loopback
+        ):
+            fallback_reason = "Local semantic model endpoint must be loopback; using deterministic rules."
+        elif (
+            fallback_reason is None
+            and backend != "rules"
+            and not cloud_ready
+            and not (backend == "local_model" and local_ready)
+            and not (
+                backend in CLOUD_BACKENDS
+                and local_ready
+                and self.local_first_before_cloud
+            )
+        ):
             fallback_reason = (
                 "Optional model backend unavailable; using deterministic rules."
             )
@@ -432,6 +475,17 @@ class SemanticInterpreter:
             "may_call_task_manager": False,
             "backend_contract": BACKEND_CONTRACT,
             "fallback": fallback_reason,
+            "local_model": {
+                "provider": "local_http",
+                "configured": backend == "local_model" or local_endpoint_configured,
+                "endpoint_configured": local_endpoint_configured,
+                "endpoint_is_loopback": local_endpoint_is_loopback,
+                "model": self.local_model,
+                "format": self.local_format,
+                "attempted": local_attempted,
+                "first_before_cloud": self.local_first_before_cloud,
+                "timeout_seconds": self.timeout_seconds,
+            },
             "cloud": {
                 "provider": "gemini",
                 "configured": backend in CLOUD_BACKENDS,
@@ -461,7 +515,7 @@ class SemanticInterpreter:
         raw_text = str(text or "").strip()
         candidate = self._rules_candidate(raw_text, language=language)
         validation = validate_candidate_contract(candidate, schema or {})
-        if self.configured_backend not in CLOUD_BACKENDS:
+        if self.configured_backend == "rules":
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
@@ -473,13 +527,80 @@ class SemanticInterpreter:
                 validation=validation,
                 provider=self.status(active_backend="rules", cloud_attempted=False),
             )
-        if not self.gemini_api_key:
+
+        local_error = ""
+        if self._should_attempt_local_model():
+            try:
+                local_candidate = self._local_model_candidate(
+                    raw_text,
+                    language=language,
+                    schema=schema or {},
+                    rules_candidate=candidate,
+                )
+                local_validation = validate_candidate_contract(
+                    local_candidate, schema or {}
+                )
+                policy_errors = cloud_candidate_policy_errors(
+                    local_candidate,
+                    rules_candidate=candidate,
+                    raw_text=raw_text,
+                )
+                if policy_errors:
+                    raise LocalSemanticInterpreterError(
+                        "local_candidate_rejected:" + ",".join(policy_errors)
+                    )
+                if local_validation.get("schema_status") != "ok":
+                    raise LocalSemanticInterpreterError(
+                        "local_candidate_schema_error:"
+                        + ",".join(local_validation.get("errors") or [])
+                    )
+                return SemanticInterpretationResult(
+                    candidate=local_candidate,
+                    validation=local_validation,
+                    provider=self.status(
+                        active_backend="local_model",
+                        fallback=None,
+                        local_attempted=True,
+                    ),
+                )
+            except LocalSemanticInterpreterError as exc:
+                local_error = str(exc)
+
+        if self.configured_backend == "local_model":
+            fallback = local_error
+            if not fallback:
+                fallback = self.status().get("fallback") or (
+                    "Local semantic model unavailable; using deterministic rules."
+                )
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
                 provider=self.status(
                     active_backend="rules_fallback",
-                    fallback="GEMINI_API_KEY not configured; using deterministic rules.",
+                    fallback=fallback,
+                    local_attempted=bool(local_error),
+                ),
+            )
+        if self.configured_backend not in CLOUD_BACKENDS:
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(
+                    active_backend="rules_fallback",
+                    fallback="Optional model backend unavailable; using deterministic rules.",
+                ),
+            )
+        if not self.gemini_api_key:
+            fallback = "GEMINI_API_KEY not configured; using deterministic rules."
+            if local_error:
+                fallback = f"{local_error}; {fallback}"
+            return SemanticInterpretationResult(
+                candidate=candidate,
+                validation=validation,
+                provider=self.status(
+                    active_backend="rules_fallback",
+                    fallback=fallback,
+                    local_attempted=bool(local_error),
                 ),
             )
         available_models = self._available_gemini_models()
@@ -553,8 +674,69 @@ class SemanticInterpreter:
                     active_backend="rules_fallback",
                     fallback=str(exc),
                     cloud_attempted=True,
+                    local_attempted=bool(local_error),
                 ),
             )
+
+    def _should_attempt_local_model(self) -> bool:
+        if not is_loopback_http_endpoint(self.local_endpoint):
+            return False
+        if self.configured_backend == "local_model":
+            return True
+        return bool(
+            self.local_first_before_cloud and self.configured_backend in CLOUD_BACKENDS
+        )
+
+    def _local_model_candidate(
+        self,
+        raw_text: str,
+        *,
+        language: str,
+        schema: dict[str, Any],
+        rules_candidate: dict[str, Any],
+    ) -> dict[str, Any]:
+        prompt = build_cloud_semantic_prompt(
+            raw_text,
+            language=language,
+            rules_candidate=rules_candidate,
+        )
+        request_body = build_local_model_request_body(
+            self.local_format,
+            model=self.local_model,
+            prompt=prompt,
+            schema=schema_for_gemini(schema),
+        )
+        request = urllib.request.Request(
+            self.local_endpoint,
+            data=json.dumps(request_body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(
+                request, timeout=self.timeout_seconds
+            ) as response:
+                response_body = response.read().decode("utf-8")
+        except (OSError, urllib.error.URLError) as exc:
+            raise LocalSemanticInterpreterError(
+                f"local_model_request_failed:{exc}"
+            ) from exc
+        try:
+            payload = json.loads(response_body)
+            candidate_payload = extract_local_model_candidate_payload(payload)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise LocalSemanticInterpreterError(
+                "local_model_response_invalid_json"
+            ) from exc
+        if not isinstance(candidate_payload, dict):
+            raise LocalSemanticInterpreterError("local_model_response_not_object")
+        return normalize_cloud_candidate(
+            candidate_payload,
+            raw_text=raw_text,
+            language=language,
+            rules_candidate=rules_candidate,
+            source="local_model",
+        )
 
     def _cloud_backoff_status(self) -> dict[str, Any]:
         now = time.monotonic()
@@ -965,6 +1147,10 @@ class CloudSemanticInterpreterError(RuntimeError):
     pass
 
 
+class LocalSemanticInterpreterError(RuntimeError):
+    pass
+
+
 def cloud_error_kind(reason: str) -> str:
     lowered = str(reason or "").lower()
     if (
@@ -1033,6 +1219,21 @@ def normalize_backend(value: str) -> str:
     return "rules"
 
 
+def normalize_local_model_format(value: str) -> str:
+    normalized = str(value or "").strip().lower()
+    return (
+        normalized if normalized in LOCAL_MODEL_FORMATS else DEFAULT_LOCAL_MODEL_FORMAT
+    )
+
+
+def is_loopback_http_endpoint(endpoint: str) -> bool:
+    parsed = urllib.parse.urlparse(str(endpoint or "").strip())
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    hostname = (parsed.hostname or "").lower()
+    return hostname in {"127.0.0.1", "localhost", "::1"}
+
+
 def build_cloud_semantic_prompt(
     raw_text: str,
     *,
@@ -1062,6 +1263,49 @@ def compact_rules_candidate_for_cloud(candidate: dict[str, Any]) -> dict[str, An
         "ambiguity": candidate.get("ambiguity"),
         "candidate_status": candidate.get("candidate_status"),
         "clarification_question": candidate.get("clarification_question"),
+    }
+
+
+def build_local_model_request_body(
+    local_format: str,
+    *,
+    model: str,
+    prompt: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    normalized_format = normalize_local_model_format(local_format)
+    system = (
+        "Devuelve exclusivamente un objeto JSON valido para el contrato "
+        "semantic_interpreter_candidate. No ejecutes, no llames herramientas, "
+        "no publiques ROS."
+    )
+    if normalized_format == "ollama_chat":
+        return {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+            "format": schema or "json",
+            "options": {"temperature": 0},
+        }
+    if normalized_format == "llama_completion":
+        return {
+            "prompt": f"{system}\n\n{prompt}\n\nJSON:",
+            "temperature": 0,
+            "stream": False,
+            "n_predict": 512,
+        }
+    return {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0,
+        "stream": False,
+        "response_format": {"type": "json_object"},
     }
 
 
@@ -1286,6 +1530,43 @@ def extract_gemini_candidate_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return json.loads(extract_gemini_output_text(payload))
 
 
+def extract_local_model_candidate_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    candidate = _extract_candidate_from_nested_payload(payload)
+    if candidate is not None:
+        return candidate
+    choices = payload.get("choices")
+    if isinstance(choices, list):
+        for choice in choices:
+            text = _extract_text_from_nested_payload(choice)
+            if text:
+                return parse_json_object_text(text)
+    message = payload.get("message")
+    if isinstance(message, dict):
+        text = _extract_text_from_nested_payload(message)
+        if text:
+            return parse_json_object_text(text)
+    response = payload.get("response")
+    if isinstance(response, str) and response.strip():
+        return parse_json_object_text(response)
+    return parse_json_object_text(extract_gemini_output_text(payload))
+
+
+def parse_json_object_text(text: str) -> dict[str, Any]:
+    cleaned = str(text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?", "", cleaned.strip(), flags=re.IGNORECASE)
+        cleaned = re.sub(r"```$", "", cleaned.strip()).strip()
+    if not cleaned.startswith("{"):
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start >= 0 and end > start:
+            cleaned = cleaned[start : end + 1]
+    payload = json.loads(cleaned)
+    if not isinstance(payload, dict):
+        raise ValueError("local model output is not a JSON object")
+    return payload
+
+
 def extract_gemini_output_text(payload: dict[str, Any]) -> str:
     for key in ("output_text", "text"):
         value = payload.get(key)
@@ -1339,6 +1620,8 @@ def _extract_text_from_nested_payload(payload: Any) -> str | None:
         if isinstance(value, str) and value.strip():
             return value.strip()
     content = payload.get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
     if isinstance(content, dict):
         parts = content.get("parts")
         if isinstance(parts, list):
@@ -1346,6 +1629,11 @@ def _extract_text_from_nested_payload(payload: Any) -> str | None:
                 text = _extract_text_from_nested_payload(part)
                 if text:
                     return text
+    message = payload.get("message")
+    if isinstance(message, dict):
+        text = _extract_text_from_nested_payload(message)
+        if text:
+            return text
     parts = payload.get("parts")
     if isinstance(parts, list):
         for part in parts:
@@ -1361,6 +1649,7 @@ def normalize_cloud_candidate(
     raw_text: str,
     language: str,
     rules_candidate: dict[str, Any],
+    source: str = "api_model",
 ) -> dict[str, Any]:
     requested_action = str(candidate.get("requested_action") or "none").strip()
     candidate_status = str(candidate.get("candidate_status") or "").strip()
@@ -1414,12 +1703,12 @@ def normalize_cloud_candidate(
             or rules_candidate.get("requested_action")
             or "unknown"
         ),
-        candidate_action=f"api_model:{requested_action}",
+        candidate_action=f"{source}:{requested_action}",
     )
     return {
         "version": VERSION,
         "router": ROUTER,
-        "source": "api_model",
+        "source": source,
         "raw_text": raw_text,
         "language": normalize_language(language),
         "intent": intent,

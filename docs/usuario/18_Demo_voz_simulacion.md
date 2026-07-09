@@ -546,6 +546,20 @@ la clave en `.env.example`, en documentacion ni en comandos que vayan a logs.
 `.env` esta ignorado por Git y es el unico sitio previsto para el token API
 local.
 
+Si quieres reservar Gemini para casos realmente dificiles, puedes poner delante
+un modelo local ya arrancado fuera del runtime del robot:
+
+```bash
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:8080/v1/chat/completions
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=semantic-local
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=openai_chat
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1
+```
+
+El endpoint local debe ser `127.0.0.1`, `localhost` o `::1`. El Centro de
+Control no arranca ni descarga modelos durante una orden: si el modelo local no
+esta listo o no responde, vuelve a reglas y, si procede, a Gemini.
+
 Con `TFG_SEMANTIC_BACKEND=cloud`, Gemini sigue siendo recuperacion `rules-first`:
 solo se llama si las reglas locales dejan la frase en `unknown`, ambigua o con
 baja confianza. El intervalo de 12 segundos protege cuotas bajas como 5 RPM; si

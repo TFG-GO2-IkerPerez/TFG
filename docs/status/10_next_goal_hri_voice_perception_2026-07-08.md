@@ -67,6 +67,11 @@ La rama `feature/environment-discovery-hri` ya contiene:
   `VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`. Si un modelo devuelve
   `429`, `503` o timeout, queda en backoff y el siguiente modelo configurado se
   intenta antes de caer a `rules_fallback`.
+- Se puede poner delante un `local_model` prearrancado en loopback para reservar
+  Gemini como recuperacion final cuando el limite de RPM sea bajo. El gateway
+  acepta endpoints `127.0.0.1`, `localhost` o `::1` en formatos `openai_chat`,
+  `ollama_chat` o `llama_completion`; no arranca, descarga ni llama endpoints
+  externos como backend local.
 - El Centro de Control carga `~/TFG/TFG/.env` si existe. Para Gemini opcional,
   copiar `.env.example` a `.env`, poner `TFG_SEMANTIC_BACKEND=cloud` y definir
   `GEMINI_API_KEY`. Ese fichero esta ignorado por Git.
@@ -156,6 +161,11 @@ exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
 - Consolidar `/api/perception/inventory` como fuente de UI.
 - Seguir bloqueando movimiento hacia objetos visual-only en hardware.
 - Medir candidatos de vision por evidencia local: YOLO26, YOLO-World, D-FINE u otros.
+- Evaluar Roboflow Supervision como adaptador ligero de postprocesado 2D
+  (`sv.Detections`, ByteTrack/BoT-SORT, anotadores y zonas de imagen) si reduce
+  codigo especifico de modelo. No convertirlo en dependencia obligatoria hasta
+  medir latencia, CPU/RAM, estabilidad de IDs y compatibilidad con el contrato
+  `/api/perception/inventory`.
 - No sustituir el runtime por un modelo nuevo sin benchmark reproducible.
 
 ### 5. Cloud Semantico Opcional

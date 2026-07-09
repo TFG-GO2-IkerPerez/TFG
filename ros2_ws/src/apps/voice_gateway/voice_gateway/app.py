@@ -2744,6 +2744,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         cloud_min_interval_seconds=(
             resolved_settings.semantic_interpreter_cloud_min_interval_seconds
         ),
+        local_endpoint=resolved_settings.semantic_interpreter_local_endpoint,
+        local_model=resolved_settings.semantic_interpreter_local_model,
+        local_format=resolved_settings.semantic_interpreter_local_format,
+        local_first_before_cloud=(
+            resolved_settings.semantic_interpreter_local_first_before_cloud
+        ),
     )
 
     def _ledger_runtime_hook(state: dict[str, object]) -> None:

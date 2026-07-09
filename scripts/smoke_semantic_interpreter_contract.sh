@@ -125,11 +125,11 @@ if candidate["intent"] != "unknown" or candidate["candidate_status"] != "needs_c
 
 fallback = build_client("local_model").post(
     "/api/semantic-interpret",
-    json={"text": "robot estado"},
+    json={"text": "ve con la cosa naranja"},
 ).json()
 if fallback["provider"]["active_backend"] != "rules_fallback":
     fail(f"backend opcional no cae a rules: {fallback['provider']}")
-assert_valid(fallback, intent="report_status", action="report")
+assert_valid(fallback, intent="unknown", action="none")
 
 print("[PASS] semantic_interpreter contrato rules/fallback validado sin ejecucion ROS")
 PY

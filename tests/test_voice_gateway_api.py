@@ -1768,16 +1768,212 @@ def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "robot estado"},
+        json={"text": "ve con la cosa naranja"},
     )
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["provider"]["configured_backend"] == "local_model"
     assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert payload["provider"]["local_model"]["endpoint_configured"] is False
+    assert payload["provider"]["local_model"]["attempted"] is False
     assert payload["provider"]["backend_contract"]["fallback_required"] is True
-    assert payload["candidate"]["intent"] == "report_status"
+    assert payload["candidate"]["intent"] == "unknown"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "approach_object",
+                "requested_action": "approach",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.83,
+            }
+            return json.dumps(
+                {"choices": [{"message": {"content": json.dumps(candidate)}}]}
+            ).encode("utf-8")
+
+    def _fake_urlopen(request: object, timeout: float) -> _FakeResponse:
+        captured["url"] = request.full_url
+        captured["timeout"] = timeout
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="local_model",
+        semantic_interpreter_timeout_seconds=1.5,
+        semantic_interpreter_local_endpoint=(
+            "http://127.0.0.1:8080/v1/chat/completions"
+        ),
+        semantic_interpreter_local_model="qwen3-1.7b-semantic",
+        semantic_interpreter_local_format="openai_chat",
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["configured_backend"] == "local_model"
+    assert payload["provider"]["active_backend"] == "local_model"
+    assert payload["provider"]["local_model"]["attempted"] is True
+    assert payload["provider"]["local_model"]["endpoint_is_loopback"] is True
+    assert payload["provider"]["cloud"]["attempted"] is False
+    assert payload["candidate"]["source"] == "local_model"
+    assert payload["candidate"]["intent"] == "approach_object"
+    assert payload["candidate"]["requested_action"] == "approach"
+    assert payload["candidate"]["safety"]["may_publish_ros"] is False
+    assert captured["url"] == "http://127.0.0.1:8080/v1/chat/completions"
+    assert captured["timeout"] == 1.5
+    assert captured["body"]["model"] == "qwen3-1.7b-semantic"
+    assert captured["body"]["response_format"] == {"type": "json_object"}
+
+
+def test_semantic_interpret_local_model_rejects_non_loopback_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def _fake_urlopen(*_args: object, **_kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        raise AssertionError("external local model endpoint must not be called")
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="local_model",
+        semantic_interpreter_local_endpoint="https://example.com/v1/chat/completions",
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert payload["provider"]["local_model"]["endpoint_configured"] is True
+    assert payload["provider"]["local_model"]["endpoint_is_loopback"] is False
+    assert "loopback" in payload["provider"]["fallback"]
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert calls == 0
+
+
+def test_semantic_interpret_cloud_backend_prefers_local_model_before_gemini(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = {
+                "intent": "take_snapshot",
+                "requested_action": "take_snapshot",
+                "object": {
+                    "class": "bottle",
+                    "color": "green",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.82,
+            }
+            return json.dumps({"message": {"content": json.dumps(candidate)}}).encode(
+                "utf-8"
+            )
+
+    def _fake_urlopen(request: object, timeout: float) -> _FakeResponse:
+        assert timeout > 0
+        calls.append(request.full_url)
+        assert request.full_url.startswith("http://localhost:8080/")
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_local_endpoint=(
+            "http://localhost:8080/v1/chat/completions"
+        ),
+        semantic_interpreter_local_model="semantic-local",
+        semantic_interpreter_local_first_before_cloud=True,
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "quiero una instantanea de la verdosa"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["configured_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "local_model"
+    assert payload["provider"]["local_model"]["attempted"] is True
+    assert payload["provider"]["local_model"]["first_before_cloud"] is True
+    assert payload["provider"]["cloud"]["attempted"] is False
+    assert payload["candidate"]["source"] == "local_model"
+    assert payload["candidate"]["intent"] == "take_snapshot"
+    assert payload["candidate"]["object"]["class"] == "bottle"
+    assert calls == ["http://localhost:8080/v1/chat/completions"]
 
 
 def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
@@ -1815,6 +2011,40 @@ def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
     assert payload["candidate"]["intent"] == "unknown"
     assert payload["candidate"]["candidate_status"] == "needs_clarification"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
+
+
+def test_semantic_schema_reports_loopback_local_model_before_cloud_without_key(
+    tmp_path: Path,
+) -> None:
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_gemini_api_key="",
+        semantic_interpreter_local_endpoint="http://localhost:8080/v1/chat/completions",
+        semantic_interpreter_local_model="semantic-local",
+        semantic_interpreter_local_first_before_cloud=True,
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.get("/api/semantic-interpreter-candidate-schema")
+
+    assert response.status_code == 200
+    payload = response.json()
+    provider = payload["provider"]
+    assert payload["runtime_status"] == "semantic_interpreter_local_model"
+    assert provider["configured_backend"] == "cloud_gemini"
+    assert provider["active_backend"] == "local_model"
+    assert provider["fallback"] is None
+    assert provider["local_model"]["endpoint_is_loopback"] is True
+    assert provider["local_model"]["attempted"] is False
+    assert provider["cloud"]["api_key_configured"] is False
+    assert provider["may_publish_ros"] is False
 
 
 def test_semantic_interpret_cloud_skips_api_when_rules_are_clear(

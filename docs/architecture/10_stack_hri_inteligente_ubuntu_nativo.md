@@ -273,18 +273,33 @@ El backend `cloud_gemini` ya esta cableado como adaptador opcional de Gemini
 Structured Outputs, detras de `TFG_SEMANTIC_BACKEND=cloud` o
 `VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini`. Por defecto usa
 `gemini-2.5-flash-lite` y el endpoint `generateContent` con un schema compacto;
-el contrato completo se reconstruye y valida localmente despues. La politica es
-`rules-first`: solo llama a la API si existe `GEMINI_API_KEY` y el candidato
-local queda en `unknown`, `needs_clarification`, ambiguedad o baja confianza.
-Frases claras no consumen RPM. Se puede declarar una lista de modelos con
-`VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`; si un modelo tiene timeout,
-limite de frecuencia o alta demanda, queda en backoff y se intenta el siguiente.
-Tambien hay un cooldown preventivo por modelo,
+el contrato completo se reconstruye y valida localmente despues.
+
+La politica de runtime es conservadora:
+
+```text
+rules
+  -> local_model prearrancado en loopback, si esta configurado
+  -> Gemini, solo como recuperacion final si hay clave/cuota/red
+  -> rules_fallback
+```
+
+`rules` siempre decide primero. Solo se intenta un modelo si el candidato queda
+en `unknown`, `needs_clarification`, ambiguedad o baja confianza. Frases claras
+no consumen GPU local ni RPM cloud. `local_model` no arranca ni descarga modelos:
+solo hace una llamada HTTP a un endpoint ya preparado en `127.0.0.1` o
+`localhost`, por ejemplo un servidor compatible con OpenAI/llama.cpp/Ollama. No
+se aceptan endpoints externos como backend local.
+
+Gemini queda reservado para recuperacion final. Se puede declarar una lista de
+modelos con `VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS`; si un modelo
+tiene timeout, limite de frecuencia o alta demanda, queda en backoff y se intenta
+el siguiente. Tambien hay un cooldown preventivo por modelo,
 `VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS`, para no gastar
 cuotas free tier bajas en rafagas de voz incierta. Si no hay clave, no hay modelo
-disponible, el cooldown sigue activo, hay error de red, JSON no valido, schema
-incorrecto o una accion critica sin evidencia local, vuelve a `rules_fallback`.
-`local_model` queda como backend futuro.
+local disponible, no hay modelo cloud disponible, el cooldown sigue activo, hay
+error de red, JSON no valido, schema incorrecto o una accion critica sin
+evidencia local, vuelve a `rules_fallback`.
 
 ### TTS
 

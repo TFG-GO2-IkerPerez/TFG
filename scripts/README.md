@@ -133,6 +133,25 @@ VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
 ```
 
+Si se quiere reservar Gemini para fallback final por limites bajos de RPM, se
+puede poner delante un modelo local ya prearrancado. El gateway no descarga ni
+levanta ese modelo durante la peticion; solo llama a un endpoint loopback:
+
+```bash
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:8080/v1/chat/completions
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=semantic-local
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=openai_chat
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1
+```
+
+Formatos soportados: `openai_chat`, `ollama_chat` y `llama_completion`. El
+endpoint debe ser `127.0.0.1`, `localhost` o `::1`; si apunta fuera del equipo se
+bloquea y se usa `rules_fallback`. La cadena efectiva queda:
+
+```text
+rules -> local_model -> Gemini -> rules_fallback
+```
+
 Si un modelo cae en `429`, `503` o timeout, queda en backoff y se prueba el
 siguiente configurado. Si ninguno esta disponible, se devuelve
 `rules_fallback` y se pide aclaracion cuando proceda. El flujo de comando real
