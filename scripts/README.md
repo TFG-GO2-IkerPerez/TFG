@@ -33,6 +33,10 @@ Usar estos como comandos estables:
   `faster-whisper` antes de la demo. Por defecto es dry-run; solo descarga con
   `--execute`, escribe `var/asr/faster_whisper_local.env` y deja el runtime con
   `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0`.
+- `smoke_asr_local_inference.sh`: ejecuta una inferencia real con el modelo
+  local preparado, valida CUDA/float16 y comprueba que VAD descarta ruido tonal.
+- `configure_nvidia_container_toolkit.sh`: instala y configura, con `sudo`, el
+  runtime NVIDIA que Docker necesita para exponer la GPU a Whisper.
 - `smoke_hri_utterance_eval.sh`: gate offline del corpus de frases no expertas; desde el Centro de Control se lanza como test tecnico y conserva el informe JSON en `var/control_center/evidence/hri_utterance/`.
 - `smoke_gpu_watchdog.sh`: gate offline del endpoint `/api/control/resources`; valida RAM/GPU y la politica segura sin `gpu-reset`.
 - `benchmark_semantic_interpreters.sh`: benchmark offline de frases HRI contra `SemanticInterpreter`; mide latencia, schema y aciertos por campo sin red ni modelos.

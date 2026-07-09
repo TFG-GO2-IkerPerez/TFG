@@ -14,9 +14,10 @@ x-common-env: &common-env
   TFG_TARGET_MODE: ${TFG_TARGET_MODE:-SIMULATION}
   TFG_GO2_REAL_MOTION_ENABLE: ${TFG_GO2_REAL_MOTION_ENABLE:-0}
   VOICE_GATEWAY_LANGUAGE: ${VOICE_GATEWAY_LANGUAGE:-es}
-  VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-small}
-  VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-auto}
-  VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-int8}
+  VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-.deps/asr/faster-whisper/small}
+  VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-cuda}
+  VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-float16}
+  VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD: ${VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD:-0}
   VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL: ${VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL:-gpt-4o-mini-transcribe}
   VOICE_GATEWAY_TTS_BACKEND: ${VOICE_GATEWAY_TTS_BACKEND:-browser}
   VOICE_GATEWAY_TTS_OUTPUT_ROOT: /workspace/var/tts/audio
@@ -45,6 +46,7 @@ x-common-volumes: &common-volumes
   - ros2_log:/opt/tfg_ws/log
   - pip_cache:/home/dev/.cache/pip
   - ${TFG_REPO_ROOT:-..}/var/cache/huggingface:/home/dev/.cache/huggingface
+  - ${TFG_REPO_ROOT:-..}/.deps/asr:/workspace/.deps/asr:ro
 
 x-app-service: &app-service
   image: tfg/robot-app-dev:local
@@ -107,13 +109,15 @@ services:
   voice-gateway-whisper:
     <<: *app-service
     profiles: ["asr-whisper"]
+    gpus: all
     environment:
       <<: *common-env
       VOICE_GATEWAY_TRANSCRIBER: faster_whisper
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: ${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-1}
-      VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-small}
-      VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-auto}
-      VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-int8}
+      VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-.deps/asr/faster-whisper/small}
+      VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-cuda}
+      VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-float16}
+      VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD: ${VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD:-0}
     ports:
       - "8000:8000"
     command: >-
@@ -217,9 +221,11 @@ services:
     <<: *release-service
     profiles: ["hw-release"]
     network_mode: host
+    gpus: all
     volumes:
       - ${TFG_REPO_ROOT:-..}/var/voice_nav2_demo:/workspace/var/voice_nav2_demo:ro
       - ${TFG_REPO_ROOT:-..}/.deps/piper:/workspace/.deps/piper:ro
+      - ${TFG_REPO_ROOT:-..}/.deps/asr:/workspace/.deps/asr:ro
       - ${TFG_REPO_ROOT:-..}/var/tts:/workspace/var/tts
       - ${TFG_REPO_ROOT:-..}/var/cache/huggingface:/home/dev/.cache/huggingface
     environment:

@@ -25,7 +25,20 @@ RUN if ! getent group "${HOST_GID}" >/dev/null; then groupadd --gid "${HOST_GID}
 
 WORKDIR /tmp/build
 COPY requirements-dev.txt /tmp/build/requirements-dev.txt
-RUN python3 -m pip install -r /tmp/build/requirements-dev.txt pre-commit faster-whisper vosk numpy opencv-python piper-tts
+COPY requirements-asr-gpu.txt /tmp/build/requirements-asr-gpu.txt
+RUN python3 -m pip install \
+    -r /tmp/build/requirements-dev.txt \
+    -r /tmp/build/requirements-asr-gpu.txt \
+    pre-commit vosk numpy opencv-python piper-tts && \
+    python3 - <<'PY' > /etc/ld.so.conf.d/tfg-python-nvidia.conf
+from pathlib import Path
+import nvidia.cublas
+import nvidia.cudnn
+
+for module in (nvidia.cublas, nvidia.cudnn):
+    print(Path(module.__path__[0]) / "lib")
+PY
+RUN ldconfig
 
 RUN mkdir -p /workspace /workspace/var/voice_gateway_activity /opt/tfg_ws/build /opt/tfg_ws/install /opt/tfg_ws/log && \
     chown -R "${HOST_UID}:${HOST_GID}" /workspace /opt/tfg_ws /home/dev

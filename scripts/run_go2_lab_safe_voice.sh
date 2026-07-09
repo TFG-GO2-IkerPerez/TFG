@@ -2,6 +2,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
 backend="whisper"
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 open_browser="yes"

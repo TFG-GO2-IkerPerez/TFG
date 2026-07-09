@@ -133,6 +133,12 @@ fi
 if command -v docker >/dev/null 2>&1; then
   if docker info >/dev/null 2>&1; then
     append_check "PASS" "docker" "Docker accesible para el usuario actual."
+    docker_runtimes="$(docker info --format '{{json .Runtimes}}' 2>/dev/null || true)"
+    if [[ "$docker_runtimes" == *'"nvidia"'* ]] && command -v nvidia-ctk >/dev/null 2>&1; then
+      append_check "PASS" "nvidia_container_toolkit" "Runtime nvidia y nvidia-ctk disponibles."
+    else
+      append_check "FAIL" "nvidia_container_toolkit" "Docker no puede exponer la GPU. Ejecutar scripts/configure_nvidia_container_toolkit.sh con sudo y repetir el doctor."
+    fi
     docker_cache_mib="$(timeout 10 docker system df --format '{{json .}}' 2>/dev/null | python3 -c 'import json,re,sys
 units={"B":1/1048576,"kB":1/1024,"KB":1/1024,"MB":1,"GB":1024,"TB":1048576}
 value=0.0

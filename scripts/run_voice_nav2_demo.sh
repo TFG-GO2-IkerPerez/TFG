@@ -3,6 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
+# shellcheck disable=SC1091
 source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
 
 backend="whisper"

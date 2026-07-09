@@ -149,11 +149,19 @@ exactos, pero sin convertir el robot en un sistema gobernado por un LLM.
 - Usar `scripts/prepare_faster_whisper_asr.sh --model small` como auditoria seca.
 - Usar `scripts/prepare_faster_whisper_asr.sh --execute --model small` solo en
   preparacion controlada, nunca durante el runtime de demo.
-- Activar voz local real con `source var/asr/faster_whisper_local.env`.
+- Los lanzadores publicos cargan automaticamente
+  `var/asr/faster_whisper_local.env` cuando existe; `.env` puede sobrescribirlo.
+- Ejecutar `scripts/smoke_asr_local_inference.sh` para validar una inferencia
+  CUDA real y el filtro VAD antes de una demostracion.
+- En Docker, ejecutar una vez
+  `scripts/configure_nvidia_container_toolkit.sh` con credenciales `sudo`; el
+  doctor del host falla de forma explicita si Docker no puede exponer la GPU.
 - Evitar cualquier descarga en runtime de demo.
 - Mantener `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0` por defecto;
   usar `1` solo para preparar/cachear modelos antes de una demo.
-- Medir latencia de una muestra corta en CPU/GPU si el modelo ya existe localmente.
+- Baseline validada en RTX 4060 con `small`, CUDA y `float16`: aproximadamente
+  1.1 segundos incluyendo carga para una muestra corta sintetica. Repetir el
+  smoke tras cambios de driver, modelo o imagen Docker.
 
 ### 2. Bucle Voz HRI Minimalista
 

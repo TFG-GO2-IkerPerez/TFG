@@ -327,7 +327,12 @@ Para no abrir navegador:
 .\scripts\run_voice_demo.ps1 -Backend whisper
 ```
 
-Este modo mantiene la misma pantalla visual, pero el boton de microfono usa `faster-whisper` dentro del contenedor. La primera ejecucion puede tardar mas porque descarga o prepara el modelo. La campania automatica usada para precargar actividad es `voice_visual_demo_text`, porque los audios sinteticos del runner solo son validos para `mock`.
+Este modo mantiene la misma pantalla visual, pero el boton de microfono usa
+`faster-whisper` dentro del contenedor. El modelo debe prepararse antes de
+arrancar; el runtime tiene las descargas desactivadas y nunca espera a la red
+durante una orden. La campania automatica usada para precargar actividad es
+`voice_visual_demo_text`, porque los audios sinteticos del runner solo son
+validos para `mock`.
 
 ### Modo OpenAI opcional
 
