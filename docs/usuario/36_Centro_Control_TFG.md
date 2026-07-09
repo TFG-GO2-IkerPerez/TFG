@@ -160,9 +160,16 @@ siendo un candidato JSON validado, con frase canonica auditable y sin permiso
 para publicar en ROS.
 
 El bloque `Contrato backends` muestra que backends de interpretacion estan
-admitidos (`rules`, `local_model`, `api_model`) y si el fallback determinista es
-obligatorio. Aunque se active un modelo local o API, su salida sigue siendo solo
-un candidato JSON validado.
+admitidos (`rules`, `local_model`, `api_model`, `cloud_gemini`) y si el fallback
+determinista es obligatorio. Aunque se active un modelo local o API, su salida
+sigue siendo solo un candidato JSON validado.
+
+La guia operativa tambien resume gates de cierre antes de la demo. `Release
+offline` se marca como `ok` solo cuando el ultimo
+`./scripts/validate_hri_offline_release.sh` termino en `PASS`; si falta, avisa,
+y si hay fallos bloquea el cierre. `Go2 estatico` lee el ultimo readiness seguro
+de `var/go2_lab_safe`: `WARN` con `0 fallos` es una advertencia revisable antes
+de robot real, mientras que cualquier `fail>0` queda como bloqueo operativo.
 
 La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
 `lab_discovery` a `lab_semantic`, `lab_obstacles`, `lab_interaction` u otro mapa, usa
