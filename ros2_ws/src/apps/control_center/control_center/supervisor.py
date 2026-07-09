@@ -2630,10 +2630,15 @@ class ControlCenterSupervisor:
                 "models": [],
                 "timeout_seconds": None,
                 "attempted": False,
+                "request_in_flight": False,
                 "backoff_active": False,
                 "backoff_remaining_seconds": 0.0,
                 "backoff_reason": "",
                 "backoff_models": {},
+                "min_interval_seconds": 0.0,
+                "cooldown_active": False,
+                "cooldown_remaining_seconds": 0.0,
+                "cooldown_models": {},
             },
         }
         data = probe.get("data", {})
@@ -2680,6 +2685,7 @@ class ControlCenterSupervisor:
                     ),
                     "timeout_seconds": cloud.get("timeout_seconds"),
                     "attempted": bool(cloud.get("attempted")),
+                    "request_in_flight": bool(cloud.get("request_in_flight")),
                     "backoff_active": bool(cloud.get("backoff_active")),
                     "backoff_remaining_seconds": cloud.get(
                         "backoff_remaining_seconds", 0.0
@@ -2688,6 +2694,16 @@ class ControlCenterSupervisor:
                     "backoff_models": (
                         cloud.get("backoff_models")
                         if isinstance(cloud.get("backoff_models"), dict)
+                        else {}
+                    ),
+                    "min_interval_seconds": cloud.get("min_interval_seconds", 0.0),
+                    "cooldown_active": bool(cloud.get("cooldown_active")),
+                    "cooldown_remaining_seconds": cloud.get(
+                        "cooldown_remaining_seconds", 0.0
+                    ),
+                    "cooldown_models": (
+                        cloud.get("cooldown_models")
+                        if isinstance(cloud.get("cooldown_models"), dict)
                         else {}
                     ),
                 },

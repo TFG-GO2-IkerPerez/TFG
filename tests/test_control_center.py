@@ -1433,6 +1433,7 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
             "models": ["gemini-test", "gemini-backup"],
             "timeout_seconds": 2.0,
             "attempted": False,
+            "request_in_flight": True,
             "backoff_active": True,
             "backoff_remaining_seconds": 28.4,
             "backoff_reason": "rate_limited",
@@ -1440,6 +1441,15 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
                 "gemini-test": {
                     "remaining_seconds": 28.4,
                     "reason": "rate_limited",
+                }
+            },
+            "min_interval_seconds": 12.0,
+            "cooldown_active": True,
+            "cooldown_remaining_seconds": 8.4,
+            "cooldown_models": {
+                "gemini-test": {
+                    "remaining_seconds": 8.4,
+                    "reason": "rate_limit_guard",
                 }
             },
         },
@@ -1467,6 +1477,9 @@ def test_state_exposes_semantic_backend_contract(tmp_path: Path) -> None:
     assert semantic["cloud"]["api_key_configured"] is False
     assert semantic["cloud"]["model"] == "gemini-test"
     assert semantic["cloud"]["models"] == ["gemini-test", "gemini-backup"]
+    assert semantic["cloud"]["request_in_flight"] is True
+    assert semantic["cloud"]["cooldown_active"] is True
+    assert semantic["cloud"]["cooldown_remaining_seconds"] == 8.4
     assert semantic["cloud"]["backoff_active"] is True
     assert semantic["cloud"]["backoff_reason"] == "rate_limited"
     assert (
@@ -1516,6 +1529,7 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                         "models": ["gemini-2.5-flash-lite", "gemini-2.5-flash"],
                         "timeout_seconds": 6.0,
                         "attempted": False,
+                        "request_in_flight": True,
                         "backoff_active": True,
                         "backoff_remaining_seconds": 29.7,
                         "backoff_reason": "unavailable",
@@ -1523,6 +1537,15 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                             "gemini-2.5-flash-lite": {
                                 "remaining_seconds": 29.7,
                                 "reason": "unavailable",
+                            }
+                        },
+                        "min_interval_seconds": 12.0,
+                        "cooldown_active": True,
+                        "cooldown_remaining_seconds": 7.5,
+                        "cooldown_models": {
+                            "gemini-2.5-flash-lite": {
+                                "remaining_seconds": 7.5,
+                                "reason": "rate_limit_guard",
                             }
                         },
                     },
@@ -1537,6 +1560,10 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     assert status["active_backend"] == "rules_fallback"
     assert status["cloud"]["api_key_configured"] is True
     assert status["cloud"]["models"] == ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    assert status["cloud"]["request_in_flight"] is True
+    assert status["cloud"]["min_interval_seconds"] == 12.0
+    assert status["cloud"]["cooldown_active"] is True
+    assert status["cloud"]["cooldown_remaining_seconds"] == 7.5
     assert status["cloud"]["backoff_active"] is True
     assert status["cloud"]["backoff_reason"] == "unavailable"
     assert (
@@ -1716,6 +1743,10 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "api_key_configured" in js
     assert "backoff_active" in js
     assert "backoff_remaining_seconds" in js
+    assert "request_in_flight" in js
+    assert "cooldown_active" in js
+    assert "cooldown_remaining_seconds" in js
+    assert "cooldown RPM" in js
     assert "Modelos preparados" in js
     assert "timeout_seconds" in js
     assert "renderAsrStatus" in js

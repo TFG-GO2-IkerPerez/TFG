@@ -1345,10 +1345,15 @@ function renderSemanticInterpreterStatus(status) {
     const keyState = cloud.api_key_configured ? "clave configurada" : "sin GEMINI_API_KEY";
     const modeState = cloud.configured ? "activado" : "apagado";
     const attempted = cloud.attempted ? " · intento API en ultimo parse" : "";
+    const inFlight = cloud.request_in_flight ? " · recuperacion Gemini en curso" : "";
     const backoffSeconds = Number(cloud.backoff_remaining_seconds);
     const backoff = cloud.backoff_active
       ? ` · backoff ${Number.isFinite(backoffSeconds) ? Math.ceil(backoffSeconds) : "?"}s`
         + `${cloud.backoff_reason ? `: ${formatToken(cloud.backoff_reason)}` : ""}`
+      : "";
+    const cooldownSeconds = Number(cloud.cooldown_remaining_seconds);
+    const cooldown = cloud.cooldown_active
+      ? ` · cooldown RPM ${Number.isFinite(cooldownSeconds) ? Math.ceil(cooldownSeconds) : "?"}s`
       : "";
     semanticCloudValue.textContent = [
       `Local ${localState}${localAttempted}`,
@@ -1356,7 +1361,7 @@ function renderSemanticInterpreterStatus(status) {
       keyState,
       `${model}${modelCount}`,
       timeout,
-    ].concat([attempted, backoff].filter(Boolean)).join(" · ");
+    ].concat([attempted, inFlight, cooldown, backoff].filter(Boolean)).join(" · ");
     semanticCloudValue.title = [
       localModel.first_before_cloud
         ? "Cadena: rules -> local_model -> Gemini -> rules_fallback"
@@ -1365,6 +1370,8 @@ function renderSemanticInterpreterStatus(status) {
     ].filter(Boolean).join(" | ");
     semanticCloudValue.dataset.tone =
       localBlocked
+      || (cloud.request_in_flight && !localReady)
+      || (cloud.cooldown_active && !localReady)
       || (cloud.backoff_active && !localReady)
       || (cloud.configured && !cloud.api_key_configured && !localReady)
         ? "warn"
