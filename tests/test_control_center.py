@@ -1149,6 +1149,60 @@ def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:
     )
 
 
+def test_evidence_export_includes_readiness_gates(tmp_path: Path) -> None:
+    repo = build_repo(tmp_path)
+    release_dir = repo / "var" / "hri_offline_release"
+    release_dir.mkdir(parents=True)
+    (release_dir / "latest.json").write_text(
+        json.dumps(
+            {
+                "status": "PASS",
+                "timestamp": "20260709-153232",
+                "checks": [{"name": "pytest_fast_offline", "status": "PASS"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    readiness_dir = repo / "var" / "go2_lab_safe" / "static_readiness_unit"
+    readiness_dir.mkdir(parents=True)
+    (repo / "var" / "go2_lab_safe" / "static_readiness_latest.txt").write_text(
+        str(readiness_dir) + "\n",
+        encoding="utf-8",
+    )
+    (readiness_dir / "summary.txt").write_text(
+        "\n".join(
+            [
+                "Go2 static readiness",
+                "status=WARN",
+                "pass=5",
+                "warn=24",
+                "fail=0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.export_evidence(tests=[], include_diagnostics=False)
+
+    evidence_dir = Path(result["directory"])
+    gates = json.loads((evidence_dir / "readiness_gates.json").read_text())
+    summary = (evidence_dir / "SUMMARY.md").read_text(encoding="utf-8")
+    assert gates["schema"] == "tfg.control_center.readiness_gates.v1"
+    assert gates["release_gate"]["status"] == "PASS"
+    assert gates["go2_readiness"]["status"] == "WARN"
+    assert gates["go2_readiness"]["fail"] == 0
+    assert gates["policy"]["cloud_required"] is False
+    assert "readiness_gates.json" in summary
+
+
 def test_evidence_export_includes_contract_snapshot_when_diagnostics_enabled(
     tmp_path: Path,
 ) -> None:

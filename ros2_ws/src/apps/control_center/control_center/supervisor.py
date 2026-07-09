@@ -1546,6 +1546,21 @@ class ControlCenterSupervisor:
         (target_dir / "control_state.json").write_text(
             json.dumps(sanitized_state, indent=2), encoding="utf-8"
         )
+        readiness_gates = {
+            "schema": "tfg.control_center.readiness_gates.v1",
+            "generated_at": utc_now(),
+            "release_gate": self.hri_offline_release_snapshot(),
+            "go2_readiness": self.go2_static_readiness_snapshot(),
+            "policy": {
+                "cloud_required": False,
+                "real_motion_requires_explicit_confirmation": True,
+                "go2_warn_with_zero_failures_is_reviewable": True,
+            },
+        }
+        (target_dir / "readiness_gates.json").write_text(
+            json.dumps(sanitize_evidence_value(readiness_gates), indent=2),
+            encoding="utf-8",
+        )
         (target_dir / "selected_tests.json").write_text(
             json.dumps(sanitize_evidence_value(test_results), indent=2),
             encoding="utf-8",
@@ -1573,6 +1588,7 @@ class ControlCenterSupervisor:
             "Archivos clave:",
             "",
             "- `control_state.json`: modo, escenario, gateway y runtime.",
+            "- `readiness_gates.json`: gate offline HRI y readiness Go2 estatico.",
             "- `events.json`: eventos recientes del supervisor.",
             "- `selected_tests.json`: smokes/doctors ejecutados desde el paquete.",
             "- `visual_capture.json`: snapshot de UI y resultado de captura grafica.",
