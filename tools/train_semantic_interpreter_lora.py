@@ -448,6 +448,26 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
+def _locate_gguf_export(requested_dir: Path) -> tuple[Path, list[Path]]:
+    """Return the concrete GGUF directory produced by the installed exporter.
+
+    Unsloth versions used by this project may write to the requested directory
+    or append ``_gguf`` to it while converting the intermediate BF16 model.
+    Both paths are deterministic children of the training output; accepting
+    only those preserves a narrow artifact boundary without hiding an export
+    failure elsewhere in the workspace.
+    """
+
+    for candidate in (
+        requested_dir,
+        requested_dir.with_name(f"{requested_dir.name}_gguf"),
+    ):
+        files = sorted(candidate.rglob("*.gguf")) if candidate.is_dir() else []
+        if files:
+            return candidate, files
+    raise TrainingInputError("GGUF export completed without a .gguf artifact")
+
+
 def _prepare_training_output(
     args: argparse.Namespace, preflight_report: dict[str, Any]
 ) -> tuple[Path | None, Path]:
@@ -598,17 +618,15 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
     gguf_dir: Path | None = None
     gguf_files: list[Path] = []
     if args.export_gguf:
-        gguf_dir = args.output / "gguf"
+        requested_gguf_dir = args.output / "gguf"
         export_kwargs: dict[str, Any] = {
             "quantization_method": args.quantization,
         }
         export_parameters = inspect.signature(model.save_pretrained_gguf).parameters
         if "maximum_memory_usage" in export_parameters:
             export_kwargs["maximum_memory_usage"] = 0.5
-        model.save_pretrained_gguf(str(gguf_dir), tokenizer, **export_kwargs)
-        gguf_files = sorted(gguf_dir.rglob("*.gguf"))
-        if not gguf_files:
-            raise TrainingInputError("GGUF export completed without a .gguf artifact")
+        model.save_pretrained_gguf(str(requested_gguf_dir), tokenizer, **export_kwargs)
+        gguf_dir, gguf_files = _locate_gguf_export(requested_gguf_dir)
 
     ending_git = _git_snapshot()
     source_drift = ending_git != preflight_report["git"]

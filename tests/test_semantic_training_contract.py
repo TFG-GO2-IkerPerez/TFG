@@ -11,6 +11,7 @@ from tools.train_semantic_interpreter_lora import (
     TrainingInputError,
     _build_run_contract,
     _latest_eval_at_current_step,
+    _locate_gguf_export,
     _prepare_training_output,
     _sft_config,
     _validate_rows,
@@ -217,6 +218,37 @@ def test_preflight_rejects_corpus_generated_by_changed_code(tmp_path: Path) -> N
 
     with pytest.raises(TrainingInputError, match="corpus source changed"):
         preflight(args)
+
+
+def test_gguf_locator_accepts_unsloth_sibling_export_directory(tmp_path: Path) -> None:
+    requested = tmp_path / "gguf"
+    sibling = tmp_path / "gguf_gguf"
+    artifact = sibling / "candidate.Q4_K_M.gguf"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(b"gguf")
+
+    directory, files = _locate_gguf_export(requested)
+
+    assert directory == sibling
+    assert files == [artifact]
+
+
+def test_gguf_locator_prefers_requested_directory_and_fails_closed(
+    tmp_path: Path,
+) -> None:
+    requested = tmp_path / "gguf"
+    expected = requested / "candidate.Q4_K_M.gguf"
+    expected.parent.mkdir(parents=True)
+    expected.write_bytes(b"gguf")
+    (tmp_path / "gguf_gguf").mkdir()
+
+    directory, files = _locate_gguf_export(requested)
+
+    assert directory == requested
+    assert files == [expected]
+    expected.unlink()
+    with pytest.raises(TrainingInputError, match="without a .gguf artifact"):
+        _locate_gguf_export(requested)
 
 
 def test_sft_config_adapts_to_installed_trl_signature() -> None:
