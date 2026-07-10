@@ -9,7 +9,9 @@ import pytest
 
 from tools.train_semantic_interpreter_lora import (
     TrainingInputError,
+    _build_run_contract,
     _latest_eval_at_current_step,
+    _prepare_training_output,
     _sft_config,
     _validate_rows,
     preflight,
@@ -71,16 +73,36 @@ def _args(tmp_path: Path) -> argparse.Namespace:
         train=train,
         dev=dev,
         corpus_manifest=manifest,
+        model="test/model",
+        output=tmp_path / "output",
         max_seq_length=2048,
         lora_rank=16,
         batch_size=1,
         gradient_accumulation=8,
         learning_rate=1e-4,
         epochs=3.0,
+        max_steps=-1,
+        seed=20260710,
+        early_stopping_patience=3,
+        early_stopping_threshold=0.0005,
         logging_steps=5,
         eval_steps=25,
         save_steps=50,
+        quantization="q4_k_m",
+        export_gguf=True,
+        overwrite=False,
+        resume_from_checkpoint=None,
     )
+
+
+def _run_preflight(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "train_sha256": _sha256(args.train),
+        "dev_sha256": _sha256(args.dev),
+        "corpus_manifest_sha256": _sha256(args.corpus_manifest),
+        "holdout_excluded": True,
+        "git": {"commit": "abc", "dirty": False},
+    }
 
 
 def test_training_rows_reject_holdout_and_actuating_outputs() -> None:
@@ -127,6 +149,7 @@ def test_preflight_proves_hashes_holdout_exclusion_and_clean_resources(
     report = preflight(args)
 
     assert report["resource_ready"] is True
+    assert report["ok"] is True
     assert report["resource_failures"] == []
     assert report["resource_requirements"]["gpu_free_mib"] == 6800
     assert report["holdout_excluded"] is True
@@ -182,6 +205,7 @@ def test_preflight_reports_insufficient_vram_without_allocating_model(
     report = preflight(args)
 
     assert report["resource_ready"] is False
+    assert report["ok"] is False
     assert report["resource_failures"] == ["gpu_free_below_6800_mib"]
 
 
@@ -279,3 +303,67 @@ def test_final_evaluation_is_reused_only_for_the_same_training_step() -> None:
     }
     trainer.state.global_step = 26
     assert _latest_eval_at_current_step(trainer) is None
+
+
+def test_training_run_contract_allows_only_an_exact_checkpoint_resume(
+    tmp_path: Path,
+) -> None:
+    args = _args(tmp_path)
+    report = _run_preflight(args)
+
+    resume, contract_path = _prepare_training_output(args, report)
+
+    assert resume is None
+    assert json.loads(contract_path.read_text(encoding="utf-8")) == _build_run_contract(
+        args, report
+    )
+    checkpoint = args.output / "checkpoints" / "checkpoint-50"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "trainer_state.json").write_text(
+        json.dumps({"global_step": 50}), encoding="utf-8"
+    )
+    args.resume_from_checkpoint = checkpoint
+
+    resumed, reused_contract = _prepare_training_output(args, report)
+
+    assert resumed == checkpoint.resolve()
+    assert reused_contract == contract_path
+
+
+def test_resume_rejects_contract_drift_and_legacy_checkpoints(tmp_path: Path) -> None:
+    args = _args(tmp_path)
+    report = _run_preflight(args)
+    _prepare_training_output(args, report)
+    checkpoint = args.output / "checkpoints" / "checkpoint-25"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "trainer_state.json").write_text(
+        json.dumps({"global_step": 25}), encoding="utf-8"
+    )
+    args.resume_from_checkpoint = checkpoint
+    args.learning_rate = 5e-5
+
+    with pytest.raises(TrainingInputError, match="contract mismatch"):
+        _prepare_training_output(args, report)
+
+    legacy_root = tmp_path / "legacy"
+    legacy_root.mkdir()
+    legacy = _args(legacy_root)
+    legacy_checkpoint = legacy.output / "checkpoints" / "checkpoint-10"
+    legacy_checkpoint.mkdir(parents=True)
+    (legacy_checkpoint / "trainer_state.json").write_text(
+        json.dumps({"global_step": 10}), encoding="utf-8"
+    )
+    legacy.resume_from_checkpoint = legacy_checkpoint
+    with pytest.raises(TrainingInputError, match="legacy checkpoints"):
+        _prepare_training_output(legacy, _run_preflight(legacy))
+
+
+def test_resume_rejects_checkpoint_outside_declared_output(tmp_path: Path) -> None:
+    args = _args(tmp_path)
+    checkpoint = tmp_path / "foreign" / "checkpoint-50"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / "trainer_state.json").write_text("{}", encoding="utf-8")
+    args.resume_from_checkpoint = checkpoint
+
+    with pytest.raises(TrainingInputError, match="must belong"):
+        _prepare_training_output(args, _run_preflight(args))

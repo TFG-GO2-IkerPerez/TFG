@@ -9,6 +9,7 @@ import inspect
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -22,6 +23,8 @@ DEFAULT_CORPUS_MANIFEST = REPO_ROOT / "var" / "semantic" / "corpus" / "manifest.
 DEFAULT_OUTPUT = REPO_ROOT / "var" / "models" / "tfg-semantic-qwen3-1.7b-lora"
 DEFAULT_MODEL = "unsloth/Qwen3-1.7B-unsloth-bnb-4bit"
 TRAINING_SCHEMA = "tfg.semantic-model-training.v1"
+RUN_CONTRACT_SCHEMA = "tfg.semantic-model-training-run.v1"
+RUN_CONTRACT_FILENAME = "training_run_contract.json"
 MIN_GPU_TOTAL_MIB = 7500
 MIN_GPU_FREE_MIB = 6800
 MIN_MEMORY_AVAILABLE_GIB = 4.0
@@ -253,6 +256,7 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
         resource_failures.append("git_worktree_dirty")
     return {
         "schema": TRAINING_SCHEMA,
+        "ok": not resource_failures,
         "train_cases": len(train_rows),
         "dev_cases": len(dev_rows),
         "train_sha256": actual_hashes["train"],
@@ -372,17 +376,131 @@ def _latest_eval_at_current_step(trainer: Any) -> dict[str, Any] | None:
     return None
 
 
+def _training_hyperparameters(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "max_seq_length": args.max_seq_length,
+        "lora_rank": args.lora_rank,
+        "batch_size": args.batch_size,
+        "gradient_accumulation": args.gradient_accumulation,
+        "epochs": args.epochs,
+        "max_steps": args.max_steps,
+        "learning_rate": args.learning_rate,
+        "seed": args.seed,
+        "early_stopping_patience": args.early_stopping_patience,
+        "early_stopping_threshold": args.early_stopping_threshold,
+        "logging_steps": args.logging_steps,
+        "eval_steps": args.eval_steps,
+        "save_steps": args.save_steps,
+        "export_gguf": args.export_gguf,
+        "quantization": args.quantization,
+    }
+
+
+def _build_run_contract(
+    args: argparse.Namespace, preflight_report: dict[str, Any]
+) -> dict[str, Any]:
+    return {
+        "schema": RUN_CONTRACT_SCHEMA,
+        "base_model": args.model,
+        "output": str(args.output.expanduser().resolve()),
+        "inputs": {
+            "train": str(args.train.expanduser().resolve()),
+            "train_sha256": preflight_report["train_sha256"],
+            "dev": str(args.dev.expanduser().resolve()),
+            "dev_sha256": preflight_report["dev_sha256"],
+            "corpus_manifest": str(args.corpus_manifest.expanduser().resolve()),
+            "corpus_manifest_sha256": preflight_report["corpus_manifest_sha256"],
+            "holdout_excluded": preflight_report["holdout_excluded"],
+        },
+        "git": preflight_report["git"],
+        "hyperparameters": _training_hyperparameters(args),
+    }
+
+
+def _resolve_resume_checkpoint(args: argparse.Namespace) -> Path | None:
+    raw = getattr(args, "resume_from_checkpoint", None)
+    if raw is None:
+        return None
+    if getattr(args, "overwrite", False):
+        raise TrainingInputError(
+            "--resume-from-checkpoint cannot be combined with --overwrite"
+        )
+    output = args.output.expanduser().resolve()
+    checkpoint = Path(raw).expanduser().resolve()
+    checkpoints_root = output / "checkpoints"
+    if not checkpoint.is_dir():
+        raise TrainingInputError(f"resume checkpoint not found: {checkpoint}")
+    if not checkpoint.is_relative_to(checkpoints_root):
+        raise TrainingInputError("resume checkpoint must belong to output/checkpoints")
+    if not re.fullmatch(r"checkpoint-[1-9][0-9]*", checkpoint.name):
+        raise TrainingInputError(f"invalid resume checkpoint name: {checkpoint.name}")
+    if not (checkpoint / "trainer_state.json").is_file():
+        raise TrainingInputError("resume checkpoint has no trainer_state.json")
+    return checkpoint
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
+
+
+def _prepare_training_output(
+    args: argparse.Namespace, preflight_report: dict[str, Any]
+) -> tuple[Path | None, Path]:
+    output = args.output.expanduser().resolve()
+    args.output = output
+    expected_contract = _build_run_contract(args, preflight_report)
+    contract_path = output / RUN_CONTRACT_FILENAME
+    resume_checkpoint = _resolve_resume_checkpoint(args)
+
+    if resume_checkpoint is not None:
+        if not contract_path.is_file():
+            raise TrainingInputError(
+                "resume requires the original training_run_contract.json; "
+                "legacy checkpoints remain evidence only"
+            )
+        try:
+            existing_contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise TrainingInputError("cannot read training run contract") from exc
+        if existing_contract != expected_contract:
+            raise TrainingInputError(
+                "resume contract mismatch: corpus, commit, model or hyperparameters changed"
+            )
+        return resume_checkpoint, contract_path
+
+    if output.exists():
+        if not args.overwrite:
+            raise TrainingInputError(f"output already exists: {output}")
+        shutil.rmtree(output)
+    output.mkdir(parents=True, exist_ok=True)
+    _write_json_atomic(contract_path, expected_contract)
+    return None, contract_path
+
+
 def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[str, Any]:
     if not preflight_report["resource_ready"]:
         raise TrainingInputError(
             "training gate is not clean: "
             + ",".join(preflight_report.get("resource_failures") or ["unknown"])
         )
-    if args.output.exists():
-        if not args.overwrite:
-            raise TrainingInputError(f"output already exists: {args.output}")
-        shutil.rmtree(args.output)
-    args.output.mkdir(parents=True, exist_ok=True)
+    resume_checkpoint, run_contract_path = _prepare_training_output(
+        args, preflight_report
+    )
+    resume_evidence = None
+    if resume_checkpoint is not None:
+        trainer_state = json.loads(
+            (resume_checkpoint / "trainer_state.json").read_text(encoding="utf-8")
+        )
+        resume_evidence = {
+            "path": str(resume_checkpoint),
+            "tree_sha256": _tree_sha256(resume_checkpoint),
+            "global_step": int(trainer_state.get("global_step", 0)),
+        }
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     os.environ.setdefault("WANDB_DISABLED", "true")
@@ -468,7 +586,10 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
         instruction_part="<|im_start|>user\n",
         response_part="<|im_start|>assistant\n",
     )
-    stats = trainer.train()
+    train_kwargs: dict[str, Any] = {}
+    if resume_checkpoint is not None:
+        train_kwargs["resume_from_checkpoint"] = str(resume_checkpoint)
+    stats = trainer.train(**train_kwargs)
     eval_metrics = _latest_eval_at_current_step(trainer) or trainer.evaluate()
 
     adapter_dir = args.output / "adapter"
@@ -507,22 +628,7 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
             }
             for path in gguf_files
         ],
-        "hyperparameters": {
-            "max_seq_length": args.max_seq_length,
-            "lora_rank": args.lora_rank,
-            "batch_size": args.batch_size,
-            "gradient_accumulation": args.gradient_accumulation,
-            "epochs": args.epochs,
-            "max_steps": args.max_steps,
-            "learning_rate": args.learning_rate,
-            "seed": args.seed,
-            "early_stopping_patience": args.early_stopping_patience,
-            "early_stopping_threshold": args.early_stopping_threshold,
-            "logging_steps": args.logging_steps,
-            "eval_steps": args.eval_steps,
-            "save_steps": args.save_steps,
-            "quantization": args.quantization,
-        },
+        "hyperparameters": _training_hyperparameters(args),
         "token_lengths": {
             "max": max(token_lengths),
             "mean": round(sum(token_lengths) / len(token_lengths), 3),
@@ -538,6 +644,10 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
             "unsloth": getattr(unsloth, "__version__", "unknown"),
         },
         "compile_cache": str(compile_cache.resolve()),
+        "run_contract": str(run_contract_path),
+        "run_contract_sha256": _sha256(run_contract_path),
+        "resumed": resume_checkpoint is not None,
+        "resume_checkpoint": resume_evidence,
         "preflight": preflight_report,
         "ending_git": ending_git,
         "source_drift": source_drift,
@@ -576,6 +686,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--export-gguf", action=argparse.BooleanOptionalAction, default=True
     )
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--resume-from-checkpoint", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -585,7 +696,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         report = preflight(args)
         if args.dry_run:
-            result = report
+            result = dict(report)
+            resume_checkpoint = getattr(args, "resume_from_checkpoint", None)
+            if resume_checkpoint is not None:
+                checkpoint, contract_path = _prepare_training_output(args, report)
+                result["resume_validation"] = {
+                    "ok": True,
+                    "checkpoint": str(checkpoint),
+                    "run_contract": str(contract_path),
+                }
+            else:
+                result["resume_validation"] = {
+                    "ok": True,
+                    "checkpoint": None,
+                    "run_contract": None,
+                }
         else:
             result = train(args, report)
     except (TrainingInputError, OSError, json.JSONDecodeError) as exc:
