@@ -1,6 +1,6 @@
 # Stack HRI inteligente en Ubuntu nativo
 
-Estado: 2026-07-05. Entorno objetivo: Ubuntu nativo nuevo con RTX 4060, ROS 2
+Estado: actualizado 2026-07-10. Entorno objetivo: Ubuntu nativo nuevo con RTX 4060, ROS 2
 Humble, CycloneDDS, Gazebo, RViz2 y Centro de Control como UI canonica.
 
 ## Fuentes oficiales revisadas
@@ -25,6 +25,8 @@ Humble, CycloneDDS, Gazebo, RViz2 y Centro de Control como UI canonica.
   https://ai.google.dev/gemini-api/docs/structured-output
 - Gemini 3.1 Flash-Lite:
   https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite
+- Gemini 3.5 Flash:
+  https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash
 - Gemma 4:
   https://ai.google.dev/gemma/docs/core
 - Qwen3:
@@ -279,8 +281,10 @@ hashes se documentan en `14_semantic_model_evaluation_and_release.md`.
 El backend `cloud_gemini` ya esta cableado como adaptador opcional de Gemini
 Structured Outputs, detras de `TFG_SEMANTIC_BACKEND=cloud` o
 `VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini`. Por defecto usa
-`gemini-2.5-flash-lite` y el endpoint `generateContent` con un schema compacto;
-el contrato completo se reconstruye y valida localmente despues.
+`gemini-3.1-flash-lite` y el endpoint `Interactions API` con un schema compacto;
+si falla o entra en cooldown rota a `gemini-3.5-flash` y despues a los dos
+modelos 2.5 de reserva. El contrato completo se reconstruye y valida localmente
+despues.
 
 La politica de runtime es conservadora:
 

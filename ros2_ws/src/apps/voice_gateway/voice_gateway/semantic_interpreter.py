@@ -20,7 +20,7 @@ VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
 SUPPORTED_BACKENDS = ("rules", "local_model", "api_model", "cloud_gemini")
 DEFAULT_BACKEND = "rules"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_GEMINI_ENDPOINT = ""
 DEFAULT_GEMINI_INTERACTIONS_ENDPOINT = (
     "https://generativelanguage.googleapis.com/v1beta/interactions"

@@ -236,8 +236,8 @@ varios modelos sin coste durante la peticion:
 
 ```bash
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVERY_MIN_CONFIDENCE=0.80
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-3.1-flash-lite
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-3.1-flash-lite,gemini-3.5-flash,gemini-2.5-flash-lite,gemini-2.5-flash
 ```
 
 Si se quiere reservar Gemini para fallback final por limites bajos de RPM, se

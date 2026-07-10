@@ -43,7 +43,7 @@ export VOICE_GATEWAY_TRANSCRIBER="mock"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
 export TFG_SEMANTIC_BACKEND="cloud"
 export VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS="${VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS:-6.0}"
-export VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL="${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL:-gemini-2.5-flash-lite}"
+export VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL="${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL:-gemini-3.1-flash-lite}"
 export TFG_GEMINI_LIVE_REQUIRE_CLOUD="$require_cloud"
 export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:$repo_root/tests:${PYTHONPATH:-}"
 
