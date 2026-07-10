@@ -127,6 +127,8 @@ def test_preflight_proves_hashes_holdout_exclusion_and_clean_resources(
     report = preflight(args)
 
     assert report["resource_ready"] is True
+    assert report["resource_failures"] == []
+    assert report["resource_requirements"]["gpu_free_mib"] == 6800
     assert report["holdout_excluded"] is True
     assert report["train_cases"] == 1
     assert report["dev_cases"] == 1
@@ -142,6 +144,45 @@ def test_preflight_rejects_modified_corpus(tmp_path: Path, monkeypatch) -> None:
 
     with pytest.raises(TrainingInputError, match="generated manifest"):
         preflight(args)
+
+
+def test_preflight_reports_insufficient_vram_without_allocating_model(
+    tmp_path: Path, monkeypatch
+) -> None:
+    args = _args(tmp_path)
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._gpu_snapshot",
+        lambda: {
+            "name": "test-gpu",
+            "memory_total_mib": 8192,
+            "memory_used_mib": 1393,
+            "memory_free_mib": 6799,
+            "compute_capability": "8.9",
+        },
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._memory_snapshot",
+        lambda: {
+            "available_gib": 5.0,
+            "swap_total_gib": 0.0,
+            "swap_free_gib": 0.0,
+        },
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._ollama_models_loaded", list
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._runtime_processes", list
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._git_snapshot",
+        lambda: {"commit": "abc", "dirty": False},
+    )
+
+    report = preflight(args)
+
+    assert report["resource_ready"] is False
+    assert report["resource_failures"] == ["gpu_free_below_6800_mib"]
 
 
 def test_preflight_rejects_corpus_generated_by_changed_code(tmp_path: Path) -> None:

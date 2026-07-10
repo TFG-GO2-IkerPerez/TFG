@@ -22,6 +22,10 @@ DEFAULT_CORPUS_MANIFEST = REPO_ROOT / "var" / "semantic" / "corpus" / "manifest.
 DEFAULT_OUTPUT = REPO_ROOT / "var" / "models" / "tfg-semantic-qwen3-1.7b-lora"
 DEFAULT_MODEL = "unsloth/Qwen3-1.7B-unsloth-bnb-4bit"
 TRAINING_SCHEMA = "tfg.semantic-model-training.v1"
+MIN_GPU_TOTAL_MIB = 7500
+MIN_GPU_FREE_MIB = 6800
+MIN_MEMORY_AVAILABLE_GIB = 4.0
+MIN_SWAP_FREE_GIB = 8.0
 
 
 class TrainingInputError(ValueError):
@@ -231,14 +235,22 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
     loaded_models = _ollama_models_loaded()
     runtime_processes = _runtime_processes()
     git = _git_snapshot()
-    resource_ready = (
-        gpu["memory_total_mib"] >= 7500
-        and gpu["memory_free_mib"] >= 7000
-        and (memory["available_gib"] >= 4.0 or memory["swap_free_gib"] >= 8.0)
-        and not loaded_models
-        and not runtime_processes
-        and git["dirty"] is False
-    )
+    resource_failures: list[str] = []
+    if gpu["memory_total_mib"] < MIN_GPU_TOTAL_MIB:
+        resource_failures.append("gpu_total_below_7500_mib")
+    if gpu["memory_free_mib"] < MIN_GPU_FREE_MIB:
+        resource_failures.append("gpu_free_below_6800_mib")
+    if (
+        memory["available_gib"] < MIN_MEMORY_AVAILABLE_GIB
+        and memory["swap_free_gib"] < MIN_SWAP_FREE_GIB
+    ):
+        resource_failures.append("host_memory_below_gate")
+    if loaded_models:
+        resource_failures.append("ollama_model_loaded")
+    if runtime_processes:
+        resource_failures.append("robotics_runtime_active")
+    if git["dirty"] is not False:
+        resource_failures.append("git_worktree_dirty")
     return {
         "schema": TRAINING_SCHEMA,
         "train_cases": len(train_rows),
@@ -259,7 +271,14 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
         "gpu": gpu,
         "loaded_ollama_models": loaded_models,
         "runtime_processes": runtime_processes,
-        "resource_ready": resource_ready,
+        "resource_requirements": {
+            "gpu_total_mib": MIN_GPU_TOTAL_MIB,
+            "gpu_free_mib": MIN_GPU_FREE_MIB,
+            "memory_available_gib": MIN_MEMORY_AVAILABLE_GIB,
+            "swap_free_gib": MIN_SWAP_FREE_GIB,
+        },
+        "resource_failures": resource_failures,
+        "resource_ready": not resource_failures,
     }
 
 
@@ -356,8 +375,8 @@ def _latest_eval_at_current_step(trainer: Any) -> dict[str, Any] | None:
 def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[str, Any]:
     if not preflight_report["resource_ready"]:
         raise TrainingInputError(
-            "training gate is not clean; commit code, stop Ollama/ROS and provide "
-            "at least 4 GiB available RAM or 8 GiB free swap"
+            "training gate is not clean: "
+            + ",".join(preflight_report.get("resource_failures") or ["unknown"])
         )
     if args.output.exists():
         if not args.overwrite:

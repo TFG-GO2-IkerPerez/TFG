@@ -72,7 +72,7 @@ con ASR, percepcion y graficos; por eso es la base de ajuste, no el release.
 ./scripts/train_semantic_interpreter_lora.sh --overwrite
 ```
 
-El gate exige Git limpio, 7 GB de VRAM libre, ningun modelo Ollama cargado y
+El gate exige Git limpio, 6800 MiB de VRAM libre, ningun modelo Ollama cargado y
 ningun runtime ROS/Gazebo/RViz activo. Se usa QLoRA rank 16, rsLoRA, loss solo
 sobre respuestas, semilla fija, evaluacion `dev`, early stopping y export GGUF.
 
