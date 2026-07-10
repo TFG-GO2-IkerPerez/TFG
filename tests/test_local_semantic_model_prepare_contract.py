@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -10,6 +12,80 @@ SCRIPT = REPO / "scripts" / "prepare_local_semantic_model.sh"
 TOOL = REPO / "tools" / "prepare_local_semantic_model.py"
 START = REPO / "scripts" / "start_local_semantic_model.sh"
 STOP = REPO / "scripts" / "stop_local_semantic_model.sh"
+SOURCE_ACTIVE = REPO / "scripts" / "source_prepared_semantic_env.sh"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _source_active_contract(
+    env_file: Path, report: Path
+) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "REPO_ROOT": str(REPO),
+            "TFG_PREPARED_SEMANTIC_ENV": str(env_file),
+            "TFG_SEMANTIC_PROMOTION_REPORT": str(report),
+        }
+    )
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            'repo_root="$REPO_ROOT"; source "$REPO_ROOT/scripts/source_prepared_semantic_env.sh"; '
+            'printf "%s" "${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL:-unset}"',
+        ],
+        cwd=REPO,
+        env=environment,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _write_promoted_contract(tmp_path: Path) -> tuple[Path, Path, dict[str, object]]:
+    env_file = tmp_path / "local_model.env"
+    env_file.write_text(
+        "\n".join(
+            (
+                "TFG_SEMANTIC_BACKEND=cloud",
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:11434/api/chat",
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-accepted",
+                "TFG_SEMANTIC_LOCAL_AUTOSTART=1",
+                "",
+            )
+        ),
+        encoding="utf-8",
+    )
+    report: dict[str, object] = {
+        "schema": "tfg.semantic-model-promotion.v1",
+        "ok": True,
+        "executed": True,
+        "model": "tfg-semantic-accepted",
+        "endpoint": "http://127.0.0.1:11434/api/chat",
+        "env_file": str(env_file),
+        "execution_boundary": {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "may_generate_motion_command": False,
+        },
+    }
+    for field in (
+        "matrix",
+        "training_manifest",
+        "registration_report",
+        "corpus_manifest",
+    ):
+        artifact = tmp_path / f"{field}.json"
+        artifact.write_text(json.dumps({"artifact": field}), encoding="utf-8")
+        report[field] = str(artifact)
+        report[f"{field}_sha256"] = _sha256(artifact)
+    report_path = tmp_path / "model_promotion.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    return env_file, report_path, report
 
 
 def test_prepare_local_semantic_model_dry_run_writes_loopback_contract(
@@ -119,3 +195,31 @@ def test_local_semantic_start_stop_are_loopback_and_non_destructive() -> None:
     assert "may_publish_ros" in start
     assert "ollama stop" in stop
     assert "gpu-reset" not in start + stop
+
+
+def test_active_semantic_env_requires_promotion_evidence(tmp_path: Path) -> None:
+    env_file, _, _ = _write_promoted_contract(tmp_path)
+
+    result = _source_active_contract(env_file, tmp_path / "missing-promotion.json")
+
+    assert result.stdout == "unset"
+    assert "falta promocion valida" in result.stderr
+
+
+def test_active_semantic_env_sources_exact_promoted_contract(tmp_path: Path) -> None:
+    env_file, report_path, _ = _write_promoted_contract(tmp_path)
+
+    result = _source_active_contract(env_file, report_path)
+
+    assert result.stdout == "tfg-semantic-accepted"
+    assert result.stderr == ""
+
+
+def test_active_semantic_env_rejects_tampered_release_artifact(tmp_path: Path) -> None:
+    env_file, report_path, report = _write_promoted_contract(tmp_path)
+    Path(str(report["matrix"])).write_text("tampered", encoding="utf-8")
+
+    result = _source_active_contract(env_file, report_path)
+
+    assert result.stdout == "unset"
+    assert "falta promocion valida" in result.stderr

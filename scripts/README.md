@@ -153,6 +153,10 @@ despues de un holdout completo aprobado, escribe
 `var/semantic/local_model.env`. Hasta entonces el runtime conserva el backend
 previamente aceptado o cae a reglas. Los estados quedan en
 `var/semantic/campaigns/<campana>/release-controller.json`.
+Al arrancar, `source_prepared_semantic_env.sh` comprueba ademas que el informe
+de promocion coincide con el modelo, el endpoint y los hashes de matriz,
+entrenamiento, registro y corpus. Un fichero activo legado o manipulado se
+ignora y no provoca la precarga de Ollama.
 
 Para preparar voz local real sin descargas durante la demo:
 
