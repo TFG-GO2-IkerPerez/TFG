@@ -147,6 +147,24 @@ def test_holdout_is_full_frozen_single_model_three_repetitions(
     assert report["holdout_matrix_sha256"] == release._sha256(result)
 
 
+def test_wait_for_campaign_records_the_terminal_status(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "campaign_manifest.json"
+    report_path = tmp_path / "release-controller.json"
+    _write_json(manifest_path, {"status": "complete", "ok": True})
+
+    manifest = release.wait_for_campaign(
+        manifest_path,
+        report_path,
+        {"schema": release.SCHEMA},
+        poll_seconds=0.01,
+    )
+
+    assert manifest["status"] == "complete"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["status"] == "campaign_complete"
+    assert report["campaign_status"] == "complete"
+
+
 def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     root = Path(__file__).resolve().parents[1]
     manager = (root / "scripts" / "semantic_training_campaign.sh").read_text(
@@ -173,6 +191,7 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     assert "--pull-missing" not in controller
     assert "smoke_semantic_local_model_live.sh" in controller
     assert "Restart=on-failure" in release_unit
+    assert "SuccessExitStatus=2" in release_unit
     assert "RestartPreventExitStatus=2 130" in release_unit
     assert "KillMode=control-group" in release_unit
     assert "PrivateTmp=true" in release_unit

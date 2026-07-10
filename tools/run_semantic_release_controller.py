@@ -337,6 +337,12 @@ def wait_for_campaign(
             if status == "complete":
                 if manifest.get("ok") is not True:
                     raise ReleaseError("campaign completed without valid evidence")
+                _update_report(
+                    report_path,
+                    report,
+                    status="campaign_complete",
+                    campaign_status="complete",
+                )
                 return manifest
             if status in {"failed", "interrupted"}:
                 raise ReleaseError(

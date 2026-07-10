@@ -12,6 +12,9 @@ ExecCondition=/bin/bash -lc 'report="%h/TFG/TFG/var/semantic/campaigns/%i/releas
 ExecStart=%h/TFG/TFG/.venv/bin/python tools/run_semantic_release_controller.py %i
 Restart=on-failure
 RestartSec=30s
+# Un rechazo definitivo de los gates es un resultado esperado y queda descrito
+# como `blocked` en el informe. No debe presentar la unidad como averiada.
+SuccessExitStatus=2
 RestartPreventExitStatus=2 130
 TimeoutStopSec=45s
 KillMode=control-group
