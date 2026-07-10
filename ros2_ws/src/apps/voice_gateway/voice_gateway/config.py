@@ -135,7 +135,7 @@ def get_settings() -> GatewaySettings:
         .strip()
         .lower(),
         semantic_interpreter_timeout_seconds=float(
-            os.getenv("VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS", "0.8")
+            os.getenv("VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS", "3.0")
         ),
         semantic_interpreter_gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         semantic_interpreter_gemini_model=os.getenv(

@@ -475,7 +475,7 @@ class SemanticInterpreter:
         *,
         parser: RuleIntentParser | None = None,
         configured_backend: str = "rules",
-        timeout_seconds: float = 0.8,
+        timeout_seconds: float = 3.0,
         gemini_api_key: str = "",
         gemini_model: str = DEFAULT_GEMINI_MODEL,
         gemini_models: tuple[str, ...] = (),
@@ -489,7 +489,7 @@ class SemanticInterpreter:
     ) -> None:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
-        self.timeout_seconds = max(0.1, float(timeout_seconds or 0.8))
+        self.timeout_seconds = max(0.1, float(timeout_seconds or 3.0))
         self.gemini_api_key = str(gemini_api_key or "").strip()
         self.gemini_models = normalize_gemini_models(gemini_model, gemini_models)
         self.gemini_model = self.gemini_models[0]
