@@ -23,6 +23,13 @@ def _plan(*args: str) -> list[str]:
 def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     steps = _plan()
 
+    assert steps.index("git_diff_check") < steps.index("audit_docs_links")
+    assert steps.index("audit_repository_structure") < steps.index(
+        "docker_compose_config"
+    )
+    assert steps.index("docker_compose_config") < steps.index(
+        "doctor_ubuntu_accelerated_host"
+    )
     assert steps.index("doctor_ubuntu_accelerated_host") < steps.index("pytest_full")
     assert steps.index("pytest_full") < steps.index("validate_hri_offline_release")
     assert steps.index("validate_hri_offline_release") < steps.index(

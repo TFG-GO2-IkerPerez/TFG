@@ -27,10 +27,10 @@ Usar estos como comandos estables:
   aclaracion ordinal, navegacion y parada; conserva log, resumen y gate bajo
   `var/control_center/evidence/lab_discovery_release/`.
 - `validate_simulation_release.sh`: gate final secuencial sin robot real;
-  combina pytest, doctors, voz local real, modelo semantico promovido, release
-  HRI, Centro de Control headless, capas de seguridad Nav2, ciclo HRI,
-  `lab_discovery`, GUI Gazebo/RViz2 y limpieza estricta de procesos, puertos y
-  contenedores. Conserva evidencia bajo
+  combina auditorias de repo/Compose, pytest, doctors, voz local real, modelo
+  semantico promovido, release HRI, Centro de Control headless, capas de
+  seguridad Nav2, ciclo HRI, `lab_discovery`, GUI Gazebo/RViz2 y limpieza
+  estricta de procesos, puertos y contenedores. Conserva evidencia bajo
   `var/simulation_release/`; `--headless-only` sirve solo como prevalidacion.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.

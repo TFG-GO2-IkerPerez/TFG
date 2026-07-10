@@ -81,6 +81,10 @@ require_positive_integer "TFG_SIM_RELEASE_HEARTBEAT_SECONDS" "$heartbeat_s"
 print_plan() {
   cat <<EOF
 git_diff_check
+audit_docs_links
+audit_public_repo
+audit_repository_structure
+docker_compose_config
 doctor_ubuntu_host
 doctor_ubuntu_accelerated_host
 doctor_ros_graphics
@@ -378,7 +382,7 @@ run_zero_residual_check() {
 
 cd "$repo_root"
 
-for required in bash curl git jq pgrep ss timeout; do
+for required in bash curl docker git jq pgrep ss timeout; do
   command -v "$required" >/dev/null 2>&1 || {
     printf '[FAIL] Comando requerido no disponible: %s\n' "$required" >&2
     exit 2
@@ -419,6 +423,12 @@ fi
 
 run_zero_residual_check "initial_zero_residuals" "false"
 run_step "git_diff_check" 120 git diff --check
+run_step "audit_docs_links" 300 "$repo_root/scripts/audit_docs_links.sh"
+run_step "audit_public_repo" 300 "$repo_root/scripts/audit_public_repo.sh"
+run_step "audit_repository_structure" 300 \
+  "$repo_root/scripts/audit_repository_structure.sh"
+run_step "docker_compose_config" 300 \
+  docker compose -f "$repo_root/compose/compose.yaml" config --quiet
 run_step "doctor_ubuntu_host" 300 "$repo_root/scripts/doctor_ubuntu_host.sh"
 run_step "doctor_ubuntu_accelerated_host" 300 \
   "$repo_root/scripts/doctor_ubuntu_accelerated_host.sh"
