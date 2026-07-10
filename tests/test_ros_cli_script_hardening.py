@@ -185,6 +185,18 @@ def test_runtime_launchers_apply_promoted_semantic_env_after_user_env() -> None:
         assert user_env < promoted_env < autostart, script
 
 
+def test_simulation_launcher_neutralizes_hardware_flags_after_user_env() -> None:
+    content = _read("scripts/run_voice_nav2_demo.sh")
+    user_env = content.index('source "$repo_root/.env"')
+    simulation_mode = content.index('export TFG_TARGET_MODE="SIMULATION"')
+    backend_selection = content.index('case "$backend" in')
+
+    assert user_env < simulation_mode < backend_selection
+    assert 'export TFG_GO2_REAL_MOTION_ENABLE="0"' in content
+    assert 'export TFG_GO2_REAL_NAV_ENABLE="0"' in content
+    assert 'export TFG_GO2_REAL_ARM_ENABLE="0"' in content
+
+
 def test_semantic_gemini_smoke_is_offline_and_non_actuating() -> None:
     content = _read("scripts/smoke_semantic_gemini_config.sh")
 

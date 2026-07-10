@@ -88,6 +88,15 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# This entrypoint is simulation-only. Neutralize stale hardware flags after
+# loading user configuration so it can never select UnitreeRealRuntime.
+if [[ "${TFG_TARGET_MODE:-SIMULATION}" == HARDWARE* ]]; then
+  echo "[WARN] TFG_TARGET_MODE hardware ignorado por el launcher de simulacion." >&2
+fi
+export TFG_TARGET_MODE="SIMULATION"
+export TFG_GO2_REAL_MOTION_ENABLE="0"
+export TFG_GO2_REAL_NAV_ENABLE="0"
+export TFG_GO2_REAL_ARM_ENABLE="0"
 # The promoted model contract overrides stale local values and activates the
 # validated recovery chain. Cloud credentials remain private in .env.
 # shellcheck disable=SC1091
