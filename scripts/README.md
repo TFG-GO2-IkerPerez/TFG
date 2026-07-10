@@ -26,6 +26,12 @@ Usar estos como comandos estables:
 - `validate_lab_discovery_release.sh`: ejecuta scan-first, inventario,
   aclaracion ordinal, navegacion y parada; conserva log, resumen y gate bajo
   `var/control_center/evidence/lab_discovery_release/`.
+- `validate_simulation_release.sh`: gate final secuencial sin robot real;
+  combina pytest, doctors, voz local real, modelo semantico promovido, release
+  HRI, Centro de Control headless, capas de seguridad Nav2, ciclo HRI,
+  `lab_discovery`, GUI Gazebo/RViz2 y limpieza estricta de procesos, puertos y
+  contenedores. Conserva evidencia bajo
+  `var/simulation_release/`; `--headless-only` sirve solo como prevalidacion.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
 - `smoke_semantic_local_model_config.sh`: gate sin red del backend `local_model`; levanta un servidor falso en `127.0.0.1` y valida `rules -> local_model -> rules_fallback` sin Gemini ni ROS.
@@ -57,6 +63,11 @@ Usar estos como comandos estables:
   `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0`.
 - `smoke_asr_local_inference.sh`: ejecuta una inferencia real con el modelo
   local preparado, valida CUDA/float16 y comprueba que VAD descarta ruido tonal.
+- `smoke_voice_local_roundtrip.sh`: sintetiza seis ordenes con Piper local,
+  las transcribe con `faster-whisper` CUDA y exige que el parser HRI cerrado
+  recupere las acciones esperadas, incluida una orden fuera de catalogo. No
+  publica ROS ni llama a `TaskManager`; conserva audio, latencia y resultados
+  bajo `var/asr/local_voice_roundtrip/`.
 - `configure_nvidia_container_toolkit.sh`: instala y configura, con `sudo`, el
   runtime NVIDIA que Docker necesita para exponer la GPU a Whisper.
 - `smoke_hri_utterance_eval.sh`: gate offline del corpus de frases no expertas; desde el Centro de Control se lanza como test tecnico y conserva el informe JSON en `var/control_center/evidence/hri_utterance/`.

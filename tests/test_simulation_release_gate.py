@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import ast
+import subprocess
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "validate_simulation_release.sh"
+
+
+def _plan(*args: str) -> list[str]:
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--plan", *args],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.splitlines()
+
+
+def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
+    steps = _plan()
+
+    assert steps.index("doctor_ubuntu_accelerated_host") < steps.index("pytest_full")
+    assert steps.index("pytest_full") < steps.index("validate_hri_offline_release")
+    assert steps.index("validate_hri_offline_release") < steps.index(
+        "smoke_voice_local_roundtrip"
+    )
+    assert steps.index("smoke_voice_local_roundtrip") < steps.index(
+        "smoke_semantic_local_model_live"
+    )
+    assert steps.index("smoke_tfg_control_center") < steps.index(
+        "simulation_stack_start"
+    )
+    assert steps.index("simulation_stack_start") < steps.index(
+        "smoke_nav2_safety_layers"
+    )
+    assert steps.index("smoke_hri_action_lifecycle") < steps.index(
+        "simulation_stack_stop"
+    )
+    assert steps.index("validate_lab_discovery_release") < steps.index(
+        "smoke_tfg_control_center_graphical"
+    )
+    assert steps[-1] == "final_zero_residuals"
+
+
+def test_headless_plan_only_omits_graphical_smoke() -> None:
+    steps = _plan("--headless-only")
+
+    assert "smoke_tfg_control_center_graphical" not in steps
+    assert steps[-1] == "final_zero_residuals"
+
+
+def test_release_gate_rejects_existing_evidence_directory(tmp_path: Path) -> None:
+    output = tmp_path / "existing"
+    output.mkdir()
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--headless-only", "--output", str(output)],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert "directorio de evidencia ya existe" in result.stderr
+
+
+def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "stop_voice_nav2_demo.sh" in content
+    assert "final_residual_processes.log" in content
+    assert "final_residual_ports.log" in content
+    assert "final_residual_containers.log" in content
+    assert ":(8000|8010|18110|18130)" in content
+    assert 'docker compose -f "$repo_root/compose/compose.yaml" ps' in content
+    assert "gpu-reset" not in content
+    assert 'run_zero_residual_check "initial_zero_residuals" "false"' in content
+    assert 'export TFG_TARGET_MODE="SIMULATION"' in content
+    assert 'export TFG_GO2_REAL_MOTION_ENABLE="0"' in content
+    assert "final_residual_processes_after_force.log" in content
+    assert 'run_zero_residual_check "final_zero_residuals"' in content
+    assert 'scope": "ubuntu_native_simulation_no_physical_robot"' in content
+
+
+def test_local_voice_roundtrip_is_non_actuating_and_uses_real_audio() -> None:
+    script = REPO_ROOT / "scripts/smoke_voice_local_roundtrip.sh"
+    content = script.read_text(encoding="utf-8")
+
+    assert "TTSService" in content
+    assert "FasterWhisperTranscriber" in content
+    assert "RuleIntentParser" in content
+    assert '"may_publish_ros": False' in content
+    assert '"may_call_task_manager": False' in content
+    assert '"may_generate_motion_command": False' in content
+    assert "TFG_VOICE_ROUNDTRIP_MAX_SECONDS" in content
+    assert "ctranslate2.get_cuda_device_count()" in content
+    assert 'language.startswith("es")' in content
+    assert "expected_target" in content
+    assert "keyword_checks" in content
+
+    heredocs = content.split("<<'PY'\n")
+    assert len(heredocs) == 3
+    for index, heredoc in enumerate(heredocs[1:], start=1):
+        source = heredoc.split("\nPY\n", 1)[0]
+        ast.parse(source, filename=f"{script.name}:heredoc-{index}")
