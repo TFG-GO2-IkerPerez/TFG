@@ -34,17 +34,37 @@ DEFAULT_LOCAL_MODEL_FORMAT = "openai_chat"
 DEFAULT_LOCAL_MODEL_NAME = "semantic-local"
 LOCAL_KEEP_ALIVE_PATTERN = re.compile(r"^(?:0|[1-9][0-9]{0,4}(?:ms|s|m|h))$")
 CRITICAL_ACTIONS = {"stop", "cancel", "emergency_abort_to_safe_zone"}
-CRITICAL_TEXT_HINTS = (
-    "aborta",
-    "abort",
-    "alto",
-    "cancela",
-    "cancel",
-    "deten",
-    "emergencia",
-    "para",
-    "parada",
-    "stop",
+NULL_MODEL_TOKENS = {
+    "",
+    "desconocida",
+    "desconocido",
+    "n/a",
+    "none",
+    "null",
+    "unknown",
+}
+CRITICAL_COMMAND_PATTERNS = {
+    "stop": (
+        r"^(?:para|deten\w*|alto|stop|interrumpe|cesa|quieto|frena\w*|corta)\b",
+        r"^(?:no te muevas|no sigas)\b",
+    ),
+    "cancel": (r"^(?:cancela\w*|anula\w*|abandona|descarta)\b",),
+    "emergency_abort_to_safe_zone": (
+        r"^(?:emergencia|retirada extrema|recuperacion de emergencia)\b",
+        r"^(?:activa|aborta|ejecuta).{0,64}\bemergencia\b",
+    ),
+}
+SEMANTIC_ACTION_GUIDE_ES = (
+    "Catalogo semantico cerrado por significado: "
+    "take_snapshot guarda una foto o imagen; inspect observa o analiza sin guardar; "
+    "approach acerca el robot o reduce la distancia; push empuja o aparta; "
+    "grasp coge o sujeta; press pulsa o presiona; scan actualiza el inventario "
+    "mirando el entorno; report informa de estado, inventario o capacidades y usa "
+    "el intent especifico correspondiente; go_to_pose navega a una zona conocida; "
+    "return_home vuelve al origen; go_to_charging_station va al cargador; stop "
+    "detiene movimiento; cancel cancela la tarea; emergency_abort_to_safe_zone "
+    "solo representa una emergencia explicita; none indica que no se entiende la "
+    "accion."
 )
 INVENTORY_REPORT_PHRASES = (
     "que ves",
@@ -1414,6 +1434,7 @@ def build_cloud_semantic_prompt(
         "requested_action none y candidate_status needs_clarification.\n"
         f"Idioma: {normalize_language(language)}\n"
         f"Texto reconocido: {raw_text}\n"
+        f"{SEMANTIC_ACTION_GUIDE_ES}\n"
         "Instantanea semantica validada del runtime. Es la unica fuente para "
         "object_id y affordances; no contiene ni autoriza coordenadas:\n"
         f"{context_text}\n"
@@ -1716,14 +1737,9 @@ def build_local_model_request_body(
         "laboratorio. Devuelve exclusivamente un objeto JSON valido para el "
         "contrato semantic_interpreter_candidate. No ejecutes, no llames "
         "herramientas y no publiques ROS. Usa solo el catalogo y la instantanea "
-        "semantica entregados por el usuario. Normaliza peticiones de foto o "
-        "imagen (incluye inmortaliza y retrata) a take_snapshot; inspeccionar, "
-        "examinar, evaluar, estudiar, analizar u observar sin guardar imagen a "
-        "inspect; acercarse, situarse junto a o reducir distancia a approach. "
-        "Distingue report_inventory (describir el inventario actual) de scan "
-        "(actualizarlo mirando el entorno). Volver al origen o a casa es "
-        "return_home; ir a la zona segura es go_to_pose. Si la accion es clara "
-        "pero falta el objeto, conserva "
+        "semantica entregados por el usuario. Resuelve por significado con el "
+        "catalogo cerrado incluido en el mensaje. Si la accion es clara pero "
+        "falta el objeto, conserva "
         "requested_action y usa needs_clarification con object_missing. No "
         "inventes object_id, coordenadas, "
         "distancia, ordinal, estado de sensores, clases ni affordances. Si la "
@@ -2340,9 +2356,11 @@ def normalize_cloud_object(value: Any) -> dict[str, Any] | None:
         return None
     object_class = value.get("class")
     if object_class is not None:
-        object_class = OBJECT_CLASS_ALIASES.get(
-            str(object_class).strip().lower(),
-            str(object_class).strip().lower(),
+        normalized_class = str(object_class).strip().lower()
+        object_class = (
+            None
+            if normalized_class in NULL_MODEL_TOKENS
+            else OBJECT_CLASS_ALIASES.get(normalized_class, normalized_class)
         )
     color = normalize_color(value.get("color"))
     reference = value.get("reference")
@@ -2551,7 +2569,9 @@ def cloud_candidate_policy_errors(
     requested_action = str(candidate.get("requested_action") or "")
     if requested_action in CRITICAL_ACTIONS:
         rules_action = str(rules_candidate.get("requested_action") or "")
-        if rules_action != requested_action and not contains_critical_text(raw_text):
+        if rules_action != requested_action and not critical_text_supports_action(
+            raw_text, requested_action
+        ):
             errors.append("critical_action_requires_local_evidence")
     if (
         requested_action
@@ -2566,11 +2586,24 @@ def cloud_candidate_policy_errors(
     return errors
 
 
-def contains_critical_text(raw_text: str) -> bool:
+def critical_text_supports_action(raw_text: str, requested_action: str) -> bool:
+    """Require command-shaped local evidence for model-proposed safety actions."""
+
     normalized = normalize_text(raw_text)
+    command = re.sub(
+        r"^(?:(?:eh|ey|oye|robot|asistente|por favor)[\s,;:]+)+",
+        "",
+        normalized,
+    ).strip(" ,;:!?")
+    if re.match(r"^(?:como|cuando|que|cual|dime|explica)\b", command):
+        return False
+    patterns = CRITICAL_COMMAND_PATTERNS.get(str(requested_action or ""), ())
+    return any(re.search(pattern, command) for pattern in patterns)
+
+
+def contains_critical_text(raw_text: str) -> bool:
     return any(
-        re.search(rf"\b{re.escape(hint)}\w*\b", normalized)
-        for hint in CRITICAL_TEXT_HINTS
+        critical_text_supports_action(raw_text, action) for action in CRITICAL_ACTIONS
     )
 
 
@@ -2632,6 +2665,8 @@ def normalize_color(value: Any) -> str | None:
     if value is None:
         return None
     normalized = str(value).strip().lower()
+    if normalized in NULL_MODEL_TOKENS:
+        return None
     return COLOR_WORDS.get(normalized, normalized or None)
 
 

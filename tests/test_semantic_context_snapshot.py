@@ -9,7 +9,9 @@ from voice_gateway.semantic_interpreter import (
     build_cloud_semantic_prompt,
     build_local_model_request_body,
     build_semantic_context_snapshot,
+    cloud_candidate_policy_errors,
     normalize_cloud_candidate,
+    normalize_cloud_object,
     select_relevant_semantic_context,
 )
 
@@ -100,6 +102,7 @@ def test_semantic_context_is_bounded_and_removes_geometry() -> None:
         semantic_context=context,
     )
     assert "ball_blue_0" in prompt
+    assert "Catalogo semantico cerrado por significado" in prompt
     for forbidden in ("x_m", "y_m", "distance_m", "bearing_deg", "approach_goal"):
         assert forbidden not in prompt
 
@@ -143,6 +146,57 @@ def test_ollama_request_bounds_context_and_keeps_the_preloaded_model_alive() -> 
     )
     assert qwen3_payload["messages"][0]["content"].endswith("/no_think")
     assert "\\n/no_think" not in qwen3_payload["messages"][0]["content"]
+
+
+def test_model_cannot_treat_para_preposition_as_stop_evidence() -> None:
+    stop_candidate = {"requested_action": "stop", "candidate_status": "proposed"}
+    rules_unknown = {"requested_action": "none"}
+
+    errors = cloud_candidate_policy_errors(
+        stop_candidate,
+        rules_candidate=rules_unknown,
+        raw_text="que acciones tienes disponibles para la pelota azul",
+    )
+
+    assert "critical_action_requires_local_evidence" in errors
+    assert not cloud_candidate_policy_errors(
+        stop_candidate,
+        rules_candidate=rules_unknown,
+        raw_text="robot, para ahora",
+    )
+    assert "critical_action_requires_local_evidence" in cloud_candidate_policy_errors(
+        stop_candidate,
+        rules_candidate=rules_unknown,
+        raw_text="cancela la tarea",
+    )
+
+
+def test_critical_model_actions_require_action_specific_command_evidence() -> None:
+    rules_unknown = {"requested_action": "none"}
+    examples = (
+        ("cancel", "abandona la accion actual"),
+        (
+            "emergency_abort_to_safe_zone",
+            "activa la recuperacion de emergencia",
+        ),
+    )
+    for action, text in examples:
+        assert not cloud_candidate_policy_errors(
+            {"requested_action": action, "candidate_status": "proposed"},
+            rules_candidate=rules_unknown,
+            raw_text=text,
+        )
+
+
+def test_model_unknown_object_placeholders_normalize_to_null() -> None:
+    normalized = normalize_cloud_object(
+        {"class": "person", "color": "unknown", "object_id": None}
+    )
+
+    assert normalized is not None
+    assert normalized["class"] == "person"
+    assert normalized["color"] is None
+    assert normalize_cloud_object({"class": "unknown", "color": "none"}) is None
 
 
 def test_context_resolves_only_the_unique_validated_object_id() -> None:

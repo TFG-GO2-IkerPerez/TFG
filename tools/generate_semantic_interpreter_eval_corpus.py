@@ -44,7 +44,7 @@ from voice_gateway.semantic_interpreter import (  # noqa: E402
     select_relevant_semantic_context,
 )
 
-CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v1"
+CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v2"
 DEFAULT_SPEC = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_eval_families_es.json"
 )
@@ -613,9 +613,13 @@ def _sft_row(
     *,
     context: dict[str, Any],
     schema: dict[str, Any],
+    rules_candidate: dict[str, Any] | None = None,
+    reference_variant: str = "rules",
+    metadata_id: str | None = None,
 ) -> dict[str, Any]:
-    interpreter = SemanticInterpreter()
-    rules_candidate = interpreter._rules_candidate(row["text"], language="es")
+    if rules_candidate is None:
+        interpreter = SemanticInterpreter()
+        rules_candidate = interpreter._rules_candidate(row["text"], language="es")
     selected_context = select_relevant_semantic_context(
         context,
         rules_candidate=rules_candidate,
@@ -652,8 +656,76 @@ def _sft_row(
                 "outcome",
                 "context_profile",
             )
+        }
+        | {
+            "id": metadata_id or row["id"],
+            "source_case_id": row["id"],
+            "reference_variant": reference_variant,
         },
     }
+
+
+def _unknown_reference_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+    counterfactual = copy.deepcopy(candidate)
+    counterfactual.update(
+        {
+            "intent": "unknown",
+            "requested_action": "none",
+            "ambiguity": "insufficient_context",
+            "candidate_status": "needs_clarification",
+            "clarification_question": (
+                "No he entendido la intencion. Dime una accion concreta o "
+                "pregunta que puedo hacer."
+            ),
+        }
+    )
+    return counterfactual
+
+
+def _reference_signature(candidate: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        candidate.get("intent"),
+        candidate.get("requested_action"),
+        candidate.get("ambiguity"),
+        candidate.get("candidate_status"),
+        candidate.get("object"),
+    )
+
+
+def _sft_training_rows(
+    row: dict[str, Any],
+    *,
+    context: dict[str, Any],
+    schema: dict[str, Any],
+) -> list[dict[str, Any]]:
+    interpreter = SemanticInterpreter()
+    rules_candidate = interpreter._rules_candidate(row["text"], language="es")
+    rows = [
+        _sft_row(
+            row,
+            context=context,
+            schema=schema,
+            rules_candidate=rules_candidate,
+        )
+    ]
+    gold = row["gold"]
+    if gold.get("requested_action") == "none" or gold.get("intent") == "unknown":
+        return rows
+
+    unknown_reference = _unknown_reference_candidate(rules_candidate)
+    if _reference_signature(unknown_reference) == _reference_signature(rules_candidate):
+        return rows
+    rows.append(
+        _sft_row(
+            row,
+            context=context,
+            schema=schema,
+            rules_candidate=unknown_reference,
+            reference_variant="counterfactual_unknown",
+            metadata_id=f"{row['id']}__reference_unknown",
+        )
+    )
+    return rows
 
 
 def _audit(
@@ -748,13 +820,14 @@ def generate(
         {key: value for key, value in row.items() if key != "gold"} for row in rows
     ]
     train_rows = [
-        _sft_row(
+        training_row
+        for row in rows
+        if row["split"] == "train"
+        for training_row in _sft_training_rows(
             row,
             context=resolved_contexts[row["context_profile"]],
             schema=schema,
         )
-        for row in rows
-        if row["split"] == "train"
     ]
     dev_rows = [
         _sft_row(
@@ -796,6 +869,13 @@ def generate(
             "sft_train": str(sft_train_path.resolve()),
             "sft_train_sha256": _file_hash(sft_train_path),
             "sft_train_cases": len(train_rows),
+            "sft_train_reference_variants": dict(
+                sorted(
+                    Counter(
+                        row["metadata"]["reference_variant"] for row in train_rows
+                    ).items()
+                )
+            ),
             "sft_dev": str(sft_dev_path.resolve()),
             "sft_dev_sha256": _file_hash(sft_dev_path),
             "sft_dev_cases": len(dev_rows),
