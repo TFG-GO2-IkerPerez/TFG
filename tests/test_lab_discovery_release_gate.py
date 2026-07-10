@@ -11,6 +11,7 @@ from tools.finalize_lab_discovery_release import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "validate_lab_discovery_release.sh"
+SMOKE_SCRIPT = REPO_ROOT / "scripts" / "smoke_lab_discovery_hri.sh"
 
 
 def _summary(path: Path, *, status: str = "PASS") -> dict[str, object]:
@@ -81,3 +82,10 @@ def test_release_script_persists_log_summary_gate_and_latest() -> None:
     assert "finalize_lab_discovery_release.py" in source
     assert '--latest "${latest_json}"' in source
     assert 'exit "${gate_rc}"' in source
+
+
+def test_lab_discovery_cleanup_rejects_orphan_gazebo_server() -> None:
+    source = SMOKE_SCRIPT.read_text(encoding="utf-8")
+
+    assert source.count("pgrep -x gzserver") >= 3
+    assert "gzserver sigue vivo tras la parada" in source
