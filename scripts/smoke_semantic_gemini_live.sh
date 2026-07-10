@@ -107,11 +107,35 @@ settings = replace(
     semantic_interpreter_gemini_api_key=os.environ["GEMINI_API_KEY"].strip(),
     semantic_interpreter_gemini_model=model,
     semantic_interpreter_gemini_endpoint=endpoint,
+    semantic_interpreter_local_endpoint="",
+    semantic_interpreter_local_first_before_cloud=False,
 )
 assert root.exists()
-client = Client(create_app(settings))
+app = create_app(settings)
+app.state.perception_inventory_store.update(
+    {
+        "scenario": "semantic_gemini_live_smoke",
+        "mode": "localized_3d",
+        "source": "semantic_discovery_ground_truth",
+        "available": True,
+        "detections": [
+            {
+                "object_id": "bottle_green_1",
+                "object_class": "bottle",
+                "color": "green",
+                "confidence": 0.92,
+                "validated": True,
+                "localized": True,
+                "approach_goal": {"x_m": 1.0, "y_m": 0.2, "yaw_deg": 0.0},
+                "distance_m": 1.2,
+                "bearing_deg": 8.0,
+            }
+        ],
+    }
+)
+client = Client(app)
 
-cases = [("ve con la cosa naranja", {"approach_object"}, {"unknown"})]
+cases = [("inmortaliza el recipiente esmeralda", {"take_snapshot"}, {"unknown"})]
 seen: list[str] = []
 for text, expected_cloud_intents, expected_fallback_intents in cases:
     response = client.post("/api/semantic-interpret", json={"text": text})
@@ -135,6 +159,13 @@ for text, expected_cloud_intents, expected_fallback_intents in cases:
             fail(f"{text!r} no se normalizo como api_model: {candidate}")
         if intent not in expected_cloud_intents:
             fail(f"{text!r} dio intent cloud inesperado {intent!r}: {candidate}")
+        semantic_object = candidate.get("object") or {}
+        if semantic_object.get("object_id") != "bottle_green_1":
+            fail(f"{text!r} no se limito al inventario validado: {candidate}")
+        context = payload.get("semantic_context", {})
+        context_object = (context.get("inventory", {}).get("objects") or [{}])[0]
+        if any(key in context_object for key in ("x_m", "y_m", "distance_m", "bearing_deg")):
+            fail(f"{text!r} expuso geometria en la instantanea: {context_object}")
         seen.append(f"{text!r}->{intent}:cloud")
     elif active_backend == "rules_fallback":
         if os.environ.get("TFG_GEMINI_LIVE_REQUIRE_CLOUD") == "1":

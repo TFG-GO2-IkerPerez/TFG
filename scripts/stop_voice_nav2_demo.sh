@@ -85,4 +85,5 @@ if command -v ros2 >/dev/null 2>&1; then
   source "$repo_root/scripts/lib/ros2_cli_daemon.sh"
   tfg_stop_ros2_cli_daemon
 fi
+"$repo_root/scripts/stop_local_semantic_model.sh" || true
 echo "[PASS] Demo detenida"

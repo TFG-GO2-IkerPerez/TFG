@@ -54,6 +54,7 @@ from .scan_first import (
 )
 from .semantic_interpreter import (
     SemanticInterpreter,
+    build_semantic_context_snapshot,
     canonical_text_from_candidate,
     object_phrase_from_payload,
 )
@@ -2747,6 +2748,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         local_endpoint=resolved_settings.semantic_interpreter_local_endpoint,
         local_model=resolved_settings.semantic_interpreter_local_model,
         local_format=resolved_settings.semantic_interpreter_local_format,
+        local_keep_alive=resolved_settings.semantic_interpreter_local_keep_alive,
         local_first_before_cloud=(
             resolved_settings.semantic_interpreter_local_first_before_cloud
         ),
@@ -2890,6 +2892,18 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "health": perception_health_store.snapshot(),
         }
 
+    def semantic_context_snapshot() -> dict[str, object]:
+        """Expose only bounded semantic evidence to optional model backends."""
+
+        return build_semantic_context_snapshot(
+            graph=app.state.assistant_graph,
+            inventory=perception_inventory_store.snapshot(),
+            runtime=runtime_action_store.snapshot(),
+            scan_gate=current_scan_gate("find_visual_target"),
+            target_mode=_current_target_mode(),
+            deployment_profile=_current_deployment_profile(),
+        )
+
     def dialogue_semantic_interpretation(text: str) -> dict[str, object]:
         provider = semantic_interpreter.status()
         boundary = {
@@ -2906,11 +2920,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "reason": "VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE=0",
             }
         started_at = perf_counter()
+        context = semantic_context_snapshot()
         try:
             result = semantic_interpreter.interpret(
                 text,
                 language=resolved_settings.language,
                 schema=app.state.semantic_interpreter_candidate_schema,
+                semantic_context=context,
             )
         except Exception as exc:  # pragma: no cover - defensive fallback
             return {
@@ -2926,6 +2942,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "candidate": result.candidate,
             "validation": result.validation,
             "execution_boundary": boundary,
+            "semantic_context": context,
             "duration_seconds": round(perf_counter() - started_at, 6),
         }
 
@@ -3028,6 +3045,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             text,
             language=resolved_settings.language,
             schema=app.state.semantic_interpreter_candidate_schema,
+            semantic_context=semantic_context_snapshot(),
         )
         candidate = result.candidate
         return _candidate_semantic_recovery(
@@ -3498,10 +3516,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def semantic_interpret(
         request: SemanticInterpretRequest,
     ) -> dict[str, object]:
+        context = semantic_context_snapshot()
         result = app.state.semantic_interpreter.interpret(
             request.text,
             language=request.language or resolved_settings.language,
             schema=app.state.semantic_interpreter_candidate_schema,
+            semantic_context=context,
         )
         return {
             "version": "2026.07.semantic-interpret-endpoint-v1",
@@ -3510,6 +3530,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "candidate": result.candidate,
             "validation": result.validation,
             "provider": result.provider,
+            "semantic_context": context,
             "execution": {
                 "may_publish_ros": False,
                 "may_call_task_manager": False,

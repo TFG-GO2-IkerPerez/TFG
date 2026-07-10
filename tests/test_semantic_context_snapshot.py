@@ -1,0 +1,471 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from voice_gateway.semantic_interpreter import (
+    OBJECT_CLASS_LABELS_ES,
+    build_cloud_semantic_prompt,
+    build_local_model_request_body,
+    build_semantic_context_snapshot,
+    normalize_cloud_candidate,
+    select_relevant_semantic_context,
+)
+
+
+def _graph() -> dict[str, Any]:
+    return {
+        "version": "test-graph-v1",
+        "closed_action_groups": {
+            "perception": ["find_visual_target", "inspect_object"],
+            "safety": ["stop"],
+        },
+        "object_classes": {
+            "ball": {
+                "allowed_actions": [
+                    "take_snapshot",
+                    "inspect_object",
+                    "approach_object",
+                    "push_object",
+                ]
+            },
+            "bottle": {
+                "allowed_actions": [
+                    "take_snapshot",
+                    "inspect_object",
+                    "grasp_object",
+                ]
+            },
+        },
+    }
+
+
+def _inventory(*detections: dict[str, Any]) -> dict[str, Any]:
+    return {"available": True, "detections": list(detections)}
+
+
+def _detection(object_id: str, object_class: str, color: str) -> dict[str, Any]:
+    return {
+        "object_id": object_id,
+        "object_class": object_class,
+        "color": color,
+        "validated": True,
+        "motion_target_ready": True,
+        "x_m": 4.2,
+        "y_m": -1.5,
+        "distance_m": 4.46,
+        "bearing_deg": -19.7,
+        "approach_goal": {"x_m": 3.8, "y_m": -1.2, "yaw_deg": 10.0},
+    }
+
+
+def _snapshot(*detections: dict[str, Any]) -> dict[str, Any]:
+    return build_semantic_context_snapshot(
+        graph=_graph(),
+        inventory=_inventory(*detections),
+        runtime={"action": "idle", "phase": "idle", "can_accept_normal_command": True},
+        scan_gate={"allowed": True},
+        target_mode="SIMULATION",
+        deployment_profile="SIMULATION",
+    )
+
+
+def _rules_candidate() -> dict[str, Any]:
+    return {"requested_action": "unknown", "reparse_hint": {"source_action": "unknown"}}
+
+
+def test_semantic_context_is_bounded_and_removes_geometry() -> None:
+    context = _snapshot(
+        *[_detection(f"ball_blue_{index}", "ball", "blue") for index in range(16)]
+    )
+
+    objects = context["inventory"]["objects"]
+    assert len(objects) == 12
+    assert context["inventory"]["validated_object_count"] == 16
+    assert context["inventory"]["truncated"] is True
+    assert objects[0]["object_id"] == "ball_blue_0"
+    assert set(objects[0]) == {
+        "object_id",
+        "class",
+        "color",
+        "affordances",
+        "ambiguous",
+        "motion_target_ready",
+    }
+    prompt = build_cloud_semantic_prompt(
+        "inmortaliza la pelota azul",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+    )
+    assert "ball_blue_0" in prompt
+    for forbidden in ("x_m", "y_m", "distance_m", "bearing_deg", "approach_goal"):
+        assert forbidden not in prompt
+
+
+def test_semantic_object_vocabulary_covers_the_real_hri_graph() -> None:
+    graph_classes = set(_graph()["object_classes"])
+    production_graph = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "config"
+            / "hri"
+            / "proactive_assistant_graph.json"
+        ).read_text(encoding="utf-8")
+    )
+    graph_classes.update(production_graph["object_classes"])
+
+    assert graph_classes <= set(OBJECT_CLASS_LABELS_ES)
+
+
+def test_ollama_request_bounds_context_and_keeps_the_preloaded_model_alive() -> None:
+    payload = build_local_model_request_body(
+        "ollama_chat",
+        model="semantic-test",
+        prompt="interpreta",
+        schema={"type": "object"},
+        keep_alive="30m",
+    )
+
+    assert payload["format"] == {"type": "object"}
+    assert payload["keep_alive"] == "30m"
+    assert payload["options"]["num_ctx"] == 2048
+    assert payload["options"]["num_predict"] == 384
+    assert payload["options"]["seed"] == 42
+    assert payload["think"] is False
+
+    qwen3_payload = build_local_model_request_body(
+        "ollama_chat",
+        model="Qwen3-1.7B",
+        prompt="interpreta",
+        schema={"type": "object"},
+    )
+    assert qwen3_payload["messages"][0]["content"].endswith("/no_think")
+    assert "\\n/no_think" not in qwen3_payload["messages"][0]["content"]
+
+
+def test_context_resolves_only_the_unique_validated_object_id() -> None:
+    context = _snapshot(_detection("bottle_green_1", "bottle", "green"))
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "take_snapshot",
+            "requested_action": "take_snapshot",
+            "object": {
+                "object_id": "invented_bottle_99",
+                "class": "bottle",
+                "color": "green",
+            },
+            "candidate_status": "proposed",
+            "confidence": 0.7,
+            "ambiguity": "none",
+        },
+        raw_text="inmortaliza el recipiente verde",
+        language="es",
+        rules_candidate={
+            "requested_action": "unknown",
+            "reparse_hint": {"source_action": "unknown"},
+            "object": {"class": "bottle", "color": "green"},
+        },
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["confidence"] == 0.85
+    assert candidate["object"]["object_id"] == "bottle_green_1"
+    assert candidate["object"]["relative_position"] is None
+    assert candidate["object"]["distance_hint_m"] is None
+
+
+def test_context_selection_uses_parser_object_evidence_without_geometry() -> None:
+    context = _snapshot(
+        _detection("ball_blue_1", "ball", "blue"),
+        _detection("bottle_green_1", "bottle", "green"),
+    )
+    selected = select_relevant_semantic_context(
+        context,
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+    )
+
+    assert selected is not None
+    assert selected["inventory"]["validated_object_count"] == 1
+    assert [item["object_id"] for item in selected["inventory"]["objects"]] == [
+        "bottle_green_1"
+    ]
+
+
+def test_context_selection_exposes_no_substitute_when_requested_object_is_missing() -> (
+    None
+):
+    context = _snapshot(_detection("ball_blue_1", "ball", "blue"))
+    selected = select_relevant_semantic_context(
+        context,
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+    )
+
+    assert selected is not None
+    assert selected["inventory"]["available"] is True
+    assert selected["inventory"]["validated_object_count"] == 0
+    assert selected["inventory"]["objects"] == []
+
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "take_snapshot",
+            "requested_action": "take_snapshot",
+            "object": {
+                "object_id": "ball_blue_1",
+                "class": "ball",
+                "color": "blue",
+            },
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="inmortaliza la botella verde",
+        language="es",
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+        semantic_context=selected,
+        source="local_model",
+    )
+
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "object_missing"
+    assert candidate["object"]["object_id"] is None
+    assert candidate["object"]["class"] == "bottle"
+    assert candidate["object"]["color"] == "green"
+
+
+def test_model_object_id_cannot_override_deterministic_target_evidence() -> None:
+    context = _snapshot(
+        _detection("ball_blue_1", "ball", "blue"),
+        _detection("bottle_green_1", "bottle", "green"),
+    )
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "take_snapshot",
+            "requested_action": "take_snapshot",
+            "object": {
+                "object_id": "ball_blue_1",
+                "class": "ball",
+                "color": "blue",
+            },
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="inmortaliza la botella verde",
+        language="es",
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["object"]["object_id"] == "bottle_green_1"
+    assert candidate["object"]["class"] == "bottle"
+    assert candidate["object"]["color"] == "green"
+
+
+def test_model_object_id_without_semantic_evidence_cannot_select_a_target() -> None:
+    context = _snapshot(_detection("ball_blue_1", "ball", "blue"))
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "take_snapshot",
+            "requested_action": "take_snapshot",
+            "object": {"object_id": "ball_blue_1"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="haz algo con eso",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "object_missing"
+    assert candidate["object"] is None
+    assert candidate["safety"]["may_publish_ros"] is False
+
+
+def test_model_class_and_color_can_bind_only_one_validated_inventory_object() -> None:
+    context = _snapshot(_detection("bottle_green_1", "bottle", "green"))
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "take_snapshot",
+            "requested_action": "take_snapshot",
+            "object": {
+                "object_id": "invented_id",
+                "class": "bottle",
+                "color": "green",
+                "relative_position": "behind",
+                "distance_hint_m": 99.0,
+            },
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="retrata el envase esmeralda",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["object"] == {
+        "object_id": "bottle_green_1",
+        "class": "bottle",
+        "color": "green",
+        "descriptor": None,
+        "reference": "unspecified",
+        "ordinal": None,
+        "relative_position": None,
+        "distance_hint_m": None,
+    }
+
+
+def test_model_target_without_unique_inventory_match_requires_clarification() -> None:
+    context = _snapshot(
+        _detection("bottle_green_1", "bottle", "green"),
+        _detection("bottle_green_2", "bottle", "green"),
+    )
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "approach_object",
+            "requested_action": "approach",
+            "object": {"class": "bottle", "color": "green"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="ponte junto al envase esmeralda",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "multiple_matches"
+    assert candidate["object"]["object_id"] is None
+    assert candidate["safety"]["may_publish_ros"] is False
+
+
+def test_model_class_and_color_without_parser_evidence_cannot_select_a_target() -> None:
+    context = _snapshot(_detection("ball_blue_1", "ball", "blue"))
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "report_inventory",
+            "requested_action": "report",
+            "object": {
+                "class": "ball",
+                "color": "blue",
+                "object_id": "ball_blue_1",
+            },
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="dime que elementos tienes a la vista",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "report_inventory"
+    assert candidate["object"] is None
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["safety"]["may_call_task_manager"] is False
+
+
+def test_context_keeps_multiple_matches_and_unsupported_contact_non_actuating() -> None:
+    ambiguous_context = _snapshot(
+        _detection("ball_blue_1", "ball", "blue"),
+        _detection("ball_blue_2", "ball", "blue"),
+    )
+    ambiguous = normalize_cloud_candidate(
+        {
+            "intent": "approach_object",
+            "requested_action": "approach",
+            "object": {"class": "ball", "color": "blue"},
+            "candidate_status": "proposed",
+            "confidence": 0.9,
+            "ambiguity": "none",
+        },
+        raw_text="acercate a la pelota azul",
+        language="es",
+        rules_candidate={"object": {"class": "ball", "color": "blue"}},
+        semantic_context=ambiguous_context,
+    )
+    assert ambiguous["candidate_status"] == "needs_clarification"
+    assert ambiguous["ambiguity"] == "multiple_matches"
+    assert ambiguous["object"]["object_id"] is None
+
+    bottle_context = _snapshot(_detection("bottle_green_1", "bottle", "green"))
+    blocked = normalize_cloud_candidate(
+        {
+            "intent": "push_object",
+            "requested_action": "push",
+            "object": {"class": "bottle", "color": "green"},
+            "candidate_status": "proposed",
+            "confidence": 0.9,
+            "ambiguity": "none",
+        },
+        raw_text="empuja la botella verde",
+        language="es",
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+        semantic_context=bottle_context,
+    )
+    assert blocked["candidate_status"] == "needs_clarification"
+    assert blocked["ambiguity"] == "action_unsupported"
+    assert blocked["safety"]["may_publish_ros"] is False
+
+    no_motion = _snapshot(_detection("bottle_green_1", "bottle", "green"))
+    no_motion["inventory"]["objects"][0]["affordances"] = [
+        "inspect",
+        "take_snapshot",
+    ]
+    blocked_approach = normalize_cloud_candidate(
+        {
+            "intent": "approach_object",
+            "requested_action": "approach",
+            "object": {"class": "bottle", "color": "green"},
+            "candidate_status": "proposed",
+            "confidence": 0.9,
+            "ambiguity": "none",
+        },
+        raw_text="acercate a la botella verde",
+        language="es",
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+        semantic_context=no_motion,
+    )
+    assert blocked_approach["candidate_status"] == "needs_clarification"
+    assert blocked_approach["ambiguity"] == "action_unsupported"
+
+
+def test_unavailable_inventory_blocks_object_action_before_execution() -> None:
+    context = _snapshot(_detection("ball_blue_1", "ball", "blue"))
+    context["inventory"]["available"] = False
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "approach_object",
+            "requested_action": "approach",
+            "object": {"class": "ball", "color": "blue"},
+            "candidate_status": "proposed",
+            "confidence": 0.9,
+            "ambiguity": "none",
+        },
+        raw_text="acercate a la pelota azul",
+        language="es",
+        rules_candidate={"object": {"class": "ball", "color": "blue"}},
+        semantic_context=context,
+    )
+
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "insufficient_context"
+    assert candidate["safety"]["may_publish_ros"] is False

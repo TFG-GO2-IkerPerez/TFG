@@ -1331,7 +1331,7 @@ function renderSemanticInterpreterStatus(status) {
     const localFormat = localModel.format ? formatToken(localModel.format) : "formato default";
     const localState = localModel.configured
       ? localReady
-        ? `${localName} ${localFormat} listo`
+        ? `${localName} ${localFormat} configurado en loopback`
         : localModel.endpoint_configured
           ? "endpoint local no loopback"
           : "local sin endpoint"

@@ -33,6 +33,7 @@ class GatewaySettings:
     semantic_interpreter_local_endpoint: str
     semantic_interpreter_local_model: str
     semantic_interpreter_local_format: str
+    semantic_interpreter_local_keep_alive: str
     semantic_interpreter_local_first_before_cloud: bool
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
@@ -171,6 +172,9 @@ def get_settings() -> GatewaySettings:
         semantic_interpreter_local_format=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT",
             "openai_chat",
+        ).strip(),
+        semantic_interpreter_local_keep_alive=os.getenv(
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE", ""
         ).strip(),
         semantic_interpreter_local_first_before_cloud=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD", "1"

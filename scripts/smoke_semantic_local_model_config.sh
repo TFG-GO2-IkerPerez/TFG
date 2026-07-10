@@ -179,8 +179,14 @@ try:
     body = request["body"]
     if body["model"] != "semantic-local-smoke":
         fail(f"modelo local no propagado: {body}")
-    if body["response_format"] != {"type": "json_object"}:
-        fail(f"response_format local no es JSON object: {body}")
+    response_format = body.get("response_format", {})
+    if response_format.get("type") != "json_schema":
+        fail(f"response_format local no usa JSON Schema: {body}")
+    schema = response_format.get("json_schema", {})
+    if schema.get("name") != "semantic_interpreter_candidate":
+        fail(f"schema local inesperado: {body}")
+    if not isinstance(schema.get("schema"), dict):
+        fail(f"schema local no se propaga: {body}")
 
     blocked = build_client(
         backend="local_model",

@@ -1,0 +1,2 @@
+# Only used by scripts/prepare_local_semantic_model.sh outside the runtime.
+huggingface-hub>=1.0,<2.0

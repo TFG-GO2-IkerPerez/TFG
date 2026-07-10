@@ -9,6 +9,7 @@ echo "[WARN] Este comando para procesos del host. NO es una parada fisica ni sus
 docker compose -f "$repo_root/compose/compose.yaml" --profile voice stop voice-gateway-mock >/dev/null 2>&1 || true
 docker compose -f "$repo_root/compose/compose.yaml" --profile asr-whisper stop voice-gateway-whisper >/dev/null 2>&1 || true
 docker compose -f "$repo_root/compose/compose.yaml" --profile asr-openai stop voice-gateway-openai >/dev/null 2>&1 || true
+docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release stop voice-gateway-hw-release >/dev/null 2>&1 || true
 
 latest_file="$repo_root/var/go2_lab_safe/latest_path.txt"
 if [[ -f "$latest_file" ]]; then
@@ -30,5 +31,7 @@ pkill -f "tools/go2_front_camera_bridge.py" >/dev/null 2>&1 || true
 pkill -f "go2_front_video_relay" >/dev/null 2>&1 || true
 pkill -f "perception_bridge.launch.py" >/dev/null 2>&1 || true
 pkill -f "yolo26_perception_node" >/dev/null 2>&1 || true
+
+"$repo_root/scripts/stop_local_semantic_model.sh" || true
 
 echo "[PASS] Go2 lab safe voice parado."

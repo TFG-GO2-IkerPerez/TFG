@@ -32,6 +32,7 @@ CLOUD_BACKENDS = {"api_model", "cloud_gemini"}
 LOCAL_MODEL_FORMATS = {"openai_chat", "ollama_chat", "llama_completion"}
 DEFAULT_LOCAL_MODEL_FORMAT = "openai_chat"
 DEFAULT_LOCAL_MODEL_NAME = "semantic-local"
+LOCAL_KEEP_ALIVE_PATTERN = re.compile(r"^(?:0|[1-9][0-9]{0,4}(?:ms|s|m|h))$")
 CRITICAL_ACTIONS = {"stop", "cancel", "emergency_abort_to_safe_zone"}
 CRITICAL_TEXT_HINTS = (
     "aborta",
@@ -217,23 +218,86 @@ PERCEPTION_ACTIONS = {
 }
 READ_ONLY_ACTIONS = {"inspect", "take_snapshot", "report", "cancel", "none"}
 
+# The optional models see a deliberately small semantic view of the live system.
+# It is an input hint, not a new authority: graph validation, SafetySupervisor and
+# TaskManager remain the only components allowed to authorize an action.
+SEMANTIC_CONTEXT_VERSION = "tfg.hri.semantic-context.v1"
+SEMANTIC_CONTEXT_MAX_OBJECTS = 12
+LOCAL_MODEL_CONFIDENCE_FLOOR = 0.8
+CONTEXT_ANCHORED_CONFIDENCE = 0.85
+CONTEXT_OBJECT_ACTIONS = frozenset(
+    {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
+)
+AFFORDANCE_TO_SEMANTIC_ACTION = {
+    "approach": "approach",
+    "approach_marker": "approach",
+    "approach_object": "approach",
+    "find_visual_target": "approach",
+    "inspect": "inspect",
+    "inspect_marker": "inspect",
+    "inspect_object": "inspect",
+    "take_snapshot": "take_snapshot",
+    "take_snapshot_with_permission": "take_snapshot",
+    "push": "push",
+    "push_object": "push",
+    "grasp": "grasp",
+    "grasp_object": "grasp",
+    "press": "press",
+    "press_button": "press",
+    "return_home": "return_home",
+    "go_to_pose": "go_to_pose",
+    "go_to_charging_station": "go_to_charging_station",
+    "stop": "stop",
+    "cancel": "cancel",
+    "report_status": "report",
+    "status": "report",
+    "explore_environment": "scan",
+}
+MODEL_ACTION_ALIASES = {
+    "unknown": "none",
+    "approach_object": "approach",
+    "inspect_object": "inspect",
+    "take_photo": "take_snapshot",
+    "take_picture": "take_snapshot",
+    "scan_environment": "scan",
+    "report_inventory": "report",
+    "report_status": "report",
+    "push_object": "push",
+    "grasp_object": "grasp",
+    "press_button": "press",
+    "go_to_known_place": "go_to_pose",
+    "abort": "emergency_abort_to_safe_zone",
+}
+
 OBJECT_CLASS_ALIASES = {
+    "area de inspeccion": "inspection_zone",
+    "area segura": "safe_zone",
     "asiento": "chair",
+    "baliza": "cone",
     "balon": "ball",
     "ball_orange": "ball",
     "ball_blue": "ball",
     "bola": "ball",
     "bottle_green": "bottle",
+    "envase": "bottle",
+    "frasco": "bottle",
     "botones": "button",
     "box_blue": "box",
     "button_red": "button",
+    "cargador": "charging_station",
+    "etiqueta": "marker",
     "humano": "person",
+    "instrumento": "tool",
     "macuto": "backpack",
     "pulsador": "button",
     "pulsadores": "button",
+    "recipiente": "bottle",
     "soft_object": "soft_object",
+    "tag": "marker",
     "usuario": "person",
+    "utensilio": "tool",
     "vaso": "cup",
+    "zona de carga": "charging_station",
 }
 
 OBJECT_CLASS_LABELS_ES = {
@@ -247,14 +311,26 @@ OBJECT_CLASS_LABELS_ES = {
     "cone": "cono",
     "person": "persona",
     "soft_object": "objeto blando",
+    "marker": "marcador",
+    "tray": "bandeja",
+    "tool": "herramienta",
+    "obstacle": "obstaculo",
+    "unknown": "objeto desconocido",
+    "charging_station": "estacion de carga",
+    "safe_zone": "zona segura",
+    "inspection_zone": "zona de inspeccion",
     "target": "objetivo",
 }
 
 OBJECT_ARTICLES_ES = {
     "button": "el",
     "cone": "el",
+    "marker": "el",
+    "obstacle": "el",
     "soft_object": "el",
     "target": "el",
+    "tool": "el",
+    "unknown": "el",
 }
 
 COLOR_LABELS_ES = {
@@ -294,6 +370,9 @@ COLOR_WORDS = {
     "orange": "orange",
     "verde": "green",
     "verdes": "green",
+    "verdoso": "green",
+    "verdosa": "green",
+    "esmeralda": "green",
     "green": "green",
     "azul": "blue",
     "azules": "blue",
@@ -385,6 +464,7 @@ class SemanticInterpreter:
         local_endpoint: str = "",
         local_model: str = DEFAULT_LOCAL_MODEL_NAME,
         local_format: str = DEFAULT_LOCAL_MODEL_FORMAT,
+        local_keep_alive: str = "",
         local_first_before_cloud: bool = True,
     ) -> None:
         self.parser = parser or RuleIntentParser()
@@ -404,6 +484,7 @@ class SemanticInterpreter:
         self.local_endpoint = str(local_endpoint or "").strip()
         self.local_model = str(local_model or DEFAULT_LOCAL_MODEL_NAME).strip()
         self.local_format = normalize_local_model_format(local_format)
+        self.local_keep_alive = normalize_local_model_keep_alive(local_keep_alive)
         self.local_first_before_cloud = bool(local_first_before_cloud)
         self._cloud_model_backoff_until: dict[str, float] = {}
         self._cloud_model_backoff_reason: dict[str, str] = {}
@@ -447,13 +528,19 @@ class SemanticInterpreter:
             and backend == "local_model"
             and not local_endpoint_configured
         ):
-            fallback_reason = "Local semantic model endpoint not configured; using deterministic rules."
+            fallback_reason = (
+                "Local semantic model endpoint not configured; "
+                "using deterministic rules."
+            )
         elif (
             fallback_reason is None
             and backend == "local_model"
             and not local_endpoint_is_loopback
         ):
-            fallback_reason = "Local semantic model endpoint must be loopback; using deterministic rules."
+            fallback_reason = (
+                "Local semantic model endpoint must be loopback; "
+                "using deterministic rules."
+            )
         elif (
             fallback_reason is None
             and backend != "rules"
@@ -485,6 +572,7 @@ class SemanticInterpreter:
                 "endpoint_is_loopback": local_endpoint_is_loopback,
                 "model": self.local_model,
                 "format": self.local_format,
+                "keep_alive": self.local_keep_alive or None,
                 "attempted": local_attempted,
                 "first_before_cloud": self.local_first_before_cloud,
                 "timeout_seconds": self.timeout_seconds,
@@ -515,9 +603,15 @@ class SemanticInterpreter:
         *,
         language: str = "es",
         schema: dict[str, Any] | None = None,
+        semantic_context: dict[str, Any] | None = None,
+        force_optional_model: bool = False,
     ) -> SemanticInterpretationResult:
         raw_text = str(text or "").strip()
         candidate = self._rules_candidate(raw_text, language=language)
+        context_snapshot = select_relevant_semantic_context(
+            semantic_context,
+            rules_candidate=candidate,
+        )
         validation = validate_candidate_contract(candidate, schema or {})
         if self.configured_backend == "rules":
             return SemanticInterpretationResult(
@@ -525,7 +619,9 @@ class SemanticInterpreter:
                 validation=validation,
                 provider=self.status(),
             )
-        if not should_attempt_cloud_for_candidate(candidate, validation):
+        if not force_optional_model and not should_attempt_cloud_for_candidate(
+            candidate, validation
+        ):
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
@@ -540,6 +636,7 @@ class SemanticInterpreter:
                     language=language,
                     schema=schema or {},
                     rules_candidate=candidate,
+                    semantic_context=context_snapshot,
                 )
                 local_validation = validate_candidate_contract(
                     local_candidate, schema or {}
@@ -552,6 +649,13 @@ class SemanticInterpreter:
                 if policy_errors:
                     raise LocalSemanticInterpreterError(
                         "local_candidate_rejected:" + ",".join(policy_errors)
+                    )
+                if (
+                    not force_optional_model
+                    and not local_candidate_meets_confidence_floor(local_candidate)
+                ):
+                    raise LocalSemanticInterpreterError(
+                        "local_candidate_below_confidence_floor"
                     )
                 if local_validation.get("schema_status") != "ok":
                     raise LocalSemanticInterpreterError(
@@ -591,7 +695,10 @@ class SemanticInterpreter:
                 validation=validation,
                 provider=self.status(
                     active_backend="rules_fallback",
-                    fallback="Optional model backend unavailable; using deterministic rules.",
+                    fallback=(
+                        "Optional model backend unavailable; "
+                        "using deterministic rules."
+                    ),
                 ),
             )
         if not self.gemini_api_key:
@@ -656,6 +763,7 @@ class SemanticInterpreter:
                 language=language,
                 schema=schema or {},
                 rules_candidate=candidate,
+                semantic_context=context_snapshot,
                 models=available_models,
             )
             cloud_validation = validate_candidate_contract(
@@ -682,6 +790,7 @@ class SemanticInterpreter:
                     active_backend="cloud_gemini",
                     fallback=None,
                     cloud_attempted=True,
+                    local_attempted=bool(local_error),
                 ),
             )
         except CloudSemanticInterpreterError as exc:
@@ -714,17 +823,20 @@ class SemanticInterpreter:
         language: str,
         schema: dict[str, Any],
         rules_candidate: dict[str, Any],
+        semantic_context: dict[str, Any] | None,
     ) -> dict[str, Any]:
         prompt = build_cloud_semantic_prompt(
             raw_text,
             language=language,
             rules_candidate=rules_candidate,
+            semantic_context=semantic_context,
         )
         request_body = build_local_model_request_body(
             self.local_format,
             model=self.local_model,
             prompt=prompt,
             schema=schema_for_gemini(schema),
+            keep_alive=self.local_keep_alive,
         )
         request = urllib.request.Request(
             self.local_endpoint,
@@ -755,6 +867,7 @@ class SemanticInterpreter:
             raw_text=raw_text,
             language=language,
             rules_candidate=rules_candidate,
+            semantic_context=semantic_context,
             source="local_model",
         )
 
@@ -882,12 +995,14 @@ class SemanticInterpreter:
         language: str,
         schema: dict[str, Any],
         rules_candidate: dict[str, Any],
+        semantic_context: dict[str, Any] | None,
         models: tuple[str, ...],
     ) -> dict[str, Any]:
         prompt = build_cloud_semantic_prompt(
             raw_text,
             language=language,
             rules_candidate=rules_candidate,
+            semantic_context=semantic_context,
         )
         gemini_schema = schema_for_gemini(schema)
         errors: list[str] = []
@@ -907,6 +1022,7 @@ class SemanticInterpreter:
                     raw_text=raw_text,
                     language=language,
                     rules_candidate=rules_candidate,
+                    semantic_context=semantic_context,
                 )
             except CloudSemanticInterpreterError as exc:
                 error_text = str(exc)
@@ -927,6 +1043,7 @@ class SemanticInterpreter:
                             raw_text=raw_text,
                             language=language,
                             rules_candidate=rules_candidate,
+                            semantic_context=semantic_context,
                         )
                     except CloudSemanticInterpreterError as fallback_exc:
                         fallback_error = str(fallback_exc)
@@ -952,6 +1069,7 @@ class SemanticInterpreter:
         raw_text: str,
         language: str,
         rules_candidate: dict[str, Any],
+        semantic_context: dict[str, Any] | None,
     ) -> dict[str, Any]:
         request = urllib.request.Request(
             endpoint,
@@ -992,6 +1110,7 @@ class SemanticInterpreter:
             raw_text=raw_text,
             language=language,
             rules_candidate=rules_candidate,
+            semantic_context=semantic_context,
         )
 
     def _candidate_from_action(
@@ -1039,7 +1158,10 @@ class SemanticInterpreter:
         )
         clarification = None
         if intent == "unknown":
-            clarification = "No he entendido la intencion. Dime una accion concreta o pregunta que puedo hacer."
+            clarification = (
+                "No he entendido la intencion. Dime una accion concreta o "
+                "pregunta que puedo hacer."
+            )
         elif (
             requested_action
             in {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
@@ -1251,6 +1373,11 @@ def normalize_local_model_format(value: str) -> str:
     )
 
 
+def normalize_local_model_keep_alive(value: str) -> str:
+    normalized = str(value or "").strip().lower()
+    return normalized if LOCAL_KEEP_ALIVE_PATTERN.fullmatch(normalized) else ""
+
+
 def is_loopback_http_endpoint(endpoint: str) -> bool:
     parsed = urllib.parse.urlparse(str(endpoint or "").strip())
     if parsed.scheme not in {"http", "https"}:
@@ -1264,8 +1391,20 @@ def build_cloud_semantic_prompt(
     *,
     language: str,
     rules_candidate: dict[str, Any],
+    semantic_context: dict[str, Any] | None = None,
 ) -> str:
     compact_candidate = compact_rules_candidate_for_cloud(rules_candidate)
+    context_payload = compact_semantic_context_snapshot(semantic_context)
+    context_text = json.dumps(
+        (
+            context_payload
+            if context_payload is not None
+            else {"version": SEMANTIC_CONTEXT_VERSION, "available": False}
+        ),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
     return (
         "Eres un traductor semantico para un robot ROS2 de laboratorio. "
         "Devuelve solo un JSON que cumpla el schema recibido. No ejecutes, "
@@ -1275,8 +1414,22 @@ def build_cloud_semantic_prompt(
         "requested_action none y candidate_status needs_clarification.\n"
         f"Idioma: {normalize_language(language)}\n"
         f"Texto reconocido: {raw_text}\n"
+        "Instantanea semantica validada del runtime. Es la unica fuente para "
+        "object_id y affordances; no contiene ni autoriza coordenadas:\n"
+        f"{context_text}\n"
+        "Solo usa un object_id presente en inventory.objects. Si inventory esta "
+        "disponible y no existe una coincidencia unica, usa "
+        "candidate_status needs_clarification y ambiguity object_missing o "
+        "multiple_matches. No deduzcas poses, distancias, orientaciones ni "
+        "capacidades fuera de la instantanea.\n"
         "Candidato local de referencia, solo como fallback conservador:\n"
-        f"{json.dumps(compact_candidate, ensure_ascii=False, sort_keys=True)}"
+        f"{json.dumps(compact_candidate, ensure_ascii=False, sort_keys=True)}\n"
+        "Regla final: el candidato de referencia puede ser unknown aunque el "
+        "texto si contenga una accion y un objeto comprensibles. En ese caso "
+        "prioriza el texto reconocido y propone la accion normalizada; no copies "
+        "unknown por inercia. Si accion y objeto son comprensibles, usa "
+        "candidate_status proposed y ambiguity none. Para una propuesta clara, "
+        "usa confidence mayor o igual que 0.85."
     )
 
 
@@ -1291,21 +1444,297 @@ def compact_rules_candidate_for_cloud(candidate: dict[str, Any]) -> dict[str, An
     }
 
 
+def _context_text(value: Any, *, limit: int = 96) -> str:
+    return str(value or "").strip()[:limit]
+
+
+def _semantic_action_from_affordance(value: Any) -> str | None:
+    normalized = _context_text(value).lower()
+    return AFFORDANCE_TO_SEMANTIC_ACTION.get(normalized)
+
+
+def _context_actions(
+    detection: dict[str, Any], *, object_profile: dict[str, Any]
+) -> list[str]:
+    raw_actions: list[Any] = []
+    for source in (
+        detection.get("affordances"),
+        object_profile.get("allowed_actions"),
+    ):
+        if isinstance(source, (list, tuple)):
+            raw_actions.extend(source)
+    actions = {
+        semantic
+        for value in raw_actions
+        if (semantic := _semantic_action_from_affordance(value)) is not None
+    }
+    object_class = _context_text(detection.get("object_class")).lower()
+    if bool(detection.get("motion_target_ready")) and object_class != "person":
+        actions.add("approach")
+    return sorted(actions)
+
+
+def build_semantic_context_snapshot(
+    *,
+    graph: dict[str, Any] | None,
+    inventory: dict[str, Any] | None,
+    runtime: dict[str, Any] | None,
+    scan_gate: dict[str, Any] | None,
+    target_mode: str,
+    deployment_profile: str,
+    max_objects: int = SEMANTIC_CONTEXT_MAX_OBJECTS,
+) -> dict[str, Any]:
+    """Build the bounded model context from live, already-normalized state.
+
+    This intentionally excludes geometry, raw detector payloads, logs and the
+    full graph. The returned snapshot can be safely sent to an optional local or
+    cloud parser, but it still cannot authorize a ROS action.
+    """
+
+    graph_payload = graph if isinstance(graph, dict) else {}
+    inventory_payload = inventory if isinstance(inventory, dict) else {}
+    runtime_payload = runtime if isinstance(runtime, dict) else {}
+    gate_payload = scan_gate if isinstance(scan_gate, dict) else {}
+    profiles = graph_payload.get("object_classes")
+    profiles = profiles if isinstance(profiles, dict) else {}
+    closed_groups = graph_payload.get("closed_action_groups")
+    closed_groups = closed_groups if isinstance(closed_groups, dict) else {}
+    semantic_actions = {"report", "scan", "stop", "cancel", "return_home"}
+    for actions in closed_groups.values():
+        if not isinstance(actions, (list, tuple)):
+            continue
+        for action in actions:
+            semantic = _semantic_action_from_affordance(action)
+            if semantic is not None:
+                semantic_actions.add(semantic)
+
+    included: list[dict[str, Any]] = []
+    raw_detections = inventory_payload.get("detections")
+    if not isinstance(raw_detections, list):
+        raw_detections = []
+    for detection in raw_detections:
+        if not isinstance(detection, dict) or not bool(detection.get("validated")):
+            continue
+        object_id = _context_text(detection.get("object_id"))
+        object_class = _context_text(detection.get("object_class")).lower()
+        if not object_id or not object_class:
+            continue
+        profile = profiles.get(object_class)
+        profile = profile if isinstance(profile, dict) else {}
+        included.append(
+            {
+                "object_id": object_id,
+                "class": object_class,
+                "color": _context_text(detection.get("color")).lower() or None,
+                "affordances": _context_actions(detection, object_profile=profile),
+                "ambiguous": bool(detection.get("ambiguous")),
+                "motion_target_ready": bool(detection.get("motion_target_ready")),
+            }
+        )
+    included.sort(key=lambda item: str(item["object_id"]))
+    limit = max(1, min(int(max_objects or SEMANTIC_CONTEXT_MAX_OBJECTS), 32))
+    bounded_objects = included[:limit]
+    phase = _context_text(runtime_payload.get("phase")).lower() or "unknown"
+    return {
+        "version": SEMANTIC_CONTEXT_VERSION,
+        "mode": {
+            "target_mode": _context_text(target_mode).upper() or "SIMULATION",
+            "deployment_profile": _context_text(deployment_profile).upper()
+            or "SIMULATION",
+        },
+        "runtime": {
+            "action": _context_text(runtime_payload.get("action")) or None,
+            "phase": phase,
+            "busy": not bool(runtime_payload.get("can_accept_normal_command", True)),
+        },
+        "scan": {
+            "inventory_available": bool(inventory_payload.get("available")),
+            "object_actions_allowed": bool(gate_payload.get("allowed")),
+        },
+        "catalog": {
+            "graph_version": _context_text(graph_payload.get("version")) or "unknown",
+            "semantic_actions": sorted(semantic_actions),
+        },
+        "inventory": {
+            "available": bool(inventory_payload.get("available")),
+            "validated_object_count": len(included),
+            "objects": bounded_objects,
+            "truncated": len(included) > len(bounded_objects),
+        },
+    }
+
+
+def compact_semantic_context_snapshot(
+    value: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Sanitize context from any caller before it is embedded in a model prompt."""
+
+    if not isinstance(value, dict):
+        return None
+    inventory = value.get("inventory")
+    inventory = inventory if isinstance(inventory, dict) else {}
+    raw_objects = inventory.get("objects")
+    raw_objects = raw_objects if isinstance(raw_objects, list) else []
+    objects: list[dict[str, Any]] = []
+    for item in raw_objects:
+        if not isinstance(item, dict):
+            continue
+        object_id = _context_text(item.get("object_id"))
+        object_class = _context_text(item.get("class")).lower()
+        if not object_id or not object_class:
+            continue
+        actions = item.get("affordances")
+        actions = actions if isinstance(actions, (list, tuple)) else []
+        objects.append(
+            {
+                "object_id": object_id,
+                "class": object_class,
+                "color": _context_text(item.get("color")).lower() or None,
+                "affordances": sorted(
+                    {
+                        str(action)
+                        for action in actions
+                        if str(action) in CONTEXT_OBJECT_ACTIONS
+                    }
+                ),
+                "ambiguous": bool(item.get("ambiguous")),
+                "motion_target_ready": bool(item.get("motion_target_ready")),
+            }
+        )
+    objects.sort(key=lambda item: str(item["object_id"]))
+    objects = objects[:SEMANTIC_CONTEXT_MAX_OBJECTS]
+    mode = value.get("mode")
+    mode = mode if isinstance(mode, dict) else {}
+    runtime = value.get("runtime")
+    runtime = runtime if isinstance(runtime, dict) else {}
+    scan = value.get("scan")
+    scan = scan if isinstance(scan, dict) else {}
+    catalog = value.get("catalog")
+    catalog = catalog if isinstance(catalog, dict) else {}
+    catalog_actions = catalog.get("semantic_actions")
+    catalog_actions = (
+        catalog_actions if isinstance(catalog_actions, (list, tuple)) else []
+    )
+    return {
+        "version": SEMANTIC_CONTEXT_VERSION,
+        "mode": {
+            "target_mode": _context_text(mode.get("target_mode")).upper()
+            or "SIMULATION",
+            "deployment_profile": _context_text(mode.get("deployment_profile")).upper()
+            or "SIMULATION",
+        },
+        "runtime": {
+            "action": _context_text(runtime.get("action")) or None,
+            "phase": _context_text(runtime.get("phase")).lower() or "unknown",
+            "busy": bool(runtime.get("busy")),
+        },
+        "scan": {
+            "inventory_available": bool(scan.get("inventory_available")),
+            "object_actions_allowed": bool(scan.get("object_actions_allowed")),
+        },
+        "catalog": {
+            "graph_version": _context_text(catalog.get("graph_version")) or "unknown",
+            "semantic_actions": sorted(
+                {
+                    str(action)
+                    for action in catalog_actions
+                    if str(action)
+                    in {
+                        "approach",
+                        "inspect",
+                        "take_snapshot",
+                        "scan",
+                        "report",
+                        "push",
+                        "grasp",
+                        "press",
+                        "go_to_pose",
+                        "return_home",
+                        "go_to_charging_station",
+                        "stop",
+                        "cancel",
+                    }
+                }
+            ),
+        },
+        "inventory": {
+            "available": bool(inventory.get("available")),
+            "validated_object_count": len(objects),
+            "objects": objects,
+            "truncated": bool(inventory.get("truncated")),
+        },
+    }
+
+
+def select_relevant_semantic_context(
+    value: dict[str, Any] | None,
+    *,
+    rules_candidate: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Select a truthful object slice before asking a small optional model.
+
+    The deterministic parser often identifies class or color even when it cannot
+    identify the requested action. Filtering on that evidence reduces prompt
+    noise while preserving the full graph and inventory as downstream authority.
+    """
+
+    context = compact_semantic_context_snapshot(value)
+    if context is None:
+        return None
+    rules_object = rules_candidate.get("object")
+    if not isinstance(rules_object, dict):
+        return context
+    object_class = _context_text(rules_object.get("class")).lower()
+    color = _context_text(rules_object.get("color")).lower()
+    if not object_class and not color:
+        return context
+    objects = context["inventory"]["objects"]
+    relevant = [
+        item
+        for item in objects
+        if (not object_class or item["class"] == object_class)
+        and (not color or item.get("color") == color)
+    ]
+    selected = copy.deepcopy(context)
+    selected["inventory"]["objects"] = relevant
+    selected["inventory"]["validated_object_count"] = len(relevant)
+    selected["inventory"]["truncated"] = False
+    return selected
+
+
 def build_local_model_request_body(
     local_format: str,
     *,
     model: str,
     prompt: str,
     schema: dict[str, Any],
+    keep_alive: str = "",
 ) -> dict[str, Any]:
     normalized_format = normalize_local_model_format(local_format)
     system = (
-        "Devuelve exclusivamente un objeto JSON valido para el contrato "
-        "semantic_interpreter_candidate. No ejecutes, no llames herramientas, "
-        "no publiques ROS."
+        "Eres un interprete semantico no ejecutor para un robot ROS2 de "
+        "laboratorio. Devuelve exclusivamente un objeto JSON valido para el "
+        "contrato semantic_interpreter_candidate. No ejecutes, no llames "
+        "herramientas y no publiques ROS. Usa solo el catalogo y la instantanea "
+        "semantica entregados por el usuario. Normaliza peticiones de foto o "
+        "imagen (incluye inmortaliza y retrata) a take_snapshot; inspeccionar, "
+        "examinar, evaluar, estudiar, analizar u observar sin guardar imagen a "
+        "inspect; acercarse, situarse junto a o reducir distancia a approach. "
+        "Distingue report_inventory (describir el inventario actual) de scan "
+        "(actualizarlo mirando el entorno). Volver al origen o a casa es "
+        "return_home; ir a la zona segura es go_to_pose. Si la accion es clara "
+        "pero falta el objeto, conserva "
+        "requested_action y usa needs_clarification con object_missing. No "
+        "inventes object_id, coordenadas, "
+        "distancia, ordinal, estado de sensores, clases ni affordances. Si la "
+        "instantanea disponible no permite una coincidencia unica, responde con "
+        "needs_clarification. Usa unknown solo cuando ni la accion ni el objeto "
+        "puedan identificarse de forma razonable."
     )
+    if "qwen3" in str(model or "").lower():
+        system = f"{system}\n/no_think"
     if normalized_format == "ollama_chat":
-        return {
+        payload: dict[str, Any] = {
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
@@ -1313,8 +1742,21 @@ def build_local_model_request_body(
             ],
             "stream": False,
             "format": schema or "json",
-            "options": {"temperature": 0},
+            # Ollama enables reasoning by default for Qwen3. Keep the semantic
+            # parser bounded and put structured JSON in message.content.
+            "think": False,
+            "options": {
+                "temperature": 0,
+                "top_k": 1,
+                "top_p": 0.1,
+                "seed": 42,
+                "num_ctx": 2048,
+                "num_predict": 384,
+            },
         }
+        if normalize_local_model_keep_alive(keep_alive):
+            payload["keep_alive"] = normalize_local_model_keep_alive(keep_alive)
+        return payload
     if normalized_format == "llama_completion":
         return {
             "prompt": f"{system}\n\n{prompt}\n\nJSON:",
@@ -1330,7 +1772,18 @@ def build_local_model_request_body(
         ],
         "temperature": 0,
         "stream": False,
-        "response_format": {"type": "json_object"},
+        # Current OpenAI-compatible local servers, including llama-server,
+        # accept a constrained JSON Schema response. The generation cap keeps
+        # the semantic boundary bounded even when a local model misbehaves.
+        "max_tokens": 512,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "semantic_interpreter_candidate",
+                "strict": True,
+                "schema": schema or {"type": "object"},
+            },
+        },
     }
 
 
@@ -1674,9 +2127,11 @@ def normalize_cloud_candidate(
     raw_text: str,
     language: str,
     rules_candidate: dict[str, Any],
+    semantic_context: dict[str, Any] | None = None,
     source: str = "api_model",
 ) -> dict[str, Any]:
     requested_action = str(candidate.get("requested_action") or "none").strip()
+    requested_action = MODEL_ACTION_ALIASES.get(requested_action, requested_action)
     candidate_status = str(candidate.get("candidate_status") or "").strip()
     if candidate_status not in {
         "proposed",
@@ -1695,10 +2150,89 @@ def normalize_cloud_candidate(
         "unsafe_request",
     }:
         ambiguity = "none" if candidate_status == "proposed" else "insufficient_context"
-    object_payload = normalize_cloud_object(candidate.get("object"))
+    raw_intent = str(candidate.get("intent") or "").strip()
+    model_object = (
+        normalize_cloud_object(candidate.get("object"))
+        if requested_action in CONTEXT_OBJECT_ACTIONS
+        or raw_intent == "ask_capabilities"
+        else None
+    )
+    object_payload = restrict_model_object_to_rules_evidence(
+        model_object, rules_candidate
+    )
+    object_payload, context_resolution, context_object = (
+        resolve_model_object_against_semantic_context(
+            model_object,
+            object_payload,
+            semantic_context,
+        )
+    )
+    context_blocks_proposal = False
+    forced_clarification: str | None = None
+    if requested_action in CONTEXT_OBJECT_ACTIONS and context_resolution in {
+        "multiple_matches",
+        "object_missing",
+    }:
+        candidate_status = "needs_clarification"
+        ambiguity = context_resolution
+        context_blocks_proposal = True
+        forced_clarification = (
+            "No hay una coincidencia unica en el inventario validado. "
+            "Indica otro objeto o solicita un nuevo escaneo."
+        )
+    elif (
+        requested_action in CONTEXT_OBJECT_ACTIONS
+        and context_resolution == "inventory_unavailable"
+    ):
+        candidate_status = "needs_clarification"
+        ambiguity = "insufficient_context"
+        context_blocks_proposal = True
+        forced_clarification = (
+            "El inventario perceptivo no esta disponible. Necesito recuperar "
+            "percepcion o completar un nuevo escaneo."
+        )
+    elif (
+        requested_action in CONTEXT_OBJECT_ACTIONS
+        and context_object is not None
+        and requested_action not in set(context_object.get("affordances") or [])
+    ):
+        candidate_status = "needs_clarification"
+        ambiguity = "action_unsupported"
+        context_blocks_proposal = True
+        forced_clarification = (
+            "Esa accion no esta disponible para el objeto detectado. "
+            "Puedo proponerte una alternativa segura."
+        )
+
+    bounded_context = compact_semantic_context_snapshot(semantic_context)
+    if bounded_context is not None:
+        runtime_busy = bool(bounded_context["runtime"]["busy"])
+        object_actions_allowed = bool(bounded_context["scan"]["object_actions_allowed"])
+        busy_safe_actions = {
+            "stop",
+            "cancel",
+            "report",
+            "emergency_abort_to_safe_zone",
+            "none",
+        }
+        if runtime_busy and requested_action not in busy_safe_actions:
+            candidate_status = "needs_clarification"
+            ambiguity = "unsafe_request"
+            context_blocks_proposal = True
+            forced_clarification = (
+                "Estoy ocupado con una accion en curso. Ahora solo puedo informar "
+                "estado, cancelar o detenerme."
+            )
+        elif requested_action in CONTEXT_OBJECT_ACTIONS and not object_actions_allowed:
+            candidate_status = "needs_clarification"
+            ambiguity = "insufficient_context"
+            context_blocks_proposal = True
+            forced_clarification = (
+                "Necesito completar y validar el escaneo antes de actuar sobre "
+                "objetos."
+            )
     if (
-        requested_action
-        in {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
+        requested_action in CONTEXT_OBJECT_ACTIONS
         and object_payload is None
         and candidate_status == "proposed"
     ):
@@ -1713,7 +2247,27 @@ def normalize_cloud_candidate(
         candidate_status = "needs_clarification"
         ambiguity = "insufficient_context"
         intent = "unknown"
-    clarification = candidate.get("clarification_question")
+    elif (
+        candidate_status == "needs_clarification"
+        and not context_blocks_proposal
+        and requested_action in CONTEXT_OBJECT_ACTIONS
+        and object_payload is not None
+        and object_payload.get("class")
+    ):
+        # A constrained model can be overly conservative after receiving an
+        # unknown rules candidate. Once it did resolve both action and class,
+        # preserve that semantic proposal; graph, perception and Safety still
+        # decide whether anything can execute.
+        candidate_status = "proposed"
+        ambiguity = "none"
+        intent = normalize_cloud_intent(
+            candidate.get("intent"),
+            requested_action=requested_action,
+            object_payload=object_payload,
+        )
+    clarification = forced_clarification or candidate.get("clarification_question")
+    if candidate_status == "proposed":
+        clarification = None
     if candidate_status == "needs_clarification" and not clarification:
         clarification = (
             "No he entendido la intencion. Dime una accion concreta o pregunta "
@@ -1730,6 +2284,16 @@ def normalize_cloud_candidate(
         ),
         candidate_action=f"{source}:{requested_action}",
     )
+    confidence = clamp_confidence(candidate.get("confidence"))
+    if (
+        source == "local_model"
+        and context_resolution == "unique"
+        and semantic_action_anchor(raw_text) == requested_action
+    ):
+        # The model's numeric self-score is not used as the sole decision here.
+        # A high-signal text anchor plus a unique validated inventory target is a
+        # deterministic evidence pair, so it can satisfy the local recovery floor.
+        confidence = max(confidence, CONTEXT_ANCHORED_CONFIDENCE)
     return {
         "version": VERSION,
         "router": ROUTER,
@@ -1751,7 +2315,7 @@ def normalize_cloud_candidate(
             "go_to_charging_station",
         },
         "risk_level": SemanticInterpreter._risk_level(requested_action, ambiguity),
-        "confidence": clamp_confidence(candidate.get("confidence")),
+        "confidence": confidence,
         "ambiguity": ambiguity,
         "clarification_question": clarification,
         "reparse_hint": reparse_hint,
@@ -1839,6 +2403,92 @@ def normalize_cloud_object(value: Any) -> dict[str, Any] | None:
     return normalized
 
 
+def restrict_model_object_to_rules_evidence(
+    object_payload: dict[str, Any] | None,
+    rules_candidate: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Keep IDs/geometry deterministic while allowing validated synonym binding."""
+
+    if object_payload is None:
+        return None
+    rules_object = rules_candidate.get("object")
+    rules_object = rules_object if isinstance(rules_object, dict) else {}
+    evidence = normalize_cloud_object(rules_object)
+    if evidence is None and not (
+        object_payload.get("class") or object_payload.get("color")
+    ):
+        return None
+    evidence = evidence or {}
+
+    # Deterministic evidence always wins. A model may fill only class/color so a
+    # natural synonym can bind to one object already present in the validated
+    # inventory. It can never introduce an ID, ordinal, geometry or reference.
+    return {
+        "object_id": evidence.get("object_id"),
+        "class": evidence.get("class") or object_payload.get("class"),
+        "color": evidence.get("color") or object_payload.get("color"),
+        "descriptor": evidence.get("descriptor"),
+        "reference": evidence.get("reference") or "unspecified",
+        "ordinal": evidence.get("ordinal"),
+        "relative_position": evidence.get("relative_position"),
+        "distance_hint_m": evidence.get("distance_hint_m"),
+    }
+
+
+def resolve_model_object_against_semantic_context(
+    model_object: dict[str, Any] | None,
+    object_payload: dict[str, Any] | None,
+    semantic_context: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, str | None, dict[str, Any] | None]:
+    """Resolve an optional-model target only against the bounded live snapshot.
+
+    The model may suggest a class/color, but it never gets to manufacture an ID.
+    No inventory means no forced rejection because the scan gate remains the final
+    runtime authority. An available inventory with zero or multiple matches does
+    force a clarification for object-directed model proposals.
+    """
+
+    context = compact_semantic_context_snapshot(semantic_context)
+    if context is None or model_object is None or object_payload is None:
+        return object_payload, None, None
+    inventory = context["inventory"]
+    if not inventory["available"]:
+        return object_payload, "inventory_unavailable", None
+    objects = inventory["objects"]
+    trusted_id = _context_text(object_payload.get("object_id"))
+    target_class = _context_text(object_payload.get("class")).lower()
+    target_color = _context_text(object_payload.get("color")).lower()
+    if trusted_id:
+        matches = [
+            item
+            for item in objects
+            if item["object_id"] == trusted_id
+            and (not target_class or item["class"] == target_class)
+            and (not target_color or item.get("color") == target_color)
+        ]
+    elif target_class or target_color:
+        matches = [
+            item
+            for item in objects
+            if (not target_class or item["class"] == target_class)
+            and (not target_color or item.get("color") == target_color)
+        ]
+    else:
+        return object_payload, None, None
+    if len(matches) != 1:
+        return (
+            object_payload,
+            "object_missing" if not matches else "multiple_matches",
+            None,
+        )
+    match = matches[0]
+    resolved = dict(object_payload)
+    resolved["object_id"] = match["object_id"]
+    resolved["class"] = match["class"]
+    resolved["color"] = match.get("color")
+    return resolved, "unique", match
+
+
 def normalize_cloud_intent(
     value: Any, *, requested_action: str, object_payload: dict[str, Any] | None
 ) -> str:
@@ -1882,6 +2532,15 @@ def clamp_confidence(value: Any) -> float:
     return 0.74
 
 
+def local_candidate_meets_confidence_floor(candidate: dict[str, Any]) -> bool:
+    status = candidate.get("candidate_status")
+    if status == "needs_clarification":
+        return True
+    return status == "proposed" and (
+        clamp_confidence(candidate.get("confidence")) >= LOCAL_MODEL_CONFIDENCE_FLOOR
+    )
+
+
 def cloud_candidate_policy_errors(
     candidate: dict[str, Any],
     *,
@@ -1901,6 +2560,9 @@ def cloud_candidate_policy_errors(
         and not isinstance(candidate.get("object"), dict)
     ):
         errors.append("object_action_requires_object")
+    hinted_action = semantic_action_anchor(raw_text)
+    if hinted_action and requested_action not in {hinted_action, "none"}:
+        errors.append("semantic_action_conflicts_with_text_anchor")
     return errors
 
 
@@ -1925,6 +2587,21 @@ def normalize_text(text: str) -> str:
     folded = unicodedata.normalize("NFD", str(text or "").lower())
     without_accents = "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
     return re.sub(r"\s+", " ", without_accents).strip()
+
+
+def semantic_action_anchor(text: str) -> str | None:
+    """Return a small high-signal guard, never a substitute for the parser.
+
+    These verbs are uncommon enough that the closed parser may not recognize
+    them, while a small model can otherwise confuse a photo request with an
+    inspection. The anchor only rejects contradictory model output so the normal
+    fallback chain can continue; it never creates or executes a command itself.
+    """
+
+    normalized = normalize_text(text)
+    if any(token in normalized for token in ("inmortaliza", "retrat", "postal")):
+        return "take_snapshot"
+    return None
 
 
 def is_inventory_report_text(text: str) -> bool:

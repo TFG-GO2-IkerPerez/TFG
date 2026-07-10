@@ -65,6 +65,28 @@ def _localized_dialogue_inventory() -> dict[str, object]:
     }
 
 
+def _orange_ball_inventory() -> dict[str, object]:
+    return {
+        "scenario": "lab_discovery",
+        "mode": "localized_3d",
+        "source": "semantic_discovery_ground_truth",
+        "available": True,
+        "detections": [
+            {
+                "object_id": "ball_orange_1",
+                "object_class": "ball",
+                "color": "orange",
+                "confidence": 0.95,
+                "validated": True,
+                "localized": True,
+                "distance_m": 1.2,
+                "bearing_deg": 8.0,
+                "approach_goal": {"x_m": 0.8, "y_m": 0.1, "yaw_deg": 5.0},
+            }
+        ],
+    }
+
+
 def test_health_endpoint(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -561,13 +583,16 @@ def test_text_command_cloud_semantic_recovery_uses_configurable_threshold(
         semantic_interpreter_gemini_endpoint=(
             "https://generativelanguage.googleapis.com/v1beta/interactions"
         ),
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
+    client.app.state.perception_inventory_store.update(_orange_ball_inventory())
 
     response = client.post(
         "/api/text-command",
         json={
-            "text": "blorpea la naranja",
+            "text": "blorpea la pelota naranja",
             "auto_confirm": True,
             "source": "test",
         },
@@ -1137,8 +1162,11 @@ def test_dialogue_turn_cloud_recovery_reuses_attached_candidate_once(
         semantic_interpreter_gemini_endpoint=(
             "https://generativelanguage.googleapis.com/v1beta/interactions"
         ),
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
+    client.app.state.perception_inventory_store.update(_orange_ball_inventory())
 
     response = client.post(
         "/api/dialogue-turn",
@@ -1409,7 +1437,10 @@ def test_semantic_interpret_known_navigation_targets_are_non_executing_candidate
     }
     assert candidate["intent"] == intent
     assert candidate["requested_action"] == requested_action
-    assert candidate["object"] is None
+    if phrase == "vuelve a la zona segura":
+        assert candidate["object"]["class"] == "safe_zone"
+    else:
+        assert candidate["object"] is None
     assert candidate["constraints"]["needs_motion"] is True
     assert candidate["constraints"]["needs_perception"] is False
     assert candidate["requires_confirmation"] is requires_confirmation
@@ -1771,7 +1802,7 @@ def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "ve con la cosa naranja"},
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert response.status_code == 200
@@ -1799,12 +1830,12 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
 
         def read(self) -> bytes:
             candidate = {
-                "intent": "approach_object",
-                "requested_action": "approach",
+                "intent": "take_snapshot",
+                "requested_action": "take_snapshot",
                 "object": {
-                    "class": "ball",
-                    "color": "orange",
-                    "reference": "nearest",
+                    "object_id": "invented_bottle_99",
+                    "class": "bottle",
+                    "color": "green",
                 },
                 "ambiguity": "none",
                 "candidate_status": "proposed",
@@ -1841,9 +1872,11 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
         semantic_interpreter_local_format="openai_chat",
     )
     client = TestClient(create_app(settings))
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
 
     response = client.post(
-        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+        "/api/semantic-interpret",
+        json={"text": "inmortaliza el recipiente verde"},
     )
 
     assert response.status_code == 200
@@ -1854,13 +1887,135 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
     assert payload["provider"]["local_model"]["endpoint_is_loopback"] is True
     assert payload["provider"]["cloud"]["attempted"] is False
     assert payload["candidate"]["source"] == "local_model"
-    assert payload["candidate"]["intent"] == "approach_object"
-    assert payload["candidate"]["requested_action"] == "approach"
+    assert payload["candidate"]["intent"] == "take_snapshot"
+    assert payload["candidate"]["requested_action"] == "take_snapshot"
+    assert payload["candidate"]["object"]["object_id"] == "bottle_green_1"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
+    context = payload["semantic_context"]
+    assert context["inventory"]["objects"] == [
+        {
+            "object_id": "ball_blue_1",
+            "class": "ball",
+            "color": "blue",
+            "affordances": ["approach", "inspect", "push", "take_snapshot"],
+            "ambiguous": False,
+            "motion_target_ready": True,
+        },
+        {
+            "object_id": "bottle_green_1",
+            "class": "bottle",
+            "color": "green",
+            "affordances": ["approach", "grasp", "inspect", "take_snapshot"],
+            "ambiguous": False,
+            "motion_target_ready": True,
+        },
+    ]
     assert captured["url"] == "http://127.0.0.1:8080/v1/chat/completions"
     assert captured["timeout"] == 1.5
     assert captured["body"]["model"] == "qwen3-1.7b-semantic"
-    assert captured["body"]["response_format"] == {"type": "json_object"}
+    assert captured["body"]["max_tokens"] == 512
+    assert captured["body"]["response_format"]["type"] == "json_schema"
+    assert captured["body"]["response_format"]["json_schema"]["name"] == (
+        "semantic_interpreter_candidate"
+    )
+    assert captured["body"]["response_format"]["json_schema"]["strict"] is True
+    assert captured["body"]["response_format"]["json_schema"]["schema"]
+    prompt = captured["body"]["messages"][1]["content"]
+    assert "bottle_green_1" in prompt
+    assert "ball_blue_1" not in prompt
+    assert "approach_goal" not in prompt
+    assert "distance_m" not in prompt
+
+
+def test_semantic_interpret_falls_through_local_conflict_to_cloud_with_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    class _FakeResponse:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self.payload = payload
+
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return json.dumps(self.payload).encode("utf-8")
+
+    def _candidate(action: str) -> dict[str, object]:
+        return {
+            "intent": (
+                "take_snapshot" if action == "take_snapshot" else "inspect_object"
+            ),
+            "requested_action": action,
+            "object": {"class": "bottle", "color": "green"},
+            "ambiguity": "none",
+            "candidate_status": "proposed",
+            "confidence": 0.92,
+        }
+
+    def _fake_urlopen(request: object, timeout: float) -> _FakeResponse:
+        url = request.full_url
+        body = json.loads(request.data.decode("utf-8"))
+        calls.append((url, body))
+        assert timeout == 2.0
+        if url.startswith("http://127.0.0.1"):
+            local_payload = {
+                "choices": [{"message": {"content": json.dumps(_candidate("inspect"))}}]
+            }
+            return _FakeResponse(local_payload)
+        return _FakeResponse({"output_text": json.dumps(_candidate("take_snapshot"))})
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _fake_urlopen,
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+        semantic_interpreter_backend="cloud_gemini",
+        semantic_interpreter_timeout_seconds=2.0,
+        semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_gemini_model="gemini-test",
+        semantic_interpreter_gemini_endpoint=(
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
+        ),
+        semantic_interpreter_local_endpoint=(
+            "http://127.0.0.1:8080/v1/chat/completions"
+        ),
+        semantic_interpreter_local_model="semantic-local",
+        semantic_interpreter_local_format="openai_chat",
+        semantic_interpreter_local_first_before_cloud=True,
+    )
+    client = TestClient(create_app(settings))
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
+
+    response = client.post(
+        "/api/semantic-interpret",
+        json={"text": "inmortaliza el recipiente esmeralda"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["local_model"]["attempted"] is True
+    assert payload["candidate"]["source"] == "api_model"
+    assert payload["candidate"]["requested_action"] == "take_snapshot"
+    assert payload["candidate"]["object"]["object_id"] == "bottle_green_1"
+    assert len(calls) == 2
+    for _url, body in calls:
+        serialized = json.dumps(body, ensure_ascii=False)
+        assert "bottle_green_1" in serialized
+        assert "approach_goal" not in serialized
+        assert "distance_m" not in serialized
 
 
 def test_semantic_interpret_local_model_rejects_non_loopback_endpoint(
@@ -1891,7 +2046,8 @@ def test_semantic_interpret_local_model_rejects_non_loopback_endpoint(
     client = TestClient(create_app(settings))
 
     response = client.post(
-        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+        "/api/semantic-interpret",
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert response.status_code == 200
@@ -1963,7 +2119,7 @@ def test_semantic_interpret_cloud_backend_prefers_local_model_before_gemini(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "quiero una instantanea de la verdosa"},
+        json={"text": "toma una postal de la botella verdosa"},
     )
 
     assert response.status_code == 200
@@ -1992,12 +2148,15 @@ def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
         activity_recent_limit=5,
         semantic_interpreter_backend="cloud_gemini",
         semantic_interpreter_gemini_api_key="",
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
     schema_response = client.get("/api/semantic-interpreter-candidate-schema")
     response = client.post(
-        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+        "/api/semantic-interpret",
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert schema_response.status_code == 200
@@ -2074,6 +2233,8 @@ def test_semantic_interpret_cloud_skips_api_when_rules_are_clear(
         activity_recent_limit=5,
         semantic_interpreter_backend="cloud_gemini",
         semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
@@ -2141,12 +2302,14 @@ def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
         semantic_interpreter_gemini_endpoint=(
             "https://generativelanguage.googleapis.com/v1beta/interactions"
         ),
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "ve con la cosa naranja"},
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert response.status_code == 200
@@ -2236,12 +2399,14 @@ def test_semantic_interpret_cloud_gemini_generate_content_fallback(
         semantic_interpreter_gemini_endpoint=(
             "https://generativelanguage.googleapis.com/v1beta/interactions"
         ),
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "ve con la cosa naranja"},
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert response.status_code == 200
@@ -2313,6 +2478,8 @@ def test_semantic_interpret_cloud_rate_limit_enters_local_backoff(
         semantic_interpreter_gemini_api_key="test-key",
         semantic_interpreter_gemini_model="gemini-test",
         semantic_interpreter_gemini_models=("gemini-test",),
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
@@ -2390,14 +2557,18 @@ def test_semantic_interpret_cloud_cooldown_protects_low_rpm_quota(
         semantic_interpreter_gemini_model="gemini-test",
         semantic_interpreter_gemini_models=("gemini-test",),
         semantic_interpreter_cloud_min_interval_seconds=60.0,
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
     first = client.post(
-        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+        "/api/semantic-interpret",
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
     second = client.post(
-        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+        "/api/semantic-interpret",
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert first.status_code == 200
@@ -2515,11 +2686,14 @@ def test_semantic_interpret_cloud_tries_next_configured_model(
         semantic_interpreter_gemini_api_key="test-key",
         semantic_interpreter_gemini_model="gemini-a",
         semantic_interpreter_gemini_models=("gemini-a", "gemini-b"),
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
     response = client.post(
-        "/api/semantic-interpret", json={"text": "ve con la cosa naranja"}
+        "/api/semantic-interpret",
+        json={"text": "reduce la separacion respecto de la pelota naranja"},
     )
 
     assert response.status_code == 200
@@ -2571,6 +2745,8 @@ def test_semantic_interpret_cloud_cannot_turn_unknown_text_into_emergency(
         activity_recent_limit=5,
         semantic_interpreter_backend="cloud_gemini",
         semantic_interpreter_gemini_api_key="test-key",
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_local_first_before_cloud=False,
     )
     client = TestClient(create_app(settings))
 
