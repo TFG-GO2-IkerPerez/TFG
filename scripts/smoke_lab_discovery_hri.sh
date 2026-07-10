@@ -188,7 +188,9 @@ verify_demo_stopped() {
         fi
       done <"$pid_file"
     fi
-    [[ -z "$live_pid" ]] && return 0
+    if [[ -z "$live_pid" ]] && ! pgrep -x gzserver >/dev/null 2>&1; then
+      return 0
+    fi
     sleep 1
   done
 
@@ -197,6 +199,9 @@ verify_demo_stopped() {
   fi
   if [[ -n "$live_pid" ]]; then
     printf '[FAIL] El PID registrado %s sigue vivo tras la parada.\n' "$live_pid" >&2
+  fi
+  if pgrep -x gzserver >/dev/null 2>&1; then
+    printf '[FAIL] gzserver sigue vivo tras la parada.\n' >&2
   fi
   return 1
 }

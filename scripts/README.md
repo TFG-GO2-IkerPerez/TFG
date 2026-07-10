@@ -23,6 +23,9 @@ Usar estos como comandos estables:
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion, eventos de hitos de arranque y limpieza de procesos.
 - `smoke_tfg_control_center_graphical.sh`: smoke desde GNOME para validar apertura nativa de Gazebo/RViz2.
+- `validate_lab_discovery_release.sh`: ejecuta scan-first, inventario,
+  aclaracion ordinal, navegacion y parada; conserva log, resumen y gate bajo
+  `var/control_center/evidence/lab_discovery_release/`.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
 - `smoke_semantic_local_model_config.sh`: gate sin red del backend `local_model`; levanta un servidor falso en `127.0.0.1` y valida `rules -> local_model -> rules_fallback` sin Gemini ni ROS.
