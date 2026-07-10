@@ -143,6 +143,7 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
     assert 'reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
     assert "Restart=on-failure" in unit
+    assert "RestartPreventExitStatus=2 130" in unit
     assert "KillMode=control-group" in unit
     assert "KillSignal=SIGINT" in unit
     assert "TimeoutStopSec=150s" in unit

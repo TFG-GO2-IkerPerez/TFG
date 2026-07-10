@@ -2,14 +2,18 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v1}"
+campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v2}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
 console_log="${state_dir}/systemd-console.log"
 manifest="${state_dir}/campaign_manifest.json"
+release_manifest="${state_dir}/release-controller.json"
 unit_template="${repo_root}/systemd/tfg-semantic-campaign@.service"
+release_unit_template="${repo_root}/systemd/tfg-semantic-release@.service"
 unit_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 installed_unit="${unit_dir}/tfg-semantic-campaign@.service"
+installed_release_unit="${unit_dir}/tfg-semantic-release@.service"
 unit="tfg-semantic-campaign@${campaign}.service"
+release_unit="tfg-semantic-release@${campaign}.service"
 action="${1:-status}"
 
 if (($# > 0)); then
@@ -61,20 +65,27 @@ ensure_linger() {
 install_unit() {
   require_systemd_user
   require_tooling
-  if [[ ! -f "${unit_template}" ]]; then
-    printf 'ERROR: unit template not found: %s\n' "${unit_template}" >&2
-    exit 2
-  fi
+  local source target
   mkdir -p "${unit_dir}"
-  if [[ ! -f "${installed_unit}" ]] || ! cmp -s "${unit_template}" "${installed_unit}"; then
-    install -m 0644 "${unit_template}" "${installed_unit}"
-  fi
+  for source in "${unit_template}" "${release_unit_template}"; do
+    if [[ ! -f "${source}" ]]; then
+      printf 'ERROR: unit template not found: %s\n' "${source}" >&2
+      exit 2
+    fi
+  done
+  for source in "${unit_template}" "${release_unit_template}"; do
+    target="${unit_dir}/$(basename "${source}")"
+    if [[ ! -f "${target}" ]] || ! cmp -s "${source}" "${target}"; then
+      install -m 0644 "${source}" "${target}"
+    fi
+  done
   systemctl --user daemon-reload
   ensure_linger
 }
 
 unit_main_pid() {
-  systemctl --user show "${unit}" -p MainPID --value 2>/dev/null || true
+  local service="${1:-${unit}}"
+  systemctl --user show "${service}" -p MainPID --value 2>/dev/null || true
 }
 
 print_manifest_status() {
@@ -92,14 +103,18 @@ case "${action}" in
     validate_campaign_name
     install_unit
     if campaign_is_complete; then
-      printf 'Campaign already complete; retained evidence will not be run again.\n'
+      systemctl --user reset-failed "${release_unit}" 2>/dev/null || true
+      systemctl --user enable --now "${release_unit}"
+      printf 'Campaign already complete; retained training will not run again.\n'
+      printf '[PASS] Persistent release controller started: %s\n' "${release_unit}"
       exit 0
     fi
     # A new instance is not loaded yet; resetting its failed state is optional.
     systemctl --user reset-failed "${unit}" 2>/dev/null || true
-    systemctl --user enable --now "${unit}"
-    printf '[PASS] Persistent semantic campaign started.\n'
-    printf 'Unit:   %s\n' "${unit}"
+    systemctl --user enable --now "${unit}" "${release_unit}"
+    printf '[PASS] Persistent semantic campaign and release controller started.\n'
+    printf 'Train:  %s\n' "${unit}"
+    printf 'Release:%s\n' "${release_unit}"
     printf 'Status: %s status\n' "$0"
     printf 'Logs:   %s logs\n' "$0"
     ;;
@@ -108,7 +123,12 @@ case "${action}" in
     require_systemd_user
     systemctl --user show "${unit}" \
       -p Id -p LoadState -p ActiveState -p SubState -p MainPID -p NRestarts -p Result -p ControlGroup || true
+    systemctl --user show "${release_unit}" \
+      -p Id -p LoadState -p ActiveState -p SubState -p MainPID -p NRestarts -p Result -p ControlGroup || true
     print_manifest_status
+    if [[ -f "${release_manifest}" ]]; then
+      jq '{campaign,status,ok,updated_at,error,selected_model,runtime_activated}' "${release_manifest}"
+    fi
     ;;
   logs)
     if [[ ! -f "${console_log}" ]]; then
@@ -120,40 +140,45 @@ case "${action}" in
   stop)
     validate_campaign_name
     require_systemd_user
-    systemctl --user stop "${unit}"
-    printf 'Interrupt requested through systemd. The campaign remains resumable.\n'
+    systemctl --user stop "${release_unit}" "${unit}"
+    printf 'Interrupt requested through systemd. Training remains resumable.\n'
     ;;
   verify)
     validate_campaign_name
     install_unit
     systemd-analyze --user verify "${installed_unit}"
+    systemd-analyze --user verify "${installed_release_unit}"
     if campaign_is_complete; then
       printf '[PASS] Campaign is complete; service launch is intentionally inhibited.\n'
       exit 0
     fi
-    if ! systemctl --user is-enabled "${unit}" >/dev/null 2>&1; then
-      printf 'ERROR: service is not enabled for manager restart/boot: %s\n' "${unit}" >&2
-      exit 2
-    fi
-    main_pid="$(unit_main_pid)"
-    if [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]]; then
-      cgroup="$(cat "/proc/${main_pid}/cgroup")"
-      if [[ "${cgroup}" == *"app-org.gnome.Terminal"* ]] || [[ "${cgroup}" == *"vte-spawn"* ]]; then
-        printf 'ERROR: campaign is attached to a terminal cgroup, not a systemd service.\n' >&2
+    for service in "${unit}" "${release_unit}"; do
+      if ! systemctl --user is-enabled "${service}" >/dev/null 2>&1; then
+        printf 'ERROR: service is not enabled for manager restart/boot: %s\n' "${service}" >&2
         exit 2
       fi
-      if [[ "${cgroup}" != *"${unit}"* ]]; then
-        printf 'ERROR: campaign cgroup does not match %s\n' "${unit}" >&2
-        exit 2
+    done
+    for service in "${unit}" "${release_unit}"; do
+      main_pid="$(unit_main_pid "${service}")"
+      if [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]]; then
+        cgroup="$(cat "/proc/${main_pid}/cgroup")"
+        if [[ "${cgroup}" == *"app-org.gnome.Terminal"* ]] || [[ "${cgroup}" == *"vte-spawn"* ]]; then
+          printf 'ERROR: %s is attached to a terminal cgroup.\n' "${service}" >&2
+          exit 2
+        fi
+        if [[ "${cgroup}" != *"${service}"* ]]; then
+          printf 'ERROR: service cgroup does not match %s\n' "${service}" >&2
+          exit 2
+        fi
       fi
-    fi
-    printf '[PASS] systemd persistence contract is valid for %s.\n' "${unit}"
+    done
+    printf '[PASS] systemd persistence contract is valid for %s.\n' "${campaign}"
     ;;
   disable)
     validate_campaign_name
     require_systemd_user
-    systemctl --user disable --now "${unit}"
-    printf '[PASS] Disabled persistent campaign service: %s\n' "${unit}"
+    systemctl --user disable --now "${release_unit}" "${unit}"
+    printf '[PASS] Disabled persistent semantic services for: %s\n' "${campaign}"
     ;;
   *)
     printf 'Usage: %s {start|status|logs|stop|verify|disable}\n' "$0" >&2
