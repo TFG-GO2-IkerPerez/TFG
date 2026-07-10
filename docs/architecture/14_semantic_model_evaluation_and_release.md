@@ -76,6 +76,41 @@ El gate exige Git limpio, 6800 MiB de VRAM libre, ningun modelo Ollama cargado y
 ningun runtime ROS/Gazebo/RViz activo. Se usa QLoRA rank 16, rsLoRA, loss solo
 sobre respuestas, semilla fija, evaluacion `dev`, early stopping y export GGUF.
 
+Cada salida nueva recibe `training_run_contract.json` antes de asignar el
+modelo. El contrato fija corpus, hashes, commit, modelo base e hiperparametros.
+Una reanudacion se rechaza si el checkpoint no pertenece a esa salida, carece
+de `trainer_state.json` o el contrato ha cambiado. Los checkpoints anteriores a
+este contrato se conservan como evidencia, pero no son candidatos de release.
+
+## Campana Desacoplada
+
+La seleccion reproducible se ejecuta fuera de la sesion del agente:
+
+```bash
+./scripts/semantic_training_campaign.sh start
+./scripts/semantic_training_campaign.sh status
+```
+
+El supervisor `tmux` mantiene el proceso aunque se cierre Codex. La campana
+`hri-qwen3-1.7b-v1` compara:
+
+| Perfil | Rank | Learning rate | Epocas maximas | Finalidad |
+|---|---:|---:|---:|---|
+| `balanced` | 16 | 1e-4 | 3 | candidato principal |
+| `capacity` | 32 | 7.5e-5 | 4 | medir capacidad adicional |
+| `conservative` | 16 | 5e-5 | 4 | medir generalizacion estable |
+
+Todos usan la misma semilla, train/dev congelados, loss solo de respuesta,
+early stopping y Q4_K_M. Cada perfil registra un alias Ollama independiente y
+se descarga de VRAM antes del siguiente. La fase final compara todos los
+candidatos con dos repeticiones de los 626 casos `dev`.
+
+La campana escribe evidencia incremental bajo
+`var/semantic/campaigns/hri-qwen3-1.7b-v1/`. Un resultado `dev` valido puede
+rechazar los tres candidatos sin que la ejecucion sea defectuosa: significa que
+ninguno alcanzo los gates. No se modifica `var/semantic/local_model.env` y no
+existe ninguna ruta automatica al holdout.
+
 ## Registro Sin Activacion
 
 El GGUF se registra como candidato. La herramienta no puede sobrescribir

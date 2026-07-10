@@ -30,6 +30,11 @@ Usar estos como comandos estables:
   fijado por revision y lo registra en Ollama como candidato. Solo escribe un
   contrato bajo `var/semantic/candidates/`; la activacion queda reservada a
   `promote_semantic_model.sh` tras aprobar el holdout.
+- `run_semantic_training_campaign.sh`: planifica o ejecuta una campana QLoRA
+  reproducible sobre `train/dev`, con tres perfiles, checkpoints y registro de
+  candidatos. Nunca consume el holdout ni activa el runtime.
+- `semantic_training_campaign.sh`: supervisor `tmux` para iniciar, observar,
+  interrumpir y reanudar la campana aunque se cierre la sesion del agente.
 - `start_local_semantic_model.sh` / `stop_local_semantic_model.sh`: precarga o
   libera solo el modelo semantico propio, sin `gpu-reset` ni procesos ROS.
 - `smoke_semantic_local_model_live.sh`: inferencia local real con inventario
@@ -103,6 +108,27 @@ Para preparar y validar un candidato semantico local:
 .venv/bin/python tools/run_semantic_model_matrix.py \
   --model tfg-semantic-qwen3-1.7b-hri --split dev
 ```
+
+Para ejecutar la seleccion larga de forma desacoplada:
+
+```bash
+# Inicia balanced + capacity + conservative y vuelve inmediatamente.
+./scripts/semantic_training_campaign.sh start
+
+# Observacion sin interferir con el proceso.
+./scripts/semantic_training_campaign.sh status
+./scripts/semantic_training_campaign.sh logs
+
+# Consola interactiva; salir sin parar con Ctrl-b y despues d.
+./scripts/semantic_training_campaign.sh attach
+```
+
+El supervisor siempre usa `--resume`: un perfil terminado se reutiliza y uno
+interrumpido solo continua si checkpoint, corpus, commit e hiperparametros
+coinciden con su contrato original. `stop` envia una interrupcion limpia;
+`close` solo elimina la sesion `tmux` cuando el proceso ya termino. La matriz
+final usa dos repeticiones del split `dev`. El `test` permanece congelado para
+un unico candidato posterior.
 
 Ningun modelo preparado queda activo por ese hecho. La matriz base de 626 casos
 selecciono Qwen3 1.7B como base QLoRA por latencia y margen de VRAM; no paso la

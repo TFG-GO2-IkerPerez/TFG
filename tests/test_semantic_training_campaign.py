@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from tools import run_semantic_training_campaign as campaign_module
+from tools.run_semantic_training_campaign import (
+    CampaignError,
+    PROFILES,
+    _assert_plan_can_execute,
+    _matrix_command,
+    build_plan,
+    expand_profiles,
+    latest_checkpoint,
+    select_gguf,
+)
+
+
+def _args(tmp_path: Path, **overrides: object) -> argparse.Namespace:
+    values: dict[str, object] = {
+        "campaign": "unit-campaign",
+        "profile": ["all"],
+        "output_root": tmp_path / "models",
+        "state_root": tmp_path / "state",
+        "repetitions": 2,
+        "timeout_seconds": 8.0,
+        "max_p95_ms": 4000.0,
+        "resume": True,
+        "execute": False,
+    }
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+def test_campaign_profiles_are_deliberate_and_expand_in_stable_order() -> None:
+    profiles = expand_profiles(["all"])
+
+    assert [profile.name for profile in profiles] == [
+        "balanced",
+        "capacity",
+        "conservative",
+    ]
+    assert PROFILES["balanced"].lora_rank == 16
+    assert PROFILES["capacity"].lora_rank == 32
+    assert PROFILES["conservative"].learning_rate < PROFILES["balanced"].learning_rate
+    with pytest.raises(CampaignError, match="cannot be combined"):
+        expand_profiles(["all", "balanced"])
+
+
+def test_latest_checkpoint_uses_numeric_step_and_requires_trainer_state(
+    tmp_path: Path,
+) -> None:
+    checkpoints = tmp_path / "checkpoints"
+    for name in ("checkpoint-9", "checkpoint-100", "checkpoint-invalid"):
+        path = checkpoints / name
+        path.mkdir(parents=True)
+        if name != "checkpoint-invalid":
+            (path / "trainer_state.json").write_text("{}", encoding="utf-8")
+    (checkpoints / "checkpoint-200").mkdir()
+
+    assert latest_checkpoint(tmp_path) == (checkpoints / "checkpoint-100").resolve()
+
+
+def test_dry_run_plan_is_dev_only_non_actuating_and_resumable(tmp_path: Path) -> None:
+    plan = build_plan(_args(tmp_path))
+
+    assert plan["dry_run"] is True
+    assert plan["holdout_allowed"] is False
+    assert [item["state"] for item in plan["profiles"]] == ["new", "new", "new"]
+    commands = [item["training_command"] for item in plan["profiles"]]
+    assert all("--resume-from-checkpoint" not in command for command in commands)
+    assert all("--overwrite" not in command for command in commands)
+    assert all("test" not in command for command in commands)
+
+
+def test_matrix_command_can_only_target_dev_without_download_or_holdout(
+    tmp_path: Path,
+) -> None:
+    command = _matrix_command(
+        models=["candidate-a", "candidate-b"],
+        output=tmp_path / "matrix.json",
+        repetitions=2,
+        timeout=8.0,
+        max_p95=4000.0,
+    )
+
+    assert command.count("--model") == 2
+    assert command[command.index("--split") + 1] == "dev"
+    assert "--allow-holdout" not in command
+    assert "--pull-missing" not in command
+
+
+def test_select_gguf_requires_one_hash_verified_quantization(tmp_path: Path) -> None:
+    gguf = tmp_path / "semantic.Q4_K_M.gguf"
+    gguf.write_bytes(b"trained-model")
+    digest = hashlib.sha256(gguf.read_bytes()).hexdigest()
+    manifest = {
+        "gguf_files": [{"path": str(gguf), "sha256": digest}],
+    }
+
+    assert select_gguf(manifest, "q4_k_m") == gguf.resolve()
+
+    manifest["gguf_files"][0]["sha256"] = "0" * 64
+    with pytest.raises(CampaignError, match="hash changed"):
+        select_gguf(manifest, "q4_k_m")
+
+
+def test_execute_plan_requires_resume_for_existing_uncheckpointed_output(
+    tmp_path: Path,
+) -> None:
+    args = _args(tmp_path, profile=["balanced"], resume=False)
+    output = Path(args.output_root) / args.campaign / "balanced"
+    output.mkdir(parents=True)
+    plan = build_plan(args)
+
+    assert plan["profiles"][0]["state"] == "restartable_without_checkpoint"
+    with pytest.raises(CampaignError, match="interrupted output"):
+        _assert_plan_can_execute(plan)
+
+
+def test_detached_supervisor_defaults_to_all_profiles_and_resume() -> None:
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "semantic_training_campaign.sh"
+    ).read_text(encoding="utf-8")
+
+    assert "--profile all" in source
+    assert "--execute" in source
+    assert "--resume" in source
+    assert "--allow-holdout" not in source
+
+
+def test_campaign_orchestrates_training_registration_and_dev_without_holdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = _args(
+        tmp_path,
+        profile=["balanced"],
+        execute=True,
+        repetitions=2,
+    )
+    plan = build_plan(args)
+    monkeypatch.setattr(
+        campaign_module, "_git_snapshot", lambda: {"commit": "abc", "dirty": False}
+    )
+    monkeypatch.setattr(campaign_module, "_ac_power_online", lambda: True)
+    monkeypatch.setattr(campaign_module, "_stop_model", lambda _model: None)
+    monkeypatch.setattr(
+        campaign_module.shutil,
+        "disk_usage",
+        lambda _path: type("Usage", (), {"free": 20 * 1024**3})(),
+    )
+
+    def fake_run(command: list[str], _log: Path, *, echo: bool = True) -> int:
+        del echo
+        if command[0].endswith("train_semantic_interpreter_lora.sh"):
+            output = Path(command[command.index("--output") + 1])
+            gguf = output / "gguf" / "candidate.Q4_K_M.gguf"
+            gguf.parent.mkdir(parents=True)
+            gguf.write_bytes(b"trained")
+            (output / "training_manifest.json").write_text(
+                json.dumps(
+                    {
+                        "schema": "tfg.semantic-model-training.v1",
+                        "ok": True,
+                        "source_drift": False,
+                        "gguf_files": [
+                            {
+                                "path": str(gguf),
+                                "sha256": hashlib.sha256(gguf.read_bytes()).hexdigest(),
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return 0
+        if command[0].endswith("prepare_local_semantic_model.sh"):
+            target = Path(command[command.index("--target") + 1])
+            filename = command[command.index("--filename") + 1]
+            model = target / filename
+            report = Path(command[command.index("--report") + 1])
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(
+                json.dumps(
+                    {
+                        "schema": "tfg.semantic_local_model_prepare.v2",
+                        "ok": True,
+                        "registration_executed": True,
+                        "runtime_activated": False,
+                        "model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+                        "ollama_model_id": "sha256:registered",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return 0
+        assert "run_semantic_model_matrix.py" in command[1]
+        assert command[command.index("--split") + 1] == "dev"
+        assert "--allow-holdout" not in command
+        output = Path(command[command.index("--output") + 1])
+        output.write_text(
+            json.dumps(
+                {
+                    "schema": "tfg.semantic-model-matrix.v1",
+                    "ok": False,
+                    "split": "dev",
+                    "holdout_consumed": False,
+                    "source_drift": False,
+                    "selected_model": None,
+                    "provisional_leader": "candidate",
+                    "ranking": ["candidate"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return 1
+
+    monkeypatch.setattr(campaign_module, "_run_logged", fake_run)
+
+    result = campaign_module.execute_campaign(args, plan)
+
+    assert result["ok"] is True
+    assert result["status"] == "complete"
+    assert result["holdout_consumed"] is False
+    assert result["runtime_activated"] is False
+    assert result["matrix"]["dev_gate_passed"] is False
