@@ -9,6 +9,7 @@ import pytest
 
 from tools.train_semantic_interpreter_lora import (
     TrainingInputError,
+    _latest_eval_at_current_step,
     _sft_config,
     _validate_rows,
     preflight,
@@ -210,3 +211,30 @@ def test_training_imports_unsloth_before_transformers_and_uses_ignored_cache() -
         encoding="utf-8"
     )
     assert "var/models/*" in gitignore
+
+
+def test_final_evaluation_is_reused_only_for_the_same_training_step() -> None:
+    trainer = type(
+        "Trainer",
+        (),
+        {
+            "state": type(
+                "State",
+                (),
+                {
+                    "global_step": 25,
+                    "log_history": [
+                        {"eval_loss": 1.5, "step": 20},
+                        {"eval_loss": 1.2, "eval_runtime": 3.0, "step": 25},
+                    ],
+                },
+            )()
+        },
+    )()
+
+    assert _latest_eval_at_current_step(trainer) == {
+        "eval_loss": 1.2,
+        "eval_runtime": 3.0,
+    }
+    trainer.state.global_step = 26
+    assert _latest_eval_at_current_step(trainer) is None

@@ -334,6 +334,25 @@ def _sft_config(SFTConfig: Any, args: argparse.Namespace, bf16: bool) -> Any:
     return SFTConfig(**kwargs)
 
 
+def _latest_eval_at_current_step(trainer: Any) -> dict[str, Any] | None:
+    """Reuse an evaluation already run at the final training step."""
+
+    current_step = int(getattr(trainer.state, "global_step", -1))
+    history = getattr(trainer.state, "log_history", [])
+    for entry in reversed(history if isinstance(history, list) else []):
+        if not isinstance(entry, dict) or "eval_loss" not in entry:
+            continue
+        try:
+            entry_step = int(entry.get("step", -2))
+        except (TypeError, ValueError):
+            continue
+        if entry_step == current_step:
+            return {
+                key: value for key, value in entry.items() if key.startswith("eval_")
+            }
+    return None
+
+
 def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[str, Any]:
     if not preflight_report["resource_ready"]:
         raise TrainingInputError(
@@ -431,7 +450,7 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
         response_part="<|im_start|>assistant\n",
     )
     stats = trainer.train()
-    eval_metrics = trainer.evaluate()
+    eval_metrics = _latest_eval_at_current_step(trainer) or trainer.evaluate()
 
     adapter_dir = args.output / "adapter"
     model.save_pretrained(adapter_dir)
