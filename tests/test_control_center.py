@@ -1594,6 +1594,18 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                     "may_publish_ros": False,
                     "may_call_task_manager": False,
                     "fallback": "Gemini temporarily unavailable",
+                    "local_model": {
+                        "provider": "local_http",
+                        "configured": True,
+                        "endpoint_configured": True,
+                        "endpoint_is_loopback": True,
+                        "model": "tfg-semantic-qwen3",
+                        "format": "ollama_chat",
+                        "keep_alive": "30m",
+                        "attempted": True,
+                        "first_before_cloud": True,
+                        "timeout_seconds": 2.0,
+                    },
                     "cloud": {
                         "provider": "gemini",
                         "configured": True,
@@ -1631,6 +1643,18 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     status = supervisor.semantic_interpreter_status()
 
     assert status["active_backend"] == "rules_fallback"
+    assert status["local_model"] == {
+        "provider": "local_http",
+        "configured": True,
+        "endpoint_configured": True,
+        "endpoint_is_loopback": True,
+        "model": "tfg-semantic-qwen3",
+        "format": "ollama_chat",
+        "keep_alive": "30m",
+        "attempted": True,
+        "first_before_cloud": True,
+        "timeout_seconds": 2.0,
+    }
     assert status["cloud"]["api_key_configured"] is True
     assert status["cloud"]["models"] == ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
     assert status["cloud"]["request_in_flight"] is True
