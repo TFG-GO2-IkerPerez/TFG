@@ -140,6 +140,7 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
     assert "--allow-holdout" not in source
     assert "systemctl --user" in source
     assert "enable-linger" in source
+    assert 'reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
     assert "Restart=on-failure" in unit
     assert "KillMode=control-group" in unit

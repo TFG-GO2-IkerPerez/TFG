@@ -95,7 +95,8 @@ case "${action}" in
       printf 'Campaign already complete; retained evidence will not be run again.\n'
       exit 0
     fi
-    systemctl --user reset-failed "${unit}"
+    # A new instance is not loaded yet; resetting its failed state is optional.
+    systemctl --user reset-failed "${unit}" 2>/dev/null || true
     systemctl --user enable --now "${unit}"
     printf '[PASS] Persistent semantic campaign started.\n'
     printf 'Unit:   %s\n' "${unit}"
