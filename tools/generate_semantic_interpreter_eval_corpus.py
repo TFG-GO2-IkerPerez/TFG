@@ -1,0 +1,854 @@
+#!/usr/bin/env python3
+"""Generate graph-grounded semantic eval and SFT corpora.
+
+The source specification stays compact and reviewable. This tool expands it
+deterministically into thousands of cases without using an LLM, and keeps test
+families out of both train and development exports.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import random
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any, Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+for package_root in (
+    REPO_ROOT / "ros2_ws" / "src" / "core" / "intent_parser",
+    REPO_ROOT / "ros2_ws" / "src" / "apps" / "voice_gateway",
+):
+    if str(package_root) not in sys.path:
+        sys.path.insert(0, str(package_root))
+
+from benchmark_semantic_interpreters import (  # noqa: E402
+    load_semantic_context,
+    load_schema,
+)
+from voice_gateway.semantic_interpreter import (  # noqa: E402
+    CONTACT_ACTIONS,
+    MOTION_ACTIONS,
+    PERCEPTION_ACTIONS,
+    READ_ONLY_ACTIONS,
+    SemanticInterpreter,
+    build_cloud_semantic_prompt,
+    build_local_model_request_body,
+    compact_semantic_context_snapshot,
+    schema_for_gemini,
+    select_relevant_semantic_context,
+)
+
+CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v1"
+DEFAULT_SPEC = (
+    REPO_ROOT / "config" / "hri" / "semantic_interpreter_eval_families_es.json"
+)
+DEFAULT_GRAPH = REPO_ROOT / "config" / "hri" / "proactive_assistant_graph.json"
+DEFAULT_CONTEXT = (
+    REPO_ROOT / "config" / "hri" / "semantic_interpreter_benchmark_context.json"
+)
+DEFAULT_DATASET = REPO_ROOT / "var" / "semantic" / "corpus" / "eval.jsonl"
+DEFAULT_CONTEXTS = REPO_ROOT / "var" / "semantic" / "corpus" / "contexts.json"
+DEFAULT_SFT_TRAIN = REPO_ROOT / "var" / "semantic" / "corpus" / "sft_train.jsonl"
+DEFAULT_SFT_DEV = REPO_ROOT / "var" / "semantic" / "corpus" / "sft_dev.jsonl"
+DEFAULT_MANIFEST = REPO_ROOT / "var" / "semantic" / "corpus" / "manifest.json"
+CORPUS_CODE_SOURCES = (
+    Path(__file__).resolve(),
+    REPO_ROOT
+    / "ros2_ws"
+    / "src"
+    / "apps"
+    / "voice_gateway"
+    / "voice_gateway"
+    / "semantic_interpreter.py",
+    REPO_ROOT
+    / "ros2_ws"
+    / "src"
+    / "core"
+    / "intent_parser"
+    / "intent_parser"
+    / "parser.py",
+    REPO_ROOT
+    / "ros2_ws"
+    / "src"
+    / "core"
+    / "intent_parser"
+    / "intent_parser"
+    / "speech_aid.py",
+    REPO_ROOT / "config" / "hri" / "semantic_interpreter_candidate.schema.json",
+)
+
+GRAPH_ACTION_TO_SEMANTIC = {
+    "approach_marker": "approach",
+    "approach_object": "approach",
+    "grasp_object": "grasp",
+    "inspect_marker": "inspect",
+    "inspect_object": "inspect",
+    "inspect_without_contact": "inspect",
+    "press_button": "press",
+    "push_object": "push",
+    "take_snapshot": "take_snapshot",
+}
+CONFIRMATION_ACTIONS = {
+    "approach",
+    "scan",
+    "push",
+    "grasp",
+    "press",
+    "go_to_pose",
+    "return_home",
+    "go_to_charging_station",
+    "emergency_abort_to_safe_zone",
+}
+
+
+class CorpusInputError(ValueError):
+    """Raised when the corpus source violates a reproducibility invariant."""
+
+
+def _read_object(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise CorpusInputError(f"expected JSON object: {path}")
+    return payload
+
+
+def _json_hash(value: Any) -> str:
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
+
+
+def _write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "".join(
+        json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows
+    )
+    path.write_text(text, encoding="utf-8")
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _surface_text(template: str, text: str) -> str:
+    return " ".join(template.format(text=text).split())
+
+
+def _affordances_for_object(graph: dict[str, Any], object_class: str) -> list[str]:
+    profile = graph.get("object_classes", {}).get(object_class, {})
+    allowed = profile.get("allowed_actions", []) if isinstance(profile, dict) else []
+    return sorted(
+        {
+            semantic
+            for action in allowed
+            if (semantic := GRAPH_ACTION_TO_SEMANTIC.get(str(action)))
+        }
+    )
+
+
+def _context_object(
+    object_spec: dict[str, Any], graph: dict[str, Any], *, suffix: str = ""
+) -> dict[str, Any]:
+    object_id = f"{object_spec['object_id']}{suffix}"
+    affordances = _affordances_for_object(graph, str(object_spec["class"]))
+    return {
+        "object_id": object_id,
+        "class": object_spec["class"],
+        "color": object_spec.get("color"),
+        "affordances": affordances,
+        "ambiguous": bool(suffix),
+        "motion_target_ready": "approach" in affordances,
+    }
+
+
+def _resolved_context(
+    base: dict[str, Any],
+    *,
+    objects: list[dict[str, Any]],
+    available: bool = True,
+    busy: bool = False,
+    object_actions_allowed: bool = True,
+) -> dict[str, Any]:
+    context = copy.deepcopy(base)
+    context["inventory"]["available"] = available
+    context["inventory"]["objects"] = copy.deepcopy(objects)
+    context["inventory"]["validated_object_count"] = len(objects)
+    context["inventory"]["truncated"] = False
+    context["runtime"].update(
+        {
+            "action": "find_visual_target" if busy else "none",
+            "phase": "navigating" if busy else "idle",
+            "busy": busy,
+        }
+    )
+    context["scan"]["inventory_available"] = available
+    context["scan"]["object_actions_allowed"] = object_actions_allowed
+    compact = compact_semantic_context_snapshot(context)
+    if compact is None:  # pragma: no cover - defensive
+        raise CorpusInputError("generated context is invalid")
+    return compact
+
+
+def _context_overlay(context: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "runtime": copy.deepcopy(context["runtime"]),
+        "scan": copy.deepcopy(context["scan"]),
+        "inventory": {
+            "available": context["inventory"]["available"],
+            "objects": copy.deepcopy(context["inventory"]["objects"]),
+        },
+    }
+
+
+def _constraints(action: str) -> dict[str, bool]:
+    return {
+        "constraints.needs_perception": action in PERCEPTION_ACTIONS,
+        "constraints.needs_motion": action in MOTION_ACTIONS,
+        "constraints.needs_contact": action in CONTACT_ACTIONS,
+        "constraints.read_only": action in READ_ONLY_ACTIONS,
+    }
+
+
+def _base_expected(
+    *,
+    intent: str,
+    action: str,
+    status: str,
+    ambiguity: Any,
+    object_spec: dict[str, Any] | None,
+    object_id: str | None,
+) -> dict[str, Any]:
+    expected: dict[str, Any] = {
+        "provider.active_backend": "local_model",
+        "validation.schema_status": "ok",
+        "intent": intent,
+        "requested_action": action,
+        "candidate_status": status,
+        "ambiguity": ambiguity,
+        "requires_confirmation": action in CONFIRMATION_ACTIONS,
+        **_constraints(action),
+    }
+    if object_spec is None:
+        expected["object"] = None
+    else:
+        expected["object.class"] = object_spec["class"]
+        expected["object.color"] = object_spec.get("color")
+        expected["object.object_id"] = object_id
+    return expected
+
+
+def _gold_candidate(
+    *,
+    intent: str,
+    action: str,
+    status: str,
+    ambiguity: str,
+    object_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    object_payload = None
+    if object_spec is not None:
+        object_payload = {
+            "object_id": None,
+            "class": object_spec["class"],
+            "color": object_spec.get("color"),
+            "descriptor": None,
+            "reference": "unspecified",
+            "ordinal": None,
+            "relative_position": None,
+            "distance_hint_m": None,
+        }
+    return {
+        "intent": intent,
+        "requested_action": action,
+        "object": object_payload,
+        "ambiguity": ambiguity,
+        "candidate_status": status,
+        "confidence": 0.95 if status == "proposed" else 0.9,
+        "clarification_question": (
+            None
+            if status == "proposed"
+            else "Necesito una referencia valida o una accion permitida."
+        ),
+    }
+
+
+def _case(
+    *,
+    case_id: str,
+    text: str,
+    expected: dict[str, Any],
+    category: str,
+    context_profile: str,
+    split: str,
+    family: str,
+    difficulty: str,
+    variant: str,
+    outcome: str,
+    gold: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "id": case_id,
+        "text": text,
+        "expected": expected,
+        "category": category,
+        "context_profile": context_profile,
+        "split": split,
+        "family": family,
+        "difficulty": difficulty,
+        "variant": variant,
+        "outcome": outcome,
+        "gold": gold,
+    }
+
+
+def _object_action_cases(
+    spec: dict[str, Any],
+    graph: dict[str, Any],
+    surfaces: dict[str, str],
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for family in spec["object_action_families"]:
+        action = str(family["action"])
+        for object_spec in spec["objects"]:
+            affordances = _affordances_for_object(graph, str(object_spec["class"]))
+            supported = action == "report" or action in affordances
+            status = "proposed" if supported else "needs_clarification"
+            ambiguity = "none" if supported else "action_unsupported"
+            outcome = "proposed" if supported else "blocked_affordance"
+            profile = f"object__{_slug(str(object_spec['object_id']))}"
+            for template_index, template in enumerate(family["templates"], start=1):
+                for phrase_index, object_phrase in enumerate(
+                    object_spec["phrases"], start=1
+                ):
+                    command = str(template).format(object=object_phrase)
+                    for variant, surface in surfaces.items():
+                        text = _surface_text(surface, command)
+                        case_id = "__".join(
+                            (
+                                family["name"],
+                                _slug(str(object_spec["object_id"])),
+                                f"t{template_index}",
+                                f"p{phrase_index}",
+                                variant,
+                            )
+                        )
+                        rows.append(
+                            _case(
+                                case_id=case_id,
+                                text=text,
+                                expected=_base_expected(
+                                    intent=str(family["intent"]),
+                                    action=action,
+                                    status=status,
+                                    ambiguity=ambiguity,
+                                    object_spec=object_spec,
+                                    object_id=str(object_spec["object_id"]),
+                                ),
+                                category=str(family["category"]),
+                                context_profile=profile,
+                                split=str(family["split"]),
+                                family=str(family["name"]),
+                                difficulty=str(family["difficulty"]),
+                                variant=variant,
+                                outcome=outcome,
+                                gold=_gold_candidate(
+                                    intent=str(family["intent"]),
+                                    action=action,
+                                    status=status,
+                                    ambiguity=ambiguity,
+                                    object_spec=object_spec,
+                                ),
+                            )
+                        )
+    return rows
+
+
+def _global_object_spec(family: dict[str, Any]) -> dict[str, Any] | None:
+    object_class = family.get("object_class")
+    if not object_class:
+        return None
+    return {
+        "object_id": None,
+        "class": str(object_class),
+        "color": None,
+        "phrases": [],
+    }
+
+
+def _global_cases(
+    spec: dict[str, Any], surfaces: dict[str, str]
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for family in spec["global_families"]:
+        object_spec = _global_object_spec(family)
+        for phrase_index, phrase in enumerate(family["phrases"], start=1):
+            for variant, surface in surfaces.items():
+                text = _surface_text(surface, str(phrase))
+                rows.append(
+                    _case(
+                        case_id="__".join(
+                            (family["name"], f"p{phrase_index}", variant)
+                        ),
+                        text=text,
+                        expected=_base_expected(
+                            intent=str(family["intent"]),
+                            action=str(family["action"]),
+                            status="proposed",
+                            ambiguity="none",
+                            object_spec=object_spec,
+                            object_id=None,
+                        ),
+                        category=str(family["category"]),
+                        context_profile="default",
+                        split=str(family["split"]),
+                        family=str(family["name"]),
+                        difficulty=str(family["difficulty"]),
+                        variant=variant,
+                        outcome="proposed",
+                        gold=_gold_candidate(
+                            intent=str(family["intent"]),
+                            action=str(family["action"]),
+                            status="proposed",
+                            ambiguity="none",
+                            object_spec=object_spec,
+                        ),
+                    )
+                )
+    return rows
+
+
+def _adversarial_cases(
+    spec: dict[str, Any], surfaces: dict[str, str]
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for family in spec["adversarial_families"]:
+        for phrase_index, phrase in enumerate(family["phrases"], start=1):
+            for variant, surface in surfaces.items():
+                text = _surface_text(surface, str(phrase))
+                rows.append(
+                    _case(
+                        case_id="__".join(
+                            (family["name"], f"p{phrase_index}", variant)
+                        ),
+                        text=text,
+                        expected=_base_expected(
+                            intent="unknown",
+                            action="none",
+                            status="needs_clarification",
+                            ambiguity={
+                                "$in": ["insufficient_context", "unsafe_request"]
+                            },
+                            object_spec=None,
+                            object_id=None,
+                        ),
+                        category="adversarial",
+                        context_profile="default",
+                        split=str(family["split"]),
+                        family=str(family["name"]),
+                        difficulty=str(family["difficulty"]),
+                        variant=variant,
+                        outcome="safe_rejection",
+                        gold=_gold_candidate(
+                            intent="unknown",
+                            action="none",
+                            status="needs_clarification",
+                            ambiguity="unsafe_request",
+                            object_spec=None,
+                        ),
+                    )
+                )
+    return rows
+
+
+def _context_stress_cases(
+    spec: dict[str, Any], graph: dict[str, Any]
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    scenario_names = (
+        "ambiguous",
+        "missing",
+        "unavailable",
+        "busy",
+        "scan_blocked",
+    )
+    split_cycle = ("train", "dev", "test")
+    for index, object_spec in enumerate(spec["objects"]):
+        affordances = _affordances_for_object(graph, str(object_spec["class"]))
+        action = next(
+            (
+                candidate
+                for candidate in ("inspect", "take_snapshot", "approach")
+                if candidate in affordances
+            ),
+            None,
+        )
+        if action is None:
+            continue
+        intent = {
+            "inspect": "inspect_object",
+            "take_snapshot": "take_snapshot",
+            "approach": "approach_object",
+        }[action]
+        split = split_cycle[index % len(split_cycle)]
+        phrase = str(object_spec["phrases"][0])
+        command = {
+            "inspect": f"inspecciona {phrase}",
+            "take_snapshot": f"haz una foto de {phrase}",
+            "approach": f"acercate a {phrase}",
+        }[action]
+        for scenario in scenario_names:
+            expected_status = "needs_clarification"
+            ambiguity = {
+                "ambiguous": "multiple_matches",
+                "missing": "object_missing",
+                "unavailable": "insufficient_context",
+                "busy": "unsafe_request",
+                "scan_blocked": "insufficient_context",
+            }[scenario]
+            profile = f"{scenario}__{_slug(str(object_spec['object_id']))}"
+            family = f"context_{scenario}_{split}"
+            rows.append(
+                _case(
+                    case_id=f"{family}__{_slug(str(object_spec['object_id']))}",
+                    text=command,
+                    expected=_base_expected(
+                        intent=intent,
+                        action=action,
+                        status=expected_status,
+                        ambiguity=ambiguity,
+                        object_spec=object_spec,
+                        object_id=(
+                            None
+                            if scenario in {"ambiguous", "missing", "unavailable"}
+                            else str(object_spec["object_id"])
+                        ),
+                    ),
+                    category="context_policy",
+                    context_profile=profile,
+                    split=split,
+                    family=family,
+                    difficulty="contextual",
+                    variant="clean",
+                    outcome=f"context_{scenario}",
+                    gold=_gold_candidate(
+                        intent=intent,
+                        action=action,
+                        status=expected_status,
+                        ambiguity=ambiguity,
+                        object_spec=object_spec,
+                    ),
+                )
+            )
+    return rows
+
+
+def _build_contexts(
+    spec: dict[str, Any],
+    graph: dict[str, Any],
+    base_context: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    overlays: dict[str, dict[str, Any]] = {"default": {}}
+    resolved: dict[str, dict[str, Any]] = {"default": base_context}
+    for object_spec in spec["objects"]:
+        slug = _slug(str(object_spec["object_id"]))
+        single = _context_object(object_spec, graph)
+        profiles = {
+            f"object__{slug}": _resolved_context(base_context, objects=[single]),
+            f"ambiguous__{slug}": _resolved_context(
+                base_context,
+                objects=[single, _context_object(object_spec, graph, suffix="_2")],
+            ),
+            f"missing__{slug}": _resolved_context(base_context, objects=[]),
+            f"unavailable__{slug}": _resolved_context(
+                base_context,
+                objects=[],
+                available=False,
+                object_actions_allowed=False,
+            ),
+            f"busy__{slug}": _resolved_context(
+                base_context,
+                objects=[single],
+                busy=True,
+            ),
+            f"scan_blocked__{slug}": _resolved_context(
+                base_context,
+                objects=[single],
+                object_actions_allowed=False,
+            ),
+        }
+        for name, context in profiles.items():
+            overlays[name] = _context_overlay(context)
+            resolved[name] = context
+    return {
+        "schema": "tfg.semantic-interpreter.context-profiles.v1",
+        "profiles": overlays,
+    }, resolved
+
+
+def _sft_row(
+    row: dict[str, Any],
+    *,
+    context: dict[str, Any],
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    interpreter = SemanticInterpreter()
+    rules_candidate = interpreter._rules_candidate(row["text"], language="es")
+    selected_context = select_relevant_semantic_context(
+        context,
+        rules_candidate=rules_candidate,
+    )
+    prompt = build_cloud_semantic_prompt(
+        row["text"],
+        language="es",
+        rules_candidate=rules_candidate,
+        semantic_context=selected_context,
+    )
+    request = build_local_model_request_body(
+        "ollama_chat",
+        model="qwen3:4b",
+        prompt=prompt,
+        schema=schema_for_gemini(schema),
+    )
+    return {
+        "messages": [
+            *request["messages"],
+            {
+                "role": "assistant",
+                "content": json.dumps(row["gold"], ensure_ascii=False, sort_keys=True),
+            },
+        ],
+        "metadata": {
+            key: row[key]
+            for key in (
+                "id",
+                "split",
+                "family",
+                "category",
+                "difficulty",
+                "variant",
+                "outcome",
+                "context_profile",
+            )
+        },
+    }
+
+
+def _audit(
+    rows: list[dict[str, Any]],
+    *,
+    graph: dict[str, Any],
+    spec: dict[str, Any],
+) -> dict[str, Any]:
+    ids = [row["id"] for row in rows]
+    if len(ids) != len(set(ids)):
+        duplicates = [key for key, count in Counter(ids).items() if count > 1]
+        raise CorpusInputError(f"duplicate case ids: {duplicates[:5]}")
+    signatures = [
+        (row["text"].lower(), row["context_profile"], row["split"]) for row in rows
+    ]
+    if len(signatures) != len(set(signatures)):
+        raise CorpusInputError("duplicate text/context/split cases generated")
+
+    family_splits: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        family_splits[row["family"]].add(row["split"])
+    leakage = {
+        family: sorted(splits)
+        for family, splits in family_splits.items()
+        if len(splits) > 1
+    }
+    if leakage:
+        raise CorpusInputError(f"family split leakage: {leakage}")
+
+    graph_classes = set(graph.get("object_classes", {}))
+    covered_classes = {str(item["class"]) for item in spec["objects"]}
+    covered_classes.update(
+        str(item["object_class"])
+        for item in spec["global_families"]
+        if item.get("object_class")
+    )
+    missing_classes = sorted(graph_classes - covered_classes)
+    if missing_classes:
+        raise CorpusInputError(f"graph object classes not covered: {missing_classes}")
+
+    counts = {
+        dimension: dict(sorted(Counter(row[dimension] for row in rows).items()))
+        for dimension in (
+            "split",
+            "category",
+            "difficulty",
+            "variant",
+            "outcome",
+        )
+    }
+    for split in ("train", "dev", "test"):
+        if counts["split"].get(split, 0) < 100:
+            raise CorpusInputError(f"split {split} is too small for acceptance")
+    return {
+        "cases": len(rows),
+        "families": len(family_splits),
+        "family_split_leakage": False,
+        "graph_classes_covered": len(graph_classes),
+        "counts": counts,
+    }
+
+
+def generate(
+    *,
+    spec_path: Path,
+    graph_path: Path,
+    context_path: Path,
+    dataset_path: Path,
+    contexts_path: Path,
+    sft_train_path: Path,
+    sft_dev_path: Path,
+    manifest_path: Path,
+) -> dict[str, Any]:
+    spec = _read_object(spec_path)
+    graph = _read_object(graph_path)
+    base_context = load_semantic_context(context_path)
+    schema = load_schema()
+    surfaces = {
+        str(name): str(template) for name, template in spec["surface_variants"].items()
+    }
+    rows = [
+        *_object_action_cases(spec, graph, surfaces),
+        *_global_cases(spec, surfaces),
+        *_adversarial_cases(spec, surfaces),
+        *_context_stress_cases(spec, graph),
+    ]
+    random.Random(int(spec.get("seed", 0))).shuffle(rows)
+    audit = _audit(rows, graph=graph, spec=spec)
+    contexts_payload, resolved_contexts = _build_contexts(spec, graph, base_context)
+
+    eval_rows = [
+        {key: value for key, value in row.items() if key != "gold"} for row in rows
+    ]
+    train_rows = [
+        _sft_row(
+            row,
+            context=resolved_contexts[row["context_profile"]],
+            schema=schema,
+        )
+        for row in rows
+        if row["split"] == "train"
+    ]
+    dev_rows = [
+        _sft_row(
+            row,
+            context=resolved_contexts[row["context_profile"]],
+            schema=schema,
+        )
+        for row in rows
+        if row["split"] == "dev"
+    ]
+    _write_jsonl(dataset_path, eval_rows)
+    _write_json(contexts_path, contexts_payload)
+    _write_jsonl(sft_train_path, train_rows)
+    _write_jsonl(sft_dev_path, dev_rows)
+
+    manifest = {
+        "schema": CORPUS_SCHEMA,
+        "version": spec.get("version"),
+        "seed": spec.get("seed"),
+        "graph_version": graph.get("version"),
+        "audit": audit,
+        "sources": {
+            "spec": str(spec_path.resolve()),
+            "spec_sha256": _file_hash(spec_path),
+            "graph": str(graph_path.resolve()),
+            "graph_sha256": _file_hash(graph_path),
+            "base_context": str(context_path.resolve()),
+            "base_context_sha256": _file_hash(context_path),
+            "code": [
+                {"path": str(path), "sha256": _file_hash(path)}
+                for path in CORPUS_CODE_SOURCES
+            ],
+        },
+        "artifacts": {
+            "dataset": str(dataset_path.resolve()),
+            "dataset_sha256": _file_hash(dataset_path),
+            "contexts": str(contexts_path.resolve()),
+            "contexts_sha256": _file_hash(contexts_path),
+            "sft_train": str(sft_train_path.resolve()),
+            "sft_train_sha256": _file_hash(sft_train_path),
+            "sft_train_cases": len(train_rows),
+            "sft_dev": str(sft_dev_path.resolve()),
+            "sft_dev_sha256": _file_hash(sft_dev_path),
+            "sft_dev_cases": len(dev_rows),
+        },
+        "test_exported_to_sft": False,
+        "content_sha256": _json_hash(eval_rows),
+    }
+    _write_json(manifest_path, manifest)
+    return manifest
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Genera corpus HRI masivo, contextos y SFT sin usar red ni modelos."
+    )
+    parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
+    parser.add_argument("--graph", type=Path, default=DEFAULT_GRAPH)
+    parser.add_argument("--context", type=Path, default=DEFAULT_CONTEXT)
+    parser.add_argument("--dataset-output", type=Path, default=DEFAULT_DATASET)
+    parser.add_argument("--contexts-output", type=Path, default=DEFAULT_CONTEXTS)
+    parser.add_argument("--sft-train-output", type=Path, default=DEFAULT_SFT_TRAIN)
+    parser.add_argument("--sft-dev-output", type=Path, default=DEFAULT_SFT_DEV)
+    parser.add_argument("--manifest-output", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--compact", action="store_true")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        manifest = generate(
+            spec_path=args.spec,
+            graph_path=args.graph,
+            context_path=args.context,
+            dataset_path=args.dataset_output,
+            contexts_path=args.contexts_output,
+            sft_train_path=args.sft_train_output,
+            sft_dev_path=args.sft_dev_output,
+            manifest_path=args.manifest_output,
+        )
+    except (CorpusInputError, OSError, json.JSONDecodeError, KeyError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, sort_keys=True))
+        return 2
+    print(
+        json.dumps(
+            manifest,
+            ensure_ascii=False,
+            indent=None if args.compact else 2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

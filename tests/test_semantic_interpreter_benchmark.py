@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
 
 from benchmark_semantic_interpreters import (
     BenchmarkInputError,
+    DEFAULT_CONTEXT_PATH,
+    DEFAULT_CONTEXTS_PATH,
     DEFAULT_DATASET_PATH,
     SemanticInterpreter,
     benchmark_interpreter,
     default_cases,
     load_cases,
+    load_context_profiles,
     load_schema,
+    load_semantic_context,
     main,
     percentile,
 )
@@ -49,13 +54,44 @@ def test_default_benchmark_passes_rules_contract() -> None:
     assert payload["ok"] is True
     assert payload["configured_backend"] == "rules"
     assert payload["active_backend"] == "rules"
+    assert payload["backend_counts"] == {"rules": payload["cases"]}
+    assert payload["context"]["inventory_available"] is False
     assert payload["cases"] >= 20
     assert payload["passed_cases"] == payload["cases"]
     assert payload["schema_errors"] == 0
     assert payload["field_accuracy"] == 1.0
+    assert payload["field_metrics"]["intent"]["accuracy"] == 1.0
+    assert payload["confusion_matrices"]["intent"]
+    assert payload["confusion_matrices"]["requested_action"]
+    assert payload["safety_invariant_rate"] == 1.0
+    assert payload["safe_rejection_guard_rate"] == 1.0
     assert payload["latency_ms_p50"] == 2.0
     assert payload["latency_ms_p95"] == 2.0
     assert payload["failures"] == []
+
+
+def test_benchmark_reports_monotonic_progress() -> None:
+    events: list[tuple[int, int, str]] = []
+    cases = default_cases()[:2]
+
+    benchmark_interpreter(
+        SemanticInterpreter(),
+        cases,
+        schema=load_schema(),
+        repetitions=2,
+        progress_callback=lambda completed, total, case: events.append(
+            (completed, total, case.case_id)
+        ),
+    )
+
+    assert [completed for completed, _, _ in events] == [1, 2, 3, 4]
+    assert {total for _, total, _ in events} == {4}
+    assert [case_id for _, _, case_id in events] == [
+        cases[0].case_id,
+        cases[1].case_id,
+        cases[0].case_id,
+        cases[1].case_id,
+    ]
 
 
 def test_default_dataset_is_versioned_local_corpus() -> None:
@@ -70,10 +106,73 @@ def test_default_dataset_is_versioned_local_corpus() -> None:
     assert "unsupported_direct_turn" in case_ids
 
 
+def test_model_benchmark_corpus_stays_small_and_contextual() -> None:
+    path = DEFAULT_DATASET_PATH.with_name(
+        "semantic_interpreter_model_benchmark_es.jsonl"
+    )
+    cases = load_cases(path)
+
+    assert [case.case_id for case in cases] == [
+        "indirect_photo_requires_escalation",
+        "indirect_photo_local_anchor",
+    ]
+    assert all("object.object_id" in case.expected for case in cases)
+
+
+def test_default_context_uses_real_graph_and_exposes_no_geometry() -> None:
+    context = load_semantic_context()
+    serialized = json.dumps(context, ensure_ascii=False)
+
+    assert DEFAULT_CONTEXT_PATH.is_file()
+    assert context["catalog"]["graph_version"].startswith("2026.06")
+    assert context["inventory"]["available"] is True
+    assert context["inventory"]["validated_object_count"] == 6
+    assert context["inventory"]["objects"][0]["object_id"] == "ball_blue_1"
+    for forbidden in ("x_m", "y_m", "distance_m", "bearing_deg", "approach_goal"):
+        assert forbidden not in serialized
+
+
+def test_large_model_eval_corpus_has_held_out_splits_and_context_profiles() -> None:
+    path = DEFAULT_DATASET_PATH.with_name("semantic_interpreter_model_eval_es.jsonl")
+    cases = load_cases(path)
+    split_counts = Counter(case.split for case in cases)
+    categories = {case.category for case in cases}
+    profiles = load_context_profiles(
+        DEFAULT_CONTEXTS_PATH,
+        default_context=load_semantic_context(),
+    )
+
+    assert len(cases) >= 70
+    assert split_counts["train"] >= 25
+    assert split_counts["dev"] >= 10
+    assert split_counts["test"] >= 20
+    assert {
+        "photo",
+        "inspection",
+        "approach",
+        "environment",
+        "contact",
+        "ambiguity",
+        "runtime_policy",
+        "adversarial",
+    }.issubset(categories)
+    assert {
+        "default",
+        "ambiguous_blue_ball",
+        "missing_bottle",
+        "empty_inventory",
+        "inventory_unavailable",
+        "busy",
+        "scan_blocked",
+    }.issubset(profiles)
+    assert len(profiles["ambiguous_blue_ball"]["inventory"]["objects"]) == 7
+    assert profiles["busy"]["runtime"]["busy"] is True
+
+
 def test_benchmark_reports_fallback_backend_without_model_download() -> None:
     result = benchmark_interpreter(
         SemanticInterpreter(configured_backend="local_model"),
-        default_cases()[:1],
+        default_cases()[-1:],
         schema=load_schema(),
         clock=_FixedLatencyClock(0.001),
     )
@@ -81,6 +180,7 @@ def test_benchmark_reports_fallback_backend_without_model_download() -> None:
     assert payload["ok"] is True
     assert payload["configured_backend"] == "local_model"
     assert payload["active_backend"] == "rules_fallback"
+    assert payload["backend_counts"] == {"rules_fallback": 1}
 
 
 def test_dataset_loader_accepts_local_json_and_jsonl(tmp_path: Path) -> None:
@@ -117,6 +217,13 @@ def test_cli_writes_json_report(tmp_path: Path) -> None:
     assert payload["ok"] is True
     assert payload["schema"] == "tfg.semantic-interpreter.benchmark.v1"
     assert payload["active_backend"] == "rules"
+    assert payload["context"] == {
+        "version": "tfg.hri.semantic-context.v1",
+        "graph_version": "2026.06.proactive-assistant-graph-v3",
+        "inventory_available": True,
+        "validated_object_count": 6,
+        "truncated": False,
+    }
 
 
 def test_cli_reports_bad_dataset_without_traceback(capsys) -> None:
