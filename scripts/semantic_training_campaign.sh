@@ -3,28 +3,78 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v1}"
-session_raw="${TFG_SEMANTIC_TMUX_SESSION:-tfg-semantic-${campaign}}"
-# tmux canonicalizes dots and colons in session names. Use the canonical form
-# everywhere so status/stop/close address the same session that start created.
-session="${session_raw//[.:]/_}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
-console_log="${state_dir}/campaign-console.log"
+console_log="${state_dir}/systemd-console.log"
 manifest="${state_dir}/campaign_manifest.json"
-action="${1:-start}"
+unit_template="${repo_root}/systemd/tfg-semantic-campaign@.service"
+unit_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+installed_unit="${unit_dir}/tfg-semantic-campaign@.service"
+unit="tfg-semantic-campaign@${campaign}.service"
+action="${1:-status}"
 
 if (($# > 0)); then
   shift
 fi
 
-require_tmux() {
-  if ! command -v tmux >/dev/null 2>&1; then
-    printf 'ERROR: tmux is required for detached campaigns.\n' >&2
+require_systemd_user() {
+  if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+    printf 'ERROR: a running systemd --user manager is required for persistent campaigns.\n' >&2
     exit 2
   fi
 }
 
-session_exists() {
-  tmux has-session -t "${session}" 2>/dev/null
+require_tooling() {
+  local tool
+  for tool in install jq loginctl systemd-analyze; do
+    if ! command -v "${tool}" >/dev/null 2>&1; then
+      printf 'ERROR: required tool not found: %s\n' "${tool}" >&2
+      exit 2
+    fi
+  done
+}
+
+validate_campaign_name() {
+  if [[ ! "${campaign}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    printf 'ERROR: invalid campaign name for a systemd instance: %s\n' "${campaign}" >&2
+    exit 2
+  fi
+}
+
+campaign_is_complete() {
+  [[ -f "${manifest}" ]] && [[ "$(jq -r '.status // empty' "${manifest}")" == "complete" ]]
+}
+
+ensure_linger() {
+  local user_name linger
+  user_name="$(id -un)"
+  linger="$(loginctl show-user "${user_name}" -p Linger --value 2>/dev/null || true)"
+  if [[ "${linger}" != "yes" ]]; then
+    loginctl enable-linger "${user_name}"
+  fi
+  linger="$(loginctl show-user "${user_name}" -p Linger --value 2>/dev/null || true)"
+  if [[ "${linger}" != "yes" ]]; then
+    printf 'ERROR: systemd linger is disabled; the job could stop after logout.\n' >&2
+    exit 2
+  fi
+}
+
+install_unit() {
+  require_systemd_user
+  require_tooling
+  if [[ ! -f "${unit_template}" ]]; then
+    printf 'ERROR: unit template not found: %s\n' "${unit_template}" >&2
+    exit 2
+  fi
+  mkdir -p "${unit_dir}"
+  if [[ ! -f "${installed_unit}" ]] || ! cmp -s "${unit_template}" "${installed_unit}"; then
+    install -m 0644 "${unit_template}" "${installed_unit}"
+  fi
+  systemctl --user daemon-reload
+  ensure_linger
+}
+
+unit_main_pid() {
+  systemctl --user show "${unit}" -p MainPID --value 2>/dev/null || true
 }
 
 print_manifest_status() {
@@ -39,54 +89,25 @@ print_manifest_status() {
 
 case "${action}" in
   start)
-    require_tmux
-    if session_exists; then
-      printf 'ERROR: tmux session already exists: %s\n' "${session}" >&2
-      printf 'Use: %s status | attach | stop | close\n' "$0" >&2
-      exit 2
+    validate_campaign_name
+    install_unit
+    if campaign_is_complete; then
+      printf 'Campaign already complete; retained evidence will not be run again.\n'
+      exit 0
     fi
-    mkdir -p "${state_dir}"
-    "${repo_root}/scripts/run_semantic_training_campaign.sh" \
-      --campaign "${campaign}" --profile all --resume "$@" >/dev/null
-
-    runner=(
-      "${repo_root}/scripts/run_semantic_training_campaign.sh"
-      --campaign "${campaign}"
-      --profile all
-      --execute
-      --resume
-      "$@"
-    )
-    printf -v runner_command '%q ' "${runner[@]}"
-    printf -v repo_quoted '%q' "${repo_root}"
-    printf -v log_quoted '%q' "${console_log}"
-    inner_command="set -o pipefail; cd ${repo_quoted}; ${runner_command}2>&1 | tee -a ${log_quoted}; rc=\${PIPESTATUS[0]}; printf '\\n[CAMPAIGN_EXIT] %s\\n' \"\${rc}\"; exit \"\${rc}\""
-    printf -v tmux_command 'bash -lc %q' "${inner_command}"
-    tmux new-session -d -s "${session}" "${tmux_command}" \; \
-      set-option -t "${session}" remain-on-exit on
-    printf '[PASS] Detached semantic campaign started.\n'
-    printf 'Session: %s\n' "${session}"
-    printf 'Status:  %s status\n' "$0"
-    printf 'Attach:  %s attach\n' "$0"
-    printf 'Logs:    %s logs\n' "$0"
+    systemctl --user reset-failed "${unit}"
+    systemctl --user enable --now "${unit}"
+    printf '[PASS] Persistent semantic campaign started.\n'
+    printf 'Unit:   %s\n' "${unit}"
+    printf 'Status: %s status\n' "$0"
+    printf 'Logs:   %s logs\n' "$0"
     ;;
   status)
-    require_tmux
-    if session_exists; then
-      tmux list-panes -t "${session}" \
-        -F 'session=#{session_name} dead=#{pane_dead} exit=#{pane_dead_status} command=#{pane_current_command}'
-    else
-      printf 'No tmux session: %s\n' "${session}"
-    fi
+    validate_campaign_name
+    require_systemd_user
+    systemctl --user show "${unit}" \
+      -p Id -p LoadState -p ActiveState -p SubState -p MainPID -p NRestarts -p Result -p ControlGroup || true
     print_manifest_status
-    ;;
-  attach)
-    require_tmux
-    if ! session_exists; then
-      printf 'ERROR: no tmux session: %s\n' "${session}" >&2
-      exit 2
-    fi
-    exec tmux attach-session -t "${session}"
     ;;
   logs)
     if [[ ! -f "${console_log}" ]]; then
@@ -96,31 +117,45 @@ case "${action}" in
     tail -n "${TFG_SEMANTIC_LOG_LINES:-120}" "${console_log}"
     ;;
   stop)
-    require_tmux
-    if ! session_exists; then
-      printf 'No active tmux session: %s\n' "${session}"
-      exit 0
-    fi
-    tmux send-keys -t "${session}" C-c
-    printf 'Interrupt requested. Wait for checkpoint cleanup, then run status.\n'
-    printf 'Resume later with: %s close && %s start\n' "$0" "$0"
+    validate_campaign_name
+    require_systemd_user
+    systemctl --user stop "${unit}"
+    printf 'Interrupt requested through systemd. The campaign remains resumable.\n'
     ;;
-  close)
-    require_tmux
-    if ! session_exists; then
-      printf 'No tmux session to close: %s\n' "${session}"
+  verify)
+    validate_campaign_name
+    install_unit
+    systemd-analyze --user verify "${installed_unit}"
+    if campaign_is_complete; then
+      printf '[PASS] Campaign is complete; service launch is intentionally inhibited.\n'
       exit 0
     fi
-    pane_dead="$(tmux display-message -p -t "${session}" '#{pane_dead}')"
-    if [[ "${pane_dead}" != "1" ]]; then
-      printf 'ERROR: campaign is still running; use stop first.\n' >&2
+    if ! systemctl --user is-enabled "${unit}" >/dev/null 2>&1; then
+      printf 'ERROR: service is not enabled for manager restart/boot: %s\n' "${unit}" >&2
       exit 2
     fi
-    tmux kill-session -t "${session}"
-    printf '[PASS] Closed completed/stopped tmux session: %s\n' "${session}"
+    main_pid="$(unit_main_pid)"
+    if [[ "${main_pid}" =~ ^[1-9][0-9]*$ ]]; then
+      cgroup="$(cat "/proc/${main_pid}/cgroup")"
+      if [[ "${cgroup}" == *"app-org.gnome.Terminal"* ]] || [[ "${cgroup}" == *"vte-spawn"* ]]; then
+        printf 'ERROR: campaign is attached to a terminal cgroup, not a systemd service.\n' >&2
+        exit 2
+      fi
+      if [[ "${cgroup}" != *"${unit}"* ]]; then
+        printf 'ERROR: campaign cgroup does not match %s\n' "${unit}" >&2
+        exit 2
+      fi
+    fi
+    printf '[PASS] systemd persistence contract is valid for %s.\n' "${unit}"
+    ;;
+  disable)
+    validate_campaign_name
+    require_systemd_user
+    systemctl --user disable --now "${unit}"
+    printf '[PASS] Disabled persistent campaign service: %s\n' "${unit}"
     ;;
   *)
-    printf 'Usage: %s {start|status|attach|logs|stop|close} [campaign options]\n' "$0" >&2
+    printf 'Usage: %s {start|status|logs|stop|verify|disable}\n' "$0" >&2
     exit 2
     ;;
 esac

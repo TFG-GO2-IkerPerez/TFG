@@ -122,18 +122,31 @@ def test_execute_plan_requires_resume_for_existing_uncheckpointed_output(
         _assert_plan_can_execute(plan)
 
 
-def test_detached_supervisor_defaults_to_all_profiles_and_resume() -> None:
+def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
     source = (
         Path(__file__).resolve().parents[1]
         / "scripts"
         / "semantic_training_campaign.sh"
     ).read_text(encoding="utf-8")
+    unit = (
+        Path(__file__).resolve().parents[1]
+        / "systemd"
+        / "tfg-semantic-campaign@.service"
+    ).read_text(encoding="utf-8")
 
-    assert "--profile all" in source
-    assert "--execute" in source
-    assert "--resume" in source
+    assert "--profile all" in unit
+    assert "--execute" in unit
+    assert "--resume" in unit
     assert "--allow-holdout" not in source
-    assert 'session="${session_raw//[.:]/_}"' in source
+    assert "systemctl --user" in source
+    assert "enable-linger" in source
+    assert "tmux" not in source
+    assert "Restart=on-failure" in unit
+    assert "KillMode=control-group" in unit
+    assert "KillSignal=SIGINT" in unit
+    assert "TimeoutStopSec=150s" in unit
+    assert "--execute --resume" in unit
+    assert "app-org.gnome.Terminal" not in unit
 
 
 def test_campaign_orchestrates_training_registration_and_dev_without_holdout(
