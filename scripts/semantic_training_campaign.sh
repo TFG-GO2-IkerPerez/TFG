@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v2}"
+campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v3}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
 console_log="${state_dir}/systemd-console.log"
 manifest="${state_dir}/campaign_manifest.json"

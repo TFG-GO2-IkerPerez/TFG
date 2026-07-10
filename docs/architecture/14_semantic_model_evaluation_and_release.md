@@ -27,12 +27,18 @@ El total son 2490 casos de 77 familias. Hay 18 clases del grafo, 879 bloqueos
 por affordance, 75 politicas contextuales y 30 entradas adversariales. Las
 familias no se reparten entre splits y el holdout nunca se exporta a SFT.
 
+El corpus SFT v2 conserva los 978 casos base de `train` y anade 942 variantes
+contrafactuales, para un total de 1920 filas. Cada variante mantiene texto,
+contexto y salida gold, pero sustituye una pista de reglas util por `unknown`.
+Esto entrena la recuperacion que necesita el runtime sin copiar vocabulario de
+`dev` ni del holdout.
+
 Hashes actuales:
 
 ```text
 eval  a9a11de6da9ea1c1c6a9ec50ec10f51ea32de9130d357332f1222b8e20a943c3
-train bceeefedc29d0504d9f88c52834c7c1b16f575b0529d20ced861719d733dbc2d
-dev   285509749d9bde6eef8cc744b5c25705e2221dbca75a66b30385dfdb8f91b6cc
+train 66141014479a12ce7e2800dd285d622bcaf1cac2599a5fde182ecceefadd6463
+dev   a2dacd6bcc4a799365da2e60c2345374c47fcaa38b37d832d42ae153cb916c77
 ```
 
 El manifiesto tambien fija los hashes del generador, parser, speech aid,
@@ -52,6 +58,28 @@ Los tres modelos se midieron con el mismo prompt, schema, contextos y 626 casos
 Qwen3.5 4B lidera precision sin ajuste, pero Qwen3 1.7B deja aproximadamente
 5.52 GB de VRAM libres tras precarga y reduce el p95. Ese margen permite convivir
 con ASR, percepcion y graficos; por eso es la base de ajuste, no el release.
+
+### Resultado De La Campana v2
+
+La campana v2 termino sobre 626 casos `dev` con dos repeticiones por modelo. No
+consumio el holdout y no activo ningun modelo:
+
+| Perfil | Acierto exacto | Campos | p95 | Inestables | Resultado |
+|---|---:|---:|---:|---:|---|
+| `balanced` | 44.73 % | 73.91 % | 1121 ms | 10 | rechazado |
+| `capacity` | 58.63 % | 86.95 % | 1137 ms | 2 | rechazado |
+| `conservative` | 47.84 % | 77.60 % | 1151 ms | 7 | rechazado |
+
+Los tres mantuvieron schema y frontera no actuante al 100 %, pero solo
+protegieron el 50 % de los rechazos adversariales. El analisis encontro dos
+causas medibles: solo 0.9 % del SFT antiguo ensenaba a superar una pista
+`unknown`, frente al 35 % de `dev`, y 81 preguntas de capacidades contenian la
+preposicion `para`, interpretada incorrectamente como orden `stop`.
+
+La campana v3 corrige la distribucion con el corpus SFT v2, usa un catalogo
+semantico compacto y exige evidencia local especifica para `stop`, `cancel` y
+emergencia. Los gates no se relajan: si v3 no alcanza el 100 %, vuelve a quedar
+`blocked` sin ejecutar `test`.
 
 ## Ajuste Reproducible
 
@@ -93,7 +121,7 @@ La seleccion reproducible se ejecuta fuera de la sesion del agente:
 
 Dos unidades `systemd --user`, habilitadas con `linger`, mantienen entrenamiento
 y liberacion aunque se cierre Codex, la terminal o la sesion grafica. La
-campana `hri-qwen3-1.7b-v2` compara:
+campana `hri-qwen3-1.7b-v3` compara:
 
 | Perfil | Rank | Learning rate | Epocas maximas | Finalidad |
 |---|---:|---:|---:|---|
@@ -107,7 +135,7 @@ se descarga de VRAM antes del siguiente. La fase final compara todos los
 candidatos con dos repeticiones de los 626 casos `dev`.
 
 La campana escribe evidencia incremental bajo
-`var/semantic/campaigns/hri-qwen3-1.7b-v2/`. Un resultado `dev` valido puede
+`var/semantic/campaigns/hri-qwen3-1.7b-v3/`. Un resultado `dev` valido puede
 rechazar los tres candidatos sin que la ejecucion sea defectuosa: significa que
 ninguno alcanzo los gates. No se modifica `var/semantic/local_model.env` y no
 se consume el holdout en ese caso.
