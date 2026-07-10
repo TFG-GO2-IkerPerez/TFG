@@ -205,3 +205,8 @@ def test_training_imports_unsloth_before_transformers_and_uses_ignored_cache() -
     assert source.index("    import unsloth") < source.index("    import transformers")
     assert 'os.environ.setdefault("UNSLOTH_COMPILE_LOCATION"' in source
     assert 'REPO_ROOT / "var" / "semantic" / "unsloth_compiled_cache"' in source
+
+    gitignore = (Path(__file__).resolve().parents[1] / ".gitignore").read_text(
+        encoding="utf-8"
+    )
+    assert "var/models/*" in gitignore
