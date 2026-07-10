@@ -126,8 +126,12 @@ Para ejecutar la seleccion larga de forma desacoplada:
 
 # Observacion y verificacion de que no depende de una terminal.
 ./scripts/semantic_training_campaign.sh status
+./scripts/semantic_training_campaign.sh checkpoints
 ./scripts/semantic_training_campaign.sh verify
 ./scripts/semantic_training_campaign.sh logs
+
+# Vista continua de perfil/paso/perdida y uso GPU (salir con Ctrl+C).
+watch -n 5 -d 'TFG_SEMANTIC_CAMPAIGN=hri-qwen3-1.7b-v3 ./scripts/semantic_training_campaign.sh checkpoints; nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,noheader'
 ```
 
 El supervisor siempre usa `--resume`: un perfil terminado se reutiliza y uno

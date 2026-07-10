@@ -142,6 +142,9 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
     assert "enable-linger" in source
     assert 'reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
+    assert "checkpoints)" in source
+    assert "best_eval_loss" in source
+    assert "trainer_state.json" in source
     assert "Restart=on-failure" in unit
     assert "RestartPreventExitStatus=2 130" in unit
     assert "KillMode=control-group" in unit

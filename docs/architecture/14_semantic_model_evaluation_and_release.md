@@ -117,6 +117,7 @@ La seleccion reproducible se ejecuta fuera de la sesion del agente:
 ```bash
 ./scripts/semantic_training_campaign.sh start
 ./scripts/semantic_training_campaign.sh status
+./scripts/semantic_training_campaign.sh checkpoints
 ```
 
 Dos unidades `systemd --user`, habilitadas con `linger`, mantienen entrenamiento
