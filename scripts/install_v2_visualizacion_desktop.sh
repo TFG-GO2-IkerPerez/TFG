@@ -186,7 +186,7 @@ run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.
 
 write_script "18-go2-lab-voz-segura.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "19-go2-lab-marcadores.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
@@ -198,7 +198,7 @@ run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/stop_go2_lab_safe_vo
 
 write_script "21-go2-static-readiness.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "No se ha enviado movimiento real. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/go2_lab_static_readiness.sh --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "No se ha enviado movimiento real. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "22-elegir-escenario-simulacion.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
