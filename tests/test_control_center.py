@@ -1004,6 +1004,79 @@ def test_lab_discovery_preview_artifacts_are_reported_from_safe_evidence_root(
     assert "/tmp/outside.svg" not in json.dumps(result["artifacts"])
 
 
+def test_lab_discovery_release_gate_is_allowlisted_from_control_center(
+    tmp_path: Path,
+) -> None:
+    seen: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("validate_lab_discovery_release")
+
+    assert result["status"] == "PASS"
+    assert seen == [["bash", "scripts/validate_lab_discovery_release.sh"]]
+    contract = supervisor.state()["commands"]["tests"]["validate_lab_discovery_release"]
+    assert contract == {"label": "Gate lab_discovery completo", "timeout": 1800}
+
+
+def test_lab_discovery_release_artifacts_stay_under_safe_evidence_root(
+    tmp_path: Path,
+) -> None:
+    repo = build_repo(tmp_path)
+    artifact_dir = repo / "var/control_center/evidence/lab_discovery_release/unit"
+    artifact_dir.mkdir(parents=True)
+    smoke_log = artifact_dir / "smoke.log"
+    summary_json = artifact_dir / "summary.json"
+    summary_markdown = artifact_dir / "summary.md"
+    gate_json = artifact_dir / "gate.json"
+    smoke_log.write_text("complete\n", encoding="utf-8")
+    summary_json.write_text("{}\n", encoding="utf-8")
+    summary_markdown.write_text("# summary\n", encoding="utf-8")
+    gate_json.write_text(
+        json.dumps({"schema": "tfg.lab-discovery-release.v1", "status": "PASS"}),
+        encoding="utf-8",
+    )
+
+    def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        stdout = kwargs["stdout"]
+        stdout.write(f"[INFO] Smoke log: {smoke_log}\n")
+        stdout.write(f"[INFO] Summary JSON: {summary_json}\n")
+        stdout.write(f"[INFO] Summary Markdown: {summary_markdown}\n")
+        stdout.write(f"[INFO] Gate JSON: {gate_json}\n")
+        stdout.write("[INFO] Gate JSON: /tmp/outside.json\n")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    result = supervisor.run_test("validate_lab_discovery_release")
+
+    assert result["artifacts"]["kind"] == "lab_discovery_release"
+    assert result["artifacts"]["status"] == "PASS"
+    assert set(result["artifacts"]["files"]) == {
+        "smoke_log",
+        "summary_json",
+        "summary_markdown",
+        "gate_json",
+    }
+    assert "/tmp/outside.json" not in json.dumps(result["artifacts"])
+
+
 def test_go2_static_readiness_artifacts_are_reported_from_safe_root(
     tmp_path: Path,
 ) -> None:

@@ -316,6 +316,11 @@ TECHNICAL_TESTS = {
         "command": ["bash", "scripts/smoke_tfg_control_center_graphical.sh"],
         "timeout": 600,
     },
+    "validate_lab_discovery_release": {
+        "label": "Gate lab_discovery completo",
+        "command": ["bash", "scripts/validate_lab_discovery_release.sh"],
+        "timeout": 1800,
+    },
     "benchmark_semantic_interpreter": {
         "label": "Benchmark comprension HRI",
         "command": [
@@ -1327,6 +1332,8 @@ class ControlCenterSupervisor:
             return self._collect_hri_utterance_eval_artifact(log_file)
         if test_id == "go2_static_readiness":
             return self._collect_go2_static_readiness_artifact(log_file)
+        if test_id == "validate_lab_discovery_release":
+            return self._collect_lab_discovery_release_artifact(log_file)
         if test_id != "preview_lab_discovery_map":
             return {}
         try:
@@ -1373,6 +1380,60 @@ class ControlCenterSupervisor:
             "kind": "lab_discovery_map_preview",
             "files": files,
             "directories": directories,
+        }
+
+    def _collect_lab_discovery_release_artifact(self, log_file: Path) -> dict[str, Any]:
+        try:
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return {}
+
+        allowed_root = (self.evidence_dir / "lab_discovery_release").resolve(
+            strict=False
+        )
+        markers = {
+            "[INFO] Smoke log:": ("smoke_log", "text/plain"),
+            "[INFO] Summary JSON:": ("summary_json", "application/json"),
+            "[INFO] Summary Markdown:": ("summary_markdown", "text/markdown"),
+            "[INFO] Gate JSON:": ("gate_json", "application/json"),
+        }
+        files: dict[str, dict[str, str]] = {}
+        for line in lines:
+            for marker, (key, media_type) in markers.items():
+                if not line.startswith(marker):
+                    continue
+                candidate = Path(line.split(":", 1)[1].strip())
+                if not candidate.is_absolute():
+                    candidate = self.repo_root / candidate
+                resolved = candidate.resolve(strict=False)
+                try:
+                    resolved.relative_to(allowed_root)
+                except ValueError:
+                    continue
+                if not resolved.is_file():
+                    continue
+                files[key] = {
+                    "path": str(resolved),
+                    "relative_path": str(resolved.relative_to(self.repo_root)),
+                    "media_type": media_type,
+                }
+        if "gate_json" not in files:
+            return {}
+        try:
+            gate = json.loads(
+                Path(files["gate_json"]["path"]).read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError):
+            return {}
+        if gate.get("schema") != "tfg.lab-discovery-release.v1":
+            return {}
+        return {
+            "kind": "lab_discovery_release",
+            "status": gate.get("status"),
+            "files": files,
+            "directories": sorted(
+                {str(Path(item["path"]).parent) for item in files.values()}
+            ),
         }
 
     def _collect_go2_static_readiness_artifact(self, log_file: Path) -> dict[str, Any]:
