@@ -75,6 +75,7 @@ PY
 )"
 
 cat >"$env_file" <<EOF
+export TFG_GO2_INTERFACE=$interface
 export ROS_DOMAIN_ID=$domain_id
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export CYCLONEDDS_URI=$cyclonedds_uri

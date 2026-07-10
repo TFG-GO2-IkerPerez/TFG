@@ -58,6 +58,11 @@ Si la interfaz correcta no es `enp2s0`, mira las cableadas:
 ip -brief link | grep -E '^(en|eth)'
 ```
 
+Usa siempre el nombre que exista en el host. El preflight guarda esa eleccion
+como `TFG_GO2_INTERFACE` en `~/.config/tfg/ros_lab.env`; el Centro de Control y
+los entrypoints Go2 la reutilizan en los siguientes arranques. No reutilices el
+nombre de interfaz de otro portatil.
+
 ### C. Preparar IP, DDS y descubrimiento
 
 Comando recomendado para este laboratorio:

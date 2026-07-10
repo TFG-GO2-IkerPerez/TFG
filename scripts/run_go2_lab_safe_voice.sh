@@ -2,6 +2,11 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  # shellcheck disable=SC1090
+  source "$go2_lab_env"
+fi
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_prepared_asr_env.sh"
 backend="whisper"

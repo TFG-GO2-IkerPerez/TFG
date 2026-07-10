@@ -1378,6 +1378,15 @@ def test_runtime_config_validates_and_builds_environment(tmp_path: Path) -> None
     assert env["TFG_TARGET_MODE"] == "HARDWARE_SAFE_LAB"
 
 
+def test_runtime_config_uses_prepared_host_go2_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_GO2_INTERFACE", "eno1")
+    supervisor = build_supervisor(tmp_path)
+
+    assert supervisor._read_runtime_config()["go2_interface"] == "eno1"
+
+
 def test_runtime_config_rejects_fastdds_and_bad_domain(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
