@@ -133,6 +133,7 @@ def test_detached_supervisor_defaults_to_all_profiles_and_resume() -> None:
     assert "--execute" in source
     assert "--resume" in source
     assert "--allow-holdout" not in source
+    assert 'session="${session_raw//[.:]/_}"' in source
 
 
 def test_campaign_orchestrates_training_registration_and_dev_without_holdout(

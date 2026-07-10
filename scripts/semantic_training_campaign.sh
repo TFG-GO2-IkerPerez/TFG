@@ -3,7 +3,10 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v1}"
-session="${TFG_SEMANTIC_TMUX_SESSION:-tfg-semantic-${campaign}}"
+session_raw="${TFG_SEMANTIC_TMUX_SESSION:-tfg-semantic-${campaign}}"
+# tmux canonicalizes dots and colons in session names. Use the canonical form
+# everywhere so status/stop/close address the same session that start created.
+session="${session_raw//[.:]/_}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
 console_log="${state_dir}/campaign-console.log"
 manifest="${state_dir}/campaign_manifest.json"
