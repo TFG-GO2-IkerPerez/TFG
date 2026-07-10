@@ -164,6 +164,17 @@ def test_campaign_orchestrates_training_registration_and_dev_without_holdout(
         repetitions=2,
     )
     plan = build_plan(args)
+    campaign_inputs = tmp_path / "campaign-inputs"
+    campaign_inputs.mkdir()
+    eval_dataset = campaign_inputs / "eval.jsonl"
+    contexts = campaign_inputs / "contexts.json"
+    corpus_manifest = campaign_inputs / "manifest.json"
+    eval_dataset.write_text('{"id":"dev-case"}\n', encoding="utf-8")
+    contexts.write_text('{"default":{}}\n', encoding="utf-8")
+    corpus_manifest.write_text('{"schema":"test"}\n', encoding="utf-8")
+    monkeypatch.setattr(campaign_module, "EVAL_DATASET", eval_dataset)
+    monkeypatch.setattr(campaign_module, "CONTEXTS", contexts)
+    monkeypatch.setattr(campaign_module, "CORPUS_MANIFEST", corpus_manifest)
     monkeypatch.setattr(
         campaign_module, "_git_snapshot", lambda: {"commit": "abc", "dirty": False}
     )
