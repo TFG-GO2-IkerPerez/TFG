@@ -5,8 +5,6 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_prepared_asr_env.sh"
 # shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_semantic_env.sh"
-# shellcheck disable=SC1091
 source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
 
 backend="whisper"
@@ -90,6 +88,10 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# The promoted model contract overrides stale local values and activates the
+# validated recovery chain. Cloud credentials remain private in .env.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_semantic_env.sh"
 
 if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
   if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then

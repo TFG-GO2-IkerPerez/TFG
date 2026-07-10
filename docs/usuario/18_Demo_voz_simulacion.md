@@ -551,19 +551,21 @@ la clave en `.env.example`, en documentacion ni en comandos que vayan a logs.
 `.env` esta ignorado por Git y es el unico sitio previsto para el token API
 local.
 
-Si quieres reservar Gemini para casos realmente dificiles, puedes poner delante
-un modelo local ya arrancado fuera del runtime del robot:
+Para reservar Gemini a los casos que tampoco resuelva el modelo local, usa el
+modelo promovido por la campana persistente. No fijes a mano un endpoint o un
+GGUF candidato en `.env`:
 
 ```bash
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:8080/v1/chat/completions
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=semantic-local
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=openai_chat
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1
+./scripts/semantic_training_campaign.sh status
+jq '{status,selected_model,runtime_activated}' \
+  var/semantic/campaigns/hri-qwen3-1.7b-v3/release-controller.json
 ```
 
-El endpoint local debe ser `127.0.0.1`, `localhost` o `::1`. El Centro de
-Control no arranca ni descarga modelos durante una orden: si el modelo local no
-esta listo o no responde, vuelve a reglas y, si procede, a Gemini.
+Solo una promocion aprobada escribe `var/semantic/local_model.env`, con Ollama en
+`http://127.0.0.1:11434/api/chat`, formato `ollama_chat`, autostart y hashes de
+la evidencia. El Centro de Control valida ese contrato antes de cargarlo y
+precarga el modelo al arrancar, nunca durante una orden. Si el servicio local no
+responde, vuelve a reglas y, si procede, a Gemini.
 
 Con `TFG_SEMANTIC_BACKEND=cloud`, Gemini sigue siendo recuperacion `rules-first`:
 solo se llama si las reglas locales dejan la frase en `unknown`, ambigua o con

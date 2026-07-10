@@ -5,8 +5,6 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_prepared_asr_env.sh"
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_semantic_env.sh"
 
 if [[ -f "$repo_root/.env" ]]; then
   set -a
@@ -14,6 +12,10 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# The validated promotion contract is authoritative for the local model. Load
+# it after user settings so stale values in .env cannot bypass its evidence.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_semantic_env.sh"
 
 host="${TFG_CONTROL_CENTER_HOST:-127.0.0.1}"
 port="${TFG_CONTROL_CENTER_PORT:-8010}"

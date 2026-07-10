@@ -4,8 +4,6 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_prepared_asr_env.sh"
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_semantic_env.sh"
 backend="whisper"
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 open_browser="yes"
@@ -95,6 +93,10 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# Hardware-safe sessions must use the same promoted local model evidence as
+# simulation; .env cannot replace it with an unvalidated endpoint or artifact.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_semantic_env.sh"
 
 if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
   if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then

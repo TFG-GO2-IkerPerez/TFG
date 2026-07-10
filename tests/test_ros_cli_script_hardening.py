@@ -169,6 +169,22 @@ def test_control_center_launcher_loads_local_env_for_optional_backends() -> None
     assert "control_center.app:create_app" in content
 
 
+def test_runtime_launchers_apply_promoted_semantic_env_after_user_env() -> None:
+    for script in (
+        "scripts/tfg_control_center.sh",
+        "scripts/run_voice_nav2_demo.sh",
+        "scripts/run_go2_lab_safe_voice.sh",
+    ):
+        content = _read(script)
+        user_env = content.index('source "$repo_root/.env"')
+        promoted_env = content.index(
+            'source "$repo_root/scripts/source_prepared_semantic_env.sh"'
+        )
+        autostart = content.index("TFG_SEMANTIC_LOCAL_AUTOSTART:-0")
+
+        assert user_env < promoted_env < autostart, script
+
+
 def test_semantic_gemini_smoke_is_offline_and_non_actuating() -> None:
     content = _read("scripts/smoke_semantic_gemini_config.sh")
 
