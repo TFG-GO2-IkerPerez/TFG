@@ -122,7 +122,7 @@ def test_execute_plan_requires_resume_for_existing_uncheckpointed_output(
         _assert_plan_can_execute(plan)
 
 
-def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
+def test_persistent_supervisor_pins_a_configurable_profile_and_resume() -> None:
     source = (
         Path(__file__).resolve().parents[1]
         / "scripts"
@@ -134,7 +134,9 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
         / "tfg-semantic-campaign@.service"
     ).read_text(encoding="utf-8")
 
-    assert "--profile all" in unit
+    assert 'profile="${TFG_SEMANTIC_PROFILE:-all}"' in unit
+    assert '--profile "$profile"' in unit
+    assert "EnvironmentFile=-%h/TFG/TFG/var/semantic/campaigns/%i/campaign.env" in unit
     assert "--execute" in unit
     assert "--resume" in unit
     assert "--allow-holdout" not in source
@@ -143,6 +145,8 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
     assert 'reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
     assert "checkpoints)" in source
+    assert 'profile="${TFG_SEMANTIC_PROFILE:-all}"' in source
+    assert "campaign profile is immutable after creation" in source
     assert "best_eval_loss" in source
     assert "trainer_state.json" in source
     assert "Restart=on-failure" in unit

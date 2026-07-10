@@ -121,8 +121,8 @@ Para preparar y validar un candidato semantico local:
 Para ejecutar la seleccion larga de forma desacoplada:
 
 ```bash
-# Instala la unidad persistente e inicia balanced + capacity + conservative.
-./scripts/semantic_training_campaign.sh start
+# Instala la unidad persistente e inicia solo el perfil capacity de v4.
+TFG_SEMANTIC_PROFILE=capacity ./scripts/semantic_training_campaign.sh start
 
 # Observacion y verificacion de que no depende de una terminal.
 ./scripts/semantic_training_campaign.sh status
@@ -131,10 +131,11 @@ Para ejecutar la seleccion larga de forma desacoplada:
 ./scripts/semantic_training_campaign.sh logs
 
 # Vista continua de perfil/paso/perdida y uso GPU (salir con Ctrl+C).
-watch -n 5 -d 'TFG_SEMANTIC_CAMPAIGN=hri-qwen3-1.7b-v3 ./scripts/semantic_training_campaign.sh checkpoints; nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,noheader'
+watch -n 5 -d './scripts/semantic_training_campaign.sh checkpoints; nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,noheader'
 ```
 
-El supervisor siempre usa `--resume`: un perfil terminado se reutiliza y uno
+El perfil queda fijado en el `campaign.env` de la instancia. El supervisor
+siempre usa `--resume`: un perfil terminado se reutiliza y uno
 interrumpido solo continua si checkpoint, corpus, commit e hiperparametros
 coinciden con su contrato original. `stop` envia una interrupcion limpia por
 `systemd`; `verify` confirma `linger`, habilitacion y que ambos cgroups no

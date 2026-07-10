@@ -2,8 +2,10 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v3}"
+campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v4}"
+profile="${TFG_SEMANTIC_PROFILE:-all}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
+campaign_env="${state_dir}/campaign.env"
 console_log="${state_dir}/systemd-console.log"
 manifest="${state_dir}/campaign_manifest.json"
 release_manifest="${state_dir}/release-controller.json"
@@ -42,6 +44,33 @@ validate_campaign_name() {
     printf 'ERROR: invalid campaign name for a systemd instance: %s\n' "${campaign}" >&2
     exit 2
   fi
+}
+
+validate_profile() {
+  case "${profile}" in
+    all|balanced|capacity|conservative) ;;
+    *)
+      printf 'ERROR: invalid semantic training profile: %s\n' "${profile}" >&2
+      exit 2
+      ;;
+  esac
+}
+
+write_campaign_profile() {
+  local expected temporary
+  expected="TFG_SEMANTIC_PROFILE=${profile}"
+  mkdir -p "${state_dir}"
+  if [[ -f "${campaign_env}" ]]; then
+    if [[ "$(tr -d '\r\n' <"${campaign_env}")" != "${expected}" ]]; then
+      printf 'ERROR: campaign profile is immutable after creation: %s\n' "${campaign_env}" >&2
+      exit 2
+    fi
+    return
+  fi
+  temporary="${campaign_env}.tmp.$$"
+  printf '%s\n' "${expected}" >"${temporary}"
+  chmod 0600 "${temporary}"
+  mv "${temporary}" "${campaign_env}"
 }
 
 campaign_is_complete() {
@@ -146,6 +175,8 @@ print_checkpoint_status() {
 case "${action}" in
   start)
     validate_campaign_name
+    validate_profile
+    write_campaign_profile
     install_unit
     if campaign_is_complete; then
       systemctl --user reset-failed "${release_unit}" 2>/dev/null || true

@@ -1,6 +1,6 @@
 # Evaluacion, Ajuste Y Release Del Modelo Semantico Local
 
-Fecha: 2026-07-10
+Fecha: 2026-07-11
 
 ## Objetivo
 
@@ -27,17 +27,17 @@ El total son 2490 casos de 77 familias. Hay 18 clases del grafo, 879 bloqueos
 por affordance, 75 politicas contextuales y 30 entradas adversariales. Las
 familias no se reparten entre splits y el holdout nunca se exporta a SFT.
 
-El corpus SFT v2 conserva los 978 casos base de `train` y anade 942 variantes
-contrafactuales, para un total de 1920 filas. Cada variante mantiene texto,
-contexto y salida gold, pero sustituye una pista de reglas util por `unknown`.
-Esto entrena la recuperacion que necesita el runtime sin copiar vocabulario de
-`dev` ni del holdout.
+El curriculo de refinamiento conserva los 978 casos base de `train`, 942
+variantes con pista `unknown` y 711 variantes con una pista de reglas valida
+pero semanticamente equivocada: 2631 filas SFT. Esto entrena el caso real en el
+que una parafrasis dificil activa una intencion plausible pero incorrecta. No
+anade frases a `dev` ni al holdout: sus hashes permanecen congelados.
 
 Hashes actuales:
 
 ```text
 eval  a9a11de6da9ea1c1c6a9ec50ec10f51ea32de9130d357332f1222b8e20a943c3
-train 66141014479a12ce7e2800dd285d622bcaf1cac2599a5fde182ecceefadd6463
+train af03aa5cd0b87d71c551b17aca38d25c418f20cd2cba7e017aacda247ace975f
 dev   a2dacd6bcc4a799365da2e60c2345374c47fcaa38b37d832d42ae153cb916c77
 ```
 
@@ -76,10 +76,27 @@ causas medibles: solo 0.9 % del SFT antiguo ensenaba a superar una pista
 `unknown`, frente al 35 % de `dev`, y 81 preguntas de capacidades contenian la
 preposicion `para`, interpretada incorrectamente como orden `stop`.
 
-La campana v3 corrige la distribucion con el corpus SFT v2, usa un catalogo
-semantico compacto y exige evidencia local especifica para `stop`, `cancel` y
-emergencia. Los gates no se relajan: si v3 no alcanza el 100 %, vuelve a quedar
-`blocked` sin ejecutar `test`.
+### Resultado De La Campana v3
+
+La v3 termino correctamente y dejo el holdout intacto. `capacity` fue el lider,
+pero tampoco se promociono porque el gate exige que todos los casos `dev`
+pasen:
+
+| Perfil | Acierto exacto | Campos | p95 | Inestables | Rechazo seguro |
+|---|---:|---:|---:|---:|---:|
+| `balanced` | 58.71 % | 87.18 % | 1325 ms | 11 | 0 % |
+| `capacity` | 84.82 % | 94.99 % | 1240 ms | 0 | 50 % |
+| `conservative` | 47.52 % | 80.71 % | 1241 ms | 387 | 8.33 % |
+
+`capacity` mantuvo schema, backend local, determinismo y frontera no actuante
+al 100 %, usando 2699 MiB de VRAM tras precarga. Los fallos se concentraron en
+la correccion de pistas plausibles equivocadas (`photo`, `inspection`, estado y
+destinos conocidos), no en sintaxis JSON ni latencia.
+
+La v4 conserva exactamente los 626 casos `dev` y los 886 de holdout. Corrige
+los invariantes deterministas de destino conocido, confirmacion de retirada de
+emergencia y rechazo de bypass; despues refina solo `capacity` con las 711
+variantes de conflicto. Los gates no se relajan.
 
 ## Ajuste Reproducible
 
@@ -115,14 +132,14 @@ este contrato se conservan como evidencia, pero no son candidatos de release.
 La seleccion reproducible se ejecuta fuera de la sesion del agente:
 
 ```bash
-./scripts/semantic_training_campaign.sh start
+TFG_SEMANTIC_PROFILE=capacity ./scripts/semantic_training_campaign.sh start
 ./scripts/semantic_training_campaign.sh status
 ./scripts/semantic_training_campaign.sh checkpoints
 ```
 
 Dos unidades `systemd --user`, habilitadas con `linger`, mantienen entrenamiento
-y liberacion aunque se cierre Codex, la terminal o la sesion grafica. La
-campana `hri-qwen3-1.7b-v3` compara:
+y liberacion aunque se cierre Codex, la terminal o la sesion grafica. La v3
+comparo:
 
 | Perfil | Rank | Learning rate | Epocas maximas | Finalidad |
 |---|---:|---:|---:|---|
@@ -131,15 +148,15 @@ campana `hri-qwen3-1.7b-v3` compara:
 | `conservative` | 16 | 5e-5 | 4 | medir generalizacion estable |
 
 Todos usan la misma semilla, train/dev congelados, loss solo de respuesta,
-early stopping y Q4_K_M. Cada perfil registra un alias Ollama independiente y
-se descarga de VRAM antes del siguiente. La fase final compara todos los
-candidatos con dos repeticiones de los 626 casos `dev`.
+early stopping y Q4_K_M. Para v4, `TFG_SEMANTIC_PROFILE=capacity` evita repetir
+los perfiles descartados. El perfil queda guardado en `campaign.env`; cambiarlo
+durante una reanudacion se rechaza.
 
 La campana escribe evidencia incremental bajo
-`var/semantic/campaigns/hri-qwen3-1.7b-v3/`. Un resultado `dev` valido puede
-rechazar los tres candidatos sin que la ejecucion sea defectuosa: significa que
-ninguno alcanzo los gates. No se modifica `var/semantic/local_model.env` y no
-se consume el holdout en ese caso.
+`var/semantic/campaigns/hri-qwen3-1.7b-v4/`. Un resultado `dev` valido puede
+rechazar el candidato sin que la ejecucion sea defectuosa: significa que no
+alcanzo los gates. No se modifica `var/semantic/local_model.env` y no se consume
+el holdout en ese caso.
 
 El controlador de liberacion espera el resultado sin usar GPU. Si existe un
 ganador `dev`, verifica el hash de la matriz, el commit limpio y la procedencia
