@@ -26,6 +26,14 @@ Usar estos como comandos estables:
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
 - `smoke_semantic_local_model_config.sh`: gate sin red del backend `local_model`; levanta un servidor falso en `127.0.0.1` y valida `rules -> local_model -> rules_fallback` sin Gemini ni ROS.
+- `prepare_local_semantic_model.sh`: prepara de forma explicita el GGUF local
+  fijado por revision y lo registra en Ollama como candidato. Solo escribe un
+  contrato bajo `var/semantic/candidates/`; la activacion queda reservada a
+  `promote_semantic_model.sh` tras aprobar el holdout.
+- `start_local_semantic_model.sh` / `stop_local_semantic_model.sh`: precarga o
+  libera solo el modelo semantico propio, sin `gpu-reset` ni procesos ROS.
+- `smoke_semantic_local_model_live.sh`: inferencia local real con inventario
+  acotado y recuperacion completa hasta `mock_runtime`, sin Gemini ni ROS.
 - `smoke_semantic_gemini_config.sh`: gate sin red del backend opcional Gemini; valida fallback sin `GEMINI_API_KEY` y request con JSON Schema usando clave falsa.
 - `smoke_perception_inventory.sh`: gate offline del inventario perceptivo; valida contratos y endpoints `/api/perception/inventory` + `/api/environment` con LiDAR/fusion como objetivo movible y vision 2D como solo observacion.
 - `smoke_asr_readiness.sh`: gate offline del ASR; valida `/api/asr/status`, que `mock` esta listo y que `faster-whisper` no local queda bloqueado por defecto para evitar descargas/cache en runtime.
@@ -39,7 +47,9 @@ Usar estos como comandos estables:
   runtime NVIDIA que Docker necesita para exponer la GPU a Whisper.
 - `smoke_hri_utterance_eval.sh`: gate offline del corpus de frases no expertas; desde el Centro de Control se lanza como test tecnico y conserva el informe JSON en `var/control_center/evidence/hri_utterance/`.
 - `smoke_gpu_watchdog.sh`: gate offline del endpoint `/api/control/resources`; valida RAM/GPU y la politica segura sin `gpu-reset`.
-- `benchmark_semantic_interpreters.sh`: benchmark offline de frases HRI contra `SemanticInterpreter`; mide latencia, schema y aciertos por campo sin red ni modelos.
+- `benchmark_semantic_interpreters.sh`: benchmark contextual de
+  `SemanticInterpreter`; por defecto es offline y usa el grafo/inventario de
+  referencia. `--live-models` habilita explicitamente los backends preparados.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
 - `export_ubuntu_migration_manifest.sh`: inventario local previo a migrar el host canonico a otro portatil Ubuntu.
@@ -75,6 +85,38 @@ Para validar solo la nueva frontera inteligente sin ROS, GUI ni modelos:
 ./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
 ```
 
+Para preparar y validar un candidato semantico local:
+
+```bash
+# Dry-run: escribe contrato de candidato/informe, sin descargar ni registrar.
+./scripts/prepare_local_semantic_model.sh --json
+
+# Registro explicito de un GGUF candidato ya entrenado. No lo activa.
+./scripts/prepare_local_semantic_model.sh \
+  --target var/models/tfg-semantic-qwen3-1.7b-lora/gguf \
+  --filename MODEL.gguf \
+  --model-name tfg-semantic-qwen3-1.7b-hri \
+  --report var/semantic/candidates/model_registration.json \
+  --register --warmup
+
+# Comparacion contextual real en dev; no usa Gemini.
+.venv/bin/python tools/run_semantic_model_matrix.py \
+  --model tfg-semantic-qwen3-1.7b-hri --split dev
+```
+
+Ningun modelo preparado queda activo por ese hecho. La matriz base de 626 casos
+selecciono Qwen3 1.7B como base QLoRA por latencia y margen de VRAM; no paso la
+compuerta de release sin ajuste. Ollama escucha solo en
+`127.0.0.1:11434`; el Centro de Control precarga el modelo al arrancar cuando
+`TFG_SEMANTIC_LOCAL_AUTOSTART=1`. El modelo vive en el host para acceso directo
+a GPU y ciclo de vida simple. Docker sigue encapsulando ROS2, Nav2 y los
+servicios reproducibles; los perfiles activos del gateway usan red host para
+alcanzar ese endpoint loopback sin exponerlo a la LAN.
+
+Solo `scripts/promote_semantic_model.sh --execute`, despues de un holdout
+completo aprobado, escribe `var/semantic/local_model.env`. Hasta entonces el
+runtime conserva el backend previamente aceptado o cae a reglas.
+
 Para preparar voz local real sin descargas durante la demo:
 
 ```bash
@@ -99,6 +141,20 @@ El benchmark usa por defecto el corpus local versionado
 de regresion para frases naturales antes de habilitar backends `local_model`,
 `api_model` o `cloud_gemini`. Sin `GEMINI_API_KEY`, `cloud_gemini` debe caer a
 `rules_fallback` y conservar los mismos resultados offline.
+
+Cada caso recibe una instantanea acotada construida desde el grafo real y
+`config/hri/semantic_interpreter_benchmark_context.json`: modo, estado busy,
+acciones semanticas, objetos validados y affordances. No incluye `x_m`, `y_m`,
+distancia, bearing, approach goals, logs ni topicos. El informe registra
+`backend_counts` para distinguir cuantos casos resolvieron `rules`, modelo local,
+Gemini o fallback. Para cuotas bajas, limitar las pruebas cloud:
+
+```bash
+./scripts/benchmark_semantic_interpreters.sh \
+  --backend cloud_gemini --live-models \
+  --dataset config/hri/semantic_interpreter_model_benchmark_es.jsonl \
+  --max-cases 1 --compact
+```
 
 Para probar Gemini en el Centro de Control sin subir secretos a Git:
 
@@ -140,13 +196,14 @@ VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.
 ```
 
 Si se quiere reservar Gemini para fallback final por limites bajos de RPM, se
-puede poner delante un modelo local ya prearrancado. El gateway no descarga ni
-levanta ese modelo durante la peticion; solo llama a un endpoint loopback:
+mantiene delante el modelo local prearrancado. El gateway no descarga ni levanta
+ese modelo durante la peticion; solo llama al endpoint loopback generado:
 
 ```bash
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:8080/v1/chat/completions
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=semantic-local
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=openai_chat
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:11434/api/chat
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-qwen3-1.7b-hri
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=ollama_chat
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE=30m
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1
 ```
 

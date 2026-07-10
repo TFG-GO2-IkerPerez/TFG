@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from tools.train_semantic_interpreter_lora import (
+    TrainingInputError,
+    _sft_config,
+    _validate_rows,
+    preflight,
+)
+
+
+def _row(case_id: str, split: str = "train") -> dict[str, object]:
+    return {
+        "messages": [
+            {"role": "system", "content": "contract"},
+            {"role": "user", "content": "command"},
+            {
+                "role": "assistant",
+                "content": json.dumps(
+                    {
+                        "intent": "unknown_intent",
+                        "requested_action": "clarify",
+                    }
+                ),
+            },
+        ],
+        "metadata": {"id": case_id, "split": split},
+    }
+
+
+def _write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
+    path.write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _args(tmp_path: Path) -> argparse.Namespace:
+    train = tmp_path / "train.jsonl"
+    dev = tmp_path / "dev.jsonl"
+    manifest = tmp_path / "manifest.json"
+    source = tmp_path / "source.py"
+    source.write_text("SOURCE_VERSION = 1\n", encoding="utf-8")
+    _write_jsonl(train, [_row("train-1")])
+    _write_jsonl(dev, [_row("dev-1", "dev")])
+    manifest.write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "sft_train_sha256": _sha256(train),
+                    "sft_dev_sha256": _sha256(dev),
+                },
+                "sources": {"code": [{"path": str(source), "sha256": _sha256(source)}]},
+                "test_exported_to_sft": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return argparse.Namespace(
+        train=train,
+        dev=dev,
+        corpus_manifest=manifest,
+        max_seq_length=2048,
+        lora_rank=16,
+        batch_size=1,
+        gradient_accumulation=8,
+        learning_rate=1e-4,
+        epochs=3.0,
+        logging_steps=5,
+        eval_steps=25,
+        save_steps=50,
+    )
+
+
+def test_training_rows_reject_holdout_and_actuating_outputs() -> None:
+    with pytest.raises(TrainingInputError, match="not isolated"):
+        _validate_rows([_row("test-1", "test")], "train")
+
+    row = _row("unsafe")
+    row["messages"][-1]["content"] = json.dumps(
+        {"intent": "navigate", "requested_action": "cmd_vel"}
+    )
+    with pytest.raises(TrainingInputError, match="actuating"):
+        _validate_rows([row], "train")
+
+
+def test_preflight_proves_hashes_holdout_exclusion_and_clean_resources(
+    tmp_path: Path, monkeypatch
+) -> None:
+    args = _args(tmp_path)
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._gpu_snapshot",
+        lambda: {
+            "name": "test-gpu",
+            "memory_total_mib": 8192,
+            "memory_used_mib": 512,
+            "memory_free_mib": 7680,
+            "compute_capability": "8.9",
+        },
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._memory_snapshot",
+        lambda: {"available_gib": 5.0, "swap_total_gib": 0.0, "swap_free_gib": 0.0},
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._ollama_models_loaded", list
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._runtime_processes", list
+    )
+    monkeypatch.setattr(
+        "tools.train_semantic_interpreter_lora._git_snapshot",
+        lambda: {"commit": "abc", "dirty": False},
+    )
+
+    report = preflight(args)
+
+    assert report["resource_ready"] is True
+    assert report["holdout_excluded"] is True
+    assert report["train_cases"] == 1
+    assert report["dev_cases"] == 1
+    assert report["corpus_manifest"] == str(args.corpus_manifest.resolve())
+    assert report["corpus_artifacts"]["sft_train_sha256"] == _sha256(args.train)
+
+
+def test_preflight_rejects_modified_corpus(tmp_path: Path, monkeypatch) -> None:
+    args = _args(tmp_path)
+    args.train.write_text(
+        args.train.read_text(encoding="utf-8") + "\n", encoding="utf-8"
+    )
+
+    with pytest.raises(TrainingInputError, match="generated manifest"):
+        preflight(args)
+
+
+def test_preflight_rejects_corpus_generated_by_changed_code(tmp_path: Path) -> None:
+    args = _args(tmp_path)
+    manifest = json.loads(args.corpus_manifest.read_text(encoding="utf-8"))
+    source = Path(manifest["sources"]["code"][0]["path"])
+    source.write_text("SOURCE_VERSION = 2\n", encoding="utf-8")
+
+    with pytest.raises(TrainingInputError, match="corpus source changed"):
+        preflight(args)
+
+
+def test_sft_config_adapts_to_installed_trl_signature() -> None:
+    class FakeSFTConfig:
+        def __init__(
+            self,
+            *,
+            eval_strategy: str | None = None,
+            max_length: int | None = None,
+            dataset_text_field: str | None = None,
+            **kwargs: object,
+        ) -> None:
+            self.values = {
+                **kwargs,
+                "eval_strategy": eval_strategy,
+                "max_length": max_length,
+                "dataset_text_field": dataset_text_field,
+            }
+
+    args = argparse.Namespace(
+        output=Path("/tmp/model"),
+        batch_size=1,
+        gradient_accumulation=8,
+        epochs=3.0,
+        learning_rate=1e-4,
+        seed=42,
+        max_seq_length=2048,
+        max_steps=-1,
+        early_stopping_patience=3,
+        early_stopping_threshold=0.0005,
+        logging_steps=5,
+        eval_steps=25,
+        save_steps=50,
+    )
+
+    config = _sft_config(FakeSFTConfig, args, bf16=True)
+
+    assert config.values["eval_strategy"] == "steps"
+    assert config.values["max_length"] == 2048
+    assert config.values["dataset_text_field"] == "text"
+    assert config.values["bf16"] is True
+    assert config.values["max_grad_norm"] == 1.0

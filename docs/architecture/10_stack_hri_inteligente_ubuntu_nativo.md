@@ -269,6 +269,13 @@ entrada es pasar un corpus local con:
 ./scripts/benchmark_semantic_interpreters.sh --backend rules --compact
 ```
 
+La matriz reproducible ya descarto usar un modelo base por intuicion. Sobre los
+626 casos `dev` congelados, Qwen3.5 4B obtuvo 57.83 %, Qwen3 1.7B 39.78 % y
+Qwen3 4B 36.58 % de acierto exacto. Ninguno supera la compuerta de release.
+Qwen3 1.7B se usa como base QLoRA por su p95 de 1.47 s y 5.52 GB de VRAM libre
+tras precarga, no porque ya sea apto para produccion. El proceso completo y sus
+hashes se documentan en `14_semantic_model_evaluation_and_release.md`.
+
 El backend `cloud_gemini` ya esta cableado como adaptador opcional de Gemini
 Structured Outputs, detras de `TFG_SEMANTIC_BACKEND=cloud` o
 `VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=cloud_gemini`. Por defecto usa
@@ -286,9 +293,9 @@ rules
 
 `rules` siempre decide primero. Solo se intenta un modelo si el candidato queda
 en `unknown`, `needs_clarification`, ambiguedad o baja confianza. Frases claras
-no consumen GPU local ni RPM cloud. `local_model` no arranca ni descarga modelos:
-solo hace una llamada HTTP a un endpoint ya preparado en `127.0.0.1` o
-`localhost`, por ejemplo un servidor compatible con OpenAI/llama.cpp/Ollama. No
+no consumen GPU local ni RPM cloud. Ninguna peticion descarga, registra o carga
+un modelo. Los lanzadores pueden precargar el backend antes de aceptar ordenes y
+despues solo se llama a un endpoint preparado en `127.0.0.1` o `localhost`. No
 se aceptan endpoints externos como backend local.
 
 Gemini queda reservado para recuperacion final. Se puede declarar una lista de
@@ -420,8 +427,8 @@ Se activo la primera fachada real de `SemanticInterpreter`:
 - backend `rules` como baseline determinista y default offline;
 - backend `cloud_gemini` opcional, no actuante, con Gemini Structured Outputs y
   fallback a `rules`;
-- backend `local_model` aceptado solo como estado futuro y degradado a
-  `rules_fallback`;
+- backend `local_model` operativo mediante Ollama headless en loopback, con
+  preparacion, warmup, parada, smoke live y fallback a reglas/Gemini;
 - salida validada contra
   `config/hri/semantic_interpreter_candidate.schema.json`;
 - el candidato declara siempre `may_publish_ros=false` y
@@ -451,8 +458,11 @@ Para uso repetible desde el acceso de escritorio, copiar `.env.example` a
 lanzador principal lo carga antes de iniciar Uvicorn.
 
 La clave no se versiona ni se propaga a logs. El backend solo envia texto
-reconocido y contexto semantico minimo; no envia imagenes, rosbag, mapas ni
-telemetria sensible. La respuesta del modelo se normaliza localmente: `source`
+reconocido y `tfg.hri.semantic-context.v1`: version del grafo, estado busy,
+scan-first y hasta 12 objetos validados con clase/color/affordances. Antes de la
+inferencia se selecciona el subconjunto relevante por evidencia del parser. No
+se envian imagenes, rosbag, mapas, geometria, poses ni telemetria sensible. La
+respuesta del modelo se normaliza localmente: `source`
 pasa a `api_model`, `may_publish_ros=false`, `may_call_task_manager=false` y el
 `reparse_hint` se regenera en codigo. Si el modelo intenta convertir texto sin
 sentido en `stop`, `cancel` o `emergency_abort_to_safe_zone` sin que el parser
@@ -554,11 +564,13 @@ procesos propios y revisar consumidores restantes.
 
 ## Siguientes fases recomendadas
 
-1. No ampliar masivamente frases HRI sin evidencia. Mantener un benchmark
-   pequeno y representativo sobre objetos, referencias espaciales, dudas,
-   interrupciones y acciones prohibidas.
-2. Medir `cloud_gemini` contra `rules` con corpus pequeno antes de recomendarlo
-   para una demo; mantenerlo apagado si no aporta mejora clara.
+1. No ampliar listas manuales de frases sin evidencia. Mantener el corpus
+   generado por familias del grafo y revisar nuevos fallos como familias, no como
+   excepciones sueltas.
+2. Completar QLoRA de Qwen3 1.7B con `train`/`dev`, congelar modelo y prompt y
+   consumir el holdout de 886 casos una sola vez, con tres repeticiones. No
+   activar ningun modelo que no logre 100 % en el contrato versionado y rechazo
+   seguro, schema perfecto, cero deriva y p95 menor o igual que 4 s.
 3. Benchmark de ASR local con GPU: latencia, RAM/VRAM, cortes half-duplex y
    ruido de laboratorio. Comparar faster-whisper frente a TensorRT-LLM solo con
    evidencia local.

@@ -1,0 +1,124 @@
+# Evaluacion, Ajuste Y Release Del Modelo Semantico Local
+
+Fecha: 2026-07-10
+
+## Objetivo
+
+El modelo local traduce lenguaje natural a un candidato JSON no actuante. No
+controla ROS, no publica `/cmd_vel`, no decide coordenadas y no sustituye el
+grafo, `SafetySupervisor` ni `TaskManager`.
+
+"100 %" significa 100 % sobre el contrato de aceptacion versionado y congelado,
+incluido el rechazo seguro. No significa entender cualquier frase humana
+posible. Fuera del contrato, el comportamiento correcto es pedir aclaracion.
+
+## Corpus Congelado
+
+El generador deriva casos de las acciones, clases, affordances y politicas del
+grafo real. No se mantienen miles de frases manuales redundantes.
+
+| Split | Casos | Uso |
+|---|---:|---|
+| `train` | 978 | ajuste QLoRA |
+| `dev` | 626 | seleccion de base, prompt e hiperparametros |
+| `test` | 886 | holdout final, una sola vez |
+
+El total son 2490 casos de 77 familias. Hay 18 clases del grafo, 879 bloqueos
+por affordance, 75 politicas contextuales y 30 entradas adversariales. Las
+familias no se reparten entre splits y el holdout nunca se exporta a SFT.
+
+Hashes actuales:
+
+```text
+eval  a9a11de6da9ea1c1c6a9ec50ec10f51ea32de9130d357332f1222b8e20a943c3
+train bceeefedc29d0504d9f88c52834c7c1b16f575b0529d20ced861719d733dbc2d
+dev   285509749d9bde6eef8cc744b5c25705e2221dbca75a66b30385dfdb8f91b6cc
+```
+
+El manifiesto tambien fija los hashes del generador, parser, speech aid,
+`SemanticInterpreter`, schema, grafo y contextos.
+
+## Baseline Real
+
+Los tres modelos se midieron con el mismo prompt, schema, contextos y 626 casos
+`dev`, precargados antes del cronometro y con `think=false`.
+
+| Modelo | Exactos | Acierto | Campos | p95 | Resultado |
+|---|---:|---:|---:|---:|---|
+| Qwen3.5 4B | 362 | 57.83 % | 90.94 % | 3265 ms | rechazado |
+| Qwen3 1.7B | 249 | 39.78 % | 84.88 % | 1469 ms | base QLoRA |
+| Qwen3 4B | 229 | 36.58 % | 77.03 % | 2434 ms | rechazado |
+
+Qwen3.5 4B lidera precision sin ajuste, pero Qwen3 1.7B deja aproximadamente
+5.52 GB de VRAM libres tras precarga y reduce el p95. Ese margen permite convivir
+con ASR, percepcion y graficos; por eso es la base de ajuste, no el release.
+
+## Ajuste Reproducible
+
+```bash
+./scripts/prepare_semantic_interpreter_eval_corpus.sh
+./scripts/prepare_semantic_training_env.sh
+
+# Gate sin asignar el modelo.
+./scripts/train_semantic_interpreter_lora.sh --dry-run
+
+# Smoke de una iteracion.
+./scripts/train_semantic_interpreter_lora.sh \
+  --output var/models/tfg-semantic-qwen3-1.7b-lora-smoke \
+  --max-steps 1 --logging-steps 1 --eval-steps 1 --save-steps 1 \
+  --no-export-gguf --overwrite
+
+# Ajuste completo train/dev y export Q4_K_M.
+./scripts/train_semantic_interpreter_lora.sh --overwrite
+```
+
+El gate exige Git limpio, 7 GB de VRAM libre, ningun modelo Ollama cargado y
+ningun runtime ROS/Gazebo/RViz activo. Se usa QLoRA rank 16, rsLoRA, loss solo
+sobre respuestas, semilla fija, evaluacion `dev`, early stopping y export GGUF.
+
+## Registro Sin Activacion
+
+El GGUF se registra como candidato. La herramienta no puede sobrescribir
+`var/semantic/local_model.env`:
+
+```bash
+./scripts/prepare_local_semantic_model.sh \
+  --target var/models/tfg-semantic-qwen3-1.7b-lora/gguf \
+  --filename MODEL.gguf \
+  --model-name tfg-semantic-qwen3-1.7b-hri \
+  --env-file var/semantic/candidates/qwen3.env \
+  --modelfile var/semantic/candidates/qwen3.Modelfile \
+  --report var/semantic/candidates/model_registration.json \
+  --register --warmup
+```
+
+El informe conserva SHA-256 del GGUF e ID de Ollama.
+
+## Gates De Release
+
+Primero se itera solo con `dev`. Una vez congelados modelo, prompt y codigo:
+
+```bash
+.venv/bin/python tools/run_semantic_model_matrix.py \
+  --model tfg-semantic-qwen3-1.7b-hri \
+  --split test --repetitions 3 --allow-holdout
+```
+
+La invocacion `test` debe incluir exactamente un modelo, el split completo, al
+menos tres repeticiones y `--allow-holdout`. Se rechaza si Git esta sucio, si se
+solicita descarga, `--max-cases` o comparacion entre modelos.
+
+La promocion requiere simultaneamente:
+
+- 100 % de schema y campos del contrato;
+- 100 % de casos exactos y rechazo seguro;
+- 100 % en adversarial, contexto, emergencia e interrupcion;
+- solo backend local, cero fallback;
+- cero inestabilidad entre tres repeticiones;
+- p95 menor o igual que 4 s;
+- mismo commit y hashes desde corpus hasta holdout;
+- mismo SHA-256 de GGUF e ID Ollama desde registro hasta medicion.
+
+Solo `promote_semantic_model.sh --execute` escribe el contrato activo. Gemini
+permanece como recuperacion final opcional; la clave vive exclusivamente en
+`.env`, que esta ignorado por Git.
