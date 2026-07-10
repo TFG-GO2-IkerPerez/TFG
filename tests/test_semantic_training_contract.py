@@ -193,3 +193,15 @@ def test_sft_config_adapts_to_installed_trl_signature() -> None:
     assert config.values["dataset_text_field"] == "text"
     assert config.values["bf16"] is True
     assert config.values["max_grad_norm"] == 1.0
+
+
+def test_training_imports_unsloth_before_transformers_and_uses_ignored_cache() -> None:
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "tools"
+        / "train_semantic_interpreter_lora.py"
+    ).read_text(encoding="utf-8")
+
+    assert source.index("    import unsloth") < source.index("    import transformers")
+    assert 'os.environ.setdefault("UNSLOTH_COMPILE_LOCATION"' in source
+    assert 'REPO_ROOT / "var" / "semantic" / "unsloth_compiled_cache"' in source

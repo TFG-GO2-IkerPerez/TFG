@@ -348,11 +348,15 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     os.environ.setdefault("WANDB_DISABLED", "true")
+    compile_cache = REPO_ROOT / "var" / "semantic" / "unsloth_compiled_cache"
+    compile_cache.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("UNSLOTH_COMPILE_LOCATION", str(compile_cache))
     started = time.perf_counter()
+    # Unsloth must patch Transformers and TRL before either package is imported.
+    import unsloth
     import torch
     import transformers
     import trl
-    import unsloth
     from datasets import load_dataset
     from transformers import EarlyStoppingCallback
     from trl import SFTConfig, SFTTrainer
@@ -495,6 +499,7 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
             "trl": trl.__version__,
             "unsloth": getattr(unsloth, "__version__", "unknown"),
         },
+        "compile_cache": str(compile_cache.resolve()),
         "preflight": preflight_report,
         "ending_git": ending_git,
         "source_drift": source_drift,
