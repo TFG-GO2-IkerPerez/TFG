@@ -42,6 +42,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(tmp_path: Path) ->
     first = _generate(first_root)
     second = _generate(second_root)
 
+    assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v2"
     assert first["audit"]["cases"] >= 2000
     assert first["audit"]["families"] >= 70
     assert first["audit"]["graph_classes_covered"] == 18
@@ -58,10 +59,71 @@ def test_generated_corpus_is_large_separated_and_reproducible(tmp_path: Path) ->
     assert {row["split"] for row in eval_rows} == {"train", "dev", "test"}
     assert {row["metadata"]["split"] for row in train_rows} == {"train"}
     assert {row["metadata"]["split"] for row in dev_rows} == {"dev"}
+    assert len({row["metadata"]["id"] for row in train_rows}) == len(train_rows)
+    assert all(row["metadata"]["reference_variant"] == "rules" for row in dev_rows)
     assert not (
         {row["metadata"]["id"] for row in train_rows}
         & {row["id"] for row in eval_rows if row["split"] == "test"}
     )
+
+
+def test_sft_train_teaches_recovery_from_an_unknown_rules_hint(tmp_path: Path) -> None:
+    root = tmp_path / "corpus"
+    manifest = _generate(root)
+    eval_rows = _jsonl(root / "eval.jsonl")
+    train_rows = _jsonl(root / "sft_train.jsonl")
+    base_train_cases = sum(row["split"] == "train" for row in eval_rows)
+    recovery_rows = [
+        row
+        for row in train_rows
+        if row["metadata"]["reference_variant"] == "counterfactual_unknown"
+    ]
+
+    assert len(train_rows) > base_train_cases
+    assert len(recovery_rows) >= 500
+    assert manifest["artifacts"]["sft_train_reference_variants"] == {
+        "counterfactual_unknown": len(recovery_rows),
+        "rules": base_train_cases,
+    }
+    for row in recovery_rows:
+        metadata = row["metadata"]
+        assert metadata["id"].endswith("__reference_unknown")
+        assert metadata["source_case_id"] in metadata["id"]
+        prompt = row["messages"][1]["content"]
+        reference = json.loads(
+            prompt.split(
+                "Candidato local de referencia, solo como fallback conservador:\n",
+                1,
+            )[1].split("\nRegla final:", 1)[0]
+        )
+        gold = json.loads(row["messages"][2]["content"])
+        assert reference["intent"] == "unknown"
+        assert reference["requested_action"] == "none"
+        assert gold["intent"] != "unknown"
+        assert gold["requested_action"] != "none"
+
+
+def test_capability_context_never_turns_para_preposition_into_stop(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "corpus"
+    _generate(root)
+    capability_rows = [
+        row
+        for row in _jsonl(root / "sft_dev.jsonl")
+        if row["metadata"]["family"] == "capabilities_available"
+    ]
+
+    assert capability_rows
+    for row in capability_rows:
+        prompt = row["messages"][1]["content"]
+        reference = json.loads(
+            prompt.split(
+                "Candidato local de referencia, solo como fallback conservador:\n",
+                1,
+            )[1].split("\nRegla final:", 1)[0]
+        )
+        assert reference["requested_action"] != "stop"
 
 
 def test_every_generated_candidate_remains_non_actuating(tmp_path: Path) -> None:

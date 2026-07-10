@@ -111,9 +111,13 @@ def test_parse_para_preposition_is_not_stop() -> None:
 
     turn = parser.parse("robot, gira para la derecha")
     forward = parser.parse("robot, avanza para adelante")
+    capabilities = parser.parse("que acciones tienes disponibles para la pelota azul")
+    snapshot = parser.parse("saca una foto para el informe")
 
     assert turn.action == CommandAction.TURN_RIGHT
     assert forward.action == CommandAction.MOVE_FORWARD
+    assert capabilities.action != CommandAction.STOP
+    assert snapshot.action != CommandAction.STOP
 
 
 def test_parse_para_imperative_still_stops() -> None:

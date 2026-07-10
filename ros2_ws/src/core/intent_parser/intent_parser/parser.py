@@ -86,13 +86,32 @@ class RuleIntentParser:
         "abajo",
     )
     _PARA_DIRECTIONAL_ARTICLE_TARGETS = ("derecha", "izquierda", "frente")
+    _PARA_IMPERATIVE_PREFIXES = {
+        "asistente",
+        "eh",
+        "ey",
+        "favor",
+        "no",
+        "oye",
+        "por",
+        "robot",
+    }
 
     def _is_stop_para(self, normalized: str) -> bool:
         # "para" imperativo (STOP) vs preposicional ("gira para la derecha").
-        # Ante la duda se mantiene STOP (fail-safe).
+        # Solo se acepta como STOP en posicion de comando; la parada roja y el
+        # resto de expresiones inequivocas siguen teniendo prioridad fail-safe.
         tokens = [token.strip(".,;:!?") for token in normalized.split()]
         for index, token in enumerate(tokens):
             if token != "para":
+                continue
+            # El imperativo aparece al principio de la orden, tras un vocativo o
+            # tras cortesia. Con contenido semantico previo, "para" es preposicion:
+            # "opciones para la pelota" o "foto para el informe".
+            if any(
+                prefix not in self._PARA_IMPERATIVE_PREFIXES
+                for prefix in tokens[:index]
+            ):
                 continue
             follower = tokens[index + 1] if index + 1 < len(tokens) else ""
             second = tokens[index + 2] if index + 2 < len(tokens) else ""
