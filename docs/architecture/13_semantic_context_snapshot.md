@@ -101,7 +101,7 @@ Gemini es fallback final. La clave se escribe solo en el fichero local ignorado
 
 ```bash
 TFG_SEMANTIC_BACKEND=cloud
-GEMINI_API_KEY=pegar_aqui_la_clave
+# Anade localmente la variable de Gemini a .env; nunca escribas su valor en docs.
 ```
 
 No se escribe la clave en `var/`, logs, evidencia ni documentacion. El cooldown
