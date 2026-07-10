@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tools import run_semantic_release_controller as release
+
+
+def _write_json(path: Path, payload: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _dev_matrix(model: str = "candidate-balanced") -> dict[str, object]:
+    return {
+        "schema": "tfg.semantic-model-matrix.v1",
+        "ok": True,
+        "split": "dev",
+        "holdout_consumed": False,
+        "source_drift": False,
+        "selected_model": model,
+        "promotion_contract": {"max_p95_ms": 3210.0},
+    }
+
+
+def _test_matrix(model: str = "candidate-balanced") -> dict[str, object]:
+    return {
+        "schema": "tfg.semantic-model-matrix.v1",
+        "ok": True,
+        "split": "test",
+        "holdout_consumed": True,
+        "source_drift": False,
+        "selected_model": model,
+    }
+
+
+def test_dev_selection_requires_hash_exact_passing_evidence(tmp_path: Path) -> None:
+    matrix_path = tmp_path / "matrix-dev.json"
+    _write_json(matrix_path, _dev_matrix())
+    manifest = {
+        "matrix": {
+            "path": str(matrix_path),
+            "sha256": release._sha256(matrix_path),
+        }
+    }
+
+    matrix, selected_path, model = release.validate_dev_matrix(manifest, tmp_path)
+
+    assert matrix["split"] == "dev"
+    assert selected_path == matrix_path
+    assert model == "candidate-balanced"
+
+    matrix_path.write_text(matrix_path.read_text(encoding="utf-8") + "\n")
+    with pytest.raises(release.ReleaseError, match="hash"):
+        release.validate_dev_matrix(manifest, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        {"ok": False},
+        {"selected_model": None},
+        {"holdout_consumed": True},
+        {"source_drift": True},
+    ),
+)
+def test_dev_selection_fails_closed(
+    tmp_path: Path, mutation: dict[str, object]
+) -> None:
+    matrix = _dev_matrix()
+    matrix.update(mutation)
+    path = tmp_path / "matrix-dev.json"
+    _write_json(path, matrix)
+    manifest = {"matrix": {"path": str(path), "sha256": release._sha256(path)}}
+
+    with pytest.raises(release.ReleaseError, match="development gate"):
+        release.validate_dev_matrix(manifest, tmp_path)
+
+
+def test_selected_model_must_have_one_profile() -> None:
+    profile = {
+        "model_name": "candidate-balanced",
+        "training_manifest": "/tmp/training.json",
+    }
+    manifest = {"profiles": {"balanced": profile}}
+
+    name, selected = release.select_profile(manifest, "candidate-balanced")
+
+    assert name == "balanced"
+    assert selected is profile
+    manifest["profiles"]["duplicate"] = dict(profile)  # type: ignore[index]
+    with pytest.raises(release.ReleaseError, match="exactly one"):
+        release.select_profile(manifest, "candidate-balanced")
+
+
+def test_partial_holdout_is_never_replayed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    progress = tmp_path / "reports" / "candidate-balanced__test.progress.json"
+    _write_json(progress, {"complete": False, "completed": 1})
+    monkeypatch.setattr(
+        release,
+        "_run_logged",
+        lambda *_args, **_kwargs: pytest.fail("holdout must not be replayed"),
+    )
+
+    with pytest.raises(release.ReleaseError, match="replay is forbidden"):
+        release.run_holdout(
+            state_root=tmp_path,
+            model="candidate-balanced",
+            dev_matrix=_dev_matrix(),
+            report_path=tmp_path / "release.json",
+            report={"schema": release.SCHEMA},
+        )
+
+
+def test_holdout_is_full_frozen_single_model_three_repetitions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(command: list[str], *, log_path: Path) -> int:
+        del log_path
+        assert command[command.index("--model") + 1] == "candidate-balanced"
+        assert command[command.index("--split") + 1] == "test"
+        assert command[command.index("--repetitions") + 1] == "3"
+        assert command[command.index("--max-p95-ms") + 1] == "3210.0"
+        assert "--allow-holdout" in command
+        assert "--max-cases" not in command
+        assert "--pull-missing" not in command
+        output = Path(command[command.index("--output") + 1])
+        _write_json(output, _test_matrix())
+        return 0
+
+    monkeypatch.setattr(release, "_run_logged", fake_run)
+    report_path = tmp_path / "release.json"
+    result = release.run_holdout(
+        state_root=tmp_path,
+        model="candidate-balanced",
+        dev_matrix=_dev_matrix(),
+        report_path=report_path,
+        report={"schema": release.SCHEMA},
+    )
+
+    assert result == tmp_path / "matrix-test.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["holdout_matrix_sha256"] == release._sha256(result)
+
+
+def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
+    root = Path(__file__).resolve().parents[1]
+    manager = (root / "scripts" / "semantic_training_campaign.sh").read_text(
+        encoding="utf-8"
+    )
+    training_unit = (root / "systemd" / "tfg-semantic-campaign@.service").read_text(
+        encoding="utf-8"
+    )
+    release_unit = (root / "systemd" / "tfg-semantic-release@.service").read_text(
+        encoding="utf-8"
+    )
+    controller = (root / "tools" / "run_semantic_release_controller.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "hri-qwen3-1.7b-v2" in manager
+    assert 'systemctl --user enable --now "${unit}" "${release_unit}"' in manager
+    assert 'systemctl --user enable --now "${release_unit}"' in manager
+    assert "retained training will not run again" in manager
+    assert "enable-linger" in manager
+    assert "--allow-holdout" not in training_unit
+    assert "--allow-holdout" in controller
+    assert '"3"' in controller
+    assert "--pull-missing" not in controller
+    assert "smoke_semantic_local_model_live.sh" in controller
+    assert "Restart=on-failure" in release_unit
+    assert "RestartPreventExitStatus=2 130" in release_unit
+    assert "KillMode=control-group" in release_unit
+    assert "PrivateTmp=true" in release_unit
+    assert "run_semantic_release_controller.py %i" in release_unit

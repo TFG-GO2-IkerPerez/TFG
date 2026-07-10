@@ -1,0 +1,30 @@
+[Unit]
+Description=TFG semantic holdout and promotion controller (%i)
+After=tfg-semantic-campaign@%i.service
+Wants=tfg-semantic-campaign@%i.service
+StartLimitIntervalSec=1h
+StartLimitBurst=6
+
+[Service]
+Type=exec
+WorkingDirectory=%h/TFG/TFG
+Environment=PYTHONUNBUFFERED=1
+ExecCondition=/bin/bash -lc 'report="%h/TFG/TFG/var/semantic/campaigns/%i/release-controller.json"; test ! -f "$report" || test "$(jq -r ".status // empty" "$report")" != promoted'
+ExecStart=%h/TFG/TFG/.venv/bin/python tools/run_semantic_release_controller.py %i
+Restart=on-failure
+RestartSec=30s
+RestartPreventExitStatus=2 130
+TimeoutStopSec=45s
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+[Install]
+WantedBy=default.target
