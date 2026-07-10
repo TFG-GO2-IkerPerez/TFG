@@ -34,9 +34,13 @@ Usar estos como comandos estables:
   reproducible sobre `train/dev`, con tres perfiles, checkpoints y registro de
   candidatos. Nunca consume el holdout ni activa el runtime.
 - `semantic_training_campaign.sh`: supervisor `systemd --user` para iniciar,
-  observar, interrumpir y reanudar la campana sin depender de Codex, una
-  terminal o la sesion grafica. Activa `linger`, usa checkpoints y no relanza
-  una campana que ya haya terminado.
+  observar, interrumpir y reanudar la campana y su liberacion sin depender de
+  Codex, una terminal o la sesion grafica. Activa `linger`, usa checkpoints y
+  no relanza una campana que ya haya terminado.
+- `tools/run_semantic_release_controller.py`: espera la matriz `dev`, bloquea
+  si no existe un ganador, consume el holdout completo una sola vez y promociona
+  exclusivamente el artefacto que supera procedencia, seguridad, exactitud,
+  estabilidad y latencia. Un holdout parcial nunca se repite automaticamente.
 - `start_local_semantic_model.sh` / `stop_local_semantic_model.sh`: precarga o
   libera solo el modelo semantico propio, sin `gpu-reset` ni procesos ROS.
 - `smoke_semantic_local_model_live.sh`: inferencia local real con inventario
@@ -126,9 +130,11 @@ Para ejecutar la seleccion larga de forma desacoplada:
 El supervisor siempre usa `--resume`: un perfil terminado se reutiliza y uno
 interrumpido solo continua si checkpoint, corpus, commit e hiperparametros
 coinciden con su contrato original. `stop` envia una interrupcion limpia por
-`systemd`; `verify` confirma `linger`, habilitacion y que el cgroup no pertenece
-a una terminal. La matriz final usa dos repeticiones del split `dev`. El `test`
-permanece congelado para un unico candidato posterior.
+`systemd`; `verify` confirma `linger`, habilitacion y que ambos cgroups no
+pertenecen a una terminal. La matriz de seleccion usa dos repeticiones de
+`dev`. Solo si un candidato pasa todos sus gates, el controlador ejecuta una
+vez el `test` completo con tres repeticiones. Git sucio, deriva de fuentes,
+repeticion parcial o fallo de seguridad detienen la promocion.
 
 Ningun modelo preparado queda activo por ese hecho. La matriz base de 626 casos
 selecciono Qwen3 1.7B como base QLoRA por latencia y margen de VRAM; no paso la
@@ -139,9 +145,11 @@ a GPU y ciclo de vida simple. Docker sigue encapsulando ROS2, Nav2 y los
 servicios reproducibles; los perfiles activos del gateway usan red host para
 alcanzar ese endpoint loopback sin exponerlo a la LAN.
 
-Solo `scripts/promote_semantic_model.sh --execute`, despues de un holdout
-completo aprobado, escribe `var/semantic/local_model.env`. Hasta entonces el
-runtime conserva el backend previamente aceptado o cae a reglas.
+Solo `scripts/promote_semantic_model.sh --execute`, invocado por el controlador
+despues de un holdout completo aprobado, escribe
+`var/semantic/local_model.env`. Hasta entonces el runtime conserva el backend
+previamente aceptado o cae a reglas. Los estados quedan en
+`var/semantic/campaigns/<campana>/release-controller.json`.
 
 Para preparar voz local real sin descargas durante la demo:
 

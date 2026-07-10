@@ -91,8 +91,9 @@ La seleccion reproducible se ejecuta fuera de la sesion del agente:
 ./scripts/semantic_training_campaign.sh status
 ```
 
-El supervisor `tmux` mantiene el proceso aunque se cierre Codex. La campana
-`hri-qwen3-1.7b-v1` compara:
+Dos unidades `systemd --user`, habilitadas con `linger`, mantienen entrenamiento
+y liberacion aunque se cierre Codex, la terminal o la sesion grafica. La
+campana `hri-qwen3-1.7b-v2` compara:
 
 | Perfil | Rank | Learning rate | Epocas maximas | Finalidad |
 |---|---:|---:|---:|---|
@@ -106,10 +107,16 @@ se descarga de VRAM antes del siguiente. La fase final compara todos los
 candidatos con dos repeticiones de los 626 casos `dev`.
 
 La campana escribe evidencia incremental bajo
-`var/semantic/campaigns/hri-qwen3-1.7b-v1/`. Un resultado `dev` valido puede
+`var/semantic/campaigns/hri-qwen3-1.7b-v2/`. Un resultado `dev` valido puede
 rechazar los tres candidatos sin que la ejecucion sea defectuosa: significa que
 ninguno alcanzo los gates. No se modifica `var/semantic/local_model.env` y no
-existe ninguna ruta automatica al holdout.
+se consume el holdout en ese caso.
+
+El controlador de liberacion espera el resultado sin usar GPU. Si existe un
+ganador `dev`, verifica el hash de la matriz, el commit limpio y la procedencia
+del perfil antes de ejecutar una unica evaluacion `test`. Un progreso `test`
+parcial bloquea cualquier repeticion automatica. Un resultado rechazado no se
+ajusta ni se vuelve a evaluar contra el holdout.
 
 ## Registro Sin Activacion
 
@@ -131,7 +138,8 @@ El informe conserva SHA-256 del GGUF e ID de Ollama.
 
 ## Gates De Release
 
-Primero se itera solo con `dev`. Una vez congelados modelo, prompt y codigo:
+Primero se itera solo con `dev`. El controlador persistente ejecuta despues el
+equivalente exacto de:
 
 ```bash
 .venv/bin/python tools/run_semantic_model_matrix.py \
@@ -142,6 +150,11 @@ Primero se itera solo con `dev`. Una vez congelados modelo, prompt y codigo:
 La invocacion `test` debe incluir exactamente un modelo, el split completo, al
 menos tres repeticiones y `--allow-holdout`. Se rechaza si Git esta sucio, si se
 solicita descarga, `--max-cases` o comparacion entre modelos.
+
+La automatizacion no rebaja estas condiciones: termina con estado bloqueado y
+sin reintento ante un fallo determinista. Solo los fallos de infraestructura
+anteriores al primer caso pueden reintentarse. La evidencia operativa queda en
+`release-controller.json`, `matrix-test.json` y `promotion.log`.
 
 La promocion requiere simultaneamente:
 
