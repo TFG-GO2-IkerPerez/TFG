@@ -6,6 +6,15 @@ tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/tfg-go2-readiness.XXXXXX")"
 trap 'rm -rf "$tmp_root"' EXIT
 
 export TFG_GO2_GATE_EVIDENCE_ROOT="$tmp_root/gates"
+cat >"$tmp_root/offline-release.json" <<'JSON'
+{
+  "version": "2026.05.hri-offline-release-v1",
+  "status": "PASS",
+  "scope": "offline_hri_no_robot_no_ros_gui",
+  "checks": [{"name": "smoke", "status": "PASS"}]
+}
+JSON
+export TFG_HRI_OFFLINE_RELEASE_LATEST="$tmp_root/offline-release.json"
 
 "$repo_root/scripts/go2_lab_gate_evidence.sh" init \
   --session readiness-smoke \
@@ -31,5 +40,7 @@ assert report["physical_motion_status"] == "BLOCKED_PENDING_SUPERVISED_GATES"
 assert report["contract"]["publish_control"] is False
 assert "/arm_Command" in report["contract"]["control_candidates_for_bridge"]
 assert "/arm_Command" not in report["contract"]["read_only_topics"]
+assert report["latest_offline_release"]["status"] == "PASS"
+assert report["latest_offline_release"]["scope"] == "offline_hri_no_robot_no_ros_gui"
 print("[PASS] informe integrado Go2: read-only listo y movimiento fisico bloqueado")
 PY
