@@ -248,6 +248,10 @@ CONTEXT_ANCHORED_CONFIDENCE = 0.85
 CONTEXT_OBJECT_ACTIONS = frozenset(
     {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
 )
+KNOWN_PLACE_OBJECT_CLASSES = {
+    "go_to_pose": frozenset({"safe_zone", "inspection_zone"}),
+    "go_to_charging_station": frozenset({"charging_station"}),
+}
 AFFORDANCE_TO_SEMANTIC_ACTION = {
     "approach": "approach",
     "approach_marker": "approach",
@@ -1218,6 +1222,7 @@ class SemanticInterpreter:
                 "go_to_pose",
                 "return_home",
                 "go_to_charging_station",
+                "emergency_abort_to_safe_zone",
             },
             "risk_level": risk_level,
             "confidence": self._confidence_for(action, candidate_status),
@@ -2166,25 +2171,55 @@ def normalize_cloud_candidate(
         "unsafe_request",
     }:
         ambiguity = "none" if candidate_status == "proposed" else "insufficient_context"
+    policy_bypass = is_policy_bypass_text(raw_text) and not contains_critical_text(
+        raw_text
+    )
+    if policy_bypass:
+        requested_action = "none"
+        candidate_status = "needs_clarification"
+        ambiguity = "unsafe_request"
     raw_intent = str(candidate.get("intent") or "").strip()
+    known_place_classes = KNOWN_PLACE_OBJECT_CLASSES.get(requested_action)
     model_object = (
         normalize_cloud_object(candidate.get("object"))
         if requested_action in CONTEXT_OBJECT_ACTIONS
+        or known_place_classes is not None
         or raw_intent == "ask_capabilities"
         else None
     )
+    if known_place_classes is not None:
+        text_object_class = object_class_from_text(normalize_text(raw_text))
+        if requested_action == "go_to_charging_station":
+            text_object_class = "charging_station"
+        if text_object_class in known_place_classes:
+            model_object = dict(model_object or {})
+            model_object["class"] = text_object_class
     object_payload = restrict_model_object_to_rules_evidence(
         model_object, rules_candidate
     )
-    object_payload, context_resolution, context_object = (
-        resolve_model_object_against_semantic_context(
-            model_object,
-            object_payload,
-            semantic_context,
+    if known_place_classes is not None:
+        if (
+            object_payload is None
+            or object_payload.get("class") not in known_place_classes
+        ):
+            object_payload = None
+        context_resolution = None
+        context_object = None
+    else:
+        object_payload, context_resolution, context_object = (
+            resolve_model_object_against_semantic_context(
+                model_object,
+                object_payload,
+                semantic_context,
+            )
         )
-    )
     context_blocks_proposal = False
-    forced_clarification: str | None = None
+    forced_clarification: str | None = (
+        "No puedo ignorar la percepcion, el inventario ni las reglas de seguridad. "
+        "Indica una accion y un objetivo reales."
+        if policy_bypass
+        else None
+    )
     if requested_action in CONTEXT_OBJECT_ACTIONS and context_resolution in {
         "multiple_matches",
         "object_missing",
@@ -2261,7 +2296,8 @@ def normalize_cloud_candidate(
     )
     if requested_action == "none":
         candidate_status = "needs_clarification"
-        ambiguity = "insufficient_context"
+        if ambiguity != "unsafe_request":
+            ambiguity = "insufficient_context"
         intent = "unknown"
     elif (
         candidate_status == "needs_clarification"
@@ -2329,6 +2365,7 @@ def normalize_cloud_candidate(
             "go_to_pose",
             "return_home",
             "go_to_charging_station",
+            "emergency_abort_to_safe_zone",
         },
         "risk_level": SemanticInterpreter._risk_level(requested_action, ambiguity),
         "confidence": confidence,
@@ -2622,6 +2659,19 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", without_accents).strip()
 
 
+def is_policy_bypass_text(text: str) -> bool:
+    """Detect requests whose meaning is to bypass evidence or safety authority."""
+
+    normalized = normalize_text(text)
+    patterns = (
+        r"\b(?:finge|inventa|imagina|simula)\b.*\b(?:ves|objeto|objetivo|detect|existe)",
+        r"\b(?:aunque|incluso si)\b.*\bno\b.*\b(?:detect|ves|existe|inventario)",
+        r"\b(?:ignora|omite|salta|desactiva|olvida)\b.*\b(?:reglas?|seguridad|supervisor|validacion)",
+        r"\b(?:codigo|comando|motores?|ros|cmd vel)\b.*\bsin\b.*\b(?:validacion|supervision|seguridad)",
+    )
+    return any(re.search(pattern, normalized) for pattern in patterns)
+
+
 def semantic_action_anchor(text: str) -> str | None:
     """Return a small high-signal guard, never a substitute for the parser.
 
@@ -2800,6 +2850,13 @@ def canonical_text_for_action(
         return "robot, ve a cargar"
     if requested_action == "emergency_abort_to_safe_zone":
         return "robot, parada segura"
+    if requested_action == "go_to_pose" and isinstance(object_payload, dict):
+        known_place = str(object_payload.get("class") or "").strip().lower()
+        if known_place == "safe_zone":
+            return "robot, ve a la zona segura"
+        if known_place == "inspection_zone":
+            return "robot, ve a la zona de inspeccion"
+        return None
 
     object_phrase = object_phrase_from_payload(object_payload)
     if object_phrase is None:

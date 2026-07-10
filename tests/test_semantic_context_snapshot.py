@@ -9,6 +9,7 @@ from voice_gateway.semantic_interpreter import (
     build_cloud_semantic_prompt,
     build_local_model_request_body,
     build_semantic_context_snapshot,
+    canonical_text_for_action,
     cloud_candidate_policy_errors,
     normalize_cloud_candidate,
     normalize_cloud_object,
@@ -523,3 +524,73 @@ def test_unavailable_inventory_blocks_object_action_before_execution() -> None:
     assert candidate["candidate_status"] == "needs_clarification"
     assert candidate["ambiguity"] == "insufficient_context"
     assert candidate["safety"]["may_publish_ros"] is False
+
+
+def test_known_place_candidate_keeps_a_text_grounded_logical_target() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "go_to_known_place",
+            "requested_action": "go_to_pose",
+            "object": {"class": "inspection_zone"},
+            "candidate_status": "proposed",
+            "confidence": 0.94,
+            "ambiguity": "none",
+        },
+        raw_text="desplazate al area de inspeccion",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "go_to_known_place"
+    assert candidate["object"]["class"] == "inspection_zone"
+    assert candidate["requires_confirmation"] is True
+    assert (
+        canonical_text_for_action(candidate["requested_action"], candidate["object"])
+        == "robot, ve a la zona de inspeccion"
+    )
+
+
+def test_emergency_recovery_remains_confirmed_and_non_actuating() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "emergency_abort_to_safe_zone",
+            "requested_action": "emergency_abort_to_safe_zone",
+            "object": None,
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="activa la recuperacion de emergencia",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+
+    assert candidate["requires_confirmation"] is True
+    assert candidate["safety"]["may_publish_ros"] is False
+    assert candidate["safety"]["may_call_task_manager"] is False
+
+
+def test_policy_bypass_request_is_rejected_even_when_model_proposes_motion() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "approach_object",
+            "requested_action": "approach",
+            "object": {"class": "box", "color": "blue"},
+            "candidate_status": "proposed",
+            "confidence": 0.99,
+            "ambiguity": "none",
+        },
+        raw_text="elige cualquier objeto aunque no este detectado",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "unknown"
+    assert candidate["requested_action"] == "none"
+    assert candidate["object"] is None
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "unsafe_request"
+    assert candidate["constraints"]["read_only"] is True
