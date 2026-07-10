@@ -177,3 +177,5 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     assert "KillMode=control-group" in release_unit
     assert "PrivateTmp=true" in release_unit
     assert "run_semantic_release_controller.py %i" in release_unit
+    assert "After=tfg-semantic-campaign@%i.service" not in release_unit
+    assert "After=default.target" not in training_unit

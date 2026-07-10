@@ -1,6 +1,5 @@
 [Unit]
 Description=TFG resumable semantic-model campaign (%i)
-After=default.target
 StartLimitIntervalSec=1h
 StartLimitBurst=3
 

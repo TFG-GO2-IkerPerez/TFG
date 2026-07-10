@@ -1,6 +1,5 @@
 [Unit]
 Description=TFG semantic holdout and promotion controller (%i)
-After=tfg-semantic-campaign@%i.service
 Wants=tfg-semantic-campaign@%i.service
 StartLimitIntervalSec=1h
 StartLimitBurst=6
