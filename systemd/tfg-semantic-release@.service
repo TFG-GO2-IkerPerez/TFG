@@ -8,7 +8,7 @@ StartLimitBurst=6
 Type=exec
 WorkingDirectory=%h/TFG/TFG
 Environment=PYTHONUNBUFFERED=1
-ExecCondition=/bin/bash -lc 'report="%h/TFG/TFG/var/semantic/campaigns/%i/release-controller.json"; test ! -f "$report" || test "$(jq -r ".status // empty" "$report")" != promoted'
+ExecCondition=/bin/bash -lc 'report="%h/TFG/TFG/var/semantic/campaigns/%i/release-controller.json"; test ! -f "$report" || { status="$(jq -r ".status // empty" "$report")"; test "$status" != promoted && test "$status" != blocked; }'
 ExecStart=%h/TFG/TFG/.venv/bin/python tools/run_semantic_release_controller.py %i
 Restart=on-failure
 RestartSec=30s

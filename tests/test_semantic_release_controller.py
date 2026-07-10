@@ -193,6 +193,7 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     assert "Restart=on-failure" in release_unit
     assert "SuccessExitStatus=2" in release_unit
     assert "RestartPreventExitStatus=2 130" in release_unit
+    assert 'test "$status" != promoted && test "$status" != blocked' in release_unit
     assert "KillMode=control-group" in release_unit
     assert "PrivateTmp=true" in release_unit
     assert "run_semantic_release_controller.py %i" in release_unit
