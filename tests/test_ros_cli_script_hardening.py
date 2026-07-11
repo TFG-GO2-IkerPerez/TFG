@@ -48,6 +48,16 @@ def test_go2_lab_day_accepts_standard_help_flag(tmp_path: Path) -> None:
     assert not result.stderr
 
 
+def test_go2_voice_precreates_writable_compose_bind_mounts() -> None:
+    content = _read("scripts/run_go2_lab_safe_voice.sh")
+    compose_position = content.index("docker compose")
+
+    for directory in ("var/tts", "var/voice_nav2_demo"):
+        position = content.index(f'"$repo_root/{directory}"')
+        assert "mkdir -p" in content[position - 180 : position]
+        assert position < compose_position
+
+
 def test_runtime_and_smokes_use_bounded_ros2_daemon_reset() -> None:
     scripts = (
         "scripts/run_voice_nav2_demo.sh",
