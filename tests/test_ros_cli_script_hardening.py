@@ -80,6 +80,7 @@ def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
     assert '--reload-dir "$repo_root/ros2_ws/src/apps/control_center"' in content
     assert '[[ "$dev_reload" == "yes" && "$start_simulation" == "yes" ]]' in content
     assert "no se combina con --start-simulation" in content
+    assert "trap cleanup EXIT INT TERM" in content
 
 
 def test_hri_offline_release_includes_hri_resource_gates() -> None:

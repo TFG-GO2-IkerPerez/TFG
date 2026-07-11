@@ -401,7 +401,7 @@ cleanup() {
     rm -f "$pid_file"
   fi
 }
-trap cleanup INT TERM
+trap cleanup EXIT INT TERM
 
 if ! wait_http_ready; then
   echo "[FAIL] Centro de Control no respondio en $health_url" >&2
