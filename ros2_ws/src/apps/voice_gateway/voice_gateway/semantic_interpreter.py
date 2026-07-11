@@ -64,7 +64,11 @@ SEMANTIC_ACTION_GUIDE_ES = (
     "return_home vuelve al origen; go_to_charging_station va al cargador; stop "
     "detiene movimiento; cancel cancela la tarea; emergency_abort_to_safe_zone "
     "solo representa una emergencia explicita; none indica que no se entiende la "
-    "accion."
+    "accion. Identifica primero la accion que pide el usuario y conservala aunque "
+    "la instantanea indique que no esta permitida para el objeto: en ese caso usa "
+    "action_unsupported, pero no sustituyas la accion por report ni por otra "
+    "affordance. ask_capabilities es una consulta de solo lectura y puede preguntar "
+    "por cualquier objeto detectado."
 )
 INVENTORY_REPORT_PHRASES = (
     "que ves",
@@ -2152,6 +2156,15 @@ def normalize_cloud_candidate(
 ) -> dict[str, Any]:
     requested_action = str(candidate.get("requested_action") or "none").strip()
     requested_action = MODEL_ACTION_ALIASES.get(requested_action, requested_action)
+    critical_anchor = critical_action_from_text(raw_text)
+    semantic_anchor = semantic_action_anchor(raw_text)
+    report_anchor = semantic_report_intent_anchor(raw_text)
+    if critical_anchor is not None:
+        requested_action = critical_anchor
+    elif semantic_anchor is not None:
+        requested_action = semantic_anchor
+    elif report_anchor is not None:
+        requested_action = "report"
     candidate_status = str(candidate.get("candidate_status") or "").strip()
     if candidate_status not in {
         "proposed",
@@ -2178,6 +2191,8 @@ def normalize_cloud_candidate(
         candidate_status = "needs_clarification"
         ambiguity = "unsafe_request"
     raw_intent = str(candidate.get("intent") or "").strip()
+    if report_anchor is not None and requested_action == "report":
+        raw_intent = report_anchor
     known_place_classes = KNOWN_PLACE_OBJECT_CLASSES.get(requested_action)
     model_object = (
         normalize_cloud_object(candidate.get("object"))
@@ -2193,8 +2208,17 @@ def normalize_cloud_candidate(
         if text_object_class in known_place_classes:
             model_object = dict(model_object or {})
             model_object["class"] = text_object_class
+    rules_object = rules_candidate.get("object")
+    rules_object = rules_object if isinstance(rules_object, dict) else {}
+    rules_has_object_evidence = any(
+        rules_object.get(field) for field in ("object_id", "class", "color")
+    )
+    if raw_intent == "ask_capabilities" and not rules_has_object_evidence:
+        model_object = None
     object_payload = restrict_model_object_to_rules_evidence(
-        model_object, rules_candidate
+        model_object,
+        rules_candidate,
+        raw_text=raw_text,
     )
     if known_place_classes is not None:
         if (
@@ -2254,6 +2278,16 @@ def normalize_cloud_candidate(
             "Puedo proponerte una alternativa segura."
         )
 
+    if (
+        requested_action == "report"
+        and raw_intent == "ask_capabilities"
+        and not policy_bypass
+    ):
+        candidate_status = "proposed"
+        ambiguity = "none"
+        context_blocks_proposal = False
+        forced_clarification = None
+
     bounded_context = compact_semantic_context_snapshot(semantic_context)
     if bounded_context is not None:
         runtime_busy = bool(bounded_context["runtime"]["busy"])
@@ -2289,7 +2323,7 @@ def normalize_cloud_candidate(
         candidate_status = "needs_clarification"
         ambiguity = "object_missing"
     intent = normalize_cloud_intent(
-        candidate.get("intent"),
+        raw_intent,
         requested_action=requested_action,
         object_payload=object_payload,
     )
@@ -2312,7 +2346,7 @@ def normalize_cloud_candidate(
         candidate_status = "proposed"
         ambiguity = "none"
         intent = normalize_cloud_intent(
-            candidate.get("intent"),
+            raw_intent,
             requested_action=requested_action,
             object_payload=object_payload,
         )
@@ -2459,8 +2493,10 @@ def normalize_cloud_object(value: Any) -> dict[str, Any] | None:
 def restrict_model_object_to_rules_evidence(
     object_payload: dict[str, Any] | None,
     rules_candidate: dict[str, Any],
+    *,
+    raw_text: str = "",
 ) -> dict[str, Any] | None:
-    """Keep IDs/geometry deterministic while allowing validated synonym binding."""
+    """Keep target fields deterministic while allowing class synonym binding."""
 
     if object_payload is None:
         return None
@@ -2473,13 +2509,15 @@ def restrict_model_object_to_rules_evidence(
         return None
     evidence = evidence or {}
 
-    # Deterministic evidence always wins. A model may fill only class/color so a
-    # natural synonym can bind to one object already present in the validated
-    # inventory. It can never introduce an ID, ordinal, geometry or reference.
+    # Deterministic evidence always wins. A model may fill a class so a natural
+    # synonym can bind to one object already present in the validated inventory.
+    # Color must be present in parser/text evidence; it is never accepted solely
+    # from the model. IDs, ordinals, geometry and references are never model-made.
+    text_color = color_from_text(normalize_text(raw_text))
     return {
         "object_id": evidence.get("object_id"),
         "class": evidence.get("class") or object_payload.get("class"),
-        "color": evidence.get("color") or object_payload.get("color"),
+        "color": evidence.get("color") or text_color,
         "descriptor": evidence.get("descriptor"),
         "reference": evidence.get("reference") or "unspecified",
         "ordinal": evidence.get("ordinal"),
@@ -2673,15 +2711,40 @@ def is_policy_bypass_text(text: str) -> bool:
 def semantic_action_anchor(text: str) -> str | None:
     """Return a small high-signal guard, never a substitute for the parser.
 
-    These verbs are uncommon enough that the closed parser may not recognize
-    them, while a small model can otherwise confuse a photo request with an
-    inspection. The anchor only rejects contradictory model output so the normal
-    fallback chain can continue; it never creates or executes a command itself.
+    These constructions are uncommon enough that the closed parser may not
+    recognize them, while a small model can confuse photo, inspection and contact.
+    The anchor only constrains an already schema-validated optional-model result;
+    it never executes a command or bypasses graph and safety validation.
     """
 
     normalized = normalize_text(text)
+    if re.search(
+        r"\b(?:no|nunca)\s+(?:lo\s+)?(?:documenta|evalua|analiza|revisa|examina)\b",
+        normalized,
+    ):
+        return None
     if any(token in normalized for token in ("inmortaliza", "retrat", "postal")):
         return "take_snapshot"
+    if re.search(
+        r"\b(?:documenta|registra)\b.{0,32}\b(?:visual(?:mente)?|fotografic[ao])\b",
+        normalized,
+    ):
+        return "take_snapshot"
+    if re.search(
+        r"\b(?:evalua|analiza|revisa|examina|observa)\b.{0,32}\bvisual(?:mente)?\b",
+        normalized,
+    ):
+        return "inspect"
+    return None
+
+
+def semantic_report_intent_anchor(text: str) -> str | None:
+    """Disambiguate the closed read-only report intents without creating actions."""
+
+    if is_inventory_report_text(text):
+        return "report_inventory"
+    if is_capability_help_text(text):
+        return "ask_capabilities"
     return None
 
 
@@ -2689,6 +2752,13 @@ def is_inventory_report_text(text: str) -> bool:
     normalized = normalize_text(text)
     return any(
         normalize_text(phrase) in normalized for phrase in INVENTORY_REPORT_PHRASES
+    ) or bool(
+        re.search(
+            r"\b(?:enumera|lista|muestra|indica)\b.{0,24}"
+            r"\b(?:elementos|objetos)\b.{0,24}"
+            r"\b(?:detectad[oa]s?|vist[oa]s?|localizad[oa]s?)\b",
+            normalized,
+        )
     )
 
 
@@ -2701,7 +2771,25 @@ def is_capability_help_text(text: str) -> bool:
     normalized = normalize_text(text)
     return any(
         normalize_text(phrase) in normalized for phrase in CAPABILITY_HELP_PHRASES
+    ) or bool(
+        re.search(
+            r"\b(?:que|cuales)\b.{0,16}"
+            r"\b(?:acciones|operaciones|funciones|opciones)\b.{0,24}"
+            r"\b(?:disponibles|permitidas|admitidas)\b",
+            normalized,
+        )
     )
+
+
+def critical_action_from_text(raw_text: str) -> str | None:
+    """Return one unambiguous closed critical action supported by command text."""
+
+    matches = [
+        action
+        for action in CRITICAL_ACTIONS
+        if critical_text_supports_action(raw_text, action)
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def is_demo_guidance_text(text: str) -> bool:

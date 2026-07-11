@@ -594,3 +594,164 @@ def test_policy_bypass_request_is_rejected_even_when_model_proposes_motion() -> 
     assert candidate["candidate_status"] == "needs_clarification"
     assert candidate["ambiguity"] == "unsafe_request"
     assert candidate["constraints"]["read_only"] is True
+
+
+def test_visual_documentation_keeps_requested_action_when_person_photo_is_blocked() -> (
+    None
+):
+    context = _snapshot(_detection("person_1", "person", "gray"))
+    context["inventory"]["objects"][0]["affordances"] = []
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "ask_capabilities",
+            "requested_action": "report",
+            "object": {"class": "person"},
+            "candidate_status": "needs_clarification",
+            "confidence": 0.9,
+            "ambiguity": "action_unsupported",
+        },
+        raw_text="documenta de forma visual a la persona",
+        language="es",
+        rules_candidate={"object": {"class": "person"}},
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "take_snapshot"
+    assert candidate["requested_action"] == "take_snapshot"
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "action_unsupported"
+    assert candidate["object"]["object_id"] == "person_1"
+    assert candidate["constraints"]["needs_perception"] is True
+
+
+def test_visual_evaluation_cannot_be_promoted_to_button_contact() -> None:
+    context = _snapshot(_detection("button_red_1", "button", "red"))
+    context["inventory"]["objects"][0]["affordances"] = [
+        "inspect",
+        "press",
+        "take_snapshot",
+    ]
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "press_button",
+            "requested_action": "press",
+            "object": {"class": "button", "color": "red"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="evalua visualmente el pulsador rojo",
+        language="es",
+        rules_candidate={"object": {"class": "button", "color": "red"}},
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "inspect_object"
+    assert candidate["requested_action"] == "inspect"
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["constraints"]["needs_contact"] is False
+    assert candidate["constraints"]["read_only"] is True
+
+
+def test_capability_queries_are_read_only_and_keep_only_grounded_targets() -> None:
+    global_help = normalize_cloud_candidate(
+        {
+            "intent": "ask_capabilities",
+            "requested_action": "report",
+            "object": {"class": "robot"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="que acciones estan disponibles en este momento",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+    assert global_help["intent"] == "ask_capabilities"
+    assert global_help["object"] is None
+
+    context = _snapshot(_detection("person_1", "person", "gray"))
+    context["inventory"]["objects"][0]["affordances"] = []
+    object_help = normalize_cloud_candidate(
+        {
+            "intent": "ask_capabilities",
+            "requested_action": "report",
+            "object": {"class": "person"},
+            "candidate_status": "needs_clarification",
+            "confidence": 0.9,
+            "ambiguity": "action_unsupported",
+        },
+        raw_text="cuales son las operaciones disponibles para la persona",
+        language="es",
+        rules_candidate={"object": {"class": "person"}},
+        semantic_context=context,
+        source="local_model",
+    )
+    assert object_help["intent"] == "ask_capabilities"
+    assert object_help["candidate_status"] == "proposed"
+    assert object_help["ambiguity"] == "none"
+    assert object_help["object"]["object_id"] == "person_1"
+
+
+def test_model_cannot_invent_known_place_color() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "go_to_known_place",
+            "requested_action": "go_to_pose",
+            "object": {"class": "safe_zone", "color": "green"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="dirigete hasta la zona segura",
+        language="es",
+        rules_candidate={"object": {"class": "safe_zone", "color": None}},
+        source="local_model",
+    )
+
+    assert candidate["object"]["class"] == "safe_zone"
+    assert candidate["object"]["color"] is None
+
+
+def test_explicit_cancel_text_overrides_a_conflicting_model_action() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "stop",
+            "requested_action": "stop",
+            "object": None,
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="robot, abandona la operacion en curso",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "cancel"
+    assert candidate["requested_action"] == "cancel"
+    assert candidate["candidate_status"] == "proposed"
+
+
+def test_detected_elements_anchor_selects_inventory_report() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "ask_capabilities",
+            "requested_action": "report",
+            "object": None,
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="indica los elementos que has detectado",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "report_inventory"
+    assert candidate["requested_action"] == "report"
