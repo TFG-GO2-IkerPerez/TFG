@@ -635,6 +635,25 @@ def _sft_row(
         prompt=prompt,
         schema=schema_for_gemini(schema),
     )
+    metadata = {
+        key: row[key]
+        for key in (
+            "id",
+            "split",
+            "family",
+            "category",
+            "difficulty",
+            "variant",
+            "outcome",
+            "context_profile",
+        )
+    } | {
+        "id": metadata_id or row["id"],
+        "source_case_id": row["id"],
+        "reference_variant": reference_variant,
+    }
+    if "curriculum_source" in row:
+        metadata["curriculum_source"] = row["curriculum_source"]
     return {
         "messages": [
             *request["messages"],
@@ -643,25 +662,7 @@ def _sft_row(
                 "content": json.dumps(row["gold"], ensure_ascii=False, sort_keys=True),
             },
         ],
-        "metadata": {
-            key: row[key]
-            for key in (
-                "id",
-                "split",
-                "family",
-                "category",
-                "difficulty",
-                "variant",
-                "outcome",
-                "context_profile",
-            )
-        }
-        | {
-            "id": metadata_id or row["id"],
-            "source_case_id": row["id"],
-            "reference_variant": reference_variant,
-            "curriculum_source": row.get("curriculum_source", "evaluation"),
-        },
+        "metadata": metadata,
     }
 
 

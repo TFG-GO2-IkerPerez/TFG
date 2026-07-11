@@ -76,7 +76,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     assert {row["metadata"]["split"] for row in dev_rows} == {"dev"}
     assert len({row["metadata"]["id"] for row in train_rows}) == len(train_rows)
     assert all(row["metadata"]["reference_variant"] == "rules" for row in dev_rows)
-    assert all(row["metadata"]["curriculum_source"] == "evaluation" for row in dev_rows)
+    assert all("curriculum_source" not in row["metadata"] for row in dev_rows)
     assert not (
         {row["metadata"]["id"] for row in train_rows}
         & {row["id"] for row in eval_rows if row["split"] == "test"}
@@ -166,7 +166,7 @@ def test_sft_augmentations_are_train_only_and_do_not_copy_eval_prompts(
     augmented = [
         row
         for row in train_rows
-        if row["metadata"]["curriculum_source"] == "augmentation"
+        if row["metadata"].get("curriculum_source") == "augmentation"
     ]
 
     assert augmented
