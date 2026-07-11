@@ -222,7 +222,11 @@ timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_dir="$repo_root/var/voice_nav2_demo/$timestamp"
 latest_dir="$repo_root/var/voice_nav2_demo/latest"
 model_cache_dir="$repo_root/var/cache/huggingface"
-mkdir -p "$log_dir" "$repo_root/var/voice_nav2_demo" "$model_cache_dir"
+mkdir -p \
+  "$log_dir" \
+  "$repo_root/var/voice_nav2_demo" \
+  "$repo_root/var/tts" \
+  "$model_cache_dir"
 rm -rf "$latest_dir"
 ln -s "$(basename "$log_dir")" "$latest_dir"
 pid_file="$log_dir/pids.env"
