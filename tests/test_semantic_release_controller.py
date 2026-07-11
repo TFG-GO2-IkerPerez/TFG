@@ -180,12 +180,16 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
         encoding="utf-8"
     )
 
-    assert "hri-qwen3-1.7b-v4" in manager
-    assert 'systemctl --user enable --now "${unit}" "${release_unit}"' in manager
-    assert 'systemctl --user enable --now "${release_unit}"' in manager
+    assert "hri-qwen3-1.7b-v5" in manager
+    assert 'sudo systemctl enable --now "${unit}" "${release_unit}"' in manager
+    assert 'sudo systemctl enable --now "${release_unit}"' in manager
     assert "retained training will not run again" in manager
-    assert "enable-linger" in manager
+    assert "enable-linger" not in manager
+    assert "systemctl --user" not in manager
     assert "--allow-holdout" not in training_unit
+    assert "tools/run_semantic_campaign_guard.py" in training_unit
+    assert "User=tfgold" in training_unit
+    assert "WantedBy=multi-user.target" in training_unit
     assert "--allow-holdout" in controller
     assert '"3"' in controller
     assert "--pull-missing" not in controller
