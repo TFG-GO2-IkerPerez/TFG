@@ -26,13 +26,14 @@ def test_runtime_and_smokes_use_bounded_ros2_daemon_reset() -> None:
         assert "ros2 daemon stop" not in content, script
 
 
-def test_voice_nav2_precreates_writable_tts_bind_mount() -> None:
+def test_voice_nav2_precreates_host_bind_mounts() -> None:
     content = _read("scripts/run_voice_nav2_demo.sh")
-    mkdir_position = content.index('"$repo_root/var/tts"')
     compose_position = content.index("docker compose")
 
-    assert "mkdir -p" in content[mkdir_position - 120 : mkdir_position]
-    assert mkdir_position < compose_position
+    for directory in ("var/tts", ".deps/asr", ".deps/piper"):
+        position = content.index(f'"$repo_root/{directory}"')
+        assert "mkdir -p" in content[position - 240 : position]
+        assert position < compose_position
 
 
 def test_stop_script_bounds_ros2_daemon_cleanup() -> None:

@@ -226,6 +226,8 @@ mkdir -p \
   "$log_dir" \
   "$repo_root/var/voice_nav2_demo" \
   "$repo_root/var/tts" \
+  "$repo_root/.deps/asr" \
+  "$repo_root/.deps/piper" \
   "$model_cache_dir"
 rm -rf "$latest_dir"
 ln -s "$(basename "$log_dir")" "$latest_dir"
