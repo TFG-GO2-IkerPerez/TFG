@@ -94,11 +94,11 @@ PROFILES: dict[str, TrainingProfile] = {
         epochs=3.0,
         early_stopping_patience=4,
         description=(
-            "V5 targeted curriculum with higher GPU occupancy and batched dev eval."
+            "V5 targeted curriculum with higher train occupancy and fewer dev evals."
         ),
         max_seq_length=1536,
         batch_size=2,
-        eval_batch_size=4,
+        eval_batch_size=1,
         gradient_accumulation=4,
         dataloader_workers=2,
         dataset_num_proc=2,

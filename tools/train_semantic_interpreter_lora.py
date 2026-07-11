@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -552,6 +553,12 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
     from trl import SFTConfig, SFTTrainer
     from unsloth import FastLanguageModel, is_bfloat16_supported
     from unsloth.chat_templates import train_on_responses_only
+
+    warnings.filterwarnings(
+        "ignore",
+        category=FutureWarning,
+        module=r"transformers\.modeling_attn_mask_utils",
+    )
 
     model, tokenizer = FastLanguageModel.from_pretrained(
         model_name=args.model,

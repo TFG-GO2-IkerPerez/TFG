@@ -153,8 +153,8 @@ gestor grafico de usuario. La v3 comparo:
 
 Todos usan train/dev trazables, loss solo de respuesta, early stopping y
 Q4_K_M. El perfil `final` mantiene batch efectivo 8, reduce el contexto maximo
-a 1536 tokens tras auditar longitudes, evalua cuatro ejemplos por lote y usa
-dos workers. El perfil queda guardado en `campaign.env`; cambiarlo durante una
+a 1536 tokens tras auditar longitudes, reduce la evaluacion a cada 50 pasos y
+usa dos workers. El perfil queda guardado en `campaign.env`; cambiarlo durante una
 reanudacion se rechaza.
 
 La campana escribe evidencia incremental bajo
