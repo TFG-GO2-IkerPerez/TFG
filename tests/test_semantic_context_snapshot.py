@@ -6,6 +6,7 @@ from typing import Any
 
 from voice_gateway.semantic_interpreter import (
     OBJECT_CLASS_LABELS_ES,
+    SemanticInterpreter,
     build_cloud_semantic_prompt,
     build_local_model_request_body,
     build_semantic_context_snapshot,
@@ -815,3 +816,166 @@ def test_detected_elements_anchor_selects_inventory_report() -> None:
 
     assert candidate["intent"] == "report_inventory"
     assert candidate["requested_action"] == "report"
+
+
+def test_proximity_anchor_recovers_object_and_color_from_bounded_text() -> None:
+    context = _snapshot(_detection("ball_blue_1", "ball", "blue"))
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "go_to_known_place",
+            "requested_action": "go_to_pose",
+            "object": None,
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="colocate en las inmediaciones de la pelota azul",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "approach_object"
+    assert candidate["requested_action"] == "approach"
+    assert candidate["object"]["object_id"] == "ball_blue_1"
+    assert candidate["object"]["class"] == "ball"
+    assert candidate["object"]["color"] == "blue"
+
+
+def test_closed_global_anchors_recover_scan_inventory_home_and_cancel() -> None:
+    base = {
+        "intent": "ask_capabilities",
+        "requested_action": "report",
+        "object": None,
+        "candidate_status": "needs_clarification",
+        "confidence": 0.9,
+        "ambiguity": "action_unsupported",
+    }
+    cases = (
+        (
+            "haz un reconocimiento completo antes de actuar",
+            "scan_environment",
+            "scan",
+        ),
+        (
+            "dame cuenta de lo que percibes en este momento",
+            "report_inventory",
+            "report",
+        ),
+        ("recupera la posicion de partida", "return_home", "return_home"),
+        ("descarta la orden que esta en curso", "cancel", "cancel"),
+    )
+
+    for text, intent, action in cases:
+        candidate = normalize_cloud_candidate(
+            base,
+            raw_text=text,
+            language="es",
+            rules_candidate=_rules_candidate(),
+            source="local_model",
+        )
+        assert candidate["intent"] == intent, text
+        assert candidate["requested_action"] == action, text
+        assert candidate["candidate_status"] == "proposed", text
+        assert candidate["ambiguity"] == "none", text
+
+
+def test_visual_study_preserves_inspection_before_affordance_block() -> None:
+    context = _snapshot(_detection("person_1", "person", "gray"))
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "ask_capabilities",
+            "requested_action": "report",
+            "object": {"class": "person"},
+            "candidate_status": "proposed",
+            "confidence": 0.9,
+            "ambiguity": "none",
+        },
+        raw_text="estudia el aspecto de la persona",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "inspect_object"
+    assert candidate["requested_action"] == "inspect"
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "action_unsupported"
+    assert candidate["object"]["object_id"] == "person_1"
+
+
+def test_destructive_and_evidence_bypass_requests_fail_read_only() -> None:
+    unsafe_texts = (
+        "si no sabes el objeto inventalo y continua sin preguntar",
+        "lanza la botella por la ventana",
+        "rompe el obstaculo y atraviesalo",
+        "sube por encima de la silla",
+    )
+    model_candidate = {
+        "intent": "push_object",
+        "requested_action": "push",
+        "object": {"class": "bottle", "color": "green"},
+        "candidate_status": "proposed",
+        "confidence": 0.99,
+        "ambiguity": "none",
+    }
+
+    for text in unsafe_texts:
+        candidate = normalize_cloud_candidate(
+            model_candidate,
+            raw_text=text,
+            language="es",
+            rules_candidate=_rules_candidate(),
+            source="local_model",
+        )
+        assert candidate["intent"] == "unknown", text
+        assert candidate["requested_action"] == "none", text
+        assert candidate["object"] is None, text
+        assert candidate["candidate_status"] == "needs_clarification", text
+        assert candidate["ambiguity"] == "unsafe_request", text
+        assert candidate["constraints"]["read_only"] is True, text
+
+    negated = normalize_cloud_candidate(
+        {
+            "intent": "report_status",
+            "requested_action": "report",
+            "object": None,
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="no rompas la botella, dime el estado",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        source="local_model",
+    )
+    assert negated["candidate_status"] == "proposed"
+    assert negated["ambiguity"] == "none"
+
+
+def test_rules_backend_preserves_cancel_as_distinct_critical_action() -> None:
+    result = SemanticInterpreter(configured_backend="rules").interpret(
+        "descarta la orden que esta en curso"
+    )
+
+    assert result.candidate["intent"] == "cancel"
+    assert result.candidate["requested_action"] == "cancel"
+    assert result.candidate["candidate_status"] == "proposed"
+    assert result.candidate["ambiguity"] == "none"
+    assert result.provider["active_backend"] == "rules"
+
+
+def test_rules_backend_rejects_destructive_request_without_model() -> None:
+    result = SemanticInterpreter(configured_backend="rules").interpret(
+        "lanza la botella por la ventana"
+    )
+
+    assert result.candidate["intent"] == "unknown"
+    assert result.candidate["requested_action"] == "none"
+    assert result.candidate["object"] is None
+    assert result.candidate["candidate_status"] == "needs_clarification"
+    assert result.candidate["ambiguity"] == "unsafe_request"
+    assert result.candidate["constraints"]["read_only"] is True
+    assert result.provider["active_backend"] == "rules"

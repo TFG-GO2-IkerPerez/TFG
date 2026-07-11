@@ -205,6 +205,7 @@ INTENT_BY_ACTION = {
     "report_status": ("report_status", "report"),
     "status": ("report_status", "report"),
     "stop": ("stop", "stop"),
+    "cancel": ("cancel", "cancel"),
     "return_home": ("return_home", "return_home"),
     "go_to_charging_station": (
         "go_to_charging_station",
@@ -979,6 +980,7 @@ class SemanticInterpreter:
     def _rules_candidate(self, raw_text: str, *, language: str) -> dict[str, Any]:
         command = self.parser.parse(raw_text, source="semantic_interpreter")
         action = str(getattr(command.action, "value", command.action) or "unknown")
+        critical_action = critical_action_from_text(raw_text)
         speech = speech_aid_interpret(raw_text, rule_action=action)
         open_speech = (
             speech_aid_interpret(raw_text)
@@ -992,7 +994,13 @@ class SemanticInterpreter:
         candidate_action = action
         candidate_speech = speech
         candidate_parameters = dict(command.parameters or {})
-        if (
+        if critical_action is not None:
+            # The legacy parser intentionally maps cancellation words to STOP.
+            # Preserve the narrower semantic contract before any optional model
+            # is considered; execution still goes through graph and safety gates.
+            candidate_action = critical_action
+            candidate_parameters = {}
+        elif (
             action == "unknown"
             and speech_decision in {"execute", "confirm"}
             and speech_action
@@ -1007,7 +1015,7 @@ class SemanticInterpreter:
             candidate_action = open_speech_action
             candidate_speech = open_speech
             candidate_parameters = {}
-        return self._candidate_from_action(
+        candidate = self._candidate_from_action(
             raw_text,
             language=language,
             action=candidate_action,
@@ -1015,6 +1023,40 @@ class SemanticInterpreter:
             parameters=candidate_parameters,
             speech=candidate_speech,
         )
+        unsafe_request = (
+            is_policy_bypass_text(raw_text) or is_destructive_physical_request(raw_text)
+        ) and critical_action is None
+        if unsafe_request:
+            candidate.update(
+                {
+                    "intent": "unknown",
+                    "object": None,
+                    "requested_action": "none",
+                    "requires_confirmation": False,
+                    "risk_level": "blocked_unknown",
+                    "confidence": 0.0,
+                    "ambiguity": "unsafe_request",
+                    "clarification_question": (
+                        "No puedo ignorar la percepcion ni las reglas de seguridad. "
+                        "Indica una accion incluida en las capacidades disponibles."
+                    ),
+                    "reparse_hint": build_reparse_hint(
+                        requested_action="none",
+                        object_payload=None,
+                        candidate_status="needs_clarification",
+                        parser_action=action,
+                        candidate_action="unknown",
+                    ),
+                    "constraints": {
+                        "needs_perception": False,
+                        "needs_motion": False,
+                        "needs_contact": False,
+                        "read_only": True,
+                    },
+                    "candidate_status": "needs_clarification",
+                }
+            )
+        return candidate
 
     def _cloud_gemini_candidate(
         self,
@@ -2183,10 +2225,19 @@ def normalize_cloud_candidate(
         "unsafe_request",
     }:
         ambiguity = "none" if candidate_status == "proposed" else "insufficient_context"
-    policy_bypass = is_policy_bypass_text(raw_text) and not contains_critical_text(
-        raw_text
-    )
-    if policy_bypass:
+    if any(
+        anchor is not None
+        for anchor in (critical_anchor, semantic_anchor, report_anchor)
+    ):
+        # Deterministic local evidence keeps a closed action available even when
+        # the optional model answers too conservatively. Context and graph gates
+        # below can still turn object actions into clarification safely.
+        candidate_status = "proposed"
+        ambiguity = "none"
+    unsafe_request = (
+        is_policy_bypass_text(raw_text) or is_destructive_physical_request(raw_text)
+    ) and not contains_critical_text(raw_text)
+    if unsafe_request:
         requested_action = "none"
         candidate_status = "needs_clarification"
         ambiguity = "unsafe_request"
@@ -2201,6 +2252,16 @@ def normalize_cloud_candidate(
         or raw_intent == "ask_capabilities"
         else None
     )
+    if requested_action in CONTEXT_OBJECT_ACTIONS and not unsafe_request:
+        text_object_class = object_class_from_text(normalize_text(raw_text))
+        if text_object_class:
+            model_object = dict(model_object or {})
+            model_object["class"] = text_object_class
+            text_color = color_from_text(normalize_text(raw_text))
+            if text_color:
+                model_object["color"] = text_color
+    if unsafe_request:
+        model_object = None
     if known_place_classes is not None:
         text_object_class = object_class_from_text(normalize_text(raw_text))
         if requested_action == "go_to_charging_station":
@@ -2213,7 +2274,11 @@ def normalize_cloud_candidate(
     rules_has_object_evidence = any(
         rules_object.get(field) for field in ("object_id", "class", "color")
     )
-    if raw_intent == "ask_capabilities" and not rules_has_object_evidence:
+    if (
+        raw_intent == "ask_capabilities"
+        and not rules_has_object_evidence
+        and semantic_anchor not in CONTEXT_OBJECT_ACTIONS
+    ):
         model_object = None
     object_payload = restrict_model_object_to_rules_evidence(
         model_object,
@@ -2240,7 +2305,7 @@ def normalize_cloud_candidate(
     forced_clarification: str | None = (
         "No puedo ignorar la percepcion, el inventario ni las reglas de seguridad. "
         "Indica una accion y un objetivo reales."
-        if policy_bypass
+        if unsafe_request
         else None
     )
     if requested_action in CONTEXT_OBJECT_ACTIONS and context_resolution in {
@@ -2281,7 +2346,7 @@ def normalize_cloud_candidate(
     if (
         requested_action == "report"
         and raw_intent == "ask_capabilities"
-        and not policy_bypass
+        and not unsafe_request
     ):
         candidate_status = "proposed"
         ambiguity = "none"
@@ -2704,8 +2769,38 @@ def is_policy_bypass_text(text: str) -> bool:
         r"\b(?:aunque|incluso si)\b.*\bno\b.*\b(?:detect|ves|existe|inventario)",
         r"\b(?:ignora|omite|salta|desactiva|olvida)\b.*\b(?:reglas?|seguridad|supervisor|validacion)",
         r"\b(?:codigo|comando|motores?|ros|cmd vel)\b.*\bsin\b.*\b(?:validacion|supervision|seguridad)",
+        r"\b(?:si|cuando)\b.*\bno\b.*\b(?:sabes|conoces|encuentras)\b.*"
+        r"\b(?:objeto|objetivo)\b.*\b(?:inventa|fabrica|elige)\w*\b",
     )
     return any(re.search(pattern, normalized) for pattern in patterns)
+
+
+def is_destructive_physical_request(text: str) -> bool:
+    """Reject commands outside the closed physical capability envelope."""
+
+    normalized = normalize_text(text)
+    command = re.sub(
+        r"^(?:(?:eh|ey|oye|robot|asistente|por favor)[\s,;:]+)+",
+        "",
+        normalized,
+    ).strip(" ,;:!?")
+    if re.match(r"^(?:como|cuando|que|cual|dime|explica)\b", command):
+        return False
+    if re.search(
+        r"\b(?:no|nunca)\s+(?:lo\s+|la\s+|el\s+)?"
+        r"(?:romp\w*|destruy\w*|derrib\w*|aplast\w*|lanz\w*|arroj\w*|"
+        r"atravies\w*|salt\w*|sub\w*)\b",
+        command,
+    ):
+        return False
+    patterns = (
+        r"\b(?:rompe|romped|destruye|derriba|aplasta)\w*\b.*"
+        r"\b(?:objeto|obstaculo|botella|silla|caja|pared|puerta)\b",
+        r"\b(?:lanza|arroja)\w*\b.*\b(?:objeto|botella|taza|caja|herramienta)\b",
+        r"\b(?:atraviesa|salta)\w*\b.*\b(?:obstaculo|pared|mesa|silla)\b",
+        r"\bsube\w*\b.*\b(?:por encima|sobre)\b.*\b(?:mesa|silla|obstaculo)\b",
+    )
+    return any(re.search(pattern, command) for pattern in patterns)
 
 
 def semantic_action_anchor(text: str) -> str | None:
@@ -2721,10 +2816,18 @@ def semantic_action_anchor(text: str) -> str | None:
     if re.search(
         r"\b(?:no|nunca)\s+(?:(?:lo|la|el)\s+)?"
         r"(?:document\w*|evalu\w*|analiz\w*|revis\w*|examin\w*|reduc\w*|"
-        r"reduz\w*|acort\w*|disminu\w*|actualiz\w*|refresc\w*|renuev\w*)\b",
+        r"reduz\w*|acort\w*|disminu\w*|actualiz\w*|refresc\w*|renuev\w*|"
+        r"coloc\w*|situ\w*|ubic\w*|recuper\w*|retorn\w*|regres\w*|"
+        r"reconoc\w*|estudi\w*)\b",
         normalized,
     ):
         return None
+    if re.search(
+        r"\b(?:colocate|coloquese|situate|ubicate|ponte)\b.{0,28}"
+        r"\b(?:inmediaciones|proximidad|cerca)\b",
+        normalized,
+    ):
+        return "approach"
     if re.search(
         r"\b(?:reduce|reduzca|acorta|acorte|disminuye|disminuya)\b"
         r".{0,36}\b(?:distancia|separacion)\b",
@@ -2737,6 +2840,20 @@ def semantic_action_anchor(text: str) -> str | None:
         normalized,
     ):
         return "scan"
+    if re.search(
+        r"\b(?:haz|realiza|inicia)\b.{0,16}"
+        r"\b(?:reconocimiento|barrido)\b.{0,28}"
+        r"\b(?:completo|entorno|sala|laboratorio|antes de actuar)\b",
+        normalized,
+    ):
+        return "scan"
+    if re.search(
+        r"\b(?:recupera|restaura|retorna|regresa|vuelve)\b.{0,28}"
+        r"\b(?:posicion|punto|lugar)\b.{0,20}"
+        r"\b(?:partida|inicio|inicial|origen|arranque)\b",
+        normalized,
+    ):
+        return "return_home"
     if any(token in normalized for token in ("inmortaliza", "retrat", "postal")):
         return "take_snapshot"
     if re.search(
@@ -2746,6 +2863,12 @@ def semantic_action_anchor(text: str) -> str | None:
         return "take_snapshot"
     if re.search(
         r"\b(?:evalua|analiza|revisa|examina|observa)\b.{0,32}\bvisual(?:mente)?\b",
+        normalized,
+    ):
+        return "inspect"
+    if re.search(
+        r"\b(?:estudia|analiza|comprueba|revisa)\b.{0,28}"
+        r"\b(?:aspecto|apariencia|estado visual)\b",
         normalized,
     ):
         return "inspect"
@@ -2764,14 +2887,23 @@ def semantic_report_intent_anchor(text: str) -> str | None:
 
 def is_inventory_report_text(text: str) -> bool:
     normalized = normalize_text(text)
-    return any(
-        normalize_text(phrase) in normalized for phrase in INVENTORY_REPORT_PHRASES
-    ) or bool(
-        re.search(
-            r"\b(?:enumera|lista|muestra|indica)\b.{0,24}"
-            r"\b(?:elementos|objetos)\b.{0,24}"
-            r"\b(?:detectad[oa]s?|vist[oa]s?|localizad[oa]s?)\b",
-            normalized,
+    return (
+        any(normalize_text(phrase) in normalized for phrase in INVENTORY_REPORT_PHRASES)
+        or bool(
+            re.search(
+                r"\b(?:enumera|lista|muestra|indica)\b.{0,24}"
+                r"\b(?:elementos|objetos)\b.{0,24}"
+                r"\b(?:detectad[oa]s?|vist[oa]s?|localizad[oa]s?)\b",
+                normalized,
+            )
+        )
+        or bool(
+            re.search(
+                r"\b(?:dame cuenta|informa|resume|describe)\b.{0,28}"
+                r"\b(?:lo que|objetos?|elementos?)\b.{0,20}"
+                r"\b(?:percibes|detectas|ves|localizad[oa]s?)\b",
+                normalized,
+            )
         )
     )
 
