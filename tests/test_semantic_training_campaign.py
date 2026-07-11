@@ -149,6 +149,9 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
         / "systemd"
         / "tfg-semantic-release@.service"
     ).read_text(encoding="utf-8")
+    guard = (
+        Path(__file__).resolve().parents[1] / "tools" / "run_semantic_campaign_guard.py"
+    ).read_text(encoding="utf-8")
 
     assert 'profile="${TFG_SEMANTIC_PROFILE:-final}"' in unit
     assert '--profile "$profile"' in unit
@@ -156,8 +159,8 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
         "EnvironmentFile=-/home/tfgold/TFG/TFG/var/semantic/campaigns/"
         "%i/campaign.env"
     ) in unit
-    assert "--execute" in unit
-    assert "--resume" in unit
+    assert '"--execute"' in guard
+    assert '"--resume"' in guard
     assert "--allow-holdout" not in source
     assert "systemctl --user" not in source
     assert "enable-linger" not in source
@@ -174,7 +177,7 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
     assert "KillMode=control-group" in unit
     assert "KillSignal=SIGINT" in unit
     assert "TimeoutStopSec=150s" in unit
-    assert "--execute --resume" in unit
+    assert "tools/run_semantic_campaign_guard.py" in unit
     assert "app-org.gnome.Terminal" not in unit
     assert "User=tfgold" in unit
     assert "User=tfgold" in release_unit

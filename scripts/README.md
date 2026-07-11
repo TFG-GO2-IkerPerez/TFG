@@ -39,7 +39,9 @@ Usar estos como comandos estables:
 - `semantic_training_campaign.sh`: supervisor `systemd` de sistema para iniciar,
   observar, interrumpir y reanudar la campana y su liberacion sin depender de
   Codex, una terminal o la sesion grafica. Ejecuta como `tfgold`, no usa
-  `linger`, conserva checkpoints y no relanza una campana terminada.
+  `linger`, conserva checkpoints y no relanza una campana terminada. El guard
+  pausa el grupo si se pierde corriente o la GPU alcanza 86 C y lo reanuda al
+  recuperar condiciones seguras.
 - `tools/run_semantic_release_controller.py`: espera la matriz `dev`, bloquea
   si no existe un ganador, consume el holdout completo una sola vez y promociona
   exclusivamente el artefacto que supera procedencia, seguridad, exactitud,

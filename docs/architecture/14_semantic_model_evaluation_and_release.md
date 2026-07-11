@@ -157,6 +157,12 @@ a 1536 tokens tras auditar longitudes, reduce la evaluacion a cada 50 pasos y
 usa dos workers. El perfil queda guardado en `campaign.env`; cambiarlo durante una
 reanudacion se rechaza.
 
+La unidad ejecuta `run_semantic_campaign_guard.py`. El guard consulta corriente
+y temperatura cada cinco segundos, pausa todo el grupo POSIX con `SIGSTOP` al
+perder alimentacion o alcanzar 86 C y solo lo reanuda con corriente y 78 C o
+menos. `SIGINT` y `SIGTERM` se propagan como interrupcion limpia para conservar
+la reanudabilidad de checkpoints.
+
 La campana escribe evidencia incremental bajo
 `var/semantic/campaigns/hri-qwen3-1.7b-v5/`. Un resultado `dev` valido puede
 rechazar el candidato sin que la ejecucion sea defectuosa: significa que no
