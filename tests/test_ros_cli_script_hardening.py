@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 
@@ -6,6 +7,45 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def _read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+
+
+def test_go2_camera_bootstrap_help_is_side_effect_free(tmp_path: Path) -> None:
+    script = REPO_ROOT / "scripts/bootstrap_go2_camera_host.sh"
+    marker = REPO_ROOT / "var/bootstrap_logs/bootstrap_deps.attempt1.log"
+    marker_mtime = marker.stat().st_mtime_ns if marker.exists() else None
+
+    result = subprocess.run(
+        ["bash", str(script), "--help"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "Uso:" in result.stdout
+    assert "sin modificar el entorno" in result.stdout
+    assert not result.stderr
+    assert (marker.stat().st_mtime_ns if marker.exists() else None) == marker_mtime
+
+
+def test_go2_lab_day_accepts_standard_help_flag(tmp_path: Path) -> None:
+    script = REPO_ROOT / "scripts/go2_lab_day.sh"
+
+    result = subprocess.run(
+        ["bash", str(script), "--help"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "Comandos:" in result.stdout
+    assert "Este lanzador no habilita movimiento real" in result.stdout
+    assert not result.stderr
 
 
 def test_runtime_and_smokes_use_bounded_ros2_daemon_reset() -> None:
