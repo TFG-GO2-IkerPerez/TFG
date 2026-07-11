@@ -185,6 +185,32 @@ def test_runtime_launchers_apply_promoted_semantic_env_after_user_env() -> None:
         assert user_env < promoted_env < autostart, script
 
 
+def test_runtime_launchers_apply_prepared_asr_env_after_user_env() -> None:
+    for script in (
+        "scripts/tfg_control_center.sh",
+        "scripts/run_voice_nav2_demo.sh",
+        "scripts/run_go2_lab_safe_voice.sh",
+    ):
+        content = _read(script)
+        user_env = content.index('source "$repo_root/.env"')
+        prepared_asr = content.index(
+            'source "$repo_root/scripts/source_prepared_asr_env.sh"'
+        )
+        promoted_semantic = content.index(
+            'source "$repo_root/scripts/source_prepared_semantic_env.sh"'
+        )
+
+        assert user_env < prepared_asr < promoted_semantic, script
+
+    for script in (
+        "scripts/run_voice_nav2_demo.sh",
+        "scripts/run_go2_lab_safe_voice.sh",
+    ):
+        assert "cargando el modelo preparado; no se descarga en runtime" in _read(
+            script
+        )
+
+
 def test_simulation_launcher_neutralizes_hardware_flags_after_user_env() -> None:
     content = _read("scripts/run_voice_nav2_demo.sh")
     user_env = content.index('source "$repo_root/.env"')

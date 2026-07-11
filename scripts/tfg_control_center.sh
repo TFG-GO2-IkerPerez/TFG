@@ -3,15 +3,16 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_asr_env.sh"
-
 if [[ -f "$repo_root/.env" ]]; then
   set -a
   # shellcheck disable=SC1091
   source "$repo_root/.env"
   set +a
 fi
+# The prepared offline ASR contract is authoritative. Load it after user
+# settings so a stale .env cannot re-enable downloads or replace the model.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
 
 # Import only the prepared NIC choice. Pulling the complete real-robot DDS
 # profile into the parent process would leak CYCLONEDDS_URI into simulation.

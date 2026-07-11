@@ -7,8 +7,6 @@ if [[ -f "$go2_lab_env" ]]; then
   # shellcheck disable=SC1090
   source "$go2_lab_env"
 fi
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_asr_env.sh"
 backend="whisper"
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 open_browser="yes"
@@ -98,6 +96,10 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# Hardware-safe sessions use only the prepared offline ASR artifact. User
+# credentials remain available from .env, but stale ASR paths cannot replace it.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
 # Hardware-safe sessions must use the same promoted local model evidence as
 # simulation; .env cannot replace it with an unvalidated endpoint or artifact.
 # shellcheck disable=SC1091
