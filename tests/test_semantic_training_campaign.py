@@ -52,6 +52,7 @@ def test_campaign_profiles_are_deliberate_and_expand_in_stable_order() -> None:
     assert PROFILES["final"].eval_batch_size == 1
     assert PROFILES["final"].batch_size * PROFILES["final"].gradient_accumulation == 8
     assert PROFILES["final"].max_seq_length == 1536
+    assert PROFILES["final"].seed == 20260712
     with pytest.raises(CampaignError, match="cannot be combined"):
         expand_profiles(["all", "balanced"])
 

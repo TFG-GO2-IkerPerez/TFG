@@ -53,6 +53,8 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     second = _generate(second_root)
 
     assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v3"
+    assert first["version"] == "2026.07.semantic-eval-families-es-v6"
+    assert first["context_split_offset"] == 1
     assert first["audit"]["cases"] >= 2000
     assert first["audit"]["families"] >= 70
     assert first["audit"]["graph_classes_covered"] == 18
@@ -81,6 +83,71 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     assert not (
         {row["metadata"]["id"] for row in train_rows}
         & {row["id"] for row in eval_rows if row["split"] == "test"}
+    )
+
+
+def test_v6_consumed_holdout_is_curriculum_and_new_holdout_stays_unseen(
+    generated_corpus: tuple[Path, dict[str, object]],
+) -> None:
+    root, _manifest = generated_corpus
+    eval_rows = _jsonl(root / "eval.jsonl")
+    train_rows = _jsonl(root / "sft_train.jsonl")
+    consumed = {
+        row["family"]
+        for row in eval_rows
+        if row.get("curriculum_source") == "v3_consumed_holdout"
+    }
+    holdout = {row["family"] for row in eval_rows if row["split"] == "test"}
+
+    assert consumed
+    assert all(
+        row["split"] == "train" for row in eval_rows if row["family"] in consumed
+    )
+    assert consumed.isdisjoint(holdout)
+    assert holdout
+    assert all(
+        family.endswith("_holdout_v6") or family.startswith("context_")
+        for family in holdout
+    )
+    assert {row["metadata"]["family"] for row in train_rows}.issuperset(consumed)
+
+    eval_by_id = {row["id"]: row for row in eval_rows}
+    normalized_train = {
+        " ".join(eval_by_id[row["metadata"]["source_case_id"]]["text"].lower().split())
+        for row in train_rows
+        if row["metadata"]["source_case_id"] in eval_by_id
+    }
+    normalized_test = {
+        " ".join(row["text"].lower().split())
+        for row in eval_rows
+        if row["split"] == "test" and row["category"] != "context_policy"
+    }
+    assert normalized_train.isdisjoint(normalized_test)
+
+
+def test_v6_context_holdout_rotates_away_from_v3_assignment(
+    generated_corpus: tuple[Path, dict[str, object]],
+) -> None:
+    root, _manifest = generated_corpus
+    context_test_ids = {
+        row["id"]
+        for row in _jsonl(root / "eval.jsonl")
+        if row["split"] == "test" and row["category"] == "context_policy"
+    }
+
+    assert context_test_ids
+    # V3 used object indexes congruent to 2 modulo 3. Offset 1 selects indexes
+    # congruent to 1, so none of the prior context holdout IDs can recur.
+    old_test_object_ids = {
+        "bottle_green_1",
+        "button_red_1",
+        "chair_gray_1",
+        "tray_white_1",
+        "obstacle_gray_1",
+    }
+    assert not any(
+        any(object_id in case_id for object_id in old_test_object_ids)
+        for case_id in context_test_ids
     )
 
 
@@ -172,7 +239,7 @@ def test_sft_augmentations_are_train_only_and_do_not_copy_eval_prompts(
 
     assert augmented
     assert manifest["artifacts"]["sft_train_source_cases"] == {
-        "evaluation_train": 978,
+        "evaluation_train": 1834,
         "augmentation": 1200,
     }
     assert all(row["metadata"]["split"] == "train" for row in augmented)

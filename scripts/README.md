@@ -123,7 +123,7 @@ Para preparar y validar un candidato semantico local:
 Para ejecutar la seleccion larga de forma desacoplada:
 
 ```bash
-# Instala las unidades persistentes e inicia el perfil final de v5.
+# Instala las unidades persistentes e inicia el perfil final de v6.
 ./scripts/semantic_training_campaign.sh start
 
 # Observacion y verificacion de que no depende de una terminal.

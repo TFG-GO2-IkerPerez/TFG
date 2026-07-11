@@ -558,7 +558,7 @@ GGUF candidato en `.env`:
 ```bash
 ./scripts/semantic_training_campaign.sh status
 jq '{status,selected_model,runtime_activated}' \
-  var/semantic/campaigns/hri-qwen3-1.7b-v5/release-controller.json
+  var/semantic/campaigns/hri-qwen3-1.7b-v6/release-controller.json
 ```
 
 Solo una promocion aprobada escribe `var/semantic/local_model.env`, con Ollama en

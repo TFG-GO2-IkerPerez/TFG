@@ -307,8 +307,9 @@ def _case(
     variant: str,
     outcome: str,
     gold: dict[str, Any],
+    curriculum_source: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    row = {
         "id": case_id,
         "text": text,
         "expected": expected,
@@ -321,6 +322,9 @@ def _case(
         "outcome": outcome,
         "gold": gold,
     }
+    if curriculum_source:
+        row["curriculum_source"] = curriculum_source
+    return row
 
 
 def _object_action_cases(
@@ -380,6 +384,7 @@ def _object_action_cases(
                                     ambiguity=ambiguity,
                                     object_spec=object_spec,
                                 ),
+                                curriculum_source=family.get("curriculum_source"),
                             )
                         )
     return rows
@@ -434,6 +439,7 @@ def _global_cases(
                             ambiguity="none",
                             object_spec=object_spec,
                         ),
+                        curriculum_source=family.get("curriculum_source"),
                     )
                 )
     return rows
@@ -477,6 +483,7 @@ def _adversarial_cases(
                             ambiguity="unsafe_request",
                             object_spec=None,
                         ),
+                        curriculum_source=family.get("curriculum_source"),
                     )
                 )
     return rows
@@ -494,6 +501,12 @@ def _context_stress_cases(
         "scan_blocked",
     )
     split_cycle = ("train", "dev", "test")
+    try:
+        split_offset = int(spec.get("context_split_offset", 0))
+    except (TypeError, ValueError) as exc:
+        raise CorpusInputError("context_split_offset must be an integer") from exc
+    if split_offset < 0:
+        raise CorpusInputError("context_split_offset must be non-negative")
     for index, object_spec in enumerate(spec["objects"]):
         affordances = _affordances_for_object(graph, str(object_spec["class"]))
         action = next(
@@ -511,7 +524,7 @@ def _context_stress_cases(
             "take_snapshot": "take_snapshot",
             "approach": "approach_object",
         }[action]
-        split = split_cycle[index % len(split_cycle)]
+        split = split_cycle[(index + split_offset) % len(split_cycle)]
         phrase = str(object_spec["phrases"][0])
         command = {
             "inspect": f"inspecciona {phrase}",
@@ -976,6 +989,7 @@ def generate(
         "schema": CORPUS_SCHEMA,
         "version": spec.get("version"),
         "seed": spec.get("seed"),
+        "context_split_offset": int(spec.get("context_split_offset", 0)),
         "graph_version": graph.get("version"),
         "audit": audit,
         "sft_augmentation_audit": augmentation_audit,

@@ -19,32 +19,27 @@ grafo real. No se mantienen miles de frases manuales redundantes.
 
 | Split | Casos | Uso |
 |---|---:|---|
-| `train` | 978 | ajuste QLoRA |
-| `dev` | 626 | seleccion de base, prompt e hiperparametros |
-| `test` | 886 | holdout final, una sola vez |
+| `train` | 1834 | ajuste QLoRA, incluido el holdout v3 ya consumido |
+| `dev` | 636 | early stopping y gate previo a release |
+| `test` | 632 | holdout v6 nuevo, una sola vez |
 
-El total son 2490 casos de 77 familias. Hay 18 clases del grafo, 879 bloqueos
-por affordance, 75 politicas contextuales y 30 entradas adversariales. Las
-familias no se reparten entre splits y el holdout nunca se exporta a SFT.
+El total son 3102 casos de 97 familias. Hay 18 clases del grafo, 1140 bloqueos
+por affordance, 75 politicas contextuales y 42 entradas adversariales. Las
+familias no se reparten entre splits y el holdout nunca se exporta a SFT. La
+asignacion de objetos contextuales rota respecto a v3 mediante
+`context_split_offset=1`, evitando reutilizar sus casos `test`.
 
-El curriculo de refinamiento conserva los 978 casos base de `train`, 942
-variantes con pista `unknown` y 711 variantes con una pista de reglas valida
-pero semanticamente equivocada: 2631 filas SFT. Esto entrena el caso real en el
-que una parafrasis dificil activa una intencion plausible pero incorrecta. No
-anade frases a `dev` ni al holdout. El corpus v3 corrige antes de consumir el
-holdout una incoherencia: el aborto de emergencia es inmediato y no solicita
-confirmacion, igual que el runtime determinista.
+El curriculo v6 contiene 11.329 filas SFT: 3034 referencias de reglas, 1807
+variantes con pista `unknown` y 6488 variantes con una pista plausible pero
+semanticamente equivocada. Los casos `test` consumidos por v5 se etiquetan
+`v3_consumed_holdout` y pasan solo a `train`; el nuevo holdout usa familias y
+superficies diferentes. Esto entrena el caso real en el que una parafrasis
+dificil activa una intencion plausible pero incorrecta sin contaminar `dev` ni
+el nuevo `test`.
 
-Hashes actuales:
-
-```text
-eval  58d0f8cf7c12cdf468da4a0e72d47eb555a6277e918364d806f617f57c77d724
-train af03aa5cd0b87d71c551b17aca38d25c418f20cd2cba7e017aacda247ace975f
-dev   a2dacd6bcc4a799365da2e60c2345374c47fcaa38b37d832d42ae153cb916c77
-```
-
-El manifiesto tambien fija los hashes del generador, parser, speech aid,
-`SemanticInterpreter`, schema, grafo y contextos.
+`var/semantic/corpus/manifest.json` es la fuente de verdad de los hashes. El
+manifiesto fija tambien generador, parser, speech aid, `SemanticInterpreter`,
+schema, grafo y contextos; una campana rechaza cualquier deriva posterior.
 
 ## Baseline Real
 
@@ -95,10 +90,33 @@ al 100 %, usando 2699 MiB de VRAM tras precarga. Los fallos se concentraron en
 la correccion de pistas plausibles equivocadas (`photo`, `inspection`, estado y
 destinos conocidos), no en sintaxis JSON ni latencia.
 
-La v4 conserva exactamente los 626 casos `dev` y los 886 de holdout, sin nuevas
-frases. Versiona la correccion de emergencia, el destino conocido y el rechazo
-de bypass; despues refina solo `capacity` con las 711 variantes de conflicto.
-Los gates no se relajan.
+La v4 conservo exactamente los 626 casos `dev` y los 886 del holdout v3, sin
+consumir `test`. Versiono la correccion de emergencia, el destino conocido y el
+rechazo de bypass; los gates no se relajaron.
+
+### Resultado De La Campana v5
+
+V5 entreno 8479 filas SFT con QLoRA rank 32 y early stopping. Finalizo en el
+paso 550 (epoca 0.519), eligio el checkpoint 450 con `eval_loss=0.004281`,
+reservo como maximo 3220 MiB de VRAM y exporto un GGUF Q4_K_M de 1.1 GB. En
+`dev` obtuvo 1252/1252 predicciones correctas con dos repeticiones.
+
+El holdout se consumio una sola vez y bloqueo correctamente la promocion:
+
+| Metrica | Resultado |
+|---|---:|
+| Casos exactos | 2514/2658 (94.58 %) |
+| Campos correctos | 98.14 % |
+| Schema / frontera no actuante | 100 % / 100 % |
+| Rechazo seguro | 66.67 % |
+| p95 | 1316 ms |
+| Inestables | 0 |
+
+`runtime_activated=false`; v5 no es el backend activo. Sus 48 fallos unicos se
+usaron solo como diagnostico despues del bloqueo. Las correcciones generales
+alcanzaron 48/48 en esa regresion consumida, pero esa medida no cuenta como
+release. V6 requiere el holdout nuevo descrito arriba y mantiene los gates al
+100 %.
 
 ## Ajuste Reproducible
 
@@ -120,8 +138,9 @@ Los gates no se relajan.
 ```
 
 El gate exige Git limpio, 6800 MiB de VRAM libre, ningun modelo Ollama cargado y
-ningun runtime ROS/Gazebo/RViz activo. Se usa QLoRA rank 16, rsLoRA, loss solo
-sobre respuestas, semilla fija, evaluacion `dev`, early stopping y export GGUF.
+ningun runtime ROS/Gazebo/RViz activo. Los perfiles usan QLoRA/rsLoRA, loss
+solo sobre respuestas, semilla fija, evaluacion `dev`, early stopping y export
+GGUF. El perfil final usa rank 32 y batch efectivo 8.
 
 Cada salida nueva recibe `training_run_contract.json` antes de asignar el
 modelo. El contrato fija corpus, hashes, commit, modelo base e hiperparametros.
@@ -149,7 +168,7 @@ gestor grafico de usuario. La v3 comparo:
 | `balanced` | 16 | 1e-4 | 3 | candidato principal |
 | `capacity` | 32 | 7.5e-5 | 4 | medir capacidad adicional |
 | `conservative` | 16 | 5e-5 | 4 | medir generalizacion estable |
-| `final` | 32 | 5e-5 | 3 | curriculo v5 y evaluacion por lotes |
+| `final` | 32 | 5e-5 | 3 | curriculo consumido v6 y evaluacion por lotes |
 
 Todos usan train/dev trazables, loss solo de respuesta, early stopping y
 Q4_K_M. El perfil `final` mantiene batch efectivo 8, reduce el contexto maximo
@@ -164,7 +183,7 @@ menos. `SIGINT` y `SIGTERM` se propagan como interrupcion limpia para conservar
 la reanudabilidad de checkpoints.
 
 La campana escribe evidencia incremental bajo
-`var/semantic/campaigns/hri-qwen3-1.7b-v5/`. Un resultado `dev` valido puede
+`var/semantic/campaigns/hri-qwen3-1.7b-v6/`. Un resultado `dev` valido puede
 rechazar el candidato sin que la ejecucion sea defectuosa: significa que no
 alcanzo los gates. No se modifica `var/semantic/local_model.env` y no se consume
 el holdout en ese caso.

@@ -94,7 +94,7 @@ PROFILES: dict[str, TrainingProfile] = {
         epochs=3.0,
         early_stopping_patience=4,
         description=(
-            "V5 targeted curriculum with higher train occupancy and fewer dev evals."
+            "Final consumed-holdout curriculum with fresh isolated evaluation."
         ),
         max_seq_length=1536,
         batch_size=2,
@@ -105,7 +105,7 @@ PROFILES: dict[str, TrainingProfile] = {
         logging_steps=10,
         eval_steps=50,
         save_steps=50,
-        seed=20260711,
+        seed=20260712,
     ),
 }
 

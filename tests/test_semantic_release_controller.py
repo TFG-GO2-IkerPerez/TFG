@@ -183,7 +183,7 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
         encoding="utf-8"
     )
 
-    assert "hri-qwen3-1.7b-v5" in manager
+    assert "hri-qwen3-1.7b-v6" in manager
     assert 'sudo systemctl enable --now "${unit}" "${release_unit}"' in manager
     assert 'sudo systemctl enable --now "${release_unit}"' in manager
     assert "retained training will not run again" in manager
