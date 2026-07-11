@@ -250,6 +250,16 @@ def test_semantic_gemini_smoke_is_offline_and_non_actuating() -> None:
     assert "fallback sin clave" in content
 
 
+def test_semantic_gemini_live_smoke_limits_itself_to_one_model() -> None:
+    content = _read("scripts/smoke_semantic_gemini_live.sh")
+
+    assert "semantic_interpreter_gemini_models=(model,)" in content
+    assert "--require-cloud" in content
+    assert 'semantic_interpreter_local_endpoint=""' in content
+    assert "may_publish_ros" in content
+    assert "may_call_task_manager" in content
+
+
 def test_perception_inventory_smoke_validates_endpoint_and_motion_gate() -> None:
     content = _read("scripts/smoke_perception_inventory.sh")
 

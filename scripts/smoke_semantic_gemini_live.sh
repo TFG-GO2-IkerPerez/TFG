@@ -106,6 +106,7 @@ settings = replace(
     ),
     semantic_interpreter_gemini_api_key=os.environ["GEMINI_API_KEY"].strip(),
     semantic_interpreter_gemini_model=model,
+    semantic_interpreter_gemini_models=(model,),
     semantic_interpreter_gemini_endpoint=endpoint,
     semantic_interpreter_local_endpoint="",
     semantic_interpreter_local_first_before_cloud=False,

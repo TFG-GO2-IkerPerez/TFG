@@ -43,6 +43,43 @@ def test_semantic_interpreter_default_timeout_matches_operator_profile(
     assert SemanticInterpreter().timeout_seconds == 3.0
 
 
+def test_compose_voice_defaults_match_native_operator_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS",
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL",
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS",
+        "VOICE_GATEWAY_TTS_BACKEND",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = get_settings()
+    compose = (
+        Path(__file__).resolve().parents[1] / "compose" / "compose.yaml"
+    ).read_text(encoding="utf-8")
+    models = ",".join(settings.semantic_interpreter_gemini_models)
+
+    assert (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS: "
+        f"${{VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS:-{settings.semantic_interpreter_timeout_seconds}}}"
+        in compose
+    )
+    assert (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL: "
+        f"${{VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL:-{settings.semantic_interpreter_gemini_model}}}"
+        in compose
+    )
+    assert (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS: "
+        f"${{VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS:-{models}}}" in compose
+    )
+    assert (
+        "VOICE_GATEWAY_TTS_BACKEND: "
+        f"${{VOICE_GATEWAY_TTS_BACKEND:-{settings.tts_backend}}}" in compose
+    )
+
+
 def _localized_dialogue_inventory() -> dict[str, object]:
     return {
         "scenario": "lab_discovery",
