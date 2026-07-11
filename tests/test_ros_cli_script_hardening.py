@@ -250,6 +250,14 @@ def test_control_center_imports_only_prepared_go2_interface() -> None:
     assert "Pulling the complete real-robot DDS" in content
 
 
+def test_go2_safe_voice_honors_no_browser_without_disabling_rviz() -> None:
+    content = _read("scripts/run_go2_lab_safe_voice.sh")
+
+    assert 'if [[ "$open_browser" == "yes" ]]; then' in content
+    assert 'xdg-open "http://127.0.0.1:${port}/demo"' in content
+    assert "cargando el modelo preparado; no se descarga en runtime" in content
+
+
 def test_desktop_launchers_use_single_main_category() -> None:
     for script in (
         "scripts/install_v2_visualizacion_desktop.sh",
