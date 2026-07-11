@@ -28,6 +28,18 @@
   - `smoke_voice_nav2_stress.sh` (geofence, abort, racha contradictoria, rosbag2 MCAP)
 - Centro de Control: `smoke_tfg_control_center.sh` y, con sesion grafica, `smoke_tfg_control_center_graphical.sh`
 
+El cierre reproducible de los niveles 1 a 3 se ejecuta desde la sesion grafica
+Ubuntu con una sola orden:
+
+```bash
+./scripts/validate_simulation_release.sh
+```
+
+El gate es secuencial, no toca el robot fisico, conserva logs y resumen en
+`var/simulation_release/` y falla si quedan procesos ROS/Gazebo/RViz o puertos
+del stack. `--headless-only` permite una prevalidacion por SSH, pero no acredita
+el cierre grafico final.
+
 ## Nivel 4. Hardware (gated, robot real)
 
 - preparacion sin robot (validable hoy): `validate_go2_real_adapter_contract.sh`, `go2_lab_static_readiness.sh --no-preflight --no-ping --no-probe`, `smoke_go2_lab_safe_rehearsal.sh`, `go2_lab_day.sh prepare`

@@ -39,6 +39,10 @@ cleanup_residuals() {
 cleanup() {
   log "Limpieza final del smoke"
   curl -fsS -X POST "$api_base/stop" >"$log_dir/final_stop.json" 2>"$log_dir/final_stop.err" || true
+  # Ctrl-C can terminate the Control Center before the HTTP stop reaches it.
+  # The canonical stop is idempotent and owns the complete detached ROS tree.
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" \
+    >"$log_dir/fallback_stop.log" 2>&1 || true
   if [[ -n "$center_pid" ]] && kill -0 "$center_pid" >/dev/null 2>&1; then
     kill "$center_pid" >/dev/null 2>&1 || true
     wait "$center_pid" >/dev/null 2>&1 || true
