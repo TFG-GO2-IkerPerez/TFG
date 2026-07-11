@@ -43,10 +43,15 @@ def test_campaign_profiles_are_deliberate_and_expand_in_stable_order() -> None:
         "balanced",
         "capacity",
         "conservative",
+        "final",
     ]
     assert PROFILES["balanced"].lora_rank == 16
     assert PROFILES["capacity"].lora_rank == 32
     assert PROFILES["conservative"].learning_rate < PROFILES["balanced"].learning_rate
+    assert PROFILES["final"].batch_size == 2
+    assert PROFILES["final"].eval_batch_size == 4
+    assert PROFILES["final"].batch_size * PROFILES["final"].gradient_accumulation == 8
+    assert PROFILES["final"].max_seq_length == 1536
     with pytest.raises(CampaignError, match="cannot be combined"):
         expand_profiles(["all", "balanced"])
 
@@ -70,7 +75,12 @@ def test_dry_run_plan_is_dev_only_non_actuating_and_resumable(tmp_path: Path) ->
 
     assert plan["dry_run"] is True
     assert plan["holdout_allowed"] is False
-    assert [item["state"] for item in plan["profiles"]] == ["new", "new", "new"]
+    assert [item["state"] for item in plan["profiles"]] == [
+        "new",
+        "new",
+        "new",
+        "new",
+    ]
     commands = [item["training_command"] for item in plan["profiles"]]
     assert all("--resume-from-checkpoint" not in command for command in commands)
     assert all("--overwrite" not in command for command in commands)

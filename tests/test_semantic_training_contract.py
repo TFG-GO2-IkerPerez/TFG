@@ -79,7 +79,10 @@ def _args(tmp_path: Path) -> argparse.Namespace:
         max_seq_length=2048,
         lora_rank=16,
         batch_size=1,
+        eval_batch_size=1,
         gradient_accumulation=8,
+        dataloader_workers=0,
+        dataset_num_proc=1,
         learning_rate=1e-4,
         epochs=3.0,
         max_steps=-1,
@@ -259,6 +262,11 @@ def test_sft_config_adapts_to_installed_trl_signature() -> None:
             eval_strategy: str | None = None,
             max_length: int | None = None,
             dataset_text_field: str | None = None,
+            dataloader_num_workers: int | None = None,
+            dataloader_persistent_workers: bool | None = None,
+            dataloader_prefetch_factor: int | None = None,
+            dataset_num_proc: int | None = None,
+            tf32: bool | None = None,
             **kwargs: object,
         ) -> None:
             self.values = {
@@ -266,12 +274,20 @@ def test_sft_config_adapts_to_installed_trl_signature() -> None:
                 "eval_strategy": eval_strategy,
                 "max_length": max_length,
                 "dataset_text_field": dataset_text_field,
+                "dataloader_num_workers": dataloader_num_workers,
+                "dataloader_persistent_workers": dataloader_persistent_workers,
+                "dataloader_prefetch_factor": dataloader_prefetch_factor,
+                "dataset_num_proc": dataset_num_proc,
+                "tf32": tf32,
             }
 
     args = argparse.Namespace(
         output=Path("/tmp/model"),
         batch_size=1,
+        eval_batch_size=4,
         gradient_accumulation=8,
+        dataloader_workers=2,
+        dataset_num_proc=2,
         epochs=3.0,
         learning_rate=1e-4,
         seed=42,
@@ -291,6 +307,12 @@ def test_sft_config_adapts_to_installed_trl_signature() -> None:
     assert config.values["dataset_text_field"] == "text"
     assert config.values["bf16"] is True
     assert config.values["max_grad_norm"] == 1.0
+    assert config.values["per_device_eval_batch_size"] == 4
+    assert config.values["dataloader_num_workers"] == 2
+    assert config.values["dataloader_persistent_workers"] is True
+    assert config.values["dataloader_prefetch_factor"] == 2
+    assert config.values["dataset_num_proc"] == 2
+    assert config.values["tf32"] is True
 
 
 def test_training_imports_unsloth_before_transformers_and_uses_ignored_cache() -> None:

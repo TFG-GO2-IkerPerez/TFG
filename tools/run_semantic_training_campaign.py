@@ -51,7 +51,10 @@ class TrainingProfile:
     description: str
     max_seq_length: int = 2048
     batch_size: int = 1
+    eval_batch_size: int = 1
     gradient_accumulation: int = 8
+    dataloader_workers: int = 0
+    dataset_num_proc: int = 1
     logging_steps: int = 5
     eval_steps: int = 25
     save_steps: int = 50
@@ -83,6 +86,26 @@ PROFILES: dict[str, TrainingProfile] = {
         epochs=4.0,
         early_stopping_patience=4,
         description="Lower learning rate to test generalization and stability.",
+    ),
+    "final": TrainingProfile(
+        name="final",
+        lora_rank=32,
+        learning_rate=5e-5,
+        epochs=3.0,
+        early_stopping_patience=4,
+        description=(
+            "V5 targeted curriculum with higher GPU occupancy and batched dev eval."
+        ),
+        max_seq_length=1536,
+        batch_size=2,
+        eval_batch_size=4,
+        gradient_accumulation=4,
+        dataloader_workers=2,
+        dataset_num_proc=2,
+        logging_steps=10,
+        eval_steps=50,
+        save_steps=50,
+        seed=20260711,
     ),
 }
 
@@ -232,8 +255,14 @@ def _training_command(
         str(profile.lora_rank),
         "--batch-size",
         str(profile.batch_size),
+        "--eval-batch-size",
+        str(profile.eval_batch_size),
         "--gradient-accumulation",
         str(profile.gradient_accumulation),
+        "--dataloader-workers",
+        str(profile.dataloader_workers),
+        "--dataset-num-proc",
+        str(profile.dataset_num_proc),
         "--epochs",
         str(profile.epochs),
         "--learning-rate",

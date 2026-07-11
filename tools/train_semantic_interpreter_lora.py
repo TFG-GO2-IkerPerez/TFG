@@ -196,6 +196,12 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
         raise TrainingInputError(
             "batch size and gradient accumulation must be positive"
         )
+    if args.eval_batch_size <= 0 or args.dataset_num_proc <= 0:
+        raise TrainingInputError(
+            "evaluation batch and dataset workers must be positive"
+        )
+    if args.dataloader_workers < 0:
+        raise TrainingInputError("dataloader workers must not be negative")
     if args.learning_rate <= 0 or args.epochs <= 0:
         raise TrainingInputError("learning rate and epochs must be positive")
     if args.eval_steps <= 0 or args.save_steps <= 0 or args.logging_steps <= 0:
@@ -307,7 +313,7 @@ def _sft_config(SFTConfig: Any, args: argparse.Namespace, bf16: bool) -> Any:
     kwargs: dict[str, Any] = {
         "output_dir": str(args.output / "checkpoints"),
         "per_device_train_batch_size": args.batch_size,
-        "per_device_eval_batch_size": 1,
+        "per_device_eval_batch_size": args.eval_batch_size,
         "gradient_accumulation_steps": args.gradient_accumulation,
         "num_train_epochs": args.epochs,
         "learning_rate": args.learning_rate,
@@ -333,7 +339,11 @@ def _sft_config(SFTConfig: Any, args: argparse.Namespace, bf16: bool) -> Any:
         "load_best_model_at_end": True,
         "metric_for_best_model": "eval_loss",
         "greater_is_better": False,
-        "dataloader_num_workers": 0,
+        "dataloader_num_workers": args.dataloader_workers,
+        "dataloader_persistent_workers": args.dataloader_workers > 0,
+        "dataloader_prefetch_factor": 2 if args.dataloader_workers > 0 else None,
+        "dataset_num_proc": args.dataset_num_proc,
+        "tf32": True,
         "torch_compile": False,
     }
     for name, value in optional_kwargs.items():
@@ -381,7 +391,10 @@ def _training_hyperparameters(args: argparse.Namespace) -> dict[str, Any]:
         "max_seq_length": args.max_seq_length,
         "lora_rank": args.lora_rank,
         "batch_size": args.batch_size,
+        "eval_batch_size": args.eval_batch_size,
         "gradient_accumulation": args.gradient_accumulation,
+        "dataloader_workers": args.dataloader_workers,
+        "dataset_num_proc": args.dataset_num_proc,
         "epochs": args.epochs,
         "max_steps": args.max_steps,
         "learning_rate": args.learning_rate,
@@ -609,8 +622,19 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
     train_kwargs: dict[str, Any] = {}
     if resume_checkpoint is not None:
         train_kwargs["resume_from_checkpoint"] = str(resume_checkpoint)
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     stats = trainer.train(**train_kwargs)
     eval_metrics = _latest_eval_at_current_step(trainer) or trainer.evaluate()
+    gpu_memory = None
+    if torch.cuda.is_available():
+        gpu_memory = {
+            "peak_allocated_mib": round(torch.cuda.max_memory_allocated() / 1024**2, 3),
+            "peak_reserved_mib": round(torch.cuda.max_memory_reserved() / 1024**2, 3),
+            "device_total_mib": round(
+                torch.cuda.get_device_properties(0).total_memory / 1024**2, 3
+            ),
+        }
 
     adapter_dir = args.output / "adapter"
     model.save_pretrained(adapter_dir)
@@ -653,6 +677,7 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
         },
         "train_metrics": stats.metrics,
         "eval_metrics": eval_metrics,
+        "gpu_memory": gpu_memory,
         "duration_seconds": round(time.perf_counter() - started, 3),
         "versions": {
             "python": platform.python_version(),
@@ -689,7 +714,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-seq-length", type=int, default=2048)
     parser.add_argument("--lora-rank", type=int, default=16)
     parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--eval-batch-size", type=int, default=1)
     parser.add_argument("--gradient-accumulation", type=int, default=8)
+    parser.add_argument("--dataloader-workers", type=int, default=0)
+    parser.add_argument("--dataset-num-proc", type=int, default=1)
     parser.add_argument("--epochs", type=float, default=3.0)
     parser.add_argument("--max-steps", type=int, default=-1)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
