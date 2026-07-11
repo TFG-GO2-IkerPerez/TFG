@@ -141,7 +141,12 @@ timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_dir="$repo_root/var/go2_lab_safe/$timestamp"
 latest_file="$repo_root/var/go2_lab_safe/latest_path.txt"
 model_cache_dir="$repo_root/var/cache/huggingface"
-mkdir -p "$log_dir" "$model_cache_dir" "$repo_root/var/go2_lab_safe"
+mkdir -p \
+  "$log_dir" \
+  "$model_cache_dir" \
+  "$repo_root/var/go2_lab_safe" \
+  "$repo_root/var/tts" \
+  "$repo_root/var/voice_nav2_demo"
 printf '%s\n' "$log_dir" >"$latest_file"
 touch "$log_dir/pids.env"
 
