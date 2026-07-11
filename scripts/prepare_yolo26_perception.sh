@@ -59,7 +59,10 @@ if [[ ! -x "$venv_dir/bin/python" ]]; then
   python3 -m venv --system-site-packages "$venv_dir"
 fi
 
-"$venv_dir/bin/python" -m pip install --upgrade pip
+if ! "$venv_dir/bin/python" -m pip --version >/dev/null 2>&1; then
+  echo "pip no esta disponible en el venv de percepcion: $venv_dir" >&2
+  exit 5
+fi
 
 # No instalamos "latest" implicito: una preparacion reproducible exige una
 # version fijada (TFG_ULTRALYTICS_SPEC=ultralytics==X.Y.Z). El escape explicito

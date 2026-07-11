@@ -435,8 +435,8 @@ TFG_ULTRALYTICS_SPEC="ultralytics==<version-validada>" \
 `prepare_yolo26_perception.sh` deja `perception-env-lock.json` y
 `perception-python.lock.txt`. Cada ejecucion vuelve a resolver la especificacion
 fijada y corrige un venv que contenga otra version; no basta con que el modulo
-exista. Usa `--upgrade-deps` solo para abrir una nueva comparativa controlada de
-dependencias.
+exista. La preparacion tampoco actualiza `pip` implicitamente. Usa
+`--upgrade-deps` solo para abrir una nueva comparativa controlada de dependencias.
 
 Para perfiles reales con movimiento, configura el artefacto y su manifiesto:
 

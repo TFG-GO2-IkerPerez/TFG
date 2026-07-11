@@ -15,6 +15,7 @@ def test_prepare_installs_ultralytics_through_explicit_spec_and_lockfile() -> No
     assert "perception-env-lock.json" in content
     assert "requested_ultralytics_spec" in content
     assert "pip install --upgrade ultralytics" not in content
+    assert "pip install --upgrade pip" not in content
 
 
 def test_prepare_requires_explicit_flag_for_dependency_upgrades() -> None:
