@@ -80,6 +80,7 @@ def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
     assert '--reload-dir "$repo_root/ros2_ws/src/apps/control_center"' in content
     assert '[[ "$dev_reload" == "yes" && "$start_simulation" == "yes" ]]' in content
     assert "no se combina con --start-simulation" in content
+    assert "trap cleanup EXIT INT TERM" in content
 
 
 def test_hri_offline_release_includes_hri_resource_gates() -> None:
@@ -185,6 +186,32 @@ def test_runtime_launchers_apply_promoted_semantic_env_after_user_env() -> None:
         assert user_env < promoted_env < autostart, script
 
 
+def test_runtime_launchers_apply_prepared_asr_env_after_user_env() -> None:
+    for script in (
+        "scripts/tfg_control_center.sh",
+        "scripts/run_voice_nav2_demo.sh",
+        "scripts/run_go2_lab_safe_voice.sh",
+    ):
+        content = _read(script)
+        user_env = content.index('source "$repo_root/.env"')
+        prepared_asr = content.index(
+            'source "$repo_root/scripts/source_prepared_asr_env.sh"'
+        )
+        promoted_semantic = content.index(
+            'source "$repo_root/scripts/source_prepared_semantic_env.sh"'
+        )
+
+        assert user_env < prepared_asr < promoted_semantic, script
+
+    for script in (
+        "scripts/run_voice_nav2_demo.sh",
+        "scripts/run_go2_lab_safe_voice.sh",
+    ):
+        assert "cargando el modelo preparado; no se descarga en runtime" in _read(
+            script
+        )
+
+
 def test_simulation_launcher_neutralizes_hardware_flags_after_user_env() -> None:
     content = _read("scripts/run_voice_nav2_demo.sh")
     user_env = content.index('source "$repo_root/.env"')
@@ -229,6 +256,33 @@ def test_v2_desktop_installer_creates_desktop_root() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
     assert 'mkdir -p "$bin_dir" "$app_dir" "$desktop_root"' in content
+
+
+def test_v2_go2_launchers_reuse_prepared_host_interface() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+
+    assert (
+        'run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" '
+        "--interface" not in content
+    )
+    assert "go2_lab_static_readiness.sh --interface" not in content
+
+
+def test_control_center_imports_only_prepared_go2_interface() -> None:
+    content = _read("scripts/tfg_control_center.sh")
+
+    assert 'go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"' in content
+    assert 'source "$go2_lab_env"' in content
+    assert 'export TFG_GO2_INTERFACE="$prepared_go2_interface"' in content
+    assert "Pulling the complete real-robot DDS" in content
+
+
+def test_go2_safe_voice_honors_no_browser_without_disabling_rviz() -> None:
+    content = _read("scripts/run_go2_lab_safe_voice.sh")
+
+    assert 'if [[ "$open_browser" == "yes" ]]; then' in content
+    assert 'xdg-open "http://127.0.0.1:${port}/demo"' in content
+    assert "cargando el modelo preparado; no se descarga en runtime" in content
 
 
 def test_desktop_launchers_use_single_main_category() -> None:

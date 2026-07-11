@@ -3,14 +3,33 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_asr_env.sh"
-
 if [[ -f "$repo_root/.env" ]]; then
   set -a
   # shellcheck disable=SC1091
   source "$repo_root/.env"
   set +a
+fi
+# The prepared offline ASR contract is authoritative. Load it after user
+# settings so a stale .env cannot re-enable downloads or replace the model.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
+
+# Import only the prepared NIC choice. Pulling the complete real-robot DDS
+# profile into the parent process would leak CYCLONEDDS_URI into simulation.
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  prepared_go2_interface="$(
+    unset TFG_GO2_INTERFACE
+    set +u
+    # shellcheck disable=SC1090
+    source "$go2_lab_env"
+    printf '%s' "${TFG_GO2_INTERFACE:-}"
+  )"
+  if [[ -n "$prepared_go2_interface" && "$prepared_go2_interface" != *[[:space:]]* && "$prepared_go2_interface" != */* ]]; then
+    export TFG_GO2_INTERFACE="$prepared_go2_interface"
+  else
+    echo "[WARN] Perfil Go2 sin una interfaz valida: $go2_lab_env" >&2
+  fi
 fi
 # The validated promotion contract is authoritative for the local model. Load
 # it after user settings so stale values in .env cannot bypass its evidence.
@@ -382,7 +401,7 @@ cleanup() {
     rm -f "$pid_file"
   fi
 }
-trap cleanup INT TERM
+trap cleanup EXIT INT TERM
 
 if ! wait_http_ready; then
   echo "[FAIL] Centro de Control no respondio en $health_url" >&2

@@ -554,7 +554,7 @@ class ControlCenterSupervisor:
             "target_mode": "SIMULATION",
             "default_scenario": DEFAULT_PRODUCT_SCENARIO,
             "default_backend": "whisper",
-            "go2_interface": "enp2s0",
+            "go2_interface": os.environ.get("TFG_GO2_INTERFACE", "enp2s0"),
         }
 
     def _read_runtime_config(self) -> dict[str, Any]:
@@ -562,6 +562,11 @@ class ControlCenterSupervisor:
             raw = json.loads(self.config_file.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             raw = {}
+        prepared_interface = os.environ.get("TFG_GO2_INTERFACE", "").strip()
+        if prepared_interface and raw.get("go2_interface", "enp2s0") == "enp2s0":
+            # Migrate the historical host default without overriding an interface
+            # that the operator already selected explicitly in Control Center.
+            raw["go2_interface"] = prepared_interface
         config = {
             **self._default_runtime_config(),
             **{k: v for k, v in raw.items() if v is not None},
@@ -595,7 +600,9 @@ class ControlCenterSupervisor:
         backend = str(config.get("default_backend", "whisper")).strip()
         if backend not in VOICE_BACKENDS:
             raise ValueError(f"Backend por defecto no soportado: {backend}")
-        interface = str(config.get("go2_interface", "enp2s0")).strip()
+        interface = str(
+            config.get("go2_interface", os.environ.get("TFG_GO2_INTERFACE", "enp2s0"))
+        ).strip()
         if (
             not interface
             or any(char.isspace() for char in interface)

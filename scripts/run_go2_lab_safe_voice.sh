@@ -2,8 +2,11 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_asr_env.sh"
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  # shellcheck disable=SC1090
+  source "$go2_lab_env"
+fi
 backend="whisper"
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 open_browser="yes"
@@ -93,6 +96,10 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# Hardware-safe sessions use only the prepared offline ASR artifact. User
+# credentials remain available from .env, but stale ASR paths cannot replace it.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
 # Hardware-safe sessions must use the same promoted local model evidence as
 # simulation; .env cannot replace it with an unvalidated endpoint or artifact.
 # shellcheck disable=SC1091
@@ -248,7 +255,7 @@ docker compose -f "$repo_root/compose/compose.yaml" --profile "$profile" up -d "
 gateway_timeout="180"
 if [[ "$backend" == "whisper" ]]; then
   gateway_timeout="360"
-  echo "[TFG] ASR Whisper local: el primer arranque puede cargar/descargar modelo."
+  echo "[TFG] ASR Whisper local: cargando el modelo preparado; no se descarga en runtime."
 fi
 wait_http_ready "$gateway_timeout"
 
@@ -256,8 +263,10 @@ health_json="$log_dir/health.json"
 curl -fsS "http://127.0.0.1:${port}/api/health" | tee "$health_json" >/dev/null
 
 if [[ "$gui" == "yes" ]]; then
-  echo "[TFG] Abriendo panel de voz seguro..."
-  xdg-open "http://127.0.0.1:${port}/demo" >/dev/null 2>&1 || true
+  if [[ "$open_browser" == "yes" ]]; then
+    echo "[TFG] Abriendo panel de voz seguro..."
+    xdg-open "http://127.0.0.1:${port}/demo" >/dev/null 2>&1 || true
+  fi
   echo "[TFG] Abriendo RViz Go2 observabilidad/camara en segundo proceso..."
   nohup bash -lc "cd '$repo_root'; ./scripts/go2_rviz_observability.sh --interface '$interface'" \
     >"$log_dir/go2_rviz_observability.log" 2>&1 &

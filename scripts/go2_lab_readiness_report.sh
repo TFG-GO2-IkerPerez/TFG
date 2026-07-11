@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -104,9 +105,17 @@ latest_static_readiness = read_text_pointer(
     root / "var" / "go2_lab_safe" / "static_readiness_latest.txt"
 )
 latest_voice_session = read_text_pointer(root / "var" / "go2_lab_safe" / "latest_path.txt")
-latest_release_report = load_json_if_exists(
-    root / "var" / "hri_offline_release" / "latest_summary.json"
+release_override = os.getenv("TFG_HRI_OFFLINE_RELEASE_LATEST", "").strip()
+release_path = (
+    Path(release_override).expanduser().resolve()
+    if release_override
+    else root / "var" / "hri_offline_release" / "latest.json"
 )
+latest_release_report = load_json_if_exists(release_path)
+if latest_release_report is None and not release_override:
+    latest_release_report = load_json_if_exists(
+        root / "var" / "hri_offline_release" / "latest_summary.json"
+    )
 manifest = json.loads((root / "config" / "lab" / "go2_real_adapter_contract.json").read_text(encoding="utf-8"))
 stop_protocol = json.loads((root / "config" / "lab" / "go2_physical_stop_protocol.json").read_text(encoding="utf-8"))
 control_candidates = manifest["control_candidates_for_bridge"]

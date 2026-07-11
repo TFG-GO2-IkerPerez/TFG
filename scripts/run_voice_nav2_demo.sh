@@ -3,8 +3,6 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$repo_root/scripts/source_prepared_asr_env.sh"
-# shellcheck disable=SC1091
 source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
 
 backend="whisper"
@@ -88,6 +86,9 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# Keep the prepared local ASR artifact authoritative over stale user values.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
 # This entrypoint is simulation-only. Neutralize stale hardware flags after
 # loading user configuration so it can never select UnitreeRealRuntime.
 if [[ "${TFG_TARGET_MODE:-SIMULATION}" == HARDWARE* ]]; then
@@ -159,8 +160,8 @@ if [[ "$gui" == "yes" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
 fi
 
 set +u
-# shellcheck disable=SC1091
 export TFG_SOURCE_WORKSPACE_OVERLAY=0
+# shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 unset TFG_SOURCE_WORKSPACE_OVERLAY
 set -u
@@ -286,7 +287,7 @@ fi
 if [[ -n "${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}" ]]; then
   export VOICE_GATEWAY_CYCLONEDDS_URI="$TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI"
 elif [[ "${CYCLONEDDS_URI:-}" == "file://$repo_root/"* ]]; then
-  cyclone_host_path="${CYCLONEDDS_URI#file://$repo_root}"
+  cyclone_host_path="${CYCLONEDDS_URI#file://"$repo_root"}"
   export VOICE_GATEWAY_CYCLONEDDS_URI="file:///workspace$cyclone_host_path"
 else
   export VOICE_GATEWAY_CYCLONEDDS_URI="${CYCLONEDDS_URI:-}"
@@ -515,8 +516,8 @@ fi
 
 cd "$repo_root/ros2_ws"
 colcon build --symlink-install --packages-up-to voice_gateway bringup mock_hw
-# shellcheck disable=SC1091
 set +u
+# shellcheck disable=SC1091
 source "$repo_root/ros2_ws/install/setup.bash"
 set -u
 
@@ -614,7 +615,7 @@ docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release up -d v
 gateway_timeout="180"
 if [[ "$backend" == "whisper" ]]; then
   gateway_timeout="360"
-  echo "[TFG] ASR Whisper local: el primer arranque puede descargar/cargar el modelo."
+  echo "[TFG] ASR Whisper local: cargando el modelo preparado; no se descarga en runtime."
 fi
 wait_http_ready "$gateway_timeout"
 

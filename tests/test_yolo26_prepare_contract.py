@@ -9,6 +9,7 @@ def test_prepare_installs_ultralytics_through_explicit_spec_and_lockfile() -> No
     content = SCRIPT.read_text(encoding="utf-8")
 
     assert "TFG_ULTRALYTICS_SPEC" in content
+    assert "TFG_ULTRALYTICS_SPEC:-ultralytics==8.4.92" in content
     assert 'pip install "$ultralytics_spec"' in content
     assert "perception-python.lock.txt" in content
     assert "perception-env-lock.json" in content

@@ -4,6 +4,12 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 contract_path="$repo_root/config/lab/go2_real_adapter_contract.json"
 
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  # shellcheck disable=SC1090
+  source "$go2_lab_env"
+fi
+
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 timeout_seconds="${TFG_GO2_STATIC_TIMEOUT:-6}"
 domain_id="${ROS_DOMAIN_ID:-0}"
@@ -195,6 +201,41 @@ if [[ -n "${TFG_UNITREE_ROS2_SETUP_LOADED:-}" ]]; then
   pass "Workspace Unitree ROS2 cargado."
 else
   warn "Workspace Unitree ROS2 no cargado; puede faltar tipado de mensajes Go2 en el host."
+fi
+
+phase "Interfaz Ethernet y CycloneDDS"
+if ip link show "$interface" >/dev/null 2>&1; then
+  pass "La interfaz solicitada existe: $interface."
+  ip -brief addr show "$interface" | tee "$log_dir/interface.txt"
+  carrier_file="/sys/class/net/$interface/carrier"
+  if [[ -f "$carrier_file" && "$(cat "$carrier_file" 2>/dev/null || echo 0)" == "1" ]]; then
+    pass "$interface tiene carrier fisico."
+  else
+    warn "$interface no tiene carrier; conecta y enciende el Go2 antes de la sesion."
+  fi
+  if ip -4 addr show dev "$interface" | grep -Eq 'inet 192\.168\.123\.[0-9]+/'; then
+    pass "$interface tiene una direccion en la red 192.168.123.0/24."
+  else
+    warn "$interface no tiene IP 192.168.123.x; el preflight debe configurarla."
+  fi
+else
+  fail_soft "La interfaz solicitada no existe en este host: $interface."
+  ip -brief link >"$log_dir/interfaces_available.txt" 2>&1 || true
+fi
+
+cyclonedds_path=""
+if [[ "${CYCLONEDDS_URI:-}" == file://* ]]; then
+  cyclonedds_path="${CYCLONEDDS_URI#file://}"
+fi
+if [[ -n "$cyclonedds_path" && -f "$cyclonedds_path" ]]; then
+  cp "$cyclonedds_path" "$log_dir/cyclonedds.xml"
+  if grep -Fq "name=\"$interface\"" "$cyclonedds_path"; then
+    pass "CycloneDDS esta ligado a la interfaz solicitada."
+  else
+    fail_soft "CycloneDDS no esta ligado a $interface: $cyclonedds_path"
+  fi
+else
+  fail_soft "CYCLONEDDS_URI no referencia un fichero local verificable."
 fi
 
 phase "Ping robot conocido"
