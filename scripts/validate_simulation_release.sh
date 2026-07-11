@@ -99,6 +99,10 @@ smoke_nav2_safety_layers
 smoke_voice_nav2_contract
 smoke_hri_safety_invariants
 smoke_hri_action_lifecycle
+smoke_voice_nav2_motion
+smoke_voice_nav2_action_catalog
+smoke_voice_nav2_object_goals
+smoke_voice_nav2_stress
 simulation_stack_stop
 validate_lab_discovery_release
 EOF
@@ -456,6 +460,14 @@ run_step "smoke_voice_nav2_contract" "$step_timeout_s" "$repo_root/scripts/smoke
 run_step "smoke_hri_safety_invariants" "$step_timeout_s" "$repo_root/scripts/smoke_hri_safety_invariants.sh"
 run_step "smoke_hri_action_lifecycle" "$step_timeout_s" \
   "$repo_root/scripts/smoke_hri_action_lifecycle.sh" "robot, ve a la estacion de carga"
+run_step "smoke_voice_nav2_motion" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_voice_nav2_motion.sh"
+run_step "smoke_voice_nav2_action_catalog" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_voice_nav2_action_catalog.sh"
+run_step "smoke_voice_nav2_object_goals" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_voice_nav2_object_goals.sh"
+run_step "smoke_voice_nav2_stress" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_voice_nav2_stress.sh"
 run_step "simulation_stack_stop" 120 "$repo_root/scripts/stop_voice_nav2_demo.sh"
 run_zero_residual_check "safety_stack_cleanup"
 
