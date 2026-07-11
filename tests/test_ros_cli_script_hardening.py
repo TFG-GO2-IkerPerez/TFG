@@ -161,6 +161,17 @@ def test_control_center_smoke_validates_startup_milestone_events() -> None:
     assert "Eventos de arranque OK" in content
 
 
+def test_control_center_smoke_cleanup_uses_canonical_runtime_stop() -> None:
+    content = _read("scripts/smoke_tfg_control_center.sh")
+    cleanup_start = content.index("cleanup() {")
+    cleanup_end = content.index("\n}\ntrap cleanup EXIT", cleanup_start)
+    cleanup = content[cleanup_start:cleanup_end]
+
+    assert 'curl -fsS -X POST "$api_base/stop"' in cleanup
+    assert '"$repo_root/scripts/stop_voice_nav2_demo.sh"' in cleanup
+    assert '"$log_dir/fallback_stop.log"' in cleanup
+
+
 def test_control_center_launcher_loads_local_env_for_optional_backends() -> None:
     content = _read("scripts/tfg_control_center.sh")
 
