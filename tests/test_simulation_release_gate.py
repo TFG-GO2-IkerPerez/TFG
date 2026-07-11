@@ -45,8 +45,18 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
         "smoke_nav2_safety_layers"
     )
     assert steps.index("smoke_hri_action_lifecycle") < steps.index(
-        "simulation_stack_stop"
+        "smoke_voice_nav2_motion"
     )
+    assert steps.index("smoke_voice_nav2_motion") < steps.index(
+        "smoke_voice_nav2_action_catalog"
+    )
+    assert steps.index("smoke_voice_nav2_action_catalog") < steps.index(
+        "smoke_voice_nav2_object_goals"
+    )
+    assert steps.index("smoke_voice_nav2_object_goals") < steps.index(
+        "smoke_voice_nav2_stress"
+    )
+    assert steps.index("smoke_voice_nav2_stress") < steps.index("simulation_stack_stop")
     assert steps.index("validate_lab_discovery_release") < steps.index(
         "smoke_tfg_control_center_graphical"
     )
@@ -102,6 +112,10 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'pkill -TERM -f "$runtime_process_pattern"' in content
     assert "bt_navigator" in content
     assert "controller_server" in content
+    assert 'run_step "smoke_voice_nav2_motion"' in content
+    assert 'run_step "smoke_voice_nav2_action_catalog"' in content
+    assert 'run_step "smoke_voice_nav2_object_goals"' in content
+    assert 'run_step "smoke_voice_nav2_stress"' in content
 
 
 def test_release_gate_heartbeat_does_not_delay_fast_steps() -> None:
