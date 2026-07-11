@@ -1938,7 +1938,7 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
     assert "distance_m" not in prompt
 
 
-def test_semantic_interpret_falls_through_local_conflict_to_cloud_with_context(
+def test_semantic_interpret_falls_through_local_failure_to_cloud_with_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[tuple[str, dict[str, object]]] = []
@@ -1974,10 +1974,7 @@ def test_semantic_interpret_falls_through_local_conflict_to_cloud_with_context(
         calls.append((url, body))
         assert timeout == 2.0
         if url.startswith("http://127.0.0.1"):
-            local_payload = {
-                "choices": [{"message": {"content": json.dumps(_candidate("inspect"))}}]
-            }
-            return _FakeResponse(local_payload)
+            raise OSError("local semantic service unavailable")
         return _FakeResponse({"output_text": json.dumps(_candidate("take_snapshot"))})
 
     monkeypatch.setattr(
