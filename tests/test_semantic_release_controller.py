@@ -21,6 +21,7 @@ def _dev_matrix(model: str = "candidate-balanced") -> dict[str, object]:
         "holdout_consumed": False,
         "source_drift": False,
         "selected_model": model,
+        "source_snapshot": {"git": {"commit": "evaluation", "dirty": False}},
         "promotion_contract": {"max_p95_ms": 3210.0},
     }
 
@@ -64,6 +65,8 @@ def test_dev_selection_requires_hash_exact_passing_evidence(tmp_path: Path) -> N
         {"selected_model": None},
         {"holdout_consumed": True},
         {"source_drift": True},
+        {"source_snapshot": {"git": {"commit": "evaluation", "dirty": True}}},
+        {"source_snapshot": {"git": {"commit": "", "dirty": False}}},
     ),
 )
 def test_dev_selection_fails_closed(

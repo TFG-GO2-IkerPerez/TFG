@@ -10,7 +10,7 @@ import os
 import subprocess
 import urllib.parse
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROMOTION_SCHEMA = "tfg.semantic-model-promotion.v1"
@@ -63,6 +63,18 @@ def _installed_model_records() -> dict[str, str]:
 
 def _installed_models() -> set[str]:
     return set(_installed_model_records())
+
+
+def _git_is_ancestor(ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+        cwd=REPO_ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+        timeout=20,
+    )
+    return result.returncode == 0
 
 
 def _model_is_installed(model: str, installed: set[str]) -> bool:
@@ -119,6 +131,7 @@ def validate_provenance(
     corpus: dict[str, Any],
     model_name: str,
     corpus_manifest_path: Path,
+    is_ancestor: Callable[[str, str], bool] | None = None,
 ) -> tuple[str, str]:
     if training.get("schema") != "tfg.semantic-model-training.v1":
         raise PromotionError("unexpected training manifest schema")
@@ -133,8 +146,21 @@ def validate_provenance(
     if start_git != end_git or start_git.get("dirty") is not False:
         raise PromotionError("training Git lineage is not clean and stable")
     matrix_git = matrix.get("source_snapshot", {}).get("git", {})
-    if matrix_git.get("commit") != start_git.get("commit"):
-        raise PromotionError("training and holdout used different source commits")
+    training_commit = str(start_git.get("commit") or "")
+    evaluation_commit = str(matrix_git.get("commit") or "")
+    if (
+        not training_commit
+        or not evaluation_commit
+        or matrix_git.get("dirty") is not False
+    ):
+        raise PromotionError("training or holdout Git lineage is incomplete")
+    ancestry_check = is_ancestor or _git_is_ancestor
+    if training_commit != evaluation_commit and not ancestry_check(
+        training_commit, evaluation_commit
+    ):
+        raise PromotionError(
+            "holdout source must be the training commit or a clean descendant"
+        )
 
     expected_manifest_hash = str(preflight.get("corpus_manifest_sha256") or "")
     if (
@@ -284,6 +310,12 @@ def promote(args: argparse.Namespace) -> dict[str, Any]:
         "corpus_manifest_sha256": _sha256(corpus_manifest_path),
         "ollama_model_id": ollama_id,
         "gguf_sha256": gguf_sha256,
+        "training_source_commit": training.get("preflight", {})
+        .get("git", {})
+        .get("commit"),
+        "evaluation_source_commit": matrix.get("source_snapshot", {})
+        .get("git", {})
+        .get("commit"),
         "env_file": str(env_path),
         "endpoint": args.endpoint,
         "keep_alive": args.keep_alive,

@@ -184,7 +184,29 @@ def test_provenance_rejects_artifact_or_corpus_substitution(
             corpus=evidence["corpus"],
             model_name="candidate:latest",
             corpus_manifest_path=evidence["corpus_path"],
+            is_ancestor=lambda _ancestor, _descendant: False,
         )
+
+
+def test_provenance_accepts_clean_descendant_runtime_evaluation(tmp_path: Path) -> None:
+    evidence = _release_evidence(tmp_path)
+    matrix = _matrix()
+    matrix["source_snapshot"]["git"]["commit"] = "runtime-descendant"
+
+    ollama_id, gguf_sha256 = validate_provenance(
+        matrix=matrix,
+        training=evidence["training"],
+        registration=evidence["registration"],
+        corpus=evidence["corpus"],
+        model_name="candidate:latest",
+        corpus_manifest_path=evidence["corpus_path"],
+        is_ancestor=lambda ancestor, descendant: (
+            ancestor == "abc" and descendant == "runtime-descendant"
+        ),
+    )
+
+    assert ollama_id == "sha256:accepted"
+    assert gguf_sha256 == _sha256(evidence["gguf"])
 
 
 def test_promotion_accepts_only_exact_or_latest_ollama_alias() -> None:

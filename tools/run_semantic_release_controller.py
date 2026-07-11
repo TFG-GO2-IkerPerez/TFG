@@ -108,10 +108,10 @@ def _git_commit() -> str:
     return result.stdout.strip()
 
 
-def require_clean_training_commit(expected_commit: str) -> None:
+def require_clean_commit(expected_commit: str) -> None:
     if _git_commit() != expected_commit:
         raise ReleaseError(
-            "canonical HEAD changed after training; holdout lineage is invalid"
+            "canonical HEAD changed after development evaluation; holdout lineage is invalid"
         )
     result = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
@@ -130,6 +130,25 @@ def require_clean_training_commit(expected_commit: str) -> None:
         raise ReleaseError("canonical worktree is dirty; holdout is blocked")
 
 
+def git_is_ancestor(ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+        cwd=REPO_ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    raise TransientReleaseError(
+        "cannot verify training/evaluation Git ancestry: " + result.stderr.strip()
+    )
+
+
 def validate_dev_matrix(
     manifest: dict[str, Any], state_root: Path
 ) -> tuple[dict[str, Any], Path, str]:
@@ -142,6 +161,7 @@ def validate_dev_matrix(
     if not expected_sha or _sha256(path) != expected_sha:
         raise ReleaseError("dev matrix hash does not match campaign evidence")
     selected = matrix.get("selected_model")
+    matrix_git = matrix.get("source_snapshot", {}).get("git", {})
     if (
         matrix.get("schema") != "tfg.semantic-model-matrix.v1"
         or matrix.get("split") != "dev"
@@ -150,6 +170,9 @@ def validate_dev_matrix(
         or matrix.get("ok") is not True
         or not isinstance(selected, str)
         or not selected
+        or not isinstance(matrix_git, dict)
+        or not str(matrix_git.get("commit") or "")
+        or matrix_git.get("dirty") is not False
     ):
         raise ReleaseError("no candidate passed every development gate")
     return matrix, path, selected
@@ -387,19 +410,30 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
     training = _load_object(
         Path(str(profile.get("training_manifest") or "")), "training manifest"
     )
-    expected_commit = str(
+    training_commit = str(
         training.get("preflight", {}).get("git", {}).get("commit") or ""
     )
-    if not expected_commit:
+    if not training_commit:
         raise ReleaseError("training manifest has no source commit")
-    require_clean_training_commit(expected_commit)
+    evaluation_commit = str(
+        dev_matrix.get("source_snapshot", {}).get("git", {}).get("commit") or ""
+    )
+    if not evaluation_commit:
+        raise ReleaseError("dev matrix has no clean evaluation source commit")
+    if not git_is_ancestor(training_commit, evaluation_commit):
+        raise ReleaseError(
+            "evaluation source must descend from the model training source"
+        )
+    require_clean_commit(evaluation_commit)
     _update_report(
         report_path,
         report,
         status="ready_for_holdout",
         selected_model=model,
         selected_profile=profile_name,
-        source_commit=expected_commit,
+        source_commit=evaluation_commit,
+        training_source_commit=training_commit,
+        evaluation_source_commit=evaluation_commit,
         dev_matrix=str(dev_path),
         dev_matrix_sha256=_sha256(dev_path),
     )
@@ -410,7 +444,7 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
         report_path=report_path,
         report=report,
     )
-    require_clean_training_commit(expected_commit)
+    require_clean_commit(evaluation_commit)
     promote_and_smoke(
         state_root=state_root,
         model=model,
