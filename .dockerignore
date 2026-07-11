@@ -1,5 +1,6 @@
 .git
 .venv
+.venv-*
 .env
 .env.*
 .agents
@@ -14,6 +15,7 @@
 .playwright-mcp
 .skills
 PRIVADO
+privado/
 compose/.env
 *.secret
 *.secrets

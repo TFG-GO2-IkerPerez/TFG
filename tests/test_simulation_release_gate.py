@@ -115,3 +115,20 @@ def test_local_voice_roundtrip_is_non_actuating_and_uses_real_audio() -> None:
     for index, heredoc in enumerate(heredocs[1:], start=1):
         source = heredoc.split("\nPY\n", 1)[0]
         ast.parse(source, filename=f"{script.name}:heredoc-{index}")
+
+
+def test_docker_context_excludes_local_models_training_and_private_state() -> None:
+    ignored = {
+        line.strip()
+        for line in (REPO_ROOT / ".dockerignore")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+
+    assert ".venv" in ignored
+    assert ".venv-*" in ignored
+    assert ".deps" in ignored
+    assert "var/" in ignored
+    assert "privado/" in ignored
+    assert ".env" in ignored
