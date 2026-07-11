@@ -233,6 +233,66 @@ def test_context_resolves_only_the_unique_validated_object_id() -> None:
     assert candidate["object"]["distance_hint_m"] is None
 
 
+def test_semantic_anchor_keeps_requested_approach_when_button_only_allows_press() -> (
+    None
+):
+    context = _snapshot(_detection("button_red_1", "button", "red"))
+    context["inventory"]["objects"][0]["affordances"] = ["press"]
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "press_button",
+            "requested_action": "press",
+            "object": {"class": "button", "color": "red"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="reduce la distancia con el pulsador rojo",
+        language="es",
+        rules_candidate={
+            "requested_action": "unknown",
+            "reparse_hint": {"source_action": "unknown"},
+            "object": {"class": "button", "color": "red"},
+        },
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "approach_object"
+    assert candidate["requested_action"] == "approach"
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "action_unsupported"
+
+
+def test_semantic_anchor_distinguishes_inventory_update_from_inventory_report() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "report_inventory",
+            "requested_action": "report",
+            "object": None,
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text="actualiza el inventario mirando toda la sala",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=_snapshot(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "scan_environment"
+    assert candidate["requested_action"] == "scan"
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["requires_confirmation"] is True
+    assert candidate["constraints"] == {
+        "needs_perception": True,
+        "needs_motion": True,
+        "needs_contact": False,
+        "read_only": False,
+    }
+
+
 def test_context_selection_uses_parser_object_evidence_without_geometry() -> None:
     context = _snapshot(
         _detection("ball_blue_1", "ball", "blue"),

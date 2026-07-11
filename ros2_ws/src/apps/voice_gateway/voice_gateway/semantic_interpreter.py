@@ -2719,10 +2719,24 @@ def semantic_action_anchor(text: str) -> str | None:
 
     normalized = normalize_text(text)
     if re.search(
-        r"\b(?:no|nunca)\s+(?:lo\s+)?(?:documenta|evalua|analiza|revisa|examina)\b",
+        r"\b(?:no|nunca)\s+(?:(?:lo|la|el)\s+)?"
+        r"(?:document\w*|evalu\w*|analiz\w*|revis\w*|examin\w*|reduc\w*|"
+        r"reduz\w*|acort\w*|disminu\w*|actualiz\w*|refresc\w*|renuev\w*)\b",
         normalized,
     ):
         return None
+    if re.search(
+        r"\b(?:reduce|reduzca|acorta|acorte|disminuye|disminuya)\b"
+        r".{0,36}\b(?:distancia|separacion)\b",
+        normalized,
+    ):
+        return "approach"
+    if re.search(
+        r"\b(?:actualiza|actualice|refresca|refresque|renueva|renueve)\b"
+        r".{0,36}\b(?:inventario|mapa perceptivo)\b",
+        normalized,
+    ):
+        return "scan"
     if any(token in normalized for token in ("inmortaliza", "retrat", "postal")):
         return "take_snapshot"
     if re.search(
