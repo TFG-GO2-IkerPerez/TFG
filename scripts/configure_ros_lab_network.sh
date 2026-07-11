@@ -5,7 +5,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 interface=""
 domain_id="${ROS_DOMAIN_ID:-0}"
 output="$HOME/.config/tfg/cyclonedds-lab.xml"
-env_file="$HOME/.config/tfg/ros_lab.env"
+env_file="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
 
 usage() {
   cat <<EOF
@@ -61,6 +61,11 @@ if ! ip link show "$interface" >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ ! "$domain_id" =~ ^[0-9]+$ ]] || (( domain_id < 0 || domain_id > 232 )); then
+  echo "ROS_DOMAIN_ID debe ser un entero entre 0 y 232: $domain_id" >&2
+  exit 1
+fi
+
 mkdir -p "$(dirname "$output")" "$(dirname "$env_file")"
 python3 "$repo_root/tools/network/render_cyclonedds_config.py" \
   --interface "$interface" \
@@ -74,13 +79,13 @@ print(Path(sys.argv[1]).expanduser().resolve().as_uri())
 PY
 )"
 
-cat >"$env_file" <<EOF
-export TFG_GO2_INTERFACE=$interface
-export ROS_DOMAIN_ID=$domain_id
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI=$cyclonedds_uri
-unset ROS_LOCALHOST_ONLY
-EOF
+{
+  printf 'export TFG_GO2_INTERFACE=%q\n' "$interface"
+  printf 'export ROS_DOMAIN_ID=%q\n' "$domain_id"
+  printf 'export RMW_IMPLEMENTATION=%q\n' "rmw_cyclonedds_cpp"
+  printf 'export CYCLONEDDS_URI=%q\n' "$cyclonedds_uri"
+  printf '%s\n' 'unset ROS_LOCALHOST_ONLY'
+} >"$env_file"
 
 cat <<EOF
 [PASS] Perfil DDS de laboratorio generado

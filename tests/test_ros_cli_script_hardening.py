@@ -241,6 +241,15 @@ def test_v2_go2_launchers_reuse_prepared_host_interface() -> None:
     assert "go2_lab_static_readiness.sh --interface" not in content
 
 
+def test_control_center_imports_only_prepared_go2_interface() -> None:
+    content = _read("scripts/tfg_control_center.sh")
+
+    assert 'go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"' in content
+    assert 'source "$go2_lab_env"' in content
+    assert 'export TFG_GO2_INTERFACE="$prepared_go2_interface"' in content
+    assert "Pulling the complete real-robot DDS" in content
+
+
 def test_desktop_launchers_use_single_main_category() -> None:
     for script in (
         "scripts/install_v2_visualizacion_desktop.sh",

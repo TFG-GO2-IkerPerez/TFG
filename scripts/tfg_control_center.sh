@@ -12,6 +12,24 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+
+# Import only the prepared NIC choice. Pulling the complete real-robot DDS
+# profile into the parent process would leak CYCLONEDDS_URI into simulation.
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  prepared_go2_interface="$(
+    unset TFG_GO2_INTERFACE
+    set +u
+    # shellcheck disable=SC1090
+    source "$go2_lab_env"
+    printf '%s' "${TFG_GO2_INTERFACE:-}"
+  )"
+  if [[ -n "$prepared_go2_interface" && "$prepared_go2_interface" != *[[:space:]]* && "$prepared_go2_interface" != */* ]]; then
+    export TFG_GO2_INTERFACE="$prepared_go2_interface"
+  else
+    echo "[WARN] Perfil Go2 sin una interfaz valida: $go2_lab_env" >&2
+  fi
+fi
 # The validated promotion contract is authoritative for the local model. Load
 # it after user settings so stale values in .env cannot bypass its evidence.
 # shellcheck disable=SC1091
