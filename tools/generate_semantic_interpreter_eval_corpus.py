@@ -652,8 +652,8 @@ def _sft_row(
         "source_case_id": row["id"],
         "reference_variant": reference_variant,
     }
-    if "curriculum_source" in row:
-        metadata["curriculum_source"] = row["curriculum_source"]
+    if row["split"] == "train":
+        metadata["curriculum_source"] = row.get("curriculum_source", "evaluation")
     return {
         "messages": [
             *request["messages"],

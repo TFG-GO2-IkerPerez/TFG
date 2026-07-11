@@ -77,6 +77,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     assert len({row["metadata"]["id"] for row in train_rows}) == len(train_rows)
     assert all(row["metadata"]["reference_variant"] == "rules" for row in dev_rows)
     assert all("curriculum_source" not in row["metadata"] for row in dev_rows)
+    assert all("curriculum_source" in row["metadata"] for row in train_rows)
     assert not (
         {row["metadata"]["id"] for row in train_rows}
         & {row["id"] for row in eval_rows if row["split"] == "test"}
