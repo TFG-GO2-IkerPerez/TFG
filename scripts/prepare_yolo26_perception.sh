@@ -5,7 +5,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 venv_dir="${TFG_YOLO26_VENV:-$repo_root/.deps/perception-venv}"
 weights_dir="${TFG_YOLO26_WEIGHTS_DIR:-$repo_root/.deps/perception}"
 model="${TFG_YOLO26_MODEL:-yolo26n}"
-ultralytics_spec="${TFG_ULTRALYTICS_SPEC:-ultralytics}"
+ultralytics_spec="${TFG_ULTRALYTICS_SPEC:-ultralytics==8.4.92}"
 download_weights="yes"
 upgrade_deps="no"
 
@@ -23,7 +23,7 @@ Variables:
   TFG_YOLO26_VENV         Ruta del venv. Default: .deps/perception-venv
   TFG_YOLO26_WEIGHTS_DIR  Ruta pesos. Default: .deps/perception
   TFG_YOLO26_MODEL        Modelo. Default: yolo26n
-  TFG_ULTRALYTICS_SPEC    Spec pip explicito. Ej: ultralytics==X.Y.Z
+  TFG_ULTRALYTICS_SPEC    Spec pip explicito. Default: ultralytics==8.4.92
 EOF
 }
 
