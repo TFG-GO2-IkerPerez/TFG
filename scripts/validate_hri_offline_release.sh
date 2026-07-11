@@ -271,12 +271,16 @@ run_external_check "pytest_fast_offline" "$pytest_timeout_s" \
   "$python_bin" -m pytest -ra -vv --maxfail=1 --durations=20 "${pytest_targets[@]}"
 run_external_check "asr_readiness" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_asr_readiness.sh"
+run_external_check "semantic_interpreter_contract" "$external_step_timeout_s" \
+  "$repo_root/scripts/smoke_semantic_interpreter_contract.sh"
 run_external_check "semantic_local_model" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_semantic_local_model_config.sh"
 run_external_check "semantic_gemini_config" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_semantic_gemini_config.sh"
 run_external_check "gpu_watchdog" "$external_step_timeout_s" \
   "$repo_root/scripts/smoke_gpu_watchdog.sh"
+run_external_check "perception_inventory_endpoint" "$external_step_timeout_s" \
+  "$repo_root/scripts/smoke_perception_inventory.sh"
 run_external_check "perception_inventory_audit" "$external_step_timeout_s" \
   "$repo_root/scripts/audit_perception_inventory_contract.sh" \
     --generate-lab-discovery \
