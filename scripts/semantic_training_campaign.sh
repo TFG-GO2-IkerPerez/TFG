@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v4}"
-profile="${TFG_SEMANTIC_PROFILE:-all}"
+campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v5}"
+profile="${TFG_SEMANTIC_PROFILE:-final}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
 campaign_env="${state_dir}/campaign.env"
 console_log="${state_dir}/systemd-console.log"
@@ -11,7 +11,7 @@ manifest="${state_dir}/campaign_manifest.json"
 release_manifest="${state_dir}/release-controller.json"
 unit_template="${repo_root}/systemd/tfg-semantic-campaign@.service"
 release_unit_template="${repo_root}/systemd/tfg-semantic-release@.service"
-unit_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+unit_dir="/etc/systemd/system"
 installed_unit="${unit_dir}/tfg-semantic-campaign@.service"
 installed_release_unit="${unit_dir}/tfg-semantic-release@.service"
 unit="tfg-semantic-campaign@${campaign}.service"
@@ -22,16 +22,16 @@ if (($# > 0)); then
   shift
 fi
 
-require_systemd_user() {
-  if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
-    printf 'ERROR: a running systemd --user manager is required for persistent campaigns.\n' >&2
+require_systemd_system() {
+  if ! command -v systemctl >/dev/null 2>&1 || ! systemctl show-environment >/dev/null 2>&1; then
+    printf 'ERROR: the system systemd manager is required for persistent campaigns.\n' >&2
     exit 2
   fi
 }
 
 require_tooling() {
   local tool
-  for tool in install jq loginctl systemd-analyze; do
+  for tool in install jq sudo systemd-analyze; do
     if ! command -v "${tool}" >/dev/null 2>&1; then
       printf 'ERROR: required tool not found: %s\n' "${tool}" >&2
       exit 2
@@ -48,7 +48,7 @@ validate_campaign_name() {
 
 validate_profile() {
   case "${profile}" in
-    all|balanced|capacity|conservative) ;;
+    all|balanced|capacity|conservative|final) ;;
     *)
       printf 'ERROR: invalid semantic training profile: %s\n' "${profile}" >&2
       exit 2
@@ -77,25 +77,10 @@ campaign_is_complete() {
   [[ -f "${manifest}" ]] && [[ "$(jq -r '.status // empty' "${manifest}")" == "complete" ]]
 }
 
-ensure_linger() {
-  local user_name linger
-  user_name="$(id -un)"
-  linger="$(loginctl show-user "${user_name}" -p Linger --value 2>/dev/null || true)"
-  if [[ "${linger}" != "yes" ]]; then
-    loginctl enable-linger "${user_name}"
-  fi
-  linger="$(loginctl show-user "${user_name}" -p Linger --value 2>/dev/null || true)"
-  if [[ "${linger}" != "yes" ]]; then
-    printf 'ERROR: systemd linger is disabled; the job could stop after logout.\n' >&2
-    exit 2
-  fi
-}
-
 install_unit() {
-  require_systemd_user
+  require_systemd_system
   require_tooling
   local source target
-  mkdir -p "${unit_dir}"
   for source in "${unit_template}" "${release_unit_template}"; do
     if [[ ! -f "${source}" ]]; then
       printf 'ERROR: unit template not found: %s\n' "${source}" >&2
@@ -105,16 +90,15 @@ install_unit() {
   for source in "${unit_template}" "${release_unit_template}"; do
     target="${unit_dir}/$(basename "${source}")"
     if [[ ! -f "${target}" ]] || ! cmp -s "${source}" "${target}"; then
-      install -m 0644 "${source}" "${target}"
+      sudo install -o root -g root -m 0644 "${source}" "${target}"
     fi
   done
-  systemctl --user daemon-reload
-  ensure_linger
+  sudo systemctl daemon-reload
 }
 
 unit_main_pid() {
   local service="${1:-${unit}}"
-  systemctl --user show "${service}" -p MainPID --value 2>/dev/null || true
+  systemctl show "${service}" -p MainPID --value 2>/dev/null || true
 }
 
 print_manifest_status() {
@@ -179,15 +163,15 @@ case "${action}" in
     write_campaign_profile
     install_unit
     if campaign_is_complete; then
-      systemctl --user reset-failed "${release_unit}" 2>/dev/null || true
-      systemctl --user enable --now "${release_unit}"
+      sudo systemctl reset-failed "${release_unit}" 2>/dev/null || true
+      sudo systemctl enable --now "${release_unit}"
       printf 'Campaign already complete; retained training will not run again.\n'
       printf '[PASS] Persistent release controller started: %s\n' "${release_unit}"
       exit 0
     fi
     # A new instance is not loaded yet; resetting its failed state is optional.
-    systemctl --user reset-failed "${unit}" 2>/dev/null || true
-    systemctl --user enable --now "${unit}" "${release_unit}"
+    sudo systemctl reset-failed "${unit}" 2>/dev/null || true
+    sudo systemctl enable --now "${unit}" "${release_unit}"
     printf '[PASS] Persistent semantic campaign and release controller started.\n'
     printf 'Train:  %s\n' "${unit}"
     printf 'Release:%s\n' "${release_unit}"
@@ -197,10 +181,10 @@ case "${action}" in
     ;;
   status)
     validate_campaign_name
-    require_systemd_user
-    systemctl --user show "${unit}" \
+    require_systemd_system
+    systemctl show "${unit}" \
       -p Id -p LoadState -p ActiveState -p SubState -p MainPID -p NRestarts -p Result -p ControlGroup || true
-    systemctl --user show "${release_unit}" \
+    systemctl show "${release_unit}" \
       -p Id -p LoadState -p ActiveState -p SubState -p MainPID -p NRestarts -p Result -p ControlGroup || true
     print_manifest_status
     if [[ -f "${release_manifest}" ]]; then
@@ -220,21 +204,21 @@ case "${action}" in
     ;;
   stop)
     validate_campaign_name
-    require_systemd_user
-    systemctl --user stop "${release_unit}" "${unit}"
+    require_systemd_system
+    sudo systemctl stop "${release_unit}" "${unit}"
     printf 'Interrupt requested through systemd. Training remains resumable.\n'
     ;;
   verify)
     validate_campaign_name
     install_unit
-    systemd-analyze --user verify "${installed_unit}"
-    systemd-analyze --user verify "${installed_release_unit}"
+    systemd-analyze verify "${installed_unit}"
+    systemd-analyze verify "${installed_release_unit}"
     if campaign_is_complete; then
       printf '[PASS] Campaign is complete; service launch is intentionally inhibited.\n'
       exit 0
     fi
     for service in "${unit}" "${release_unit}"; do
-      if ! systemctl --user is-enabled "${service}" >/dev/null 2>&1; then
+      if ! systemctl is-enabled "${service}" >/dev/null 2>&1; then
         printf 'ERROR: service is not enabled for manager restart/boot: %s\n' "${service}" >&2
         exit 2
       fi
@@ -257,8 +241,8 @@ case "${action}" in
     ;;
   disable)
     validate_campaign_name
-    require_systemd_user
-    systemctl --user disable --now "${release_unit}" "${unit}"
+    require_systemd_system
+    sudo systemctl disable --now "${release_unit}" "${unit}"
     printf '[PASS] Disabled persistent semantic services for: %s\n' "${campaign}"
     ;;
   *)

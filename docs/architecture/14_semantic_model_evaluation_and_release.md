@@ -134,28 +134,31 @@ este contrato se conservan como evidencia, pero no son candidatos de release.
 La seleccion reproducible se ejecuta fuera de la sesion del agente:
 
 ```bash
-TFG_SEMANTIC_PROFILE=capacity ./scripts/semantic_training_campaign.sh start
+./scripts/semantic_training_campaign.sh start
 ./scripts/semantic_training_campaign.sh status
 ./scripts/semantic_training_campaign.sh checkpoints
 ```
 
-Dos unidades `systemd --user`, habilitadas con `linger`, mantienen entrenamiento
-y liberacion aunque se cierre Codex, la terminal o la sesion grafica. La v3
-comparo:
+Dos unidades `systemd` de sistema ejecutadas con `User=tfgold` mantienen
+entrenamiento y liberacion aunque se cierre Codex, la terminal o la sesion
+grafica. Estan ligadas a `multi-user.target`: no usan `linger` ni arrancan un
+gestor grafico de usuario. La v3 comparo:
 
 | Perfil | Rank | Learning rate | Epocas maximas | Finalidad |
 |---|---:|---:|---:|---|
 | `balanced` | 16 | 1e-4 | 3 | candidato principal |
 | `capacity` | 32 | 7.5e-5 | 4 | medir capacidad adicional |
 | `conservative` | 16 | 5e-5 | 4 | medir generalizacion estable |
+| `final` | 32 | 5e-5 | 3 | curriculo v5 y evaluacion por lotes |
 
-Todos usan la misma semilla, train/dev congelados, loss solo de respuesta,
-early stopping y Q4_K_M. Para v4, `TFG_SEMANTIC_PROFILE=capacity` evita repetir
-los perfiles descartados. El perfil queda guardado en `campaign.env`; cambiarlo
-durante una reanudacion se rechaza.
+Todos usan train/dev trazables, loss solo de respuesta, early stopping y
+Q4_K_M. El perfil `final` mantiene batch efectivo 8, reduce el contexto maximo
+a 1536 tokens tras auditar longitudes, evalua cuatro ejemplos por lote y usa
+dos workers. El perfil queda guardado en `campaign.env`; cambiarlo durante una
+reanudacion se rechaza.
 
 La campana escribe evidencia incremental bajo
-`var/semantic/campaigns/hri-qwen3-1.7b-v4/`. Un resultado `dev` valido puede
+`var/semantic/campaigns/hri-qwen3-1.7b-v5/`. Un resultado `dev` valido puede
 rechazar el candidato sin que la ejecucion sea defectuosa: significa que no
 alcanzo los gates. No se modifica `var/semantic/local_model.env` y no se consume
 el holdout en ese caso.

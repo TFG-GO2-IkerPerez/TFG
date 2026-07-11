@@ -1,17 +1,23 @@
 [Unit]
 Description=TFG resumable semantic-model campaign (%i)
+After=network-online.target
+Wants=network-online.target
 StartLimitIntervalSec=1h
 StartLimitBurst=3
 
 [Service]
 Type=exec
-WorkingDirectory=%h/TFG/TFG
+User=tfgold
+Group=tfgold
+WorkingDirectory=/home/tfgold/TFG/TFG
+Environment=HOME=/home/tfgold
+Environment=XDG_CACHE_HOME=/home/tfgold/.cache
 Environment=PYTHONUNBUFFERED=1
 Environment=TOKENIZERS_PARALLELISM=false
-EnvironmentFile=-%h/TFG/TFG/var/semantic/campaigns/%i/campaign.env
+EnvironmentFile=-/home/tfgold/TFG/TFG/var/semantic/campaigns/%i/campaign.env
 # A completed campaign is retained as evidence and must not consume GPU again.
-ExecCondition=/bin/bash -lc 'manifest="%h/TFG/TFG/var/semantic/campaigns/%i/campaign_manifest.json"; test ! -f "$manifest" || test "$(jq -r ".status // empty" "$manifest")" != complete'
-ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="%h/TFG/TFG/var/semantic/campaigns/%i"; profile="${TFG_SEMANTIC_PROFILE:-all}"; mkdir -p "$state_dir"; exec ./scripts/run_semantic_training_campaign.sh --campaign "%i" --profile "$profile" --execute --resume >> "$state_dir/systemd-console.log" 2>&1'
+ExecCondition=/bin/bash -lc 'manifest="/home/tfgold/TFG/TFG/var/semantic/campaigns/%i/campaign_manifest.json"; test ! -f "$manifest" || test "$(jq -r ".status // empty" "$manifest")" != complete'
+ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="/home/tfgold/TFG/TFG/var/semantic/campaigns/%i"; profile="${TFG_SEMANTIC_PROFILE:-final}"; mkdir -p "$state_dir"; exec ./scripts/run_semantic_training_campaign.sh --campaign "%i" --profile "$profile" --execute --resume >> "$state_dir/systemd-console.log" 2>&1'
 Restart=on-failure
 RestartSec=20s
 # Validation and operator-interrupt exits are deterministic, not transient.
@@ -19,6 +25,15 @@ RestartPreventExitStatus=2 130
 KillSignal=SIGINT
 TimeoutStopSec=150s
 KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

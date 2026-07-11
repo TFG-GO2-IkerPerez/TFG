@@ -34,12 +34,12 @@ Usar estos como comandos estables:
   contrato bajo `var/semantic/candidates/`; la activacion queda reservada a
   `promote_semantic_model.sh` tras aprobar el holdout.
 - `run_semantic_training_campaign.sh`: planifica o ejecuta una campana QLoRA
-  reproducible sobre `train/dev`, con tres perfiles, checkpoints y registro de
+  reproducible sobre `train/dev`, con perfiles versionados, checkpoints y registro de
   candidatos. Nunca consume el holdout ni activa el runtime.
-- `semantic_training_campaign.sh`: supervisor `systemd --user` para iniciar,
+- `semantic_training_campaign.sh`: supervisor `systemd` de sistema para iniciar,
   observar, interrumpir y reanudar la campana y su liberacion sin depender de
-  Codex, una terminal o la sesion grafica. Activa `linger`, usa checkpoints y
-  no relanza una campana que ya haya terminado.
+  Codex, una terminal o la sesion grafica. Ejecuta como `tfgold`, no usa
+  `linger`, conserva checkpoints y no relanza una campana terminada.
 - `tools/run_semantic_release_controller.py`: espera la matriz `dev`, bloquea
   si no existe un ganador, consume el holdout completo una sola vez y promociona
   exclusivamente el artefacto que supera procedencia, seguridad, exactitud,
@@ -121,8 +121,8 @@ Para preparar y validar un candidato semantico local:
 Para ejecutar la seleccion larga de forma desacoplada:
 
 ```bash
-# Instala la unidad persistente e inicia solo el perfil capacity de v4.
-TFG_SEMANTIC_PROFILE=capacity ./scripts/semantic_training_campaign.sh start
+# Instala las unidades persistentes e inicia el perfil final de v5.
+./scripts/semantic_training_campaign.sh start
 
 # Observacion y verificacion de que no depende de una terminal.
 ./scripts/semantic_training_campaign.sh status
@@ -138,8 +138,10 @@ El perfil queda fijado en el `campaign.env` de la instancia. El supervisor
 siempre usa `--resume`: un perfil terminado se reutiliza y uno
 interrumpido solo continua si checkpoint, corpus, commit e hiperparametros
 coinciden con su contrato original. `stop` envia una interrupcion limpia por
-`systemd`; `verify` confirma `linger`, habilitacion y que ambos cgroups no
-pertenecen a una terminal. La matriz de seleccion usa dos repeticiones de
+`systemd`; `verify` confirma la habilitacion en `multi-user.target` y que ambos
+cgroups no pertenecen a una terminal. No se habilita `linger`, por lo que el
+servicio no crea una sesion grafica de usuario durante el arranque. La matriz
+de seleccion usa dos repeticiones de
 `dev`. Solo si un candidato pasa todos sus gates, el controlador ejecuta una
 vez el `test` completo con tres repeticiones. Git sucio, deriva de fuentes,
 repeticion parcial o fallo de seguridad detienen la promocion.

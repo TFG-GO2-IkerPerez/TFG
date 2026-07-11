@@ -132,7 +132,7 @@ def test_execute_plan_requires_resume_for_existing_uncheckpointed_output(
         _assert_plan_can_execute(plan)
 
 
-def test_persistent_supervisor_pins_a_configurable_profile_and_resume() -> None:
+def test_persistent_supervisor_uses_system_service_without_user_linger() -> None:
     source = (
         Path(__file__).resolve().parents[1]
         / "scripts"
@@ -144,18 +144,28 @@ def test_persistent_supervisor_pins_a_configurable_profile_and_resume() -> None:
         / "tfg-semantic-campaign@.service"
     ).read_text(encoding="utf-8")
 
-    assert 'profile="${TFG_SEMANTIC_PROFILE:-all}"' in unit
+    release_unit = (
+        Path(__file__).resolve().parents[1]
+        / "systemd"
+        / "tfg-semantic-release@.service"
+    ).read_text(encoding="utf-8")
+
+    assert 'profile="${TFG_SEMANTIC_PROFILE:-final}"' in unit
     assert '--profile "$profile"' in unit
-    assert "EnvironmentFile=-%h/TFG/TFG/var/semantic/campaigns/%i/campaign.env" in unit
+    assert (
+        "EnvironmentFile=-/home/tfgold/TFG/TFG/var/semantic/campaigns/"
+        "%i/campaign.env"
+    ) in unit
     assert "--execute" in unit
     assert "--resume" in unit
     assert "--allow-holdout" not in source
-    assert "systemctl --user" in source
-    assert "enable-linger" in source
-    assert 'reset-failed "${unit}" 2>/dev/null || true' in source
+    assert "systemctl --user" not in source
+    assert "enable-linger" not in source
+    assert "loginctl" not in source
+    assert 'sudo systemctl reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
     assert "checkpoints)" in source
-    assert 'profile="${TFG_SEMANTIC_PROFILE:-all}"' in source
+    assert 'profile="${TFG_SEMANTIC_PROFILE:-final}"' in source
     assert "campaign profile is immutable after creation" in source
     assert "best_eval_loss" in source
     assert "trainer_state.json" in source
@@ -166,6 +176,10 @@ def test_persistent_supervisor_pins_a_configurable_profile_and_resume() -> None:
     assert "TimeoutStopSec=150s" in unit
     assert "--execute --resume" in unit
     assert "app-org.gnome.Terminal" not in unit
+    assert "User=tfgold" in unit
+    assert "User=tfgold" in release_unit
+    assert "WantedBy=multi-user.target" in unit
+    assert "WantedBy=multi-user.target" in release_unit
 
 
 def test_campaign_orchestrates_training_registration_and_dev_without_holdout(
