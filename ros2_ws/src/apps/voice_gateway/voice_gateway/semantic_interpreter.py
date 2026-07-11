@@ -1222,7 +1222,6 @@ class SemanticInterpreter:
                 "go_to_pose",
                 "return_home",
                 "go_to_charging_station",
-                "emergency_abort_to_safe_zone",
             },
             "risk_level": risk_level,
             "confidence": self._confidence_for(action, candidate_status),
@@ -2365,7 +2364,6 @@ def normalize_cloud_candidate(
             "go_to_pose",
             "return_home",
             "go_to_charging_station",
-            "emergency_abort_to_safe_zone",
         },
         "risk_level": SemanticInterpreter._risk_level(requested_action, ambiguity),
         "confidence": confidence,
@@ -2882,6 +2880,11 @@ def build_reparse_hint(
         if candidate_status == "proposed"
         else None
     )
+    if requested_action == "go_to_pose" and parser_action == candidate_action:
+        # The closed parser has already resolved this known place. Preserve a
+        # canonical command only for optional-model recovery, not for a second
+        # parse of an already accepted rules candidate.
+        canonical_text = None
     if candidate_status != "proposed":
         reason = "needs_clarification"
     elif parser_action != candidate_action:

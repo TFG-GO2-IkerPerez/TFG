@@ -1,5 +1,5 @@
 {
-  "version": "2026.07.semantic-eval-families-es-v1",
+  "version": "2026.07.semantic-eval-families-es-v2",
   "seed": 20260710,
   "surface_variants": {
     "clean": "{text}",

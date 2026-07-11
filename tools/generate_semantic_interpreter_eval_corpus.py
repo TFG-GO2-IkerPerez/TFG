@@ -44,7 +44,7 @@ from voice_gateway.semantic_interpreter import (  # noqa: E402
     select_relevant_semantic_context,
 )
 
-CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v2"
+CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v3"
 DEFAULT_SPEC = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_eval_families_es.json"
 )
@@ -103,7 +103,6 @@ CONFIRMATION_ACTIONS = {
     "go_to_pose",
     "return_home",
     "go_to_charging_station",
-    "emergency_abort_to_safe_zone",
 }
 
 

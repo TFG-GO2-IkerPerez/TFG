@@ -42,7 +42,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(tmp_path: Path) ->
     first = _generate(first_root)
     second = _generate(second_root)
 
-    assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v2"
+    assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v3"
     assert first["audit"]["cases"] >= 2000
     assert first["audit"]["families"] >= 70
     assert first["audit"]["graph_classes_covered"] == 18

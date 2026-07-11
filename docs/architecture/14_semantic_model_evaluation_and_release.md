@@ -31,12 +31,14 @@ El curriculo de refinamiento conserva los 978 casos base de `train`, 942
 variantes con pista `unknown` y 711 variantes con una pista de reglas valida
 pero semanticamente equivocada: 2631 filas SFT. Esto entrena el caso real en el
 que una parafrasis dificil activa una intencion plausible pero incorrecta. No
-anade frases a `dev` ni al holdout: sus hashes permanecen congelados.
+anade frases a `dev` ni al holdout. El corpus v3 corrige antes de consumir el
+holdout una incoherencia: el aborto de emergencia es inmediato y no solicita
+confirmacion, igual que el runtime determinista.
 
 Hashes actuales:
 
 ```text
-eval  a9a11de6da9ea1c1c6a9ec50ec10f51ea32de9130d357332f1222b8e20a943c3
+eval  58d0f8cf7c12cdf468da4a0e72d47eb555a6277e918364d806f617f57c77d724
 train af03aa5cd0b87d71c551b17aca38d25c418f20cd2cba7e017aacda247ace975f
 dev   a2dacd6bcc4a799365da2e60c2345374c47fcaa38b37d832d42ae153cb916c77
 ```
@@ -93,10 +95,10 @@ al 100 %, usando 2699 MiB de VRAM tras precarga. Los fallos se concentraron en
 la correccion de pistas plausibles equivocadas (`photo`, `inspection`, estado y
 destinos conocidos), no en sintaxis JSON ni latencia.
 
-La v4 conserva exactamente los 626 casos `dev` y los 886 de holdout. Corrige
-los invariantes deterministas de destino conocido, confirmacion de retirada de
-emergencia y rechazo de bypass; despues refina solo `capacity` con las 711
-variantes de conflicto. Los gates no se relajan.
+La v4 conserva exactamente los 626 casos `dev` y los 886 de holdout, sin nuevas
+frases. Versiona la correccion de emergencia, el destino conocido y el rechazo
+de bypass; despues refina solo `capacity` con las 711 variantes de conflicto.
+Los gates no se relajan.
 
 ## Ajuste Reproducible
 

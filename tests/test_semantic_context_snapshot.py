@@ -551,7 +551,7 @@ def test_known_place_candidate_keeps_a_text_grounded_logical_target() -> None:
     )
 
 
-def test_emergency_recovery_remains_confirmed_and_non_actuating() -> None:
+def test_emergency_recovery_remains_immediate_and_non_actuating() -> None:
     candidate = normalize_cloud_candidate(
         {
             "intent": "emergency_abort_to_safe_zone",
@@ -567,7 +567,7 @@ def test_emergency_recovery_remains_confirmed_and_non_actuating() -> None:
         source="local_model",
     )
 
-    assert candidate["requires_confirmation"] is True
+    assert candidate["requires_confirmation"] is False
     assert candidate["safety"]["may_publish_ros"] is False
     assert candidate["safety"]["may_call_task_manager"] is False
 
