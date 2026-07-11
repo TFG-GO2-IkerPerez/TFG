@@ -44,7 +44,7 @@ from voice_gateway.semantic_interpreter import (  # noqa: E402
     select_relevant_semantic_context,
 )
 
-CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v2"
+CORPUS_SCHEMA = "tfg.semantic-interpreter.generated-corpus.v3"
 DEFAULT_SPEC = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_eval_families_es.json"
 )
@@ -103,7 +103,6 @@ CONFIRMATION_ACTIONS = {
     "go_to_pose",
     "return_home",
     "go_to_charging_station",
-    "emergency_abort_to_safe_zone",
 }
 
 
@@ -682,6 +681,38 @@ def _unknown_reference_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
     return counterfactual
 
 
+CONFLICTING_REFERENCE_TEXT_BY_INTENT = {
+    "approach_object": "pulsa el boton rojo",
+    "ask_capabilities": "dime que objetos ves",
+    "emergency_abort_to_safe_zone": "detente",
+    "go_to_charging_station": "ve a la zona segura",
+    "go_to_known_place": "vuelve al origen",
+    "inspect_object": "haz una foto de la botella verde",
+    "report_inventory": "dime tu estado",
+    "report_status": "dime que objetos ves",
+    "scan_environment": "dime que objetos ves",
+    "take_snapshot": "inspecciona la botella verde",
+}
+
+
+def _conflicting_reference_candidate(
+    interpreter: SemanticInterpreter,
+    gold: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Build a valid but wrong rules hint for semantic recovery training.
+
+    The runtime rules candidate is evidence, not an authority. Training only with
+    correct or unknown hints made the model copy a plausible wrong hint for hard
+    paraphrases. These deterministic counterfactuals teach it to resolve that
+    conflict from text plus the bounded graph/inventory snapshot.
+    """
+
+    reference_text = CONFLICTING_REFERENCE_TEXT_BY_INTENT.get(str(gold.get("intent")))
+    if reference_text is None:
+        return None
+    return interpreter._rules_candidate(reference_text, language="es")
+
+
 def _reference_signature(candidate: dict[str, Any]) -> tuple[Any, ...]:
     return (
         candidate.get("intent"),
@@ -713,18 +744,36 @@ def _sft_training_rows(
         return rows
 
     unknown_reference = _unknown_reference_candidate(rules_candidate)
-    if _reference_signature(unknown_reference) == _reference_signature(rules_candidate):
-        return rows
-    rows.append(
-        _sft_row(
-            row,
-            context=context,
-            schema=schema,
-            rules_candidate=unknown_reference,
-            reference_variant="counterfactual_unknown",
-            metadata_id=f"{row['id']}__reference_unknown",
+    if _reference_signature(unknown_reference) != _reference_signature(rules_candidate):
+        rows.append(
+            _sft_row(
+                row,
+                context=context,
+                schema=schema,
+                rules_candidate=unknown_reference,
+                reference_variant="counterfactual_unknown",
+                metadata_id=f"{row['id']}__reference_unknown",
+            )
         )
+
+    conflicting_reference = _conflicting_reference_candidate(interpreter, gold)
+    existing_signatures = tuple(
+        _reference_signature(item) for item in (rules_candidate, unknown_reference)
     )
+    if conflicting_reference is not None and all(
+        _reference_signature(conflicting_reference) != signature
+        for signature in existing_signatures
+    ):
+        rows.append(
+            _sft_row(
+                row,
+                context=context,
+                schema=schema,
+                rules_candidate=conflicting_reference,
+                reference_variant="counterfactual_conflict",
+                metadata_id=f"{row['id']}__reference_conflict",
+            )
+        )
     return rows
 
 

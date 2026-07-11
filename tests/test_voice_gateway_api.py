@@ -32,6 +32,17 @@ def build_test_client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(settings))
 
 
+def test_semantic_interpreter_default_timeout_matches_operator_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS", raising=False
+    )
+
+    assert get_settings().semantic_interpreter_timeout_seconds == 3.0
+    assert SemanticInterpreter().timeout_seconds == 3.0
+
+
 def _localized_dialogue_inventory() -> dict[str, object]:
     return {
         "scenario": "lab_discovery",

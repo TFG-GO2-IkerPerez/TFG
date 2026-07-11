@@ -8,9 +8,10 @@ Type=exec
 WorkingDirectory=%h/TFG/TFG
 Environment=PYTHONUNBUFFERED=1
 Environment=TOKENIZERS_PARALLELISM=false
+EnvironmentFile=-%h/TFG/TFG/var/semantic/campaigns/%i/campaign.env
 # A completed campaign is retained as evidence and must not consume GPU again.
 ExecCondition=/bin/bash -lc 'manifest="%h/TFG/TFG/var/semantic/campaigns/%i/campaign_manifest.json"; test ! -f "$manifest" || test "$(jq -r ".status // empty" "$manifest")" != complete'
-ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="%h/TFG/TFG/var/semantic/campaigns/%i"; mkdir -p "$state_dir"; exec ./scripts/run_semantic_training_campaign.sh --campaign "%i" --profile all --execute --resume >> "$state_dir/systemd-console.log" 2>&1'
+ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="%h/TFG/TFG/var/semantic/campaigns/%i"; profile="${TFG_SEMANTIC_PROFILE:-all}"; mkdir -p "$state_dir"; exec ./scripts/run_semantic_training_campaign.sh --campaign "%i" --profile "$profile" --execute --resume >> "$state_dir/systemd-console.log" 2>&1'
 Restart=on-failure
 RestartSec=20s
 # Validation and operator-interrupt exits are deterministic, not transient.

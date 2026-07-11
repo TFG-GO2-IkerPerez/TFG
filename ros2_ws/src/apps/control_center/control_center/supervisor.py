@@ -2683,6 +2683,18 @@ class ControlCenterSupervisor:
             "may_call_task_manager": False,
             "backend_contract": {},
             "fallback": probe.get("error"),
+            "local_model": {
+                "provider": "local_http",
+                "configured": False,
+                "endpoint_configured": False,
+                "endpoint_is_loopback": False,
+                "model": None,
+                "format": None,
+                "keep_alive": None,
+                "attempted": False,
+                "first_before_cloud": True,
+                "timeout_seconds": None,
+            },
             "cloud": {
                 "provider": "gemini",
                 "configured": False,
@@ -2716,6 +2728,9 @@ class ControlCenterSupervisor:
         cloud = provider.get("cloud")
         if not isinstance(cloud, dict):
             cloud = payload["cloud"]
+        local_model = provider.get("local_model")
+        if not isinstance(local_model, dict):
+            local_model = payload["local_model"]
         payload.update(
             {
                 "runtime_status": data.get("runtime_status", "unknown"),
@@ -2734,6 +2749,22 @@ class ControlCenterSupervisor:
                 "may_call_task_manager": bool(provider.get("may_call_task_manager")),
                 "backend_contract": backend_contract,
                 "fallback": provider.get("fallback"),
+                "local_model": {
+                    "provider": str(local_model.get("provider") or "local_http"),
+                    "configured": bool(local_model.get("configured")),
+                    "endpoint_configured": bool(local_model.get("endpoint_configured")),
+                    "endpoint_is_loopback": bool(
+                        local_model.get("endpoint_is_loopback")
+                    ),
+                    "model": local_model.get("model"),
+                    "format": local_model.get("format"),
+                    "keep_alive": local_model.get("keep_alive"),
+                    "attempted": bool(local_model.get("attempted")),
+                    "first_before_cloud": bool(
+                        local_model.get("first_before_cloud", True)
+                    ),
+                    "timeout_seconds": local_model.get("timeout_seconds"),
+                },
                 "cloud": {
                     "provider": str(cloud.get("provider") or "gemini"),
                     "configured": bool(cloud.get("configured")),

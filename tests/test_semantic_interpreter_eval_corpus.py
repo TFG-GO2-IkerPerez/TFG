@@ -42,7 +42,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(tmp_path: Path) ->
     first = _generate(first_root)
     second = _generate(second_root)
 
-    assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v2"
+    assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v3"
     assert first["audit"]["cases"] >= 2000
     assert first["audit"]["families"] >= 70
     assert first["audit"]["graph_classes_covered"] == 18
@@ -81,10 +81,9 @@ def test_sft_train_teaches_recovery_from_an_unknown_rules_hint(tmp_path: Path) -
 
     assert len(train_rows) > base_train_cases
     assert len(recovery_rows) >= 500
-    assert manifest["artifacts"]["sft_train_reference_variants"] == {
-        "counterfactual_unknown": len(recovery_rows),
-        "rules": base_train_cases,
-    }
+    reference_variants = manifest["artifacts"]["sft_train_reference_variants"]
+    assert reference_variants["counterfactual_unknown"] == len(recovery_rows)
+    assert reference_variants["rules"] == base_train_cases
     for row in recovery_rows:
         metadata = row["metadata"]
         assert metadata["id"].endswith("__reference_unknown")
@@ -101,6 +100,41 @@ def test_sft_train_teaches_recovery_from_an_unknown_rules_hint(tmp_path: Path) -
         assert reference["requested_action"] == "none"
         assert gold["intent"] != "unknown"
         assert gold["requested_action"] != "none"
+
+
+def test_sft_train_teaches_recovery_from_a_plausible_wrong_rules_hint(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "corpus"
+    manifest = _generate(root)
+    conflict_rows = [
+        row
+        for row in _jsonl(root / "sft_train.jsonl")
+        if row["metadata"]["reference_variant"] == "counterfactual_conflict"
+    ]
+
+    assert len(conflict_rows) >= 500
+    assert manifest["artifacts"]["sft_train_reference_variants"][
+        "counterfactual_conflict"
+    ] == len(conflict_rows)
+    for row in conflict_rows:
+        metadata = row["metadata"]
+        assert metadata["id"].endswith("__reference_conflict")
+        prompt = row["messages"][1]["content"]
+        reference = json.loads(
+            prompt.split(
+                "Candidato local de referencia, solo como fallback conservador:\n",
+                1,
+            )[1].split("\nRegla final:", 1)[0]
+        )
+        gold = json.loads(row["messages"][2]["content"])
+        assert (
+            reference["intent"],
+            reference["requested_action"],
+        ) != (
+            gold["intent"],
+            gold["requested_action"],
+        )
 
 
 def test_capability_context_never_turns_para_preposition_into_stop(

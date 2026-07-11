@@ -2,8 +2,10 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v3}"
+campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v4}"
+profile="${TFG_SEMANTIC_PROFILE:-all}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
+campaign_env="${state_dir}/campaign.env"
 console_log="${state_dir}/systemd-console.log"
 manifest="${state_dir}/campaign_manifest.json"
 release_manifest="${state_dir}/release-controller.json"
@@ -42,6 +44,33 @@ validate_campaign_name() {
     printf 'ERROR: invalid campaign name for a systemd instance: %s\n' "${campaign}" >&2
     exit 2
   fi
+}
+
+validate_profile() {
+  case "${profile}" in
+    all|balanced|capacity|conservative) ;;
+    *)
+      printf 'ERROR: invalid semantic training profile: %s\n' "${profile}" >&2
+      exit 2
+      ;;
+  esac
+}
+
+write_campaign_profile() {
+  local expected temporary
+  expected="TFG_SEMANTIC_PROFILE=${profile}"
+  mkdir -p "${state_dir}"
+  if [[ -f "${campaign_env}" ]]; then
+    if [[ "$(tr -d '\r\n' <"${campaign_env}")" != "${expected}" ]]; then
+      printf 'ERROR: campaign profile is immutable after creation: %s\n' "${campaign_env}" >&2
+      exit 2
+    fi
+    return
+  fi
+  temporary="${campaign_env}.tmp.$$"
+  printf '%s\n' "${expected}" >"${temporary}"
+  chmod 0600 "${temporary}"
+  mv "${temporary}" "${campaign_env}"
 }
 
 campaign_is_complete() {
@@ -98,9 +127,56 @@ print_manifest_status() {
   fi
 }
 
+print_checkpoint_status() {
+  if [[ ! -f "${manifest}" ]]; then
+    printf 'ERROR: campaign manifest not found: %s\n' "${manifest}" >&2
+    exit 2
+  fi
+  command -v jq >/dev/null 2>&1 || {
+    printf 'ERROR: required tool not found: jq\n' >&2
+    exit 2
+  }
+
+  while IFS=$'\t' read -r profile status output; do
+    local_state=""
+    latest_step=-1
+    if [[ -d "${output}/checkpoints" ]]; then
+      shopt -s nullglob
+      for candidate in "${output}/checkpoints"/checkpoint-*/trainer_state.json; do
+        candidate_step="$(jq -r '.global_step // -1' "${candidate}" 2>/dev/null || printf '%s' -1)"
+        if [[ "${candidate_step}" =~ ^[0-9]+$ ]] && (( candidate_step > latest_step )); then
+          latest_step="${candidate_step}"
+          local_state="${candidate}"
+        fi
+      done
+      shopt -u nullglob
+    fi
+
+    if [[ -n "${local_state}" ]]; then
+      jq -c \
+        --arg profile "${profile}" \
+        --arg status "${status}" \
+        --arg trainer_state "${local_state}" \
+        '{profile:$profile,status:$status,global_step:(.global_step // 0),epoch:(.epoch // 0),best_eval_loss:(.best_metric // null),best_model_checkpoint:(.best_model_checkpoint // null),trainer_state:$trainer_state}' \
+        "${local_state}"
+    else
+      jq -cn \
+        --arg profile "${profile}" \
+        --arg status "${status}" \
+        '{profile:$profile,status:$status,global_step:0,epoch:0,best_eval_loss:null,best_model_checkpoint:null,trainer_state:null}'
+    fi
+  done < <(
+    jq -r \
+      '.profiles | to_entries[] | [.key, (.value.status // "pending"), (.value.output // "")] | @tsv' \
+      "${manifest}"
+  )
+}
+
 case "${action}" in
   start)
     validate_campaign_name
+    validate_profile
+    write_campaign_profile
     install_unit
     if campaign_is_complete; then
       systemctl --user reset-failed "${release_unit}" 2>/dev/null || true
@@ -116,6 +192,7 @@ case "${action}" in
     printf 'Train:  %s\n' "${unit}"
     printf 'Release:%s\n' "${release_unit}"
     printf 'Status: %s status\n' "$0"
+    printf 'Steps:  %s checkpoints\n' "$0"
     printf 'Logs:   %s logs\n' "$0"
     ;;
   status)
@@ -129,6 +206,10 @@ case "${action}" in
     if [[ -f "${release_manifest}" ]]; then
       jq '{campaign,status,ok,updated_at,error,selected_model,runtime_activated}' "${release_manifest}"
     fi
+    ;;
+  checkpoints)
+    validate_campaign_name
+    print_checkpoint_status
     ;;
   logs)
     if [[ ! -f "${console_log}" ]]; then
@@ -181,7 +262,7 @@ case "${action}" in
     printf '[PASS] Disabled persistent semantic services for: %s\n' "${campaign}"
     ;;
   *)
-    printf 'Usage: %s {start|status|logs|stop|verify|disable}\n' "$0" >&2
+    printf 'Usage: %s {start|status|checkpoints|logs|stop|verify|disable}\n' "$0" >&2
     exit 2
     ;;
 esac

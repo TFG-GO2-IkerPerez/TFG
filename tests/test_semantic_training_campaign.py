@@ -122,7 +122,7 @@ def test_execute_plan_requires_resume_for_existing_uncheckpointed_output(
         _assert_plan_can_execute(plan)
 
 
-def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
+def test_persistent_supervisor_pins_a_configurable_profile_and_resume() -> None:
     source = (
         Path(__file__).resolve().parents[1]
         / "scripts"
@@ -134,7 +134,9 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
         / "tfg-semantic-campaign@.service"
     ).read_text(encoding="utf-8")
 
-    assert "--profile all" in unit
+    assert 'profile="${TFG_SEMANTIC_PROFILE:-all}"' in unit
+    assert '--profile "$profile"' in unit
+    assert "EnvironmentFile=-%h/TFG/TFG/var/semantic/campaigns/%i/campaign.env" in unit
     assert "--execute" in unit
     assert "--resume" in unit
     assert "--allow-holdout" not in source
@@ -142,6 +144,11 @@ def test_persistent_supervisor_defaults_to_all_profiles_and_resume() -> None:
     assert "enable-linger" in source
     assert 'reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
+    assert "checkpoints)" in source
+    assert 'profile="${TFG_SEMANTIC_PROFILE:-all}"' in source
+    assert "campaign profile is immutable after creation" in source
+    assert "best_eval_loss" in source
+    assert "trainer_state.json" in source
     assert "Restart=on-failure" in unit
     assert "RestartPreventExitStatus=2 130" in unit
     assert "KillMode=control-group" in unit
@@ -161,6 +168,17 @@ def test_campaign_orchestrates_training_registration_and_dev_without_holdout(
         repetitions=2,
     )
     plan = build_plan(args)
+    campaign_inputs = tmp_path / "campaign-inputs"
+    campaign_inputs.mkdir()
+    eval_dataset = campaign_inputs / "eval.jsonl"
+    contexts = campaign_inputs / "contexts.json"
+    corpus_manifest = campaign_inputs / "manifest.json"
+    eval_dataset.write_text('{"id":"dev-case"}\n', encoding="utf-8")
+    contexts.write_text('{"default":{}}\n', encoding="utf-8")
+    corpus_manifest.write_text('{"schema":"test"}\n', encoding="utf-8")
+    monkeypatch.setattr(campaign_module, "EVAL_DATASET", eval_dataset)
+    monkeypatch.setattr(campaign_module, "CONTEXTS", contexts)
+    monkeypatch.setattr(campaign_module, "CORPUS_MANIFEST", corpus_manifest)
     monkeypatch.setattr(
         campaign_module, "_git_snapshot", lambda: {"commit": "abc", "dirty": False}
     )

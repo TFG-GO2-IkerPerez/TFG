@@ -121,16 +121,21 @@ Para preparar y validar un candidato semantico local:
 Para ejecutar la seleccion larga de forma desacoplada:
 
 ```bash
-# Instala la unidad persistente e inicia balanced + capacity + conservative.
-./scripts/semantic_training_campaign.sh start
+# Instala la unidad persistente e inicia solo el perfil capacity de v4.
+TFG_SEMANTIC_PROFILE=capacity ./scripts/semantic_training_campaign.sh start
 
 # Observacion y verificacion de que no depende de una terminal.
 ./scripts/semantic_training_campaign.sh status
+./scripts/semantic_training_campaign.sh checkpoints
 ./scripts/semantic_training_campaign.sh verify
 ./scripts/semantic_training_campaign.sh logs
+
+# Vista continua de perfil/paso/perdida y uso GPU (salir con Ctrl+C).
+watch -n 5 -d './scripts/semantic_training_campaign.sh checkpoints; nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,noheader'
 ```
 
-El supervisor siempre usa `--resume`: un perfil terminado se reutiliza y uno
+El perfil queda fijado en el `campaign.env` de la instancia. El supervisor
+siempre usa `--resume`: un perfil terminado se reutiliza y uno
 interrumpido solo continua si checkpoint, corpus, commit e hiperparametros
 coinciden con su contrato original. `stop` envia una interrupcion limpia por
 `systemd`; `verify` confirma `linger`, habilitacion y que ambos cgroups no
@@ -153,6 +158,10 @@ despues de un holdout completo aprobado, escribe
 `var/semantic/local_model.env`. Hasta entonces el runtime conserva el backend
 previamente aceptado o cae a reglas. Los estados quedan en
 `var/semantic/campaigns/<campana>/release-controller.json`.
+Al arrancar, `source_prepared_semantic_env.sh` comprueba ademas que el informe
+de promocion coincide con el modelo, el endpoint y los hashes de matriz,
+entrenamiento, registro y corpus. Un fichero activo legado o manipulado se
+ignora y no provoca la precarga de Ollama.
 
 Para preparar voz local real sin descargas durante la demo:
 
@@ -228,8 +237,8 @@ varios modelos sin coste durante la peticion:
 
 ```bash
 VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVERY_MIN_CONFIDENCE=0.80
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-2.5-flash-lite
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-2.5-flash-lite,gemini-2.5-flash
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL=gemini-3.1-flash-lite
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS=gemini-3.1-flash-lite,gemini-3.5-flash,gemini-2.5-flash-lite,gemini-2.5-flash
 ```
 
 Si se quiere reservar Gemini para fallback final por limites bajos de RPM, se

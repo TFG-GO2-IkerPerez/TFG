@@ -1594,12 +1594,29 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                     "may_publish_ros": False,
                     "may_call_task_manager": False,
                     "fallback": "Gemini temporarily unavailable",
+                    "local_model": {
+                        "provider": "local_http",
+                        "configured": True,
+                        "endpoint_configured": True,
+                        "endpoint_is_loopback": True,
+                        "model": "tfg-semantic-qwen3",
+                        "format": "ollama_chat",
+                        "keep_alive": "30m",
+                        "attempted": True,
+                        "first_before_cloud": True,
+                        "timeout_seconds": 2.0,
+                    },
                     "cloud": {
                         "provider": "gemini",
                         "configured": True,
                         "api_key_configured": True,
-                        "model": "gemini-2.5-flash-lite",
-                        "models": ["gemini-2.5-flash-lite", "gemini-2.5-flash"],
+                        "model": "gemini-3.1-flash-lite",
+                        "models": [
+                            "gemini-3.1-flash-lite",
+                            "gemini-3.5-flash",
+                            "gemini-2.5-flash-lite",
+                            "gemini-2.5-flash",
+                        ],
                         "timeout_seconds": 6.0,
                         "attempted": False,
                         "request_in_flight": True,
@@ -1607,7 +1624,7 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                         "backoff_remaining_seconds": 29.7,
                         "backoff_reason": "unavailable",
                         "backoff_models": {
-                            "gemini-2.5-flash-lite": {
+                            "gemini-3.1-flash-lite": {
                                 "remaining_seconds": 29.7,
                                 "reason": "unavailable",
                             }
@@ -1616,7 +1633,7 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                         "cooldown_active": True,
                         "cooldown_remaining_seconds": 7.5,
                         "cooldown_models": {
-                            "gemini-2.5-flash-lite": {
+                            "gemini-3.1-flash-lite": {
                                 "remaining_seconds": 7.5,
                                 "reason": "rate_limit_guard",
                             }
@@ -1631,8 +1648,25 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     status = supervisor.semantic_interpreter_status()
 
     assert status["active_backend"] == "rules_fallback"
+    assert status["local_model"] == {
+        "provider": "local_http",
+        "configured": True,
+        "endpoint_configured": True,
+        "endpoint_is_loopback": True,
+        "model": "tfg-semantic-qwen3",
+        "format": "ollama_chat",
+        "keep_alive": "30m",
+        "attempted": True,
+        "first_before_cloud": True,
+        "timeout_seconds": 2.0,
+    }
     assert status["cloud"]["api_key_configured"] is True
-    assert status["cloud"]["models"] == ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    assert status["cloud"]["models"] == [
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+    ]
     assert status["cloud"]["request_in_flight"] is True
     assert status["cloud"]["min_interval_seconds"] == 12.0
     assert status["cloud"]["cooldown_active"] is True
@@ -1640,7 +1674,7 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     assert status["cloud"]["backoff_active"] is True
     assert status["cloud"]["backoff_reason"] == "unavailable"
     assert (
-        status["cloud"]["backoff_models"]["gemini-2.5-flash-lite"]["reason"]
+        status["cloud"]["backoff_models"]["gemini-3.1-flash-lite"]["reason"]
         == "unavailable"
     )
 
