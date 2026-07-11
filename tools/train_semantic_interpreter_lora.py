@@ -537,6 +537,7 @@ def train(args: argparse.Namespace, preflight_report: dict[str, Any]) -> dict[st
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     os.environ.setdefault("WANDB_DISABLED", "true")
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
     compile_cache = REPO_ROOT / "var" / "semantic" / "unsloth_compiled_cache"
     compile_cache.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("UNSLOTH_COMPILE_LOCATION", str(compile_cache))
