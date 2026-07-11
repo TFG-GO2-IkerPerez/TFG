@@ -52,9 +52,14 @@ def test_go2_voice_precreates_writable_compose_bind_mounts() -> None:
     content = _read("scripts/run_go2_lab_safe_voice.sh")
     compose_position = content.index("docker compose")
 
-    for directory in ("var/tts", "var/voice_nav2_demo"):
+    for directory in (
+        "var/tts",
+        "var/voice_nav2_demo",
+        ".deps/asr",
+        ".deps/piper",
+    ):
         position = content.index(f'"$repo_root/{directory}"')
-        assert "mkdir -p" in content[position - 180 : position]
+        assert "mkdir -p" in content[position - 260 : position]
         assert position < compose_position
 
 

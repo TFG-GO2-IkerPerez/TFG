@@ -146,7 +146,9 @@ mkdir -p \
   "$model_cache_dir" \
   "$repo_root/var/go2_lab_safe" \
   "$repo_root/var/tts" \
-  "$repo_root/var/voice_nav2_demo"
+  "$repo_root/var/voice_nav2_demo" \
+  "$repo_root/.deps/asr" \
+  "$repo_root/.deps/piper"
 printf '%s\n' "$log_dir" >"$latest_file"
 touch "$log_dir/pids.env"
 
