@@ -94,6 +94,14 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'scope": "ubuntu_native_simulation_no_physical_robot"' in content
 
 
+def test_release_gate_heartbeat_does_not_delay_fast_steps() -> None:
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert 'sleep "$heartbeat_s"' not in content
+    assert "next_heartbeat=$((SECONDS + heartbeat_s))" in content
+    assert "sleep 1" in content
+
+
 def test_local_voice_roundtrip_is_non_actuating_and_uses_real_audio() -> None:
     script = REPO_ROOT / "scripts/smoke_voice_local_roundtrip.sh"
     content = script.read_text(encoding="utf-8")

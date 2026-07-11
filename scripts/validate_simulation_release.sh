@@ -317,19 +317,21 @@ run_step() {
   local name="$1"
   local timeout_s="$2"
   shift 2
-  local started duration_s rc runner_pid last_line
+  local started duration_s rc runner_pid last_line next_heartbeat
   local log_path="$output_dir/logs/${name}.log"
   started="$(date +%s)"
   log "INICIO: $name (timeout=${timeout_s}s)"
   set +e
   timeout --foreground --signal=TERM --kill-after=20s "$timeout_s" "$@" >"$log_path" 2>&1 &
   runner_pid=$!
+  next_heartbeat=$((SECONDS + heartbeat_s))
   while kill -0 "$runner_pid" >/dev/null 2>&1; do
-    sleep "$heartbeat_s"
-    if kill -0 "$runner_pid" >/dev/null 2>&1; then
+    sleep 1
+    if kill -0 "$runner_pid" >/dev/null 2>&1 && (( SECONDS >= next_heartbeat )); then
       last_line="$(tail -n 1 "$log_path" 2>/dev/null || true)"
       log "PROGRESO: $name sigue activo ($(( $(date +%s) - started ))s)"
       [[ -z "$last_line" ]] || printf '  ultimo: %s\n' "$last_line"
+      next_heartbeat=$((SECONDS + heartbeat_s))
     fi
   done
   wait "$runner_pid"
