@@ -87,11 +87,21 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'docker compose -f "$repo_root/compose/compose.yaml" ps' in content
     assert "gpu-reset" not in content
     assert 'run_zero_residual_check "initial_zero_residuals" "false"' in content
+    assert content.index('runtime_touched="true"') > content.index(
+        'run_zero_residual_check "initial_zero_residuals" "false"'
+    )
+    assert content.index('runtime_touched="true"') < content.index(
+        'run_step "git_diff_check"'
+    )
     assert 'export TFG_TARGET_MODE="SIMULATION"' in content
     assert 'export TFG_GO2_REAL_MOTION_ENABLE="0"' in content
     assert "final_residual_processes_after_force.log" in content
     assert 'run_zero_residual_check "final_zero_residuals"' in content
     assert 'scope": "ubuntu_native_simulation_no_physical_robot"' in content
+    assert 'pgrep -af "$runtime_process_pattern"' in content
+    assert 'pkill -TERM -f "$runtime_process_pattern"' in content
+    assert "bt_navigator" in content
+    assert "controller_server" in content
 
 
 def test_release_gate_heartbeat_does_not_delay_fast_steps() -> None:

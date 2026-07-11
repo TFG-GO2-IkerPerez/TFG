@@ -136,6 +136,7 @@ overall_status="PASS"
 finalized="false"
 cleanup_recorded="false"
 runtime_touched="false"
+runtime_process_pattern='gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|turtlebot_hri_adapter|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager'
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -153,7 +154,7 @@ record_check() {
 }
 
 residual_processes() {
-  pgrep -af 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|turtlebot_hri_adapter|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager' || true
+  pgrep -af "$runtime_process_pattern" || true
 }
 
 residual_ports() {
@@ -180,7 +181,7 @@ stop_owned_runtime() {
 
 force_cleanup_after_failure() {
   [[ "$runtime_touched" == "true" ]] || return 0
-  pkill -TERM -f 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|turtlebot_hri_adapter' 2>/dev/null || true
+  pkill -TERM -f "$runtime_process_pattern" 2>/dev/null || true
 }
 
 check_zero_residuals() {
@@ -398,7 +399,7 @@ fi
 
 if [[ -f "$HOME/.config/tfg/ros_lab.env" ]]; then
   set -a
-  # shellcheck disable=SC1090
+  # shellcheck disable=SC1091
   source "$HOME/.config/tfg/ros_lab.env"
   set +a
 fi
@@ -424,6 +425,9 @@ if [[ "$include_graphical" == "true" ]]; then
 fi
 
 run_zero_residual_check "initial_zero_residuals" "false"
+# From this point onward the release gate owns every stack process created in
+# the clean environment, including one left behind by a failing test or smoke.
+runtime_touched="true"
 run_step "git_diff_check" 120 git diff --check
 run_step "audit_docs_links" 300 "$repo_root/scripts/audit_docs_links.sh"
 run_step "audit_public_repo" 300 "$repo_root/scripts/audit_public_repo.sh"
@@ -439,7 +443,6 @@ run_step "doctor_ubuntu_robotics_tools" 300 "$repo_root/scripts/doctor_ubuntu_ro
 run_step "pytest_full" "$pytest_timeout_s" "$python_bin" -m pytest -q --maxfail=1 --durations=25
 run_step "validate_hri_offline_release" "$step_timeout_s" "$repo_root/scripts/validate_hri_offline_release.sh"
 run_step "smoke_voice_local_roundtrip" 900 "$repo_root/scripts/smoke_voice_local_roundtrip.sh"
-runtime_touched="true"
 run_step "smoke_semantic_local_model_live" 900 \
   "$repo_root/scripts/smoke_semantic_local_model_live.sh"
 run_step "smoke_tfg_control_center" "$step_timeout_s" "$repo_root/scripts/smoke_tfg_control_center.sh"
