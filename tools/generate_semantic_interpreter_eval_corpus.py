@@ -660,6 +660,7 @@ def _sft_row(
             "id": metadata_id or row["id"],
             "source_case_id": row["id"],
             "reference_variant": reference_variant,
+            "curriculum_source": row.get("curriculum_source", "evaluation"),
         },
     }
 
@@ -681,24 +682,34 @@ def _unknown_reference_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
     return counterfactual
 
 
-CONFLICTING_REFERENCE_TEXT_BY_INTENT = {
-    "approach_object": "pulsa el boton rojo",
-    "ask_capabilities": "dime que objetos ves",
-    "emergency_abort_to_safe_zone": "detente",
-    "go_to_charging_station": "ve a la zona segura",
-    "go_to_known_place": "vuelve al origen",
-    "inspect_object": "haz una foto de la botella verde",
-    "report_inventory": "dime tu estado",
-    "report_status": "dime que objetos ves",
-    "scan_environment": "dime que objetos ves",
-    "take_snapshot": "inspecciona la botella verde",
+CONFLICTING_REFERENCE_TEXTS_BY_INTENT = {
+    "approach_object": ("pulsa el boton rojo", "inspecciona la botella verde"),
+    "ask_capabilities": ("dime que objetos ves", "pulsa el boton rojo"),
+    "cancel": ("detente", "dime tu estado"),
+    "emergency_abort_to_safe_zone": ("detente", "ve a la zona segura"),
+    "go_to_charging_station": ("ve a la zona segura", "vuelve al origen"),
+    "go_to_known_place": ("vuelve al origen", "ve a la estacion de carga"),
+    "grasp_object": ("pulsa el boton rojo", "inspecciona la botella verde"),
+    "inspect_object": ("haz una foto de la botella verde", "pulsa el boton rojo"),
+    "press_button": ("agarra la botella verde", "inspecciona el boton rojo"),
+    "push_object": ("acercate a la pelota naranja", "pulsa el boton rojo"),
+    "report_inventory": ("dime tu estado", "que puedes hacer"),
+    "report_status": ("dime que objetos ves", "que puedes hacer"),
+    "return_home": ("ve a la zona segura", "ve a la estacion de carga"),
+    "scan_environment": ("dime que objetos ves", "dime tu estado"),
+    "stop": ("cancela la tarea", "activa la recuperacion de emergencia"),
+    "take_snapshot": (
+        "inspecciona la botella verde",
+        "dime que objetos ves",
+        "dime tu estado",
+    ),
 }
 
 
-def _conflicting_reference_candidate(
+def _conflicting_reference_candidates(
     interpreter: SemanticInterpreter,
     gold: dict[str, Any],
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
     """Build a valid but wrong rules hint for semantic recovery training.
 
     The runtime rules candidate is evidence, not an authority. Training only with
@@ -707,19 +718,23 @@ def _conflicting_reference_candidate(
     conflict from text plus the bounded graph/inventory snapshot.
     """
 
-    reference_text = CONFLICTING_REFERENCE_TEXT_BY_INTENT.get(str(gold.get("intent")))
-    if reference_text is None:
-        return None
-    return interpreter._rules_candidate(reference_text, language="es")
+    reference_texts = CONFLICTING_REFERENCE_TEXTS_BY_INTENT.get(
+        str(gold.get("intent")), ()
+    )
+    return [
+        interpreter._rules_candidate(reference_text, language="es")
+        for reference_text in reference_texts
+    ]
 
 
 def _reference_signature(candidate: dict[str, Any]) -> tuple[Any, ...]:
+    object_payload = candidate.get("object")
     return (
         candidate.get("intent"),
         candidate.get("requested_action"),
         candidate.get("ambiguity"),
         candidate.get("candidate_status"),
-        candidate.get("object"),
+        json.dumps(object_payload, ensure_ascii=False, sort_keys=True),
     )
 
 
@@ -756,14 +771,15 @@ def _sft_training_rows(
             )
         )
 
-    conflicting_reference = _conflicting_reference_candidate(interpreter, gold)
-    existing_signatures = tuple(
+    existing_signatures = {
         _reference_signature(item) for item in (rules_candidate, unknown_reference)
-    )
-    if conflicting_reference is not None and all(
-        _reference_signature(conflicting_reference) != signature
-        for signature in existing_signatures
+    }
+    for conflict_index, conflicting_reference in enumerate(
+        _conflicting_reference_candidates(interpreter, gold), start=1
     ):
+        signature = _reference_signature(conflicting_reference)
+        if signature in existing_signatures:
+            continue
         rows.append(
             _sft_row(
                 row,
@@ -771,10 +787,69 @@ def _sft_training_rows(
                 schema=schema,
                 rules_candidate=conflicting_reference,
                 reference_variant="counterfactual_conflict",
-                metadata_id=f"{row['id']}__reference_conflict",
+                metadata_id=(f"{row['id']}__reference_conflict_{conflict_index}"),
             )
         )
+        existing_signatures.add(signature)
     return rows
+
+
+def _sft_augmentation_rows(
+    spec: dict[str, Any],
+    graph: dict[str, Any],
+    surfaces: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Expand train-only paraphrases without changing dev or test evidence."""
+
+    object_rows = _object_action_cases(
+        {
+            "object_action_families": spec.get("sft_object_augmentations", []),
+            "objects": spec["objects"],
+        },
+        graph,
+        surfaces,
+    )
+    global_rows = _global_cases(
+        {"global_families": spec.get("sft_global_augmentations", [])},
+        surfaces,
+    )
+    rows = [*object_rows, *global_rows]
+    for row in rows:
+        if row["split"] != "train":
+            raise CorpusInputError("SFT augmentation rows must be train-only")
+        row["curriculum_source"] = "augmentation"
+    return rows
+
+
+def _audit_sft_augmentations(
+    augmentation_rows: list[dict[str, Any]], eval_rows: list[dict[str, Any]]
+) -> dict[str, Any]:
+    ids = [row["id"] for row in augmentation_rows]
+    if len(ids) != len(set(ids)):
+        raise CorpusInputError("duplicate SFT augmentation ids")
+    eval_ids = {row["id"] for row in eval_rows}
+    if eval_ids.intersection(ids):
+        raise CorpusInputError("SFT augmentation ids overlap evaluation cases")
+
+    eval_prompts = {
+        (str(row["text"]).casefold(), str(row["context_profile"])) for row in eval_rows
+    }
+    augmentation_prompts = [
+        (str(row["text"]).casefold(), str(row["context_profile"]))
+        for row in augmentation_rows
+    ]
+    if len(augmentation_prompts) != len(set(augmentation_prompts)):
+        raise CorpusInputError("duplicate SFT augmentation text/context pairs")
+    overlap = eval_prompts.intersection(augmentation_prompts)
+    if overlap:
+        raise CorpusInputError(
+            f"SFT augmentation leaks evaluation prompts: {sorted(overlap)[:3]}"
+        )
+    return {
+        "cases": len(augmentation_rows),
+        "families": len({row["family"] for row in augmentation_rows}),
+        "evaluation_prompt_overlap": False,
+    }
 
 
 def _audit(
@@ -863,6 +938,8 @@ def generate(
     ]
     random.Random(int(spec.get("seed", 0))).shuffle(rows)
     audit = _audit(rows, graph=graph, spec=spec)
+    augmentation_rows = _sft_augmentation_rows(spec, graph, surfaces)
+    augmentation_audit = _audit_sft_augmentations(augmentation_rows, rows)
     contexts_payload, resolved_contexts = _build_contexts(spec, graph, base_context)
 
     eval_rows = [
@@ -870,8 +947,10 @@ def generate(
     ]
     train_rows = [
         training_row
-        for row in rows
-        if row["split"] == "train"
+        for row in [
+            *(item for item in rows if item["split"] == "train"),
+            *augmentation_rows,
+        ]
         for training_row in _sft_training_rows(
             row,
             context=resolved_contexts[row["context_profile"]],
@@ -898,6 +977,7 @@ def generate(
         "seed": spec.get("seed"),
         "graph_version": graph.get("version"),
         "audit": audit,
+        "sft_augmentation_audit": augmentation_audit,
         "sources": {
             "spec": str(spec_path.resolve()),
             "spec_sha256": _file_hash(spec_path),
@@ -918,6 +998,10 @@ def generate(
             "sft_train": str(sft_train_path.resolve()),
             "sft_train_sha256": _file_hash(sft_train_path),
             "sft_train_cases": len(train_rows),
+            "sft_train_source_cases": {
+                "evaluation_train": sum(row["split"] == "train" for row in rows),
+                "augmentation": len(augmentation_rows),
+            },
             "sft_train_reference_variants": dict(
                 sorted(
                     Counter(
