@@ -13,6 +13,9 @@ command_name="${1:-help}"
 if [[ $# -gt 0 ]]; then
   shift
 fi
+if [[ "$command_name" == "-h" || "$command_name" == "--help" ]]; then
+  command_name="help"
+fi
 
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 backend="${VOICE_GATEWAY_DEMO_BACKEND:-whisper}"
