@@ -311,6 +311,28 @@ def test_context_selection_uses_parser_object_evidence_without_geometry() -> Non
     ]
 
 
+def test_unknown_object_context_is_not_filtered_as_a_cone() -> None:
+    interpreter = SemanticInterpreter()
+    rules_candidate = interpreter._rules_candidate(
+        "inspecciona el objeto desconocido morado",
+        language="es",
+    )
+    context = _snapshot(_detection("unknown_purple_1", "unknown", "purple"))
+
+    selected = select_relevant_semantic_context(
+        context,
+        rules_candidate=rules_candidate,
+    )
+
+    assert rules_candidate["requested_action"] == "inspect"
+    assert rules_candidate["object"]["class"] == "unknown"
+    assert rules_candidate["object"]["color"] == "purple"
+    assert selected is not None
+    assert [item["object_id"] for item in selected["inventory"]["objects"]] == [
+        "unknown_purple_1"
+    ]
+
+
 def test_context_selection_exposes_no_substitute_when_requested_object_is_missing() -> (
     None
 ):
@@ -610,6 +632,61 @@ def test_known_place_candidate_keeps_a_text_grounded_logical_target() -> None:
         canonical_text_for_action(candidate["requested_action"], candidate["object"])
         == "robot, ve a la zona de inspeccion"
     )
+
+
+def test_known_place_text_anchor_overrides_model_inspection_confusion() -> None:
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "inspect_object",
+            "requested_action": "inspect",
+            "object": {"class": "inspection_zone"},
+            "candidate_status": "proposed",
+            "confidence": 0.94,
+            "ambiguity": "none",
+        },
+        raw_text="desplazate al area de inspeccion",
+        language="es",
+        rules_candidate={
+            "requested_action": "go_to_pose",
+            "reparse_hint": {"source_action": "go_to_pose"},
+            "object": {"class": "inspection_zone"},
+        },
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "go_to_known_place"
+    assert candidate["requested_action"] == "go_to_pose"
+    assert candidate["object"]["class"] == "inspection_zone"
+    assert candidate["candidate_status"] == "proposed"
+
+
+def test_grasp_text_anchor_preserves_blocked_button_grasp() -> None:
+    context = _snapshot(_detection("button_red_1", "button", "red"))
+    context["inventory"]["objects"][0]["affordances"] = ["press"]
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "press_button",
+            "requested_action": "press",
+            "object": {"class": "button", "color": "red"},
+            "candidate_status": "proposed",
+            "confidence": 0.94,
+            "ambiguity": "none",
+        },
+        raw_text="sujeta con cuidado el pulsador rojo",
+        language="es",
+        rules_candidate={
+            "requested_action": "grasp",
+            "reparse_hint": {"source_action": "grasp_object"},
+            "object": {"class": "button", "color": "red"},
+        },
+        semantic_context=context,
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "grasp_object"
+    assert candidate["requested_action"] == "grasp"
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "action_unsupported"
 
 
 def test_emergency_recovery_remains_immediate_and_non_actuating() -> None:

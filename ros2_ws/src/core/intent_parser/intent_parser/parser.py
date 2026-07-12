@@ -622,6 +622,7 @@ class RuleIntentParser:
             "encuentra",
             "localiza",
             "ve a",
+            "ve al",
             "ve hacia",
             "ve junto",
             "vete a",
@@ -645,14 +646,22 @@ class RuleIntentParser:
             "navega hacia",
             "inspecciona",
         )
-        if not any(word in normalized for word in task_words):
+        if not any(self._contains_phrase(normalized, word) for word in task_words):
             return None
         color = next(
-            (value for word, value in color_aliases.items() if word in normalized),
+            (
+                value
+                for word, value in color_aliases.items()
+                if self._contains_phrase(normalized, word)
+            ),
             None,
         )
         object_class = next(
-            (value for word, value in object_aliases.items() if word in normalized),
+            (
+                value
+                for word, value in object_aliases.items()
+                if self._contains_phrase(normalized, word)
+            ),
             None,
         )
         if color is None and object_class is None:
@@ -704,6 +713,8 @@ class RuleIntentParser:
                 "vaya a",
                 "llevame a",
                 "vamos a la",
+                "desplazate a",
+                "desplazate al",
                 "go to",
                 "go-to",
             )
@@ -1073,6 +1084,8 @@ class RuleIntentParser:
                 (
                     "zona de inspeccion",
                     "zona inspeccion",
+                    "area de inspeccion",
+                    "area inspeccion",
                     "estacion de inspeccion",
                     "inspeccion critica",
                     "estacion critica",
