@@ -13,8 +13,10 @@ from intent_parser import CommandAction, HighLevelCommand, RuleIntentParser
 from safety_supervisor import SafetyDecision
 from std_msgs.msg import String
 
+from .live_motion_safety import LiveMotionSafetyState
 from .manager import CommandOutcome, TaskManager
 from .ros_adapter import build_outcome_message, dump_execution, dump_parameters
+from .runtime import UnitreeRealRuntime
 
 try:
     import rclpy
@@ -23,7 +25,10 @@ try:
         HighLevelCommand as HighLevelCommandMsg,
     )
     from go2_d1_interfaces.srv import SubmitHighLevelCommand
+    from nav_msgs.msg import Odometry
     from rclpy.node import Node
+    from sensor_msgs.msg import LaserScan
+    from std_msgs.msg import Float32
 except ImportError as exc:  # pragma: no cover - exercised only in ROS-capable envs
     rclpy = None
     Node = object  # type: ignore[assignment]
@@ -360,10 +365,39 @@ class VoiceOrchestratorNode(
         self.declare_parameter("service_name", "/hri/submit_high_level_command")
         self.declare_parameter("perception_inventory_topic", PERCEPTION_INVENTORY_TOPIC)
         self.declare_parameter("scan_review_topic", SCAN_REVIEW_TOPIC)
+        self.declare_parameter("scan_topic", "/scan")
+        self.declare_parameter("odom_topic", "/odom")
+        self.declare_parameter("health_topic", "/tfg/go2/health")
+        self.declare_parameter("motion_mode_topic", "/tfg/go2/motion_mode")
+        self.declare_parameter(
+            "localization_quality_topic", "/tfg/go2/localization_quality"
+        )
+        self.declare_parameter("safety_ack_topic", "/tfg/go2/safety_ack")
 
         self.parser = RuleIntentParser()
         log_path = Path(self.get_parameter("command_log_path").value)
-        self.task_manager = TaskManager(log_path=log_path)
+        target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+        self.target_mode = target_mode
+        self.live_motion_safety = (
+            LiveMotionSafetyState(
+                odom_max_age_s=float(os.getenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5"))
+            )
+            if target_mode.startswith("HARDWARE")
+            else None
+        )
+        hardware_runtime = (
+            UnitreeRealRuntime(
+                odom_freshness_provider=self.live_motion_safety.odom_age_s,
+                odom_pose_provider=self.live_motion_safety.pose,
+                motion_safety_gate=self.live_motion_safety.gate,
+            )
+            if self.live_motion_safety is not None
+            else None
+        )
+        self.task_manager = TaskManager(
+            log_path=log_path,
+            hardware_runtime=hardware_runtime,
+        )
 
         command_topic = self.get_parameter("command_topic").value
         result_topic = self.get_parameter("result_topic").value
@@ -373,7 +407,6 @@ class VoiceOrchestratorNode(
             "perception_inventory_topic"
         ).value
         scan_review_topic = self.get_parameter("scan_review_topic").value
-        target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
         default_inventory_max_age_s = (
             5.0 if target_mode.startswith("HARDWARE") else 300.0
         )
@@ -383,7 +416,6 @@ class VoiceOrchestratorNode(
                 str(default_inventory_max_age_s),
             )
         )
-        self.target_mode = target_mode
         self._perception_lock = threading.RLock()
         self._perception_inventory: dict[str, object] | None = None
         self._perception_received_monotonic: float | None = None
@@ -411,6 +443,48 @@ class VoiceOrchestratorNode(
             self._handle_scan_review,
             10,
         )
+        self.live_safety_subscriptions: list[object] = []
+        if self.live_motion_safety is not None:
+            self.live_safety_subscriptions.extend(
+                [
+                    self.create_subscription(
+                        LaserScan,
+                        self.get_parameter("scan_topic").value,
+                        self._handle_safety_scan,
+                        10,
+                    ),
+                    self.create_subscription(
+                        Odometry,
+                        self.get_parameter("odom_topic").value,
+                        self._handle_safety_odom,
+                        10,
+                    ),
+                    self.create_subscription(
+                        String,
+                        self.get_parameter("health_topic").value,
+                        self._handle_safety_health,
+                        10,
+                    ),
+                    self.create_subscription(
+                        String,
+                        self.get_parameter("motion_mode_topic").value,
+                        self._handle_motion_mode,
+                        10,
+                    ),
+                    self.create_subscription(
+                        Float32,
+                        self.get_parameter("localization_quality_topic").value,
+                        self._handle_localization_quality,
+                        10,
+                    ),
+                    self.create_subscription(
+                        String,
+                        self.get_parameter("safety_ack_topic").value,
+                        self._handle_safety_ack,
+                        10,
+                    ),
+                ]
+            )
         self.service = self.create_service(
             SubmitHighLevelCommand,
             service_name,
@@ -545,6 +619,84 @@ class VoiceOrchestratorNode(
                 "must_rescan": not (coverage and accepted),
                 "inventory_updated_at": inventory_updated_at,
             }
+
+    def _handle_safety_scan(self, message: LaserScan) -> None:
+        if self.live_motion_safety is None:
+            return
+        self.live_motion_safety.update_scan(
+            message.ranges,
+            angle_min=float(message.angle_min),
+            angle_increment=float(message.angle_increment),
+            range_min=float(message.range_min),
+            range_max=float(message.range_max),
+        )
+
+    def _handle_safety_odom(self, message: Odometry) -> None:
+        if self.live_motion_safety is None:
+            return
+        position = message.pose.pose.position
+        self.live_motion_safety.update_odom(
+            x_m=float(position.x),
+            y_m=float(position.y),
+        )
+
+    def _handle_safety_health(self, message: String) -> None:
+        if self.live_motion_safety is None:
+            return
+        try:
+            payload = json.loads(message.data)
+            if not isinstance(payload, dict):
+                raise ValueError("health no es un objeto")
+        except (json.JSONDecodeError, ValueError) as exc:
+            self.get_logger().warning(f"Estado Go2 invalido: {exc}")
+            return
+        battery = _float_or_none(payload.get("battery_soc"))
+        if battery is not None and battery > 1.0:
+            battery /= 100.0
+        temperature = _float_or_none(payload.get("motor_temp_c"))
+        temperatures = payload.get("motor_temperatures_c")
+        if temperature is None and isinstance(temperatures, list):
+            parsed = [_float_or_none(value) for value in temperatures]
+            valid = [value for value in parsed if value is not None]
+            temperature = max(valid) if valid else None
+        self.live_motion_safety.update_health(
+            battery_soc=battery,
+            motor_temp_c=temperature,
+            fault=bool(payload.get("fault", False)),
+        )
+
+    def _handle_motion_mode(self, message: String) -> None:
+        if self.live_motion_safety is None:
+            return
+        mode = message.data
+        try:
+            payload = json.loads(message.data)
+            if isinstance(payload, dict):
+                mode = str(payload.get("mode") or "")
+        except json.JSONDecodeError:
+            pass
+        self.live_motion_safety.update_motion_mode(mode)
+
+    def _handle_localization_quality(self, message: Float32) -> None:
+        if self.live_motion_safety is not None:
+            self.live_motion_safety.update_localization_quality(float(message.data))
+
+    def _handle_safety_ack(self, message: String) -> None:
+        if self.live_motion_safety is None:
+            return
+        try:
+            payload = json.loads(message.data)
+            if not isinstance(payload, dict):
+                raise ValueError("ack no es un objeto")
+        except (json.JSONDecodeError, ValueError) as exc:
+            self.get_logger().warning(f"Reconocimiento de seguridad invalido: {exc}")
+            return
+        result = self.live_motion_safety.acknowledge(
+            link=payload.get("link") is True,
+            obstacle=payload.get("obstacle") is True,
+            health=payload.get("health") is True,
+        )
+        self.get_logger().info(f"Reconocimiento de seguridad: {result}")
 
     def _resolve_command_target(
         self,
