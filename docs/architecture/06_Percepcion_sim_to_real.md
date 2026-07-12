@@ -268,6 +268,13 @@ ubica la observacion. Ninguna de estas fuentes reemplaza a las demas.
 
 ## 10. Flujo de promocion sim-to-real
 
+Antes de capturar datos, la unidad persistente
+`tfg-yolo26-runtime-validation.service` valida que el baseline fijado puede
+ejecutarse en CPU y CUDA, mide latencia/VRAM y pasa los contratos de inventario
+y fusion. Su estado `baseline_ready_awaiting_real_dataset` es un gate de
+infraestructura, no un modelo aceptado: no sustituye ninguna fase de datos ni
+habilita objetivos navegables.
+
 1. Validar en `lab_discovery` el schema, las ambiguedades y el flujo HRI sin
    confundir verdad simulada con percepcion real.
 2. Capturar, etiquetar, auditar y congelar el dataset propio.
