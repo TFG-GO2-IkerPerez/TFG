@@ -59,7 +59,10 @@ from pathlib import Path
 import ctranslate2
 
 from intent_parser import RuleIntentParser
-from intent_parser.speech_aid import interpret as speech_aid_interpret
+from intent_parser.speech_aid import (
+    interpret as speech_aid_interpret,
+    normalize_transcript,
+)
 from voice_gateway.asr import FasterWhisperTranscriber, transcriber_status
 from voice_gateway.config import get_settings
 from voice_gateway.tts import TTSService
@@ -239,14 +242,20 @@ for (
     actual_action = command.action.value
     actual_target = command.target.value
     language = str(transcription.language or "").lower()
-    words = normalized_words(transcript)
+    words = normalized_words(normalize_transcript(transcript))
     keyword_checks = [
         any(any(word.startswith(prefix) for word in words) for prefix in alternatives)
         for alternatives in keyword_groups
     ]
+    expected_object_class = "ball" if expected_action == "find_visual_target" else None
+    actual_object_class = command.parameters.get("object_class")
     passed = (
         actual_action == expected_action
         and actual_target == expected_target
+        and (
+            expected_object_class is None
+            or actual_object_class == expected_object_class
+        )
         and language.startswith("es")
         and all(keyword_checks)
     )
@@ -258,6 +267,8 @@ for (
             "actual_action": actual_action,
             "expected_target": expected_target,
             "actual_target": actual_target,
+            "expected_object_class": expected_object_class,
+            "actual_object_class": actual_object_class,
             "language": language,
             "required_keyword_groups": keyword_groups,
             "keyword_checks": keyword_checks,

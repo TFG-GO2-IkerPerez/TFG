@@ -989,6 +989,9 @@ class RuleIntentParser:
         "hey",
         "ey",
     )
+    _ASR_TOKEN_CORRECTIONS = {
+        "velota": "pelota",
+    }
 
     def _strip_fillers(self, normalized: str) -> str:
         stripped = normalized
@@ -1011,8 +1014,11 @@ class RuleIntentParser:
         without_punctuation = re.sub(
             r"(?<!\d)[,.]|[,.](?!\d)", " ", without_punctuation
         )
-        collapsed = re.sub(r"\s+", " ", without_punctuation)
-        return self._strip_fillers(collapsed)
+        collapsed = re.sub(r"\s+", " ", without_punctuation).strip()
+        corrected = " ".join(
+            self._ASR_TOKEN_CORRECTIONS.get(token, token) for token in collapsed.split()
+        )
+        return self._strip_fillers(corrected)
 
     def _extract_distance(self, normalized: str) -> float:
         if "medio metro" in normalized:

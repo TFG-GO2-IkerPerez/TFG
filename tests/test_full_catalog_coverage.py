@@ -26,6 +26,7 @@ def _p(text: str):
     "phrase, target, x, y",
     [
         ("acercate a la pelota naranja", "orange_ball", -2.05, 1.95),
+        ("acercate a la velota naranja", "orange_ball", -2.05, 1.95),
         ("ve a la pelota naranja", "orange_ball", -2.05, 1.95),
         ("busca la pelota naranja", "orange_ball", -2.05, 1.95),
         ("dirigete a la botella verde", "green_bottle", -3.05, 0.55),

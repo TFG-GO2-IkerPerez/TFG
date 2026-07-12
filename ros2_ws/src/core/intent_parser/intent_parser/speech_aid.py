@@ -82,6 +82,7 @@ COMMON_MISHEARS: dict[str, str] = {
     "jirate": "girate",
     "voton": "boton",
     "pelot": "pelota",
+    "velota": "pelota",
     "vea": "ve a",
     "be a": "ve a",
     "ber a": "ve a",

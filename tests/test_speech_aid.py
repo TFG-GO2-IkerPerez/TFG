@@ -36,6 +36,7 @@ def test_normalize_strips_fillers_and_accents() -> None:
 def test_normalize_fixes_common_mishears() -> None:
     assert normalize_transcript("aborda a zona segura") == "aborta a zona segura"
     assert normalize_transcript("be a la zona segura") == "ve a la zona segura"
+    assert normalize_transcript("acercate a la velota") == "acercate a la pelota"
 
 
 def test_clear_commands_execute() -> None:
