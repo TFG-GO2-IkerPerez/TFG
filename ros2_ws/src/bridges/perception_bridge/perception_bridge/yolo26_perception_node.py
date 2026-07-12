@@ -19,7 +19,11 @@ from .contracts import (
 from .health import build_health_snapshot, health_to_json
 from .image_conversion import color_image_to_bgr, depth_image_to_meters
 from .inventory import build_2d_inventory
-from .lidar_fusion import LaserScanView, associate_bbox_with_scan
+from .lidar_fusion import (
+    LaserScanView,
+    associate_bbox_with_scan,
+    sensor_timestamps_synchronized,
+)
 from .localization import (
     build_approach_goal,
     median_depth_in_bbox,
@@ -121,6 +125,16 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self.lidar_max_scan_age_s = float(
             self.get_parameter("lidar.max_scan_age_s").value
         )
+        self.lidar_max_image_scan_delta_s = float(
+            self.get_parameter("lidar.max_image_scan_delta_s").value
+        )
+        if (
+            not math.isfinite(self.lidar_max_scan_age_s)
+            or self.lidar_max_scan_age_s <= 0.0
+            or not math.isfinite(self.lidar_max_image_scan_delta_s)
+            or self.lidar_max_image_scan_delta_s < 0.0
+        ):
+            raise ValueError("Los umbrales temporales LiDAR no son validos.")
         self.lidar_min_window_rad = math.radians(
             float(self.get_parameter("lidar.min_window_deg").value)
         )
@@ -143,6 +157,9 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self.latest_depth_time_s: float | None = None
         self.latest_scan: LaserScanView | None = None
         self.latest_scan_time_s: float | None = None
+        self.latest_scan_stamp: Time | None = None
+        self.latest_scan_stamp_s: float | None = None
+        self.last_image_stamp_s: float | None = None
         self.intrinsics: CameraIntrinsics | None = None
         self.last_frame_time_s: float | None = None
         self.frame_times: deque[float] = deque(maxlen=max(5, int(max_fps * 2)))
@@ -220,6 +237,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             "lidar.calibration_validated": False,
             "lidar.camera_to_scan_yaw_deg": 0.0,
             "lidar.max_scan_age_s": 0.5,
+            "lidar.max_image_scan_delta_s": 0.2,
             "lidar.min_window_deg": 1.0,
             "lidar.max_window_deg": 6.0,
             "lidar.min_samples": 3,
@@ -289,6 +307,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
     def _on_scan(self, msg: Any) -> None:
         frame_id = self.lidar_frame_override or str(msg.header.frame_id)
         try:
+            scan_stamp = Time.from_msg(msg.header.stamp)
             self.latest_scan = LaserScanView(
                 ranges_m=tuple(float(value) for value in msg.ranges),
                 angle_min_rad=float(msg.angle_min),
@@ -298,27 +317,52 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 frame_id=frame_id,
             )
             self.latest_scan_time_s = self._now_s()
+            self.latest_scan_stamp = scan_stamp
+            self.latest_scan_stamp_s = scan_stamp.nanoseconds / 1e9
         except (AttributeError, TypeError, ValueError) as exc:
             self.latest_scan = None
             self.latest_scan_time_s = None
+            self.latest_scan_stamp = None
+            self.latest_scan_stamp_s = None
             self.last_error = f"lidar invalido: {exc}"
 
-    def _lookup_transform(self, target: str, source: str) -> Any:
+    def _lookup_transform(
+        self, target: str, source: str, *, at_time: Time | None = None
+    ) -> Any:
         return self.tf_buffer.lookup_transform(
-            target, source, Time(), timeout=Duration(seconds=0.15)
+            target,
+            source,
+            at_time if at_time is not None else Time(),
+            timeout=Duration(seconds=0.15),
         )
 
     def _depth_is_fresh(self, now_s: float | None = None) -> bool:
         if self.latest_depth_time_s is None:
             return False
         current = self._now_s() if now_s is None else now_s
-        return current - self.latest_depth_time_s <= self.max_frame_age_s
+        age_s = current - self.latest_depth_time_s
+        return 0.0 <= age_s <= self.max_frame_age_s
 
     def _lidar_is_fresh(self, now_s: float | None = None) -> bool:
         if self.latest_scan_time_s is None:
             return False
         current = self._now_s() if now_s is None else now_s
-        return current - self.latest_scan_time_s <= self.lidar_max_scan_age_s
+        age_s = current - self.latest_scan_time_s
+        return 0.0 <= age_s <= self.lidar_max_scan_age_s
+
+    def _lidar_timestamps_synchronized(
+        self, image_stamp_s: float | None = None
+    ) -> bool:
+        return sensor_timestamps_synchronized(
+            self.last_image_stamp_s if image_stamp_s is None else image_stamp_s,
+            self.latest_scan_stamp_s,
+            max_delta_s=self.lidar_max_image_scan_delta_s,
+        )
+
+    def _lidar_pair_delta_s(self) -> float | None:
+        if self.last_image_stamp_s is None or self.latest_scan_stamp_s is None:
+            return None
+        return abs(self.last_image_stamp_s - self.latest_scan_stamp_s)
 
     def _build_localized_observation(
         self,
@@ -391,13 +435,17 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             source="yolo26_depth_camera_info_tf",
         )
 
-    def _localize_lidar(self, detection: Any) -> LocalizedObservation | None:
+    def _localize_lidar(
+        self, detection: Any, image_stamp_s: float | None
+    ) -> LocalizedObservation | None:
         if (
             not self.lidar_enabled
             or not self.lidar_calibration_validated
             or self.latest_scan is None
             or self.intrinsics is None
             or not self._lidar_is_fresh()
+            or self.latest_scan_stamp is None
+            or not self._lidar_timestamps_synchronized(image_stamp_s)
         ):
             return None
         association = associate_bbox_with_scan(
@@ -414,9 +462,15 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             return None
         try:
             scan_tf = self._lookup_transform(
-                self.target_frame, self.latest_scan.frame_id
+                self.target_frame,
+                self.latest_scan.frame_id,
+                at_time=self.latest_scan_stamp,
             )
-            base_tf = self._lookup_transform(self.target_frame, self.base_frame)
+            base_tf = self._lookup_transform(
+                self.target_frame,
+                self.base_frame,
+                at_time=self.latest_scan_stamp,
+            )
         except TransformException:
             self.tf_valid = False
             return None
@@ -440,10 +494,10 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         )
 
     def _localize(
-        self, detection: Any, camera_frame: str
+        self, detection: Any, camera_frame: str, image_stamp_s: float | None
     ) -> LocalizedObservation | None:
         return self._localize_depth(detection, camera_frame) or self._localize_lidar(
-            detection
+            detection, image_stamp_s
         )
 
     def _on_image(self, msg: Any) -> None:
@@ -468,10 +522,20 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             return
 
         camera_frame = self.camera_frame_override or str(msg.header.frame_id)
+        try:
+            image_stamp = Time.from_msg(msg.header.stamp)
+            self.last_image_stamp_s = image_stamp.nanoseconds / 1e9
+        except (AttributeError, TypeError, ValueError):
+            self.last_image_stamp_s = None
         localized = [
             observation
             for detection in detections
-            if (observation := self._localize(detection, camera_frame)) is not None
+            if (
+                observation := self._localize(
+                    detection, camera_frame, self.last_image_stamp_s
+                )
+            )
+            is not None
         ]
         if localized:
             objects = self.registry.update(localized, now_s=now_s)
@@ -528,12 +592,12 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             if self.latest_scan_time_s is None
             else max(0.0, now_s - self.latest_scan_time_s)
         )
-        depth_valid = depth_age is not None and depth_age <= self.max_frame_age_s
+        depth_valid = self._depth_is_fresh(now_s)
         lidar_valid = (
             self.lidar_enabled
             and self.lidar_calibration_validated
-            and scan_age is not None
-            and scan_age <= self.lidar_max_scan_age_s
+            and self._lidar_is_fresh(now_s)
+            and self._lidar_timestamps_synchronized()
         )
         inputs = PerceptionInputs(
             model_loaded=bool(self.backend.is_ready()),
@@ -571,6 +635,8 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 "calibration_validated": self.lidar_calibration_validated,
                 "fresh": lidar_valid,
                 "age_seconds": scan_age,
+                "image_scan_delta_seconds": self._lidar_pair_delta_s(),
+                "timestamps_synchronized": self._lidar_timestamps_synchronized(),
                 "frame_id": self.latest_scan.frame_id if self.latest_scan else None,
             },
         }

@@ -271,6 +271,9 @@ ros2 run tf2_ros tf2_echo base_link <lidar_frame>
 6. Revisar que no haya ejes invertidos, saltos, extrapolaciones ni TF obsoletos.
 7. Registrar limites de error y freshness. Una fusion sin timestamp coherente se
    considera invalida.
+8. Medir el desfase imagen-scan. El valor operativo por defecto es `<= 0.2 s`;
+   si los sensores no comparten reloj, corregir sincronizacion antes de habilitar
+   poses y no ampliar el umbral para ocultar el problema.
 
 El nodo permanece con LiDAR desactivado hasta superar estas comprobaciones. Tras
 medir el yaw entre el eje optico frontal y el frame del scan, ejecutar en modo
@@ -287,9 +290,9 @@ read-only mediante el lanzador gobernado del runtime:
 ```
 
 Comprobar `/tfg/perception/health` y confirmar que `spatial_sources.lidar`
-informa calibracion y freshness validas. La deteccion debe seguir siendo 2D si
-el scan no aporta suficientes haces coherentes; no se corrige elevando ventanas
-o dispersion sin una nueva medicion.
+informa calibracion, freshness y `timestamps_synchronized=true`. La deteccion
+debe seguir siendo 2D si el scan no aporta suficientes haces coherentes; no se
+corrige elevando ventanas, dispersion o desfase temporal sin una nueva medicion.
 
 **Gate 5:** TF estable y errores espaciales/temporales dentro de los umbrales
 predefinidos. Cualquier duda mantiene `motion_target_ready=false`.

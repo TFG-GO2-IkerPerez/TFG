@@ -25,6 +25,23 @@ def angular_distance_rad(first: float, second: float) -> float:
     return abs(normalize_angle_rad(first - second))
 
 
+def sensor_timestamps_synchronized(
+    image_stamp_s: float | None,
+    scan_stamp_s: float | None,
+    *,
+    max_delta_s: float,
+) -> bool:
+    """Return whether image and scan timestamps are safe to associate."""
+
+    if max_delta_s < 0.0 or not math.isfinite(max_delta_s):
+        raise ValueError("max sensor timestamp delta must be finite and non-negative")
+    if image_stamp_s is None or scan_stamp_s is None:
+        return False
+    if not math.isfinite(image_stamp_s) or not math.isfinite(scan_stamp_s):
+        return False
+    return abs(image_stamp_s - scan_stamp_s) <= max_delta_s
+
+
 @dataclass(frozen=True)
 class LaserScanView:
     ranges_m: tuple[float, ...]
@@ -43,6 +60,15 @@ class LaserScanView:
             raise ValueError("LaserScan angle increment must be finite and non-zero")
         if self.range_min_m < 0.0 or self.range_max_m <= self.range_min_m:
             raise ValueError("LaserScan range limits are invalid")
+        if not all(
+            math.isfinite(value)
+            for value in (
+                self.angle_min_rad,
+                self.range_min_m,
+                self.range_max_m,
+            )
+        ):
+            raise ValueError("LaserScan geometry must be finite")
         if not self.frame_id.strip():
             raise ValueError("LaserScan frame_id is required")
 

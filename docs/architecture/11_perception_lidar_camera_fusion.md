@@ -47,11 +47,13 @@ como respaldo cuando no dispone de profundidad alineada:
 1. proyecta el centro y ancho horizontal de la caja a bearing mediante
    `CameraInfo`;
 2. aplica exclusivamente el offset yaw calibrado entre camara y LiDAR;
-3. selecciona haces de `LaserScan` dentro de la ventana visual;
-4. descarta rangos no finitos, fuera de limites, escasos o con dispersion alta;
-5. transforma el punto horizontal desde el frame del scan al frame `map` mediante
-   TF;
-6. publica `yolo26_lidar_fusion` solo si todo lo anterior es valido.
+3. exige timestamps de imagen y `LaserScan` separados como maximo por el umbral
+   calibrado (`0.2 s` por defecto);
+4. selecciona haces de `LaserScan` dentro de la ventana visual;
+5. descarta rangos no finitos, fuera de limites, escasos o con dispersion alta;
+6. transforma el punto horizontal desde el frame del scan al frame `map` mediante
+   TF consultado en el timestamp del scan;
+7. publica `yolo26_lidar_fusion` solo si todo lo anterior es valido.
 
 La profundidad alineada conserva prioridad. Si ni depth ni LiDAR aportan una
 localizacion valida, el mismo frame se publica como inventario 2D y no habilita
@@ -83,6 +85,10 @@ hace mediante el lanzador gobernado:
 `calibration_validated:=true` es evidencia operativa, no una forma de omitir la
 calibracion. No debe activarse con el valor cero por comodidad salvo que la
 medicion demuestre que ambos ejes estan alineados.
+
+El health publica `image_scan_delta_seconds` y `timestamps_synchronized`. Si los
+drivers no comparten reloj o entregan stamps invalidos, la salida permanece 2D;
+no se sustituye esa evidencia por el tiempo de recepcion local.
 
 Una pose visual no declarada como fiable sigue apareciendo en el inventario, pero
 las acciones de movimiento quedan bloqueadas con motivo.
