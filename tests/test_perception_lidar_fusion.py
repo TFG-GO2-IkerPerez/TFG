@@ -14,6 +14,7 @@ from perception_bridge.lidar_fusion import (
     LaserScanView,
     associate_bbox_with_scan,
     camera_bearing_rad,
+    sensor_timestamps_synchronized,
 )
 
 
@@ -130,6 +131,15 @@ def test_invalid_scan_and_thresholds_fail_closed() -> None:
             _scan(_ranges(1.0)),
             min_samples=0,
         )
+
+
+def test_camera_and_scan_must_be_timestamp_synchronized() -> None:
+    assert sensor_timestamps_synchronized(10.0, 10.15, max_delta_s=0.2)
+    assert not sensor_timestamps_synchronized(10.0, 10.25, max_delta_s=0.2)
+    assert not sensor_timestamps_synchronized(None, 10.0, max_delta_s=0.2)
+    assert not sensor_timestamps_synchronized(math.nan, 10.0, max_delta_s=0.2)
+    with pytest.raises(ValueError):
+        sensor_timestamps_synchronized(10.0, 10.0, max_delta_s=-0.1)
 
 
 def test_lidar_fusion_source_is_an_explicit_spatial_validation_modality() -> None:
