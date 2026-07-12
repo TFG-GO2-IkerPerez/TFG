@@ -499,7 +499,8 @@ ejecuta despues una inferencia CPU sin CUDA y sella el resultado en
 El lock fija tambien `numpy==1.26.4`. ROS 2 Humble distribuye `cv_bridge`
 compilado para la ABI NumPy 1.x; inyectar NumPy 2.x desde el venv de inferencia
 produce `_ARRAY_API not found`. El verificador rechaza cualquier lock que pierda
-esta compatibilidad antes de arrancar el bridge real.
+esta compatibilidad y `smoke_yolo26_ros_abi.sh` ejecuta un roundtrip real
+`NumPy -> sensor_msgs/Image -> NumPy` antes de arrancar el bridge real.
 
 ```bash
 ./scripts/yolo26_prepare_service.sh start

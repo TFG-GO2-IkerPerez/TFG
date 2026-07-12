@@ -293,6 +293,14 @@ def main(argv: list[str] | None = None) -> int:
             cwd=repo,
             env={**env, "CUDA_VISIBLE_DEVICES": ""},
         )
+        _run(
+            [str(code_root / "scripts" / "smoke_yolo26_ros_abi.sh")],
+            cwd=code_root,
+            env={
+                **os.environ.copy(),
+                "TFG_YOLO26_VENV": str(venv_python.parent.parent),
+            },
+        )
 
         publish("waiting_for_gpu_capacity", 35)
         _wait_for_gpu(

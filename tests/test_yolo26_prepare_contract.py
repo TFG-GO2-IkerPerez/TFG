@@ -7,6 +7,7 @@ SERVICE_WRAPPER = ROOT / "scripts" / "yolo26_prepare_service.sh"
 SERVICE = ROOT / "systemd" / "tfg-yolo26-prepare.service"
 VERIFIER = ROOT / "tools" / "verify_yolo26_prepared_runtime.py"
 MONITOR = ROOT / "scripts" / "monitor_tfg_background_jobs.sh"
+ROS_ABI_SMOKE = ROOT / "scripts" / "smoke_yolo26_ros_abi.sh"
 
 
 def test_prepare_installs_ultralytics_through_explicit_spec_and_lockfile() -> None:
@@ -108,3 +109,14 @@ def test_prepare_runtime_verifier_and_unified_monitor_are_wired() -> None:
     assert "HOLDOUT result:" in monitor
     assert "matrix_summary" in monitor
     assert "Swap:" in monitor
+
+
+def test_ros_abi_smoke_requires_numpy_one_and_cv_bridge_roundtrip() -> None:
+    content = ROS_ABI_SMOKE.read_text(encoding="utf-8")
+
+    assert 'split(".", 1)[0] != "1"' in content
+    assert "from cv_bridge import CvBridge" in content
+    assert "cv2_to_imgmsg" in content
+    assert "imgmsg_to_cv2" in content
+    assert "import ultralytics" in content
+    assert "import torch" in content

@@ -29,6 +29,16 @@ def test_controller_reports_honest_baseline_and_custom_dataset_gate() -> None:
     assert "onnx_export" in state["custom_model"]["required_gates"]
 
 
+def test_controller_runs_ros_abi_gate_before_cuda() -> None:
+    content = (ROOT / "tools" / "run_yolo26_runtime_validation.py").read_text(
+        encoding="utf-8"
+    )
+
+    abi_index = content.index("smoke_yolo26_ros_abi.sh")
+    cuda_index = content.index("verify_yolo26_gpu_runtime.py")
+    assert abi_index < cuda_index
+
+
 def test_runtime_validation_is_boot_persistent_bounded_and_post_semantic() -> None:
     service = SERVICE.read_text(encoding="utf-8")
     wrapper = WRAPPER.read_text(encoding="utf-8")
