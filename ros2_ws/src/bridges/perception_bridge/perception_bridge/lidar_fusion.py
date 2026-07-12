@@ -110,6 +110,20 @@ def _bbox_scan_window(
     return center, max(min_window_rad, min(max_window_rad, half_width))
 
 
+def _cluster_samples_by_range(
+    samples: list[tuple[float, float]], *, max_gap_m: float
+) -> list[list[tuple[float, float]]]:
+    """Group angular samples into one-dimensional range surfaces."""
+
+    clusters: list[list[tuple[float, float]]] = []
+    for sample in sorted(samples, key=lambda item: item[1]):
+        if not clusters or sample[1] - clusters[-1][-1][1] > max_gap_m:
+            clusters.append([sample])
+        else:
+            clusters[-1].append(sample)
+    return clusters
+
+
 def associate_bbox_with_scan(
     bbox: BoundingBox2D,
     intrinsics: CameraIntrinsics,
@@ -142,7 +156,7 @@ def associate_bbox_with_scan(
     )
     scan_bearing = normalize_angle_rad(camera_bearing + camera_to_scan_yaw_rad)
     samples = [
-        float(distance)
+        (angular_distance_rad(scan.angle_at(index), scan_bearing), float(distance))
         for index, distance in enumerate(scan.ranges_m)
         if angular_distance_rad(scan.angle_at(index), scan_bearing) <= half_window
         and math.isfinite(distance)
@@ -150,14 +164,29 @@ def associate_bbox_with_scan(
     ]
     if len(samples) < min_samples:
         return None
-    median = float(statistics.median(samples))
-    deviations = [abs(value - median) for value in samples]
-    mad = float(statistics.median(deviations))
-    if mad > max_mad_m:
+
+    candidates: list[tuple[list[tuple[float, float]], float, float]] = []
+    central_limit_rad = min_window_rad + abs(scan.angle_increment_rad) / 2.0
+    for cluster in _cluster_samples_by_range(samples, max_gap_m=max(0.05, max_mad_m)):
+        if len(cluster) < min_samples:
+            continue
+        distances = [distance for _offset, distance in cluster]
+        median = float(statistics.median(distances))
+        mad = float(statistics.median(abs(value - median) for value in distances))
+        if (
+            mad <= max_mad_m
+            and min(offset for offset, _distance in cluster) <= central_limit_rad
+        ):
+            candidates.append((cluster, median, mad))
+
+    # Two range surfaces crossing the central visual ray are ambiguous. Picking
+    # either would turn a 2D coincidence into a false navigation target.
+    if len(candidates) != 1:
         return None
+    cluster, median, mad = candidates[0]
     return LidarAssociation(
         distance_m=median,
         bearing_rad=scan_bearing,
-        support_samples=len(samples),
+        support_samples=len(cluster),
         median_absolute_deviation_m=mad,
     )
