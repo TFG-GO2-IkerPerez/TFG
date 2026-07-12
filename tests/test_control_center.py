@@ -1520,6 +1520,30 @@ def test_state_exposes_ui_locks(tmp_path: Path) -> None:
     assert starting["ui_locks"]["can_start_real_safe"] is False
 
 
+def test_startup_reconciles_stale_transition_without_live_processes(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    stale = supervisor._default_state()
+    stale.update(
+        {
+            "mode": "SIMULATION",
+            "operation": "starting",
+            "status": "starting",
+            "run_id": "stale-run",
+            "updated_at": "2025-01-01T00:00:00+00:00",
+        }
+    )
+    supervisor.state_file.write_text(json.dumps(stale), encoding="utf-8")
+
+    reconciled = supervisor.reconcile_stale_state()
+
+    assert reconciled["mode"] == "IDLE"
+    assert reconciled["operation"] == "idle"
+    assert reconciled["status"] == "ready"
+    assert "no habia procesos vivos" in str(reconciled["last_error"])
+
+
 def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.gateway_runtime_action_state = lambda: {

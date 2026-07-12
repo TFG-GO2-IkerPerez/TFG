@@ -707,8 +707,6 @@ class ControlCenterSupervisor:
                     )
                     return stale
             return state
-        if operation in {"starting", "stopping"}:
-            return state
         if age_seconds < 30:
             return state
         snapshot = self.process_snapshot()
