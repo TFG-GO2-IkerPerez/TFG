@@ -18,7 +18,7 @@ from .contracts import (
 )
 from .health import build_health_snapshot, health_to_json
 from .image_conversion import color_image_to_bgr, depth_image_to_meters
-from .inventory import build_2d_inventory
+from .inventory import build_2d_inventory, build_mixed_inventory
 from .lidar_fusion import (
     LaserScanView,
     associate_bbox_with_scan,
@@ -527,26 +527,30 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             self.last_image_stamp_s = image_stamp.nanoseconds / 1e9
         except (AttributeError, TypeError, ValueError):
             self.last_image_stamp_s = None
-        localized = [
-            observation
-            for detection in detections
-            if (
-                observation := self._localize(
-                    detection, camera_frame, self.last_image_stamp_s
-                )
+        localized: list[LocalizedObservation] = []
+        unlocalized = []
+        for detection in detections:
+            observation = self._localize(
+                detection, camera_frame, self.last_image_stamp_s
             )
-            is not None
-        ]
+            if observation is None:
+                unlocalized.append(detection)
+            else:
+                localized.append(observation)
         if localized:
             objects = self.registry.update(localized, now_s=now_s)
+        else:
+            objects = self.registry.snapshot(now_s=now_s)
+        if objects:
             observation_sources = {item.source for item in localized}
             registry_source = (
                 f"{next(iter(observation_sources))}_registry"
                 if len(observation_sources) == 1
                 else "yolo26_spatial_fusion_registry"
             )
-            inventory = self.registry.inventory(
-                now_s=now_s,
+            inventory = build_mixed_inventory(
+                objects,
+                unlocalized,
                 updated_at=self._iso_now(),
                 source=registry_source,
             )
@@ -556,7 +560,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             self.last_nearest_distance_m = min(distances) if distances else None
         else:
             inventory = build_2d_inventory(
-                detections,
+                unlocalized,
                 updated_at=self._iso_now(),
                 source="yolo26_perception_2d",
             )

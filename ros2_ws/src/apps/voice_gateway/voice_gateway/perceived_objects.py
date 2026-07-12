@@ -66,7 +66,7 @@ def motion_target_ready(item: dict[str, Any]) -> bool:
         return bool(item.get("motion_target_ready"))
     if "validated" in item:
         return bool(item.get("validated"))
-    return True
+    return False
 
 
 def motion_block_reason(item: dict[str, Any]) -> str:

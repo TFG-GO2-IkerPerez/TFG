@@ -15,6 +15,15 @@ LAUNCH = (
     / "launch"
     / "perception_bridge.launch.py"
 )
+NODE = (
+    ROOT
+    / "ros2_ws"
+    / "src"
+    / "bridges"
+    / "perception_bridge"
+    / "perception_bridge"
+    / "yolo26_perception_node.py"
+)
 
 
 def test_motion_capable_hardware_profiles_require_accepted_manifest() -> None:
@@ -73,6 +82,14 @@ def test_runtime_exposes_fail_closed_lidar_controls() -> None:
     assert '"lidar_calibration_validated:=$lidar_calibration_validated"' in runner
     assert 'DeclareLaunchArgument("device", default_value="cpu")' in launch
     assert '"yolo26.device": device' in launch
+
+
+def test_runtime_keeps_unlocalized_detections_in_mixed_inventory() -> None:
+    content = NODE.read_text(encoding="utf-8")
+
+    assert "unlocalized.append(detection)" in content
+    assert "build_mixed_inventory(" in content
+    assert "objects = self.registry.snapshot(now_s=now_s)" in content
 
 
 def test_export_wrapper_requires_evaluation_acceptance_and_local_output() -> None:
