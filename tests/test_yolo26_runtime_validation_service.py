@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVICE = ROOT / "systemd" / "tfg-yolo26-runtime-validation.service"
 WRAPPER = ROOT / "scripts" / "yolo26_runtime_validation_service.sh"
 MONITOR = ROOT / "scripts" / "monitor_tfg_background_jobs.sh"
+GITIGNORE = ROOT / ".gitignore"
 
 
 def test_controller_reports_honest_baseline_and_custom_dataset_gate() -> None:
@@ -60,3 +61,7 @@ def test_unified_monitor_exposes_yolo_runtime_phase_and_gpu_metrics() -> None:
     assert "--follow-yolo-validation" in monitor
     assert "unit_enabled" in monitor
     assert "service: ready=" in monitor
+
+
+def test_runtime_evidence_is_never_versioned() -> None:
+    assert "var/perception/*" in GITIGNORE.read_text(encoding="utf-8")

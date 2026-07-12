@@ -94,6 +94,7 @@ var/hri_user_study/*
 var/control_center/*
 !var/control_center/.gitkeep
 var/asr/*
+var/perception/*
 var/models/*
 var/semantic/*
 var/reports/*
