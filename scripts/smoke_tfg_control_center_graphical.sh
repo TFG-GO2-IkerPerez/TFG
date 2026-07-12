@@ -130,7 +130,14 @@ grep -q 'gzclient' "$log_dir/visual_processes.txt" || fail "No se detecto gzclie
 grep -q 'rviz2' "$log_dir/visual_processes.txt" || fail "No se detecto RViz2 abierto."
 log "Visualizadores nativos detectados"
 
-curl -fsS -X POST "$api_base/stop" >"$log_dir/stop.json"
+curl -fsS -X POST "$api_base/emergency-stop" >"$log_dir/emergency_stop.json"
+emergency_operation="$(json_get 'd.get("state", {}).get("operation")' <"$log_dir/emergency_stop.json")"
+emergency_status="$(json_get 'd.get("state", {}).get("status")' <"$log_dir/emergency_stop.json")"
+[[ "$emergency_operation" == "emergency_stop" ]] || \
+  fail "La parada roja no dejo operation=emergency_stop."
+[[ "$emergency_status" == "blocked" ]] || \
+  fail "La parada roja no dejo status=blocked."
+log "Parada roja confirmada por el Centro de Control"
 sleep 4
 residual="$(ps -ef | grep -E 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' | grep -v grep || true)"
 if [[ -n "$residual" ]]; then
@@ -144,6 +151,7 @@ cat >"$log_dir/summary.json" <<EOF
   "port": $port,
   "scenario": "$scenario",
   "backend": "$backend",
+  "emergency_stop_verified": true,
   "log_dir": "$log_dir",
   "timestamp": "$timestamp"
 }

@@ -817,6 +817,36 @@ def test_emergency_stop_state_is_not_treated_as_transition(tmp_path: Path) -> No
     assert state["ui_locks"]["can_stop"] is True
 
 
+def test_emergency_stop_endpoint_runs_allowlisted_stop_and_blocks_state(
+    tmp_path: Path,
+) -> None:
+    commands: list[list[str]] = []
+
+    def recording_runner(
+        command: list[str], **_: Any
+    ) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=recording_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+    client = TestClient(create_app(supervisor))
+
+    response = client.post("/api/control/emergency-stop")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["errors"] == []
+    assert payload["state"]["operation"] == "emergency_stop"
+    assert payload["state"]["status"] == "blocked"
+    assert ["bash", "scripts/emergency_stop_sim.sh"] in commands
+
+
 def test_process_snapshot_hides_dead_pid_file_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1420,6 +1450,7 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/api/control/state" in paths
     assert "/api/control/start-simulation" in paths
     assert "/api/control/start-real-safe" in paths
+    assert "/api/control/emergency-stop" in paths
     assert "/api/control/runtime-config" in paths
     assert "/api/control/resources" in paths
     assert "/api/control/rosbag/start" in paths
@@ -1840,6 +1871,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
 
     assert 'id="runtime-action-value"' in html
     assert 'id="runtime-phase-value"' in html
+    assert 'id="emergency-button"' in html
     assert 'id="accept-real-scan-button"' in html
     assert 'id="repeat-real-scan-button"' in html
     assert 'id="asr-backend-value"' in html
@@ -1863,6 +1895,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="hri-alternatives-panel"' in html
     assert 'id="hri-alternatives-list"' in html
     assert "/api/control/resources" in js
+    assert 'api("/api/control/emergency-stop", { method: "POST" })' in js
     assert "/api/runtime/events" in js
     assert "function gatewayRuntimeAvailable()" in js
     assert "function disconnectRuntimeEvents()" in js

@@ -143,6 +143,12 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'run_step "smoke_perception_inventory"' in content
     assert 'run_step "pytest_perception_lidar_fusion"' in content
 
+    graphical = (
+        REPO_ROOT / "scripts" / "smoke_tfg_control_center_graphical.sh"
+    ).read_text(encoding="utf-8")
+    assert '"$api_base/emergency-stop"' in graphical
+    assert '"emergency_stop_verified": true' in graphical
+
 
 def test_nav2_smoke_requires_live_nodes_topics_and_laserscan() -> None:
     content = (REPO_ROOT / "scripts" / "smoke_nav2_sim.sh").read_text(encoding="utf-8")
