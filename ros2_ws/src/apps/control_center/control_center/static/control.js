@@ -1321,7 +1321,13 @@ function renderSemanticInterpreterStatus(status) {
   }
   const active = status.active_backend || "unknown";
   const configured = status.configured_backend || "unknown";
-  semanticBackendValue.textContent = `${formatToken(active)} (config: ${formatToken(configured)})`;
+  const releaseTier = status.release_tier || "unpromoted";
+  const releaseLabel = releaseTier === "guarded_operational"
+    ? "operativo protegido"
+    : releaseTier === "strict_holdout"
+      ? "promocion estricta"
+      : "sin promocion";
+  semanticBackendValue.textContent = `${formatToken(active)} · ${releaseLabel} (config: ${formatToken(configured)})`;
   const cloud = status.cloud && typeof status.cloud === "object" ? status.cloud : {};
   const localModel = status.local_model && typeof status.local_model === "object" ? status.local_model : {};
   if (semanticCloudValue) {
@@ -1367,6 +1373,9 @@ function renderSemanticInterpreterStatus(status) {
         ? "Cadena: rules -> local_model -> Gemini -> rules_fallback"
         : "Cadena: rules -> Gemini -> rules_fallback",
       models.length ? `Modelos preparados Gemini: ${models.join(", ")}` : "",
+      status.strict_promotion
+        ? "Modelo promovido por holdout estricto"
+        : "Modelo auxiliar: grafo y SafetySupervisor conservan la autoridad",
     ].filter(Boolean).join(" | ");
     semanticCloudValue.dataset.tone =
       localBlocked

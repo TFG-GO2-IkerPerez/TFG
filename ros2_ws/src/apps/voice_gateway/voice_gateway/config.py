@@ -35,6 +35,8 @@ class GatewaySettings:
     semantic_interpreter_local_format: str
     semantic_interpreter_local_keep_alive: str
     semantic_interpreter_local_first_before_cloud: bool
+    semantic_interpreter_release_tier: str
+    semantic_interpreter_strict_promotion: bool
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
     semantic_interpreter_recovery_min_confidence: float
@@ -179,6 +181,14 @@ def get_settings() -> GatewaySettings:
         ).strip(),
         semantic_interpreter_local_first_before_cloud=os.getenv(
             "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD", "1"
+        ).lower()
+        in {"1", "true", "yes"},
+        semantic_interpreter_release_tier=os.getenv(
+            "TFG_SEMANTIC_RELEASE_TIER", "unpromoted"
+        ).strip()
+        or "unpromoted",
+        semantic_interpreter_strict_promotion=os.getenv(
+            "TFG_SEMANTIC_STRICT_PROMOTION", "0"
         ).lower()
         in {"1", "true", "yes"},
         semantic_interpreter_attach_dialogue=os.getenv(

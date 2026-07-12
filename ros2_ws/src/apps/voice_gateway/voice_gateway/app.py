@@ -2752,6 +2752,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         local_first_before_cloud=(
             resolved_settings.semantic_interpreter_local_first_before_cloud
         ),
+        release_tier=resolved_settings.semantic_interpreter_release_tier,
+        strict_promotion=resolved_settings.semantic_interpreter_strict_promotion,
     )
 
     def _ledger_runtime_hook(state: dict[str, object]) -> None:

@@ -807,6 +807,8 @@ def build_interpreter(*, backend: str, live_models: bool) -> SemanticInterpreter
         local_first_before_cloud=(
             settings.semantic_interpreter_local_first_before_cloud
         ),
+        release_tier=settings.semantic_interpreter_release_tier,
+        strict_promotion=settings.semantic_interpreter_strict_promotion,
     )
 
 

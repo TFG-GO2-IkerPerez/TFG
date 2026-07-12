@@ -43,6 +43,25 @@ def test_semantic_interpreter_default_timeout_matches_operator_profile(
     assert SemanticInterpreter().timeout_seconds == 3.0
 
 
+def test_semantic_release_tier_is_reported_without_granting_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TFG_SEMANTIC_RELEASE_TIER", "guarded_operational")
+    monkeypatch.setenv("TFG_SEMANTIC_STRICT_PROMOTION", "0")
+    settings = get_settings()
+    interpreter = SemanticInterpreter(
+        release_tier=settings.semantic_interpreter_release_tier,
+        strict_promotion=settings.semantic_interpreter_strict_promotion,
+    )
+
+    status = interpreter.status()
+
+    assert status["release_tier"] == "guarded_operational"
+    assert status["strict_promotion"] is False
+    assert status["may_publish_ros"] is False
+    assert status["may_call_task_manager"] is False
+
+
 def test_compose_voice_defaults_match_native_operator_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

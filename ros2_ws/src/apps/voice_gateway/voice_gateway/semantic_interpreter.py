@@ -515,6 +515,8 @@ class SemanticInterpreter:
         local_format: str = DEFAULT_LOCAL_MODEL_FORMAT,
         local_keep_alive: str = "",
         local_first_before_cloud: bool = True,
+        release_tier: str = "unpromoted",
+        strict_promotion: bool = False,
     ) -> None:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
@@ -535,6 +537,8 @@ class SemanticInterpreter:
         self.local_format = normalize_local_model_format(local_format)
         self.local_keep_alive = normalize_local_model_keep_alive(local_keep_alive)
         self.local_first_before_cloud = bool(local_first_before_cloud)
+        self.release_tier = str(release_tier or "unpromoted").strip()
+        self.strict_promotion = bool(strict_promotion)
         self._cloud_model_backoff_until: dict[str, float] = {}
         self._cloud_model_backoff_reason: dict[str, str] = {}
         self._cloud_model_last_attempt_at: dict[str, float] = {}
@@ -609,6 +613,8 @@ class SemanticInterpreter:
             "active_backend": resolved_active_backend,
             "supported_backends": list(SUPPORTED_BACKENDS),
             "default_backend": DEFAULT_BACKEND,
+            "release_tier": self.release_tier,
+            "strict_promotion": self.strict_promotion,
             "optional_model_enabled": backend in {"local_model", *CLOUD_BACKENDS},
             "may_publish_ros": False,
             "may_call_task_manager": False,
