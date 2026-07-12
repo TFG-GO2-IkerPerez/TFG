@@ -54,6 +54,14 @@ GO2_STOP_LIKE_ACTIONS = {
 # tanto, pasan por routing StopMove/Move + allowlist + freshness. El brazo D1 y la
 # vision tienen su propio contrato y no usan api_id de Sport Mode.
 GO2_SPORT_CATEGORIES = {"locomotion", "safety"}
+GO2_NAVIGATION_ACTIONS = {
+    "approach_marker",
+    "approach_object",
+    "go_to_pose",
+    "navigate",
+    "navigate_to",
+    "return_home",
+}
 # Umbral por debajo del cual un vector de velocidad se considera "cero" y se enruta
 # a StopMove en lugar de Move.
 GO2_ZERO_VELOCITY_EPS = 1e-3
@@ -218,22 +226,29 @@ class UnitreeRealRuntime:
         action_allowlist: dict[str, object] | None = None,
         action_allowlist_path: Path | None = None,
         odom_freshness_provider: Callable[[], float | None] | None = None,
+        odom_pose_provider: Callable[[], tuple[float, float] | None] | None = None,
+        motion_safety_gate: object | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
         raw_target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
-        self.real_full_enabled = (
+        self.target_mode = raw_target_mode
+        explicit_safe_profile = raw_target_mode == "HARDWARE_SAFE_LAB"
+        self.real_full_enabled = not explicit_safe_profile and (
             _env_flag("TFG_GO2_REAL_FULL_ENABLE")
             or raw_target_mode == "HARDWARE_FULL_LAB"
         )
-        self.real_motion_enabled = _env_flag(
-            "TFG_GO2_REAL_MOTION_ENABLE"
-        ) or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
-        self.real_navigation_enabled = _env_flag(
-            "TFG_GO2_REAL_NAV_ENABLE"
-        ) or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
-        self.real_arm_enabled = _env_flag(
-            "TFG_GO2_REAL_ARM_ENABLE"
-        ) or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
+        self.real_motion_enabled = not explicit_safe_profile and (
+            _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
+            or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
+        )
+        self.real_navigation_enabled = not explicit_safe_profile and (
+            _env_flag("TFG_GO2_REAL_NAV_ENABLE")
+            or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
+        )
+        self.real_arm_enabled = not explicit_safe_profile and (
+            _env_flag("TFG_GO2_REAL_ARM_ENABLE")
+            or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
+        )
         # Inmutable tras construir: el dedupe de StopMove modela el envio fisico y
         # asume un transporte fijo por instancia. Permitir mutarlo despues podria
         # hacer que una primera parada fisica se suprimiera por una ventana ya
@@ -288,6 +303,8 @@ class UnitreeRealRuntime:
         self.require_fresh_odom = _env_flag("TFG_GO2_REQUIRE_FRESH_ODOM")
         self.odom_max_age_s = _env_float("TFG_GO2_ODOM_MAX_AGE_S", 0.5)
         self._odom_freshness_provider = odom_freshness_provider
+        self._odom_pose_provider = odom_pose_provider
+        self.motion_safety_gate = motion_safety_gate
         self.stopmove_dedupe_window_s = _env_float("TFG_GO2_STOPMOVE_DEDUPE_S", 1.0)
         self._clock = clock or time.monotonic
         self._last_stopmove_send_monotonic: float | None = None
@@ -589,6 +606,8 @@ class UnitreeRealRuntime:
                     if isinstance(self.action_allowlist.get("command_set"), dict)
                     else True
                 ),
+                "live_gate_required_for_physical_motion": True,
+                "live_gate": self._live_motion_gate_status(),
             },
         }
 
@@ -864,6 +883,7 @@ class UnitreeRealRuntime:
 
     def _publish_ros2_string(self, record: dict[str, object]) -> None:
         self._require_supervised_publish_gate()
+        self._require_live_motion_gate(record)
         if self.command_msg_type != GO2_BRIDGE_MSG_TYPE:
             raise RuntimeError(
                 "Solo se soporta publicacion generica std_msgs/msg/String desde "
@@ -884,6 +904,92 @@ class UnitreeRealRuntime:
             check=True,
             timeout=_env_float("TFG_GO2_COMMAND_TIMEOUT_SECONDS", 5.0),
         )
+
+    def _live_motion_gate_status(self) -> dict[str, object]:
+        gate = self.motion_safety_gate
+        if gate is None:
+            return {
+                "available": False,
+                "reason": "MotionSafetyGate no inyectado; el movimiento fisico se bloquea.",
+            }
+        status = getattr(gate, "status", None)
+        if not callable(status):
+            return {
+                "available": False,
+                "reason": "MotionSafetyGate no expone status(); el movimiento se bloquea.",
+            }
+        try:
+            payload = status()
+        except Exception as exc:  # pragma: no cover - defensa ante adaptadores externos
+            return {
+                "available": False,
+                "reason": f"MotionSafetyGate no consultable: {exc}.",
+            }
+        return {
+            "available": True,
+            "status": payload if isinstance(payload, dict) else {"value": payload},
+        }
+
+    def _require_live_motion_gate(self, record: dict[str, object]) -> None:
+        """Autoriza el ultimo salto a hardware con estado vivo, no con un informe.
+
+        StopMove y acciones sin locomocion no dependen de este gate. Cualquier Move
+        publicado exige una instancia alimentada por telemetria ROS reciente. La
+        ausencia del adaptador es un bloqueo deliberado, nunca un bypass.
+        """
+        if record.get("category") != "locomotion":
+            return
+        routing = record.get("vendor_routing")
+        if isinstance(routing, dict) and routing.get("is_stop") is True:
+            return
+
+        gate = self.motion_safety_gate
+        if gate is None:
+            raise RuntimeError(
+                "Movimiento fisico bloqueado: falta MotionSafetyGate vivo alimentado "
+                "por LiDAR, estado del robot, enlace, modo y odometria."
+            )
+
+        action = str(record.get("action", "")).strip().lower()
+        if action in GO2_NAVIGATION_ACTIONS:
+            evaluator = getattr(gate, "allows_navigation", None)
+            if not callable(evaluator):
+                raise RuntimeError(
+                    "Movimiento fisico bloqueado: el gate no valida navegacion."
+                )
+            decision = evaluator()
+        else:
+            evaluator = getattr(gate, "allows_move", None)
+            if not callable(evaluator):
+                raise RuntimeError(
+                    "Movimiento fisico bloqueado: el gate no valida Move."
+                )
+            parameters = record.get("parameters")
+            params = parameters if isinstance(parameters, dict) else {}
+            routing_params = routing if isinstance(routing, dict) else {}
+            capped = routing_params.get("capped_velocity")
+            velocity = capped if isinstance(capped, dict) else params
+            vx = _float_or_zero(velocity.get("vx"))
+            dx = _float_or_zero(params.get("dx_m"))
+            dy = _float_or_zero(params.get("dy_m"))
+            pose = self._odom_pose_provider() if self._odom_pose_provider else None
+            x = float(pose[0]) if pose is not None else None
+            y = float(pose[1]) if pose is not None else None
+            decision = evaluator(
+                forward=vx > GO2_ZERO_VELOCITY_EPS or dx > GO2_ZERO_VELOCITY_EPS,
+                x=x,
+                y=y,
+                dx=dx,
+                dy=dy,
+                kind=str(routing_params.get("api_name", GO2_MOVE_API_NAME)),
+            )
+
+        if not bool(getattr(decision, "allowed", False)):
+            reasons = getattr(decision, "reasons", ())
+            detail = ", ".join(str(item) for item in reasons) or "estado no autorizado"
+            raise RuntimeError(
+                "Movimiento fisico bloqueado por MotionSafetyGate vivo: " + detail
+            )
 
     def _require_supervised_publish_gate(self) -> None:
         status = self._supervised_publish_gate_status()
@@ -1001,6 +1107,12 @@ def _env_float(name: str, default: float) -> float:
         return float(raw)
     except ValueError:
         return default
+
+
+def _float_or_zero(value: object) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return 0.0
 
 
 # Claves de parametros aceptadas como componentes de un vector de velocidad. Se

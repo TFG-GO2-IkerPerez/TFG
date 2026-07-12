@@ -7,6 +7,7 @@ import pytest
 
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 from task_manager import TaskManager
+from task_manager.motion_safety_gate import MotionDecision
 
 
 class StubRuntime:
@@ -27,6 +28,17 @@ class StubRuntime:
             "runtime": "stub",
             "executions": list(self.executions),
         }
+
+
+class _AllowingMotionGate:
+    def status(self) -> dict[str, object]:
+        return {"test_gate": "green"}
+
+    def allows_move(self, **_: object) -> MotionDecision:
+        return MotionDecision(allowed=True)
+
+    def allows_navigation(self) -> MotionDecision:
+        return MotionDecision(allowed=True)
 
 
 def _build_command() -> HighLevelCommand:
@@ -389,13 +401,88 @@ def test_hardware_ros2_topic_transport_accepts_fixed_bridge_after_supervised_gat
         "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
     )
     monkeypatch.setattr("task_manager.runtime.subprocess.run", fake_run)
-    runtime = UnitreeRealRuntime()
+    runtime = UnitreeRealRuntime(motion_safety_gate=_AllowingMotionGate())
 
     result = runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
 
     assert result["hardware_command_sent"] is True
     assert commands
     assert GO2_BRIDGE_TOPIC in commands[0]
+
+
+def test_hardware_ros2_topic_transport_blocks_move_without_live_motion_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import UnitreeRealRuntime
+
+    report_path = tmp_path / "report_latest.json"
+    _write_complete_go2_gate_report(report_path)
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
+    monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
+    monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    monkeypatch.setattr(
+        "task_manager.runtime.subprocess.run",
+        lambda *_args, **_kwargs: pytest.fail("no debe publicar sin gate vivo"),
+    )
+    runtime = UnitreeRealRuntime()
+
+    with pytest.raises(RuntimeError, match="falta MotionSafetyGate vivo"):
+        runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.2})
+
+
+def test_hardware_ros2_topic_stop_does_not_depend_on_live_motion_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import UnitreeRealRuntime
+
+    report_path = tmp_path / "report_latest.json"
+    _write_complete_go2_gate_report(report_path)
+    commands: list[list[str]] = []
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_SAFE_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
+    monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
+    monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    monkeypatch.setattr(
+        "task_manager.runtime.subprocess.run",
+        lambda command, **_kwargs: commands.append(command),
+    )
+
+    result = UnitreeRealRuntime().trigger_emergency_stop()
+
+    assert result["hardware_command_sent"] is True
+    assert commands
+
+
+def test_explicit_safe_profile_cannot_be_escalated_by_capability_flags(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import UnitreeRealRuntime
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_SAFE_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_REAL_NAV_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_REAL_ARM_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_REAL_FULL_ENABLE", "1")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+
+    runtime = UnitreeRealRuntime()
+
+    assert runtime.snapshot()["status"] == "HARDWARE_SAFE_LAB_READ_ONLY"
+    with pytest.raises(RuntimeError, match="Movimiento Go2 real no habilitado"):
+        runtime.execute_locomotion_gait("move_forward", {"distance_m": 0.1})
 
 
 def _armed_arm_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
