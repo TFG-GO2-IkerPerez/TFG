@@ -57,10 +57,13 @@ def test_ros_client_and_orchestrator_forward_confirmation_counter() -> None:
     orchestrator_source = ORCHESTRATOR_PATH.read_text(encoding="utf-8")
     assert "request.confirmation_count =" in client_source
     assert "request.parameter_overrides_json =" in client_source
+    assert "def publish_scan_review(" in client_source
+    assert 'topic: str = "/tfg/hri/scan_review"' in client_source
     assert "response.required_confirmations" in client_source
     assert "response.confirmations_provided" in client_source
-    assert "confirmation_count=(" in orchestrator_source
+    assert "confirmation_count=confirmation_count" in orchestrator_source
     assert "_safe_parameter_overrides" in orchestrator_source
+    assert 'SCAN_REVIEW_TOPIC = "/tfg/hri/scan_review"' in orchestrator_source
     assert "response.required_confirmations = outcome.required_confirmations" in (
         orchestrator_source
     )

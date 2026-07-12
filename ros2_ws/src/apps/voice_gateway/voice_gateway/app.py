@@ -3208,6 +3208,28 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     "reason": "La aceptacion manual del barrido solo aplica a hardware.",
                 },
             )
+        inventory_updated_at = str(
+            perception_inventory_store.snapshot().get("updated_at") or ""
+        ).strip()
+        if not inventory_updated_at:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_without_inventory",
+                    "reason": "No hay un inventario actual que pueda revisarse.",
+                },
+            )
+        review_payload = {
+            "scan_coverage_complete": request.scan_coverage_complete,
+            "operator_accepted": request.operator_accepted,
+            "reason": request.reason,
+            "inventory_updated_at": inventory_updated_at,
+        }
+        if ros_client is not None:
+            try:
+                ros_client.publish_scan_review(review_payload)
+            except RuntimeError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
         review = scan_review_store.review(
             scan_coverage_complete=request.scan_coverage_complete,
             operator_accepted=request.operator_accepted,
