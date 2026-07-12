@@ -223,3 +223,35 @@ def test_active_semantic_env_rejects_tampered_release_artifact(tmp_path: Path) -
 
     assert result.stdout == "unset"
     assert "falta promocion valida" in result.stderr
+
+
+def test_active_semantic_env_accepts_explicit_guarded_operational_tier(
+    tmp_path: Path,
+) -> None:
+    env_file, report_path, report = _write_promoted_contract(tmp_path)
+    env_file.write_text(
+        env_file.read_text(encoding="utf-8")
+        + "TFG_SEMANTIC_RELEASE_TIER=guarded_operational\n"
+        + "TFG_SEMANTIC_STRICT_PROMOTION=0\n",
+        encoding="utf-8",
+    )
+    report["schema"] = "tfg.semantic-model-operational-activation.v1"
+    report["activation_tier"] = "guarded_operational"
+    report["strict_promotion_passed"] = False
+    report["execution_boundary"].update(
+        {
+            "must_pass_graph_validation": True,
+            "must_pass_safety_supervisor": True,
+        }
+    )
+    for field in ("regression_manifest", "regression_dataset", "regression_report"):
+        artifact = tmp_path / f"{field}.json"
+        artifact.write_text(json.dumps({"artifact": field}), encoding="utf-8")
+        report[field] = str(artifact)
+        report[f"{field}_sha256"] = _sha256(artifact)
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    result = _source_active_contract(env_file, report_path)
+
+    assert result.stdout == "tfg-semantic-accepted"
+    assert result.stderr == ""

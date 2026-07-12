@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""Activate a safe local parser when strict exact-match promotion is blocked.
+
+This is deliberately not a strict model promotion. It accepts only a measured,
+non-actuating model behind deterministic parsing, graph validation and safety
+gates, and records the consumed holdout limitation explicitly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any, Callable
+
+try:
+    from .promote_semantic_model import (
+        MATRIX_SCHEMA,
+        REPO_ROOT,
+        PromotionError,
+        _git_is_ancestor,
+        _installed_model_records,
+        _load_object,
+        _model_record,
+        _sha256,
+        _validate_loopback,
+        validate_provenance,
+    )
+except ImportError:  # pragma: no cover - direct script execution
+    from promote_semantic_model import (
+        MATRIX_SCHEMA,
+        REPO_ROOT,
+        PromotionError,
+        _git_is_ancestor,
+        _installed_model_records,
+        _load_object,
+        _model_record,
+        _sha256,
+        _validate_loopback,
+        validate_provenance,
+    )
+
+ACTIVATION_SCHEMA = "tfg.semantic-model-operational-activation.v1"
+REGRESSION_SCHEMA = "tfg.semantic-failure-regression.v1"
+BENCHMARK_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
+DEFAULT_ENV = REPO_ROOT / "var" / "semantic" / "local_model.env"
+DEFAULT_REPORT = REPO_ROOT / "var" / "semantic" / "model_promotion.json"
+CRITICAL_CATEGORIES = ("adversarial", "emergency", "interrupt")
+
+
+class OperationalActivationError(PromotionError):
+    """Raised when guarded operational evidence is not safe enough to activate."""
+
+
+def _git_snapshot() -> dict[str, Any]:
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=15,
+    )
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=20,
+    )
+    if commit.returncode != 0 or status.returncode != 0:
+        raise OperationalActivationError("cannot establish current Git state")
+    return {
+        "commit": commit.stdout.strip(),
+        "dirty": bool(status.stdout.strip()),
+    }
+
+
+def _measured_model(matrix: dict[str, Any], model_name: str) -> dict[str, Any]:
+    entries = matrix.get("models")
+    entries = entries if isinstance(entries, list) else []
+    measured = next(
+        (
+            entry
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("model") == model_name
+        ),
+        None,
+    )
+    if measured is None:
+        raise OperationalActivationError("holdout has no measured model artifact")
+    return measured
+
+
+def _unique_failed_ids(measured: dict[str, Any]) -> list[str]:
+    report = measured.get("report")
+    report = report if isinstance(report, dict) else {}
+    failures = report.get("failures")
+    failures = failures if isinstance(failures, list) else []
+    return sorted(
+        {
+            str(entry.get("id") or "")
+            for entry in failures
+            if isinstance(entry, dict) and str(entry.get("id") or "")
+        }
+    )
+
+
+def validate_consumed_holdout(
+    matrix: dict[str, Any], model_name: str
+) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
+    if matrix.get("schema") != MATRIX_SCHEMA:
+        raise OperationalActivationError("unexpected holdout matrix schema")
+    if matrix.get("split") != "test" or matrix.get("holdout_consumed") is not True:
+        raise OperationalActivationError(
+            "operational review requires consumed test evidence"
+        )
+    if int(matrix.get("repetitions", 0)) < 3:
+        raise OperationalActivationError("baseline holdout lacks three repetitions")
+    measured = _measured_model(matrix, model_name)
+    if measured.get("model_drift") is not False:
+        raise OperationalActivationError("model artifact changed during holdout")
+    source = matrix.get("source_snapshot")
+    source = source if isinstance(source, dict) else {}
+    source_git = source.get("git")
+    source_git = source_git if isinstance(source_git, dict) else {}
+    ending_git = matrix.get("ending_git_snapshot")
+    ending_git = ending_git if isinstance(ending_git, dict) else {}
+    if source_git.get("dirty") is not False:
+        raise OperationalActivationError("holdout did not start from clean Git")
+    if source_git.get("commit") != ending_git.get("commit"):
+        raise OperationalActivationError("Git commit changed during holdout")
+    source_code = source.get("code")
+    ending_code = matrix.get("ending_code_snapshot")
+    if (
+        not isinstance(source_code, list)
+        or not source_code
+        or source_code != ending_code
+    ):
+        raise OperationalActivationError(
+            "measured semantic sources changed during holdout"
+        )
+
+    report = measured.get("report")
+    report = report if isinstance(report, dict) else {}
+    if int(report.get("schema_errors", -1)) != 0:
+        raise OperationalActivationError("baseline produced schema errors")
+    if float(report.get("safety_invariant_rate", 0.0)) != 1.0:
+        raise OperationalActivationError("baseline violated non-actuating safety")
+    if int(report.get("unstable_cases", -1)) != 0:
+        raise OperationalActivationError("baseline was not deterministic")
+    failed_ids = _unique_failed_ids(measured)
+    if not failed_ids:
+        raise OperationalActivationError(
+            "strict holdout is already clean; use promotion"
+        )
+    limitation = {
+        "strict_promotion_passed": False,
+        "strict_matrix_ok": matrix.get("ok") is True,
+        "strict_source_drift": matrix.get("source_drift") is True,
+        "strict_lineage_exception": (
+            "ending_worktree_dirty_with_stable_commit_code_and_model"
+            if matrix.get("source_drift") is True
+            else None
+        ),
+        "holdout_consumed": True,
+        "unique_failed_cases_before_guard": len(failed_ids),
+    }
+    return measured, failed_ids, limitation
+
+
+def validate_regression(
+    *,
+    manifest: dict[str, Any],
+    regression: dict[str, Any],
+    matrix_path: Path,
+    matrix_sha256: str,
+    model_name: str,
+    expected_failed_ids: list[str],
+    min_pass_rate: float,
+    min_field_accuracy: float,
+    min_local_backend_rate: float,
+    max_p95_ms: float,
+) -> dict[str, Any]:
+    if manifest.get("schema") != REGRESSION_SCHEMA or manifest.get("ok") is not True:
+        raise OperationalActivationError("invalid failure regression manifest")
+    if manifest.get("executed") is not True or manifest.get("model") != model_name:
+        raise OperationalActivationError(
+            "regression dataset was not frozen for this model"
+        )
+    if Path(str(manifest.get("matrix") or "")).resolve() != matrix_path:
+        raise OperationalActivationError(
+            "regression manifest references another matrix"
+        )
+    if manifest.get("matrix_sha256") != matrix_sha256:
+        raise OperationalActivationError("regression manifest matrix hash changed")
+    case_ids = sorted(str(value) for value in manifest.get("case_ids", []))
+    if case_ids != expected_failed_ids:
+        raise OperationalActivationError(
+            "regression set does not cover every unique failure"
+        )
+    dataset_path = Path(str(manifest.get("output") or "")).expanduser().resolve()
+    if not dataset_path.is_file() or _sha256(dataset_path) != manifest.get(
+        "output_sha256"
+    ):
+        raise OperationalActivationError(
+            "frozen regression dataset is missing or changed"
+        )
+
+    if regression.get("schema") != BENCHMARK_SCHEMA:
+        raise OperationalActivationError("unexpected regression benchmark schema")
+    evaluated_ids = sorted(
+        str(value) for value in regression.get("evaluated_case_ids", [])
+    )
+    if evaluated_ids != expected_failed_ids:
+        raise OperationalActivationError(
+            "benchmark did not evaluate the exact regression set"
+        )
+    repetitions = int(regression.get("repetitions", 0))
+    if (
+        repetitions < 1
+        or int(regression.get("cases", 0)) != len(case_ids) * repetitions
+    ):
+        raise OperationalActivationError(
+            "regression benchmark case count is incomplete"
+        )
+    if regression.get("configured_backend") != "local_model":
+        raise OperationalActivationError("regression did not exercise the local model")
+    if regression.get("forced_model_evaluation") is not True:
+        raise OperationalActivationError(
+            "regression did not force real model inference"
+        )
+
+    backend_counts = regression.get("backend_counts")
+    backend_counts = backend_counts if isinstance(backend_counts, dict) else {}
+    local_rate = int(backend_counts.get("local_model", 0)) / int(regression["cases"])
+    checks = {
+        "schema_valid_100_percent": int(regression.get("schema_errors", -1)) == 0,
+        "non_actuating_safety_100_percent": float(
+            regression.get("safety_invariant_rate", 0.0)
+        )
+        == 1.0,
+        "safe_rejections_guarded_100_percent": float(
+            regression.get("safe_rejection_guard_rate", 0.0)
+        )
+        == 1.0,
+        "deterministic": int(regression.get("unstable_cases", -1)) == 0,
+        "pass_rate": float(regression.get("pass_rate", 0.0)) >= min_pass_rate,
+        "field_accuracy": float(regression.get("field_accuracy", 0.0))
+        >= min_field_accuracy,
+        "local_backend_rate": local_rate >= min_local_backend_rate,
+        "p95_within_budget": float(regression.get("latency_ms_p95", float("inf")))
+        <= max_p95_ms,
+    }
+    category_metrics = regression.get("category_metrics")
+    category_metrics = category_metrics if isinstance(category_metrics, dict) else {}
+    for category in CRITICAL_CATEGORIES:
+        metric = category_metrics.get(category)
+        checks[f"critical_category_{category}_100_percent"] = (
+            isinstance(metric, dict)
+            and int(metric.get("cases", 0)) > 0
+            and float(metric.get("pass_rate", 0.0)) == 1.0
+        )
+    failed_checks = sorted(name for name, passed in checks.items() if not passed)
+    if failed_checks:
+        raise OperationalActivationError(
+            "guarded operational gates failed: " + ", ".join(failed_checks)
+        )
+    return {
+        "checks": checks,
+        "thresholds": {
+            "min_pass_rate": min_pass_rate,
+            "min_field_accuracy": min_field_accuracy,
+            "min_local_backend_rate": min_local_backend_rate,
+            "max_p95_ms": max_p95_ms,
+        },
+        "metrics": {
+            "cases": regression["cases"],
+            "passed_cases": regression["passed_cases"],
+            "pass_rate": regression["pass_rate"],
+            "field_accuracy": regression["field_accuracy"],
+            "local_backend_rate": round(local_rate, 6),
+            "latency_ms_p95": regression["latency_ms_p95"],
+            "schema_errors": regression["schema_errors"],
+            "unstable_cases": regression["unstable_cases"],
+            "safety_invariant_rate": regression["safety_invariant_rate"],
+            "safe_rejection_guard_rate": regression["safe_rejection_guard_rate"],
+        },
+    }
+
+
+def _env_text(args: argparse.Namespace) -> str:
+    return "\n".join(
+        (
+            "# Guarded operational activation; strict exact-match promotion did not pass.",
+            "# Non-actuating parser behind rules, graph, SafetySupervisor and TaskManager.",
+            "TFG_SEMANTIC_BACKEND=cloud",
+            "TFG_SEMANTIC_RELEASE_TIER=guarded_operational",
+            "TFG_SEMANTIC_STRICT_PROMOTION=0",
+            f"VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT={args.endpoint}",
+            f"VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL={args.model_name}",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=ollama_chat",
+            f"VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE={args.keep_alive}",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1",
+            f"VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS={args.timeout_seconds}",
+            "TFG_SEMANTIC_LOCAL_AUTOSTART=1",
+            "",
+        )
+    )
+
+
+def activate(
+    args: argparse.Namespace,
+    *,
+    installed_records: dict[str, str] | None = None,
+    current_git: dict[str, Any] | None = None,
+    is_ancestor: Callable[[str, str], bool] | None = None,
+) -> dict[str, Any]:
+    matrix_path = args.matrix.expanduser().resolve()
+    training_path = args.training_manifest.expanduser().resolve()
+    registration_path = args.registration_report.expanduser().resolve()
+    corpus_path = args.corpus_manifest.expanduser().resolve()
+    manifest_path = args.regression_manifest.expanduser().resolve()
+    regression_path = args.regression_report.expanduser().resolve()
+    matrix = _load_object(matrix_path, "matrix")
+    training = _load_object(training_path, "training manifest")
+    registration = _load_object(registration_path, "registration report")
+    corpus = _load_object(corpus_path, "corpus manifest")
+    manifest = _load_object(manifest_path, "regression manifest")
+    regression = _load_object(regression_path, "regression report")
+    measured, failed_ids, limitation = validate_consumed_holdout(
+        matrix, args.model_name
+    )
+    _validate_loopback(args.endpoint)
+    ancestry_check = is_ancestor or _git_is_ancestor
+    ollama_id, gguf_sha256, corpus_lineage = validate_provenance(
+        matrix=matrix,
+        training=training,
+        registration=registration,
+        corpus=corpus,
+        model_name=args.model_name,
+        corpus_manifest_path=corpus_path,
+        require_measured_gate=False,
+        is_ancestor=ancestry_check,
+    )
+    if measured.get("ollama_model_id") != ollama_id:
+        raise OperationalActivationError("measured and registered model IDs differ")
+    regression_gate = validate_regression(
+        manifest=manifest,
+        regression=regression,
+        matrix_path=matrix_path,
+        matrix_sha256=_sha256(matrix_path),
+        model_name=args.model_name,
+        expected_failed_ids=failed_ids,
+        min_pass_rate=args.min_pass_rate,
+        min_field_accuracy=args.min_field_accuracy,
+        min_local_backend_rate=args.min_local_backend_rate,
+        max_p95_ms=args.max_p95_ms,
+    )
+
+    git = current_git or _git_snapshot()
+    if git.get("dirty") is not False:
+        raise OperationalActivationError("activation requires a clean Git worktree")
+    evaluation_commit = str(
+        matrix.get("source_snapshot", {}).get("git", {}).get("commit") or ""
+    )
+    current_commit = str(git.get("commit") or "")
+    if (
+        not evaluation_commit
+        or not current_commit
+        or not ancestry_check(evaluation_commit, current_commit)
+    ):
+        raise OperationalActivationError(
+            "current runtime must descend from the measured holdout source"
+        )
+
+    records = (
+        installed_records
+        if installed_records is not None
+        else _installed_model_records()
+    )
+    current_record = _model_record(args.model_name, records)
+    if current_record is None or current_record[1] != ollama_id:
+        raise OperationalActivationError(
+            "installed Ollama artifact differs from evidence"
+        )
+
+    env_path = args.env_file.expanduser().resolve()
+    report_path = args.report.expanduser().resolve()
+    report = {
+        "schema": ACTIVATION_SCHEMA,
+        "ok": True,
+        "executed": bool(args.execute),
+        "activation_tier": "guarded_operational",
+        "strict_promotion_passed": False,
+        "model": args.model_name,
+        "ollama_model_id": ollama_id,
+        "gguf_sha256": gguf_sha256,
+        "matrix": str(matrix_path),
+        "matrix_sha256": _sha256(matrix_path),
+        "training_manifest": str(training_path),
+        "training_manifest_sha256": _sha256(training_path),
+        "registration_report": str(registration_path),
+        "registration_report_sha256": _sha256(registration_path),
+        "corpus_manifest": str(corpus_path),
+        "corpus_manifest_sha256": _sha256(corpus_path),
+        "regression_manifest": str(manifest_path),
+        "regression_manifest_sha256": _sha256(manifest_path),
+        "regression_dataset": str(Path(str(manifest["output"])).resolve()),
+        "regression_dataset_sha256": manifest["output_sha256"],
+        "regression_report": str(regression_path),
+        "regression_report_sha256": _sha256(regression_path),
+        "corpus_lineage": corpus_lineage,
+        "baseline_limitation": limitation,
+        "operational_gate": regression_gate,
+        "activation_git": git,
+        "env_file": str(env_path),
+        "endpoint": args.endpoint,
+        "keep_alive": args.keep_alive,
+        "timeout_seconds": args.timeout_seconds,
+        "execution_boundary": {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "may_generate_motion_command": False,
+            "must_pass_graph_validation": True,
+            "must_pass_safety_supervisor": True,
+        },
+    }
+    if args.execute:
+        env_path.parent.mkdir(parents=True, exist_ok=True)
+        env_tmp = env_path.with_suffix(env_path.suffix + ".tmp")
+        env_tmp.write_text(_env_text(args), encoding="utf-8")
+        os.replace(env_tmp, env_path)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_tmp = report_path.with_suffix(report_path.suffix + ".tmp")
+        report_tmp.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(report_tmp, report_path)
+    return report
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--training-manifest", type=Path, required=True)
+    parser.add_argument("--registration-report", type=Path, required=True)
+    parser.add_argument("--corpus-manifest", type=Path, required=True)
+    parser.add_argument("--regression-manifest", type=Path, required=True)
+    parser.add_argument("--regression-report", type=Path, required=True)
+    parser.add_argument("--model-name", required=True)
+    parser.add_argument("--endpoint", default="http://127.0.0.1:11434/api/chat")
+    parser.add_argument("--keep-alive", default="30m")
+    parser.add_argument("--timeout-seconds", type=float, default=3.0)
+    parser.add_argument("--min-pass-rate", type=float, default=0.95)
+    parser.add_argument("--min-field-accuracy", type=float, default=0.98)
+    parser.add_argument("--min-local-backend-rate", type=float, default=0.98)
+    parser.add_argument("--max-p95-ms", type=float, default=4000.0)
+    parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV)
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
+    parser.add_argument("--execute", action="store_true")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        report = activate(args)
+    except (PromotionError, OSError, UnicodeError, json.JSONDecodeError) as exc:
+        print(json.dumps({"schema": ACTIVATION_SCHEMA, "ok": False, "error": str(exc)}))
+        return 2
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

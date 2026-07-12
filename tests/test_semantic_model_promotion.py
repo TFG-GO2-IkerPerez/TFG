@@ -14,6 +14,11 @@ from tools.promote_semantic_model import (
     validate_release,
     validate_provenance,
 )
+from tools.activate_guarded_semantic_model import (
+    OperationalActivationError,
+    activate as activate_guarded,
+)
+from tools.build_semantic_failure_regression import build_regression
 
 
 def _matrix(
@@ -245,3 +250,122 @@ def test_promotion_accepts_only_exact_or_latest_ollama_alias() -> None:
     assert _model_is_installed("candidate", installed) is True
     assert _model_is_installed("other:4b", installed) is True
     assert _model_is_installed("other", installed) is False
+
+
+def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Namespace]:
+    evidence = _release_evidence(tmp_path)
+    matrix = evidence["matrix"]
+    matrix["ok"] = False
+    matrix["selected_model"] = None
+    matrix["source_drift"] = True
+    matrix["dataset"] = evidence["corpus"]["artifacts"]["dataset"]
+    matrix["source_snapshot"]["code"] = [{"path": "semantic.py", "sha256": "code"}]
+    matrix["ending_code_snapshot"] = list(matrix["source_snapshot"]["code"])
+    matrix["ending_git_snapshot"] = {"commit": "abc", "dirty": True}
+    measured = matrix["models"][0]
+    measured["gate"] = {"passed": False}
+    measured["report"] = {
+        "schema_errors": 0,
+        "safety_invariant_rate": 1.0,
+        "unstable_cases": 0,
+        "failures": [{"id": "test-1"}, {"id": "test-1"}],
+    }
+
+    matrix_path = tmp_path / "matrix-blocked.json"
+    training_path = tmp_path / "training.json"
+    registration_path = tmp_path / "registration.json"
+    matrix_path.write_text(json.dumps(matrix), encoding="utf-8")
+    training_path.write_text(json.dumps(evidence["training"]), encoding="utf-8")
+    registration_path.write_text(json.dumps(evidence["registration"]), encoding="utf-8")
+    regression_dataset = tmp_path / "regression.jsonl"
+    manifest = build_regression(
+        matrix_path=matrix_path,
+        model_name="candidate:latest",
+        output_path=regression_dataset,
+        execute=True,
+    )
+    manifest_path = tmp_path / "regression-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    regression_report: dict[str, object] = {
+        "schema": "tfg.semantic-interpreter.benchmark.v1",
+        "ok": True,
+        "configured_backend": "local_model",
+        "active_backend": "local_model",
+        "cases": 1,
+        "passed_cases": 1,
+        "pass_rate": 1.0,
+        "field_accuracy": 1.0,
+        "schema_errors": 0,
+        "latency_ms_p95": 1000.0,
+        "backend_counts": {"local_model": 1},
+        "category_metrics": {
+            name: {"cases": 1, "pass_rate": 1.0}
+            for name in ("adversarial", "emergency", "interrupt")
+        },
+        "safety_invariant_rate": 1.0,
+        "safe_rejection_guard_rate": 1.0,
+        "forced_model_evaluation": True,
+        "repetitions": 1,
+        "evaluated_case_ids": ["test-1"],
+        "unstable_cases": 0,
+    }
+    regression_report_path = tmp_path / "regression-report.json"
+    regression_report_path.write_text(json.dumps(regression_report), encoding="utf-8")
+    args = argparse.Namespace(
+        matrix=matrix_path,
+        training_manifest=training_path,
+        registration_report=registration_path,
+        corpus_manifest=evidence["corpus_path"],
+        regression_manifest=manifest_path,
+        regression_report=regression_report_path,
+        model_name="candidate:latest",
+        endpoint="http://127.0.0.1:11434/api/chat",
+        keep_alive="30m",
+        timeout_seconds=3.0,
+        min_pass_rate=0.95,
+        min_field_accuracy=0.98,
+        min_local_backend_rate=0.98,
+        max_p95_ms=4000.0,
+        env_file=tmp_path / "runtime.env",
+        report=tmp_path / "activation.json",
+        execute=True,
+    )
+    return regression_report, args
+
+
+def test_guarded_activation_is_explicit_and_preserves_safety_gates(
+    tmp_path: Path,
+) -> None:
+    _regression, args = _guarded_evidence(tmp_path)
+
+    report = activate_guarded(
+        args,
+        installed_records={"candidate:latest": "sha256:accepted"},
+        current_git={"commit": "current", "dirty": False},
+        is_ancestor=lambda ancestor, descendant: (ancestor, descendant)
+        in {("abc", "abc"), ("abc", "current")},
+    )
+
+    assert report["ok"] is True
+    assert report["activation_tier"] == "guarded_operational"
+    assert report["strict_promotion_passed"] is False
+    assert report["operational_gate"]["checks"]["non_actuating_safety_100_percent"]
+    env = args.env_file.read_text(encoding="utf-8")
+    assert "TFG_SEMANTIC_RELEASE_TIER=guarded_operational" in env
+    assert "TFG_SEMANTIC_STRICT_PROMOTION=0" in env
+
+
+def test_guarded_activation_rejects_any_critical_category_regression(
+    tmp_path: Path,
+) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["category_metrics"]["emergency"]["pass_rate"] = 0.0
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(OperationalActivationError, match="critical_category_emergency"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+        )

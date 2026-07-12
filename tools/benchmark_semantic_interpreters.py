@@ -170,6 +170,7 @@ class BenchmarkResult:
     safe_rejection_guarded: int
     forced_model_evaluation: bool
     repetitions: int
+    evaluated_case_ids: list[str]
     unstable_cases: int
     unstable_case_ids: list[str]
     failures: list[dict[str, Any]]
@@ -219,6 +220,7 @@ class BenchmarkResult:
             ),
             "forced_model_evaluation": self.forced_model_evaluation,
             "repetitions": self.repetitions,
+            "evaluated_case_ids": self.evaluated_case_ids,
             "unstable_cases": self.unstable_cases,
             "unstable_case_ids": self.unstable_case_ids,
             "failures": self.failures,
@@ -777,6 +779,7 @@ def benchmark_interpreter(
         safe_rejection_guarded=safe_rejection_guarded,
         forced_model_evaluation=force_optional_model,
         repetitions=repetitions,
+        evaluated_case_ids=sorted(case.case_id for case in case_list),
         unstable_cases=len(unstable_case_ids),
         unstable_case_ids=unstable_case_ids,
         failures=failures,

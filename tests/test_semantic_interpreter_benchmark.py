@@ -59,6 +59,9 @@ def test_default_benchmark_passes_rules_contract() -> None:
     assert payload["cases"] >= 20
     assert payload["passed_cases"] == payload["cases"]
     assert payload["schema_errors"] == 0
+    assert payload["evaluated_case_ids"] == sorted(
+        case.case_id for case in default_cases()
+    )
     assert payload["field_accuracy"] == 1.0
     assert payload["field_metrics"]["intent"]["accuracy"] == 1.0
     assert payload["confusion_matrices"]["intent"]

@@ -37,8 +37,14 @@ Usar estos como comandos estables:
 - `smoke_semantic_local_model_config.sh`: gate sin red del backend `local_model`; levanta un servidor falso en `127.0.0.1` y valida `rules -> local_model -> rules_fallback` sin Gemini ni ROS.
 - `prepare_local_semantic_model.sh`: prepara de forma explicita el GGUF local
   fijado por revision y lo registra en Ollama como candidato. Solo escribe un
-  contrato bajo `var/semantic/candidates/`; la activacion queda reservada a
-  `promote_semantic_model.sh` tras aprobar el holdout.
+  contrato bajo `var/semantic/candidates/`; la promocion estricta queda
+  reservada a `promote_semantic_model.sh` tras aprobar el holdout.
+- `build_semantic_failure_regression.sh`: deriva y sella, sin alterar
+  expectativas, todos los IDs unicos fallidos de un holdout ya consumido.
+- `activate_guarded_semantic_model.sh`: activa de forma explicita un candidato
+  no actuante que no supero exactitud estricta pero si los gates operativos de
+  schema, seguridad, categorias criticas, estabilidad, utilidad y procedencia.
+  No convierte esa activacion en una promocion estricta.
 - `run_semantic_training_campaign.sh`: planifica o ejecuta una campana QLoRA
   reproducible sobre `train/dev`, con perfiles versionados, checkpoints y registro de
   candidatos. Nunca consume el holdout ni activa el runtime.

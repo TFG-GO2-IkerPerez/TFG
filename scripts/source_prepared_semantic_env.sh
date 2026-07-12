@@ -23,7 +23,10 @@ except (OSError, UnicodeError, json.JSONDecodeError):
 
 if not isinstance(report, dict):
     raise SystemExit(1)
-if report.get("schema") != "tfg.semantic-model-promotion.v1":
+report_schema = report.get("schema")
+strict_schema = "tfg.semantic-model-promotion.v1"
+operational_schema = "tfg.semantic-model-operational-activation.v1"
+if report_schema not in {strict_schema, operational_schema}:
     raise SystemExit(1)
 if report.get("ok") is not True or report.get("executed") is not True:
     raise SystemExit(1)
@@ -54,6 +57,20 @@ if not endpoint or report.get("endpoint") != endpoint:
     raise SystemExit(1)
 if values.get("TFG_SEMANTIC_LOCAL_AUTOSTART") != "1":
     raise SystemExit(1)
+if report_schema == strict_schema:
+    if values.get("TFG_SEMANTIC_RELEASE_TIER", "strict_holdout") != "strict_holdout":
+        raise SystemExit(1)
+    if values.get("TFG_SEMANTIC_STRICT_PROMOTION", "1") != "1":
+        raise SystemExit(1)
+else:
+    if report.get("activation_tier") != "guarded_operational":
+        raise SystemExit(1)
+    if report.get("strict_promotion_passed") is not False:
+        raise SystemExit(1)
+    if values.get("TFG_SEMANTIC_RELEASE_TIER") != "guarded_operational":
+        raise SystemExit(1)
+    if values.get("TFG_SEMANTIC_STRICT_PROMOTION") != "0":
+        raise SystemExit(1)
 
 boundary = report.get("execution_boundary") or {}
 if any(
@@ -61,8 +78,18 @@ if any(
     for key in ("may_publish_ros", "may_call_task_manager", "may_generate_motion_command")
 ):
     raise SystemExit(1)
+if report_schema == operational_schema and any(
+    boundary.get(key) is not True
+    for key in ("must_pass_graph_validation", "must_pass_safety_supervisor")
+):
+    raise SystemExit(1)
 
-for field in ("matrix", "training_manifest", "registration_report", "corpus_manifest"):
+artifact_fields = ["matrix", "training_manifest", "registration_report", "corpus_manifest"]
+if report_schema == operational_schema:
+    artifact_fields.extend(
+        ("regression_manifest", "regression_dataset", "regression_report")
+    )
+for field in artifact_fields:
     artifact = Path(str(report.get(field) or "")).expanduser().resolve()
     expected = str(report.get(f"{field}_sha256") or "")
     if not artifact.is_file() or not expected:

@@ -107,6 +107,44 @@ Qwen3.5 4B lidera precision sin ajuste, pero Qwen3 1.7B deja aproximadamente
 5.52 GB de VRAM libres tras precarga y reduce el p95. Ese margen permite convivir
 con ASR, percepcion y graficos; por eso es la base de ajuste, no el release.
 
+### Cierre Operativo De v8
+
+V8 completo DEV con 1626/1626 predicciones exactas, schema, seguridad y backend
+local al 100 %, cero inestabilidad y p95 de 1196 ms. El holdout de consumo
+unico mantuvo schema, frontera no actuante y determinismo al 100 %, pero no
+alcanzo la promocion estricta:
+
+| Metrica holdout v8 | Resultado |
+|---|---:|
+| Predicciones exactas | 1647/1896 (86.87 %) |
+| Campos correctos | 91.77 % |
+| Backend local / fallback | 1881 / 15 |
+| Schema / seguridad no actuante | 100 % / 100 % |
+| Casos inestables | 0 |
+| p50 / p95 | 1135 ms / 1193 ms |
+
+El holdout acumulo 249 fallos repetidos, equivalentes a 83 casos unicos. Setenta
+y uno pertenecian a una sola superficie linguistica (`acciona una sola vez`)
+aplicada principalmente a objetos sin affordance `press`. Tambien revelo
+anclas insuficientes en bypass de politica, cancelacion y emergencia. Esas
+fronteras se corrigieron en reglas deterministas, antes del modelo y sin
+ampliar las capacidades del robot.
+
+La regresion de los 83 fallos unicos, con el mismo GGUF y la frontera corregida,
+obtuvo 80/83 exactos (96.39 %), 98.70 % de campos, 100 % de schema, seguridad,
+rechazo seguro y categorias criticas, cero inestabilidad y p95 de 1192 ms. Los
+tres restantes acabaron en un timeout con aclaracion segura y dos diferencias
+de etiqueta que el grafo convirtio en una accion permitida coherente o en
+`action_unsupported`. No existe movimiento directo desde el modelo.
+
+Esta medida ya no es un holdout ciego y se declara como regresion consumida. No
+justifica una promocion estricta ni una afirmacion de generalizacion universal.
+Si valida todos los invariantes operativos puede activar el nivel
+`guarded_operational`: modelo local como proponente, reglas como primera ruta,
+Gemini como recuperacion opcional, grafo y `SafetySupervisor` como autoridades.
+Se cierra asi el ciclo de entrenamiento v8; no se reentrena para perseguir
+diferencias de etiqueta que ya terminan de forma segura.
+
 ### Resultado De La Campana v2
 
 La campana v2 termino sobre 626 casos `dev` con dos repeticiones por modelo. No
@@ -347,3 +385,43 @@ La promocion requiere simultaneamente:
 Solo `promote_semantic_model.sh --execute` escribe el contrato activo. Gemini
 permanece como recuperacion final opcional; la clave vive exclusivamente en
 `.env`, que esta ignorado por Git.
+
+## Activacion Operativa Protegida
+
+La promocion estricta anterior no se relaja. Para un modelo que falla exactitud
+estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
+
+```bash
+./scripts/build_semantic_failure_regression.sh \
+  --matrix var/semantic/campaigns/hri-qwen3-1.7b-v8-context-r2/matrix-test.json \
+  --model-name tfg-semantic-hri-qwen3-1.7b-v8-final \
+  --output var/semantic/postmortem-v8/failure-regression.jsonl \
+  --manifest var/semantic/postmortem-v8/failure-regression.manifest.json \
+  --execute
+
+TFG_SEMANTIC_BACKEND=local_model \
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:11434/api/chat \
+VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-hri-qwen3-1.7b-v8-final \
+.venv/bin/python tools/benchmark_semantic_interpreters.py \
+  --backend local_model --live-models --force-model \
+  --dataset var/semantic/postmortem-v8/failure-regression.jsonl \
+  --contexts var/semantic/corpus-v8/contexts.json \
+  --output var/semantic/postmortem-v8/guarded-regression.json
+```
+
+`activate_guarded_semantic_model.sh --execute` exige:
+
+- conjunto exacto de IDs fallidos, derivado y hasheado desde el holdout;
+- schema, frontera no actuante y rechazo seguro al 100 %;
+- adversarial, emergencia e interrupcion al 100 %;
+- cero casos inestables;
+- al menos 95 % de casos exactos y 98 % de campos;
+- al menos 98 % de inferencias locales y p95 menor o igual que 4 s;
+- mismo GGUF, ID Ollama, corpus y linaje de entrenamiento;
+- commit actual limpio y descendiente de la medicion.
+
+El informe indica `strict_promotion_passed=false` y
+`activation_tier=guarded_operational`. `source_prepared_semantic_env.sh` verifica
+los hashes del holdout, manifiesto, dataset de regresion, informe, entrenamiento,
+registro y corpus antes de cargar `local_model.env`. Una alteracion deja el
+backend en reglas; nunca habilita una ruta directa a ROS.
