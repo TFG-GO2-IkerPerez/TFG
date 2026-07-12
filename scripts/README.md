@@ -55,6 +55,11 @@ Usar estos como comandos estables:
   `faster-whisper` antes de la demo. Por defecto es dry-run; solo descarga con
   `--execute`, escribe `var/asr/faster_whisper_local.env` y deja el runtime con
   `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0`.
+- `yolo26_prepare_service.sh`: instala y supervisa como unidad de sistema la
+  preparacion fijada de YOLO26. Continua sin terminal, reintenta fallos de red,
+  se recupera tras reinicio y no repite el trabajo cuando venv, pesos y lock ya
+  estan completos. Mantiene CUDA oculta durante la instalacion para no competir
+  con entrenamiento o simulacion.
 - `smoke_asr_local_inference.sh`: ejecuta una inferencia real con el modelo
   local preparado, valida CUDA/float16 y comprueba que VAD descarta ruido tonal.
 - `configure_nvidia_container_toolkit.sh`: instala y configura, con `sudo`, el
