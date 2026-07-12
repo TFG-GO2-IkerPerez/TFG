@@ -19,6 +19,11 @@
 - `colcon build` rapido en `dev-shell`
 - smoke del orquestador mock
 - suite Python completa: `.venv/bin/python -m pytest tests -q` (incluye `test_nav2_safety_config.py`, que blinda offline la cadena fail-closed `/cmd_vel_safe` + keepout)
+- `smoke_nav2_sim.sh` en mapa conocido y SLAM; ambos exigen topics `/scan`,
+  `/odom`, `/cmd_vel`, `/tf`, `/map`, nodos Nav2 activos y al menos un
+  `LaserScan` real. En el cierre grafico se repite con `--gui`.
+- `smoke_perception_inventory.sh`, auditoria determinista del inventario y tests
+  focalizados de fusión camara-LiDAR antes de arrancar el stack integrado.
 - arrancar simulacion (`run_voice_nav2_demo.sh --backend mock --headless --no-browser --scenario lab_semantic`) y, con ella viva, los smokes secuenciales:
   - `smoke_hri_action_lifecycle.sh` (fases reales del action_state)
   - `smoke_voice_nav2_motion.sh`, `smoke_voice_nav2_contract.sh`, `smoke_voice_nav2_action_catalog.sh`
@@ -37,8 +42,9 @@ Ubuntu con una sola orden:
 
 El gate es secuencial, no toca el robot fisico, conserva logs y resumen en
 `var/simulation_release/` y falla si quedan procesos ROS/Gazebo/RViz o puertos
-del stack. `--headless-only` permite una prevalidacion por SSH, pero no acredita
-el cierre grafico final.
+del stack. Tambien compara contenedores con el inventario inicial para detectar
+residuos creados por la validacion. `--headless-only` permite una prevalidacion
+por SSH, pero no acredita el cierre grafico final.
 
 ## Nivel 4. Hardware (gated, robot real)
 

@@ -38,7 +38,22 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     assert steps.index("smoke_voice_local_roundtrip") < steps.index(
         "smoke_semantic_local_model_live"
     )
+    assert steps.index("smoke_semantic_local_model_live") < steps.index(
+        "smoke_perception_inventory"
+    )
+    assert steps.index("smoke_perception_inventory") < steps.index(
+        "audit_perception_inventory_contract"
+    )
+    assert steps.index("audit_perception_inventory_contract") < steps.index(
+        "pytest_perception_lidar_fusion"
+    )
     assert steps.index("smoke_tfg_control_center") < steps.index(
+        "smoke_nav2_sim_headless"
+    )
+    assert steps.index("smoke_nav2_sim_headless") < steps.index(
+        "smoke_nav2_sim_slam_headless"
+    )
+    assert steps.index("smoke_nav2_sim_slam_headless") < steps.index(
         "simulation_stack_start"
     )
     assert steps.index("simulation_stack_start") < steps.index(
@@ -58,6 +73,9 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     )
     assert steps.index("smoke_voice_nav2_stress") < steps.index("simulation_stack_stop")
     assert steps.index("validate_lab_discovery_release") < steps.index(
+        "smoke_nav2_sim_graphical"
+    )
+    assert steps.index("smoke_nav2_sim_graphical") < steps.index(
         "smoke_tfg_control_center_graphical"
     )
     assert steps[-1] == "final_zero_residuals"
@@ -67,6 +85,7 @@ def test_headless_plan_only_omits_graphical_smoke() -> None:
     steps = _plan("--headless-only")
 
     assert "smoke_tfg_control_center_graphical" not in steps
+    assert "smoke_nav2_sim_graphical" not in steps
     assert steps[-1] == "final_zero_residuals"
 
 
@@ -93,8 +112,10 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert "final_residual_processes.log" in content
     assert "final_residual_ports.log" in content
     assert "final_residual_containers.log" in content
-    assert ":(8000|8010|18110|18130)" in content
-    assert 'docker compose -f "$repo_root/compose/compose.yaml" ps' in content
+    assert "TFG_SIM_RELEASE_OWNED_PORTS" in content
+    assert 'owned_port_regex="${owned_ports//,/|}"' in content
+    assert 'docker compose -f "$repo_root/compose/compose.yaml"' in content
+    assert 'comm -13 "$baseline_containers"' in content
     assert "gpu-reset" not in content
     assert 'run_zero_residual_check "initial_zero_residuals" "false"' in content
     assert content.index('runtime_touched="true"') > content.index(
@@ -116,6 +137,24 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'run_step "smoke_voice_nav2_action_catalog"' in content
     assert 'run_step "smoke_voice_nav2_object_goals"' in content
     assert 'run_step "smoke_voice_nav2_stress"' in content
+    assert 'run_step "smoke_nav2_sim_headless"' in content
+    assert 'run_step "smoke_nav2_sim_slam_headless"' in content
+    assert 'run_step "smoke_nav2_sim_graphical"' in content
+    assert 'run_step "smoke_perception_inventory"' in content
+    assert 'run_step "pytest_perception_lidar_fusion"' in content
+
+
+def test_nav2_smoke_requires_live_nodes_topics_and_laserscan() -> None:
+    content = (REPO_ROOT / "scripts" / "smoke_nav2_sim.sh").read_text(encoding="utf-8")
+
+    assert "probe_nav2_runtime" in content
+    assert "TFG_NAV2_SMOKE_PROBE_TIMEOUT" in content
+    for topic in ("/scan", "/odom", "/cmd_vel", "/tf", "/map"):
+        assert topic in content
+    for node in ("/planner_server", "/controller_server", "/bt_navigator"):
+        assert node in content
+    assert "sensor_msgs/msg/LaserScan" in content
+    assert "if (( probe_rc != 0 ))" in content
 
 
 def test_release_gate_heartbeat_does_not_delay_fast_steps() -> None:

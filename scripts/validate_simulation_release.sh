@@ -9,6 +9,7 @@ step_timeout_s="${TFG_SIM_RELEASE_STEP_TIMEOUT:-1800}"
 pytest_timeout_s="${TFG_SIM_RELEASE_PYTEST_TIMEOUT:-900}"
 heartbeat_s="${TFG_SIM_RELEASE_HEARTBEAT_SECONDS:-20}"
 output_dir=""
+owned_ports="${TFG_SIM_RELEASE_OWNED_PORTS:-8000,8010,18110,18130}"
 
 usage() {
   cat <<EOF
@@ -77,6 +78,11 @@ done
 require_positive_integer "TFG_SIM_RELEASE_STEP_TIMEOUT" "$step_timeout_s"
 require_positive_integer "TFG_SIM_RELEASE_PYTEST_TIMEOUT" "$pytest_timeout_s"
 require_positive_integer "TFG_SIM_RELEASE_HEARTBEAT_SECONDS" "$heartbeat_s"
+[[ "$owned_ports" =~ ^[0-9]+(,[0-9]+)*$ ]] || {
+  printf '[FAIL] TFG_SIM_RELEASE_OWNED_PORTS debe ser una lista CSV de puertos.\n' >&2
+  exit 2
+}
+owned_port_regex="${owned_ports//,/|}"
 
 print_plan() {
   cat <<EOF
@@ -93,7 +99,12 @@ pytest_full
 validate_hri_offline_release
 smoke_voice_local_roundtrip
 smoke_semantic_local_model_live
+smoke_perception_inventory
+audit_perception_inventory_contract
+pytest_perception_lidar_fusion
 smoke_tfg_control_center
+smoke_nav2_sim_headless
+smoke_nav2_sim_slam_headless
 simulation_stack_start
 smoke_nav2_safety_layers
 smoke_voice_nav2_contract
@@ -107,6 +118,7 @@ simulation_stack_stop
 validate_lab_discovery_release
 EOF
   if [[ "$include_graphical" == "true" ]]; then
+    printf '%s\n' "smoke_nav2_sim_graphical"
     printf '%s\n' "smoke_tfg_control_center_graphical"
   fi
   printf '%s\n' "final_zero_residuals"
@@ -140,7 +152,8 @@ overall_status="PASS"
 finalized="false"
 cleanup_recorded="false"
 runtime_touched="false"
-runtime_process_pattern='gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|turtlebot_hri_adapter|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager'
+runtime_process_pattern='gzserver|gzclient|gazebo|rviz2|ros2[[:space:]]+(launch|run)|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|voice_gateway|control_center|perception_bridge|turtlebot_hri_adapter|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager'
+baseline_containers="$output_dir/baseline_containers.txt"
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -162,12 +175,18 @@ residual_processes() {
 }
 
 residual_ports() {
-  ss -H -ltnp 2>/dev/null | grep -E ':(8000|8010|18110|18130)[[:space:]]' || true
+  ss -H -ltnp 2>/dev/null | grep -E ":(${owned_port_regex})[[:space:]]" || true
 }
 
 residual_containers() {
   if command -v docker >/dev/null 2>&1; then
-    docker compose -f "$repo_root/compose/compose.yaml" ps --status running -q 2>/dev/null || true
+    {
+      docker compose -f "$repo_root/compose/compose.yaml" \
+        ps --status running -q 2>/dev/null || true
+      if [[ -s "$baseline_containers" ]]; then
+        comm -13 "$baseline_containers" <(docker ps -q 2>/dev/null | sort) || true
+      fi
+    } | awk 'NF' | sort -u
   fi
 }
 
@@ -428,6 +447,7 @@ if [[ "$include_graphical" == "true" ]]; then
   }
 fi
 
+docker ps -q 2>/dev/null | sort >"$baseline_containers"
 run_zero_residual_check "initial_zero_residuals" "false"
 # From this point onward the release gate owns every stack process created in
 # the clean environment, including one left behind by a failing test or smoke.
@@ -449,8 +469,22 @@ run_step "validate_hri_offline_release" "$step_timeout_s" "$repo_root/scripts/va
 run_step "smoke_voice_local_roundtrip" 900 "$repo_root/scripts/smoke_voice_local_roundtrip.sh"
 run_step "smoke_semantic_local_model_live" 900 \
   "$repo_root/scripts/smoke_semantic_local_model_live.sh"
+run_step "smoke_perception_inventory" 300 \
+  "$repo_root/scripts/smoke_perception_inventory.sh"
+run_step "audit_perception_inventory_contract" 300 \
+  "$repo_root/scripts/audit_perception_inventory_contract.sh" \
+  --generate-lab-discovery --seed 42 --min-objects 8 --max-objects 8
+run_step "pytest_perception_lidar_fusion" 300 "$python_bin" -m pytest -q \
+  tests/test_perception_lidar_fusion.py tests/test_perception_bridge_contracts.py
 run_step "smoke_tfg_control_center" "$step_timeout_s" "$repo_root/scripts/smoke_tfg_control_center.sh"
 run_zero_residual_check "headless_control_center_cleanup"
+
+run_step "smoke_nav2_sim_headless" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_nav2_sim.sh" --headless --no-slam --timeout 45
+run_zero_residual_check "nav2_headless_cleanup"
+run_step "smoke_nav2_sim_slam_headless" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_nav2_sim.sh" --headless --slam --timeout 45
+run_zero_residual_check "nav2_slam_cleanup"
 
 run_step "simulation_stack_start" "$step_timeout_s" \
   "$repo_root/scripts/run_voice_nav2_demo.sh" \
@@ -478,6 +512,9 @@ run_step "validate_lab_discovery_release" "$step_timeout_s" \
 run_zero_residual_check "lab_discovery_cleanup"
 
 if [[ "$include_graphical" == "true" ]]; then
+  run_step "smoke_nav2_sim_graphical" "$step_timeout_s" \
+    "$repo_root/scripts/smoke_nav2_sim.sh" --gui --no-slam --timeout 45
+  run_zero_residual_check "graphical_nav2_cleanup"
   run_step "smoke_tfg_control_center_graphical" "$step_timeout_s" \
     "$repo_root/scripts/smoke_tfg_control_center_graphical.sh"
   run_zero_residual_check "graphical_control_center_cleanup"

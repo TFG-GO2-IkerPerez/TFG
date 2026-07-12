@@ -8,6 +8,7 @@ model="${TURTLEBOT3_MODEL:-waffle}"
 localhost_mode="yes"
 timeout_seconds=""
 timeout_signal="INT"
+probe_timeout_seconds="${TFG_NAV2_SMOKE_PROBE_TIMEOUT:-30}"
 declare -a extra_args=()
 
 usage() {
@@ -86,6 +87,23 @@ if [[ -z "$timeout_seconds" ]]; then
 fi
 if [[ "$timeout_seconds" == "0" ]]; then
   timeout_seconds=""
+fi
+if ! [[ "$probe_timeout_seconds" =~ ^[1-9][0-9]*$ ]]; then
+  echo "TFG_NAV2_SMOKE_PROBE_TIMEOUT debe ser un entero positivo." >&2
+  exit 1
+fi
+if [[ -n "$timeout_seconds" ]]; then
+  if ! [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]]; then
+    echo "--timeout debe ser un entero positivo o cero." >&2
+    exit 1
+  fi
+  if (( probe_timeout_seconds + 5 > timeout_seconds )); then
+    probe_timeout_seconds=$((timeout_seconds - 3))
+  fi
+  if (( probe_timeout_seconds < 5 )); then
+    echo "--timeout debe dejar al menos cinco segundos para validar Nav2." >&2
+    exit 1
+  fi
 fi
 
 write_local_cyclonedds_profile() {
@@ -175,10 +193,15 @@ fi
 log_file="$repo_root/var/nav2_logs/${timestamp}-${safe_mode}-${safe_slam}-${model}.log"
 cyclonedds_file=""
 pose_helper_pid=""
+probe_pid=""
+probe_status_file="$repo_root/var/nav2_logs/${timestamp}-${safe_mode}-${safe_slam}-${model}-probe.status"
 
 cleanup_background_jobs() {
   if [[ -n "$pose_helper_pid" ]]; then
     kill "$pose_helper_pid" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$probe_pid" ]]; then
+    kill "$probe_pid" >/dev/null 2>&1 || true
   fi
 }
 
@@ -187,6 +210,35 @@ cleanup_nav2_launch() {
 }
 
 trap 'cleanup_background_jobs; cleanup_nav2_launch' EXIT
+
+probe_nav2_runtime() {
+  local deadline=$((SECONDS + probe_timeout_seconds))
+  local topics nodes missing
+  local -a required_topics=(/scan /odom /cmd_vel /tf /map)
+  local -a required_nodes=(/planner_server /controller_server /bt_navigator)
+  while (( SECONDS < deadline )); do
+    topics="$(timeout 5 ros2 topic list 2>/dev/null || true)"
+    nodes="$(timeout 5 ros2 node list 2>/dev/null || true)"
+    missing=""
+    for expected in "${required_topics[@]}"; do
+      grep -Fxq "$expected" <<<"$topics" || missing+=" topic:$expected"
+    done
+    for expected in "${required_nodes[@]}"; do
+      grep -Fxq "$expected" <<<"$nodes" || missing+=" node:$expected"
+    done
+    if [[ -z "$missing" ]] && timeout 12 ros2 topic echo --once \
+      /scan sensor_msgs/msg/LaserScan >/dev/null 2>&1; then
+      printf 'PASS topics_and_laserscan\n' >"$probe_status_file"
+      printf '[PASS] Nav2 topics, lifecycle nodes and LaserScan are live.\n'
+      return 0
+    fi
+    sleep 2
+  done
+  printf 'FAIL missing=%s\n' "${missing:-LaserScan message}" >"$probe_status_file"
+  printf '[FAIL] Nav2 runtime probe did not become ready:%s\n' \
+    "${missing:- LaserScan message missing}" >&2
+  return 1
+}
 
 if [[ "$localhost_mode" == "yes" ]]; then
   cyclonedds_file="$repo_root/var/nav2_logs/${timestamp}-cyclonedds-local.xml"
@@ -209,6 +261,7 @@ printf '[INFO] GAZEBO_MODEL_PATH=%s\n' "${GAZEBO_MODEL_PATH:-}"
 printf '[INFO] GAZEBO_MODEL_DATABASE_URI=%s\n' "${GAZEBO_MODEL_DATABASE_URI:-}"
 printf '[INFO] INITIAL_POSE_HELPER=%s\n' "${pose_helper_pid:-disabled}"
 printf '[INFO] TIMEOUT_SIGNAL=%s\n' "$timeout_signal"
+printf '[INFO] PROBE_TIMEOUT=%s\n' "$probe_timeout_seconds"
 printf '[INFO] Log=%s\n' "$log_file"
 
 declare -a launch_args=(
@@ -230,10 +283,20 @@ if [[ -n "$timeout_seconds" ]]; then
   run_cmd=(timeout --foreground -s "$timeout_signal" "$timeout_seconds" "${run_cmd[@]}")
 fi
 
+probe_nav2_runtime >>"$log_file" 2>&1 &
+probe_pid="$!"
 set +e
-"${run_cmd[@]}" 2>&1 | tee "$log_file"
+"${run_cmd[@]}" 2>&1 | tee -a "$log_file"
 rc=${PIPESTATUS[0]}
+wait "$probe_pid"
+probe_rc=$?
 set -e
+probe_pid=""
+
+if (( probe_rc != 0 )); then
+  cat "$probe_status_file" >&2 || true
+  exit 1
+fi
 
 case "$rc" in
   0|124|130|143)
