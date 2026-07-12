@@ -68,6 +68,11 @@ Usar estos como comandos estables:
   se recupera tras reinicio y no repite el trabajo cuando venv, pesos, lock e
   inferencia CPU de aceptacion estan completos. Mantiene CUDA oculta durante la
   instalacion para no competir con entrenamiento o simulacion.
+- `yolo26_runtime_validation_service.sh`: espera de forma persistente a que la
+  evaluacion V8 libere la GPU, revalida el entorno fijado, ejecuta inferencia
+  CUDA real y los contratos de inventario/fusion. Su estado final diferencia el
+  baseline operativo del modelo propio, que permanece bloqueado hasta disponer
+  de un dataset real etiquetado y auditado.
 - `monitor_tfg_background_jobs.sh`: panel unificado de V8, controlador de
   promocion, preparacion YOLO26, inferencia de aceptacion, GPU y disco. Usa
   `--watch 5` para refresco continuo o `--follow-yolo` para seguir el journal.
@@ -493,8 +498,22 @@ ejecuta despues una inferencia CPU sin CUDA y sella el resultado en
 
 ```bash
 ./scripts/yolo26_prepare_service.sh start
+./scripts/yolo26_runtime_validation_service.sh start
 ./scripts/monitor_tfg_background_jobs.sh --watch 5
 ```
+
+El monitor muestra por separado preparacion CPU, fase/progreso de la validacion
+CUDA y el gate `awaiting_real_labeled_dataset`. Para seguir el journal de la
+segunda unidad:
+
+```bash
+./scripts/monitor_tfg_background_jobs.sh --follow-yolo-validation
+```
+
+Un estado `baseline_ready_awaiting_real_dataset` significa que el runtime
+local y la GPU estan listos para observacion. No equivale a pesos propios
+aceptados para movimiento: captura, splits congelados, entrenamiento,
+evaluacion por clase y exportacion ONNX siguen siendo gates obligatorios.
 
 Para perfiles reales con movimiento, configura el artefacto y su manifiesto:
 

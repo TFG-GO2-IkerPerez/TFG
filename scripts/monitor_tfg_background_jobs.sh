@@ -16,12 +16,15 @@ usage() {
 Uso:
   ./scripts/monitor_tfg_background_jobs.sh [--watch SEGUNDOS]
   ./scripts/monitor_tfg_background_jobs.sh --follow-yolo
+  ./scripts/monitor_tfg_background_jobs.sh --follow-yolo-validation
 
 Opciones:
   --campaign NOMBRE  Campana semantica. Default: hri-qwen3-1.7b-v8
   --repo RUTA        Checkout canonico. Default: /home/tfgold/TFG/TFG
   --watch SEGUNDOS   Refresca el panel hasta Ctrl+C.
   --follow-yolo      Sigue el journal del preparador YOLO26.
+  --follow-yolo-validation
+                     Sigue la validacion CUDA/runtime pos-V8 de YOLO26.
   --once             Muestra una instantanea y termina.
 EOF
 }
@@ -42,6 +45,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --follow-yolo)
       exec journalctl -u tfg-yolo26-prepare.service -f
+      ;;
+    --follow-yolo-validation)
+      exec journalctl -u tfg-yolo26-runtime-validation.service -f
       ;;
     --once)
       watch_seconds=""
@@ -193,10 +199,17 @@ render() {
     "$repo_root/.deps/perception/prepared-runtime.json" \
     '"ok=\(.ok // false) latency_ms=\(.execution.latency_ms // "pending") sha256=\((.weights.sha256 // "pending")[0:12])"')"
   if [[ -s "$repo_root/.deps/perception/yolo26n.pt" ]]; then
-    printf '  weights: %s\n\n' "$(stat -c '%n %s bytes' "$repo_root/.deps/perception/yolo26n.pt")"
+    printf '  weights: %s\n' "$(stat -c '%n %s bytes' "$repo_root/.deps/perception/yolo26n.pt")"
   else
-    printf '  weights: pending\n\n'
+    printf '  weights: pending\n'
   fi
+  printf '  runtime service: %s\n' "$(unit_summary tfg-yolo26-runtime-validation.service)"
+  printf '  runtime campaign: %s\n' "$(json_summary \
+    "$repo_root/var/perception/yolo26-runtime-validation/controller.json" \
+    '"status=\(.status // "pending") progress=\(.progress_percent // 0)% ok=\(.ok // false) custom=\(.custom_model.status // "pending") error=\(.error // "none")"')"
+  printf '  CUDA acceptance: %s\n\n' "$(json_summary \
+    "$repo_root/var/perception/yolo26-runtime-validation/gpu-runtime.json" \
+    '"ok=\(.ok // false) device=\(.execution.device_name // "pending") p95=\(.execution.latency_ms_p95 // "pending")ms fps=\(.execution.fps // "pending") peak=\(.gpu.peak_reserved_mib // "pending")MiB"')"
 
   printf 'HOST\n'
   if command -v nvidia-smi >/dev/null 2>&1; then
