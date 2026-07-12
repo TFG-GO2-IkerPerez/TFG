@@ -13,6 +13,11 @@ venv_dir="${TFG_YOLO26_VENV:-$repo_root/.deps/perception-venv}"
 image_topic="${TFG_PERCEPTION_IMAGE_TOPIC:-}"
 depth_topic="${TFG_PERCEPTION_DEPTH_TOPIC:-}"
 camera_info_topic="${TFG_PERCEPTION_CAMERA_INFO_TOPIC:-}"
+scan_topic="${TFG_PERCEPTION_SCAN_TOPIC:-/scan}"
+device="${TFG_YOLO26_DEVICE:-auto}"
+lidar_enabled="${TFG_PERCEPTION_LIDAR_ENABLED:-false}"
+lidar_calibration_validated="${TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED:-false}"
+lidar_camera_to_scan_yaw_deg="${TFG_PERCEPTION_LIDAR_CAMERA_YAW_DEG:-0.0}"
 
 usage() {
   cat <<'EOF'
@@ -30,11 +35,18 @@ Opciones:
   --image-topic TOPIC
   --depth-topic TOPIC
   --camera-info-topic TOPIC
+  --scan-topic TOPIC
+  --device auto|cpu|0|cuda:0
+  --lidar
+  --lidar-calibration-validated
+  --lidar-camera-yaw-deg GRADOS
 
 Regla:
   En perfiles HARDWARE_* el backend mock esta prohibido y yolo26 requiere pesos locales.
   HARDWARE_MICRO/MAPPED/FULL exige ademas un manifiesto de despliegue aceptado.
   HARDWARE_SAFE_LAB puede usar pesos sin manifiesto solo para observacion read-only.
+  auto usa CUDA solo si el entorno preparado la confirma; en otro caso usa CPU.
+  LiDAR no aporta poses hasta activar tambien una calibracion medida y validada.
 EOF
 }
 
@@ -80,6 +92,26 @@ while [[ $# -gt 0 ]]; do
       camera_info_topic="${2:?Falta topic CameraInfo}"
       shift 2
       ;;
+    --scan-topic)
+      scan_topic="${2:?Falta topic LaserScan}"
+      shift 2
+      ;;
+    --device)
+      device="${2:?Falta dispositivo de inferencia}"
+      shift 2
+      ;;
+    --lidar)
+      lidar_enabled="true"
+      shift
+      ;;
+    --lidar-calibration-validated)
+      lidar_calibration_validated="true"
+      shift
+      ;;
+    --lidar-camera-yaw-deg)
+      lidar_camera_to_scan_yaw_deg="${2:?Falta yaw camara-LiDAR}"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -93,6 +125,37 @@ while [[ $# -gt 0 ]]; do
 done
 
 mkdir -p "$log_dir" "$(dirname "$pid_file")"
+
+normalize_bool() {
+  case "${1,,}" in
+    true|1|yes) printf 'true\n' ;;
+    false|0|no) printf 'false\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+if ! lidar_enabled="$(normalize_bool "$lidar_enabled")"; then
+  echo "TFG_PERCEPTION_LIDAR_ENABLED debe ser true o false." >&2
+  exit 2
+fi
+if ! lidar_calibration_validated="$(normalize_bool "$lidar_calibration_validated")"; then
+  echo "TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED debe ser true o false." >&2
+  exit 2
+fi
+if [[ "$lidar_calibration_validated" == "true" && "$lidar_enabled" != "true" ]]; then
+  echo "La calibracion LiDAR no puede habilitarse con la fusion desactivada." >&2
+  exit 2
+fi
+if [[ ! "$lidar_camera_to_scan_yaw_deg" =~ ^[-+]?[0-9]+([.][0-9]+)?$ ]]; then
+  echo "El yaw camara-LiDAR debe ser un numero en grados." >&2
+  exit 2
+fi
+if [[ ! "$device" =~ ^(auto|cpu|cuda|cuda:[0-9]+|[0-9]+)$ ]]; then
+  echo "Dispositivo YOLO26 no valido: $device" >&2
+  exit 2
+fi
+
+requested_device="$device"
 
 case "$backend" in
   yolo26|mock|fake) ;;
@@ -120,6 +183,31 @@ print(site.getsitepackages()[0])
 PY
 )"
     export PYTHONPATH="$site_dir:${PYTHONPATH:-}"
+  fi
+  runtime_python="python3"
+  [[ -x "$venv_dir/bin/python" ]] && runtime_python="$venv_dir/bin/python"
+
+  if [[ "$device" == "auto" ]]; then
+    if "$runtime_python" - <<'PY' >/dev/null 2>&1
+import torch
+raise SystemExit(0 if torch.cuda.is_available() else 1)
+PY
+    then
+      device="0"
+    else
+      device="cpu"
+    fi
+  fi
+  if [[ "$device" != "cpu" ]] && ! "$runtime_python" - <<'PY' >/dev/null 2>&1
+import torch
+raise SystemExit(0 if torch.cuda.is_available() else 1)
+PY
+  then
+    echo "Se solicito GPU ($device), pero PyTorch no detecta CUDA en $venv_dir." >&2
+    exit 6
+  fi
+  if [[ "$requested_device" == "auto" && "$device" == "cpu" ]]; then
+    echo "[WARN] CUDA no disponible para YOLO26; se usara CPU y readiness medira el FPS real." >&2
   fi
   verification_required="no"
   # Todo perfil HARDWARE_* que permite movimiento (locomocion, navegacion o brazo)
@@ -152,7 +240,7 @@ PY
     echo "Anade el perfil a la puerta de verificacion o aporta un manifiesto." >&2
     exit 5
   fi
-  python3 - <<'PY'
+  "$runtime_python" - <<'PY'
 try:
     import ultralytics  # noqa: F401
 except Exception as exc:
@@ -161,6 +249,12 @@ except Exception as exc:
         "Ejecuta ./scripts/prepare_yolo26_perception.sh"
     ) from exc
 PY
+elif [[ "$device" == "auto" ]]; then
+  device="cpu"
+fi
+
+if [[ "$lidar_enabled" == "true" && "$lidar_calibration_validated" != "true" ]]; then
+  echo "[WARN] LiDAR suscrito sin calibracion validada: el inventario seguira siendo 2D." >&2
 fi
 
 # shellcheck disable=SC1091
@@ -181,6 +275,11 @@ args=(
   "deployment_profile:=$profile"
   "backend:=$backend"
   "weights_path:=$weights"
+  "device:=$device"
+  "scan_topic:=$scan_topic"
+  "lidar_enabled:=$lidar_enabled"
+  "lidar_calibration_validated:=$lidar_calibration_validated"
+  "lidar_camera_to_scan_yaw_deg:=$lidar_camera_to_scan_yaw_deg"
 )
 [[ -n "$image_topic" ]] && args+=("image_topic:=$image_topic")
 [[ -n "$depth_topic" ]] && args+=("depth_topic:=$depth_topic")
@@ -191,5 +290,6 @@ nohup ros2 "${args[@]}" >"$log_file" 2>&1 &
 pid="$!"
 printf 'YOLO26_PERCEPTION_PID=%s\n' "$pid" >>"$pid_file"
 
-echo "[TFG] perception_bridge arrancado (pid=$pid, backend=$backend, profile=$profile)"
+echo "[TFG] perception_bridge arrancado (pid=$pid, backend=$backend, profile=$profile, device=$device)"
+echo "[TFG] LiDAR: enabled=$lidar_enabled calibrated=$lidar_calibration_validated scan=$scan_topic"
 echo "[TFG] log: $log_file"

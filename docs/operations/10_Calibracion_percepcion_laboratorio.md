@@ -80,6 +80,7 @@ con datos personales en el repositorio publico.
 /frontvideostream
 /camera/depth/image_rect_raw
 /camera/color/camera_info
+/scan
 ```
 
 Si el hardware publica otros nombres, anotarlos y ajustar la configuracion antes
@@ -92,6 +93,8 @@ ros2 topic list
 ros2 topic hz /frontvideostream
 ros2 topic hz /camera/depth/image_rect_raw
 ros2 topic echo --once /camera/color/camera_info
+ros2 topic hz /scan
+ros2 topic echo --once /scan
 ```
 
 **Gate 0:** modelo, sensores y parada disponibles; movimiento y voz operativa
@@ -268,6 +271,25 @@ ros2 run tf2_ros tf2_echo base_link <lidar_frame>
 6. Revisar que no haya ejes invertidos, saltos, extrapolaciones ni TF obsoletos.
 7. Registrar limites de error y freshness. Una fusion sin timestamp coherente se
    considera invalida.
+
+El nodo permanece con LiDAR desactivado hasta superar estas comprobaciones. Tras
+medir el yaw entre el eje optico frontal y el frame del scan, ejecutar en modo
+read-only mediante el lanzador gobernado del runtime:
+
+```bash
+./scripts/run_yolo26_perception.sh \
+  --profile HARDWARE_SAFE_LAB \
+  --device auto \
+  --scan-topic /scan \
+  --lidar \
+  --lidar-calibration-validated \
+  --lidar-camera-yaw-deg <valor_medido>
+```
+
+Comprobar `/tfg/perception/health` y confirmar que `spatial_sources.lidar`
+informa calibracion y freshness validas. La deteccion debe seguir siendo 2D si
+el scan no aporta suficientes haces coherentes; no se corrige elevando ventanas
+o dispersion sin una nueva medicion.
 
 **Gate 5:** TF estable y errores espaciales/temporales dentro de los umbrales
 predefinidos. Cualquier duda mantiene `motion_target_ready=false`.

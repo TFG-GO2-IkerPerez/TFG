@@ -17,10 +17,12 @@ perception_bridge:
       image: /frontvideostream
       depth: /camera/depth/image_rect_raw
       camera_info: /camera/color/camera_info
+      scan: /scan
 
     frames:
       # Vacio usa msg.header.frame_id de la imagen.
       camera: ""
+      lidar: ""
       target: map
       base: base_link
 
@@ -31,6 +33,16 @@ perception_bridge:
     tracking:
       merge_distance_m: 0.35
       retention_s: 300.0
+
+    lidar:
+      enabled: false
+      calibration_validated: false
+      camera_to_scan_yaw_deg: 0.0
+      max_scan_age_s: 0.5
+      min_window_deg: 1.0
+      max_window_deg: 6.0
+      min_samples: 3
+      max_mad_m: 0.25
 
     readiness:
       max_frame_age_s: 1.5

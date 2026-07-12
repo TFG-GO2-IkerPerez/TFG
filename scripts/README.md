@@ -447,6 +447,25 @@ export TFG_YOLO26_WEIGHTS="$PWD/.deps/perception/deployment/yolo26_lab.onnx"
 export TFG_YOLO26_DEPLOYMENT_MANIFEST="$PWD/.deps/perception/deployment/deployment_manifest.json"
 ```
 
+El lanzador selecciona CUDA de forma automatica cuando el entorno preparado de
+PyTorch la confirma y cae a CPU con un aviso si no esta disponible. Se puede
+fijar de forma reproducible con `TFG_YOLO26_DEVICE=0` o `--device cpu`.
+
+Tras completar y registrar la calibracion camara-LiDAR, la ruta operativa es:
+
+```bash
+./scripts/run_yolo26_perception.sh \
+  --profile HARDWARE_SAFE_LAB \
+  --device auto \
+  --scan-topic /scan \
+  --lidar \
+  --lidar-calibration-validated \
+  --lidar-camera-yaw-deg <valor_medido>
+```
+
+Sin `--lidar-calibration-validated` el scan puede observarse, pero no produce
+poses navegables. El flag declara evidencia medida; no sustituye la calibracion.
+
 `HARDWARE_SAFE_LAB` permite pesos no aceptados exclusivamente para observacion y
 calibracion read-only. Los perfiles `MICRO`, `MAPPED` y `FULL` fallan antes de
 arrancar ROS si falta el manifiesto o el hash no coincide.
