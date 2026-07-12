@@ -12,12 +12,16 @@ manifest="${state_dir}/campaign_manifest.json"
 release_manifest="${state_dir}/release-controller.json"
 unit_template="${repo_root}/systemd/tfg-semantic-campaign@.service"
 release_unit_template="${repo_root}/systemd/tfg-semantic-release@.service"
+ollama_dropin_template="${repo_root}/systemd/ollama-tfg-semantic.conf"
 unit_dir="/etc/systemd/system"
 installed_unit="${unit_dir}/tfg-semantic-campaign@.service"
 installed_release_unit="${unit_dir}/tfg-semantic-release@.service"
+ollama_dropin_dir="${unit_dir}/ollama.service.d"
+installed_ollama_dropin="${ollama_dropin_dir}/tfg-semantic.conf"
 unit="tfg-semantic-campaign@${campaign}.service"
 release_unit="tfg-semantic-release@${campaign}.service"
 action="${1:-status}"
+ollama_config_changed="no"
 
 if (($# > 0)); then
   shift
@@ -32,7 +36,7 @@ require_systemd_system() {
 
 require_tooling() {
   local tool
-  for tool in install jq sudo systemd-analyze; do
+  for tool in bash curl install jq sudo systemd-analyze timeout; do
     if ! command -v "${tool}" >/dev/null 2>&1; then
       printf 'ERROR: required tool not found: %s\n' "${tool}" >&2
       exit 2
@@ -90,7 +94,10 @@ install_unit() {
   require_systemd_system
   require_tooling
   local source target
-  for source in "${unit_template}" "${release_unit_template}"; do
+  for source in \
+    "${unit_template}" \
+    "${release_unit_template}" \
+    "${ollama_dropin_template}"; do
     if [[ ! -f "${source}" ]]; then
       printf 'ERROR: unit template not found: %s\n' "${source}" >&2
       exit 2
@@ -102,7 +109,27 @@ install_unit() {
       sudo install -o root -g root -m 0644 "${source}" "${target}"
     fi
   done
+  sudo install -d -o root -g root -m 0755 "${ollama_dropin_dir}"
+  if [[ ! -f "${installed_ollama_dropin}" ]] \
+    || ! cmp -s "${ollama_dropin_template}" "${installed_ollama_dropin}"; then
+    sudo install -o root -g root -m 0644 \
+      "${ollama_dropin_template}" "${installed_ollama_dropin}"
+    ollama_config_changed="yes"
+  fi
   sudo systemctl daemon-reload
+}
+
+ensure_ollama_runtime_config() {
+  if [[ "${ollama_config_changed}" == "yes" ]]; then
+    sudo systemctl restart ollama.service
+  else
+    sudo systemctl start ollama.service
+  fi
+  if ! timeout 90 bash -c \
+    'until curl -fsS --max-time 2 http://127.0.0.1:11434/api/version >/dev/null; do sleep 1; done'; then
+    printf 'ERROR: Ollama did not become ready with the bounded runtime config.\n' >&2
+    exit 2
+  fi
 }
 
 unit_main_pid() {
@@ -171,6 +198,7 @@ case "${action}" in
     validate_profile
     write_campaign_profile
     install_unit
+    ensure_ollama_runtime_config
     if campaign_is_complete; then
       sudo systemctl reset-failed "${release_unit}" 2>/dev/null || true
       sudo systemctl enable --now "${release_unit}"
@@ -217,6 +245,21 @@ case "${action}" in
     sudo systemctl stop "${release_unit}" "${unit}"
     printf 'Interrupt requested through systemd. Training remains resumable.\n'
     ;;
+  retry-dev)
+    validate_campaign_name
+    require_systemd_system
+    require_tooling
+    install_unit
+    ensure_ollama_runtime_config
+    sudo systemctl stop "${release_unit}" "${unit}"
+    "$repo_root/.venv/bin/python" \
+      "$repo_root/tools/retry_semantic_dev_evaluation.py" \
+      --repo-root "$repo_root" \
+      --campaign "$campaign"
+    sudo systemctl reset-failed "${unit}" "${release_unit}" 2>/dev/null || true
+    sudo systemctl enable --now "${unit}" "${release_unit}"
+    printf '[PASS] Transient DEV evidence archived; persistent retry started.\n'
+    ;;
   verify)
     validate_campaign_name
     install_unit
@@ -255,7 +298,7 @@ case "${action}" in
     printf '[PASS] Disabled persistent semantic services for: %s\n' "${campaign}"
     ;;
   *)
-    printf 'Usage: %s {start|status|checkpoints|logs|stop|verify|disable}\n' "$0" >&2
+    printf 'Usage: %s {start|status|checkpoints|logs|stop|retry-dev|verify|disable}\n' "$0" >&2
     exit 2
     ;;
 esac

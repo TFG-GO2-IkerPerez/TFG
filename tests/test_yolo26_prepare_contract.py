@@ -95,3 +95,10 @@ def test_prepare_runtime_verifier_and_unified_monitor_are_wired() -> None:
     assert "tfg-yolo26-prepare.service" in monitor
     assert "prepared-runtime.json" in monitor
     assert "--watch" in monitor
+    assert "DEV progress:" in monitor
+    assert "HOLDOUT progress:" in monitor
+    assert "stage_progress" in monitor
+    assert "DEV result:" in monitor
+    assert "HOLDOUT result:" in monitor
+    assert "matrix_summary" in monitor
+    assert "Swap:" in monitor

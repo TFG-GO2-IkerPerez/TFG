@@ -91,6 +91,52 @@ json_summary() {
   fi
 }
 
+stage_progress() {
+  local state_root="$1"
+  local split="$2"
+  local progress=""
+  progress="$(find "$state_root/reports" -maxdepth 1 -type f \
+    -name "*__${split}.progress.json" -print 2>/dev/null | sort | tail -n 1)"
+  if [[ -z "$progress" || ! -s "$progress" ]]; then
+    printf 'pending'
+    return
+  fi
+  jq -r '
+    (.completed // 0) as $done |
+    (.total // 0) as $total |
+    (.elapsed_seconds // 0) as $elapsed |
+    (if $done > 0 and $total > $done
+      then (($elapsed / $done) * ($total - $done))
+      else 0
+    end) as $eta |
+    "\($done)/\($total) " +
+    (if $total > 0 then "\((100 * $done / $total) | floor)%" else "0%" end) +
+    " elapsed=\($elapsed | floor)s eta=\($eta | floor)s " +
+    "complete=\(.complete // false) last=\(.last_case_id // "pending")"
+  ' "$progress" 2>/dev/null || printf 'invalid progress: %s' "$progress"
+}
+
+matrix_summary() {
+  local state_root="$1"
+  local split="$2"
+  local matrix="$state_root/matrix-${split}.json"
+  if [[ ! -s "$matrix" ]]; then
+    printf 'pending'
+    return
+  fi
+  jq -r '
+    (.selected_model // .provisional_leader // "pending") as $selected |
+    ([.models[]? | select(.model == $selected)][0] // .models[0] // {}) as $entry |
+    ($entry.report // {}) as $report |
+    "ok=\(.ok // false) model=\($selected) " +
+    "pass=\((10000 * ($report.pass_rate // 0)) | floor / 100)% " +
+    "local=\($report.backend_counts.local_model // 0) " +
+    "fallback=\($report.backend_counts.rules_fallback // 0) " +
+    "unstable=\($report.unstable_cases // 0) " +
+    "p95=\($report.latency_ms_p95 // "n/a")ms"
+  ' "$matrix" 2>/dev/null || printf 'invalid matrix: %s' "$matrix"
+}
+
 render() {
   local state_root="$repo_root/var/semantic/campaigns/$campaign"
   local checkpoint=""
@@ -128,6 +174,10 @@ render() {
   printf '  release evidence:  %s\n\n' "$(json_summary \
     "$state_root/release-controller.json" \
     '"status=\(.status // "unknown") campaign=\(.campaign_status // "unknown") model=\(.selected_model // "pending") error=\(.error // "none")"')"
+  printf '  DEV progress:      %s\n' "$(stage_progress "$state_root" dev)"
+  printf '  DEV result:        %s\n' "$(matrix_summary "$state_root" dev)"
+  printf '  HOLDOUT progress:  %s\n' "$(stage_progress "$state_root" test)"
+  printf '  HOLDOUT result:    %s\n\n' "$(matrix_summary "$state_root" test)"
 
   printf 'YOLO26 PREPARATION\n'
   printf '  service: %s\n' "$(unit_summary tfg-yolo26-prepare.service)"
@@ -152,6 +202,13 @@ render() {
     printf '  GPU: unavailable\n'
   fi
   printf '  Disk: %s\n' "$(df -h --output=pcent,avail "$repo_root" | tail -1 | xargs)"
+  printf '  RAM:  %s\n' "$(free -h | awk '/^Mem:/ {print $3 " used / " $2 ", " $7 " available"}')"
+  printf '  Swap: %s\n' "$(free -h | awk '/^Swap:/ {print $3 " used / " $2}')"
+  if systemctl list-unit-files ollama.service --no-legend 2>/dev/null | grep -q '^ollama.service'; then
+    printf '  Ollama: %s\n' "$(systemctl show ollama.service \
+      -p ActiveState -p NRestarts -p MemoryCurrent -p MemoryMax --no-pager \
+      | paste -sd ' ' -)"
+  fi
 }
 
 if [[ -z "$watch_seconds" ]]; then

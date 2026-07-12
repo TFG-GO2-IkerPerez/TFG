@@ -1,7 +1,7 @@
 [Unit]
 Description=TFG resumable semantic-model campaign (%i)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target ollama.service
+Wants=network-online.target ollama.service
 StartLimitIntervalSec=1h
 StartLimitBurst=3
 

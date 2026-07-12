@@ -199,6 +199,9 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
         / "systemd"
         / "tfg-semantic-release@.service"
     ).read_text(encoding="utf-8")
+    ollama_dropin = (
+        Path(__file__).resolve().parents[1] / "systemd" / "ollama-tfg-semantic.conf"
+    ).read_text(encoding="utf-8")
     guard = (
         Path(__file__).resolve().parents[1] / "tools" / "run_semantic_campaign_guard.py"
     ).read_text(encoding="utf-8")
@@ -218,9 +221,13 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
     assert 'sudo systemctl reset-failed "${unit}" 2>/dev/null || true' in source
     assert "tmux" not in source
     assert "checkpoints)" in source
+    assert "retry-dev)" in source
+    assert "retry_semantic_dev_evaluation.py" in source
+    assert 'systemctl stop "${release_unit}" "${unit}"' in source
     assert 'profile="${TFG_SEMANTIC_PROFILE:-final}"' in source
     assert "TFG_SEMANTIC_CORPUS_MANIFEST" in source
     assert "semantic corpus manifest not found" in source
+    assert "bash curl install jq sudo systemd-analyze timeout" in source
     assert "campaign profile is immutable after creation" in source
     assert "best_eval_loss" in source
     assert "trainer_state.json" in source
@@ -235,6 +242,21 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
     assert "User=tfgold" in release_unit
     assert "WantedBy=multi-user.target" in unit
     assert "WantedBy=multi-user.target" in release_unit
+    assert "After=network-online.target ollama.service" in unit
+    assert "ollama.service" in release_unit
+    assert 'Environment="LLAMA_ARG_CACHE_RAM=512"' in ollama_dropin
+    assert 'Environment="OLLAMA_MAX_LOADED_MODELS=1"' in ollama_dropin
+    assert 'Environment="OLLAMA_NUM_PARALLEL=1"' in ollama_dropin
+    assert 'Environment="OLLAMA_KV_CACHE_TYPE=q8_0"' in ollama_dropin
+    assert "MemoryHigh=4G" in ollama_dropin
+    assert "MemoryMax=6G" in ollama_dropin
+    assert "OOMPolicy=stop" in ollama_dropin
+    assert "ollama_dropin_template=" in source
+    assert "installed_ollama_dropin=" in source
+    assert 'ollama_config_changed="yes"' in source
+    assert "ensure_ollama_runtime_config" in source
+    assert "systemctl restart ollama.service" in source
+    assert "http://127.0.0.1:11434/api/version" in source
 
 
 def test_campaign_orchestrates_training_registration_and_dev_without_holdout(

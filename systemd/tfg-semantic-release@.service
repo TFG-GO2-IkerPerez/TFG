@@ -1,7 +1,7 @@
 [Unit]
 Description=TFG semantic holdout and promotion controller (%i)
-Wants=tfg-semantic-campaign@%i.service
-After=tfg-semantic-campaign@%i.service
+Wants=tfg-semantic-campaign@%i.service ollama.service
+After=tfg-semantic-campaign@%i.service ollama.service
 StartLimitIntervalSec=1h
 StartLimitBurst=6
 
