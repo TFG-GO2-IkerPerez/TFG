@@ -65,9 +65,12 @@ Usar estos como comandos estables:
   `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=0`.
 - `yolo26_prepare_service.sh`: instala y supervisa como unidad de sistema la
   preparacion fijada de YOLO26. Continua sin terminal, reintenta fallos de red,
-  se recupera tras reinicio y no repite el trabajo cuando venv, pesos y lock ya
-  estan completos. Mantiene CUDA oculta durante la instalacion para no competir
-  con entrenamiento o simulacion.
+  se recupera tras reinicio y no repite el trabajo cuando venv, pesos, lock e
+  inferencia CPU de aceptacion estan completos. Mantiene CUDA oculta durante la
+  instalacion para no competir con entrenamiento o simulacion.
+- `monitor_tfg_background_jobs.sh`: panel unificado de V8, controlador de
+  promocion, preparacion YOLO26, inferencia de aceptacion, GPU y disco. Usa
+  `--watch 5` para refresco continuo o `--follow-yolo` para seguir el journal.
 - `smoke_asr_local_inference.sh`: ejecuta una inferencia real con el modelo
   local preparado, valida CUDA/float16 y comprueba que VAD descarta ruido tonal.
 - `smoke_voice_local_roundtrip.sh`: sintetiza seis ordenes con Piper local,
@@ -461,6 +464,14 @@ TFG_ULTRALYTICS_SPEC="ultralytics==<version-validada>" \
 fijada y corrige un venv que contenga otra version; no basta con que el modulo
 exista. La preparacion tampoco actualiza `pip` implicitamente. Usa
 `--upgrade-deps` solo para abrir una nueva comparativa controlada de dependencias.
+El venv es aislado: no hereda paquetes apt de Ubuntu/ROS. La unidad persistente
+ejecuta despues una inferencia CPU sin CUDA y sella el resultado en
+`.deps/perception/prepared-runtime.json`.
+
+```bash
+./scripts/yolo26_prepare_service.sh start
+./scripts/monitor_tfg_background_jobs.sh --watch 5
+```
 
 Para perfiles reales con movimiento, configura el artefacto y su manifiesto:
 

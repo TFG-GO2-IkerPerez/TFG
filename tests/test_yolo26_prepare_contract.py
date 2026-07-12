@@ -5,6 +5,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "prepare_yolo26_perception.sh"
 SERVICE_WRAPPER = ROOT / "scripts" / "yolo26_prepare_service.sh"
 SERVICE = ROOT / "systemd" / "tfg-yolo26-prepare.service"
+VERIFIER = ROOT / "tools" / "verify_yolo26_prepared_runtime.py"
+MONITOR = ROOT / "scripts" / "monitor_tfg_background_jobs.sh"
 
 
 def test_prepare_installs_ultralytics_through_explicit_spec_and_lockfile() -> None:
@@ -25,7 +27,18 @@ def test_prepare_requires_explicit_flag_for_dependency_upgrades() -> None:
 
     assert "--upgrade-deps" in content
     assert 'upgrade_deps="no"' in content
-    assert "pip_install_args+=(--upgrade)" in content
+    assert "pip_install_args+=(--upgrade --upgrade-strategy only-if-needed)" in content
+
+
+def test_prepare_uses_an_isolated_venv_and_repairs_legacy_environments() -> None:
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert 'python3 -m venv "$venv_dir"' in content
+    assert "python3 -m venv --system-site-packages" not in content
+    assert "include-system-site-packages = false" in content
+    assert "env -u PYTHONPATH PYTHONNOUSERSITE=1" in content
+    assert "--upgrade-strategy only-if-needed" in content
+    assert '"$venv_dir/bin/python" -m pip check' in content
 
 
 def test_prepare_always_resolves_the_requested_version() -> None:
@@ -58,9 +71,27 @@ def test_persistent_prepare_service_is_pinned_resumable_and_gpu_isolated() -> No
     assert "ExecCondition=" in service
     assert ".deps/perception/yolo26n.pt" in service
     assert ".deps/perception/perception-env-lock.json" in service
+    assert ".deps/perception/prepared-runtime.json" in service
+    assert "ExecStartPost=" in service
+    assert "verify_yolo26_prepared_runtime.py" in service
     assert "Restart=on-failure" in service
     assert "RestartPreventExitStatus=2 5 6" in service
     assert 'systemctl enable "$unit"' in wrapper
     assert 'systemctl start --no-block "$unit"' in wrapper
     assert "systemd-analyze verify" in wrapper
     assert "loginctl enable-linger" not in wrapper
+
+
+def test_prepare_runtime_verifier_and_unified_monitor_are_wired() -> None:
+    verifier = VERIFIER.read_text(encoding="utf-8")
+    monitor = MONITOR.read_text(encoding="utf-8")
+
+    assert 'SCHEMA = "tfg.yolo26.prepared-runtime.v1"' in verifier
+    assert 'device="cpu"' in verifier
+    assert "system_site_packages" in verifier
+    assert "CUDA_VISIBLE_DEVICES" in verifier
+    assert "tfg-semantic-campaign@${campaign}.service" in monitor
+    assert "tfg-semantic-release@${campaign}.service" in monitor
+    assert "tfg-yolo26-prepare.service" in monitor
+    assert "prepared-runtime.json" in monitor
+    assert "--watch" in monitor

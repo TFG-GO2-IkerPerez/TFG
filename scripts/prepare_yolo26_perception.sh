@@ -8,6 +8,7 @@ model="${TFG_YOLO26_MODEL:-yolo26n}"
 ultralytics_spec="${TFG_ULTRALYTICS_SPEC:-ultralytics==8.4.92}"
 download_weights="yes"
 upgrade_deps="no"
+repair_dependencies="no"
 
 usage() {
   cat <<'EOF'
@@ -15,7 +16,7 @@ Uso:
   ./scripts/prepare_yolo26_perception.sh [--no-download-weights] [--upgrade-deps]
 
 Prepara el entorno local de percepcion real:
-- crea .deps/perception-venv con --system-site-packages;
+- crea .deps/perception-venv aislado de los paquetes Python de Ubuntu/ROS;
 - instala ultralytics de forma explicita y deja lockfile reproducible;
 - descarga pesos YOLO26n solo durante esta preparacion, nunca en runtime.
 
@@ -56,7 +57,25 @@ done
 mkdir -p "$weights_dir" "$(dirname "$venv_dir")"
 
 if [[ ! -x "$venv_dir/bin/python" ]]; then
-  python3 -m venv --system-site-packages "$venv_dir"
+  python3 -m venv "$venv_dir"
+fi
+
+venv_config="$venv_dir/pyvenv.cfg"
+if [[ ! -f "$venv_config" ]]; then
+  echo "Configuracion de venv no encontrada: $venv_config" >&2
+  exit 5
+fi
+
+# Las primeras versiones reutilizaban paquetes apt con --system-site-packages.
+# Eso mezcla extensiones compiladas para NumPy 1.x con NumPy 2.x de Ultralytics.
+# La migracion conserva las ruedas ya descargadas y obliga a pip a completar las
+# dependencias que antes parecian satisfechas por Ubuntu/ROS.
+if grep -Eq '^include-system-site-packages[[:space:]]*=[[:space:]]*true$' "$venv_config"; then
+  config_tmp="${venv_config}.tmp"
+  sed 's/^include-system-site-packages[[:space:]]*=.*$/include-system-site-packages = false/' \
+    "$venv_config" >"$config_tmp"
+  mv "$config_tmp" "$venv_config"
+  repair_dependencies="yes"
 fi
 
 if ! "$venv_dir/bin/python" -m pip --version >/dev/null 2>&1; then
@@ -82,19 +101,24 @@ fi
 # Ejecutar siempre la resolucion explicita es intencional. Comprobar solo que
 # el modulo existe aceptaria silenciosamente una version distinta de la fijada.
 # Pip no reinstala un requisito ya satisfecho, pero corrige un venv obsoleto.
+python_isolated=(env -u PYTHONPATH PYTHONNOUSERSITE=1)
 pip_install_args=(install)
-if [[ "$upgrade_deps" == "yes" ]]; then
-  pip_install_args+=(--upgrade)
+if [[ "$upgrade_deps" == "yes" || "$repair_dependencies" == "yes" ]]; then
+  pip_install_args+=(--upgrade --upgrade-strategy only-if-needed)
 fi
-"$venv_dir/bin/python" -m pip "${pip_install_args[@]}" "$ultralytics_spec"
-"$venv_dir/bin/python" - <<'PY'
+"${python_isolated[@]}" "$venv_dir/bin/python" -m pip \
+  "${pip_install_args[@]}" "$ultralytics_spec"
+"${python_isolated[@]}" "$venv_dir/bin/python" -m pip check
+"${python_isolated[@]}" "$venv_dir/bin/python" - <<'PY'
 import importlib.metadata
 
 print("[TFG] ultralytics resuelto:", importlib.metadata.version("ultralytics"))
 PY
 
-"$venv_dir/bin/python" -m pip freeze >"$weights_dir/perception-python.lock.txt"
-"$venv_dir/bin/python" - "$weights_dir/perception-env-lock.json" "$ultralytics_spec" <<'PY'
+"${python_isolated[@]}" "$venv_dir/bin/python" -m pip freeze \
+  >"$weights_dir/perception-python.lock.txt"
+"${python_isolated[@]}" "$venv_dir/bin/python" - \
+  "$weights_dir/perception-env-lock.json" "$ultralytics_spec" <<'PY'
 from __future__ import annotations
 
 import importlib.metadata
@@ -120,8 +144,9 @@ payload = {
     "requested_ultralytics_spec": spec,
     "resolved": {
         name: package_version(name)
-        for name in ("ultralytics", "torch", "opencv-python")
+        for name in ("ultralytics", "torch", "opencv-python", "numpy", "matplotlib")
     },
+    "venv": {"system_site_packages": False},
     "freeze": "perception-python.lock.txt",
 }
 path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -130,7 +155,7 @@ PY
 if [[ "$download_weights" == "yes" ]]; then
   (
     cd "$weights_dir"
-    "$venv_dir/bin/python" - <<PY
+    "${python_isolated[@]}" "$venv_dir/bin/python" - <<PY
 from pathlib import Path
 from ultralytics import YOLO
 
