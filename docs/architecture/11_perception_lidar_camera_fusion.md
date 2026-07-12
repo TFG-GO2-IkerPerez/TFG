@@ -50,7 +50,8 @@ como respaldo cuando no dispone de profundidad alineada:
 3. exige timestamps de imagen y `LaserScan` separados como maximo por el umbral
    calibrado (`0.2 s` por defecto);
 4. selecciona haces de `LaserScan` dentro de la ventana visual;
-5. descarta rangos no finitos, fuera de limites, escasos o con dispersion alta;
+5. separa superficies por rango y exige un unico cluster coherente que cruce el
+   eje central visual; descarta rangos no finitos, escasos, dispersos o ambiguos;
 6. transforma el punto horizontal desde el frame del scan al frame `map` mediante
    TF consultado en el timestamp del scan;
 7. publica `yolo26_lidar_fusion` solo si todo lo anterior es valido.

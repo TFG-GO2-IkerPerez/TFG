@@ -50,7 +50,24 @@ def test_centered_bbox_uses_robust_scan_median() -> None:
     _set_window(ranges, 0, [1.18, 1.2, 5.0, 1.19, 1.21])
 
     association = associate_bbox_with_scan(
-        BoundingBox2D(310, 180, 330, 300),
+        BoundingBox2D(300, 180, 340, 300),
+        _intrinsics(),
+        _scan(ranges),
+        min_samples=3,
+    )
+
+    assert association is not None
+    assert association.distance_m == pytest.approx(1.195)
+    assert math.degrees(association.bearing_rad) == pytest.approx(0.0)
+    assert association.support_samples >= 3
+
+
+def test_unique_center_range_cluster_wins_over_background_majority() -> None:
+    ranges = _ranges()
+    _set_window(ranges, 0, [4.0, 4.0, 1.19, 1.2, 1.21, 4.0, 4.0])
+
+    association = associate_bbox_with_scan(
+        BoundingBox2D(300, 180, 340, 300),
         _intrinsics(),
         _scan(ranges),
         min_samples=3,
@@ -58,8 +75,7 @@ def test_centered_bbox_uses_robust_scan_median() -> None:
 
     assert association is not None
     assert association.distance_m == pytest.approx(1.2)
-    assert math.degrees(association.bearing_rad) == pytest.approx(0.0)
-    assert association.support_samples >= 3
+    assert association.support_samples == 3
 
 
 def test_image_right_maps_to_negative_ros_bearing() -> None:
@@ -102,6 +118,23 @@ def test_sparse_or_mixed_scan_window_is_rejected() -> None:
             BoundingBox2D(310, 180, 330, 300),
             _intrinsics(),
             _scan(sparse),
+            min_samples=3,
+        )
+        is None
+    )
+
+    ambiguous_center = _ranges()
+    _set_window(
+        ambiguous_center,
+        0,
+        [1.0, 1.0, 1.0, 4.0, 4.0, 4.0],
+    )
+    assert (
+        associate_bbox_with_scan(
+            BoundingBox2D(300, 180, 340, 300),
+            _intrinsics(),
+            _scan(ambiguous_center),
+            min_window_rad=math.radians(2.0),
             min_samples=3,
         )
         is None
