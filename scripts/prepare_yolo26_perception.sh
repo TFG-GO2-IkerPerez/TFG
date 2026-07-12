@@ -6,6 +6,7 @@ venv_dir="${TFG_YOLO26_VENV:-$repo_root/.deps/perception-venv}"
 weights_dir="${TFG_YOLO26_WEIGHTS_DIR:-$repo_root/.deps/perception}"
 model="${TFG_YOLO26_MODEL:-yolo26n}"
 ultralytics_spec="${TFG_ULTRALYTICS_SPEC:-ultralytics==8.4.92}"
+numpy_spec="${TFG_YOLO26_NUMPY_SPEC:-numpy==1.26.4}"
 download_weights="yes"
 upgrade_deps="no"
 repair_dependencies="no"
@@ -18,6 +19,7 @@ Uso:
 Prepara el entorno local de percepcion real:
 - crea .deps/perception-venv aislado de los paquetes Python de Ubuntu/ROS;
 - instala ultralytics de forma explicita y deja lockfile reproducible;
+- fija NumPy 1.x para mantener compatibilidad ABI con cv_bridge de ROS Humble;
 - descarga pesos YOLO26n solo durante esta preparacion, nunca en runtime.
 
 Variables:
@@ -25,6 +27,7 @@ Variables:
   TFG_YOLO26_WEIGHTS_DIR  Ruta pesos. Default: .deps/perception
   TFG_YOLO26_MODEL        Modelo. Default: yolo26n
   TFG_ULTRALYTICS_SPEC    Spec pip explicito. Default: ultralytics==8.4.92
+  TFG_YOLO26_NUMPY_SPEC   Spec NumPy compatible ROS. Default: numpy==1.26.4
 EOF
 }
 
@@ -107,18 +110,19 @@ if [[ "$upgrade_deps" == "yes" || "$repair_dependencies" == "yes" ]]; then
   pip_install_args+=(--upgrade --upgrade-strategy only-if-needed)
 fi
 "${python_isolated[@]}" "$venv_dir/bin/python" -m pip \
-  "${pip_install_args[@]}" "$ultralytics_spec"
+  "${pip_install_args[@]}" "$ultralytics_spec" "$numpy_spec"
 "${python_isolated[@]}" "$venv_dir/bin/python" -m pip check
 "${python_isolated[@]}" "$venv_dir/bin/python" - <<'PY'
 import importlib.metadata
 
 print("[TFG] ultralytics resuelto:", importlib.metadata.version("ultralytics"))
+print("[TFG] numpy ABI resuelto:", importlib.metadata.version("numpy"))
 PY
 
 "${python_isolated[@]}" "$venv_dir/bin/python" -m pip freeze \
   >"$weights_dir/perception-python.lock.txt"
 "${python_isolated[@]}" "$venv_dir/bin/python" - \
-  "$weights_dir/perception-env-lock.json" "$ultralytics_spec" <<'PY'
+  "$weights_dir/perception-env-lock.json" "$ultralytics_spec" "$numpy_spec" <<'PY'
 from __future__ import annotations
 
 import importlib.metadata
@@ -129,6 +133,7 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 spec = sys.argv[2]
+numpy_spec = sys.argv[3]
 
 
 def package_version(name: str) -> str:
@@ -142,6 +147,7 @@ payload = {
     "schema": "tfg.yolo26.python-env-lock.v1",
     "created_at": datetime.now(timezone.utc).isoformat(),
     "requested_ultralytics_spec": spec,
+    "requested_numpy_spec": numpy_spec,
     "resolved": {
         name: package_version(name)
         for name in ("ultralytics", "torch", "opencv-python", "numpy", "matplotlib")

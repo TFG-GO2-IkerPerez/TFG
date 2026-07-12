@@ -37,7 +37,8 @@ def _write_environment(
         json.dumps(
             {
                 "schema": "tfg.yolo26.python-env-lock.v1",
-                "resolved": {"ultralytics": "8.4.92"},
+                "requested_numpy_spec": "numpy==1.26.4",
+                "resolved": {"ultralytics": "8.4.92", "numpy": "1.26.4"},
                 "venv": {"system_site_packages": False},
             }
         ),
@@ -50,7 +51,7 @@ def _versions(name: str) -> str:
     return {
         "ultralytics": "8.4.92",
         "torch": "2.13.0",
-        "numpy": "2.2.6",
+        "numpy": "1.26.4",
         "opencv-python": "5.0.0.93",
     }[name]
 

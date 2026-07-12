@@ -287,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
                 str(cpu_report),
                 "--expected-ultralytics",
                 "8.4.92",
+                "--expected-numpy",
+                "1.26.4",
             ],
             cwd=repo,
             env={**env, "CUDA_VISIBLE_DEVICES": ""},

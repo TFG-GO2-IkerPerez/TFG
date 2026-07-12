@@ -18,6 +18,9 @@ def test_prepare_installs_ultralytics_through_explicit_spec_and_lockfile() -> No
     assert "perception-python.lock.txt" in content
     assert "perception-env-lock.json" in content
     assert "requested_ultralytics_spec" in content
+    assert "TFG_YOLO26_NUMPY_SPEC:-numpy==1.26.4" in content
+    assert '"${pip_install_args[@]}" "$ultralytics_spec" "$numpy_spec"' in content
+    assert "requested_numpy_spec" in content
     assert "pip install --upgrade ultralytics" not in content
     assert "pip install --upgrade pip" not in content
 
@@ -68,12 +71,15 @@ def test_persistent_prepare_service_is_pinned_resumable_and_gpu_isolated() -> No
     assert "WantedBy=multi-user.target" in service
     assert "CUDA_VISIBLE_DEVICES=" in service
     assert "TFG_ULTRALYTICS_SPEC=ultralytics==8.4.92" in service
+    assert "TFG_YOLO26_NUMPY_SPEC=numpy==1.26.4" in service
+    assert '.resolved.numpy == "1.26.4"' in service
     assert "ExecCondition=" in service
     assert ".deps/perception/yolo26n.pt" in service
     assert ".deps/perception/perception-env-lock.json" in service
     assert ".deps/perception/prepared-runtime.json" in service
     assert "ExecStartPost=" in service
     assert "verify_yolo26_prepared_runtime.py" in service
+    assert "--expected-numpy 1.26.4" in service
     assert "Restart=on-failure" in service
     assert "RestartPreventExitStatus=2 5 6" in service
     assert 'systemctl enable "$unit"' in wrapper

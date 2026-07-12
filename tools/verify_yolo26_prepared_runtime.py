@@ -86,6 +86,7 @@ def verify_prepared_runtime(
     lock_path: Path,
     expected_ultralytics: str,
     image_size: int,
+    expected_numpy: str = "1.26.4",
     model_factory: Callable[[str], Any] | None = None,
     image_factory: Callable[[int], Any] | None = None,
 ) -> dict[str, Any]:
@@ -110,6 +111,15 @@ def verify_prepared_runtime(
         )
     if str(resolved.get("ultralytics") or "") != actual_ultralytics:
         raise VerificationError("environment lock does not match installed Ultralytics")
+    actual_numpy = _package_version("numpy")
+    if actual_numpy != expected_numpy:
+        raise VerificationError(
+            f"NumPy version mismatch: expected {expected_numpy}, found {actual_numpy}"
+        )
+    if str(lock.get("requested_numpy_spec") or "") != f"numpy=={expected_numpy}":
+        raise VerificationError("environment lock does not attest the NumPy ABI pin")
+    if str(resolved.get("numpy") or "") != actual_numpy:
+        raise VerificationError("environment lock does not match installed NumPy")
     venv_contract = lock.get("venv")
     if (
         not isinstance(venv_contract, dict)
@@ -184,6 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--lock", dest="lock_path", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--expected-ultralytics", default="8.4.92")
+    parser.add_argument("--expected-numpy", default="1.26.4")
     parser.add_argument("--image-size", type=int, default=64)
     return parser
 
@@ -196,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             weights=args.weights,
             lock_path=args.lock_path,
             expected_ultralytics=args.expected_ultralytics,
+            expected_numpy=args.expected_numpy,
             image_size=args.image_size,
         )
     except (OSError, VerificationError) as exc:

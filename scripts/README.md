@@ -496,6 +496,11 @@ El venv es aislado: no hereda paquetes apt de Ubuntu/ROS. La unidad persistente
 ejecuta despues una inferencia CPU sin CUDA y sella el resultado en
 `.deps/perception/prepared-runtime.json`.
 
+El lock fija tambien `numpy==1.26.4`. ROS 2 Humble distribuye `cv_bridge`
+compilado para la ABI NumPy 1.x; inyectar NumPy 2.x desde el venv de inferencia
+produce `_ARRAY_API not found`. El verificador rechaza cualquier lock que pierda
+esta compatibilidad antes de arrancar el bridge real.
+
 ```bash
 ./scripts/yolo26_prepare_service.sh start
 ./scripts/yolo26_runtime_validation_service.sh start
