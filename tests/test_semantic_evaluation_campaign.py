@@ -23,13 +23,39 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _write_jsonl(path: Path, rows: list[dict[str, object]]) -> Path:
+    path.write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    return path
+
+
 def _evidence(tmp_path: Path) -> dict[str, Path]:
+    dataset = _write_jsonl(
+        tmp_path / "eval.jsonl",
+        [
+            {"id": "train-1", "split": "train", "text": "train"},
+            {"id": "dev-1", "split": "dev", "text": "dev one"},
+            {"id": "dev-2", "split": "dev", "text": "dev two"},
+            {"id": "test-1", "split": "test", "text": "test"},
+        ],
+    )
+    contexts = _write(tmp_path / "contexts.json", {"contexts": {}})
+    sft_train = _write_jsonl(tmp_path / "sft-train.jsonl", [{"text": "train"}])
+    sft_dev = _write_jsonl(tmp_path / "sft-dev.jsonl", [{"text": "dev"}])
     corpus = _write(
         tmp_path / "corpus.json",
         {
             "artifacts": {
-                "dataset_sha256": "dataset-hash",
-                "contexts_sha256": "contexts-hash",
+                "dataset": str(dataset),
+                "dataset_sha256": _sha(dataset),
+                "contexts": str(contexts),
+                "contexts_sha256": _sha(contexts),
+                "sft_train": str(sft_train),
+                "sft_train_sha256": _sha(sft_train),
+                "sft_dev": str(sft_dev),
+                "sft_dev_sha256": _sha(sft_dev),
             },
             "audit": {"counts": {"split": {"dev": 2}}},
         },
@@ -81,8 +107,8 @@ def _evidence(tmp_path: Path) -> dict[str, Path]:
             "source_drift": False,
             "selected_model": "candidate-final",
             "source_snapshot": {"git": {"commit": "evaluation-commit", "dirty": False}},
-            "dataset_sha256": "dataset-hash",
-            "contexts_sha256": "contexts-hash",
+            "dataset_sha256": _sha(dataset),
+            "contexts_sha256": _sha(contexts),
             "repetitions": 2,
             "cases_per_model": 4,
             "models": [

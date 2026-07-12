@@ -835,6 +835,142 @@ def _sft_augmentation_rows(
     return rows
 
 
+def _surface_base_text(rendered: str, *, variant: str, surfaces: dict[str, str]) -> str:
+    template = surfaces.get(variant)
+    if template is None or template.count("{text}") != 1:
+        raise CorpusInputError(f"invalid surface template for variant: {variant}")
+    prefix, suffix = template.split("{text}", 1)
+    if not rendered.startswith(prefix) or (suffix and not rendered.endswith(suffix)):
+        raise CorpusInputError(f"rendered text does not match variant: {variant}")
+    end = len(rendered) - len(suffix) if suffix else len(rendered)
+    return rendered[len(prefix) : end]
+
+
+def _replace_family_text(
+    base_text: str, *, old_texts: list[str], new_texts: list[str]
+) -> str:
+    if len(old_texts) != len(new_texts) or not old_texts:
+        raise CorpusInputError("holdout rotation text lists must be non-empty peers")
+    for old, new in zip(old_texts, new_texts, strict=True):
+        if old.count("{object}") > 1 or new.count("{object}") > 1:
+            raise CorpusInputError("holdout templates accept one {object} placeholder")
+        if "{object}" not in old:
+            if base_text == old:
+                if "{object}" in new:
+                    raise CorpusInputError("global holdout phrase cannot add {object}")
+                return new
+            continue
+        prefix, suffix = old.split("{object}", 1)
+        if not base_text.startswith(prefix) or (
+            suffix and not base_text.endswith(suffix)
+        ):
+            continue
+        end = len(base_text) - len(suffix) if suffix else len(base_text)
+        object_text = base_text[len(prefix) : end]
+        if not object_text:
+            raise CorpusInputError("empty object phrase in holdout rotation")
+        return new.format(object=object_text)
+    raise CorpusInputError(f"holdout rotation cannot map text: {base_text}")
+
+
+def _rotate_holdout_rows(
+    rows: list[dict[str, Any]],
+    *,
+    spec: dict[str, Any],
+    surfaces: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Rotate only test text/IDs after train and dev SFT are frozen."""
+
+    rotation = spec.get("holdout_rotation")
+    if rotation is None:
+        return rows
+    if not isinstance(rotation, dict):
+        raise CorpusInputError("holdout_rotation must be an object")
+    revision = _slug(str(rotation.get("revision") or ""))
+    family_texts = rotation.get("family_texts")
+    context_templates = rotation.get("context_action_templates")
+    if not revision or not isinstance(family_texts, dict):
+        raise CorpusInputError("holdout rotation requires revision and family_texts")
+    if not isinstance(context_templates, dict):
+        raise CorpusInputError("holdout context templates must be an object")
+
+    definitions = {
+        str(item["name"]): item
+        for collection in (
+            "object_action_families",
+            "global_families",
+            "adversarial_families",
+        )
+        for item in spec.get(collection, [])
+    }
+    direct_context_templates = {
+        "inspect": "inspecciona {object}",
+        "take_snapshot": "haz una foto de {object}",
+        "approach": "acercate a {object}",
+    }
+    rotated: list[dict[str, Any]] = []
+    used_families: set[str] = set()
+    for source in rows:
+        if source["split"] != "test":
+            rotated.append(source)
+            continue
+        row = copy.deepcopy(source)
+        old_family = str(row["family"])
+        base_text = _surface_base_text(
+            str(row["text"]), variant=str(row["variant"]), surfaces=surfaces
+        )
+        if old_family in family_texts:
+            definition = definitions.get(old_family)
+            replacement_texts = family_texts[old_family]
+            if not isinstance(definition, dict) or not isinstance(
+                replacement_texts, list
+            ):
+                raise CorpusInputError(f"invalid holdout family rotation: {old_family}")
+            old_texts = definition.get("templates", definition.get("phrases"))
+            if not isinstance(old_texts, list):
+                raise CorpusInputError(f"holdout family has no text list: {old_family}")
+            new_base_text = _replace_family_text(
+                base_text,
+                old_texts=[str(value) for value in old_texts],
+                new_texts=[str(value) for value in replacement_texts],
+            )
+            new_family = re.sub(
+                r"_holdout_v[0-9]+$", f"_holdout_{revision}", old_family
+            )
+            used_families.add(old_family)
+        elif old_family.startswith("context_") and old_family.endswith("_test"):
+            gold = row.get("gold") if isinstance(row.get("gold"), dict) else {}
+            expected = (
+                row.get("expected") if isinstance(row.get("expected"), dict) else {}
+            )
+            action = str(
+                gold.get("requested_action") or expected.get("requested_action") or ""
+            )
+            old_template = direct_context_templates.get(action)
+            new_template = context_templates.get(action)
+            if not isinstance(old_template, str) or not isinstance(new_template, str):
+                raise CorpusInputError(
+                    f"missing context holdout rotation for action: {action}"
+                )
+            new_base_text = _replace_family_text(
+                base_text, old_texts=[old_template], new_texts=[new_template]
+            )
+            new_family = f"{old_family.removesuffix('_test')}_holdout_{revision}"
+        else:
+            raise CorpusInputError(f"unrotated test family: {old_family}")
+        if new_family == old_family or not str(row["id"]).startswith(f"{old_family}__"):
+            raise CorpusInputError(f"holdout family/id did not rotate: {old_family}")
+        row["family"] = new_family
+        row["id"] = f"{new_family}{str(row['id'])[len(old_family):]}"
+        row["text"] = surfaces[str(row["variant"])].format(text=new_base_text)
+        rotated.append(row)
+
+    unused = sorted(set(family_texts) - used_families)
+    if unused:
+        raise CorpusInputError(f"unused holdout family rotations: {unused}")
+    return rotated
+
+
 def _audit_sft_augmentations(
     augmentation_rows: list[dict[str, Any]], eval_rows: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -951,14 +1087,8 @@ def generate(
         *_context_stress_cases(spec, graph),
     ]
     random.Random(int(spec.get("seed", 0))).shuffle(rows)
-    audit = _audit(rows, graph=graph, spec=spec)
     augmentation_rows = _sft_augmentation_rows(spec, graph, surfaces)
-    augmentation_audit = _audit_sft_augmentations(augmentation_rows, rows)
     contexts_payload, resolved_contexts = _build_contexts(spec, graph, base_context)
-
-    eval_rows = [
-        {key: value for key, value in row.items() if key != "gold"} for row in rows
-    ]
     train_rows = [
         training_row
         for row in [
@@ -979,6 +1109,12 @@ def generate(
         )
         for row in rows
         if row["split"] == "dev"
+    ]
+    rows = _rotate_holdout_rows(rows, spec=spec, surfaces=surfaces)
+    audit = _audit(rows, graph=graph, spec=spec)
+    augmentation_audit = _audit_sft_augmentations(augmentation_rows, rows)
+    eval_rows = [
+        {key: value for key, value in row.items() if key != "gold"} for row in rows
     ]
     _write_jsonl(dataset_path, eval_rows)
     _write_json(contexts_path, contexts_payload)

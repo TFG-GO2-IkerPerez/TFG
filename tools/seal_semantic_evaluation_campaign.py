@@ -13,6 +13,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    from .semantic_corpus_lineage import (
+        CorpusLineageError,
+        validate_frozen_corpus_lineage,
+    )
+except ImportError:  # pragma: no cover - direct script execution
+    from semantic_corpus_lineage import (
+        CorpusLineageError,
+        validate_frozen_corpus_lineage,
+    )
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CAMPAIGN_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
@@ -174,6 +185,14 @@ def build_evaluation_campaign(
     expected_corpus_hash = str(
         training.get("preflight", {}).get("corpus_manifest_sha256") or ""
     )
+    try:
+        corpus_lineage = validate_frozen_corpus_lineage(
+            corpus_manifest_path=corpus_manifest_path,
+            corpus=corpus,
+            expected_training_manifest_sha256=expected_corpus_hash,
+        )
+    except CorpusLineageError as exc:
+        raise EvaluationCampaignError(f"dev corpus lineage is invalid: {exc}") from exc
     artifacts = corpus.get("artifacts")
     artifacts = artifacts if isinstance(artifacts, dict) else {}
     dev_cases = int(
@@ -181,9 +200,7 @@ def build_evaluation_campaign(
     )
     repetitions = int(matrix.get("repetitions", 0))
     if (
-        not expected_corpus_hash
-        or _sha256(corpus_manifest_path) != expected_corpus_hash
-        or matrix.get("dataset_sha256") != artifacts.get("dataset_sha256")
+        matrix.get("dataset_sha256") != artifacts.get("dataset_sha256")
         or matrix.get("contexts_sha256") != artifacts.get("contexts_sha256")
         or dev_cases <= 0
         or repetitions <= 0
@@ -234,6 +251,7 @@ def build_evaluation_campaign(
         "ollama_model_id": registration.get("ollama_model_id"),
         "corpus_manifest": str(corpus_manifest_path),
         "corpus_manifest_sha256": _sha256(corpus_manifest_path),
+        "corpus_lineage": corpus_lineage,
         "holdout_consumed": False,
         "created_at": now,
     }
@@ -264,6 +282,7 @@ def build_evaluation_campaign(
             "selected_model": selected_model,
             "provisional_leader": selected_model,
             "ranking": [selected_model],
+            "corpus_lineage": corpus_lineage,
         },
     }
     return contract, manifest

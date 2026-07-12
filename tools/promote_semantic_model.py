@@ -12,6 +12,17 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    from .semantic_corpus_lineage import (
+        CorpusLineageError,
+        validate_frozen_corpus_lineage,
+    )
+except ImportError:  # pragma: no cover - direct script execution
+    from semantic_corpus_lineage import (
+        CorpusLineageError,
+        validate_frozen_corpus_lineage,
+    )
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROMOTION_SCHEMA = "tfg.semantic-model-promotion.v1"
 MATRIX_SCHEMA = "tfg.semantic-model-matrix.v1"
@@ -132,7 +143,7 @@ def validate_provenance(
     model_name: str,
     corpus_manifest_path: Path,
     is_ancestor: Callable[[str, str], bool] | None = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, dict[str, Any]]:
     if training.get("schema") != "tfg.semantic-model-training.v1":
         raise PromotionError("unexpected training manifest schema")
     if training.get("ok") is not True or training.get("source_drift") is not False:
@@ -163,11 +174,14 @@ def validate_provenance(
         )
 
     expected_manifest_hash = str(preflight.get("corpus_manifest_sha256") or "")
-    if (
-        not expected_manifest_hash
-        or _sha256(corpus_manifest_path) != expected_manifest_hash
-    ):
-        raise PromotionError("training corpus manifest does not match release corpus")
+    try:
+        corpus_lineage = validate_frozen_corpus_lineage(
+            corpus_manifest_path=corpus_manifest_path,
+            corpus=corpus,
+            expected_training_manifest_sha256=expected_manifest_hash,
+        )
+    except CorpusLineageError as exc:
+        raise PromotionError(f"release corpus lineage is invalid: {exc}") from exc
     artifacts = corpus.get("artifacts")
     artifacts = artifacts if isinstance(artifacts, dict) else {}
     if matrix.get("dataset_sha256") != artifacts.get("dataset_sha256"):
@@ -234,7 +248,7 @@ def validate_provenance(
         or measured.get("ollama_model_id") != ollama_id
     ):
         raise PromotionError("holdout measured a different Ollama artifact")
-    return ollama_id, registered_sha
+    return ollama_id, registered_sha, corpus_lineage
 
 
 def _env_text(args: argparse.Namespace) -> str:
@@ -270,7 +284,7 @@ def promote(args: argparse.Namespace) -> dict[str, Any]:
         require_clean_git=True,
     )
     _validate_loopback(args.endpoint)
-    ollama_id, gguf_sha256 = validate_provenance(
+    ollama_id, gguf_sha256, corpus_lineage = validate_provenance(
         matrix=matrix,
         training=training,
         registration=registration,
@@ -308,6 +322,7 @@ def promote(args: argparse.Namespace) -> dict[str, Any]:
         "registration_report_sha256": _sha256(registration_path),
         "corpus_manifest": str(corpus_manifest_path),
         "corpus_manifest_sha256": _sha256(corpus_manifest_path),
+        "corpus_lineage": corpus_lineage,
         "ollama_model_id": ollama_id,
         "gguf_sha256": gguf_sha256,
         "training_source_commit": training.get("preflight", {})
