@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections import deque
 from dataclasses import replace
@@ -14,6 +15,7 @@ from .contracts import (
     PERCEPTION_INVENTORY_TOPIC,
     CameraIntrinsics,
     LocalizedObservation,
+    PerceptionInventory,
     stand_off_for_class,
 )
 from .health import build_health_snapshot, health_to_json
@@ -78,6 +80,46 @@ def inventory_qos() -> Any:  # pragma: no cover - requiere rclpy
     qos.reliability = ReliabilityPolicy.RELIABLE
     qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
     return qos
+
+
+def inventory_payload_with_freshness(
+    inventory: PerceptionInventory,
+    *,
+    tracked_freshness: dict[str, dict[str, object]],
+    captured_at: str,
+) -> dict[str, object]:
+    """Serializa el inventario sin atribuir frescura global a tracks retenidos."""
+
+    payload = inventory.to_dict()
+    detections = payload["detections"]
+    assert isinstance(detections, list)
+    for detection in detections:
+        assert isinstance(detection, dict)
+        object_id = str(detection["object_id"])
+        freshness = tracked_freshness.get(object_id)
+        if freshness is None:
+            if bool(detection.get("localized")):
+                # Un objeto 3D publicado por este nodo debe provenir del registro.
+                # Si se pierde su metadato, no inventar una captura reciente.
+                freshness = {
+                    "captured_at": None,
+                    "last_seen_at": None,
+                    "last_seen_age_s": None,
+                    "observed_in_current_frame": False,
+                    "stale": True,
+                }
+            else:
+                # Las detecciones 2D de este frame no entran en el registro espacial,
+                # pero siguen teniendo una marca de captura y edad por objeto.
+                freshness = {
+                    "captured_at": captured_at,
+                    "last_seen_at": captured_at,
+                    "last_seen_age_s": 0.0,
+                    "observed_in_current_frame": True,
+                    "stale": False,
+                }
+        detection.update(freshness)
+    return payload
 
 
 def _transform_values(
@@ -521,6 +563,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             self.get_logger().error(self.last_error)
             return
 
+        updated_at = self._iso_now()
         camera_frame = self.camera_frame_override or str(msg.header.frame_id)
         try:
             image_stamp = Time.from_msg(msg.header.stamp)
@@ -538,9 +581,13 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             else:
                 localized.append(observation)
         if localized:
-            objects = self.registry.update(localized, now_s=now_s)
+            objects = self.registry.update(
+                localized, now_s=now_s, captured_at=updated_at
+            )
+            current_track_cycle: int | None = self.registry.update_cycle
         else:
             objects = self.registry.snapshot(now_s=now_s)
+            current_track_cycle = None
         if objects:
             observation_sources = {item.source for item in localized}
             registry_source = (
@@ -551,7 +598,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             inventory = build_mixed_inventory(
                 objects,
                 unlocalized,
-                updated_at=self._iso_now(),
+                updated_at=updated_at,
                 source=registry_source,
             )
             distances = [
@@ -561,7 +608,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         else:
             inventory = build_2d_inventory(
                 unlocalized,
-                updated_at=self._iso_now(),
+                updated_at=updated_at,
                 source="yolo26_perception_2d",
             )
             self.last_nearest_distance_m = None
@@ -570,7 +617,18 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             (item.confidence for item in detections), default=0.0
         )
         out = String()
-        out.data = inventory.to_json()
+        out.data = json.dumps(
+            inventory_payload_with_freshness(
+                inventory,
+                tracked_freshness=self.registry.freshness_by_object_id(
+                    now_s=now_s,
+                    current_cycle=current_track_cycle,
+                ),
+                captured_at=updated_at,
+            ),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
         self.inventory_publisher.publish(out)
 
     def _current_fps(self) -> float:

@@ -62,6 +62,10 @@ def describe_detection(item: dict[str, Any]) -> str:
 
 
 def motion_target_ready(item: dict[str, Any]) -> bool:
+    if bool(item.get("stale", False)):
+        return False
+    if item.get("observed_in_current_frame") is False:
+        return False
     if "motion_target_ready" in item:
         return bool(item.get("motion_target_ready"))
     if "validated" in item:
@@ -70,6 +74,10 @@ def motion_target_ready(item: dict[str, Any]) -> bool:
 
 
 def motion_block_reason(item: dict[str, Any]) -> str:
+    if bool(item.get("stale", False)) or item.get("observed_in_current_frame") is False:
+        return (
+            "objeto no observado en el frame actual: repite el barrido antes de mover"
+        )
     spatial = item.get("spatial_validation")
     if isinstance(spatial, dict):
         reason = str(spatial.get("reason") or "").strip()

@@ -15,6 +15,7 @@ from perception_bridge.image_conversion import (
     color_image_to_bgr,
     depth_image_to_meters,
 )
+from perception_bridge.inventory import build_mixed_inventory
 from perception_bridge.localization import (
     build_approach_goal,
     median_depth_in_bbox,
@@ -22,6 +23,7 @@ from perception_bridge.localization import (
     rotate_and_translate_point,
 )
 from perception_bridge.tracking import LocalizedObjectRegistry
+from perception_bridge.yolo26_perception_node import inventory_payload_with_freshness
 
 
 @dataclass
@@ -86,3 +88,45 @@ def test_registry_keeps_stable_ids_and_marks_duplicates() -> None:
     assert [item.object_id for item in second] == ["ball_blue_1", "ball_blue_2"]
     assert all(item.validated and item.ambiguous for item in second)
     assert registry.snapshot(now_s=12.0) == ()
+
+
+def test_retained_track_serializes_its_own_capture_age_and_stale_state() -> None:
+    registry = LocalizedObjectRegistry(retention_s=300.0)
+    captured_at = "2026-07-13T10:00:00+00:00"
+    registry.update([_observation(1.0)], now_s=100.0, captured_at=captured_at)
+    current = registry.freshness_by_object_id(
+        now_s=100.0, current_cycle=registry.update_cycle
+    )["ball_blue_1"]
+    assert current["captured_at"] == captured_at
+    assert current["last_seen_age_s"] == 0.0
+    assert current["observed_in_current_frame"] is True
+    assert current["stale"] is False
+
+    retained = registry.snapshot(now_s=105.0)
+
+    inventory = build_mixed_inventory(
+        retained,
+        [Detection2D("bottle", 0.8, BoundingBox2D(20, 0, 30, 30), color="green")],
+        updated_at="2026-07-13T10:00:05+00:00",
+    )
+    payload = inventory_payload_with_freshness(
+        inventory,
+        tracked_freshness=registry.freshness_by_object_id(
+            now_s=105.0, current_cycle=None
+        ),
+        captured_at="2026-07-13T10:00:05+00:00",
+    )
+    detections = {item["object_id"]: item for item in payload["detections"]}
+
+    tracked = detections["ball_blue_1"]
+    assert tracked["captured_at"] == captured_at
+    assert tracked["last_seen_at"] == captured_at
+    assert tracked["last_seen_age_s"] == 5.0
+    assert tracked["observed_in_current_frame"] is False
+    assert tracked["stale"] is True
+
+    current_2d = detections["bottle_green_2d_1"]
+    assert current_2d["captured_at"] == "2026-07-13T10:00:05+00:00"
+    assert current_2d["last_seen_age_s"] == 0.0
+    assert current_2d["observed_in_current_frame"] is True
+    assert current_2d["stale"] is False

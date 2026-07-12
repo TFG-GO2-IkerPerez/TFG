@@ -14,6 +14,8 @@ class _Track:
     object_id: str
     observation: LocalizedObservation
     last_seen_s: float
+    captured_at: str | None
+    last_seen_cycle: int
 
 
 class LocalizedObjectRegistry:
@@ -28,6 +30,7 @@ class LocalizedObjectRegistry:
         self.retention_s = retention_s
         self._tracks: dict[str, _Track] = {}
         self._next_by_class_color: Counter[tuple[str, str]] = Counter()
+        self._update_cycle = 0
 
     @staticmethod
     def _key(observation: LocalizedObservation) -> tuple[str, str]:
@@ -39,9 +42,14 @@ class LocalizedObjectRegistry:
         return f"{key[0]}_{key[1]}_{self._next_by_class_color[key]}"
 
     def update(
-        self, observations: list[LocalizedObservation], *, now_s: float
+        self,
+        observations: list[LocalizedObservation],
+        *,
+        now_s: float,
+        captured_at: str | None = None,
     ) -> tuple[PerceivedObject, ...]:
         self._expire(now_s)
+        self._update_cycle += 1
         claimed: set[str] = set()
         for observation in observations:
             key = self._key(observation)
@@ -68,13 +76,53 @@ class LocalizedObjectRegistry:
                 > self.merge_distance_m
             ):
                 object_id = self._new_id(key)
-                track = _Track(object_id, observation, now_s)
+                track = _Track(
+                    object_id,
+                    observation,
+                    now_s,
+                    captured_at,
+                    self._update_cycle,
+                )
                 self._tracks[object_id] = track
             else:
                 track.observation = observation
                 track.last_seen_s = now_s
+                track.captured_at = captured_at
+                track.last_seen_cycle = self._update_cycle
             claimed.add(track.object_id)
         return self.snapshot(now_s=now_s)
+
+    @property
+    def update_cycle(self) -> int:
+        """Identifica la ultima actualizacion para distinguir tracks retenidos."""
+
+        return self._update_cycle
+
+    def freshness_by_object_id(
+        self, *, now_s: float, current_cycle: int | None
+    ) -> dict[str, dict[str, object]]:
+        """Expone la frescura autoritativa de cada track que aun se retiene.
+
+        ``updated_at`` describe el inventario publicado, no cada observacion. Los
+        consumidores deben rechazar objetos con ``stale=True`` o
+        ``observed_in_current_frame=False``.
+        """
+
+        self._expire(now_s)
+        freshness: dict[str, dict[str, object]] = {}
+        for object_id, track in self._tracks.items():
+            observed_in_current_frame = (
+                current_cycle is not None and track.last_seen_cycle == current_cycle
+            )
+            age_s = max(0.0, now_s - track.last_seen_s)
+            freshness[object_id] = {
+                "captured_at": track.captured_at,
+                "last_seen_at": track.captured_at,
+                "last_seen_age_s": round(age_s, 3),
+                "observed_in_current_frame": observed_in_current_frame,
+                "stale": not observed_in_current_frame,
+            }
+        return freshness
 
     def _expire(self, now_s: float) -> None:
         expired = [
@@ -118,3 +166,4 @@ class LocalizedObjectRegistry:
     def clear(self) -> None:
         self._tracks.clear()
         self._next_by_class_color.clear()
+        self._update_cycle = 0

@@ -136,3 +136,27 @@ def test_legacy_detection_without_spatial_evidence_fails_closed() -> None:
 
     assert result.status == "observed_not_motion_ready"
     assert result.selected["object_id"] == "legacy_ball_1"
+
+
+def test_stale_detection_cannot_become_motion_target_even_if_marked_ready() -> None:
+    inventory = {
+        "available": True,
+        "detections": [
+            {
+                "object_id": "ball_orange_stale",
+                "object_class": "ball",
+                "color": "orange",
+                "validated": True,
+                "motion_target_ready": True,
+                "observed_in_current_frame": False,
+                "stale": True,
+            }
+        ],
+    }
+
+    result = resolve_perceived_object(
+        inventory, text="ve a la pelota naranja", object_class="ball"
+    )
+
+    assert result.status == "observed_not_motion_ready"
+    assert "frame actual" in result.reason

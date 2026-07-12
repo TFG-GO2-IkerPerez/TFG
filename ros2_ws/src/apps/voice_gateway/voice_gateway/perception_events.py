@@ -106,8 +106,13 @@ def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
     else:
         candidate_validated = confidence >= 0.5 and localized
     modality = _spatial_validation_modality(item_source)
-    validated = candidate_validated and localized and modality is not None
-    motion_target_ready = localized and validated and modality is not None
+    observed_in_current_frame = raw.get("observed_in_current_frame")
+    stale = bool(raw.get("stale", False)) or observed_in_current_frame is False
+    last_seen_age_s = _float_or_none(raw.get("last_seen_age_s"))
+    if last_seen_age_s is not None and last_seen_age_s < 0.0:
+        stale = True
+    validated = candidate_validated and localized and modality is not None and not stale
+    motion_target_ready = localized and validated and modality is not None and not stale
     record: dict[str, Any] = {
         "name": object_id,
         "object_id": object_id,
@@ -125,7 +130,16 @@ def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
             motion_target_ready=motion_target_ready,
         ),
         "ambiguous": ambiguous,
+        "stale": stale,
     }
+    if observed_in_current_frame is not None:
+        record["observed_in_current_frame"] = bool(observed_in_current_frame)
+    if last_seen_age_s is not None:
+        record["last_seen_age_s"] = last_seen_age_s
+    for key in ("captured_at", "last_seen_at"):
+        if key in raw:
+            value = raw.get(key)
+            record[key] = str(value) if value is not None else None
     for key in (
         "object_class",
         "color",

@@ -2277,7 +2277,10 @@ class DialogueManager:
         detections = [
             dict(item)
             for item in raw_detections
-            if isinstance(item, dict) and bool(item.get("validated", True))
+            if isinstance(item, dict)
+            and bool(item.get("validated", True))
+            and not bool(item.get("stale", False))
+            and item.get("observed_in_current_frame") is not False
         ]
         detections.sort(
             key=lambda item: (

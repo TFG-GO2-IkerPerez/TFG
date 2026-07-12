@@ -81,3 +81,36 @@ def test_gateway_inventory_never_moves_to_2d_only_detection() -> None:
     assert item["motion_target_ready"] is False
     assert item["spatial_validation"]["status"] == "not_localized"
     assert inventory["summary"]["localized_count"] == 0
+
+
+def test_gateway_inventory_preserves_object_freshness_and_blocks_stale_track() -> None:
+    inventory = normalize_inventory(
+        {
+            "source": "yolo26_lidar_fusion",
+            "updated_at": "2026-07-13T10:00:05+00:00",
+            "detections": [
+                {
+                    "object_id": "ball_orange_1",
+                    "object_class": "ball",
+                    "confidence": 0.91,
+                    "validated": True,
+                    "x_m": 1.0,
+                    "y_m": 0.2,
+                    "captured_at": "2026-07-13T10:00:00+00:00",
+                    "last_seen_at": "2026-07-13T10:00:00+00:00",
+                    "last_seen_age_s": 5.0,
+                    "observed_in_current_frame": False,
+                    "stale": True,
+                }
+            ],
+        }
+    )
+
+    item = inventory["detections"][0]
+    assert item["captured_at"] == "2026-07-13T10:00:00+00:00"
+    assert item["last_seen_age_s"] == 5.0
+    assert item["observed_in_current_frame"] is False
+    assert item["stale"] is True
+    assert item["validated"] is False
+    assert item["motion_target_ready"] is False
+    assert inventory["summary"]["motion_ready_count"] == 0
