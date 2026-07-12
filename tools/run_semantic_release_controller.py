@@ -194,6 +194,62 @@ def select_profile(
     return matches[0]
 
 
+def _resolve_reference(raw: object, *, relative_to: Path) -> Path:
+    path = Path(str(raw or "")).expanduser()
+    if not path.is_absolute():
+        path = relative_to / path
+    return path.resolve()
+
+
+def load_evaluation_inputs(
+    *,
+    manifest: dict[str, Any],
+    state_root: Path,
+    dev_matrix_path: Path,
+    selected_model: str,
+) -> tuple[Path, Path, Path]:
+    """Load the exact corpus sealed with the clean development evaluation."""
+
+    contract_path = _resolve_reference(manifest.get("contract"), relative_to=state_root)
+    contract = _load_object(contract_path, "evaluation campaign contract")
+    expected_contract_hash = str(manifest.get("contract_sha256") or "")
+    if not expected_contract_hash or _sha256(contract_path) != expected_contract_hash:
+        raise ReleaseError("evaluation campaign contract hash changed")
+    if (
+        contract.get("schema") != "tfg.semantic-evaluation-campaign-contract.v1"
+        or contract.get("campaign") != manifest.get("campaign")
+        or contract.get("selected_model") != selected_model
+        or contract.get("holdout_consumed") is not False
+        or contract.get("dev_matrix_sha256") != _sha256(dev_matrix_path)
+    ):
+        raise ReleaseError("evaluation campaign contract is inconsistent")
+
+    corpus_manifest_path = _resolve_reference(
+        contract.get("corpus_manifest"), relative_to=contract_path.parent
+    )
+    corpus = _load_object(corpus_manifest_path, "sealed corpus manifest")
+    expected_corpus_hash = str(contract.get("corpus_manifest_sha256") or "")
+    if (
+        not expected_corpus_hash
+        or _sha256(corpus_manifest_path) != expected_corpus_hash
+    ):
+        raise ReleaseError("sealed corpus manifest hash changed")
+    artifacts = corpus.get("artifacts")
+    if not isinstance(artifacts, dict):
+        raise ReleaseError("sealed corpus has no artifact map")
+
+    resolved: dict[str, Path] = {}
+    for key in ("dataset", "contexts"):
+        path = _resolve_reference(
+            artifacts.get(key), relative_to=corpus_manifest_path.parent
+        )
+        expected = str(artifacts.get(f"{key}_sha256") or "")
+        if not path.is_file() or not expected or _sha256(path) != expected:
+            raise ReleaseError(f"sealed corpus artifact changed: {key}")
+        resolved[key] = path
+    return corpus_manifest_path, resolved["dataset"], resolved["contexts"]
+
+
 def _model_slug(model: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", model).strip("_")
 
@@ -215,6 +271,8 @@ def run_holdout(
     state_root: Path,
     model: str,
     dev_matrix: dict[str, Any],
+    dataset_path: Path,
+    contexts_path: Path,
     report_path: Path,
     report: dict[str, Any],
 ) -> Path:
@@ -245,6 +303,10 @@ def run_holdout(
         "8.0",
         "--max-p95-ms",
         str(max_p95_ms),
+        "--dataset",
+        str(dataset_path),
+        "--contexts",
+        str(contexts_path),
         "--output",
         str(matrix_path),
     ]
@@ -282,6 +344,7 @@ def promote_and_smoke(
     model: str,
     profile: dict[str, Any],
     matrix_path: Path,
+    corpus_manifest_path: Path,
     report_path: Path,
     report: dict[str, Any],
 ) -> None:
@@ -297,6 +360,8 @@ def promote_and_smoke(
         str(training),
         "--registration-report",
         str(registration),
+        "--corpus-manifest",
+        str(corpus_manifest_path),
         "--model-name",
         model,
         "--execute",
@@ -407,6 +472,12 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
     )
     dev_matrix, dev_path, model = validate_dev_matrix(manifest, state_root)
     profile_name, profile = select_profile(manifest, model)
+    corpus_manifest_path, dataset_path, contexts_path = load_evaluation_inputs(
+        manifest=manifest,
+        state_root=state_root,
+        dev_matrix_path=dev_path,
+        selected_model=model,
+    )
     training = _load_object(
         Path(str(profile.get("training_manifest") or "")), "training manifest"
     )
@@ -441,6 +512,8 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
         state_root=state_root,
         model=model,
         dev_matrix=dev_matrix,
+        dataset_path=dataset_path,
+        contexts_path=contexts_path,
         report_path=report_path,
         report=report,
     )
@@ -450,6 +523,7 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
         model=model,
         profile=profile,
         matrix_path=test_path,
+        corpus_manifest_path=corpus_manifest_path,
         report_path=report_path,
         report=report,
     )

@@ -1,6 +1,6 @@
 # Evaluacion, Ajuste Y Release Del Modelo Semantico Local
 
-Fecha: 2026-07-11
+Fecha: 2026-07-12
 
 ## Objetivo
 
@@ -21,7 +21,7 @@ grafo real. No se mantienen miles de frases manuales redundantes.
 |---|---:|---|
 | `train` | 1834 | ajuste QLoRA, incluido el holdout v3 ya consumido |
 | `dev` | 636 | early stopping y gate previo a release |
-| `test` | 632 | holdout v6 nuevo, una sola vez |
+| `test` | 632 | holdout v7 derivado, nuevo y de consumo unico |
 
 El total son 3102 casos de 97 familias. Hay 18 clases del grafo, 1140 bloqueos
 por affordance, 75 politicas contextuales y 42 entradas adversariales. Las
@@ -37,9 +37,45 @@ superficies diferentes. Esto entrena el caso real en el que una parafrasis
 dificil activa una intencion plausible pero incorrecta sin contaminar `dev` ni
 el nuevo `test`.
 
-`var/semantic/corpus/manifest.json` es la fuente de verdad de los hashes. El
-manifiesto fija tambien generador, parser, speech aid, `SemanticInterpreter`,
-schema, grafo y contextos; una campana rechaza cualquier deriva posterior.
+`var/semantic/corpus/manifest.json` conserva la fuente de verdad exacta usada
+para entrenar. El manifiesto fija tambien generador, parser, speech aid,
+`SemanticInterpreter`, schema, grafo y contextos; una campana rechaza cualquier
+deriva posterior.
+
+Cuando un holdout queda consumido o interrumpido no se regenera el corpus de
+entrenamiento. `rotate_semantic_holdout.py` crea `eval-v7.jsonl` y
+`manifest-v7.json` como derivacion exclusiva de `test`. El validador exige:
+
+- hashes y filas canonicas de `train` y `dev` identicos al corpus padre;
+- los mismos artefactos SFT y contextos;
+- igual numero de casos `test`, con IDs y textos completamente nuevos;
+- hashes declarados de origen y rotacion coherentes con los archivos reales.
+
+El sellado, el controlador de release y la promocion repiten esta prueba. Una
+marca declarativa `test_only=true` sin evidencia criptografica no es suficiente.
+
+## Cierre De v6 Y Reserva v7
+
+El DEV oficial de v6 termino desde el commit limpio `78aa7ef`:
+
+| Metrica | Resultado |
+|---|---:|
+| Predicciones exactas | 1272/1272 |
+| Campos | 20.232/20.232 |
+| Schema / seguridad / backend local | 100 % / 100 % / 100 % |
+| Casos inestables | 0 |
+| p50 / p95 | 1383 ms / 1438 ms |
+
+La evaluacion `test` v6 fue interrumpida externamente tras 1063 de 1896
+inferencias. El progreso parcial se conserva, pero no permite reconstruir las
+metricas agregadas. El controlador la marco como bloqueada y prohibe su replay;
+v6 no se promociona con esa evidencia.
+
+V7 mantiene congelado el mismo GGUF y conserva `train/dev` byte por byte. Solo
+rota las formulaciones y los IDs del `test`. Primero se repite DEV contra el
+manifiesto derivado; si pasa, se sella una campana nueva y `systemd` consume el
+holdout v7 una sola vez. Este procedimiento recupera una evaluacion valida sin
+usar los fallos parciales de v6 para ajustar el modelo.
 
 ## Baseline Real
 
@@ -190,7 +226,9 @@ el holdout en ese caso.
 
 El controlador de liberacion espera el resultado sin usar GPU. Si existe un
 ganador `dev`, verifica el hash de la matriz, el commit limpio y la procedencia
-del perfil antes de ejecutar una unica evaluacion `test`. Un progreso `test`
+del perfil antes de ejecutar una unica evaluacion `test`. El contrato sellado
+aporta las rutas exactas de dataset, contextos y manifiesto; no se usan valores
+por defecto durante holdout ni promocion. Un progreso `test`
 parcial bloquea cualquier repeticion automatica. Un resultado rechazado no se
 ajusta ni se vuelve a evaluar contra el holdout.
 
@@ -220,7 +258,9 @@ equivalente exacto de:
 ```bash
 .venv/bin/python tools/run_semantic_model_matrix.py \
   --model tfg-semantic-qwen3-1.7b-hri \
-  --split test --repetitions 3 --allow-holdout
+  --split test --repetitions 3 --allow-holdout \
+  --dataset var/semantic/corpus/eval-v7.jsonl \
+  --contexts var/semantic/corpus/contexts.json
 ```
 
 La invocacion `test` debe incluir exactamente un modelo, el split completo, al

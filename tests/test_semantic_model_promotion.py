@@ -53,11 +53,36 @@ def _sha256(path: Path) -> str:
 def _release_evidence(tmp_path: Path) -> dict[str, object]:
     gguf = tmp_path / "candidate.gguf"
     gguf.write_bytes(b"trained-qwen3-gguf")
+    dataset = tmp_path / "eval.jsonl"
+    dataset.write_text(
+        "".join(
+            json.dumps(row, sort_keys=True) + "\n"
+            for row in (
+                {"id": "train-1", "split": "train", "text": "train"},
+                {"id": "dev-1", "split": "dev", "text": "dev"},
+                {"id": "test-1", "split": "test", "text": "test one"},
+                {"id": "test-2", "split": "test", "text": "test two"},
+            )
+        ),
+        encoding="utf-8",
+    )
+    contexts = tmp_path / "contexts.json"
+    contexts.write_text('{"contexts": {}}\n', encoding="utf-8")
+    sft_train = tmp_path / "sft-train.jsonl"
+    sft_train.write_text('{"text": "train"}\n', encoding="utf-8")
+    sft_dev = tmp_path / "sft-dev.jsonl"
+    sft_dev.write_text('{"text": "dev"}\n', encoding="utf-8")
     corpus_path = tmp_path / "corpus.json"
     corpus = {
         "artifacts": {
-            "dataset_sha256": "dataset-hash",
-            "contexts_sha256": "contexts-hash",
+            "dataset": str(dataset),
+            "dataset_sha256": _sha256(dataset),
+            "contexts": str(contexts),
+            "contexts_sha256": _sha256(contexts),
+            "sft_train": str(sft_train),
+            "sft_train_sha256": _sha256(sft_train),
+            "sft_dev": str(sft_dev),
+            "sft_dev_sha256": _sha256(sft_dev),
         },
         "audit": {"counts": {"split": {"test": 2}}},
     }
@@ -93,6 +118,10 @@ def _release_evidence(tmp_path: Path) -> dict[str, object]:
         "gguf": gguf,
         "corpus_path": corpus_path,
         "corpus": corpus,
+        "matrix": _matrix(
+            dataset_sha256=_sha256(dataset),
+            contexts_sha256=_sha256(contexts),
+        ),
         "training": training,
         "registration": registration,
     }
@@ -129,7 +158,7 @@ def test_dry_run_validates_evidence_without_writing_runtime_env(tmp_path: Path) 
     training_path = tmp_path / "training.json"
     registration_path = tmp_path / "registration.json"
     env_path = tmp_path / "runtime.env"
-    matrix_path.write_text(json.dumps(_matrix()), encoding="utf-8")
+    matrix_path.write_text(json.dumps(evidence["matrix"]), encoding="utf-8")
     training_path.write_text(json.dumps(evidence["training"]), encoding="utf-8")
     registration_path.write_text(json.dumps(evidence["registration"]), encoding="utf-8")
     args = argparse.Namespace(
@@ -164,7 +193,7 @@ def test_provenance_rejects_artifact_or_corpus_substitution(
     tmp_path: Path, mutation: str
 ) -> None:
     evidence = _release_evidence(tmp_path)
-    matrix = _matrix()
+    matrix = evidence["matrix"]
     training = evidence["training"]
     registration = evidence["registration"]
     if mutation == "registration_hash":
@@ -190,10 +219,10 @@ def test_provenance_rejects_artifact_or_corpus_substitution(
 
 def test_provenance_accepts_clean_descendant_runtime_evaluation(tmp_path: Path) -> None:
     evidence = _release_evidence(tmp_path)
-    matrix = _matrix()
+    matrix = evidence["matrix"]
     matrix["source_snapshot"]["git"]["commit"] = "runtime-descendant"
 
-    ollama_id, gguf_sha256 = validate_provenance(
+    ollama_id, gguf_sha256, lineage = validate_provenance(
         matrix=matrix,
         training=evidence["training"],
         registration=evidence["registration"],
@@ -207,6 +236,7 @@ def test_provenance_accepts_clean_descendant_runtime_evaluation(tmp_path: Path) 
 
     assert ollama_id == "sha256:accepted"
     assert gguf_sha256 == _sha256(evidence["gguf"])
+    assert lineage["mode"] == "direct"
 
 
 def test_promotion_accepts_only_exact_or_latest_ollama_alias() -> None:

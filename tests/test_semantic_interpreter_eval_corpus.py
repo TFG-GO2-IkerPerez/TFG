@@ -53,7 +53,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     second = _generate(second_root)
 
     assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v3"
-    assert first["version"] == "2026.07.semantic-eval-families-es-v6"
+    assert first["version"] == "2026.07.semantic-eval-families-es-v7"
     assert first["context_split_offset"] == 1
     assert first["audit"]["cases"] >= 2000
     assert first["audit"]["families"] >= 70
@@ -86,7 +86,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     )
 
 
-def test_v6_consumed_holdout_is_curriculum_and_new_holdout_stays_unseen(
+def test_consumed_holdout_is_curriculum_and_v7_holdout_stays_unseen(
     generated_corpus: tuple[Path, dict[str, object]],
 ) -> None:
     root, _manifest = generated_corpus
@@ -106,7 +106,7 @@ def test_v6_consumed_holdout_is_curriculum_and_new_holdout_stays_unseen(
     assert consumed.isdisjoint(holdout)
     assert holdout
     assert all(
-        family.endswith("_holdout_v6") or family.startswith("context_")
+        family.endswith("_holdout_v7") or family.startswith("context_")
         for family in holdout
     )
     assert {row["metadata"]["family"] for row in train_rows}.issuperset(consumed)
@@ -125,29 +125,21 @@ def test_v6_consumed_holdout_is_curriculum_and_new_holdout_stays_unseen(
     assert normalized_train.isdisjoint(normalized_test)
 
 
-def test_v6_context_holdout_rotates_away_from_v3_assignment(
+def test_v7_context_holdout_rotates_ids_and_language_only(
     generated_corpus: tuple[Path, dict[str, object]],
 ) -> None:
     root, _manifest = generated_corpus
-    context_test_ids = {
-        row["id"]
+    context_rows = [
+        row
         for row in _jsonl(root / "eval.jsonl")
         if row["split"] == "test" and row["category"] == "context_policy"
-    }
+    ]
 
-    assert context_test_ids
-    # V3 used object indexes congruent to 2 modulo 3. Offset 1 selects indexes
-    # congruent to 1, so none of the prior context holdout IDs can recur.
-    old_test_object_ids = {
-        "bottle_green_1",
-        "button_red_1",
-        "chair_gray_1",
-        "tray_white_1",
-        "obstacle_gray_1",
-    }
-    assert not any(
-        any(object_id in case_id for object_id in old_test_object_ids)
-        for case_id in context_test_ids
+    assert context_rows
+    assert all("_holdout_v7__" in row["id"] for row in context_rows)
+    assert all(
+        row["text"].startswith(("verifica", "comprueba", "valora"))
+        for row in context_rows
     )
 
 
