@@ -113,6 +113,7 @@ var/sync/*
 var/validation/*
 !var/validation/.gitkeep
 var/final_sim_evidence/
+var/simulation_release/
 var/wheels/*
 !var/wheels/.gitkeep
 
