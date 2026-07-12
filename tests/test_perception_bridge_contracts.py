@@ -19,7 +19,11 @@ from perception_bridge.contracts import (
     is_spatially_validated_source,
     spatial_validation_modality,
 )
-from perception_bridge.inventory import build_2d_inventory, build_localized_inventory
+from perception_bridge.inventory import (
+    build_2d_inventory,
+    build_localized_inventory,
+    build_mixed_inventory,
+)
 
 
 def test_bounding_box_geometry_and_validation() -> None:
@@ -192,3 +196,61 @@ def test_duplicate_localized_objects_are_valid_but_semantically_ambiguous() -> N
     assert all(item["ambiguous"] for item in items)
     assert all(item["validated"] for item in items)
     assert all(item["motion_target_ready"] for item in items)
+
+
+def test_mixed_inventory_preserves_localized_and_2d_only_objects() -> None:
+    localized_detection = Detection2D(
+        "ball", 0.94, BoundingBox2D(0, 0, 10, 10), color="orange"
+    )
+    localized = build_localized_inventory(
+        [
+            LocalizedObservation(
+                localized_detection,
+                1.0,
+                0.2,
+                1.02,
+                11.3,
+                "map",
+                "yolo26_lidar_fusion",
+            )
+        ],
+        updated_at="earlier",
+    ).detections
+    unlocalized = Detection2D(
+        "bottle", 0.91, BoundingBox2D(20, 0, 30, 20), color="green"
+    )
+
+    data = build_mixed_inventory(
+        localized,
+        [unlocalized],
+        updated_at="now",
+    ).to_dict()
+
+    assert data["mode"] == "mixed_spatial_2d"
+    assert data["detection_count"] == 2
+    assert data["summary"]["localized_count"] == 1
+    assert data["summary"]["motion_ready_count"] == 1
+    by_class = {item["object_class"]: item for item in data["detections"]}
+    assert by_class["ball"]["motion_target_ready"] is True
+    assert by_class["bottle"]["motion_target_ready"] is False
+    assert by_class["bottle"]["object_id"] == "bottle_green_2d_1"
+    for forbidden in ("x_m", "y_m", "distance_m", "approach_goal"):
+        assert forbidden not in by_class["bottle"]
+
+
+def test_mixed_inventory_marks_same_class_and_color_ambiguous() -> None:
+    detection = Detection2D("ball", 0.93, BoundingBox2D(0, 0, 10, 10), color="blue")
+    localized = build_localized_inventory(
+        [LocalizedObservation(detection, 1.0, 0.0, 1.0, 0.0, "map", "scan_fusion")],
+        updated_at="earlier",
+    ).detections
+
+    items = build_mixed_inventory(
+        localized,
+        [Detection2D("ball", 0.8, BoundingBox2D(20, 0, 30, 10), color="blue")],
+        updated_at="now",
+    ).to_dict()["detections"]
+
+    assert len({item["object_id"] for item in items}) == 2
+    assert all(item["ambiguous"] for item in items)
+    assert sum(bool(item["motion_target_ready"]) for item in items) == 1

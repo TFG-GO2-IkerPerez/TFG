@@ -60,6 +60,13 @@ La profundidad alineada conserva prioridad. Si ni depth ni LiDAR aportan una
 localizacion valida, el mismo frame se publica como inventario 2D y no habilita
 movimiento.
 
+Un frame puede contener resultados mixtos. El registro del barrido conserva los
+objetos ya localizados y anade las detecciones actuales sin geometria como
+entradas `*_2d_*`. Estas ultimas permanecen visibles para dialogo y recuento,
+pero no incluyen coordenadas ni `approach_goal`. Una observacion 2D nunca hace
+desaparecer el inventario espacial acumulado ni hereda su autorizacion de
+movimiento.
+
 La fusión LiDAR esta desactivada por defecto:
 
 ```yaml

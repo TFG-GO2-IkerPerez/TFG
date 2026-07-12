@@ -116,3 +116,23 @@ def test_unvalidated_detection_is_not_motion_target() -> None:
     assert result.status == "observed_not_motion_ready"
     assert result.selected["object_id"] == "discovery_bottle_green_unsafe"
     assert "validacion espacial" in result.reason
+
+
+def test_legacy_detection_without_spatial_evidence_fails_closed() -> None:
+    inventory = {
+        "available": True,
+        "detections": [
+            {
+                "object_id": "legacy_ball_1",
+                "object_class": "ball",
+                "color": "orange",
+            }
+        ],
+    }
+
+    result = resolve_perceived_object(
+        inventory, text="ve a la pelota naranja", object_class="ball"
+    )
+
+    assert result.status == "observed_not_motion_ready"
+    assert result.selected["object_id"] == "legacy_ball_1"

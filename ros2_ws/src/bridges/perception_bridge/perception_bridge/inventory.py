@@ -7,6 +7,7 @@ Aqui vive la logica que SI se testea (ids estables, ambiguedad por clase+color,
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 
 from .contracts import (
     Detection2D,
@@ -105,6 +106,58 @@ def build_localized_inventory(
         updated_at=updated_at,
         scenario=scenario,
         mode="localized_3d",
+        source=source,
+        available=True,
+        requires_real_perception_replacement=False,
+    )
+
+
+def build_mixed_inventory(
+    localized_objects: tuple[PerceivedObject, ...],
+    detections_2d: list[Detection2D],
+    *,
+    updated_at: str,
+    scenario: str | None = None,
+    source: str = "perception_bridge_mixed",
+) -> PerceptionInventory:
+    """Conserva el mapa localizado y anade observaciones 2D no navegables.
+
+    Durante un barrido puede localizarse solo parte de lo visible. Ocultar el
+    resto haria que el inventario negara objetos realmente detectados; asignarles
+    coordenadas seria inseguro. Los IDs ``*_2d_*`` evitan confundirlos con los
+    tracks espaciales persistentes.
+    """
+
+    keys = [
+        (item.object_class, _color_key(item.color)) for item in localized_objects
+    ] + [(item.object_class, _color_key(item.color)) for item in detections_2d]
+    totals = Counter(keys)
+    localized = tuple(
+        replace(
+            item,
+            ambiguous=totals[(item.object_class, _color_key(item.color))] > 1,
+        )
+        for item in localized_objects
+    )
+    seen_2d: Counter[tuple[str, str]] = Counter()
+    observed_2d = []
+    for detection in detections_2d:
+        key = (detection.object_class, _color_key(detection.color))
+        seen_2d[key] += 1
+        object_id = f"{key[0]}_{key[1]}_2d_{seen_2d[key]}"
+        observed_2d.append(
+            PerceivedObject.from_detection(
+                detection,
+                object_id=object_id,
+                ambiguous=totals[key] > 1,
+                source="yolo26_perception_2d_unlocalized",
+            )
+        )
+    return PerceptionInventory(
+        detections=(*localized, *observed_2d),
+        updated_at=updated_at,
+        scenario=scenario,
+        mode="mixed_spatial_2d" if observed_2d else "localized_3d",
         source=source,
         available=True,
         requires_real_perception_replacement=False,
