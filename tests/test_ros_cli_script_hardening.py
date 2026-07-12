@@ -242,6 +242,8 @@ def test_graphical_control_center_smoke_forces_single_host_ros() -> None:
     assert '"ros_localhost_only":"1"' in content
     assert '"rmw_implementation":"rmw_cyclonedds_cpp"' in content
     assert "Runtime ROS local aislado configurado para smoke grafico" in content
+    assert "TFG_CONTROL_CENTER_GRAPHICAL_STOP_TIMEOUT" in content
+    assert "wait_no_visual_residuals" in content
 
 
 def test_control_center_smoke_validates_startup_milestone_events() -> None:

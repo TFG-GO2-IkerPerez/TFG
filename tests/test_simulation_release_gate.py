@@ -148,6 +148,7 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     ).read_text(encoding="utf-8")
     assert '"$api_base/emergency-stop"' in graphical
     assert '"emergency_stop_verified": true' in graphical
+    assert '"runtime_stop_verified": true' in graphical
 
 
 def test_nav2_smoke_requires_live_nodes_topics_and_laserscan() -> None:

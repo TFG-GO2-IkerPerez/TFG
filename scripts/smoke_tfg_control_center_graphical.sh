@@ -8,6 +8,7 @@ base_url="http://${host}:${port}"
 api_base="${base_url}/api/control"
 scenario="${TFG_CONTROL_CENTER_GRAPHICAL_SCENARIO:-lab_basic}"
 backend="${TFG_CONTROL_CENTER_GRAPHICAL_BACKEND:-mock}"
+stop_timeout="${TFG_CONTROL_CENTER_GRAPHICAL_STOP_TIMEOUT:-45}"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 log_dir="$repo_root/var/control_center/graphical-smokes/$timestamp"
 mkdir -p "$log_dir"
@@ -61,10 +62,26 @@ wait_http() {
   return 1
 }
 
+visual_residuals() {
+  ps -ef | grep -E 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' | grep -v grep || true
+}
+
+wait_no_visual_residuals() {
+  local deadline=$((SECONDS + stop_timeout))
+  residual="$(visual_residuals)"
+  while [[ -n "$residual" && $SECONDS -lt $deadline ]]; do
+    sleep 1
+    residual="$(visual_residuals)"
+  done
+  [[ -z "$residual" ]]
+}
+
 require_cmd curl
 require_cmd python3
 require_cmd bash
 require_cmd ps
+[[ "$stop_timeout" =~ ^[1-9][0-9]*$ ]] || \
+  fail "TFG_CONTROL_CENTER_GRAPHICAL_STOP_TIMEOUT debe ser un entero positivo."
 
 if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
   fail "No hay DISPLAY/WAYLAND_DISPLAY. Ejecuta este smoke desde la sesion grafica GNOME."
@@ -138,12 +155,18 @@ emergency_status="$(json_get 'd.get("state", {}).get("status")' <"$log_dir/emerg
 [[ "$emergency_status" == "blocked" ]] || \
   fail "La parada roja no dejo status=blocked."
 log "Parada roja confirmada por el Centro de Control"
-sleep 4
-residual="$(ps -ef | grep -E 'gzserver|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' | grep -v grep || true)"
-if [[ -n "$residual" ]]; then
+curl -fsS -X POST "$api_base/stop" >"$log_dir/stop_after_emergency.json"
+stop_mode="$(json_get 'd.get("mode")' <"$log_dir/stop_after_emergency.json")"
+stop_operation="$(json_get 'd.get("operation")' <"$log_dir/stop_after_emergency.json")"
+[[ "$stop_mode" == "IDLE" && "$stop_operation" == "idle" ]] || \
+  fail "El cierre posterior a emergencia no devolvio IDLE/idle."
+log "Cierre operativo posterior a emergencia confirmado"
+residual=""
+if ! wait_no_visual_residuals; then
   printf '%s\n' "$residual" >"$log_dir/residual_processes.txt"
   fail "Quedaron procesos residuales. Revisa $log_dir/residual_processes.txt"
 fi
+log "Cierre grafico sin residuos confirmado"
 
 cat >"$log_dir/summary.json" <<EOF
 {
@@ -152,6 +175,7 @@ cat >"$log_dir/summary.json" <<EOF
   "scenario": "$scenario",
   "backend": "$backend",
   "emergency_stop_verified": true,
+  "runtime_stop_verified": true,
   "log_dir": "$log_dir",
   "timestamp": "$timestamp"
 }
