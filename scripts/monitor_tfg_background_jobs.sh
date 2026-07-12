@@ -87,6 +87,10 @@ unit_summary() {
     || printf 'unavailable'
 }
 
+unit_enabled() {
+  systemctl is-enabled "$1" 2>/dev/null || printf 'unknown'
+}
+
 json_summary() {
   local path="$1"
   local filter="$2"
@@ -191,7 +195,11 @@ render() {
   printf '  HOLDOUT result:    %s\n\n' "$(matrix_summary "$state_root" test)"
 
   printf 'YOLO26 PREPARATION\n'
-  printf '  service: %s\n' "$(unit_summary tfg-yolo26-prepare.service)"
+  printf '  service: ready=%s enabled=%s %s\n' "$(json_summary \
+    "$repo_root/.deps/perception/prepared-runtime.json" \
+    '(.ok // false)')" \
+    "$(unit_enabled tfg-yolo26-prepare.service)" \
+    "$(unit_summary tfg-yolo26-prepare.service)"
   printf '  environment: %s\n' "$(json_summary \
     "$repo_root/.deps/perception/perception-env-lock.json" \
     '"ultralytics=\(.resolved.ultralytics // "missing") torch=\(.resolved.torch // "missing") isolated=\(.venv.system_site_packages == false)"')"
@@ -203,7 +211,9 @@ render() {
   else
     printf '  weights: pending\n'
   fi
-  printf '  runtime service: %s\n' "$(unit_summary tfg-yolo26-runtime-validation.service)"
+  printf '  runtime service: enabled=%s %s\n' \
+    "$(unit_enabled tfg-yolo26-runtime-validation.service)" \
+    "$(unit_summary tfg-yolo26-runtime-validation.service)"
   printf '  runtime campaign: %s\n' "$(json_summary \
     "$repo_root/var/perception/yolo26-runtime-validation/controller.json" \
     '"status=\(.status // "pending") progress=\(.progress_percent // 0)% ok=\(.ok // false) custom=\(.custom_model.status // "pending") error=\(.error // "none")"')"

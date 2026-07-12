@@ -58,3 +58,5 @@ def test_unified_monitor_exposes_yolo_runtime_phase_and_gpu_metrics() -> None:
     assert "progress_percent" in monitor
     assert "latency_ms_p95" in monitor
     assert "--follow-yolo-validation" in monitor
+    assert "unit_enabled" in monitor
+    assert "service: ready=" in monitor
