@@ -140,7 +140,8 @@ cases = (
         "acercate a la pelota naranja",
         "find_visual_target",
         "task",
-        (("acerca", "aproxima", "cate", "secate"), ("pelota",), ("naranja",)),
+        # La accion cerrada valida el verbo; la evidencia ASR exige referente y color.
+        (("pelota",), ("naranja",)),
     ),
     ("enciende la cafetera", "unknown", "unknown", (("cafetera",),)),
 )
