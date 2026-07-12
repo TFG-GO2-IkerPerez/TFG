@@ -1420,6 +1420,7 @@ def test_runtime_config_uses_prepared_host_go2_interface(
 def test_runtime_config_migrates_only_the_legacy_go2_interface(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("TFG_GO2_INTERFACE", raising=False)
     supervisor = build_supervisor(tmp_path)
     assert supervisor._read_runtime_config()["go2_interface"] == "enp2s0"
 
