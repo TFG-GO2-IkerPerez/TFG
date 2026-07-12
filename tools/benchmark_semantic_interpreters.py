@@ -894,6 +894,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Limita casos para pruebas live y cuotas bajas.",
     )
     parser.add_argument(
+        "--case-id",
+        action="append",
+        default=[],
+        metavar="ID",
+        help=(
+            "Evalua solo este identificador de caso. Puede repetirse y se aplica "
+            "despues de --split."
+        ),
+    )
+    parser.add_argument(
         "--split",
         choices=("all", "train", "dev", "test"),
         default="all",
@@ -919,6 +929,16 @@ def main(
                 raise BenchmarkInputError(
                     f"dataset has no cases for split: {args.split}"
                 )
+        if args.case_id:
+            requested_case_ids = {str(value) for value in args.case_id}
+            available_case_ids = {case.case_id for case in cases}
+            missing_case_ids = sorted(requested_case_ids - available_case_ids)
+            if missing_case_ids:
+                raise BenchmarkInputError(
+                    "dataset has no selected cases after split: "
+                    + ", ".join(missing_case_ids)
+                )
+            cases = [case for case in cases if case.case_id in requested_case_ids]
         if args.max_cases is not None:
             if args.max_cases <= 0:
                 raise BenchmarkInputError("--max-cases must be greater than zero")

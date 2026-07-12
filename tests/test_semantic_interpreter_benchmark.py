@@ -226,6 +226,86 @@ def test_cli_writes_json_report(tmp_path: Path) -> None:
     }
 
 
+def test_cli_filters_repeated_case_ids_after_split(tmp_path: Path) -> None:
+    dataset = tmp_path / "cases.jsonl"
+    output = tmp_path / "selected.json"
+    rows = (
+        {
+            "id": "dev_one",
+            "text": "estado",
+            "split": "dev",
+            "expected": {"requested_action": "report"},
+        },
+        {
+            "id": "dev_two",
+            "text": "para",
+            "split": "dev",
+            "expected": {"requested_action": "stop"},
+        },
+        {
+            "id": "test_one",
+            "text": "estado",
+            "split": "test",
+            "expected": {"requested_action": "report"},
+        },
+    )
+    dataset.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "--backend",
+            "rules",
+            "--dataset",
+            str(dataset),
+            "--split",
+            "dev",
+            "--case-id",
+            "dev_two",
+            "--output",
+            str(output),
+        ]
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert exit_code == 0
+    assert payload["cases"] == 1
+    assert payload["split_counts"] == {"dev": 1}
+
+
+def test_cli_rejects_case_id_outside_selected_split(tmp_path: Path, capsys) -> None:
+    dataset = tmp_path / "cases.jsonl"
+    dataset.write_text(
+        json.dumps(
+            {
+                "id": "test_only",
+                "text": "estado",
+                "split": "test",
+                "expected": {"requested_action": "report"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "--dataset",
+            str(dataset),
+            "--split",
+            "test",
+            "--case-id",
+            "missing",
+        ]
+    )
+
+    assert exit_code == 2
+    err = json.loads(capsys.readouterr().err)
+    assert "dataset has no selected cases after split: missing" in err["error"]
+
+
 def test_cli_reports_bad_dataset_without_traceback(capsys) -> None:
     exit_code = main(["--dataset", "/tmp/missing-semantic-cases.jsonl"])
 

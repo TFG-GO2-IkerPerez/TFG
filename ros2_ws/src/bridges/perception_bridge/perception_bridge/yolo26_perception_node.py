@@ -19,6 +19,7 @@ from .contracts import (
 from .health import build_health_snapshot, health_to_json
 from .image_conversion import color_image_to_bgr, depth_image_to_meters
 from .inventory import build_2d_inventory
+from .lidar_fusion import LaserScanView, associate_bbox_with_scan
 from .localization import (
     build_approach_goal,
     median_depth_in_bbox,
@@ -42,7 +43,7 @@ try:  # pragma: no cover - depende del host ROS
         qos_profile_sensor_data,
     )
     from rclpy.time import Time
-    from sensor_msgs.msg import CameraInfo, Image
+    from sensor_msgs.msg import CameraInfo, Image, LaserScan
     from std_msgs.msg import String
     from tf2_ros import Buffer, TransformException, TransformListener
 
@@ -50,7 +51,7 @@ try:  # pragma: no cover - depende del host ROS
 except Exception:  # pragma: no cover - sin ROS en Windows/test
     rclpy = None  # type: ignore[assignment]
     Node = object  # type: ignore[assignment,misc]
-    CameraInfo = Image = String = Any  # type: ignore[assignment,misc]
+    CameraInfo = Image = LaserScan = String = Any  # type: ignore[assignment,misc]
     _ROS_AVAILABLE = False
 
 
@@ -109,6 +110,25 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self.min_safe_distance_m = float(
             self.get_parameter("readiness.min_safe_distance_m").value
         )
+        self.lidar_enabled = bool(self.get_parameter("lidar.enabled").value)
+        self.lidar_calibration_validated = bool(
+            self.get_parameter("lidar.calibration_validated").value
+        )
+        self.lidar_frame_override = str(self.get_parameter("frames.lidar").value)
+        self.lidar_camera_to_scan_yaw_rad = math.radians(
+            float(self.get_parameter("lidar.camera_to_scan_yaw_deg").value)
+        )
+        self.lidar_max_scan_age_s = float(
+            self.get_parameter("lidar.max_scan_age_s").value
+        )
+        self.lidar_min_window_rad = math.radians(
+            float(self.get_parameter("lidar.min_window_deg").value)
+        )
+        self.lidar_max_window_rad = math.radians(
+            float(self.get_parameter("lidar.max_window_deg").value)
+        )
+        self.lidar_min_samples = int(self.get_parameter("lidar.min_samples").value)
+        self.lidar_max_mad_m = float(self.get_parameter("lidar.max_mad_m").value)
 
         self.backend = self._build_backend()
         max_fps = float(self.get_parameter("yolo26.max_fps").value)
@@ -121,6 +141,8 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         )
         self.latest_depth: Any | None = None
         self.latest_depth_time_s: float | None = None
+        self.latest_scan: LaserScanView | None = None
+        self.latest_scan_time_s: float | None = None
         self.intrinsics: CameraIntrinsics | None = None
         self.last_frame_time_s: float | None = None
         self.frame_times: deque[float] = deque(maxlen=max(5, int(max_fps * 2)))
@@ -157,6 +179,16 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             self._on_camera_info,
             qos_profile_sensor_data,
         )
+        self.scan_subscription = (
+            self.create_subscription(
+                LaserScan,
+                str(self.get_parameter("topics.scan").value),
+                self._on_scan,
+                qos_profile_sensor_data,
+            )
+            if self.lidar_enabled
+            else None
+        )
         self.health_timer = self.create_timer(0.5, self._publish_health)
         self.get_logger().info(
             f"Perception bridge listo: backend={self.backend_name}, profile={self.profile}"
@@ -169,7 +201,9 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             "topics.image": "/frontvideostream",
             "topics.depth": "/camera/depth/image_rect_raw",
             "topics.camera_info": "/camera/color/camera_info",
+            "topics.scan": "/scan",
             "frames.camera": "",
+            "frames.lidar": "",
             "frames.target": "map",
             "frames.base": "base_link",
             "depth_aligned_to_color": True,
@@ -182,6 +216,14 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             "yolo26.max_fps": 10.0,
             "tracking.merge_distance_m": 0.35,
             "tracking.retention_s": 300.0,
+            "lidar.enabled": False,
+            "lidar.calibration_validated": False,
+            "lidar.camera_to_scan_yaw_deg": 0.0,
+            "lidar.max_scan_age_s": 0.5,
+            "lidar.min_window_deg": 1.0,
+            "lidar.max_window_deg": 6.0,
+            "lidar.min_samples": 3,
+            "lidar.max_mad_m": 0.25,
             "readiness.max_frame_age_s": 1.5,
             "readiness.min_fps": 4.0,
             "readiness.min_confidence": 0.4,
@@ -244,18 +286,84 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         except (AttributeError, IndexError, TypeError, ValueError):
             self.intrinsics = None
 
+    def _on_scan(self, msg: Any) -> None:
+        frame_id = self.lidar_frame_override or str(msg.header.frame_id)
+        try:
+            self.latest_scan = LaserScanView(
+                ranges_m=tuple(float(value) for value in msg.ranges),
+                angle_min_rad=float(msg.angle_min),
+                angle_increment_rad=float(msg.angle_increment),
+                range_min_m=float(msg.range_min),
+                range_max_m=float(msg.range_max),
+                frame_id=frame_id,
+            )
+            self.latest_scan_time_s = self._now_s()
+        except (AttributeError, TypeError, ValueError) as exc:
+            self.latest_scan = None
+            self.latest_scan_time_s = None
+            self.last_error = f"lidar invalido: {exc}"
+
     def _lookup_transform(self, target: str, source: str) -> Any:
         return self.tf_buffer.lookup_transform(
             target, source, Time(), timeout=Duration(seconds=0.15)
         )
 
-    def _localize(
+    def _depth_is_fresh(self, now_s: float | None = None) -> bool:
+        if self.latest_depth_time_s is None:
+            return False
+        current = self._now_s() if now_s is None else now_s
+        return current - self.latest_depth_time_s <= self.max_frame_age_s
+
+    def _lidar_is_fresh(self, now_s: float | None = None) -> bool:
+        if self.latest_scan_time_s is None:
+            return False
+        current = self._now_s() if now_s is None else now_s
+        return current - self.latest_scan_time_s <= self.lidar_max_scan_age_s
+
+    def _build_localized_observation(
+        self,
+        detection: Any,
+        *,
+        object_x: float,
+        object_y: float,
+        base_translation: tuple[float, float, float],
+        base_rotation: tuple[float, float, float, float],
+        source: str,
+    ) -> LocalizedObservation:
+        robot_x, robot_y = base_translation[:2]
+        dx, dy = object_x - robot_x, object_y - robot_y
+        distance_m = math.hypot(dx, dy)
+        robot_yaw = quaternion_yaw_deg(base_rotation)
+        bearing = (math.degrees(math.atan2(dy, dx)) - robot_yaw + 180.0) % 360.0 - 180.0
+        self.tf_valid = True
+        approach_goal = build_approach_goal(
+            robot_x,
+            robot_y,
+            object_x,
+            object_y,
+            stand_off_m=max(
+                self.stand_off_m, stand_off_for_class(str(detection.object_class))
+            ),
+        )
+        return LocalizedObservation(
+            detection=detection,
+            x_m=object_x,
+            y_m=object_y,
+            distance_m=distance_m,
+            bearing_deg=bearing,
+            frame_id=self.target_frame,
+            source=source,
+            approach_goal=approach_goal,
+        )
+
+    def _localize_depth(
         self, detection: Any, camera_frame: str
     ) -> LocalizedObservation | None:
         if (
             not self.depth_aligned
             or self.latest_depth is None
             or self.intrinsics is None
+            or not self._depth_is_fresh()
         ):
             return None
         depth_m = median_depth_in_bbox(self.latest_depth, detection.bbox)
@@ -274,33 +382,68 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         object_x, object_y, _object_z = rotate_and_translate_point(
             point_camera, camera_translation, camera_rotation
         )
-        robot_x, robot_y = base_translation[:2]
-        dx, dy = object_x - robot_x, object_y - robot_y
-        distance_m = math.hypot(dx, dy)
-        robot_yaw = quaternion_yaw_deg(base_rotation)
-        bearing = (math.degrees(math.atan2(dy, dx)) - robot_yaw + 180.0) % 360.0 - 180.0
-        self.tf_valid = True
-        # Toda clase (incluida persona) recibe approach_goal: el robot puede
-        # aproximarse, pero el standoff por clase lo detiene a una distancia segura
-        # (mayor para persona). El contacto sigue bloqueado por el SafetySupervisor.
-        approach_goal = build_approach_goal(
-            robot_x,
-            robot_y,
-            object_x,
-            object_y,
-            stand_off_m=max(
-                self.stand_off_m, stand_off_for_class(str(detection.object_class))
-            ),
-        )
-        return LocalizedObservation(
-            detection=detection,
-            x_m=object_x,
-            y_m=object_y,
-            distance_m=distance_m,
-            bearing_deg=bearing,
-            frame_id=self.target_frame,
+        return self._build_localized_observation(
+            detection,
+            object_x=object_x,
+            object_y=object_y,
+            base_translation=base_translation,
+            base_rotation=base_rotation,
             source="yolo26_depth_camera_info_tf",
-            approach_goal=approach_goal,
+        )
+
+    def _localize_lidar(self, detection: Any) -> LocalizedObservation | None:
+        if (
+            not self.lidar_enabled
+            or not self.lidar_calibration_validated
+            or self.latest_scan is None
+            or self.intrinsics is None
+            or not self._lidar_is_fresh()
+        ):
+            return None
+        association = associate_bbox_with_scan(
+            detection.bbox,
+            self.intrinsics,
+            self.latest_scan,
+            camera_to_scan_yaw_rad=self.lidar_camera_to_scan_yaw_rad,
+            min_window_rad=self.lidar_min_window_rad,
+            max_window_rad=self.lidar_max_window_rad,
+            min_samples=self.lidar_min_samples,
+            max_mad_m=self.lidar_max_mad_m,
+        )
+        if association is None:
+            return None
+        try:
+            scan_tf = self._lookup_transform(
+                self.target_frame, self.latest_scan.frame_id
+            )
+            base_tf = self._lookup_transform(self.target_frame, self.base_frame)
+        except TransformException:
+            self.tf_valid = False
+            return None
+        scan_translation, scan_rotation = _transform_values(scan_tf)
+        base_translation, base_rotation = _transform_values(base_tf)
+        point_scan = (
+            association.distance_m * math.cos(association.bearing_rad),
+            association.distance_m * math.sin(association.bearing_rad),
+            0.0,
+        )
+        object_x, object_y, _object_z = rotate_and_translate_point(
+            point_scan, scan_translation, scan_rotation
+        )
+        return self._build_localized_observation(
+            detection,
+            object_x=object_x,
+            object_y=object_y,
+            base_translation=base_translation,
+            base_rotation=base_rotation,
+            source="yolo26_lidar_fusion",
+        )
+
+    def _localize(
+        self, detection: Any, camera_frame: str
+    ) -> LocalizedObservation | None:
+        return self._localize_depth(detection, camera_frame) or self._localize_lidar(
+            detection
         )
 
     def _on_image(self, msg: Any) -> None:
@@ -332,7 +475,17 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         ]
         if localized:
             objects = self.registry.update(localized, now_s=now_s)
-            inventory = self.registry.inventory(now_s=now_s, updated_at=self._iso_now())
+            observation_sources = {item.source for item in localized}
+            registry_source = (
+                f"{next(iter(observation_sources))}_registry"
+                if len(observation_sources) == 1
+                else "yolo26_spatial_fusion_registry"
+            )
+            inventory = self.registry.inventory(
+                now_s=now_s,
+                updated_at=self._iso_now(),
+                source=registry_source,
+            )
             distances = [
                 item.distance_m for item in objects if item.distance_m is not None
             ]
@@ -370,6 +523,18 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             if self.latest_depth_time_s is None
             else max(0.0, now_s - self.latest_depth_time_s)
         )
+        scan_age = (
+            None
+            if self.latest_scan_time_s is None
+            else max(0.0, now_s - self.latest_scan_time_s)
+        )
+        depth_valid = depth_age is not None and depth_age <= self.max_frame_age_s
+        lidar_valid = (
+            self.lidar_enabled
+            and self.lidar_calibration_validated
+            and scan_age is not None
+            and scan_age <= self.lidar_max_scan_age_s
+        )
         inputs = PerceptionInputs(
             model_loaded=bool(self.backend.is_ready()),
             detector_alive=self.detector_alive,
@@ -380,9 +545,10 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             min_fps=self.min_fps,
             max_confidence=self.last_max_confidence,
             min_confidence=self.min_confidence,
-            calibration_valid=self.intrinsics is not None,
+            calibration_valid=self.intrinsics is not None
+            and (self.depth_aligned or self.lidar_calibration_validated),
             tf_valid=self.tf_valid,
-            depth_valid=depth_age is not None and depth_age <= self.max_frame_age_s,
+            depth_valid=depth_valid or lidar_valid,
             nearest_distance_m=self.last_nearest_distance_m,
             min_safe_distance_m=self.min_safe_distance_m,
         )
@@ -394,6 +560,20 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         )
         if self.last_error:
             snapshot["last_error"] = self.last_error
+        snapshot["spatial_sources"] = {
+            "depth": {
+                "aligned": self.depth_aligned,
+                "fresh": depth_valid,
+                "age_seconds": depth_age,
+            },
+            "lidar": {
+                "enabled": self.lidar_enabled,
+                "calibration_validated": self.lidar_calibration_validated,
+                "fresh": lidar_valid,
+                "age_seconds": scan_age,
+                "frame_id": self.latest_scan.frame_id if self.latest_scan else None,
+            },
+        }
         out = String()
         out.data = health_to_json(snapshot)
         self.health_publisher.publish(out)

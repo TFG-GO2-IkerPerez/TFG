@@ -2823,6 +2823,23 @@ def semantic_action_anchor(text: str) -> str | None:
     ):
         return None
     if re.search(
+        r"\b(?:no|nunca)\s+(?:(?:lo|la|el)\s+)?"
+        r"(?:coj\w*|cog\w*|agarr\w*|sujet\w*|desplaz\w*|dirig\w*|naveg\w*)\b",
+        normalized,
+    ):
+        return None
+    if re.search(
+        r"\b(?:desplazate|dirigete|ve|navega)\b.{0,32}"
+        r"\b(?:area|zona|estacion)\s+(?:de\s+)?inspeccion\b",
+        normalized,
+    ):
+        return "go_to_pose"
+    if re.search(
+        r"\b(?:coge|agarra|sujeta)\b",
+        normalized,
+    ):
+        return "grasp"
+    if re.search(
         r"\b(?:colocate|coloquese|situate|ubicate|ponte)\b.{0,28}"
         r"\b(?:inmediaciones|proximidad|cerca)\b",
         normalized,

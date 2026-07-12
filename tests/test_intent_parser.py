@@ -264,6 +264,15 @@ def test_parse_explicit_object_interactions() -> None:
     assert press.parameters["target_name"] == "button_red"
 
 
+def test_unknown_object_word_does_not_alias_to_cone() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("inspecciona el objeto desconocido morado")
+
+    assert command.action == CommandAction.INSPECT
+    assert command.parameters.get("object_class") != "cone"
+
+
 def test_parse_emergency_abort_to_safe_zone() -> None:
     parser = RuleIntentParser()
 
@@ -287,6 +296,16 @@ def test_parse_safe_zone_as_confirmable_known_navigation() -> None:
         assert command.action == CommandAction.GO_TO_POSE, phrase
         assert command.target == CommandTarget.BASE
         assert command.parameters["location_name"] == "safe_zone"
+
+
+def test_parse_displacement_to_inspection_area_as_known_navigation() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("desplazate al area de inspeccion")
+
+    assert command.action == CommandAction.GO_TO_POSE
+    assert command.target == CommandTarget.BASE
+    assert command.parameters["location_name"] == "inspection_station"
 
 
 def test_parse_charging_station() -> None:
@@ -320,12 +339,16 @@ def test_parse_known_point_32_as_navigation_goal() -> None:
 def test_parse_visual_yellow_target_requires_search() -> None:
     parser = RuleIntentParser()
 
-    command = parser.parse("robot, busca el punto amarillo")
+    commands = (
+        parser.parse("robot, busca el punto amarillo"),
+        parser.parse("robot, ve al objetivo amarillo"),
+    )
 
-    assert command.action == CommandAction.FIND_VISUAL_TARGET
-    assert command.target == CommandTarget.TASK
-    assert command.parameters["target_name"] == "yellow_target"
-    assert command.parameters["color"] == "yellow"
+    for command in commands:
+        assert command.action == CommandAction.FIND_VISUAL_TARGET
+        assert command.target == CommandTarget.TASK
+        assert command.parameters["target_name"] == "yellow_target"
+        assert command.parameters["color"] == "yellow"
 
 
 def test_parse_visual_portable_object_search() -> None:
