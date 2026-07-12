@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v6}"
 profile="${TFG_SEMANTIC_PROFILE:-final}"
+corpus_manifest="${TFG_SEMANTIC_CORPUS_MANIFEST:-$repo_root/var/semantic/corpus/manifest.json}"
 state_dir="${repo_root}/var/semantic/campaigns/${campaign}"
 campaign_env="${state_dir}/campaign.env"
 console_log="${state_dir}/systemd-console.log"
@@ -58,10 +59,18 @@ validate_profile() {
 
 write_campaign_profile() {
   local expected temporary
-  expected="TFG_SEMANTIC_PROFILE=${profile}"
+  if [[ "$corpus_manifest" != /* || "$corpus_manifest" == *$'\n'* ]]; then
+    printf 'ERROR: semantic corpus manifest must be an absolute local path: %s\n' "$corpus_manifest" >&2
+    exit 2
+  fi
+  if [[ ! -f "$corpus_manifest" ]]; then
+    printf 'ERROR: semantic corpus manifest not found: %s\n' "$corpus_manifest" >&2
+    exit 2
+  fi
+  expected="$(printf 'TFG_SEMANTIC_PROFILE=%s\nTFG_SEMANTIC_CORPUS_MANIFEST=%s' "$profile" "$corpus_manifest")"
   mkdir -p "${state_dir}"
   if [[ -f "${campaign_env}" ]]; then
-    if [[ "$(tr -d '\r\n' <"${campaign_env}")" != "${expected}" ]]; then
+    if [[ "$(tr -d '\r' <"${campaign_env}")" != "${expected}" ]]; then
       printf 'ERROR: campaign profile is immutable after creation: %s\n' "${campaign_env}" >&2
       exit 2
     fi

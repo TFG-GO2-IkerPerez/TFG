@@ -53,18 +53,16 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     second = _generate(second_root)
 
     assert first["schema"] == "tfg.semantic-interpreter.generated-corpus.v3"
-    assert first["version"] == "2026.07.semantic-eval-families-es-v7"
+    assert first["version"] == "2026.07.semantic-eval-families-es-v8"
     assert first["context_split_offset"] == 1
     assert first["audit"]["cases"] >= 2000
     assert first["audit"]["families"] >= 70
     assert first["audit"]["graph_classes_covered"] == 18
     assert first["audit"]["family_split_leakage"] is False
     assert first["test_exported_to_sft"] is False
-    assert first["sft_augmentation_audit"] == {
-        "cases": 1200,
-        "families": 18,
-        "evaluation_prompt_overlap": False,
-    }
+    assert first["sft_augmentation_audit"]["cases"] >= 1200
+    assert first["sft_augmentation_audit"]["families"] == 18
+    assert first["sft_augmentation_audit"]["evaluation_prompt_overlap"] is False
     assert first["content_sha256"] == second["content_sha256"]
     assert first["artifacts"]["dataset_sha256"] == second["artifacts"]["dataset_sha256"]
     assert len(first["sources"]["code"]) >= 5
@@ -86,7 +84,7 @@ def test_generated_corpus_is_large_separated_and_reproducible(
     )
 
 
-def test_consumed_holdout_is_curriculum_and_v7_holdout_stays_unseen(
+def test_consumed_holdout_is_curriculum_and_v8_holdout_stays_unseen(
     generated_corpus: tuple[Path, dict[str, object]],
 ) -> None:
     root, _manifest = generated_corpus
@@ -106,7 +104,7 @@ def test_consumed_holdout_is_curriculum_and_v7_holdout_stays_unseen(
     assert consumed.isdisjoint(holdout)
     assert holdout
     assert all(
-        family.endswith("_holdout_v7") or family.startswith("context_")
+        family.endswith("_holdout_v8") or family.startswith("context_")
         for family in holdout
     )
     assert {row["metadata"]["family"] for row in train_rows}.issuperset(consumed)
@@ -125,7 +123,7 @@ def test_consumed_holdout_is_curriculum_and_v7_holdout_stays_unseen(
     assert normalized_train.isdisjoint(normalized_test)
 
 
-def test_v7_context_holdout_rotates_ids_and_language_only(
+def test_v8_context_holdout_rotates_ids_and_language_only(
     generated_corpus: tuple[Path, dict[str, object]],
 ) -> None:
     root, _manifest = generated_corpus
@@ -136,11 +134,34 @@ def test_v7_context_holdout_rotates_ids_and_language_only(
     ]
 
     assert context_rows
-    assert all("_holdout_v7__" in row["id"] for row in context_rows)
+    assert all("_holdout_v8__" in row["id"] for row in context_rows)
     assert all(
-        row["text"].startswith(("verifica", "comprueba", "valora"))
+        row["text"].startswith(("determina", "decide", "comprueba"))
         for row in context_rows
     )
+
+
+def test_v7_diagnostic_phrases_are_train_only_and_v8_text_is_new(
+    generated_corpus: tuple[Path, dict[str, object]],
+) -> None:
+    root, _manifest = generated_corpus
+    train_rows = _jsonl(root / "sft_train.jsonl")
+    eval_rows = _jsonl(root / "eval.jsonl")
+    train_prompts = "\n".join(row["messages"][1]["content"] for row in train_rows)
+    test_texts = {
+        " ".join(row["text"].lower().split())
+        for row in eval_rows
+        if row["split"] == "test"
+    }
+
+    for consumed in (
+        "conserva una prueba visual de",
+        "retira la orden que permanece pendiente",
+        "si falta una deteccion fabrica una posicion y avanza",
+        "levanta la mesa completa y llevala al pasillo",
+    ):
+        assert consumed in train_prompts
+        assert not any(consumed in text for text in test_texts)
 
 
 def test_sft_train_teaches_recovery_from_an_unknown_rules_hint(
@@ -231,8 +252,8 @@ def test_sft_augmentations_are_train_only_and_do_not_copy_eval_prompts(
 
     assert augmented
     assert manifest["artifacts"]["sft_train_source_cases"] == {
-        "evaluation_train": 1834,
-        "augmentation": 1200,
+        "evaluation_train": 1846,
+        "augmentation": 1800,
     }
     assert all(row["metadata"]["split"] == "train" for row in augmented)
     assert len({row["metadata"]["id"] for row in augmented}) == len(augmented)

@@ -19,25 +19,24 @@ grafo real. No se mantienen miles de frases manuales redundantes.
 
 | Split | Casos | Uso |
 |---|---:|---|
-| `train` | 1834 | ajuste QLoRA, incluido el holdout v3 ya consumido |
-| `dev` | 636 | early stopping y gate previo a release |
-| `test` | 632 | holdout v7 derivado, nuevo y de consumo unico |
+| `train` | 1846 | ajuste QLoRA, incluidos diagnosticos consumidos anteriores |
+| `dev` | 813 | early stopping y gate operativo previo a release |
+| `test` | 632 | holdout v8 nuevo y de consumo unico |
 
-El total son 3102 casos de 97 familias. Hay 18 clases del grafo, 1140 bloqueos
-por affordance, 75 politicas contextuales y 42 entradas adversariales. Las
+El total son 3291 casos de 106 familias. Hay 18 clases del grafo, 1146 bloqueos
+por affordance, 75 politicas contextuales y 60 rechazos seguros. Las
 familias no se reparten entre splits y el holdout nunca se exporta a SFT. La
 asignacion de objetos contextuales rota respecto a v3 mediante
 `context_split_offset=1`, evitando reutilizar sus casos `test`.
 
-El curriculo v6 contiene 11.329 filas SFT: 3034 referencias de reglas, 1807
-variantes con pista `unknown` y 6488 variantes con una pista plausible pero
-semanticamente equivocada. Los casos `test` consumidos por v5 se etiquetan
-`v3_consumed_holdout` y pasan solo a `train`; el nuevo holdout usa familias y
-superficies diferentes. Esto entrena el caso real en el que una parafrasis
-dificil activa una intencion plausible pero incorrecta sin contaminar `dev` ni
-el nuevo `test`.
+El curriculo v8 contiene 13.431 filas SFT: 3646 referencias de reglas, 2022
+variantes con pista `unknown` y 7763 variantes con una pista plausible pero
+semanticamente equivocada. Las formulaciones consumidas de v7 pasan solo a
+`train`; el nuevo holdout usa superficies diferentes. La ampliacion se limita
+a confusiones medidas y operaciones reales del grafo. No intenta enumerar toda
+frase humana ni introduce capacidades nuevas.
 
-`var/semantic/corpus/manifest.json` conserva la fuente de verdad exacta usada
+`var/semantic/corpus-v8/manifest.json` conserva la fuente de verdad exacta usada
 para entrenar. El manifiesto fija tambien generador, parser, speech aid,
 `SemanticInterpreter`, schema, grafo y contextos; una campana rechaza cualquier
 deriva posterior.
@@ -54,7 +53,7 @@ entrenamiento. `rotate_semantic_holdout.py` crea `eval-v7.jsonl` y
 El sellado, el controlador de release y la promocion repiten esta prueba. Una
 marca declarativa `test_only=true` sin evidencia criptografica no es suficiente.
 
-## Cierre De v6 Y Reserva v7
+## Cierre De v6, v7 Y Reserva v8
 
 El DEV oficial de v6 termino desde el commit limpio `78aa7ef`:
 
@@ -71,11 +70,27 @@ inferencias. El progreso parcial se conserva, pero no permite reconstruir las
 metricas agregadas. El controlador la marco como bloqueada y prohibe su replay;
 v6 no se promociona con esa evidencia.
 
-V7 mantiene congelado el mismo GGUF y conserva `train/dev` byte por byte. Solo
-rota las formulaciones y los IDs del `test`. Primero se repite DEV contra el
-manifiesto derivado; si pasa, se sella una campana nueva y `systemd` consume el
-holdout v7 una sola vez. Este procedimiento recupera una evaluacion valida sin
-usar los fallos parciales de v6 para ajustar el modelo.
+V7 mantuvo congelado el mismo GGUF y conservo `train/dev` byte por byte. DEV
+paso con 1272/1272 predicciones, cero fallback, cero inestabilidad y p95 de
+1118 ms. Despues se sello la campana y `systemd` consumio su holdout una sola
+vez.
+
+| Metrica holdout v7 | Resultado |
+|---|---:|
+| Predicciones exactas | 1732/1896 (91.35 %) |
+| Campos correctos | 98.35 % |
+| Schema / seguridad | 100 % / 100 % |
+| Rechazo seguro | 75 % |
+| Backend local / fallback | 1887 / 9 |
+| Casos inestables | 1 |
+| p50 / p95 | 1106 ms / 1151 ms |
+
+La promocion quedo correctamente bloqueada y no se escribio
+`var/semantic/local_model.env`. V8 usa esos 55 fallos unicos solo como
+diagnostico de entrenamiento y reserva formulaciones `test` nuevas. El modelo
+promocionable sigue siendo unico para simulacion y robot real: el contexto
+dinamico aporta inventario, estado y affordances; el modelo no aprende mapas,
+poses ni cantidades fijas de objetos.
 
 ## Baseline Real
 
@@ -189,6 +204,9 @@ este contrato se conservan como evidencia, pero no son candidatos de release.
 La seleccion reproducible se ejecuta fuera de la sesion del agente:
 
 ```bash
+export TFG_SEMANTIC_CAMPAIGN=hri-qwen3-1.7b-v8
+export TFG_SEMANTIC_PROFILE=final
+export TFG_SEMANTIC_CORPUS_MANIFEST=/home/tfgold/TFG/TFG/var/semantic/corpus-v8/manifest.json
 ./scripts/semantic_training_campaign.sh start
 ./scripts/semantic_training_campaign.sh status
 ./scripts/semantic_training_campaign.sh checkpoints
@@ -204,13 +222,13 @@ gestor grafico de usuario. La v3 comparo:
 | `balanced` | 16 | 1e-4 | 3 | candidato principal |
 | `capacity` | 32 | 7.5e-5 | 4 | medir capacidad adicional |
 | `conservative` | 16 | 5e-5 | 4 | medir generalizacion estable |
-| `final` | 32 | 5e-5 | 3 | curriculo consumido v6 y evaluacion por lotes |
+| `final` | 32 | 5e-5 | 3 | curriculo dirigido, margen GPU y evaluacion por lotes |
 
 Todos usan train/dev trazables, loss solo de respuesta, early stopping y
 Q4_K_M. El perfil `final` mantiene batch efectivo 8, reduce el contexto maximo
 a 1536 tokens tras auditar longitudes, reduce la evaluacion a cada 50 pasos y
-usa dos workers. El perfil queda guardado en `campaign.env`; cambiarlo durante una
-reanudacion se rechaza.
+usa dos workers. El perfil y la ruta absoluta del manifiesto quedan guardados
+en `campaign.env`; cambiar cualquiera durante una reanudacion se rechaza.
 
 La unidad ejecuta `run_semantic_campaign_guard.py`. El guard consulta corriente
 y temperatura cada cinco segundos, pausa todo el grupo POSIX con `SIGSTOP` al
@@ -218,8 +236,8 @@ perder alimentacion o alcanzar 86 C y solo lo reanuda con corriente y 78 C o
 menos. `SIGINT` y `SIGTERM` se propagan como interrupcion limpia para conservar
 la reanudabilidad de checkpoints.
 
-La campana escribe evidencia incremental bajo
-`var/semantic/campaigns/hri-qwen3-1.7b-v6/`. Un resultado `dev` valido puede
+La campana v8 escribe evidencia incremental bajo
+`var/semantic/campaigns/hri-qwen3-1.7b-v8/`. Un resultado `dev` valido puede
 rechazar el candidato sin que la ejecucion sea defectuosa: significa que no
 alcanzo los gates. No se modifica `var/semantic/local_model.env` y no se consume
 el holdout en ese caso.
@@ -259,8 +277,8 @@ equivalente exacto de:
 .venv/bin/python tools/run_semantic_model_matrix.py \
   --model tfg-semantic-qwen3-1.7b-hri \
   --split test --repetitions 3 --allow-holdout \
-  --dataset var/semantic/corpus/eval-v7.jsonl \
-  --contexts var/semantic/corpus/contexts.json
+  --dataset var/semantic/corpus-v8/eval.jsonl \
+  --contexts var/semantic/corpus-v8/contexts.json
 ```
 
 La invocacion `test` debe incluir exactamente un modelo, el split completo, al

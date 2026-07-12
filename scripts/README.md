@@ -123,7 +123,10 @@ Para preparar y validar un candidato semantico local:
 Para ejecutar la seleccion larga de forma desacoplada:
 
 ```bash
-# Instala las unidades persistentes e inicia el perfil final de v6.
+# Fija una campana y su corpus inmutable antes de instalar las unidades.
+export TFG_SEMANTIC_CAMPAIGN=hri-qwen3-1.7b-v8
+export TFG_SEMANTIC_PROFILE=final
+export TFG_SEMANTIC_CORPUS_MANIFEST=/home/tfgold/TFG/TFG/var/semantic/corpus-v8/manifest.json
 ./scripts/semantic_training_campaign.sh start
 
 # Observacion y verificacion de que no depende de una terminal.
@@ -136,7 +139,8 @@ Para ejecutar la seleccion larga de forma desacoplada:
 watch -n 5 -d './scripts/semantic_training_campaign.sh checkpoints; nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,noheader'
 ```
 
-El perfil queda fijado en el `campaign.env` de la instancia. El supervisor
+El perfil y la ruta absoluta del manifiesto quedan fijados en el `campaign.env`
+de la instancia. El supervisor
 siempre usa `--resume`: un perfil terminado se reutiliza y uno
 interrumpido solo continua si checkpoint, corpus, commit e hiperparametros
 coinciden con su contrato original. `stop` envia una interrupcion limpia por

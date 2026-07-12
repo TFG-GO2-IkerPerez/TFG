@@ -31,9 +31,10 @@ DEFAULT_STATE_ROOT = REPO_ROOT / "var" / "semantic" / "campaigns"
 TRAIN_WRAPPER = REPO_ROOT / "scripts" / "train_semantic_interpreter_lora.sh"
 REGISTER_WRAPPER = REPO_ROOT / "scripts" / "prepare_local_semantic_model.sh"
 MATRIX_TOOL = REPO_ROOT / "tools" / "run_semantic_model_matrix.py"
-EVAL_DATASET = REPO_ROOT / "var" / "semantic" / "corpus" / "eval.jsonl"
-CONTEXTS = REPO_ROOT / "var" / "semantic" / "corpus" / "contexts.json"
-CORPUS_MANIFEST = REPO_ROOT / "var" / "semantic" / "corpus" / "manifest.json"
+DEFAULT_CORPUS_MANIFEST = REPO_ROOT / "var" / "semantic" / "corpus" / "manifest.json"
+CORPUS_MANIFEST = Path(
+    os.environ.get("TFG_SEMANTIC_CORPUS_MANIFEST", str(DEFAULT_CORPUS_MANIFEST))
+)
 MIN_DISK_FREE_GIB = 12.0
 
 
@@ -142,6 +143,28 @@ def _load_json(path: Path, label: str) -> dict[str, Any]:
     return payload
 
 
+def _corpus_inputs(manifest_path: Path) -> dict[str, Path]:
+    manifest_path = manifest_path.expanduser().resolve()
+    manifest = _load_json(manifest_path, "corpus manifest")
+    if manifest.get("schema") != "tfg.semantic-interpreter.generated-corpus.v3":
+        raise CampaignError("unexpected corpus manifest schema")
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, dict):
+        raise CampaignError("corpus manifest has no artifact map")
+    resolved: dict[str, Path] = {"corpus_manifest": manifest_path}
+    for key in ("dataset", "contexts", "sft_train", "sft_dev"):
+        raw = str(artifacts.get(key) or "")
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = manifest_path.parent / path
+        path = path.resolve()
+        expected = str(artifacts.get(f"{key}_sha256") or "")
+        if not path.is_file() or not expected or _sha256(path) != expected:
+            raise CampaignError(f"corpus artifact is missing or changed: {key}")
+        resolved[key] = path
+    return resolved
+
+
 def _git_snapshot() -> dict[str, Any]:
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -243,12 +266,21 @@ def select_gguf(manifest: dict[str, Any], quantization: str) -> Path:
 
 
 def _training_command(
-    profile: TrainingProfile, output: Path, resume_checkpoint: Path | None
+    profile: TrainingProfile,
+    output: Path,
+    resume_checkpoint: Path | None,
+    corpus_inputs: dict[str, Path],
 ) -> list[str]:
     command = [
         str(TRAIN_WRAPPER),
         "--output",
         str(output),
+        "--train",
+        str(corpus_inputs["sft_train"]),
+        "--dev",
+        str(corpus_inputs["sft_dev"]),
+        "--corpus-manifest",
+        str(corpus_inputs["corpus_manifest"]),
         "--max-seq-length",
         str(profile.max_seq_length),
         "--lora-rank",
@@ -309,7 +341,13 @@ def _registration_command(
 
 
 def _matrix_command(
-    *, models: list[str], output: Path, repetitions: int, timeout: float, max_p95: float
+    *,
+    models: list[str],
+    output: Path,
+    repetitions: int,
+    timeout: float,
+    max_p95: float,
+    corpus_inputs: dict[str, Path],
 ) -> list[str]:
     command = [
         str(REPO_ROOT / ".venv" / "bin" / "python"),
@@ -327,6 +365,10 @@ def _matrix_command(
             str(timeout),
             "--max-p95-ms",
             str(max_p95),
+            "--dataset",
+            str(corpus_inputs["dataset"]),
+            "--contexts",
+            str(corpus_inputs["contexts"]),
             "--output",
             str(output),
         ]
@@ -388,16 +430,19 @@ def _ac_power_online() -> bool | None:
 
 
 def _campaign_contract(
-    args: argparse.Namespace, profiles: list[TrainingProfile]
+    args: argparse.Namespace,
+    profiles: list[TrainingProfile],
+    corpus_inputs: dict[str, Path],
 ) -> dict[str, Any]:
     inputs = {}
-    for label, path in {
-        "eval_dataset": EVAL_DATASET,
-        "contexts": CONTEXTS,
-        "corpus_manifest": CORPUS_MANIFEST,
+    for label, key in {
+        "eval_dataset": "dataset",
+        "contexts": "contexts",
+        "sft_train": "sft_train",
+        "sft_dev": "sft_dev",
+        "corpus_manifest": "corpus_manifest",
     }.items():
-        if not path.is_file():
-            raise CampaignError(f"campaign input missing: {path}")
+        path = corpus_inputs[key]
         inputs[label] = {"path": str(path.resolve()), "sha256": _sha256(path)}
     return {
         "schema": CAMPAIGN_CONTRACT_SCHEMA,
@@ -417,6 +462,7 @@ def _campaign_contract(
 
 def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     profiles = expand_profiles(args.profile)
+    corpus_inputs = _corpus_inputs(args.corpus_manifest)
     campaign_slug = _slug(args.campaign)
     if not campaign_slug or campaign_slug != args.campaign:
         raise CampaignError(
@@ -446,7 +492,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
                 "output": str(output),
                 "checkpoint": str(checkpoint) if checkpoint else None,
                 "training_command": _training_command(
-                    profile, output, resume_checkpoint
+                    profile, output, resume_checkpoint, corpus_inputs
                 ),
                 "model_name": f"tfg-semantic-{campaign_slug}-{profile.name}",
                 "state_dir": str(state_root / "profiles" / profile.name),
@@ -459,6 +505,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         "output_root": str(output_root),
         "state_root": str(state_root),
         "resume": args.resume,
+        "corpus_inputs": {key: str(path) for key, path in corpus_inputs.items()},
         "profiles": records,
         "holdout_allowed": False,
     }
@@ -547,10 +594,14 @@ def execute_campaign(args: argparse.Namespace, plan: dict[str, Any]) -> dict[str
         )
 
     profiles = expand_profiles(args.profile)
+    corpus_inputs = {
+        key: Path(value).expanduser().resolve()
+        for key, value in plan["corpus_inputs"].items()
+    }
     state_root = Path(plan["state_root"])
     state_root.mkdir(parents=True, exist_ok=True)
     contract_path = state_root / "campaign_contract.json"
-    contract = _campaign_contract(args, profiles)
+    contract = _campaign_contract(args, profiles, corpus_inputs)
     if contract["git"]["dirty"] is not False:
         raise CampaignError("campaign contract requires a clean Git worktree")
     _verify_or_write_contract(contract_path, contract, resume=args.resume)
@@ -589,7 +640,7 @@ def execute_campaign(args: argparse.Namespace, plan: dict[str, Any]) -> dict[str
             if output.exists() and checkpoint is None and args.resume:
                 archived = _archive_uncheckpointed_output(output)
                 profile_record["archived_uncheckpointed_output"] = str(archived)
-            command = _training_command(profile, output, checkpoint)
+            command = _training_command(profile, output, checkpoint, corpus_inputs)
             profile_record["training_command"] = command
             profile_record["resume_checkpoint"] = (
                 str(checkpoint) if checkpoint else None
@@ -663,6 +714,7 @@ def execute_campaign(args: argparse.Namespace, plan: dict[str, Any]) -> dict[str
         repetitions=args.repetitions,
         timeout=args.timeout_seconds,
         max_p95=args.max_p95_ms,
+        corpus_inputs=corpus_inputs,
     )
     manifest["status"] = "evaluating_dev"
     manifest["matrix_command"] = matrix_command
@@ -710,6 +762,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT)
+    parser.add_argument("--corpus-manifest", type=Path, default=CORPUS_MANIFEST)
     parser.add_argument("--repetitions", type=int, default=2)
     parser.add_argument("--timeout-seconds", type=float, default=8.0)
     parser.add_argument("--max-p95-ms", type=float, default=4000.0)
