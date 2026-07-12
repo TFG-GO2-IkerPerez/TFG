@@ -11,6 +11,26 @@ def test_parse_forward_distance() -> None:
     assert command.parameters["distance_m"] == 2.0
 
 
+def test_asr_sentence_punctuation_does_not_hide_object_target() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("Acercate a la pelota, naraj.")
+
+    assert command.action == CommandAction.FIND_VISUAL_TARGET
+    assert command.target == CommandTarget.TASK
+    assert command.parameters["object_class"] == "ball"
+
+
+def test_normalization_preserves_decimal_separators() -> None:
+    parser = RuleIntentParser()
+
+    comma = parser.parse("Robot, avanza 1,5 metros.")
+    point = parser.parse("Robot, avanza 1.5 metros.")
+
+    assert comma.parameters["distance_m"] == 1.5
+    assert point.parameters["distance_m"] == 1.5
+
+
 def test_parse_half_meter() -> None:
     parser = RuleIntentParser()
 

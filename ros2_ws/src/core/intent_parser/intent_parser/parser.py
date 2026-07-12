@@ -1005,7 +1005,13 @@ class RuleIntentParser:
             for char in unicodedata.normalize("NFD", lowered)
             if unicodedata.category(char) != "Mn"
         )
-        collapsed = re.sub(r"\s+", " ", without_accents)
+        without_punctuation = re.sub(r"[¡!¿?;:]", " ", without_accents)
+        # Whisper anade comas y puntos de frase. Se convierten en separadores,
+        # pero se preservan dentro de numeros como 1,5 o 2.0.
+        without_punctuation = re.sub(
+            r"(?<!\d)[,.]|[,.](?!\d)", " ", without_punctuation
+        )
+        collapsed = re.sub(r"\s+", " ", without_punctuation)
         return self._strip_fillers(collapsed)
 
     def _extract_distance(self, normalized: str) -> float:

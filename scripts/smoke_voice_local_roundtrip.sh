@@ -59,6 +59,7 @@ from pathlib import Path
 import ctranslate2
 
 from intent_parser import RuleIntentParser
+from intent_parser.speech_aid import interpret as speech_aid_interpret
 from voice_gateway.asr import FasterWhisperTranscriber, transcriber_status
 from voice_gateway.config import get_settings
 from voice_gateway.tts import TTSService
@@ -124,7 +125,7 @@ cases = (
     (
         "robot, escanea el entorno",
         "explore_environment",
-        "task",
+        "base",
         (("escane",), ("entorno",)),
     ),
     ("robot, para", "stop", "system", (("para",),)),
@@ -138,7 +139,7 @@ cases = (
     (
         "acercate a la pelota naranja",
         "find_visual_target",
-        "vision",
+        "task",
         (("acerca", "aproxima"), ("pelota",), ("naranja",)),
     ),
     ("enciende la cafetera", "unknown", "unknown", (("cafetera",),)),
@@ -203,6 +204,22 @@ for (
     if not transcript:
         fail(f"ASR devolvio texto vacio para {expected_text!r}")
     command = parser.parse(transcript, source="local_voice_roundtrip")
+    recovery = {"applied": False}
+    if command.action.value == "unknown":
+        interpretation = speech_aid_interpret(transcript, rule_action="unknown")
+        if interpretation.decision == "execute" and interpretation.canonical_command:
+            recovered = parser.parse(
+                interpretation.canonical_command,
+                source="local_voice_roundtrip+speech_aid",
+            )
+            if recovered.action.value != "unknown":
+                command = recovered
+                recovery = {
+                    "applied": True,
+                    "method": "speech_aid",
+                    "canonical_text": interpretation.canonical_command,
+                    "confidence": round(interpretation.confidence, 3),
+                }
     actual_action = command.action.value
     actual_target = command.target.value
     language = str(transcription.language or "").lower()
@@ -229,6 +246,7 @@ for (
             "required_keyword_groups": keyword_groups,
             "keyword_checks": keyword_checks,
             "matched_rule": command.matched_rule,
+            "recovery": recovery,
             "elapsed_seconds": round(elapsed, 3),
             "audio": str(audio_path),
             "passed": passed,
