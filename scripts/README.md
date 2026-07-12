@@ -178,6 +178,22 @@ una peticion y un modelo concurrentes, KV `q8_0`, Flash Attention y limites de
 memoria de cgroup. `start` y `retry-dev` reinician Ollama solo si ese contrato
 cambia y esperan a que el endpoint local responda antes de iniciar trabajo.
 
+Para reevaluar un artefacto ya entrenado desde un commit descendiente limpio,
+sin repetir LoRA ni abrir el holdout antes de pasar DEV:
+
+```bash
+TFG_SEMANTIC_CAMPAIGN=hri-qwen3-1.7b-v8-context-r2 \
+  ./scripts/semantic_evaluation_campaign.sh start
+
+./scripts/monitor_tfg_background_jobs.sh \
+  --campaign hri-qwen3-1.7b-v8-context-r2 --watch 5
+```
+
+La unidad persistente ejecuta DEV, sella el contrato, ejecuta el holdout unico y
+promueve el modelo solo si todos los campos, categorias seguras, backend local,
+latencia y determinismo alcanzan sus gates. `status`, `logs`, `stop` y `verify`
+estan disponibles en `semantic_evaluation_campaign.sh`.
+
 Ningun modelo preparado queda activo por ese hecho. La matriz base de 626 casos
 selecciono Qwen3 1.7B como base QLoRA por latencia y margen de VRAM; no paso la
 compuerta de release sin ajuste. Ollama escucha solo en

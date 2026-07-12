@@ -265,6 +265,26 @@ transitorios de transporte. Archiva matriz, logs e informes con hashes bajo
 parcial o un runtime ya promovido se rechazan: nunca se usa esta via para ajustar
 contra evidencia de test.
 
+Cuando el artefacto entrenado es valido pero una correccion posterior cambia
+unicamente la interpretacion acotada o sus compuertas, no se reentrena ni se
+reescribe la campana original. Se crea una evaluacion derivada y persistente:
+
+```bash
+TFG_SEMANTIC_CAMPAIGN=hri-qwen3-1.7b-v8-context-r2 \
+  ./scripts/semantic_evaluation_campaign.sh start
+
+./scripts/monitor_tfg_background_jobs.sh \
+  --campaign hri-qwen3-1.7b-v8-context-r2 --watch 5
+```
+
+`tfg-semantic-evaluation@.service` exige un commit limpio descendiente del
+entrenamiento, el mismo ID de Ollama y el corpus congelado. Ejecuta DEV con dos
+repeticiones, sella procedencia y hashes y solo entonces consume una vez el
+holdout mediante el controlador de release existente. Un gate semantico fallido
+queda bloqueado sin reintentos ni holdout; un fallo de infraestructura anterior a
+la decision se reintenta como maximo segun los limites de `systemd`. La unidad se
+habilita para sobrevivir al cierre de terminal y a reinicios del host.
+
 El controlador de liberacion espera el resultado sin usar GPU. Si existe un
 ganador `dev`, verifica el hash de la matriz, el commit limpio y la procedencia
 del perfil antes de ejecutar una unica evaluacion `test`. El contrato sellado

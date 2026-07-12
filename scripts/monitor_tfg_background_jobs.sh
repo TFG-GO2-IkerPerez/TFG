@@ -152,7 +152,9 @@ render() {
   printf 'TFG background jobs - %s\n' "$(date --iso-8601=seconds)"
   printf 'Repository: %s\n\n' "$repo_root"
 
-  printf 'SEMANTIC V8 (%s)\n' "$campaign"
+  printf 'SEMANTIC (%s)\n' "$campaign"
+  printf '  evaluation service:%s\n' \
+    "$(unit_summary "tfg-semantic-evaluation@${campaign}.service")"
   printf '  campaign service: %s\n' \
     "$(unit_summary "tfg-semantic-campaign@${campaign}.service")"
   printf '  release service:  %s\n' \
@@ -171,6 +173,9 @@ render() {
   printf '  campaign evidence: %s\n' "$(json_summary \
     "$state_root/campaign_manifest.json" \
     '"status=\(.status // "unknown") ok=\(.ok // false) error=\(.error // "none")"')"
+  printf '  evaluation evidence:%s\n' "$(json_summary \
+    "$state_root/evaluation-controller.json" \
+    '"status=\(.status // "unknown") ok=\(.ok // false) model=\(.model // "pending") error=\(.error // "none")"')"
   printf '  release evidence:  %s\n\n' "$(json_summary \
     "$state_root/release-controller.json" \
     '"status=\(.status // "unknown") campaign=\(.campaign_status // "unknown") model=\(.selected_model // "pending") error=\(.error // "none")"')"
