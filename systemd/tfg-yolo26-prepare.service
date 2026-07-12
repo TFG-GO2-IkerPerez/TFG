@@ -1,0 +1,40 @@
+[Unit]
+Description=TFG pinned YOLO26 environment preparation
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+User=tfgold
+Group=tfgold
+WorkingDirectory=/home/tfgold/TFG/TFG
+Environment=HOME=/home/tfgold
+Environment=CUDA_VISIBLE_DEVICES=
+Environment=PIP_DISABLE_PIP_VERSION_CHECK=1
+Environment=TFG_ULTRALYTICS_SPEC=ultralytics==8.4.92
+Environment=TFG_YOLO26_VENV=/home/tfgold/TFG/TFG/.deps/perception-venv
+Environment=TFG_YOLO26_WEIGHTS_DIR=/home/tfgold/TFG/TFG/.deps/perception
+ExecCondition=/bin/bash -lc 'test ! -x .deps/perception-venv/bin/python || test ! -s .deps/perception/yolo26n.pt || test ! -s .deps/perception/perception-env-lock.json'
+ExecStart=/home/tfgold/TFG/TFG/scripts/prepare_yolo26_perception.sh
+Restart=on-failure
+RestartSec=30s
+RestartPreventExitStatus=2 5 6
+TimeoutStartSec=infinity
+KillSignal=SIGINT
+TimeoutStopSec=120s
+Nice=10
+CPUWeight=25
+IOWeight=25
+OOMScoreAdjust=500
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
