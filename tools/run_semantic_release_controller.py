@@ -432,9 +432,14 @@ def wait_for_campaign(
                     campaign_status="complete",
                 )
                 return manifest
-            if status in {"failed", "interrupted"}:
+            if status == "failed":
                 raise ReleaseError(
                     f"campaign ended as {status}: {manifest.get('error') or 'unknown'}"
+                )
+            if status == "interrupted":
+                raise TransientReleaseError(
+                    "campaign was interrupted before release evaluation: "
+                    f"{manifest.get('error') or 'unknown'}"
                 )
         if status != last_status:
             _update_report(
@@ -442,6 +447,9 @@ def wait_for_campaign(
                 report,
                 status="waiting_for_campaign",
                 campaign_status=status,
+                error=None,
+                finished_at=None,
+                retryable=True,
             )
             last_status = status
         time.sleep(poll_seconds)
@@ -571,6 +579,7 @@ def main(argv: list[str] | None = None) -> int:
                 status="retry_pending" if retry else "blocked",
                 ok=False,
                 runtime_activated=False,
+                retryable=retry,
                 error=str(exc),
                 finished_at=None if retry else _utc_now(),
             )

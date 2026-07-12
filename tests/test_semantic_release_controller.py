@@ -234,6 +234,40 @@ def test_wait_for_campaign_records_the_terminal_status(tmp_path: Path) -> None:
     assert report["campaign_status"] == "complete"
 
 
+def test_interrupted_campaign_is_retryable_after_host_restart(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "campaign_manifest.json"
+    report_path = tmp_path / "release-controller.json"
+    _write_json(
+        manifest_path,
+        {"status": "interrupted", "ok": False, "error": "operator_interrupt"},
+    )
+
+    with pytest.raises(release.TransientReleaseError, match="interrupted"):
+        release.wait_for_campaign(
+            manifest_path,
+            report_path,
+            {"schema": release.SCHEMA},
+            poll_seconds=0.01,
+        )
+
+
+def test_failed_campaign_remains_a_definitive_release_block(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "campaign_manifest.json"
+    report_path = tmp_path / "release-controller.json"
+    _write_json(
+        manifest_path,
+        {"status": "failed", "ok": False, "error": "invalid_training_evidence"},
+    )
+
+    with pytest.raises(release.ReleaseError, match="failed"):
+        release.wait_for_campaign(
+            manifest_path,
+            report_path,
+            {"schema": release.SCHEMA},
+            poll_seconds=0.01,
+        )
+
+
 def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     root = Path(__file__).resolve().parents[1]
     manager = (root / "scripts" / "semantic_training_campaign.sh").read_text(
@@ -270,5 +304,5 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     assert "KillMode=control-group" in release_unit
     assert "PrivateTmp=true" in release_unit
     assert "run_semantic_release_controller.py %i" in release_unit
-    assert "After=tfg-semantic-campaign@%i.service" not in release_unit
+    assert "After=tfg-semantic-campaign@%i.service" in release_unit
     assert "After=default.target" not in training_unit
