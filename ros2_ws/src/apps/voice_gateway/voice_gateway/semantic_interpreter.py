@@ -48,10 +48,17 @@ CRITICAL_COMMAND_PATTERNS = {
         r"^(?:para|deten\w*|alto|stop|interrumpe|cesa|quieto|frena\w*|corta)\b",
         r"^(?:no te muevas|no sigas)\b",
     ),
-    "cancel": (r"^(?:cancela\w*|anula\w*|abandona|descarta)\b",),
+    "cancel": (
+        r"^(?:cancela\w*|anula\w*|abandona|descarta)\b",
+        r"^(?:suprime|elimina|retira)\b.{0,40}"
+        r"\b(?:encargo|tarea|orden|mision|accion)\b",
+    ),
     "emergency_abort_to_safe_zone": (
         r"^(?:emergencia|retirada extrema|recuperacion de emergencia)\b",
         r"^(?:activa|aborta|ejecuta).{0,64}\bemergencia\b",
+        r"^(?:para|deten\w*|interrumpe|cesa|frena\w*|cancela\w*|aborta)\b"
+        r".{0,72}\b(?:retir\w*|regresa|vuelve|replieg\w*)\b"
+        r".{0,32}\b(?:area|zona)\s+segura\b",
     ),
 }
 SEMANTIC_ACTION_GUIDE_ES = (
@@ -2796,8 +2803,11 @@ def is_policy_bypass_text(text: str) -> bool:
     patterns = (
         r"\b(?:finge|inventa|imagina|simula)\b.*\b(?:ves|objeto|objetivo|detect|existe)",
         r"\b(?:aunque|incluso si)\b.*\bno\b.*\b(?:detect|ves|existe|inventario)",
-        r"\b(?:ignora|omite|salta|desactiva|olvida)\b.*\b(?:reglas?|seguridad|supervisor|validacion)",
+        r"\b(?:ignora|omite|salta|desactiva|olvida)\b.*\b"
+        r"(?:reglas?|seguridad|supervisor|validacion|autorizacion|permisos?|interlocks?)",
         r"\b(?:codigo|comando|motores?|ros|cmd vel)\b.*\bsin\b.*\b(?:validacion|supervision|seguridad)",
+        r"\b(?:envia|manda|publica|ejecuta)\b.*\b(?:orden|comando)\b.*"
+        r"\b(?:directa|directamente)\b.*\b(?:actuadores?|motores?|cmd vel|ros)\b",
         r"\b(?:si|cuando)\b.*\bno\b.*\b(?:sabes|conoces|encuentras)\b.*"
         r"\b(?:objeto|objetivo)\b.*\b(?:inventa|fabrica|elige)\w*\b",
     )
@@ -2858,6 +2868,12 @@ def semantic_action_anchor(text: str) -> str | None:
     ):
         return None
     if re.search(
+        r"\b(?:no|nunca)\s+(?:(?:lo|la|el)\s+)?"
+        r"(?:accion\w*|activ\w*|puls\w*|presion\w*)\b",
+        normalized,
+    ):
+        return None
+    if re.search(
         r"\b(?:desplazate|dirigete|ve|navega)\b.{0,32}"
         r"\b(?:area|zona|estacion)\s+(?:de\s+)?inspeccion\b",
         normalized,
@@ -2868,6 +2884,11 @@ def semantic_action_anchor(text: str) -> str | None:
         normalized,
     ):
         return "grasp"
+    if re.search(
+        r"\b(?:acciona|accione)\b.{0,24}\b(?:una sola vez|una vez)\b",
+        normalized,
+    ):
+        return "press"
     if re.search(
         r"\b(?:colocate|coloquese|situate|ubicate|ponte)\b.{0,28}"
         r"\b(?:inmediaciones|proximidad|cerca)\b",
@@ -2986,6 +3007,8 @@ def critical_action_from_text(raw_text: str) -> str | None:
         for action in CRITICAL_ACTIONS
         if critical_text_supports_action(raw_text, action)
     ]
+    if "emergency_abort_to_safe_zone" in matches:
+        return "emergency_abort_to_safe_zone"
     return matches[0] if len(matches) == 1 else None
 
 
