@@ -28,6 +28,14 @@ REQUIRED_SUPERVISED_GATE_IDS = {
     "clear_micro_area_marked",
     "supervisor_present",
 }
+TARGET_MODE_TO_CONTRACT_PROFILE = {
+    "HARDWARE": "HARDWARE_SAFE_LAB",
+    "HARDWARE_SAFE_LAB": "HARDWARE_SAFE_LAB",
+    "HARDWARE_MICRO_LAB": "HARDWARE_MICRO_LAB",
+    "HARDWARE_MAPPED_LAB": "HARDWARE_MAPPED_LAB",
+    "HARDWARE_ARM_LAB": "HARDWARE_ARM_LAB",
+    "HARDWARE_FULL_LAB": "HARDWARE_FULL_LAB",
+}
 
 # Nombre de api Sport Mode al que se enruta SIEMPRE cualquier parada. La parada
 # fiable del Go2 es StopMove, NUNCA Move(0,0,0) (Sport Mode puede ignorar un Move
@@ -225,6 +233,7 @@ class UnitreeRealRuntime:
         command_msg_type: str | None = None,
         action_allowlist: dict[str, object] | None = None,
         action_allowlist_path: Path | None = None,
+        adapter_contract_path: Path | None = None,
         odom_freshness_provider: Callable[[], float | None] | None = None,
         odom_pose_provider: Callable[[], tuple[float, float] | None] | None = None,
         motion_safety_gate: object | None = None,
@@ -270,6 +279,12 @@ class UnitreeRealRuntime:
             else None
         )
         repo_root = _find_repo_root()
+        self.adapter_contract_path = (
+            Path(adapter_contract_path).expanduser().resolve()
+            if adapter_contract_path is not None
+            else repo_root / "config" / "lab" / "go2_real_adapter_contract.json"
+        )
+        self.adapter_contract = _load_json_object(self.adapter_contract_path)
         self.audit_log_path = (
             audit_log_path
             or Path(
@@ -882,7 +897,7 @@ class UnitreeRealRuntime:
             handle.write("\n")
 
     def _publish_ros2_string(self, record: dict[str, object]) -> None:
-        self._require_supervised_publish_gate()
+        self._require_supervised_publish_gate(record)
         self._require_live_motion_gate(record)
         if self.command_msg_type != GO2_BRIDGE_MSG_TYPE:
             raise RuntimeError(
@@ -991,7 +1006,19 @@ class UnitreeRealRuntime:
                 "Movimiento fisico bloqueado por MotionSafetyGate vivo: " + detail
             )
 
-    def _require_supervised_publish_gate(self) -> None:
+    def _require_supervised_publish_gate(self, record: dict[str, object]) -> None:
+        routing = record.get("vendor_routing")
+        if (
+            record.get("category") == "safety"
+            and isinstance(routing, dict)
+            and routing.get("is_stop") is True
+        ):
+            if self.command_topic != GO2_BRIDGE_TOPIC:
+                raise RuntimeError(
+                    "StopMove solo puede publicarse al bridge fijo "
+                    f"{GO2_BRIDGE_TOPIC}."
+                )
+            return
         status = self._supervised_publish_gate_status()
         if not status["allowed"]:
             raise RuntimeError(
@@ -1040,6 +1067,40 @@ class UnitreeRealRuntime:
                 "reason": f"No se pudo leer el informe presencial: {exc}.",
                 "report_path": str(self.gate_report_path),
             }
+        expected_profile = self._contract_target_profile()
+        report_profile = str(report.get("canonical_target_profile") or "").strip()
+        if report_profile != expected_profile:
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": (
+                    "El perfil del informe presencial no coincide con el runtime: "
+                    f"{report_profile or 'ausente'} != {expected_profile}."
+                ),
+                "report_path": str(self.gate_report_path),
+            }
+        generated_at = _parse_datetime(report.get("generated_at"))
+        now = datetime.now(timezone.utc)
+        max_report_age_s = _env_float("TFG_GO2_GATE_REPORT_MAX_AGE_S", 900.0)
+        report_age_s = (
+            (now - generated_at).total_seconds() if generated_at is not None else None
+        )
+        if (
+            report_age_s is None
+            or report_age_s < -5.0
+            or report_age_s > max_report_age_s
+        ):
+            return {
+                "allowed": False,
+                "required": True,
+                "reason": (
+                    "El informe presencial esta caducado o no tiene fecha valida; "
+                    "genera evidencia nueva antes de publicar movimiento."
+                ),
+                "report_path": str(self.gate_report_path),
+                "report_age_s": report_age_s,
+                "max_report_age_s": max_report_age_s,
+            }
         if (
             report.get("version") != "2026.05.go2-gate-report-v1"
             or report.get("activation_effect") != "none"
@@ -1056,10 +1117,9 @@ class UnitreeRealRuntime:
             for item in report.get("gates", [])
             if isinstance(item, dict)
         }
+        required_gate_ids = self._contract_required_gate_ids(expected_profile)
         missing = sorted(
-            gate_id
-            for gate_id in REQUIRED_SUPERVISED_GATE_IDS
-            if gates.get(gate_id) != "PASS"
+            gate_id for gate_id in required_gate_ids if gates.get(gate_id) != "PASS"
         )
         if report.get("all_required_evidence_passed") is not True or missing:
             return {
@@ -1071,9 +1131,52 @@ class UnitreeRealRuntime:
         return {
             "allowed": True,
             "required": True,
-            "reason": "Flag supervisado e informe presencial completo validados.",
+            "reason": (
+                "Flag supervisado e informe presencial completo validados para "
+                f"{expected_profile}."
+            ),
             "report_path": str(self.gate_report_path),
+            "canonical_target_profile": expected_profile,
+            "required_gate_ids": required_gate_ids,
+            "report_age_s": report_age_s,
         }
+
+    def _contract_target_profile(self) -> str:
+        direct = TARGET_MODE_TO_CONTRACT_PROFILE.get(self.target_mode)
+        if direct and self.target_mode != "HARDWARE":
+            return direct
+        if self.real_full_enabled:
+            return "HARDWARE_FULL_LAB"
+        if self.real_navigation_enabled:
+            return "HARDWARE_MAPPED_LAB"
+        if self.real_arm_enabled:
+            return "HARDWARE_ARM_LAB"
+        if self.real_motion_enabled:
+            return "HARDWARE_MICRO_LAB"
+        profile_key = self._active_allowlist_profile()
+        return {
+            "safe_lab": "HARDWARE_SAFE_LAB",
+            "micro_lab": "HARDWARE_MICRO_LAB",
+            "mapped_lab": "HARDWARE_MAPPED_LAB",
+            "full_lab": "HARDWARE_FULL_LAB",
+        }.get(profile_key, "HARDWARE_SAFE_LAB")
+
+    def _contract_required_gate_ids(self, profile_name: str) -> list[str]:
+        profiles = self.adapter_contract.get("profiles")
+        profile = profiles.get(profile_name) if isinstance(profiles, dict) else None
+        values = (
+            profile.get("required_runtime_gates") if isinstance(profile, dict) else None
+        )
+        if not isinstance(values, list) or not values:
+            raise RuntimeError(
+                f"Contrato Go2 sin required_runtime_gates para {profile_name}."
+            )
+        gate_ids = [str(value).strip() for value in values]
+        if any(not value for value in gate_ids) or len(gate_ids) != len(set(gate_ids)):
+            raise RuntimeError(
+                f"Contrato Go2 invalido: gates vacios o duplicados para {profile_name}."
+            )
+        return gate_ids
 
     def _any_real_control_enabled(self) -> bool:
         return (
@@ -1113,6 +1216,29 @@ def _float_or_zero(value: object) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     return 0.0
+
+
+def _parse_datetime(value: object) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _load_json_object(path: Path) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 # Claves de parametros aceptadas como componentes de un vector de velocidad. Se

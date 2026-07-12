@@ -26,9 +26,15 @@ def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
     assert (
+        contract["profiles"]["HARDWARE_SAFE_LAB"]["canonical_target_profile"]
+        == "HARDWARE_SAFE_LAB"
+    )
+    assert contract["profiles"]["HARDWARE_SAFE_LAB"]["actuating"] is False
+    assert (
         contract["profiles"]["HARDWARE_MICRO_LAB"]["enabled_by"]
         == "TFG_GO2_REAL_MOTION_ENABLE=1"
     )
+    assert contract["profiles"]["HARDWARE_MICRO_LAB"]["actuating"] is True
     assert (
         contract["profiles"]["HARDWARE_MAPPED_LAB"]["enabled_by"]
         == "TFG_GO2_REAL_NAV_ENABLE=1"
@@ -48,9 +54,65 @@ def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> N
         "rosbag_observability_active",
         "clear_micro_area_marked",
         "supervisor_present",
+        "measured_lab_map_loaded",
+        "map_odom_base_tf_stable",
+        "conservative_costmaps_confirmed",
+        "localization_quality_validated",
+        "navigation_geofence_validated",
+        "d1_command_contract_reviewed",
+        "d1_joint_limits_validated",
+        "d1_ready_no_fault",
+        "d1_state_freshness_validated",
     } <= set(gates)
     assert all(item["required"] for item in gates.values())
     assert not any(item["validated"] for item in gates.values())
+
+
+def test_go2_real_adapter_contract_exposes_explicit_fail_closed_gate_sets() -> None:
+    contract = load_contract()
+    global_gates = contract["global_required_gates"]
+    profiles = contract["profiles"]
+
+    assert global_gates == [
+        "vendor_control_contract_reviewed",
+        "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
+        "supervisor_present",
+    ]
+
+    assert profiles["HARDWARE_SAFE_LAB"]["required_runtime_gates"] == global_gates
+    assert profiles["HARDWARE_MICRO_LAB"]["required_runtime_gates"] == global_gates
+
+    mapped_required = profiles["HARDWARE_MAPPED_LAB"]["required_runtime_gates"]
+    assert {
+        "measured_lab_map_loaded",
+        "map_odom_base_tf_stable",
+        "conservative_costmaps_confirmed",
+        "localization_quality_validated",
+        "navigation_geofence_validated",
+    } <= set(mapped_required)
+    assert set(global_gates) <= set(mapped_required)
+
+    arm_required = profiles["HARDWARE_ARM_LAB"]["required_runtime_gates"]
+    assert {
+        "d1_command_contract_reviewed",
+        "d1_joint_limits_validated",
+        "d1_ready_no_fault",
+        "d1_state_freshness_validated",
+    } <= set(arm_required)
+    assert set(global_gates) <= set(arm_required)
+
+    full_required = profiles["HARDWARE_FULL_LAB"]["required_runtime_gates"]
+    expected_full = list(
+        dict.fromkeys(
+            global_gates
+            + [gate for gate in mapped_required if gate not in global_gates]
+            + [gate for gate in arm_required if gate not in global_gates]
+        )
+    )
+    assert full_required == expected_full
+    assert len(full_required) == len(set(full_required))
 
 
 def test_go2_real_adapter_contract_is_static_readiness_source_of_truth() -> None:

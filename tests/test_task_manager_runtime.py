@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -316,18 +317,27 @@ def test_hardware_full_lab_profile_alias_accepts_audited_final_actions(
     assert arm.execution["hardware_command_sent"] is False
 
 
-def _write_complete_go2_gate_report(path: Path) -> None:
-    gate_ids = (
-        "vendor_control_contract_reviewed",
-        "physical_stop_path_validated",
-        "rosbag_observability_active",
-        "clear_micro_area_marked",
-        "supervisor_present",
+def _write_complete_go2_gate_report(
+    path: Path,
+    *,
+    profile: str = "HARDWARE_MICRO_LAB",
+    generated_at: datetime | None = None,
+) -> None:
+    contract = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "config/lab/go2_real_adapter_contract.json"
+        ).read_text(encoding="utf-8")
     )
+    gate_ids = contract["profiles"][profile]["required_runtime_gates"]
     path.write_text(
         json.dumps(
             {
                 "version": "2026.05.go2-gate-report-v1",
+                "generated_at": (
+                    generated_at or datetime.now(timezone.utc)
+                ).isoformat(),
+                "canonical_target_profile": profile,
                 "all_required_evidence_passed": True,
                 "control_publish_remains_disabled": True,
                 "activation_effect": "none",
@@ -441,13 +451,9 @@ def test_hardware_ros2_topic_stop_does_not_depend_on_live_motion_gate(
 ) -> None:
     from task_manager.runtime import UnitreeRealRuntime
 
-    report_path = tmp_path / "report_latest.json"
-    _write_complete_go2_gate_report(report_path)
     commands: list[list[str]] = []
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_SAFE_LAB")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
-    monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
-    monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
     monkeypatch.setenv(
         "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
     )
@@ -460,6 +466,35 @@ def test_hardware_ros2_topic_stop_does_not_depend_on_live_motion_gate(
 
     assert result["hardware_command_sent"] is True
     assert commands
+
+
+def test_hardware_publish_rejects_mismatched_or_stale_profile_report(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from task_manager.runtime import UnitreeRealRuntime
+
+    report_path = tmp_path / "report_latest.json"
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
+    monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
+    monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+
+    _write_complete_go2_gate_report(report_path, profile="HARDWARE_MAPPED_LAB")
+    mismatch = UnitreeRealRuntime(motion_safety_gate=_AllowingMotionGate())
+    with pytest.raises(RuntimeError, match="no coincide"):
+        mismatch.execute_locomotion_gait("move_forward", {"distance_m": 0.1})
+
+    _write_complete_go2_gate_report(
+        report_path,
+        generated_at=datetime.now(timezone.utc) - timedelta(hours=1),
+    )
+    stale = UnitreeRealRuntime(motion_safety_gate=_AllowingMotionGate())
+    with pytest.raises(RuntimeError, match="caducado"):
+        stale.execute_locomotion_gait("move_forward", {"distance_m": 0.1})
 
 
 def test_explicit_safe_profile_cannot_be_escalated_by_capability_flags(
