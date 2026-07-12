@@ -1665,6 +1665,8 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                 "provider": {
                     "configured_backend": "cloud_gemini",
                     "active_backend": "rules_fallback",
+                    "release_tier": "guarded_operational",
+                    "strict_promotion": False,
                     "supported_backends": ["rules", "cloud_gemini"],
                     "default_backend": "rules",
                     "optional_model_enabled": True,
@@ -1725,6 +1727,8 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     status = supervisor.semantic_interpreter_status()
 
     assert status["active_backend"] == "rules_fallback"
+    assert status["release_tier"] == "guarded_operational"
+    assert status["strict_promotion"] is False
     assert status["local_model"] == {
         "provider": "local_http",
         "configured": True,
@@ -1930,6 +1934,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
     assert "semanticCloudValue" in js
+    assert "operativo protegido" in js
+    assert "Modelo auxiliar: grafo y SafetySupervisor conservan la autoridad" in js
     assert "sin GEMINI_API_KEY" in js
     assert "api_key_configured" in js
     assert "backoff_active" in js
