@@ -35,7 +35,8 @@ def test_runtime_validation_is_boot_persistent_bounded_and_post_semantic() -> No
     assert "User=tfgold" in service
     assert "WantedBy=multi-user.target" in service
     assert "ConditionACPower=true" in service
-    assert "run_yolo26_runtime_validation.py" in service
+    assert "tfg-yolo26-runtime-validation-controller" in service
+    assert "run_yolo26_runtime_validation.py" in wrapper
     assert "hri-qwen3-1.7b-v8-context-r2" in service
     assert "Restart=on-failure" in service
     assert "RestartPreventExitStatus=2 130" in service
@@ -45,6 +46,7 @@ def test_runtime_validation_is_boot_persistent_bounded_and_post_semantic() -> No
     assert 'systemctl enable "$unit"' in wrapper
     assert 'systemctl start --no-block "$unit"' in wrapper
     assert "systemd-analyze verify" in wrapper
+    assert "ln -sfn" in wrapper
 
 
 def test_unified_monitor_exposes_yolo_runtime_phase_and_gpu_metrics() -> None:

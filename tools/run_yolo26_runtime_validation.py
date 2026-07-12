@@ -206,6 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    code_root = Path(__file__).resolve().parents[1]
     repo = args.repo.expanduser().resolve()
     report_root = repo / "var" / "perception" / "yolo26-runtime-validation"
     state_path = report_root / "controller.json"
@@ -275,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         _run(
             [
                 str(venv_python),
-                str(repo / "tools" / "verify_yolo26_prepared_runtime.py"),
+                str(code_root / "tools" / "verify_yolo26_prepared_runtime.py"),
                 "--venv",
                 str(repo / ".deps" / "perception-venv"),
                 "--weights",
@@ -304,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run(
                 [
                     str(venv_python),
-                    str(repo / "tools" / "verify_yolo26_gpu_runtime.py"),
+                    str(code_root / "tools" / "verify_yolo26_gpu_runtime.py"),
                     "--weights",
                     str(weights),
                     "--report",
@@ -324,17 +325,17 @@ def main(argv: list[str] | None = None) -> int:
             ) from exc
 
         publish("validating_perception_contracts", 75)
-        repo_python = repo / ".venv" / "bin" / "python"
+        repo_python = code_root / ".venv" / "bin" / "python"
         contract_env = os.environ.copy()
         contract_env["PYTHON"] = str(repo_python)
         _run(
-            [str(repo / "scripts" / "smoke_perception_inventory.sh")],
-            cwd=repo,
+            [str(code_root / "scripts" / "smoke_perception_inventory.sh")],
+            cwd=code_root,
             env=contract_env,
         )
         _run(
-            [str(repo / "scripts" / "audit_perception_inventory_contract.sh")],
-            cwd=repo,
+            [str(code_root / "scripts" / "audit_perception_inventory_contract.sh")],
+            cwd=code_root,
             env=contract_env,
         )
         _run(
@@ -347,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
                 "tests/test_yolo26_pipeline_coherence.py",
                 "tests/test_perception_lidar_fusion.py",
             ],
-            cwd=repo,
+            cwd=code_root,
             env=contract_env,
         )
 

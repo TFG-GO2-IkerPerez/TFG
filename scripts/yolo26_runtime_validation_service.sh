@@ -19,6 +19,10 @@ install_unit() {
   if [[ ! -f "$installed_unit" ]] || ! cmp -s "$source_unit" "$installed_unit"; then
     sudo install -o root -g root -m 0644 "$source_unit" "$installed_unit"
   fi
+  install -d -m 0755 "$HOME/.local/bin"
+  ln -sfn \
+    "$repo_root/tools/run_yolo26_runtime_validation.py" \
+    "$HOME/.local/bin/tfg-yolo26-runtime-validation-controller"
   sudo systemctl daemon-reload
 }
 

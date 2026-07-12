@@ -17,7 +17,7 @@ Environment=PYTHONNOUSERSITE=1
 Environment=TFG_SEMANTIC_EVALUATION_CAMPAIGN=hri-qwen3-1.7b-v8-context-r2
 Environment=TFG_YOLO26_MIN_FREE_VRAM_MIB=1024
 ExecCondition=/bin/bash -lc 'report="var/perception/yolo26-runtime-validation/controller.json"; test ! -f "$report" || ! jq -e '\''(.status == "baseline_ready_awaiting_real_dataset") and (.ok == true)'\'' "$report" >/dev/null'
-ExecStart=/bin/bash -lc 'exec ./.venv/bin/python tools/run_yolo26_runtime_validation.py --semantic-campaign "$TFG_SEMANTIC_EVALUATION_CAMPAIGN" --min-free-vram-mib "$TFG_YOLO26_MIN_FREE_VRAM_MIB"'
+ExecStart=/bin/bash -lc 'exec ./.venv/bin/python /home/tfgold/.local/bin/tfg-yolo26-runtime-validation-controller --repo /home/tfgold/TFG/TFG --semantic-campaign "$TFG_SEMANTIC_EVALUATION_CAMPAIGN" --min-free-vram-mib "$TFG_YOLO26_MIN_FREE_VRAM_MIB"'
 Restart=on-failure
 RestartSec=60s
 RestartPreventExitStatus=2 130
