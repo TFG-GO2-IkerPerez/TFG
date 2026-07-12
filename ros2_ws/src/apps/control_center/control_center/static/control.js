@@ -1663,6 +1663,10 @@ async function refreshHriQueue() {
   if (!queueList) {
     return;
   }
+  if (!gatewayRuntimeAvailable()) {
+    renderQueueStatus(null, []);
+    return;
+  }
   try {
     const payload = await gatewayJson("/api/hri/queue");
     queueList.replaceChildren();
@@ -2086,6 +2090,7 @@ function renderTests(commands) {
 
 function renderState(state) {
   currentState = state;
+  connectRuntimeEvents();
   setConnectionStatus(true);
   const statusTone = state.status === "ready" ? "ok" : state.status === "error" || state.status === "blocked" ? "danger" : "warn";
   setPill(modePill, `Modo: ${state.mode}`, statusTone);
@@ -3361,7 +3366,22 @@ function addRuntimeActionEvent(state) {
   }
 }
 
+function gatewayRuntimeAvailable() {
+  return Boolean(currentState?.gateway?.available);
+}
+
+function disconnectRuntimeEvents() {
+  if (runtimeEventSource) {
+    runtimeEventSource.close();
+    runtimeEventSource = null;
+  }
+}
+
 function connectRuntimeEvents() {
+  if (!gatewayRuntimeAvailable()) {
+    disconnectRuntimeEvents();
+    return;
+  }
   if (runtimeEventSource) {
     return;
   }
@@ -3388,6 +3408,7 @@ function connectRuntimeEvents() {
   };
   runtimeEventSource.onerror = () => {
     runtimeActionState = runtimeActionState || {};
+    disconnectRuntimeEvents();
   };
 }
 
@@ -3920,7 +3941,6 @@ recordButton.addEventListener("touchstart", (event) => {
 updateRecordLabel();
 showView("simulation");
 connectEvents();
-connectRuntimeEvents();
 refreshState();
 refreshContracts();
 refreshActionGraph();

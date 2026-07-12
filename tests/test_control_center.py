@@ -1864,6 +1864,11 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="hri-alternatives-list"' in html
     assert "/api/control/resources" in js
     assert "/api/runtime/events" in js
+    assert "function gatewayRuntimeAvailable()" in js
+    assert "function disconnectRuntimeEvents()" in js
+    assert "if (!gatewayRuntimeAvailable())" in js
+    assert "runtimeEventSource.close()" in js
+    assert "currentState = state;\n  connectRuntimeEvents();" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
