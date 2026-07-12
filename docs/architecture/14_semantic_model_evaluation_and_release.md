@@ -210,6 +210,7 @@ export TFG_SEMANTIC_CORPUS_MANIFEST=/home/tfgold/TFG/TFG/var/semantic/corpus-v8/
 ./scripts/semantic_training_campaign.sh start
 ./scripts/semantic_training_campaign.sh status
 ./scripts/semantic_training_campaign.sh checkpoints
+./scripts/monitor_tfg_background_jobs.sh --watch 5
 ```
 
 Dos unidades `systemd` de sistema ejecutadas con `User=tfgold` mantienen
@@ -230,6 +231,14 @@ a 1536 tokens tras auditar longitudes, reduce la evaluacion a cada 50 pasos y
 usa dos workers. El perfil y la ruta absoluta del manifiesto quedan guardados
 en `campaign.env`; cambiar cualquiera durante una reanudacion se rechaza.
 
+El instalador aplica `systemd/ollama-tfg-semantic.conf` antes de arrancar una
+campana. Limita la cache de prompts de llama-server a 512 MiB, mantiene un solo
+modelo y una sola peticion en paralelo, usa KV `q8_0` y protege el host con
+`MemoryHigh=4G` y `MemoryMax=6G`. Si cambia el drop-in, Ollama se reinicia y se
+espera su endpoint de salud antes de habilitar evaluacion o release. Estos
+limites evitan que el valor por defecto de 8 GiB de cache compita con el
+escritorio, ROS2 o Gazebo en un host de 16 GiB.
+
 La unidad ejecuta `run_semantic_campaign_guard.py`. El guard consulta corriente
 y temperatura cada cinco segundos, pausa todo el grupo POSIX con `SIGSTOP` al
 perder alimentacion o alcanzar 86 C y solo lo reanuda con corriente y 78 C o
@@ -241,6 +250,20 @@ La campana v8 escribe evidencia incremental bajo
 rechazar el candidato sin que la ejecucion sea defectuosa: significa que no
 alcanzo los gates. No se modifica `var/semantic/local_model.env` y no se consume
 el holdout en ese caso.
+
+Si la matriz queda dominada por errores transitorios del endpoint local
+(`connection refused`, timeout o cierre de conexion), se puede usar:
+
+```bash
+./scripts/semantic_training_campaign.sh retry-dev
+```
+
+La accion primero detiene ambos cgroups, exige que no exista `matrix-test.json`,
+que el holdout siga intacto y que al menos el 90 % de los fallbacks sean fallos
+transitorios de transporte. Archiva matriz, logs e informes con hashes bajo
+`dev-attempts/` y repite solo registro y DEV. Un error semantico, un holdout
+parcial o un runtime ya promovido se rechazan: nunca se usa esta via para ajustar
+contra evidencia de test.
 
 El controlador de liberacion espera el resultado sin usar GPU. Si existe un
 ganador `dev`, verifica el hash de la matriz, el commit limpio y la procedencia

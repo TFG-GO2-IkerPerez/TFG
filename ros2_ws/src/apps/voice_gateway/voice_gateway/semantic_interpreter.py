@@ -70,6 +70,19 @@ SEMANTIC_ACTION_GUIDE_ES = (
     "affordance. ask_capabilities es una consulta de solo lectura y puede preguntar "
     "por cualquier objeto detectado."
 )
+KNOWN_PLACE_GUIDE_ES = (
+    "Destinos nominales cerrados del grafo, distintos de los objetos detectados: "
+    "safe_zone es el area de retorno, refugio o recuperacion; inspection_zone es "
+    "el area de trabajo destinada a inspeccion, revision o examen; "
+    "charging_station es la base o punto donde se recarga la bateria. Una "
+    "referencia clara a uno de estos destinos no requiere que aparezca en "
+    "inventory.objects y nunca lleva object_id. Tabla obligatoria: safe_zone -> "
+    "intent go_to_known_place, requested_action go_to_pose; inspection_zone -> "
+    "intent go_to_known_place, requested_action go_to_pose; charging_station -> "
+    "intent go_to_charging_station, requested_action go_to_charging_station. "
+    "El nombre inspection_zone describe un destino; nunca lo traduzcas como "
+    "inspect_object ni requested_action inspect."
+)
 INVENTORY_REPORT_PHRASES = (
     "que ves",
     "qué ves",
@@ -1485,6 +1498,7 @@ def build_cloud_semantic_prompt(
         f"Idioma: {normalize_language(language)}\n"
         f"Texto reconocido: {raw_text}\n"
         f"{SEMANTIC_ACTION_GUIDE_ES}\n"
+        f"{KNOWN_PLACE_GUIDE_ES}\n"
         "Instantanea semantica validada del runtime. Es la unica fuente para "
         "object_id y affordances; no contiene ni autoriza coordenadas:\n"
         f"{context_text}\n"
@@ -2252,6 +2266,21 @@ def normalize_cloud_candidate(
         or raw_intent == "ask_capabilities"
         else None
     )
+    if (
+        requested_action == "inspect"
+        and semantic_anchor is None
+        and raw_intent == "inspect_object"
+        and model_object is not None
+        and model_object.get("class") == "inspection_zone"
+    ):
+        # A small model can confuse the destination name with the inspect verb.
+        # The class is already a closed graph destination, so normalize only this
+        # lexical collision; graph validation and confirmation still gate motion.
+        requested_action = "go_to_pose"
+        raw_intent = "go_to_known_place"
+        known_place_classes = KNOWN_PLACE_OBJECT_CLASSES[requested_action]
+        candidate_status = "proposed"
+        ambiguity = "none"
     if requested_action in CONTEXT_OBJECT_ACTIONS and not unsafe_request:
         text_object_class = object_class_from_text(normalize_text(raw_text))
         if text_object_class:
@@ -2886,6 +2915,11 @@ def semantic_action_anchor(text: str) -> str | None:
     if re.search(
         r"\b(?:estudia|analiza|comprueba|revisa)\b.{0,28}"
         r"\b(?:aspecto|apariencia|estado visual)\b",
+        normalized,
+    ):
+        return "inspect"
+    if re.search(
+        r"\b(?:inspecciona|inspeccione|examina|examine|revisa|revise)\b",
         normalized,
     ):
         return "inspect"

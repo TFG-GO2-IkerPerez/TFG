@@ -153,9 +153,11 @@ export TFG_SEMANTIC_CORPUS_MANIFEST=/home/tfgold/TFG/TFG/var/semantic/corpus-v8/
 ./scripts/semantic_training_campaign.sh checkpoints
 ./scripts/semantic_training_campaign.sh verify
 ./scripts/semantic_training_campaign.sh logs
+./scripts/monitor_tfg_background_jobs.sh --watch 5
 
-# Vista continua de perfil/paso/perdida y uso GPU (salir con Ctrl+C).
-watch -n 5 -d './scripts/semantic_training_campaign.sh checkpoints; nvidia-smi --query-gpu=memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,noheader'
+# Un fallo transitorio masivo de Ollama previo al holdout se archiva y repite
+# solo si la herramienta demuestra que no es un fallo semantico del candidato.
+./scripts/semantic_training_campaign.sh retry-dev
 ```
 
 El perfil y la ruta absoluta del manifiesto quedan fijados en el `campaign.env`
@@ -170,6 +172,11 @@ de seleccion usa dos repeticiones de
 `dev`. Solo si un candidato pasa todos sus gates, el controlador ejecuta una
 vez el `test` completo con tres repeticiones. Git sucio, deriva de fuentes,
 repeticion parcial o fallo de seguridad detienen la promocion.
+
+La campana instala un drop-in acotado de Ollama: cache de prompt de 512 MiB,
+una peticion y un modelo concurrentes, KV `q8_0`, Flash Attention y limites de
+memoria de cgroup. `start` y `retry-dev` reinician Ollama solo si ese contrato
+cambia y esperan a que el endpoint local responda antes de iniciar trabajo.
 
 Ningun modelo preparado queda activo por ese hecho. La matriz base de 626 casos
 selecciono Qwen3 1.7B como base QLoRA por latencia y margen de VRAM; no paso la

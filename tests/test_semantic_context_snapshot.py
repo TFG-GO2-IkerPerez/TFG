@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_gateway.semantic_interpreter import (
+    KNOWN_PLACE_GUIDE_ES,
     OBJECT_CLASS_LABELS_ES,
     SemanticInterpreter,
     build_cloud_semantic_prompt,
@@ -122,6 +123,132 @@ def test_semantic_object_vocabulary_covers_the_real_hri_graph() -> None:
     graph_classes.update(production_graph["object_classes"])
 
     assert graph_classes <= set(OBJECT_CLASS_LABELS_ES)
+
+
+def test_optional_model_prompt_uses_the_graphs_bounded_named_destinations() -> None:
+    production_graph = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "config"
+            / "hri"
+            / "proactive_assistant_graph.json"
+        ).read_text(encoding="utf-8")
+    )
+    known_places = {"safe_zone", "inspection_zone", "charging_station"}
+
+    assert known_places <= set(production_graph["object_classes"])
+    assert all(place in KNOWN_PLACE_GUIDE_ES for place in known_places)
+    prompt = build_cloud_semantic_prompt(
+        "acude al area preparada para examinar objetos",
+        language="es",
+        rules_candidate=_rules_candidate(),
+        semantic_context=_snapshot(),
+    )
+    assert KNOWN_PLACE_GUIDE_ES in prompt
+    assert "no requiere que aparezca en inventory.objects" in prompt
+
+
+def test_named_destination_model_result_can_correct_a_conservative_rule_guess() -> None:
+    raw_text = "acude al area preparada para examinar objetos"
+    rules_candidate = {
+        "intent": "inspect_object",
+        "requested_action": "inspect",
+        "candidate_status": "needs_clarification",
+        "ambiguity": "object_missing",
+        "object": None,
+    }
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "go_to_known_place",
+            "requested_action": "go_to_pose",
+            "object": {"class": "inspection_zone"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text=raw_text,
+        language="es",
+        rules_candidate=rules_candidate,
+        semantic_context=_snapshot(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "go_to_known_place"
+    assert candidate["requested_action"] == "go_to_pose"
+    assert candidate["object"]["class"] == "inspection_zone"
+    assert candidate["object"]["object_id"] is None
+    assert candidate["candidate_status"] == "proposed"
+    assert not cloud_candidate_policy_errors(
+        candidate, rules_candidate=rules_candidate, raw_text=raw_text
+    )
+
+
+def test_named_destination_normalizes_the_small_models_inspect_collision() -> None:
+    raw_text = "acude al area preparada para examinar objetos"
+    rules_candidate = {
+        "intent": "inspect_object",
+        "requested_action": "inspect",
+        "candidate_status": "needs_clarification",
+        "ambiguity": "object_missing",
+        "object": None,
+    }
+
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "inspect_object",
+            "requested_action": "inspect",
+            "object": {"class": "inspection_zone"},
+            "candidate_status": "needs_clarification",
+            "confidence": 0.95,
+            "ambiguity": "object_missing",
+        },
+        raw_text=raw_text,
+        language="es",
+        rules_candidate=rules_candidate,
+        semantic_context=_snapshot(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "go_to_known_place"
+    assert candidate["requested_action"] == "go_to_pose"
+    assert candidate["object"]["class"] == "inspection_zone"
+    assert candidate["candidate_status"] == "proposed"
+    assert candidate["ambiguity"] == "none"
+    assert candidate["constraints"]["needs_motion"] is True
+    assert candidate["requires_confirmation"] is True
+
+
+def test_explicit_inspect_action_is_not_rewritten_as_navigation() -> None:
+    raw_text = "inspecciona la zona de inspeccion"
+    rules_candidate = {
+        "intent": "inspect_object",
+        "requested_action": "inspect",
+        "candidate_status": "needs_clarification",
+        "ambiguity": "object_missing",
+        "object": None,
+    }
+
+    candidate = normalize_cloud_candidate(
+        {
+            "intent": "inspect_object",
+            "requested_action": "inspect",
+            "object": {"class": "inspection_zone"},
+            "candidate_status": "proposed",
+            "confidence": 0.95,
+            "ambiguity": "none",
+        },
+        raw_text=raw_text,
+        language="es",
+        rules_candidate=rules_candidate,
+        semantic_context=_snapshot(),
+        source="local_model",
+    )
+
+    assert candidate["intent"] == "inspect_object"
+    assert candidate["requested_action"] == "inspect"
+    assert candidate["candidate_status"] == "needs_clarification"
+    assert candidate["ambiguity"] == "object_missing"
+    assert candidate["constraints"]["needs_motion"] is False
 
 
 def test_ollama_request_bounds_context_and_keeps_the_preloaded_model_alive() -> None:
