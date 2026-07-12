@@ -100,6 +100,27 @@ def test_runtime_and_smokes_use_bounded_ros2_daemon_reset() -> None:
         assert "ros2 daemon stop" not in content, script
 
 
+def test_simulation_clients_reuse_the_active_runtime_dds_contract() -> None:
+    launcher = _read("scripts/run_voice_nav2_demo.sh")
+    helper = _read("scripts/source_active_simulation_env.sh")
+
+    assert 'runtime_env="$log_dir/runtime.env"' in launcher
+    assert "TFG_SIM_ROS_LOCALHOST_ONLY:-1" in launcher
+    assert "TFG_SIM_CYCLONEDDS_URI=%q" in launcher
+    assert "TFG_ACTIVE_SIMULATION_ENV" in helper
+    assert "var/voice_nav2_demo/latest/runtime.env" in helper
+    for script in (
+        "scripts/smoke_nav2_safety_layers.sh",
+        "scripts/smoke_voice_nav2_motion.sh",
+        "scripts/smoke_voice_nav2_contract.sh",
+        "scripts/smoke_voice_nav2_action_catalog.sh",
+        "scripts/smoke_voice_nav2_stress.sh",
+        "scripts/smoke_hri_action_lifecycle.sh",
+        "scripts/smoke_hri_guided_routes.sh",
+    ):
+        assert "source_active_simulation_env.sh" in _read(script), script
+
+
 def test_voice_nav2_precreates_host_bind_mounts() -> None:
     content = _read("scripts/run_voice_nav2_demo.sh")
     compose_position = content.index("docker compose")

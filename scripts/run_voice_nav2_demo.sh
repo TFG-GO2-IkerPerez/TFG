@@ -166,9 +166,9 @@ source "$repo_root/scripts/source_ros_env.sh"
 unset TFG_SOURCE_WORKSPACE_OVERLAY
 set -u
 
-# El dominio separa la simulacion del robot; la red local permite que RViz y los
-# smokes abiertos despues del bringup descubran a los participantes CycloneDDS.
-export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
+# El dominio y loopback separan la simulacion del robot real. El launcher publica
+# el transporte exacto en runtime.env para RViz y los smokes abiertos despues.
+export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-1}"
 export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
 export TURTLEBOT3_MODEL="$model"
 export GAZEBO_MODEL_DATABASE_URI=""
@@ -298,6 +298,14 @@ elif [[ "${CYCLONEDDS_URI:-}" == "file://$repo_root/"* ]]; then
 else
   export VOICE_GATEWAY_CYCLONEDDS_URI="${CYCLONEDDS_URI:-}"
 fi
+
+runtime_env="$log_dir/runtime.env"
+{
+  printf 'export TFG_SIM_ROS_LOCALHOST_ONLY=%q\n' "$ROS_LOCALHOST_ONLY"
+  printf 'export TFG_SIM_ROS_DOMAIN_ID=%q\n' "$ROS_DOMAIN_ID"
+  printf 'export TFG_SIM_CYCLONEDDS_URI=%q\n' "${CYCLONEDDS_URI:-}"
+  printf 'export TFG_SIM_RUNTIME_LOG_DIR=%q\n' "$log_dir"
+} >"$runtime_env"
 
 record_pid() {
   local name="$1"

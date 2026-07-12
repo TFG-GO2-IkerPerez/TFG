@@ -33,6 +33,13 @@ Usar estos como comandos estables:
   estricta de procesos, puertos y contenedores. Conserva evidencia bajo
   `var/simulation_release/`; `--headless-only` sirve solo como prevalidacion.
 - `smoke_v2_desktop_launchers.sh`: audita los accesos V2 del escritorio Ubuntu y, con `--install`, los reinstala y valida.
+
+La simulacion integrada usa `ROS_LOCALHOST_ONLY=1` por defecto para quedar
+aislada de interfaces Unitree y de cambios de red del host. Cada arranque genera
+`var/voice_nav2_demo/latest/runtime.env` con su dominio y `CYCLONEDDS_URI`;
+smokes, RViz y accesos V2 cargan ese archivo mediante
+`source_active_simulation_env.sh`. Los entrypoints Go2 reales no lo reutilizan:
+preparan su perfil DDS de laboratorio y desactivan `ROS_LOCALHOST_ONLY`.
 - `smoke_semantic_interpreter_contract.sh`: gate offline del contrato `natural_text -> semantic_interpreter_candidate`, con backend `rules`, fallback opcional y frontera no ejecutora.
 - `smoke_semantic_local_model_config.sh`: gate sin red del backend `local_model`; levanta un servidor falso en `127.0.0.1` y valida `rules -> local_model -> rules_fallback` sin Gemini ni ROS.
 - `prepare_local_semantic_model.sh`: prepara de forma explicita el GGUF local

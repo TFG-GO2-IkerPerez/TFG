@@ -127,6 +127,7 @@ validate_source() {
   fi
   assert_source_contains 'write_entry "V2 00 Centro de Control.desktop"'
   assert_source_contains './scripts/tfg_control_center.sh'
+  assert_source_contains './scripts/source_active_simulation_env.sh'
   assert_source_contains 'TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-'
   assert_source_contains 'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh'
   assert_source_contains 'benchmark_semantic_interpreters.sh'
