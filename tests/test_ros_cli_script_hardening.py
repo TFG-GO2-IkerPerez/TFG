@@ -9,6 +9,25 @@ def _read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
+def test_cleanup_help_flags_are_side_effect_free(tmp_path: Path) -> None:
+    for relative_path in (
+        "scripts/clean_repo.sh",
+        "scripts/prune_tfg_docker_artifacts.sh",
+    ):
+        result = subprocess.run(
+            ["bash", str(REPO_ROOT / relative_path), "--help"],
+            cwd=tmp_path,
+            text=True,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+
+        assert result.returncode == 0
+        assert "Uso:" in result.stdout
+        assert not result.stderr
+
+
 def test_go2_camera_bootstrap_help_is_side_effect_free(tmp_path: Path) -> None:
     script = REPO_ROOT / "scripts/bootstrap_go2_camera_host.sh"
     marker = REPO_ROOT / "var/bootstrap_logs/bootstrap_deps.attempt1.log"

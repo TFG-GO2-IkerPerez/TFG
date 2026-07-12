@@ -9,9 +9,26 @@ compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
 stop_compose_project=0
 compose_profiles=(dev voice sim hw asr-whisper asr-vosk asr-openai)
 
-if [[ "${1:-}" == "--stop-compose-project" ]]; then
-  stop_compose_project=1
-fi
+case "${1:-}" in
+  "") ;;
+  --stop-compose-project)
+    stop_compose_project=1
+    ;;
+  -h|--help)
+    cat <<'EOF'
+Uso: ./scripts/prune_tfg_docker_artifacts.sh [--stop-compose-project]
+
+Elimina solo imagenes Docker colgantes con la etiqueta del repositorio TFG.
+Con --stop-compose-project cierra antes los servicios del proyecto y sus
+orphan containers. No ejecuta docker system prune ni borra volumenes/modelos.
+EOF
+    exit 0
+    ;;
+  *)
+    printf 'Argumento no reconocido: %s\n' "$1" >&2
+    exit 2
+    ;;
+esac
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker no tiene daemon Linux disponible. Arranca Docker Desktop o Docker Engine antes de limpiar artefactos." >&2
