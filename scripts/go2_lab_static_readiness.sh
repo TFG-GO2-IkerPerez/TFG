@@ -17,6 +17,7 @@ run_preflight="yes"
 open_ufw="yes"
 run_probe="yes"
 run_ping="yes"
+require_pass="no"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -36,6 +37,7 @@ Opciones:
   --no-open-ufw          No solicita reglas UFW multicast/unicast.
   --no-ping              No comprueba IPs conocidas del Go2.
   --no-probe             No ejecuta probe_go2_observability.sh.
+  --require-pass         Devuelve error si el resultado contiene WARN.
 
 Garantia:
   Este script es SOLO LECTURA respecto al robot. No publica /cmd_vel, no llama
@@ -73,6 +75,10 @@ while [[ $# -gt 0 ]]; do
       run_probe="no"
       shift
       ;;
+    --require-pass)
+      require_pass="yes"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -86,9 +92,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 timestamp="$(date '+%Y%m%d-%H%M%S')"
-log_dir="$repo_root/var/go2_lab_safe/static_readiness_$timestamp"
+evidence_root="$repo_root/var/go2_lab_safe"
+mkdir -p "$evidence_root"
+log_dir="$(mktemp -d "$evidence_root/static_readiness_${timestamp}_XXXXXX")"
 latest_file="$repo_root/var/go2_lab_safe/static_readiness_latest.txt"
-mkdir -p "$log_dir" "$repo_root/var/go2_lab_safe"
 printf '%s\n' "$log_dir" >"$latest_file"
 
 pass_count=0
@@ -138,6 +145,7 @@ ros_localhost_only=${ROS_LOCALHOST_ONLY:-unset}
 pass=$pass_count
 warn=$warn_count
 fail=$fail_count
+require_pass=$require_pass
 logs=$log_dir
 
 Notas:
@@ -379,7 +387,7 @@ write_report "$status"
 phase "Resumen"
 cat "$log_dir/summary.txt"
 echo
-if [[ "$status" == "FAIL" ]]; then
+if [[ "$status" == "FAIL" || ( "$require_pass" == "yes" && "$status" != "PASS" ) ]]; then
   exit 1
 fi
 exit 0

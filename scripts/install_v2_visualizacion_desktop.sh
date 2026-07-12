@@ -198,7 +198,7 @@ run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/stop_go2_lab_safe_vo
 
 write_script "21-go2-static-readiness.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/go2_lab_static_readiness.sh --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "No se ha enviado movimiento real. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; echo "Auditoria local sin modificar red ni sondear el robot. Logs en var/go2_lab_safe/static_readiness_*"; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "22-elegir-escenario-simulacion.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'

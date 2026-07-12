@@ -252,7 +252,7 @@ make voice-nav2-desktop
 Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu iconos funcionales con prefijo `V2`:
 
 - `V2 23 Demo voz real avanzada`: arranca panel, Gazebo, RViz2, Nav2, adaptador HRI y `faster-whisper` para el microfono.
-- `V2 01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
+- `V2 24 Panel HRI avanzado`: abre `http://127.0.0.1:8000/demo`.
 - `V2 02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
 - `V2 03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
 - `V2 04 Abrir visualizadores`: abre RViz2 y Gazebo si se cerraron las ventanas.

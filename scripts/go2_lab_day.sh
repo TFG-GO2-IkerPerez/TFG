@@ -25,6 +25,9 @@ open_ufw="yes"
 headless="no"
 open_browser="yes"
 run_probe="yes"
+static_preflight="yes"
+static_ping="yes"
+static_require_pass="no"
 
 usage() {
   cat <<EOF
@@ -44,7 +47,7 @@ Comandos:
   static-readiness    Auditoria real de solo lectura contra Go2 conectado.
   record-readonly     Graba solo topicos Go2 de observabilidad visibles.
   voice               Abre panel de voz seguro sin movimiento real.
-  session             preflight + static-readiness + voice --no-preflight.
+  session             preflight + static-readiness estricto + voz sin repetir preflight.
   stop                Para gateway/visualizadores de laboratorio.
   status              Muestra ultimos logs conocidos.
   help                Muestra esta ayuda.
@@ -55,9 +58,12 @@ Opciones:
   --timeout SEGUNDOS     Timeout corto de probes ROS2. Default: $timeout_seconds
   --domain ID            ROS_DOMAIN_ID. Default: $domain_id
   --no-open-ufw          No intenta abrir multicast UFW.
+  --no-preflight         Reenvia a static-readiness: no reconfigura IP/UFW/DDS.
+  --no-ping              Reenvia a static-readiness: no comprueba IPs del Go2.
   --headless             No abre navegador/RViz en voice/session.
   --no-browser           No abre navegador en voice/session.
-  --no-probe             No ejecuta probe de observabilidad en voice/session.
+  --no-probe             No ejecuta probe de observabilidad en voice/session/static-readiness.
+  --require-pass         Reenvia a static-readiness: WARN no vale como readiness operativo.
 
 Garantia:
   Este lanzador no habilita movimiento real. Para micro-movimientos futuros
@@ -87,6 +93,14 @@ while [[ $# -gt 0 ]]; do
       open_ufw="no"
       shift
       ;;
+    --no-preflight)
+      static_preflight="no"
+      shift
+      ;;
+    --no-ping)
+      static_ping="no"
+      shift
+      ;;
     --headless)
       headless="yes"
       open_browser="no"
@@ -98,6 +112,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-probe)
       run_probe="no"
+      shift
+      ;;
+    --require-pass)
+      static_require_pass="yes"
       shift
       ;;
     -h|--help)
@@ -177,8 +195,20 @@ run_preflight() {
 run_static_readiness() {
   phase "Auditoria Go2 real solo lectura"
   local args=(--interface "$interface" --domain "$domain_id" --timeout "$timeout_seconds")
+  if [[ "$static_preflight" == "no" ]]; then
+    args+=(--no-preflight)
+  fi
   if [[ "$open_ufw" == "no" ]]; then
     args+=(--no-open-ufw)
+  fi
+  if [[ "$static_ping" == "no" ]]; then
+    args+=(--no-ping)
+  fi
+  if [[ "$run_probe" == "no" ]]; then
+    args+=(--no-probe)
+  fi
+  if [[ "$static_require_pass" == "yes" ]]; then
+    args+=(--require-pass)
   fi
   "$repo_root/scripts/go2_lab_static_readiness.sh" "${args[@]}"
 }
@@ -268,6 +298,8 @@ case "$command_name" in
   session)
     run_offline_release
     run_preflight
+    static_preflight="no"
+    static_require_pass="yes"
     run_static_readiness
     phase "Arrancando voz segura sin repetir preflight"
     session_voice_args=(--interface "$interface" --backend "$backend" --no-preflight --skip-offline-release)

@@ -232,6 +232,10 @@ def test_v2_desktop_launcher_smoke_tracks_main_entries() -> None:
     )
     assert "contains_stale_path" in content
     assert "desktop-file-validate" in content
+    assert (
+        "go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe"
+        in content
+    )
     assert "./scripts/smoke_v2_desktop_launchers.sh --install" in content
 
 
@@ -398,6 +402,48 @@ def test_v2_go2_launchers_reuse_prepared_host_interface() -> None:
         "--interface" not in content
     )
     assert "go2_lab_static_readiness.sh --interface" not in content
+
+
+def test_go2_lab_static_readiness_wrapper_forwards_safe_audit_flags() -> None:
+    content = _read("scripts/go2_lab_day.sh")
+
+    for option in ("--no-preflight", "--no-open-ufw", "--no-ping", "--no-probe"):
+        assert f"args+=({option})" in content
+    assert 'static_preflight="no"' in content
+    assert 'static_require_pass="yes"' in content
+
+
+def test_static_readiness_requires_clean_pass_when_requested() -> None:
+    content = _read("scripts/go2_lab_static_readiness.sh")
+
+    assert 'require_pass="no"' in content
+    assert "--require-pass" in content
+    assert 'require_pass="yes"' in content
+    assert '"$require_pass" == "yes" && "$status" != "PASS"' in content
+    assert 'mktemp -d "$evidence_root/static_readiness_${timestamp}_XXXXXX"' in content
+
+
+def test_v2_static_readiness_launcher_is_network_non_mutating() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+    start = content.index('write_script "21-go2-static-readiness.sh"')
+    end = content.index('write_script "22-elegir-escenario-simulacion.sh"', start)
+    launcher = content[start:end]
+
+    for option in ("--no-preflight", "--no-open-ufw", "--no-ping", "--no-probe"):
+        assert option in launcher
+
+
+def test_compose_defaults_real_robot_capabilities_to_safe_values() -> None:
+    content = _read("compose/compose.yaml")
+
+    for assignment in (
+        "TFG_GO2_REAL_NAV_ENABLE: ${TFG_GO2_REAL_NAV_ENABLE:-0}",
+        "TFG_GO2_REAL_ARM_ENABLE: ${TFG_GO2_REAL_ARM_ENABLE:-0}",
+        "TFG_GO2_REAL_FULL_ENABLE: ${TFG_GO2_REAL_FULL_ENABLE:-0}",
+        "TFG_GO2_COMMAND_TRANSPORT: ${TFG_GO2_COMMAND_TRANSPORT:-audit_log}",
+        "TFG_GO2_ALLOW_SUPERVISED_PUBLISH: ${TFG_GO2_ALLOW_SUPERVISED_PUBLISH:-0}",
+    ):
+        assert assignment in content
 
 
 def test_control_center_imports_only_prepared_go2_interface() -> None:

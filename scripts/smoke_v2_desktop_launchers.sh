@@ -133,6 +133,7 @@ validate_source() {
   assert_source_contains 'benchmark_semantic_interpreters.sh'
   assert_source_contains 'Seleccion [1-6, default 5]'
   assert_source_contains 'case "${choice:-5}"'
+  assert_source_contains 'go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe'
   if grep -Fq 'cd "$HOME/TFG/TFG"' "$installer"; then
     fail "installer contiene cd hardcodeado a HOME/TFG/TFG"
   fi
@@ -198,6 +199,9 @@ validate_installed() {
   fi
   if ! grep -Fq 'case "${choice:-5}"' "$bin_dir/22-elegir-escenario-simulacion.sh"; then
     fail "selector instalado no resuelve Enter a lab_discovery: $bin_dir/22-elegir-escenario-simulacion.sh"
+  fi
+  if ! grep -Fq 'go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe' "$bin_dir/21-go2-static-readiness.sh"; then
+    fail "launcher V2 21 instalado puede modificar red o sondear el robot: $bin_dir/21-go2-static-readiness.sh"
   fi
 }
 
