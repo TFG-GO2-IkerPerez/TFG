@@ -38,6 +38,52 @@ Fuentes que pueden habilitar movimiento:
 - `yolo26_lidar_fusion`
 - `semantic_discovery_ground_truth` solo en simulacion
 
+## Implementacion LaserScan
+
+El backend incluye una asociacion conservadora y testeable en
+`perception_bridge/lidar_fusion.py`. El nodo `yolo26_perception_node` puede usarla
+como respaldo cuando no dispone de profundidad alineada:
+
+1. proyecta el centro y ancho horizontal de la caja a bearing mediante
+   `CameraInfo`;
+2. aplica exclusivamente el offset yaw calibrado entre camara y LiDAR;
+3. selecciona haces de `LaserScan` dentro de la ventana visual;
+4. descarta rangos no finitos, fuera de limites, escasos o con dispersion alta;
+5. transforma el punto horizontal desde el frame del scan al frame `map` mediante
+   TF;
+6. publica `yolo26_lidar_fusion` solo si todo lo anterior es valido.
+
+La profundidad alineada conserva prioridad. Si ni depth ni LiDAR aportan una
+localizacion valida, el mismo frame se publica como inventario 2D y no habilita
+movimiento.
+
+La fusión LiDAR esta desactivada por defecto:
+
+```yaml
+lidar:
+  enabled: false
+  calibration_validated: false
+  camera_to_scan_yaw_deg: 0.0
+```
+
+Para activarla en laboratorio deben conocerse el topic y frame reales del scan,
+existir TF hacia `map`, y haberse medido el offset yaw. La activacion explicita se
+hace mediante el lanzador gobernado:
+
+```bash
+./scripts/run_yolo26_perception.sh \
+  --profile HARDWARE_SAFE_LAB \
+  --device auto \
+  --scan-topic /scan \
+  --lidar \
+  --lidar-calibration-validated \
+  --lidar-camera-yaw-deg <valor_medido>
+```
+
+`calibration_validated:=true` es evidencia operativa, no una forma de omitir la
+calibracion. No debe activarse con el valor cero por comodidad salvo que la
+medicion demuestre que ambos ejes estan alineados.
+
 Una pose visual no declarada como fiable sigue apareciendo en el inventario, pero
 las acciones de movimiento quedan bloqueadas con motivo.
 
@@ -48,6 +94,10 @@ Un detector 2D no proporciona posicion 3D fiable por si solo.
 Con LiDAR 2D se puede validar ocupacion horizontal, bearing y distancia para
 navegacion. No se debe afirmar pose 3D fina, altura del objeto ni precision de
 agarre sin calibracion y fusion sensorial adicional.
+
+La asociacion 2D tampoco demuestra por si sola que el haz intersecte todo el
+volumen visual. Objetos bajos, transparentes o estrechos pueden no producir eco;
+en ese caso el sistema falla cerrado y mantiene solo la observacion visual.
 
 ## Comportamiento Del Centro De Control
 
