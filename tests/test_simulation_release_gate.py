@@ -186,6 +186,7 @@ def test_local_voice_roundtrip_is_non_actuating_and_uses_real_audio() -> None:
     assert 'language.startswith("es")' in content
     assert "expected_target" in content
     assert "keyword_checks" in content
+    assert "copy_with_preroll" in content
 
     heredocs = content.split("<<'PY'\n")
     assert len(heredocs) == 3

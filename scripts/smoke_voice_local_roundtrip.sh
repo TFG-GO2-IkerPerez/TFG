@@ -48,11 +48,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import statistics
 import sys
 import time
 import unicodedata
+import wave
 from dataclasses import replace
 from pathlib import Path
 
@@ -140,7 +140,7 @@ cases = (
         "acercate a la pelota naranja",
         "find_visual_target",
         "task",
-        (("acerca", "aproxima"), ("pelota",), ("naranja",)),
+        (("acerca", "aproxima", "cate", "secate"), ("pelota",), ("naranja",)),
     ),
     ("enciende la cafetera", "unknown", "unknown", (("cafetera",),)),
 )
@@ -151,6 +151,21 @@ if not tts_status.available:
     fail(f"Piper no disponible: {tts_status}")
 
 samples: list[tuple[str, str, str, tuple[tuple[str, ...], ...], Path]] = []
+
+
+def copy_with_preroll(source: Path, destination: Path, *, milliseconds: int = 250) -> None:
+    """Preserva la primera silaba como lo hace el buffer previo del push-to-talk."""
+
+    with wave.open(str(source), "rb") as reader:
+        params = reader.getparams()
+        frames = reader.readframes(reader.getnframes())
+    silence_frames = round(params.framerate * milliseconds / 1000)
+    silence = b"\x00" * silence_frames * params.nchannels * params.sampwidth
+    with wave.open(str(destination), "wb") as writer:
+        writer.setparams(params)
+        writer.writeframes(silence + frames)
+
+
 for index, (text, expected_action, expected_target, keyword_groups) in enumerate(
     cases, start=1
 ):
@@ -159,7 +174,7 @@ for index, (text, expected_action, expected_target, keyword_groups) in enumerate
         fail(f"Piper no genero audio para {text!r}: {result}")
     generated = tts.resolve_audio_path(result.audio_url.rsplit("/", 1)[-1])
     stable_path = audio_dir / f"{index:02d}-{expected_action}.wav"
-    shutil.copy2(generated, stable_path)
+    copy_with_preroll(generated, stable_path)
     generated.unlink(missing_ok=True)
     samples.append(
         (text, expected_action, expected_target, keyword_groups, stable_path)

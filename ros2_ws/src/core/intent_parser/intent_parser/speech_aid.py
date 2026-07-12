@@ -488,6 +488,7 @@ OPTIONAL_OBJECT_TEMPLATES: dict[str, str] = {
 }
 
 OBJECT_APPROACH_HINTS: tuple[str, ...] = (
+    "cate a",  # Whisper puede recortar la primera silaba de "acercate a".
     "cerca de",
     "junto a",
     "al lado de",

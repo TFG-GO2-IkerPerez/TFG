@@ -262,6 +262,16 @@ def test_colloquial_object_approach_maps_to_visual_target() -> None:
         )
 
 
+def test_clipped_object_approach_from_asr_maps_to_visual_target() -> None:
+    result = interpret("Cate a la pelota naranja.", rule_action="unknown")
+
+    assert result.decision == "execute"
+    assert result.action == "find_visual_target"
+    assert result.target_object == "ball"
+    assert result.target_color == "naranja"
+    assert result.canonical_command == "robot, busca la pelota naranja"
+
+
 def test_spatial_query_does_not_move_forward() -> None:
     for text in ("que tienes delante", "identifica que objetos tienes delante"):
         result = interpret(text)
