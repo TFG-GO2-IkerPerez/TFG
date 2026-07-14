@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfg.local/schemas/go2_command_set_approval.schema.json",
+  "title": "Private Go2 command-set approval",
+  "description": "Non-actuating, expiring approval bound to one local allowlist and corroborating evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "approval_id",
+    "approved",
+    "approved_at",
+    "expires_at",
+    "approved_by",
+    "command_set",
+    "allowlist_sha256",
+    "api_ids",
+    "profiles",
+    "robot",
+    "identity_observation",
+    "checks",
+    "evidence",
+    "validity",
+    "safety",
+    "consumer_contract"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tfg.go2.command-set-approval.v2"
+    },
+    "approval_id": {
+      "$ref": "#/$defs/token"
+    },
+    "approved": {
+      "const": true
+    },
+    "approved_at": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "expires_at": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "approved_by": {
+      "$ref": "#/$defs/token"
+    },
+    "command_set": {
+      "const": "go2_sport_mode_2026_06"
+    },
+    "allowlist_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "api_ids": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "StopMove",
+        "Move"
+      ],
+      "properties": {
+        "StopMove": {
+          "const": 1003
+        },
+        "Move": {
+          "const": 1008
+        }
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "micro_lab",
+          "mapped_lab",
+          "full_lab"
+        ]
+      }
+    },
+    "robot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "identity",
+        "identity_scheme",
+        "identity_version",
+        "firmware"
+      ],
+      "properties": {
+        "model": {
+          "const": "Go2"
+        },
+        "identity": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "identity_scheme": {
+          "const": "sha256-salted-v1"
+        },
+        "identity_version": {
+          "const": "lowstate-u32"
+        },
+        "firmware": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$"
+        }
+      }
+    },
+    "identity_observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_samples",
+        "max_age_s"
+      ],
+      "properties": {
+        "required_samples": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 100
+        },
+        "max_age_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stopmove_confirmed",
+        "bounded_move_confirmed",
+        "human_approval_confirmed"
+      ],
+      "properties": {
+        "stopmove_confirmed": {
+          "const": true
+        },
+        "bounded_move_confirmed": {
+          "const": true
+        },
+        "human_approval_confirmed": {
+          "const": true
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "StopMove",
+        "Move"
+      ],
+      "properties": {
+        "StopMove": {
+          "$ref": "#/$defs/stopEvidence"
+        },
+        "Move": {
+          "$ref": "#/$defs/moveEvidence"
+        }
+      }
+    },
+    "validity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requested_minutes",
+        "maximum_minutes"
+      ],
+      "properties": {
+        "requested_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 480
+        },
+        "maximum_minutes": {
+          "const": 480
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activation_effect",
+        "ros_used",
+        "movement_commanded"
+      ],
+      "properties": {
+        "activation_effect": {
+          "const": "none"
+        },
+        "ros_used": {
+          "const": false
+        },
+        "movement_commanded": {
+          "const": false
+        }
+      }
+    },
+    "consumer_contract": {
+      "const": "tfg.go2.command-set-approval-consumer.v2"
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "format": "date-time"
+    },
+    "evidenceBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "api_id",
+        "path",
+        "sha256",
+        "confirmed_at"
+      ],
+      "properties": {
+        "api_id": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^var/[^\\u0000]+$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "confirmed_at": {
+          "$ref": "#/$defs/utcTimestamp"
+        }
+      }
+    },
+    "stopEvidence": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/evidenceBase"
+        },
+        {
+          "properties": {
+            "api_id": {
+              "const": 1003
+            }
+          }
+        }
+      ]
+    },
+    "moveEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "api_id",
+        "path",
+        "sha256",
+        "confirmed_at",
+        "bounded"
+      ],
+      "properties": {
+        "api_id": {
+          "const": 1008
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^var/[^\\u0000]+$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "confirmed_at": {
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "bounded": {
+          "const": true
+        }
+      }
+    }
+  }
+}
