@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 installer="$repo_root/scripts/install_v2_visualizacion_desktop.sh"
+control_center_desktop_launcher="$repo_root/scripts/tfg_control_center_desktop.sh"
 desktop_root="${XDG_DESKTOP_DIR:-}"
 if [[ -z "$desktop_root" ]] && command -v xdg-user-dir >/dev/null 2>&1; then
   desktop_root="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
@@ -86,7 +87,7 @@ entries=(
   "V2 02 Abrir RViz demo.desktop|02-abrir-rviz-demo.sh"
   "V2 03 Abrir Gazebo cliente.desktop|03-abrir-gazebo-cliente.sh"
   "V2 04 Abrir visualizadores.desktop|04-abrir-visualizadores.sh"
-  "V2 05 PARADA EXTREMA.desktop|05-parada-extrema.sh"
+  "V2 05 PARADA SOFTWARE.desktop|05-parada-extrema.sh"
   "V2 06 Smoke movimiento.desktop|06-smoke-movimiento.sh"
   "V2 07 Smoke contrato visual.desktop|07-smoke-contrato-visual.sh"
   "V2 08 Smoke stress seguridad.desktop|08-smoke-stress.sh"
@@ -126,14 +127,43 @@ validate_source() {
     fail "instalador no ejecutable: $installer"
   fi
   assert_source_contains 'write_entry "V2 00 Centro de Control.desktop"'
-  assert_source_contains './scripts/tfg_control_center.sh'
+  assert_source_contains 'tfg_control_center_desktop.sh'
+  assert_source_contains '"$repo_root/scripts/tfg_control_center_desktop.sh"'
   assert_source_contains './scripts/source_active_simulation_env.sh'
   assert_source_contains 'TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-'
-  assert_source_contains 'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh'
+  if [[ ! -x "$control_center_desktop_launcher" ]]; then
+    fail "launcher canonico de escritorio no ejecutable: $control_center_desktop_launcher"
+  fi
+  for needle in \
+    './scripts/tfg_control_center.sh' \
+    'launcher_repo_root=' \
+    'env -i' \
+    'TFG_DESKTOP_REPO_ROOT=$repo_root' \
+    'discover_gnome_session_environment' \
+    'wayland_display_is_safe' \
+    'gnome-terminal --wait' \
+    'Pulsa Enter para cerrar esta terminal'; do
+    if ! grep -Fq "$needle" "$control_center_desktop_launcher"; then
+      fail "launcher canonico de escritorio no contiene: $needle"
+    fi
+  done
+  for needle in \
+    'stop_existing_control_center' \
+    'acquire_instance_lock' \
+    'control_center.app:create_app' \
+    'kill -TERM -- "-$server_pid"' \
+    '/control'; do
+    if ! grep -Fq "$needle" "$repo_root/scripts/tfg_control_center.sh"; then
+      fail "entrypoint canonico no garantiza lifecycle/control URL: $needle"
+    fi
+  done
   assert_source_contains 'benchmark_semantic_interpreters.sh'
   assert_source_contains 'Seleccion [1-6, default 5]'
   assert_source_contains 'case "${choice:-5}"'
   assert_source_contains 'go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe'
+  assert_source_contains 'go2_lab_day.sh session --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}"'
+  assert_source_contains './scripts/tfg_emergency_stop.sh'
+  assert_source_contains 'La parada software no quedo plenamente confirmada'
   if grep -Fq 'cd "$HOME/TFG/TFG"' "$installer"; then
     fail "installer contiene cd hardcodeado a HOME/TFG/TFG"
   fi
@@ -160,6 +190,12 @@ desktop_file_for_entry() {
 
 validate_installed() {
   local script entry app_file desktop_file exec_line
+  local install_manifest="$bin_dir/.install-manifest.sha256"
+  if [[ ! -f "$install_manifest" ]]; then
+    fail "manifiesto de integridad ausente: $install_manifest"
+  elif ! sha256sum --quiet -c "$install_manifest" >/dev/null 2>&1; then
+    fail "launchers instalados divergen de la fuente o fueron modificados: $install_manifest"
+  fi
   for script in "${scripts[@]}"; do
     if [[ ! -x "$bin_dir/$script" ]]; then
       fail "wrapper ausente o no ejecutable: $bin_dir/$script"
@@ -202,6 +238,12 @@ validate_installed() {
   fi
   if ! grep -Fq 'go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe' "$bin_dir/21-go2-static-readiness.sh"; then
     fail "launcher V2 21 instalado puede modificar red o sondear el robot: $bin_dir/21-go2-static-readiness.sh"
+  fi
+  if ! grep -Fq 'go2_lab_day.sh session --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}"' "$bin_dir/18-go2-lab-voz-segura.sh"; then
+    fail "launcher V2 18 instalado no usa la sesion Go2 con gates: $bin_dir/18-go2-lab-voz-segura.sh"
+  fi
+  if grep -Fq -- '--confirm-readonly' "$bin_dir/18-go2-lab-voz-segura.sh"; then
+    fail "launcher V2 18 instalado omite la confirmacion humana: $bin_dir/18-go2-lab-voz-segura.sh"
   fi
 }
 

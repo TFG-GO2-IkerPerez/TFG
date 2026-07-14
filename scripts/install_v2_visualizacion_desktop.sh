@@ -102,12 +102,17 @@ EOF
 }
 
 write_script "00-centro-control.sh" '#!/usr/bin/env bash
+'"${repo_env}"'
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[FAIL] El Centro de Control termino con codigo $status. Revisa var/control_center/launcher/control_center_latest.log"; else echo "[INFO] El lanzador del Centro de Control ha terminado correctamente."; echo "[INFO] Si la pagina no responde, relanza este icono o revisa var/control_center/launcher/control_center_latest.log"; fi; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _'"'"''
+launcher="$TFG_DESKTOP_REPO_ROOT/scripts/tfg_control_center_desktop.sh"
+if [[ ! -x "$launcher" ]]; then
+  run_in_terminal '"'"'echo "[FAIL] No se encuentra el lanzador del Centro de Control: $launcher"; echo "Reinstala los iconos desde el checkout actual."; echo; read -rp "Pulsa Enter para cerrar esta terminal..." _; exit 127'"'"'
+fi
+exec "$launcher" "$TFG_DESKTOP_REPO_ROOT"'
 
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.sh --backend whisper; echo; echo "Demo con microfono real local lista. Si quieres cortar movimiento usa V2 05 PARADA EXTREMA; para cerrar todo usa V2 13 Parar demo."; exec bash'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.sh --backend whisper; echo; echo "Demo con microfono real local lista. Si quieres cortar movimiento usa V2 05 PARADA SOFTWARE; para cerrar todo usa V2 13 Parar demo."; exec bash'"'"''
 
 write_script "01-abrir-panel-voz.sh" '#!/usr/bin/env bash
 xdg-open http://127.0.0.1:8000/demo >/dev/null 2>&1 || true'
@@ -126,7 +131,7 @@ run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; source ./scripts/source_ros_en
 
 write_script "05-parada-extrema.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/emergency_stop_sim.sh; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_emergency_stop.sh; status=$?; echo; if [[ "$status" -ne 0 ]]; then echo "[SAFETY] La parada software no quedo plenamente confirmada. Usa la parada fisica si hay hardware conectado."; fi; read -rp "Pulsa Enter para cerrar..." _; exit "$status"'"'"''
 
 write_script "06-smoke-movimiento.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
@@ -186,7 +191,7 @@ run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.
 
 write_script "18-go2-lab-voz-segura.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; gate="${TFG_GO2_GATE_REPORT_PATH:-$TFG_DESKTOP_REPO_ROOT/var/go2_lab_safe/gate_evidence/report_latest.json}"; if [[ -z "${TFG_GO2_INTERFACE:-}" || ! -f "$gate" ]]; then echo "PRIMER CONTACTO GO2: preparacion local sin tocar red ni robot."; ./scripts/go2_lab_day.sh prepare; echo; echo "Antes de abrir voz configura TFG_GO2_INTERFACE en ~/.config/tfg/ros_lab.env y completa los gates presenciales."; echo "Gate esperado: $gate"; else ./scripts/go2_lab_day.sh session --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" --interface "$TFG_GO2_INTERFACE" --gate-report "$gate" --no-preflight --no-open-ufw; fi; echo; read -rp "Pulsa Enter para cerrar..." _'"'"''
 
 write_script "19-go2-lab-marcadores.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
@@ -210,7 +215,7 @@ write_entry "V2 24 Panel HRI avanzado.desktop" "V2 24 Panel HRI avanzado" "Avanz
 write_entry "V2 02 Abrir RViz demo.desktop" "V2 02 Abrir RViz demo" "Abre RViz con mapa, Nav2, estaciones, camaras y brazo mock" "$bin_dir/02-abrir-rviz-demo.sh" applications-graphics
 write_entry "V2 03 Abrir Gazebo cliente.desktop" "V2 03 Abrir Gazebo cliente" "Abre Gazebo contra el servidor de la demo ya lanzada" "$bin_dir/03-abrir-gazebo-cliente.sh" applications-games
 write_entry "V2 04 Abrir visualizadores.desktop" "V2 04 Abrir visualizadores" "Abre RViz y Gazebo cliente con la configuracion de la demo" "$bin_dir/04-abrir-visualizadores.sh" applications-graphics
-write_entry "V2 05 PARADA EXTREMA.desktop" "V2 05 PARADA EXTREMA" "Envia stop directo y Twist cero sin iniciar una ruta nueva" "$bin_dir/05-parada-extrema.sh" process-stop
+write_entry "V2 05 PARADA SOFTWARE.desktop" "V2 05 PARADA SOFTWARE" "Solicita stop por la ruta activa; en robot real exige comprobar la parada fisica" "$bin_dir/05-parada-extrema.sh" process-stop
 write_entry "V2 06 Smoke movimiento.desktop" "V2 06 Smoke movimiento" "Comprueba que una orden mueve /odom" "$bin_dir/06-smoke-movimiento.sh" utilities-system-monitor
 write_entry "V2 07 Smoke contrato visual.desktop" "V2 07 Smoke contrato visual" "Prueba camaras, brazo mock y objetivo Nav2 nombrado" "$bin_dir/07-smoke-contrato-visual.sh" utilities-system-monitor
 write_entry "V2 08 Smoke stress seguridad.desktop" "V2 08 Smoke stress seguridad" "Prueba geofence, abort, saturacion y rosbag2" "$bin_dir/08-smoke-stress.sh" utilities-system-monitor
@@ -225,7 +230,7 @@ write_entry "V2 14 Regenerar mundo y mapa.desktop" "V2 14 Regenerar mundo y mapa
 write_entry "V2 15 Abrir mapas generados.desktop" "V2 15 Abrir mapas generados" "Abre config/maps con yaml, pgm y metadata" "$bin_dir/15-abrir-mapas.sh" folder
 write_entry "V2 16 Abrir mundo Gazebo.desktop" "V2 16 Abrir mundo Gazebo" "Abre config/gazebo con el SDF del escenario" "$bin_dir/16-abrir-mundo-gazebo.sh" folder
 write_entry "V2 17 Lanzar demo tecnica sin micro.desktop" "V2 17 Lanzar demo tecnica sin micro" "Modo mock reproducible para texto y smokes; no transcribe el microfono" "$bin_dir/17-lanzar-demo-tecnica-mock.sh" utilities-terminal
-write_entry "V2 18 Go2 Lab Voz Segura.desktop" "V2 18 Go2 Lab Voz Segura" "Panel de voz contra Go2 real con movimiento bloqueado" "$bin_dir/18-go2-lab-voz-segura.sh" audio-input-microphone
+write_entry "V2 18 Go2 Lab Voz Segura.desktop" "V2 18 Go2 Lab Voz Segura" "Sesion local-first con gates, telemetria y movimiento bloqueado" "$bin_dir/18-go2-lab-voz-segura.sh" audio-input-microphone
 write_entry "V2 19 Go2 Assets laboratorio.desktop" "V2 19 Go2 Assets laboratorio" "Genera ArUco fisicos y checklist de laboratorio seguro" "$bin_dir/19-go2-lab-marcadores.sh" image-x-generic
 write_entry "V2 20 Go2 Lab STOP.desktop" "V2 20 Go2 Lab STOP" "Para gateway seguro y bridges de camara Go2" "$bin_dir/20-go2-lab-stop.sh" process-stop
 write_entry "V2 21 Go2 Static Readiness.desktop" "V2 21 Go2 Static Readiness" "Audita red, DDS, topicos, TF y camaras sin mandar movimiento" "$bin_dir/21-go2-static-readiness.sh" utilities-system-monitor
@@ -233,9 +238,19 @@ write_entry "V2 22 Elegir escenario simulacion.desktop" "V2 22 Elegir escenario 
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 
+install_manifest="$bin_dir/.install-manifest.sha256"
+sha256sum \
+  "$repo_root/scripts/install_v2_visualizacion_desktop.sh" \
+  "$repo_root/scripts/tfg_control_center_desktop.sh" \
+  "$bin_dir"/*.sh \
+  "$app_dir"/tfg-v2-*.desktop \
+  "$desktop_root"/V2\ *.desktop \
+  >"$install_manifest"
+
 cat <<EOF
 [PASS] Iconos V2 instalados en el escritorio Ubuntu.
 Escritorio: $desktop_root
 Lanzador principal: $desktop_root/V2 00 Centro de Control.desktop
+Manifiesto de integridad: $install_manifest
 Los iconos viejos de la pila anterior se han retirado del escritorio.
 EOF

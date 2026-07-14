@@ -28,6 +28,7 @@ const realBackendSelect = document.getElementById("real-backend-select");
 const go2Interface = document.getElementById("go2-interface");
 const realVisualizersCheck = document.getElementById("real-visualizers-check");
 const realPreflightCheck = document.getElementById("real-preflight-check");
+const realReadonlyCheck = document.getElementById("real-readonly-check");
 const textCommandForm = document.getElementById("text-command-form");
 const textCommand = document.getElementById("text-command");
 const textCommandHint = document.getElementById("text-command-hint");
@@ -68,8 +69,20 @@ const realPresenceCheck = document.getElementById("real-presence-check");
 const realMapCheck = document.getElementById("real-map-check");
 const realFullCheck = document.getElementById("real-full-check");
 const realModeOutput = document.getElementById("real-mode-output");
+const realPhaseStatus = document.getElementById("real-phase-status");
+const realMotionPermission = document.getElementById("real-motion-permission");
+const realTelemetryStatus = document.getElementById("real-telemetry-status");
+const realBridgeStatus = document.getElementById("real-bridge-status");
+const realCommandSetStatus = document.getElementById("real-command-set-status");
+const realReleaseGateStatus = document.getElementById("real-release-gate-status");
+const realApprovalStatus = document.getElementById("real-approval-status");
+const realRosActionStatus = document.getElementById("real-ros-action-status");
+const realBlockingGates = document.getElementById("real-blocking-gates");
+const realEmergencyResult = document.getElementById("real-emergency-result");
 const recordButton = document.getElementById("record-button");
 const recordingStatus = document.getElementById("recording-status");
+const microphoneSelect = document.getElementById("microphone-select");
+const microphoneStatus = document.getElementById("microphone-status");
 const robotResponse = document.getElementById("robot-response");
 const assistantSpeechCheck = document.getElementById("assistant-speech-check");
 const repeatResponseButton = document.getElementById("repeat-response-button");
@@ -90,11 +103,16 @@ const semanticCandidateValidationValue = document.getElementById("semantic-candi
 const asrBackendValue = document.getElementById("asr-backend-value");
 const semanticBackendValue = document.getElementById("semantic-backend-value");
 const semanticCloudValue = document.getElementById("semantic-cloud-value");
+const semanticBudgetValue = document.getElementById("semantic-budget-value");
 const semanticContractValue = document.getElementById("semantic-contract-value");
 const semanticBoundaryValue = document.getElementById("semantic-boundary-value");
 const executeCandidateButton = document.getElementById("execute-candidate-button");
 const abortSafeButton = document.getElementById("abort-safe-button");
 const executionStatus = document.getElementById("execution-status");
+const hardwareConfirmationPanel = document.getElementById("hardware-confirmation");
+const hardwareConfirmationStatus = document.getElementById("hardware-confirmation-status");
+const hardwareConfirmationConfirmButton = document.getElementById("hardware-confirmation-confirm");
+const hardwareConfirmationCancelButton = document.getElementById("hardware-confirmation-cancel");
 const hriAlternativesPanel = document.getElementById("hri-alternatives-panel");
 const hriAlternativesSummary = document.getElementById("hri-alternatives-summary");
 const hriAlternativesList = document.getElementById("hri-alternatives-list");
@@ -113,9 +131,14 @@ const queueStatus = document.getElementById("queue-status");
 const runtimeActionValue = document.getElementById("runtime-action-value");
 const runtimePhaseValue = document.getElementById("runtime-phase-value");
 const runtimeGoalValue = document.getElementById("runtime-goal-value");
+const runtimeActionIdValue = document.getElementById("runtime-action-id-value");
+const runtimeCommandIdValue = document.getElementById("runtime-command-id-value");
 const runtimeNextOptionsValue = document.getElementById("runtime-next-options-value");
 const perceptionSummary = document.getElementById("perception-summary");
 const perceptionList = document.getElementById("perception-list");
+const perceptionReadinessStatus = document.getElementById("perception-readiness-status");
+const perceptionReadinessUpdated = document.getElementById("perception-readiness-updated");
+const perceptionEvidenceGrid = document.getElementById("perception-evidence-grid");
 const realScanSummary = document.getElementById("real-scan-summary");
 const realScanReason = document.getElementById("real-scan-reason");
 const realScanOutput = document.getElementById("real-scan-output");
@@ -136,9 +159,17 @@ let candidateCommandText = "";
 let candidateActionName = "";
 let semanticCanonicalCommandText = "";
 let dialogueSessionId = `control-${Date.now().toString(36)}`;
+let pendingHardwareConfirmation = null;
+let hardwareConfirmationExpiryTimer = null;
 let lastRobotResponse = "";
 let currentAudio = null;
 let robotSpeaking = false;
+let ttsAbortController = null;
+let ttsGeneration = 0;
+let pttRequested = false;
+let pttPointerId = null;
+let discardRecordedAudio = false;
+let voiceSafetyHold = false;
 let runtimeActionState = null;
 let runtimeEventSource = null;
 let lastSupervisorEvent = null;
@@ -146,6 +177,12 @@ let currentOperationalGuide = null;
 let lastRuntimeSpeechKey = "";
 let lastReadyAnnouncementKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
+const microphoneStorageKey = "tfg.control-center.microphone-device-id";
+const realApprovalProfileByMode = {
+  HARDWARE_MICRO_LAB: "micro_lab",
+  HARDWARE_MAPPED_LAB: "mapped_lab",
+  HARDWARE_FULL_LAB: "full_lab",
+};
 const busyRuntimePhases = new Set(["accepted", "dispatching", "navigating", "dwell", "preempting"]);
 const terminalRuntimePhases = new Set(["completed", "failed", "blocked", "canceled", "emergency_stopped", "awaiting_choice"]);
 const priorityActions = new Set([
@@ -474,6 +511,9 @@ function renderTextCommandHint(text = textCommand?.value || "") {
 
 function setTextCommandValue(value) {
   const clean = String(value || "");
+  if (pendingHardwareConfirmation && clean.trim() !== pendingHardwareConfirmation.commandText) {
+    resetHardwareConfirmation();
+  }
   if (textCommand) {
     textCommand.value = clean;
     textCommand.focus();
@@ -486,11 +526,17 @@ function isLongRunningAction(action = "") {
 }
 
 function updateRecordLabel() {
-  const text = robotSpeaking ? "Cortar voz y hablar" : "Pulsar para hablar";
+  const recording = mediaRecorder?.state === "recording" || pttRequested;
+  const text = recording
+    ? "Suelta para previsualizar"
+    : robotSpeaking
+      ? "Mantener para cortar voz y hablar"
+      : "Mantener para hablar";
   if (recordLabel) {
     recordLabel.textContent = text;
   }
   recordButton?.setAttribute("aria-label", text);
+  recordButton?.setAttribute("aria-pressed", recording ? "true" : "false");
 }
 
 function countActiveProcesses(processes) {
@@ -539,8 +585,10 @@ function renderReleaseGateSummary(releaseGate) {
   const status = String(releaseGate?.status || "missing");
   const count = Number(releaseGate?.check_count || 0);
   const failed = Number(releaseGate?.failed_count || 0);
-  if (status === "PASS" && failed === 0) {
-    releaseSummary.textContent = count ? `PASS (${count})` : "PASS";
+  if (releaseGate?.eligible === true && status === "PASS" && failed === 0) {
+    const age = Number(releaseGate?.age_seconds);
+    const ageLabel = Number.isFinite(age) ? ` · ${Math.max(0, Math.round(age / 60))} min` : "";
+    releaseSummary.textContent = `${count ? `PASS (${count})` : "PASS"}${ageLabel}`;
     releaseSummary.dataset.tone = "ok";
     return;
   }
@@ -549,8 +597,15 @@ function renderReleaseGateSummary(releaseGate) {
     releaseSummary.dataset.tone = "warn";
     return;
   }
-  releaseSummary.textContent = failed ? `${status} (${failed} fallos)` : status;
-  releaseSummary.dataset.tone = status === "FAIL" ? "danger" : "warn";
+  const errors = Array.isArray(releaseGate?.validation_errors)
+    ? releaseGate.validation_errors.length
+    : 0;
+  releaseSummary.textContent = failed
+    ? `${status} (${failed} fallos)`
+    : errors
+      ? `${status} (${errors} bloqueos)`
+      : status;
+  releaseSummary.dataset.tone = "danger";
 }
 
 function renderGo2ReadinessSummary(readiness) {
@@ -646,7 +701,27 @@ function renderUiLocks(state) {
   const canUseHri = online && !clientBusy && locks.can_use_hri === true && !hriBusy;
   const candidatePriority = isPriorityCommandText(candidateCommandText) || isPriorityAction(candidateActionName);
   const candidateBlockedByRuntime = (runtimeBusy || runtimeEmergency) && !candidatePriority;
+  const hardwareConfirmationPending = Boolean(pendingHardwareConfirmation);
   const canRosbag = online && !clientBusy && locks.can_start_rosbag === true;
+  const selectedRealModeNeedsMotion = realModeSelect?.value !== "HARDWARE_SAFE_LAB";
+  const selectedApprovalProfile = realApprovalProfileByMode[realModeSelect?.value];
+  const approvalProfiles = Array.isArray(state?.go2_command_set?.approval?.profiles)
+    ? state.go2_command_set.approval.profiles
+    : [];
+  const approvalCoversSelectedMode = !selectedRealModeNeedsMotion
+    || (
+      state?.go2_command_set?.approval?.valid === true
+      && approvalProfiles.includes(selectedApprovalProfile)
+    );
+  const realGateReason = !locks.release_gate_eligible
+    ? "Falta release evidence HRI v2 completa, integra y fresca."
+    : !locks.command_set_approval_valid
+      ? "Falta aprobacion privada vigente del command-set para esta fase."
+      : !approvalCoversSelectedMode
+        ? "La aprobacion privada no autoriza la fase real seleccionada."
+      : reason;
+  const canArmSelectedRealMode = !selectedRealModeNeedsMotion
+    || (locks.can_arm_real_motion === true && approvalCoversSelectedMode);
 
   lockButton(startSimulationButton, !canStartSimulation, reason);
   lockButton(startRealButton, !canStartReal, reason);
@@ -656,8 +731,16 @@ function renderUiLocks(state) {
   lockButton(stopRosbagButton, !online || clientBusy, reason);
   lockButton(exportEvidenceButton, !online || clientBusy || transitioning, reason);
   lockButton(saveRuntimeConfigButton, !online || clientBusy || transitioning, reason);
-  lockButton(armRealModeButton, !online || clientBusy || transitioning, reason);
-  lockButton(executeCandidateButton, !canUseHri || !candidateCommandText || candidateBlockedByRuntime, reason);
+  lockButton(
+    armRealModeButton,
+    !online || clientBusy || transitioning || !canArmSelectedRealMode,
+    !canArmSelectedRealMode ? realGateReason : reason,
+  );
+  lockButton(
+    executeCandidateButton,
+    hardwareConfirmationPending || !canUseHri || !candidateCommandText || candidateBlockedByRuntime,
+    hardwareConfirmationPending ? "Completa o cancela la confirmacion de hardware pendiente." : reason,
+  );
   lockButton(abortSafeButton, !online || clientBusy || !state?.gateway?.available, reason);
   lockButton(recordButton, !canUseHri, reason);
   quickCommandButtons.forEach((button) => {
@@ -903,6 +986,8 @@ function buildPerceptionObjectModels(detections) {
     const motionReady = Object.prototype.hasOwnProperty.call(item, "motion_target_ready")
       ? Boolean(item.motion_target_ready)
       : Boolean(item.validated);
+    const stale = Boolean(item.stale) || item.observed_in_current_frame === false;
+    const requiresReplacement = Boolean(item.requires_real_perception_replacement);
     const validationReason = spatial.reason
       || (!motionReady
         ? "Necesita validacion espacial antes de navegar."
@@ -914,12 +999,22 @@ function buildPerceptionObjectModels(detections) {
       target,
       queryCommand,
       approachCommand,
-      canApproach: objectClass !== "person" && motionReady && !Boolean(item.ambiguous),
+      canApproach: objectClass !== "person"
+        && motionReady
+        && !stale
+        && !requiresReplacement
+        && !Boolean(item.ambiguous),
       validationReason: !motionReady
         ? validationReason
+        : stale
+          ? "Observacion obsoleta: repite el barrido antes de mover."
+          : requiresReplacement
+            ? "La evidencia simulada debe reemplazarse por percepcion real."
         : item.ambiguous
           ? "Objeto ambiguo: pide aclaracion o repite el barrido."
           : "",
+      stale,
+      requiresReplacement,
     };
   });
 }
@@ -1314,6 +1409,10 @@ function renderSemanticInterpreterStatus(status) {
       semanticCloudValue.textContent = "Sin runtime HRI.";
       semanticCloudValue.dataset.tone = "warn";
     }
+    if (semanticBudgetValue) {
+      semanticBudgetValue.textContent = "Sin presupuesto activo.";
+      semanticBudgetValue.dataset.tone = "warn";
+    }
     semanticContractValue.textContent = "rules offline";
     semanticBoundaryValue.textContent = "El parser cerrado local sigue disponible en tests; arranca el runtime para ver el backend HRI activo.";
     semanticBoundaryValue.dataset.tone = "warn";
@@ -1327,7 +1426,8 @@ function renderSemanticInterpreterStatus(status) {
     : releaseTier === "strict_holdout"
       ? "promocion estricta"
       : "sin promocion";
-  semanticBackendValue.textContent = `${formatToken(active)} · ${releaseLabel} (config: ${formatToken(configured)})`;
+  semanticBackendValue.textContent = `Activo: ${formatToken(active)} · ${releaseLabel} (config: ${formatToken(configured)})`;
+  semanticBackendValue.dataset.tone = active === "rules_fallback" ? "warn" : "ok";
   const cloud = status.cloud && typeof status.cloud === "object" ? status.cloud : {};
   const localModel = status.local_model && typeof status.local_model === "object" ? status.local_model : {};
   if (semanticCloudValue) {
@@ -1385,6 +1485,30 @@ function renderSemanticInterpreterStatus(status) {
       || (cloud.configured && !cloud.api_key_configured && !localReady)
         ? "warn"
         : "ok";
+  }
+  if (semanticBudgetValue) {
+    const budget = cloud.per_utterance_budget && typeof cloud.per_utterance_budget === "object"
+      ? cloud.per_utterance_budget
+      : {};
+    const used = Number(budget.requests_used);
+    const maximum = Number(budget.max_requests);
+    const elapsed = Number(budget.elapsed_seconds);
+    const totalTimeout = Number(budget.total_timeout_seconds);
+    const requestLabel = Number.isFinite(used) && Number.isFinite(maximum)
+      ? `${used}/${maximum} solicitudes`
+      : "solicitudes n/d";
+    const timeoutLabel = Number.isFinite(elapsed) && Number.isFinite(totalTimeout)
+      ? `${elapsed.toFixed(1)}/${totalTimeout.toFixed(1)} s`
+      : "tiempo n/d";
+    const exhausted = budget.exhausted === true;
+    semanticBudgetValue.textContent = [
+      requestLabel,
+      timeoutLabel,
+      exhausted
+        ? `AGOTADO: ${formatToken(budget.exhausted_reason || "sin margen")}`
+        : "fallback disponible",
+    ].join(" · ");
+    semanticBudgetValue.dataset.tone = exhausted ? "warn" : "ok";
   }
   const contract = status.backend_contract || {};
   const supportedBackends = Array.isArray(status.supported_backends)
@@ -1800,11 +1924,18 @@ function renderRuntimeAction(state, options = {}) {
   const normalized = state && typeof state === "object" ? state : {};
   runtimeActionState = normalized;
   const phase = String(normalized.phase || "idle");
-  runtimeActionValue.textContent = normalized.action && normalized.action !== "none"
+  const available = options.available !== false;
+  runtimeActionValue.textContent = !available
+    ? "Sin telemetria ROS"
+    : normalized.action && normalized.action !== "none"
     ? formatToken(normalized.action)
     : "Sin accion";
-  runtimePhaseValue.textContent = formatToken(phase);
+  runtimePhaseValue.textContent = available ? formatToken(phase) : "no confirmado";
+  runtimeActionValue.dataset.tone = available ? "ok" : "warn";
+  runtimePhaseValue.dataset.tone = available ? "ok" : "warn";
   runtimeGoalValue.textContent = normalized.goal_label || normalized.target || "-";
+  runtimeActionIdValue.textContent = normalized.action_id || "-";
+  runtimeCommandIdValue.textContent = normalized.command_id || normalized.extra?.command_id || "-";
   renderNextChips(
     normalized.suggested_next_actions,
     normalized.extra?.guided_options,
@@ -1821,6 +1952,65 @@ function renderRuntimeAction(state, options = {}) {
   }
   syncActionGraph(normalized);
   renderUiLocks(currentState);
+}
+
+function renderRealOperationalTruth(truth) {
+  if (!realPhaseStatus || !realMotionPermission || !realTelemetryStatus || !realBridgeStatus || !realCommandSetStatus || !realReleaseGateStatus || !realApprovalStatus || !realRosActionStatus || !realBlockingGates) {
+    return;
+  }
+  const configured = truth?.configured_phase || {};
+  const rosAction = truth?.ros_action || {};
+  const telemetry = truth?.telemetry || {};
+  const motionPermitted = truth?.motion_permitted === true;
+  realPhaseStatus.textContent = configured.label
+    ? `${configured.label} · ${configured.configured ? "configurada" : "sin configurar"}`
+    : "Sin fase configurada";
+  realPhaseStatus.dataset.tone = configured.configured ? "warn" : "idle";
+  realMotionPermission.textContent = motionPermitted ? "PERMITIDO POR GATES" : "BLOQUEADO: sin confirmacion ROS";
+  realMotionPermission.dataset.tone = motionPermitted ? "ok" : "danger";
+  realTelemetryStatus.textContent = telemetry.status === "not_exposed"
+    ? "Gates de movimiento no expuestos"
+    : formatToken(telemetry.status || "sin confirmar");
+  realTelemetryStatus.dataset.tone = telemetry.motion_gate_available ? "ok" : "warn";
+  const bridgeState = telemetry.bridge_state || {};
+  const bridgeLastCommand = telemetry.bridge_last_command || {};
+  realBridgeStatus.textContent = telemetry.bridge_available
+    ? `${formatToken(bridgeState.backend || "desconocido")} · ${formatToken(bridgeLastCommand.state || bridgeState.state || "vivo")}`
+    : "Sin estado fresco";
+  realBridgeStatus.dataset.tone = telemetry.bridge_available ? "ok" : "warn";
+  realCommandSetStatus.textContent = telemetry.command_set_verified
+    ? `${telemetry.command_set_id || "vendor"} · verificado`
+    : `${telemetry.command_set_id || "vendor"} · PENDIENTE`;
+  realCommandSetStatus.dataset.tone = telemetry.command_set_verified ? "ok" : "danger";
+  realReleaseGateStatus.textContent = telemetry.release_gate_eligible
+    ? "v2 completa · integra · fresca"
+    : "BLOQUEADA";
+  realReleaseGateStatus.dataset.tone = telemetry.release_gate_eligible ? "ok" : "danger";
+  const approval = telemetry.command_set_approval || {};
+  realApprovalStatus.textContent = approval.valid
+    ? `${approval.approval_id || "aprobada"} · solo lectura · vence ${approval.expires_at || "sin fecha"}`
+    : approval.configured
+      ? `INVALIDA · ${formatToken(approval.status || "rechazada")}`
+      : "NO CONFIGURADA";
+  realApprovalStatus.dataset.tone = approval.valid ? "ok" : "danger";
+  realRosActionStatus.textContent = rosAction.available
+    ? `${formatToken(rosAction.action)} · ${formatToken(rosAction.phase)} · action ${rosAction.action_id || "-"} · command ${rosAction.command_id || "-"}`
+    : "Sin estado ROS confirmado";
+  realRosActionStatus.dataset.tone = rosAction.available ? "ok" : "warn";
+  realBlockingGates.replaceChildren();
+  const gates = Array.isArray(truth?.blocking_gates) ? truth.blocking_gates : [];
+  gates.forEach((item) => {
+    const entry = document.createElement("li");
+    entry.textContent = item?.reason || String(item || "Gate bloqueante sin detalle.");
+    realBlockingGates.appendChild(entry);
+  });
+  if (gates.length === 0) {
+    const entry = document.createElement("li");
+    entry.textContent = motionPermitted
+      ? "Todos los gates requeridos estan confirmados."
+      : "No hay un permiso de movimiento confirmado por ROS.";
+    realBlockingGates.appendChild(entry);
+  }
 }
 
 function selectRecorderMimeType() {
@@ -1853,7 +2043,10 @@ async function api(path, options = {}) {
 }
 
 async function gatewayJson(path, options = {}) {
-  const response = await fetch(`${gatewayBase}${path}`, options);
+  const response = await fetch(`${gatewayBase}${path}`, {
+    ...options,
+    credentials: "include",
+  });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detailRaw = payload.detail;
@@ -1867,6 +2060,322 @@ async function gatewayJson(path, options = {}) {
     throw error;
   }
   return payload;
+}
+
+const PERCEPTION_HEALTH_DEFAULT_MAX_AGE_S = 30;
+
+function perceptionFirstValue(source, paths) {
+  for (const path of paths) {
+    const value = path.split(".").reduce((current, key) => (
+      current && typeof current === "object" ? current[key] : undefined
+    ), source);
+    if (value !== undefined && value !== null && value !== "") {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function perceptionBoolean(value) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value !== 0;
+  }
+  if (typeof value === "string") {
+    if (["true", "yes", "ok", "ready", "valid", "validated", "fresh", "aligned"].includes(value.toLowerCase())) {
+      return true;
+    }
+    if (["false", "no", "error", "stale", "unavailable", "degraded", "invalid", "failed", "not_ready", "not_valid"].includes(value.toLowerCase())) {
+      return false;
+    }
+  }
+  return null;
+}
+
+function perceptionNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function perceptionTimestampMs(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value > 1e12 ? value : value * 1000;
+  }
+  const parsed = Date.parse(String(value || ""));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function perceptionAgeSeconds(health) {
+  const explicitAge = perceptionNumber(perceptionFirstValue(health, [
+    "age_seconds",
+    "age_s",
+    "health_age_seconds",
+    "age",
+    "last_seen_age_s",
+  ]));
+  if (explicitAge !== null && explicitAge >= 0) {
+    return explicitAge;
+  }
+  const timestamp = perceptionTimestampMs(perceptionFirstValue(health, [
+    "updated_at",
+    "timestamp",
+    "observed_at",
+  ]));
+  if (timestamp === null) {
+    return null;
+  }
+  const age = (Date.now() - timestamp) / 1000;
+  return age >= -2 ? Math.max(0, age) : null;
+}
+
+function perceptionAgeLabel(ageSeconds) {
+  if (!Number.isFinite(ageSeconds)) {
+    return "edad n/d";
+  }
+  if (ageSeconds < 60) {
+    return `${Math.round(ageSeconds)} s`;
+  }
+  if (ageSeconds < 3600) {
+    return `${Math.floor(ageSeconds / 60)} min`;
+  }
+  return `${Math.floor(ageSeconds / 3600)} h`;
+}
+
+function perceptionBooleanLabel(value, positive, negative) {
+  if (value === true) {
+    return positive;
+  }
+  if (value === false) {
+    return negative;
+  }
+  return "sin dato";
+}
+
+function perceptionEvidenceStatus(value, falseTone = "degraded") {
+  if (value === true) {
+    return "ready";
+  }
+  if (value === false) {
+    return falseTone;
+  }
+  return "unavailable";
+}
+
+function perceptionEvidenceItem(label, status, detail) {
+  const item = document.createElement("div");
+  item.className = "perception-evidence";
+  item.dataset.tone = status;
+  item.setAttribute("role", "listitem");
+  const heading = document.createElement("span");
+  heading.className = "perception-evidence-label";
+  const mark = document.createElement("span");
+  mark.className = "perception-evidence-mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = status === "ready" ? "OK" : status === "degraded" ? "!" : "--";
+  heading.append(mark, document.createTextNode(label));
+  const value = document.createElement("strong");
+  value.className = "perception-evidence-value";
+  value.textContent = status === "ready"
+    ? "Listo"
+    : status === "degraded"
+      ? "Degradado"
+      : "No disponible";
+  const detailNode = document.createElement("small");
+  detailNode.className = "perception-evidence-detail";
+  detailNode.textContent = detail || "Sin evidencia";
+  item.append(heading, value, detailNode);
+  return item;
+}
+
+function renderPerceptionReadiness(healthPayload, context = {}) {
+  if (!perceptionReadinessStatus || !perceptionReadinessUpdated || !perceptionEvidenceGrid) {
+    return;
+  }
+  const nestedHealth = perceptionFirstValue(context, ["perception_health", "health"]);
+  const health = healthPayload && typeof healthPayload === "object"
+    ? healthPayload
+    : nestedHealth && typeof nestedHealth === "object"
+      ? nestedHealth
+      : {};
+  const healthAvailable = Object.keys(health).length > 0;
+  const ageSeconds = perceptionAgeSeconds(health);
+  const maxAgeSeconds = perceptionNumber(perceptionFirstValue(health, [
+    "max_age_seconds",
+    "freshness.max_age_seconds",
+    "freshness.max_age_s",
+  ])) ?? PERCEPTION_HEALTH_DEFAULT_MAX_AGE_S;
+  const explicitStale = perceptionBoolean(perceptionFirstValue(health, [
+    "stale",
+    "is_stale",
+    "freshness.stale",
+  ]));
+  const explicitFresh = perceptionBoolean(perceptionFirstValue(health, [
+    "fresh",
+    "is_fresh",
+    "freshness.is_fresh",
+  ]));
+  const stale = explicitStale === true
+    || explicitFresh === false
+    || (ageSeconds !== null && ageSeconds > maxAgeSeconds);
+
+  const monitor = perceptionBoolean(perceptionFirstValue(health, [
+    "health_monitor_available",
+    "monitor_available",
+    "monitor.available",
+  ]) ?? perceptionFirstValue(context, ["health_monitor_available", "monitor_available"]));
+  const depthAlignment = perceptionBoolean(perceptionFirstValue(health, [
+    "depth_alignment_valid",
+    "depth_alignment_ok",
+    "depth_alignment",
+    "depth_aligned",
+    "depth.alignment_valid",
+    "depth.alignment",
+    "depth.aligned",
+    "depth.tf_valid",
+  ]));
+  const depthFresh = perceptionBoolean(perceptionFirstValue(health, [
+    "depth_fresh",
+    "depth_freshness_ok",
+    "depth_freshness",
+    "depth.fresh",
+    "depth.freshness_ok",
+  ]));
+  const lidarFresh = perceptionBoolean(perceptionFirstValue(health, [
+    "lidar_fresh",
+    "lidar_freshness_ok",
+    "lidar_freshness",
+    "lidar.fresh",
+    "lidar.freshness_ok",
+  ]));
+  const calibration = perceptionBoolean(perceptionFirstValue(health, [
+    "calibration_valid",
+    "calibration_validated",
+    "calibration_status",
+    "calibrated",
+    "calibration.valid",
+    "calibration.validated",
+    "calibration.ok",
+  ]));
+  const syncValid = perceptionBoolean(perceptionFirstValue(health, [
+    "image_scan_sync_valid",
+    "image_scan_synchronized",
+    "image_scan_sync.valid",
+    "image_scan_sync.ok",
+    "sync.valid",
+  ]));
+  const syncDelta = perceptionNumber(perceptionFirstValue(health, [
+    "image_scan_sync_delta_s",
+    "image_scan_delta_s",
+    "camera_scan_sync_delta_s",
+    "camera_scan_delta_s",
+    "sync_delta_s",
+    "sync_delta_seconds",
+    "image_scan_sync_delta",
+    "image_scan_sync.delta_s",
+    "image_scan_sync.delta_seconds",
+    "sync.delta_s",
+  ]));
+  const syncLimit = perceptionNumber(perceptionFirstValue(health, [
+    "image_scan_sync_max_delta_s",
+    "max_sync_delta_s",
+    "image_scan_sync.max_delta_s",
+    "sync.max_delta_s",
+    "max_delta_s",
+  ])) ?? 0.2;
+  const imageFrame = perceptionFirstValue(health, [
+    "image_frame_id",
+    "camera_frame_id",
+    "image.frame_id",
+    "camera.frame_id",
+    "image_frame",
+    "sync.image_frame_id",
+  ]);
+  const scanFrame = perceptionFirstValue(health, [
+    "scan_frame_id",
+    "lidar_frame_id",
+    "scan.frame_id",
+    "lidar.frame_id",
+    "scan_frame",
+    "sync.scan_frame_id",
+  ]);
+  const syncStatus = syncValid !== null
+    ? perceptionEvidenceStatus(syncValid)
+    : syncDelta !== null
+      ? syncDelta <= syncLimit ? "ready" : "degraded"
+      : "unavailable";
+  const depthStatus = depthAlignment === false || depthFresh === false
+    ? "degraded"
+    : depthAlignment === true && depthFresh === true
+      ? "ready"
+      : "unavailable";
+  const timestamp = perceptionTimestampMs(perceptionFirstValue(health, [
+    "updated_at",
+    "timestamp",
+    "observed_at",
+  ]));
+  const telemetryStatus = !healthAvailable || timestamp === null
+    ? "unavailable"
+    : stale ? "degraded" : "ready";
+  const evidence = [
+    perceptionEvidenceItem(
+      "Telemetria",
+      telemetryStatus,
+      ageSeconds !== null
+        ? `${perceptionAgeLabel(ageSeconds)} de antiguedad`
+        : "timestamp no disponible",
+    ),
+    perceptionEvidenceItem(
+      "Monitor",
+      perceptionEvidenceStatus(monitor, "unavailable"),
+      monitor === true
+        ? "monitor activo"
+        : String(perceptionFirstValue(health, ["health_monitor_error", "monitor_error"]) || "monitor no disponible"),
+    ),
+    perceptionEvidenceItem(
+      "Depth / TF",
+      depthStatus,
+      `alineacion ${perceptionBooleanLabel(depthAlignment, "ok", "fallida")} · frescura ${perceptionBooleanLabel(depthFresh, "ok", "antigua")}`,
+    ),
+    perceptionEvidenceItem(
+      "LiDAR",
+      perceptionEvidenceStatus(lidarFresh),
+      perceptionBooleanLabel(lidarFresh, "fresco", "antiguo"),
+    ),
+    perceptionEvidenceItem(
+      "Calibracion",
+      perceptionEvidenceStatus(calibration),
+      perceptionBooleanLabel(calibration, "validada", "no validada"),
+    ),
+    perceptionEvidenceItem(
+      "Imagen / scan",
+      syncStatus,
+      syncDelta !== null
+        ? `delta ${syncDelta.toFixed(3)} s / limite ${syncLimit.toFixed(3)} s · ${imageFrame || "frame imagen n/d"} -> ${scanFrame || "frame scan n/d"}`
+        : `delta n/d · ${imageFrame || "frame imagen n/d"} -> ${scanFrame || "frame scan n/d"}`,
+    ),
+  ];
+  const healthState = String(perceptionFirstValue(health, ["state", "status", "readiness"]) || "").toLowerCase();
+  const overallStatus = !healthAvailable || healthState === "unavailable"
+    ? "unavailable"
+    : monitor === false
+      ? "unavailable"
+      : stale || evidence.some((item) => item.dataset.tone !== "ready")
+        ? "degraded"
+        : healthState === "ready" && health.motion_target_ready !== false
+          ? "ready"
+          : "degraded";
+  perceptionReadinessStatus.dataset.tone = overallStatus;
+  perceptionReadinessStatus.textContent = overallStatus === "ready"
+    ? "Listo"
+    : overallStatus === "degraded"
+      ? "Degradado"
+      : "No disponible";
+  perceptionReadinessUpdated.textContent = timestamp === null
+    ? "Timestamp no disponible"
+    : `${stale ? "Telemetria antigua" : "Telemetria actual"} · ${new Date(timestamp).toLocaleTimeString("es-ES")}`;
+  perceptionEvidenceGrid.replaceChildren(...evidence);
 }
 
 function renderRealScanReview(payload) {
@@ -1919,9 +2428,13 @@ function renderPerceptionEnvironment(payload) {
   const motionReadyCount = Number.isFinite(Number(perception.summary?.motion_ready_count))
     ? Number(perception.summary.motion_ready_count)
     : detections.filter((item) => Boolean(item?.motion_target_ready)).length;
+  const staleCount = detections.filter((item) => Boolean(item?.stale) || item?.observed_in_current_frame === false).length;
+  const replacementCount = detections.filter((item) => Boolean(item?.requires_real_perception_replacement)).length;
   perceptionSummary.textContent = [
     `${perception.detection_count || detections.length || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`,
     `${motionReadyCount} con movimiento validado.`,
+    `${staleCount} obsoletos.`,
+    replacementCount ? `${replacementCount} requieren reemplazo por percepcion real.` : "Sin reemplazos pendientes.",
   ].join(" ");
   perceptionList.replaceChildren();
   if (!detections.length) {
@@ -1938,7 +2451,7 @@ function renderPerceptionEnvironment(payload) {
       : Boolean(item.validated);
     const chip = document.createElement("article");
     chip.className = "perception-chip";
-    chip.dataset.status = motionReady ? "ok" : "warn";
+    chip.dataset.status = motionReady && !model.stale && !model.requiresReplacement ? "ok" : "warn";
     const body = document.createElement("div");
     body.className = "perception-chip-body";
     const label = document.createElement("strong");
@@ -1948,7 +2461,14 @@ function renderPerceptionEnvironment(payload) {
       item.object_class ? formatToken(item.object_class) : null,
       item.color ? formatToken(item.color) : null,
       Number.isFinite(Number(item.distance_m)) ? `${Number(item.distance_m).toFixed(2)} m` : null,
+      Number.isFinite(Number(item.confidence)) ? `confianza ${formatConfidence(item.confidence)}` : "confianza n/d",
+      model.stale
+        ? `obsoleto${Number.isFinite(Number(item.last_seen_age_s)) ? ` ${Number(item.last_seen_age_s).toFixed(1)} s` : ""}`
+        : item.observed_in_current_frame === true
+          ? "frame actual"
+          : "frescura n/d",
       motionReady ? "movimiento validado" : "solo observacion",
+      model.requiresReplacement ? "requiere percepcion real" : null,
       item.source ? `fuente ${formatToken(item.source)}` : null,
       spatial.modality && spatial.modality !== "none" ? formatToken(spatial.modality) : null,
       item.ambiguous ? "ambiguo" : null,
@@ -1999,6 +2519,7 @@ function renderPerceptionEnvironment(payload) {
 
 async function refreshPerceptionEnvironment() {
   if (!currentState?.gateway?.available) {
+    renderPerceptionReadiness(null);
     renderPerceptionEnvironment(null);
     renderRealScanReview(null);
     return;
@@ -2008,9 +2529,11 @@ async function refreshPerceptionEnvironment() {
       gatewayJson("/api/environment"),
       gatewayJson("/api/perception/inventory"),
     ]);
+    renderPerceptionReadiness(perception?.health, perception);
     renderPerceptionEnvironment(environment);
     renderRealScanReview(perception);
   } catch {
+    renderPerceptionReadiness(null, currentState?.gateway?.body || {});
     if (perceptionSummary && perceptionList) {
       perceptionSummary.textContent = "No se pudo consultar percepcion.";
       perceptionList.textContent = "Revisa que el gateway HRI siga activo.";
@@ -2099,6 +2622,12 @@ function renderTests(commands) {
 
 function renderState(state) {
   currentState = state;
+  voiceSafetyHold = String(state?.operation || "") === "stopping"
+    || String(state?.operation || "") === "emergency_stop"
+    || isRuntimeEmergency(state?.runtime_action?.state || {});
+  if (voiceSafetyHold) {
+    stopRobotSpeech();
+  }
   connectRuntimeEvents();
   setConnectionStatus(true);
   const statusTone = state.status === "ready" ? "ok" : state.status === "error" || state.status === "blocked" ? "danger" : "warn";
@@ -2116,7 +2645,14 @@ function renderState(state) {
   renderDisplayAvailability(state);
   renderAsrStatus(state.gateway?.body?.asr || null);
   renderSemanticInterpreterStatus(state.semantic_interpreter || null);
-  renderRuntimeAction(state.runtime_action?.state || {});
+  renderPerceptionReadiness(
+    state.gateway?.body?.perception_health,
+    state.gateway?.body || {},
+  );
+  renderRuntimeAction(state.runtime_action?.state || {}, {
+    available: state.runtime_action?.available === true,
+  });
+  renderRealOperationalTruth(state.real_operational_truth || null);
   refreshPerceptionEnvironment();
   refreshOperationalGuide();
   syncScenarioSelectorFromConfig(state);
@@ -2125,14 +2661,15 @@ function renderState(state) {
     resources: state.resources || {},
     release_gate: state.release_gate || {},
     go2_readiness: state.go2_readiness || {},
+    go2_command_set: state.go2_command_set || {},
   });
   processOutput.textContent = formatJson(state.processes || {});
   renderRuntimeConfig(state.runtime_config || {});
   if (state.real_mode_policy) {
     realModeOutput.textContent = formatJson({
-      mode: state.mode,
-      armed: state.real_mode_armed,
-      policy: state.real_mode_policy,
+      configured_phase: state.real_operational_truth?.configured_phase || null,
+      motion_permission: state.real_operational_truth?.motion_permission || "blocked",
+      blocking_gates: state.real_operational_truth?.blocking_gates || [],
     });
   }
   renderTests(state.commands);
@@ -2228,7 +2765,7 @@ function renderRuntimeConfig(config) {
   setSelectValue(configTargetMode, config.target_mode || "SIMULATION");
   setSelectValue(configDefaultScenario, config.default_scenario || "lab_discovery");
   setSelectValue(configDefaultBackend, config.default_backend || "whisper");
-  configGo2Interface.value = config.go2_interface || "enp2s0";
+  configGo2Interface.value = config.go2_interface || "";
   runtimeConfigOutput.textContent = formatJson(config);
 }
 
@@ -2281,16 +2818,28 @@ async function startRealSafe() {
   if (startRealButton.disabled) {
     return;
   }
+  const requestedInterface = go2Interface.value.trim();
+  if (!requestedInterface) {
+    commandResult.textContent = "ERROR: indica la interfaz Ethernet real del Go2.";
+    go2Interface.focus();
+    return;
+  }
+  if (!realReadonlyCheck.checked) {
+    commandResult.textContent = "ERROR: confirma que el arranque Go2 es solo lectura y no autoriza movimiento.";
+    realReadonlyCheck.focus();
+    return;
+  }
   setClientBusy(true, "Solicitando modo Go2 seguro...");
   try {
     const result = await api("/api/control/start-real-safe", {
       method: "POST",
       body: JSON.stringify({
         backend: realBackendSelect.value,
-        interface: go2Interface.value.trim() || "enp2s0",
+        interface: requestedInterface,
         visualizers: realVisualizersCheck.checked,
         run_preflight: realPreflightCheck.checked,
         force_stop_existing: true,
+        confirm_readonly: realReadonlyCheck.checked,
       }),
     });
     renderCommandResult(result);
@@ -2306,6 +2855,9 @@ async function stopRuntime() {
   if (stopButton.disabled) {
     return;
   }
+  resetHardwareConfirmation();
+  voiceSafetyHold = true;
+  cancelVoiceActivity();
   setClientBusy(true, "Parando runtime...");
   try {
     const result = await api("/api/control/stop", { method: "POST" });
@@ -2319,14 +2871,36 @@ async function stopRuntime() {
 }
 
 async function emergencyStop() {
-  stopRobotSpeech();
+  resetHardwareConfirmation();
+  voiceSafetyHold = true;
+  cancelVoiceActivity();
   commandResult.textContent = "PARADA ROJA solicitada...";
+  if (realEmergencyResult) {
+    realEmergencyResult.textContent = "PARADA ROJA solicitada; esperando respuesta ROS...";
+  }
   try {
     const result = await api("/api/control/emergency-stop", { method: "POST" });
     renderCommandResult(result);
+    if (realEmergencyResult) {
+      const requested = result?.ros_stop_requested === true;
+      const confirmed = result?.physical_stop_confirmed === true;
+      const errors = Array.isArray(result?.errors) ? result.errors : [];
+      realEmergencyResult.textContent = [
+        requested ? "ROS: parada solicitada." : "ROS: envio de parada no confirmado.",
+        confirmed
+          ? "Robot fisico: parada confirmada por telemetria."
+          : "Robot fisico: SIN CONFIRMACION; usa la parada fisica y verifica el estado.",
+        ...errors,
+      ].join("\n");
+      realEmergencyResult.dataset.tone = confirmed ? "ok" : "danger";
+    }
     await refreshState();
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+    if (realEmergencyResult) {
+      realEmergencyResult.textContent = `FALLO DE PARADA ROS: ${error.message}\nUsa la parada fisica inmediatamente.`;
+      realEmergencyResult.dataset.tone = "danger";
+    }
   }
 }
 
@@ -2501,7 +3075,7 @@ async function saveRuntimeConfig() {
       target_mode: configTargetMode.value,
       default_scenario: configDefaultScenario.value,
       default_backend: configDefaultBackend.value,
-      go2_interface: configGo2Interface.value.trim() || "enp2s0",
+      go2_interface: configGo2Interface.value.trim(),
     };
     const result = await api("/api/control/runtime-config", {
       method: "POST",
@@ -2709,6 +3283,7 @@ function renderSemanticReparseHint(dialogue) {
 }
 
 function resetCandidate(options = {}) {
+  resetHardwareConfirmation();
   candidateCommandText = "";
   candidateActionName = "";
   candidateValue.textContent = "Sin candidato.";
@@ -2726,6 +3301,94 @@ function resetCandidate(options = {}) {
   if (typeof hideActionGraphConfirm === "function") {
     hideActionGraphConfirm();
   }
+}
+
+function hardwareConfirmationFromPayload(payload) {
+  const confirmation = payload?.hardware_confirmation;
+  return confirmation && typeof confirmation === "object" ? confirmation : null;
+}
+
+function resetHardwareConfirmation(options = {}) {
+  if (hardwareConfirmationExpiryTimer) {
+    window.clearTimeout(hardwareConfirmationExpiryTimer);
+    hardwareConfirmationExpiryTimer = null;
+  }
+  pendingHardwareConfirmation = null;
+  if (hardwareConfirmationPanel) {
+    hardwareConfirmationPanel.hidden = true;
+  }
+  if (hardwareConfirmationStatus) {
+    hardwareConfirmationStatus.textContent = options.message || "Sin confirmacion pendiente.";
+  }
+}
+
+function activeHardwareConfirmation() {
+  if (!pendingHardwareConfirmation) {
+    return null;
+  }
+  if (
+    pendingHardwareConfirmation.sessionId !== dialogueSessionId
+    || pendingHardwareConfirmation.commandText !== candidateCommandText
+  ) {
+    resetHardwareConfirmation();
+    return null;
+  }
+  return pendingHardwareConfirmation;
+}
+
+function renderHardwareConfirmation(confirmation, commandText) {
+  if (!confirmation) {
+    return false;
+  }
+  const challengeId = String(confirmation.challenge_id || "").trim();
+  const expiresInSeconds = Number(confirmation.expires_in_seconds);
+  const confirmationCount = Math.max(0, Number(confirmation.confirmation_count) || 0);
+  const requiredConfirmations = Math.max(1, Number(confirmation.required_confirmations) || 1);
+  const remainingConfirmations = Math.max(0, Number(confirmation.remaining_confirmations) || 0);
+  const status = String(confirmation.status || "pending").toLowerCase();
+  const browserRequestToken = String(confirmation.browser_request_token || "").trim();
+
+  if (!challengeId || confirmation.authorized || ["expired", "canceled", "invalidated", "consumed"].includes(status)) {
+    const message = status === "expired"
+      ? "La confirmacion de hardware ha caducado. Previsualiza la orden de nuevo."
+      : "La confirmacion de hardware ya no esta disponible. Previsualiza la orden de nuevo.";
+    resetHardwareConfirmation({ message });
+    executionStatus.textContent = message;
+    return false;
+  }
+
+  pendingHardwareConfirmation = {
+    challengeId,
+    commandText,
+    sessionId: dialogueSessionId,
+    browserRequestToken,
+  };
+  if (hardwareConfirmationExpiryTimer) {
+    window.clearTimeout(hardwareConfirmationExpiryTimer);
+  }
+  if (Number.isFinite(expiresInSeconds) && expiresInSeconds > 0) {
+    hardwareConfirmationExpiryTimer = window.setTimeout(() => {
+      resetHardwareConfirmation({
+        message: "La confirmacion de hardware ha caducado. Previsualiza la orden de nuevo.",
+      });
+      executionStatus.textContent = "La confirmacion de hardware ha caducado. No se ha enviado ninguna orden.";
+    }, Math.max(100, Math.ceil(expiresInSeconds * 1000)));
+  }
+
+  const nextStep = Math.min(requiredConfirmations, confirmationCount + 1);
+  const expiry = Number.isFinite(expiresInSeconds) && expiresInSeconds > 0
+    ? ` Caduca en ${Math.ceil(expiresInSeconds)} s.`
+    : "";
+  const message = `Confirmacion de hardware: paso ${confirmationCount} de ${requiredConfirmations} registrado; quedan ${remainingConfirmations}. Pulsa Confirmar paso ${nextStep} de ${requiredConfirmations}.${expiry}`;
+  hardwareConfirmationStatus.textContent = message;
+  hardwareConfirmationConfirmButton.textContent = `Confirmar paso ${nextStep} de ${requiredConfirmations}`;
+  hardwareConfirmationPanel.hidden = false;
+  executeCandidateButton.disabled = true;
+  hideActionGraphConfirm();
+  executionStatus.textContent = "La orden no se ha enviado al hardware. Requiere confirmacion manual adicional.";
+  commandResult.textContent = `${message}\nOrden retenida: ${commandText}`;
+  setRobotResponse("La orden de hardware esta retenida. Revisa el paso indicado y confirma manualmente.", { speak: false });
+  return true;
 }
 
 function resetHriBlockReason() {
@@ -2947,6 +3610,11 @@ function setRobotResponse(text, options = {}) {
 }
 
 function stopRobotSpeech() {
+  ttsGeneration += 1;
+  if (ttsAbortController) {
+    ttsAbortController.abort();
+    ttsAbortController = null;
+  }
   if (currentAudio) {
     currentAudio.pause();
     currentAudio.currentTime = 0;
@@ -2959,40 +3627,81 @@ function stopRobotSpeech() {
   updateRecordLabel();
 }
 
+function voicePlaybackAllowed() {
+  return !voiceSafetyHold
+    && !pttRequested
+    && mediaRecorder?.state !== "recording"
+    && !isRuntimeEmergency();
+}
+
 async function speakRobotResponse(text, force = false) {
   const clean = String(text || "").trim();
-  if (!clean || (!assistantSpeechCheck.checked && !force)) {
+  if (!clean || (!assistantSpeechCheck.checked && !force) || !voicePlaybackAllowed()) {
     return;
   }
   stopRobotSpeech();
+  if (!voicePlaybackAllowed()) {
+    return;
+  }
+  const generation = ttsGeneration;
+  const controller = new AbortController();
+  ttsAbortController = controller;
   if (isGatewayAvailable()) {
     try {
       const payload = await gatewayJson("/api/tts/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: clean }),
+        signal: controller.signal,
       });
-      if (payload.audio_url) {
-        currentAudio = new Audio(`${gatewayBase}${payload.audio_url}`);
+      if (
+        payload.audio_url
+        && generation === ttsGeneration
+        && voicePlaybackAllowed()
+      ) {
+        const audio = new Audio(`${gatewayBase}${payload.audio_url}`);
+        currentAudio = audio;
         robotSpeaking = true;
         updateRecordLabel();
-        currentAudio.addEventListener("ended", () => {
+        audio.addEventListener("ended", () => {
+          if (currentAudio !== audio) {
+            return;
+          }
+          currentAudio = null;
           robotSpeaking = false;
           updateRecordLabel();
         }, { once: true });
-        currentAudio.addEventListener("error", () => {
+        audio.addEventListener("error", () => {
+          if (currentAudio !== audio) {
+            return;
+          }
+          currentAudio = null;
           robotSpeaking = false;
           updateRecordLabel();
         }, { once: true });
-        await currentAudio.play();
+        if (!voicePlaybackAllowed() || generation !== ttsGeneration) {
+          stopRobotSpeech();
+          return;
+        }
+        await audio.play();
         return;
       }
-    } catch {
+    } catch (error) {
       /* Piper no disponible: se mantiene el texto visible (politica Piper-only,
          sin fallback de TTS de navegador). */
+      if (error?.name === "AbortError") {
+        return;
+      }
       robotSpeaking = false;
       updateRecordLabel();
+    } finally {
+      if (ttsAbortController === controller) {
+        ttsAbortController = null;
+      }
     }
+  }
+  if (ttsAbortController === controller) {
+    ttsAbortController = null;
   }
   robotResponse.title = "Piper no ha devuelto audio; respuesta solo en texto.";
 }
@@ -3173,17 +3882,33 @@ async function executeCandidate() {
   executionStatus.textContent = "Ejecutando candidato confirmado...";
   try {
     const executingAction = candidateActionName;
+    const hardwareConfirmation = activeHardwareConfirmation();
     lastExecutedHriText = candidateCommandText;
     const payload = await gatewayJson("/api/dialogue-execute", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(hardwareConfirmation?.browserRequestToken
+          ? { "X-TFG-Hardware-Token": hardwareConfirmation.browserRequestToken }
+          : {}),
+      },
       body: JSON.stringify({
         session_id: dialogueSessionId,
         expected_command_text: candidateCommandText,
         explicit_confirm: true,
         source: "control_center_confirmed",
+        ...(hardwareConfirmation
+          ? {
+            hardware_challenge_id: hardwareConfirmation.challengeId,
+            hardware_confirm: true,
+          }
+          : {}),
       }),
     });
+    if (renderHardwareConfirmation(hardwareConfirmationFromPayload(payload), candidateCommandText)) {
+      return;
+    }
+    resetHardwareConfirmation();
     renderCommandResult(payload);
     const outcome = payload.execution?.outcome || {};
     const runtimeFeedback = payload.runtime_feedback || {};
@@ -3216,6 +3941,9 @@ async function executeImmediateText(text, label) {
   if (!requireGatewayForHri()) {
     return;
   }
+  if (isPriorityCommandText(text)) {
+    resetHardwareConfirmation();
+  }
   setHriBusy(true);
   executionStatus.textContent = label || "Ejecutando orden prioritaria...";
   try {
@@ -3225,10 +3953,12 @@ async function executeImmediateText(text, label) {
       body: JSON.stringify({
         text,
         auto_confirm: true,
-        confirmation_count: 1,
         source: "control_center_priority",
       }),
     });
+    if (!isPriorityCommandText(text) && renderHardwareConfirmation(hardwareConfirmationFromPayload(payload), text)) {
+      return;
+    }
     renderCommandResult(payload);
     updateHriPreview({
       transcription: payload.transcription,
@@ -3244,6 +3974,85 @@ async function executeImmediateText(text, label) {
   }
 }
 
+function storedMicrophoneId() {
+  try {
+    return window.localStorage.getItem(microphoneStorageKey) || "";
+  } catch {
+    return "";
+  }
+}
+
+function persistMicrophoneId(deviceId) {
+  try {
+    if (deviceId) {
+      window.localStorage.setItem(microphoneStorageKey, deviceId);
+    } else {
+      window.localStorage.removeItem(microphoneStorageKey);
+    }
+  } catch {
+    // La seleccion sigue funcionando durante esta sesion aunque storage falle.
+  }
+}
+
+async function refreshMicrophoneDevices() {
+  if (!microphoneSelect || !microphoneStatus) {
+    return;
+  }
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    microphoneSelect.disabled = true;
+    microphoneStatus.textContent = "El navegador no permite enumerar microfonos.";
+    return;
+  }
+  try {
+    const devices = (await navigator.mediaDevices.enumerateDevices())
+      .filter((device) => device.kind === "audioinput");
+    const preferred = microphoneSelect.value || storedMicrophoneId();
+    microphoneSelect.replaceChildren();
+    const defaultOption = document.createElement("option");
+    defaultOption.value = "";
+    defaultOption.textContent = "Predeterminado del sistema";
+    microphoneSelect.appendChild(defaultOption);
+    devices.forEach((device, index) => {
+      const option = document.createElement("option");
+      option.value = device.deviceId;
+      option.textContent = device.label || `Microfono ${index + 1}`;
+      microphoneSelect.appendChild(option);
+    });
+    const preferredExists = devices.some((device) => device.deviceId === preferred);
+    microphoneSelect.value = preferredExists ? preferred : "";
+    if (!preferredExists && preferred) {
+      persistMicrophoneId("");
+    }
+    microphoneSelect.disabled = devices.length === 0;
+    microphoneStatus.textContent = devices.length
+      ? `${devices.length} entrada${devices.length === 1 ? "" : "s"} disponible${devices.length === 1 ? "" : "s"}. Seleccion persistente.`
+      : "No se ha detectado ninguna entrada de audio.";
+  } catch (error) {
+    microphoneStatus.textContent = `No se pudieron enumerar microfonos: ${error.message}`;
+  }
+}
+
+function stopRecorderTracks(recorder) {
+  recorder?.stream?.getTracks().forEach((track) => track.stop());
+}
+
+function releaseRecorder({ discard = true } = {}) {
+  const recorder = mediaRecorder;
+  if (!recorder) {
+    return;
+  }
+  discardRecordedAudio = discard;
+  if (recorder.state === "recording") {
+    mediaRecorder = null;
+    recorder.stop();
+    return;
+  }
+  stopRecorderTracks(recorder);
+  if (mediaRecorder === recorder) {
+    mediaRecorder = null;
+  }
+}
+
 async function ensureRecorder() {
   if (mediaRecorder) {
     return mediaRecorder;
@@ -3251,54 +4060,91 @@ async function ensureRecorder() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("El navegador no permite capturar microfono.");
   }
+  const deviceId = microphoneSelect?.value || storedMicrophoneId();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true,
     },
   });
   const mimeType = selectRecorderMimeType();
-  mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-  mediaRecorder.addEventListener("dataavailable", (event) => {
+  const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  mediaRecorder = recorder;
+  recorder.addEventListener("dataavailable", (event) => {
     if (event.data.size > 0) {
       audioChunks.push(event.data);
     }
   });
-  mediaRecorder.addEventListener("stop", async () => {
-    const type = mediaRecorder.mimeType || audioChunks[0]?.type || "audio/webm";
+  recorder.addEventListener("stop", async () => {
+    const type = recorder.mimeType || audioChunks[0]?.type || "audio/webm";
     const blob = new Blob(audioChunks, { type });
+    const discard = discardRecordedAudio || voiceSafetyHold;
     audioChunks = [];
+    discardRecordedAudio = false;
     recordButton.classList.remove("is-recording");
+    updateRecordLabel();
+    if (mediaRecorder !== recorder) {
+      stopRecorderTracks(recorder);
+    }
+    if (discard || blob.size === 0) {
+      recordingStatus.textContent = discard
+        ? "Grabacion cancelada; no se ha enviado audio."
+        : "No se ha capturado audio.";
+      return;
+    }
+    recordingStatus.textContent = "Audio capturado. Interpretando...";
     await previewAudio(blob);
   });
-  return mediaRecorder;
+  await refreshMicrophoneDevices();
+  return recorder;
 }
 
 async function startRecording() {
-  if (hriBusy) {
+  if (hriBusy || voiceSafetyHold || isRuntimeEmergency()) {
+    pttRequested = false;
+    updateRecordLabel();
     return;
   }
   stopRobotSpeech();
   try {
     const recorder = await ensureRecorder();
+    if (!pttRequested || voiceSafetyHold) {
+      updateRecordLabel();
+      return;
+    }
     if (recorder.state === "inactive") {
       audioChunks = [];
+      discardRecordedAudio = false;
       recorder.start();
       recordButton.classList.add("is-recording");
-      recordingStatus.textContent = "Grabando... pulsa de nuevo para interpretar.";
+      recordingStatus.textContent = "Grabando... suelta para previsualizar.";
+      updateRecordLabel();
     }
   } catch (error) {
+    pttRequested = false;
+    updateRecordLabel();
     recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
-    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.");
+    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.", { speak: false });
   }
 }
 
-function stopRecording() {
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    recordingStatus.textContent = "Audio capturado. Interpretando...";
+function stopRecording({ discard = false } = {}) {
+  discardRecordedAudio = discard;
+  if (mediaRecorder?.state === "recording") {
     mediaRecorder.stop();
+  } else if (!discard) {
+    recordingStatus.textContent = "No se ha capturado audio.";
   }
+  updateRecordLabel();
+}
+
+function cancelVoiceActivity() {
+  pttRequested = false;
+  pttPointerId = null;
+  stopRobotSpeech();
+  stopRecording({ discard: true });
 }
 
 async function exportEvidence() {
@@ -3748,7 +4594,7 @@ function renderActionGraphCatalog() {
   actionGraphCtx.groups.forEach((group) => {
     const wrap = document.createElement("div");
     wrap.className = "mc-cat-group";
-    const title = document.createElement("h5");
+    const title = document.createElement("h4");
     title.textContent = group.title;
     wrap.appendChild(title);
     const grid = document.createElement("div");
@@ -3886,7 +4732,12 @@ document.querySelectorAll("[data-command]").forEach((button) => {
   });
 });
 
-textCommand?.addEventListener("input", () => renderTextCommandHint());
+textCommand?.addEventListener("input", () => {
+  renderTextCommandHint();
+  if (pendingHardwareConfirmation && textCommand.value.trim() !== pendingHardwareConfirmation.commandText) {
+    resetHardwareConfirmation();
+  }
+});
 
 textCommandForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -3926,28 +4777,110 @@ saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 scenarioSelect?.addEventListener("change", () => {
   scenarioSelectTouched = true;
 });
+realModeSelect?.addEventListener("change", () => renderUiLocks(currentState));
 armRealModeButton.addEventListener("click", configureRealMode);
 acceptRealScanButton?.addEventListener("click", acceptRealScan);
 repeatRealScanButton?.addEventListener("click", repeatRealScan);
 executeCandidateButton.addEventListener("click", executeCandidate);
 actionGraphEls.execute?.addEventListener("click", executeCandidate);
 actionGraphEls.cancel?.addEventListener("click", resetCandidate);
+hardwareConfirmationConfirmButton?.addEventListener("click", () => {
+  if (!activeHardwareConfirmation()) {
+    executionStatus.textContent = "La confirmacion de hardware ya no esta activa. Previsualiza la orden de nuevo.";
+    return;
+  }
+  executeCandidate();
+});
+hardwareConfirmationCancelButton?.addEventListener("click", () => {
+  resetCandidate();
+  executionStatus.textContent = "Confirmacion de hardware cancelada. No se ha enviado ninguna orden.";
+});
 abortSafeButton.addEventListener("click", () => executeImmediateText("robot, aborta emergencia a zona segura", "Abortando a zona segura..."));
 repeatResponseButton.addEventListener("click", () => speakRobotResponse(lastRobotResponse || robotResponse.textContent, true));
-async function toggleRecording() {
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    stopRecording();
-  } else {
-    await startRecording();
+
+function beginPushToTalk(event) {
+  if (recordButton.disabled || pttRequested) {
+    return;
   }
+  pttRequested = true;
+  discardRecordedAudio = false;
+  if (event?.pointerId !== undefined) {
+    pttPointerId = event.pointerId;
+    try {
+      recordButton.setPointerCapture(event.pointerId);
+    } catch {
+      // El PTT sigue protegido por pointerup global aunque no haya captura.
+    }
+  }
+  updateRecordLabel();
+  startRecording();
 }
-recordButton.addEventListener("click", toggleRecording);
-recordButton.addEventListener("touchstart", (event) => {
+
+function endPushToTalk({ discard = false, pointerId = null } = {}) {
+  if (pointerId !== null && pttPointerId !== null && pointerId !== pttPointerId) {
+    return;
+  }
+  pttRequested = false;
+  if (pttPointerId !== null && recordButton.hasPointerCapture?.(pttPointerId)) {
+    recordButton.releasePointerCapture(pttPointerId);
+  }
+  pttPointerId = null;
+  stopRecording({ discard });
+}
+
+recordButton.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) {
+    return;
+  }
   event.preventDefault();
-  toggleRecording();
+  beginPushToTalk(event);
+});
+recordButton.addEventListener("pointerup", (event) => {
+  event.preventDefault();
+  endPushToTalk({ pointerId: event.pointerId });
+});
+recordButton.addEventListener("pointercancel", (event) => {
+  event.preventDefault();
+  endPushToTalk({ discard: true, pointerId: event.pointerId });
+});
+recordButton.addEventListener("keydown", (event) => {
+  if ((event.key !== " " && event.key !== "Enter") || event.repeat) {
+    return;
+  }
+  event.preventDefault();
+  beginPushToTalk(event);
+});
+recordButton.addEventListener("keyup", (event) => {
+  if (event.key !== " " && event.key !== "Enter") {
+    return;
+  }
+  event.preventDefault();
+  endPushToTalk();
+});
+recordButton.addEventListener("click", (event) => event.preventDefault());
+
+microphoneSelect?.addEventListener("change", () => {
+  cancelVoiceActivity();
+  releaseRecorder({ discard: true });
+  persistMicrophoneId(microphoneSelect.value);
+  microphoneStatus.textContent = microphoneSelect.value
+    ? `Entrada seleccionada: ${microphoneSelect.selectedOptions[0]?.textContent || "microfono"}.`
+    : "Se usara el microfono predeterminado del sistema.";
+});
+navigator.mediaDevices?.addEventListener?.("devicechange", refreshMicrophoneDevices);
+window.addEventListener("blur", () => {
+  if (pttRequested || mediaRecorder?.state === "recording") {
+    endPushToTalk({ discard: true });
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && (pttRequested || mediaRecorder?.state === "recording")) {
+    endPushToTalk({ discard: true });
+  }
 });
 
 updateRecordLabel();
+refreshMicrophoneDevices();
 showView("simulation");
 connectEvents();
 refreshState();

@@ -82,13 +82,21 @@ def _gpu_from_nvidia_smi(
             timeout=timeout_s,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except FileNotFoundError:
+        error = "nvidia_smi_not_found"
+    except subprocess.TimeoutExpired:
+        error = "nvidia_smi_timeout"
+    except OSError:
+        error = "nvidia_smi_unavailable"
+    else:
+        error = None
+    if error is not None:
         return {
             "available": False,
             "source": "nvidia-smi",
             "devices": [],
             "processes": [],
-            "error": str(exc),
+            "error": error,
         }
     if result.returncode != 0:
         return {
@@ -96,7 +104,7 @@ def _gpu_from_nvidia_smi(
             "source": "nvidia-smi",
             "devices": [],
             "processes": [],
-            "error": (result.stderr or result.stdout or "nvidia-smi failed").strip(),
+            "error": "nvidia_smi_failed",
         }
 
     devices = []
@@ -147,7 +155,6 @@ def _gpu_from_nvidia_smi(
             processes.append(
                 {
                     "pid": _to_int(row[0]),
-                    "name": row[1],
                     "memory_used_mib": _to_int(row[2]),
                 }
             )
@@ -215,13 +222,13 @@ def _gpu_from_nvml() -> dict[str, Any] | None:
             "devices": devices,
             "processes": processes,
         }
-    except Exception as exc:
+    except Exception:
         return {
             "available": False,
             "source": "nvml",
             "devices": [],
             "processes": [],
-            "error": str(exc),
+            "error": "nvml_unavailable",
         }
     finally:
         try:

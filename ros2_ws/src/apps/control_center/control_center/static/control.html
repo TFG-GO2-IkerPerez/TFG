@@ -185,11 +185,18 @@
 
           <div class="voice-workspace">
             <div class="microphone-zone">
-              <button id="record-button" class="record-orb" type="button" aria-label="Pulsar para grabar; pulsar de nuevo para enviar">
+              <label class="microphone-select-label" for="microphone-select">
+                Microfono
+                <select id="microphone-select" aria-describedby="microphone-status">
+                  <option value="">Predeterminado del sistema</option>
+                </select>
+              </label>
+              <p id="microphone-status" class="microphone-status" role="status">Comprobando dispositivos de entrada.</p>
+              <button id="record-button" class="record-orb" type="button" aria-label="Mantener pulsado para hablar" aria-describedby="recording-status" aria-keyshortcuts="Space Enter">
                 <span class="record-icon"></span>
-                <strong id="record-label">Pulsar para hablar</strong>
+                <strong id="record-label">Mantener para hablar</strong>
               </button>
-              <p id="recording-status">Un clic graba, otro envia. Todo se previsualiza antes de ejecutar.</p>
+              <p id="recording-status" role="status" aria-live="polite">Mantén pulsado el botón o Espacio/Enter; al soltar se previsualiza.</p>
               <label class="check-line">
                 <input id="assistant-speech-check" type="checkbox" checked>
                 <span>Reproducir respuesta del robot por altavoz</span>
@@ -204,6 +211,7 @@
               </div>
 
               <form id="text-command-form" class="command-form">
+                <label class="sr-only" for="text-command">Orden de voz o texto</label>
                 <input id="text-command" type="text" autocomplete="off" placeholder="Ejemplo: ayuda, que puedo hacer ahora o mira alrededor">
                 <button class="button primary" type="submit">Previsualizar</button>
               </form>
@@ -299,6 +307,10 @@
               <strong id="semantic-cloud-value">Offline por defecto.</strong>
             </div>
             <div>
+              <span>Presupuesto por frase</span>
+              <strong id="semantic-budget-value">Sin consumo cloud.</strong>
+            </div>
+            <div>
               <span>Contrato backends</span>
               <strong id="semantic-contract-value">rules offline.</strong>
             </div>
@@ -321,6 +333,14 @@
               <strong id="runtime-goal-value">-</strong>
             </article>
             <article>
+              <span>Action ID</span>
+              <strong id="runtime-action-id-value">-</strong>
+            </article>
+            <article>
+              <span>Command ID</span>
+              <strong id="runtime-command-id-value">-</strong>
+            </article>
+            <article>
               <span>Siguientes opciones</span>
               <div id="runtime-next-options-value" class="next-chips">-</div>
             </article>
@@ -330,6 +350,16 @@
             <div>
               <span>Reconocimiento 360</span>
               <strong id="perception-summary">Sin inventario de percepcion.</strong>
+            </div>
+            <div class="perception-readiness" id="perception-readiness" aria-label="Evidencia de readiness de percepcion">
+              <div class="perception-readiness-head">
+                <div>
+                  <span>Readiness de percepcion</span>
+                  <strong id="perception-readiness-status" data-tone="warn" aria-live="polite">No disponible</strong>
+                </div>
+                <small id="perception-readiness-updated">Sin telemetria de salud.</small>
+              </div>
+              <div id="perception-evidence-grid" class="perception-evidence-grid" role="list" aria-label="Evidencia de sensores y sincronizacion"></div>
             </div>
             <div id="perception-list" class="perception-list">
               Ejecuta "explora el laboratorio" en el escenario Descubrimiento.
@@ -392,6 +422,17 @@
             <span id="execution-status">Sin ejecucion pendiente.</span>
           </div>
 
+          <section id="hardware-confirmation" class="hardware-confirmation" aria-label="Confirmacion de hardware" aria-live="polite" hidden>
+            <div>
+              <strong>Confirmacion de hardware</strong>
+              <span id="hardware-confirmation-status">Sin confirmacion pendiente.</span>
+            </div>
+            <div class="hardware-confirmation-actions">
+              <button id="hardware-confirmation-confirm" class="button primary small" type="button">Confirmar paso</button>
+              <button id="hardware-confirmation-cancel" class="button secondary small" type="button">Cancelar</button>
+            </div>
+          </section>
+
           <section id="hri-alternatives-panel" class="hri-alternatives-panel" aria-label="Alternativas HRI sugeridas" hidden>
             <div>
               <span>Alternativas sugeridas</span>
@@ -434,7 +475,7 @@
         <div class="form-grid">
           <label>
             Interfaz red Go2
-            <input id="go2-interface" type="text" value="enp2s0">
+            <input id="go2-interface" type="text" placeholder="p. ej. eno1">
           </label>
           <label>
             Voz
@@ -451,6 +492,10 @@
           <label class="check-line">
             <input id="real-preflight-check" type="checkbox" checked>
             <span>Ejecutar preflight Ethernet/CycloneDDS</span>
+          </label>
+          <label class="check-line">
+            <input id="real-readonly-check" type="checkbox">
+            <span>Confirmo que este arranque es solo lectura y no autoriza movimiento</span>
           </label>
         </div>
 
@@ -478,7 +523,10 @@
             Las acciones sobre objetos permanecen bloqueadas hasta tener YOLO26,
             localizacion 3D, health READY, cobertura completa y revision presencial.
           </p>
-          <pre id="real-scan-output" class="output-box">Sin revision de barrido.</pre>
+          <details class="json-details">
+            <summary>Ver detalle JSON del barrido</summary>
+            <pre id="real-scan-output" class="output-box">Sin revision de barrido.</pre>
+          </details>
         </section>
 
         <section class="panel real-mode-panel">
@@ -512,7 +560,33 @@
               <span>Habilitar modo completo futuro</span>
             </label>
           </div>
-          <pre id="real-mode-output" class="output-box">Modo real todavia no armado.</pre>
+          <details class="json-details">
+            <summary>Ver detalle JSON de la fase</summary>
+            <pre id="real-mode-output" class="output-box">Fase real todavia no configurada.</pre>
+          </details>
+        </section>
+
+        <section class="panel real-operational-panel" aria-labelledby="real-operational-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="real-operational-title">Estado operacional real</h3>
+              <span>Configurar una fase prepara el perfil; no concede movimiento.</span>
+            </div>
+          </div>
+          <div class="real-operational-grid">
+            <article><span>Fase configurada</span><strong id="real-phase-status">Sin datos</strong></article>
+            <article><span>Movimiento</span><strong id="real-motion-permission">BLOQUEADO</strong></article>
+            <article><span>Telemetria gates</span><strong id="real-telemetry-status">Sin confirmar</strong></article>
+            <article><span>Bridge SDK2</span><strong id="real-bridge-status">Sin confirmar</strong></article>
+            <article><span>Command-set</span><strong id="real-command-set-status">Sin verificar</strong></article>
+            <article><span>Release evidence</span><strong id="real-release-gate-status">Sin gate valido</strong></article>
+            <article><span>Aprobacion privada</span><strong id="real-approval-status">No configurada</strong></article>
+            <article><span>Accion ROS</span><strong id="real-ros-action-status">Sin telemetria</strong></article>
+          </div>
+          <ul id="real-blocking-gates" class="real-blocking-gates" aria-live="polite">
+            <li>Esperando estado operacional.</li>
+          </ul>
+          <pre id="real-emergency-result" class="output-box" aria-live="assertive">Sin parada extrema solicitada.</pre>
         </section>
       </section>
 
@@ -584,10 +658,13 @@
               </label>
               <label>
                 Interfaz Go2
-                <input id="config-go2-interface" type="text" value="enp2s0">
+                <input id="config-go2-interface" type="text" placeholder="p. ej. eno1">
               </label>
             </div>
-            <pre id="runtime-config-output" class="output-box">Configuracion pendiente de cargar.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de configuracion</summary>
+              <pre id="runtime-config-output" class="output-box">Configuracion pendiente de cargar.</pre>
+            </details>
           </section>
           <section class="panel">
             <h3>Tests y doctors</h3>
@@ -614,11 +691,17 @@
               <article><span>Perfiles</span><strong>-</strong></article>
               <article><span>Auditoria</span><strong>-</strong></article>
             </div>
-            <pre id="contracts-output" class="output-box">Lanza simulacion o modo Go2 seguro para activar el gateway HRI y consultar contratos vivos.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de contratos</summary>
+              <pre id="contracts-output" class="output-box">Lanza simulacion o modo Go2 seguro para activar el gateway HRI y consultar contratos vivos.</pre>
+            </details>
           </section>
           <section class="panel">
             <h3>Host</h3>
-            <pre id="host-output" class="output-box">Cargando host.</pre>
+            <details class="json-details">
+              <summary>Ver JSON del host</summary>
+              <pre id="host-output" class="output-box">Cargando host.</pre>
+            </details>
           </section>
           <section class="panel">
             <div class="panel-heading">
@@ -628,18 +711,27 @@
               </div>
               <button id="refresh-resources-button" class="button secondary small" type="button">Actualizar recursos</button>
             </div>
-            <pre id="resources-output" class="output-box">Cargando recursos.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de recursos</summary>
+              <pre id="resources-output" class="output-box">Cargando recursos.</pre>
+            </details>
           </section>
           <section class="panel">
             <h3>Procesos</h3>
-            <pre id="process-output" class="output-box">Cargando procesos.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de procesos</summary>
+              <pre id="process-output" class="output-box">Cargando procesos.</pre>
+            </details>
           </section>
           <section class="panel">
             <div class="panel-heading">
               <h3>Logs</h3>
               <button id="open-logs-button" class="button secondary small" type="button">Abrir carpeta</button>
             </div>
-            <pre id="logs-output" class="output-box">Cargando logs.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de logs</summary>
+              <pre id="logs-output" class="output-box">Cargando logs.</pre>
+            </details>
           </section>
           <section class="panel">
             <div class="panel-heading">

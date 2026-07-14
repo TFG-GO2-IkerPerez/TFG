@@ -32,10 +32,6 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || fail "Comando requerido no disponible: $1"
 }
 
-cleanup_residuals() {
-  pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' 2>/dev/null || true
-}
-
 cleanup() {
   log "Limpieza final del smoke"
   curl -fsS -X POST "$api_base/stop" >"$log_dir/final_stop.json" 2>"$log_dir/final_stop.err" || true
@@ -47,7 +43,6 @@ cleanup() {
     kill "$center_pid" >/dev/null 2>&1 || true
     wait "$center_pid" >/dev/null 2>&1 || true
   fi
-  cleanup_residuals
   if [[ "$runtime_config_had_file" == "yes" ]]; then
     cp "$runtime_config_backup" "$runtime_config_file" || true
   else
@@ -119,7 +114,7 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d["mode"] in {"IDLE", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB", "HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB", "SIMULATION"}
 assert "real_mode_policies" in d["commands"]
-assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v1"
+assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v2"
 assert "status" in d["release_gate"]
 assert "summary_path" in d["release_gate"]
 assert d["go2_readiness"]["schema"] == "tfg.control_center.go2_static_readiness.v1"
@@ -191,10 +186,14 @@ micro_status="$(curl -s -o "$log_dir/real_micro_rejected.json" -w '%{http_code}'
   -d '{"mode":"HARDWARE_MICRO_LAB"}' "$api_base/real-mode")"
 [[ "$micro_status" == "409" ]] || fail "Micro sin confirmacion debia rechazar 409 y devolvio $micro_status"
 
-post_json "real-mode" '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$log_dir/real_micro_armed.json"
-micro_mode="$(json_get 'd.get("mode")' <"$log_dir/real_micro_armed.json")"
-[[ "$micro_mode" == "HARDWARE_MICRO_LAB" ]] || fail "Micro armado inesperado: $micro_mode"
-log "Modos reales OK"
+micro_armed_status="$(curl -s -o "$log_dir/real_micro_armed.json" -w '%{http_code}' \
+  -X POST -H 'Content-Type: application/json' \
+  -d '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$api_base/real-mode")"
+[[ "$micro_armed_status" == "409" ]] || \
+  fail "Micro sin gates v2 debia permanecer bloqueado y devolvio $micro_armed_status"
+grep -Eiq 'release evidence|aprobacion|bloqueado' "$log_dir/real_micro_armed.json" || \
+  fail "El rechazo del micro no explica el bloqueo fail-closed."
+log "Modos reales: perfil seguro aceptado y micro bloqueado por gates OK"
 
 post_json "evidence/export" '{"tests":[],"include_diagnostics":true}' "$log_dir/evidence.json"
 python3 - "$log_dir/evidence.json" <<'PY'

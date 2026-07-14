@@ -5,16 +5,141 @@ import json
 import os
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .supervisor import ControlCenterSupervisor, DEFAULT_PRODUCT_SCENARIO
 
 EvidenceFilePath = Annotated[str, Query(..., min_length=1)]
+
+RESOURCE_GPU_SOURCES = frozenset({"nvml", "nvidia-smi"})
+RESOURCE_GPU_WARNINGS = frozenset({"gpu_vram_high", "gpu_temperature_high"})
+RESOURCE_GPU_ERRORS = frozenset(
+    {
+        "nvml_unavailable",
+        "nvidia_smi_failed",
+        "nvidia_smi_not_found",
+        "nvidia_smi_timeout",
+        "nvidia_smi_unavailable",
+    }
+)
+
+
+def _resource_number(value: object) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _sanitize_resource_snapshot(snapshot: object) -> dict[str, Any]:
+    """Expose bounded resource telemetry, never probe output or host secrets."""
+
+    raw = snapshot if isinstance(snapshot, dict) else {}
+    raw_ram = raw.get("ram") if isinstance(raw.get("ram"), dict) else {}
+    raw_gpu = raw.get("gpu") if isinstance(raw.get("gpu"), dict) else {}
+
+    ram: dict[str, Any] = {"available": raw_ram.get("available") is True}
+    for field in ("total_mib", "available_mib", "used_mib", "used_percent"):
+        value = _resource_number(raw_ram.get(field))
+        if value is not None:
+            ram[field] = value
+    if not ram["available"]:
+        ram["error"] = "meminfo_unavailable"
+
+    devices: list[dict[str, Any]] = []
+    raw_devices = raw_gpu.get("devices")
+    if isinstance(raw_devices, list):
+        for raw_device in raw_devices:
+            if not isinstance(raw_device, dict):
+                continue
+            device: dict[str, Any] = {}
+            for field in (
+                "index",
+                "memory_total_mib",
+                "memory_used_mib",
+                "memory_free_mib",
+                "memory_used_percent",
+                "temperature_c",
+                "utilization_percent",
+            ):
+                value = _resource_number(raw_device.get(field))
+                if value is not None:
+                    device[field] = value
+            name = raw_device.get("name")
+            if (
+                isinstance(name, str)
+                and name.startswith(("NVIDIA ", "AMD ", "Intel "))
+                and not any(
+                    marker in name.lower()
+                    for marker in (
+                        "api_key",
+                        "api-key",
+                        "token",
+                        "secret",
+                        "password",
+                        "=",
+                    )
+                )
+            ):
+                device["name"] = name
+            devices.append(device)
+
+    processes: list[dict[str, Any]] = []
+    raw_processes = raw_gpu.get("processes")
+    if isinstance(raw_processes, list):
+        for raw_process in raw_processes:
+            if not isinstance(raw_process, dict):
+                continue
+            process: dict[str, Any] = {}
+            for field in ("pid", "memory_used_mib"):
+                value = _resource_number(raw_process.get(field))
+                if value is not None:
+                    process[field] = value
+            if process:
+                processes.append(process)
+
+    gpu: dict[str, Any] = {
+        "available": raw_gpu.get("available") is True,
+        "source": (
+            raw_gpu.get("source")
+            if isinstance(raw_gpu.get("source"), str)
+            and raw_gpu.get("source") in RESOURCE_GPU_SOURCES
+            else "unavailable"
+        ),
+        "devices": devices,
+        "processes": processes,
+        "warnings": (
+            sorted(
+                warning
+                for warning in raw_gpu.get("warnings", [])
+                if isinstance(warning, str) and warning in RESOURCE_GPU_WARNINGS
+            )
+            if isinstance(raw_gpu.get("warnings"), list)
+            else []
+        ),
+    }
+    if not gpu["available"]:
+        error = raw_gpu.get("error")
+        gpu["error"] = (
+            error
+            if isinstance(error, str) and error in RESOURCE_GPU_ERRORS
+            else "resource_probe_unavailable"
+        )
+
+    return {
+        "schema": "tfg.control_center.resources.v1",
+        "ram": ram,
+        "gpu": gpu,
+        "policy": {
+            "gpu_reset_allowed": False,
+            "shutdown_action": "terminate_owned_processes_only",
+            "cloud_required": False,
+        },
+    }
 
 
 class SimulationStartRequest(BaseModel):
@@ -27,10 +152,11 @@ class SimulationStartRequest(BaseModel):
 
 class RealSafeStartRequest(BaseModel):
     backend: str = "whisper"
-    interface: str = "enp2s0"
+    interface: str = ""
     visualizers: bool = True
     run_preflight: bool = True
     force_stop_existing: bool = True
+    confirm_readonly: bool = False
 
 
 class OpenToolRequest(BaseModel):
@@ -75,13 +201,40 @@ class RosbagStartRequest(BaseModel):
 def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
     resolved_supervisor = supervisor or ControlCenterSupervisor()
     app = FastAPI(title="TFG Control Center", version="0.1.0")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+
+    @app.middleware("http")
+    async def reject_cross_origin_control(request: Request, call_next: Any) -> Any:
+        """Keep browser-originated actuator/orchestrator calls on loopback."""
+
+        if request.method not in {
+            "GET",
+            "HEAD",
+            "OPTIONS",
+        } and request.url.path.startswith("/api/control/"):
+            origin = request.headers.get("origin")
+            if origin:
+                try:
+                    parsed = urlsplit(origin)
+                    trusted = parsed.scheme in {
+                        "http",
+                        "https",
+                    } and parsed.hostname in {
+                        "127.0.0.1",
+                        "::1",
+                        "localhost",
+                        "testserver",
+                    }
+                except ValueError:
+                    trusted = False
+                if not trusted:
+                    return JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "Origen web no autorizado para controlar el runtime local."
+                        },
+                    )
+        return await call_next(request)
+
     static_dir = Path(__file__).resolve().parent / "static"
     app.state.supervisor = resolved_supervisor
     app.state.static_dir = static_dir
@@ -104,16 +257,20 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
         return FileResponse(static_dir / "favicon.svg")
 
     @app.get("/api/control/health")
-    async def health() -> dict[str, Any]:
+    async def health() -> dict[str, str]:
         return {
             "status": "ok",
-            "repo_root": str(resolved_supervisor.repo_root),
-            "control_url": "http://127.0.0.1:8010/control",
+            "service": "control-center",
+            "control_path": "/control",
         }
 
     @app.get("/api/control/state")
     async def state() -> dict[str, Any]:
-        return resolved_supervisor.state()
+        payload = resolved_supervisor.state()
+        return {
+            **payload,
+            "resources": _sanitize_resource_snapshot(payload.get("resources")),
+        }
 
     @app.get("/api/control/action-context")
     async def action_context() -> dict[str, Any]:
@@ -169,6 +326,7 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
                 visualizers=payload.visualizers,
                 run_preflight=payload.run_preflight,
                 force_stop_existing=payload.force_stop_existing,
+                confirm_readonly=payload.confirm_readonly,
             )
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -178,7 +336,9 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
         return resolved_supervisor.stop_runtime()
 
     @app.post("/api/control/emergency-stop")
-    async def emergency_stop() -> dict[str, Any]:
+    def emergency_stop() -> dict[str, Any]:
+        # A sync endpoint runs in FastAPI's worker pool, so a bounded teardown
+        # cannot block the event loop or hide a second red-stop request.
         return resolved_supervisor.emergency_stop()
 
     @app.post("/api/control/open-tool")
@@ -210,7 +370,7 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
 
     @app.get("/api/control/resources")
     async def resources() -> dict[str, Any]:
-        return resolved_supervisor.resources_snapshot()
+        return _sanitize_resource_snapshot(resolved_supervisor.resources_snapshot())
 
     @app.post("/api/control/rosbag/start")
     async def start_rosbag(payload: RosbagStartRequest) -> dict[str, Any]:

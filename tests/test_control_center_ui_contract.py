@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+STATIC_ROOT = (
+    Path(__file__).resolve().parents[1]
+    / "ros2_ws/src/apps/control_center/control_center/static"
+)
+
+
+def test_voice_console_text_input_has_an_explicit_accessible_name() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+
+    assert (
+        '<label class="sr-only" for="text-command">Orden de voz o texto</label>' in html
+    )
+    assert 'id="text-command"' in html
+
+
+def test_mobile_topbar_keeps_the_emergency_control_in_view() -> None:
+    css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")
+    mobile_start = css.find("@media (max-width: 620px) {")
+    mobile_end = css.find("/* ===", mobile_start)
+    mobile_rules = css[mobile_start:mobile_end]
+
+    assert mobile_start >= 0
+    assert mobile_end > mobile_start
+    assert (
+        ".topbar {\n    position: sticky;\n    top: 0;\n    z-index: 9;" in mobile_rules
+    )
+    assert "#emergency-button" in css
+
+
+def test_real_json_details_start_collapsed_and_action_groups_do_not_skip_a_heading() -> (
+    None
+):
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert html.count('<details class="json-details">') == 8
+    assert "Ver detalle JSON del barrido" in html
+    assert "Ver detalle JSON de la fase" in html
+    assert "Ver JSON de recursos" in html
+    assert "Ver JSON de logs" in html
+    assert 'document.createElement("h4")' in js
+    assert ".mc-cat-group h4" in css
+
+
+def test_voice_console_uses_real_push_to_talk_and_persistent_microphone() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert '<label class="microphone-select-label" for="microphone-select">' in html
+    assert 'id="microphone-select"' in html
+    assert 'aria-label="Mantener pulsado para hablar"' in html
+    assert 'aria-keyshortcuts="Space Enter"' in html
+    for event_name in ("pointerdown", "pointerup", "pointercancel", "keydown", "keyup"):
+        assert f'addEventListener("{event_name}"' in js
+    assert "window.localStorage.setItem(microphoneStorageKey" in js
+    assert "deviceId: { exact: deviceId }" in js
+    assert 'addEventListener("touchstart"' not in js
+    assert "touch-action: none" in css
+
+
+def test_tts_is_abortable_and_cannot_start_during_capture_or_stop() -> None:
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert "let ttsGeneration = 0" in js
+    assert "new AbortController()" in js
+    assert "ttsAbortController.abort()" in js
+    assert "generation === ttsGeneration" in js
+    assert "function voicePlaybackAllowed()" in js
+    assert 'mediaRecorder?.state !== "recording"' in js
+    assert "voiceSafetyHold = true;\n  cancelVoiceActivity();" in js
+
+
+def test_operational_contract_exposes_gates_ids_budget_and_inventory_truth() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    for element_id in (
+        "real-release-gate-status",
+        "real-approval-status",
+        "runtime-action-id-value",
+        "runtime-command-id-value",
+        "semantic-budget-value",
+    ):
+        assert f'id="{element_id}"' in html
+    assert "per_utterance_budget" in js
+    assert "requires_real_perception_replacement" in js
+    assert "last_seen_age_s" in js
+    assert "item.confidence" in js
+    assert "approval.approval_id" in js
+
+
+def test_perception_readiness_exposes_bounded_sensor_evidence_and_stale_state() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    for element_id in (
+        "perception-readiness",
+        "perception-readiness-status",
+        "perception-readiness-updated",
+        "perception-evidence-grid",
+    ):
+        assert f'id="{element_id}"' in html
+    readiness_markup = html.split('id="perception-readiness"', 1)[1].split(
+        'id="perception-list"', 1
+    )[0]
+    assert "<pre" not in readiness_markup
+    assert 'aria-live="polite"' in html
+
+    for evidence_key in (
+        "health_monitor_available",
+        "depth_alignment_valid",
+        "depth_fresh",
+        "lidar_fresh",
+        "calibration_valid",
+        "image_scan_sync_delta_s",
+        "image_frame_id",
+        "scan_frame_id",
+    ):
+        assert evidence_key in js
+    assert "PERCEPTION_HEALTH_DEFAULT_MAX_AGE_S" in js
+    assert '"Listo"' in js
+    assert '"Degradado"' in js
+    assert '"No disponible"' in js
+    assert "renderPerceptionReadiness(" in js
+    assert "state.gateway?.body?.perception_health" in js
+    assert "renderPerceptionReadiness(perception?.health, perception)" in js
+
+    assert ".perception-evidence-grid" in css
+    assert '.perception-evidence[data-tone="degraded"]' in css
+    assert '.perception-evidence[data-tone="unavailable"]' in css
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr));" in css
+    assert "overflow-wrap: anywhere" in css
+
+
+def test_hardware_confirmation_is_explicit_and_never_uses_client_counts() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert 'id="hardware-confirmation"' in html
+    assert 'id="hardware-confirmation-confirm"' in html
+    assert 'id="hardware-confirmation-cancel"' in html
+    assert "function renderHardwareConfirmation(confirmation, commandText)" in js
+    assert "hardware_challenge_id: hardwareConfirmation.challengeId" in js
+    assert "hardware_confirm: true" in js
+    assert "pendingHardwareConfirmation.sessionId !== dialogueSessionId" in js
+    assert "La confirmacion de hardware ha caducado" in js
+    assert "confirmation_count: 1" not in js
