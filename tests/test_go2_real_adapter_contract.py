@@ -9,6 +9,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_PATH = REPO_ROOT / "config/lab/go2_real_adapter_contract.json"
 MICRO_AREA_PATH = REPO_ROOT / "config/lab/go2_lab_micro_area.yaml"
 RUNTIME_PATH = REPO_ROOT / "ros2_ws/src/core/task_manager/task_manager/runtime.py"
+ROS_COMPLETION_ADAPTER_PATH = (
+    REPO_ROOT / "ros2_ws/src/core/task_manager/task_manager/ros_physical_completion.py"
+)
 
 
 def load_contract() -> dict[str, object]:
@@ -143,6 +146,7 @@ def test_unitree_runtime_uses_gated_transport_not_direct_vendor_publishers() -> 
     contract = load_contract()
     ros2_transport = contract["command_transport"]["options"]["ros2_topic"]
     runtime_source = RUNTIME_PATH.read_text(encoding="utf-8")
+    completion_adapter_source = ROS_COMPLETION_ADAPTER_PATH.read_text(encoding="utf-8")
     assert ros2_transport["required_env"]["TFG_GO2_ALLOW_SUPERVISED_PUBLISH"] == "1"
     assert "Only /tfg/go2/high_level_command" in ros2_transport["topic_policy"]
     assert "class UnitreeRealRuntime" in runtime_source
@@ -151,4 +155,6 @@ def test_unitree_runtime_uses_gated_transport_not_direct_vendor_publishers() -> 
     assert "TFG_GO2_GATE_REPORT_PATH" in runtime_source
     assert "/tfg/go2/high_level_command" in runtime_source
     assert "rclpy" not in runtime_source
+    assert "class RosPhysicalCompletionProvider" in completion_adapter_source
+    assert "import rclpy" in completion_adapter_source
     assert "/api/sport/request" not in runtime_source

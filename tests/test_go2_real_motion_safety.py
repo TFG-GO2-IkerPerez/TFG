@@ -98,26 +98,24 @@ def test_real_move_never_emits_zero_move_under_full_profile(
 
 
 # --------------------------------------------------------------------------- #
-# 2. Dedupe de StopMove                                                       #
+# 2. Reintentos de StopMove                                                   #
 # --------------------------------------------------------------------------- #
-def test_stopmove_dedupe_collapses_burst_into_single_physical_send(
+def test_stopmove_burst_never_suppresses_a_safety_retry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clock_state = {"t": 0.0}
     runtime = _audit_runtime(monkeypatch, tmp_path, clock=lambda: clock_state["t"])
 
     sends: list[bool] = []
-    for index in range(10):  # 10 paradas en 0.9 s, ventana de dedupe 1 s.
+    for index in range(10):
         clock_state["t"] = index * 0.1
         result = runtime.trigger_emergency_stop()
         sends.append(bool(result["vendor_routing"]["physical_send"]))
 
-    assert sum(1 for sent in sends if sent) == 1
-    assert sends[0] is True
-    assert all(not sent for sent in sends[1:])
+    assert sends == [True] * 10
 
 
-def test_stopmove_dedupe_sends_again_after_window(
+def test_stopmove_remains_sendable_independent_of_time_window(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clock_state = {"t": 0.0}
@@ -125,12 +123,12 @@ def test_stopmove_dedupe_sends_again_after_window(
 
     first = runtime.trigger_emergency_stop()
     clock_state["t"] = 0.2
-    deduped = runtime.trigger_emergency_stop()
+    immediate = runtime.trigger_emergency_stop()
     clock_state["t"] = 1.5  # fuera de la ventana de 1 s.
     after = runtime.trigger_emergency_stop()
 
     assert first["vendor_routing"]["physical_send"] is True
-    assert deduped["vendor_routing"]["deduplicated"] is True
+    assert immediate["vendor_routing"]["physical_send"] is True
     assert after["vendor_routing"]["physical_send"] is True
 
 

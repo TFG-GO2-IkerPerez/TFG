@@ -68,7 +68,7 @@ class TaskManager:
             else (1 if auto_confirm else 0)
         )
         required_confirmations = (
-            int(decision.required_confirmations)
+            max(1, int(decision.required_confirmations))
             if decision.requires_confirmation
             else 0
         )

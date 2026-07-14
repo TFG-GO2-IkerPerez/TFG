@@ -1,0 +1,429 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = REPO_ROOT / "scripts" / "run_go2_lab_safe_voice.sh"
+LAB_DAY = REPO_ROOT / "scripts" / "go2_lab_day.sh"
+PROBE = REPO_ROOT / "scripts" / "probe_go2_observability.sh"
+
+
+def _launcher_env(tmp_path: Path) -> dict[str, str]:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_ip = fake_bin / "ip"
+    fake_ip.write_text(
+        "#!/usr/bin/env bash\n" '[[ "$*" != *definitely-not-a-go2-interface* ]]\n',
+        encoding="utf-8",
+    )
+    fake_ip.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["PYTHON"] = sys.executable
+    env["TFG_ROS_LAB_ENV"] = str(tmp_path / "missing-ros-lab.env")
+    env.pop("TFG_GO2_INTERFACE", None)
+    return env
+
+
+def _seal_gate_report(report: dict[str, object]) -> dict[str, object]:
+    canonical = json.dumps(
+        report, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+    report["integrity"] = {
+        "algorithm": "sha256",
+        "canonical_payload_sha256": hashlib.sha256(canonical).hexdigest(),
+    }
+    return report
+
+
+def _safe_gate_report(path: Path, *, generated_at: datetime | None = None) -> None:
+    required = [
+        "vendor_control_contract_reviewed",
+        "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
+        "supervisor_present",
+    ]
+    created_at = generated_at or datetime.now(timezone.utc)
+    report = _seal_gate_report(
+        {
+            "schema": "tfg.go2.gate-report.v2",
+            "status": "complete",
+            "complete": True,
+            "generated_at": created_at.isoformat().replace("+00:00", "Z"),
+            "canonical_target_profile": "HARDWARE_SAFE_LAB",
+            "all_required_evidence_passed": True,
+            "control_publish_remains_disabled": True,
+            "activation_effect": "none",
+            "profile": {
+                "actuating": False,
+                "required_gate_ids": required,
+            },
+            "required_results": {gate_id: "PASS" for gate_id in required},
+        }
+    )
+    path.write_text(json.dumps(report), encoding="utf-8")
+
+
+def _run_launcher(
+    tmp_path: Path, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            str(LAUNCHER),
+            "--headless",
+            "--no-preflight",
+            "--no-open-ufw",
+            "--skip-offline-release",
+            *args,
+        ],
+        cwd=REPO_ROOT,
+        env=env or _launcher_env(tmp_path),
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+
+
+def _run_telemetry_validator(
+    tmp_path: Path,
+    *,
+    ros_topics: dict[str, dict[str, object]],
+    dds_channels: dict[str, dict[str, object]],
+) -> subprocess.CompletedProcess[str]:
+    source = PROBE.read_text(encoding="utf-8")
+    validator = source.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    ros_report = tmp_path / "ros.json"
+    dds_report = tmp_path / "dds.json"
+    ros_report.write_text(json.dumps({"topics": ros_topics}), encoding="utf-8")
+    dds_report.write_text(json.dumps({"channels": dds_channels}), encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-", str(ros_report), str(dds_report)],
+        input=validator,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+
+def test_safe_voice_fails_before_start_when_interface_is_missing(
+    tmp_path: Path,
+) -> None:
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "definitely-not-a-go2-interface",
+        "--confirm-readonly",
+    )
+
+    assert result.returncode == 2
+    assert "interfaz Go2 no existe" in result.stderr
+    assert "Arrancando percepcion" not in result.stdout
+
+
+def test_safe_voice_rejects_invalid_gate_report(tmp_path: Path) -> None:
+    report = tmp_path / "invalid-report.json"
+    report.write_text("{}\n", encoding="utf-8")
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+    )
+
+    assert result.returncode != 0
+    assert "Informe de gates no apto" in result.stderr
+    assert "Arrancando percepcion" not in result.stdout
+
+
+def test_safe_voice_rejects_v1_gate_report(tmp_path: Path) -> None:
+    report = tmp_path / "legacy-report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "version": "2026.05.go2-gate-report-v1",
+                "canonical_target_profile": "HARDWARE_SAFE_LAB",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+    )
+
+    assert result.returncode != 0
+    assert "esperado 'tfg.go2.gate-report.v2'" in result.stderr
+
+
+def test_safe_voice_rejects_stale_gate_report(tmp_path: Path) -> None:
+    report = tmp_path / "stale-report.json"
+    _safe_gate_report(
+        report, generated_at=datetime.now(timezone.utc) - timedelta(seconds=61)
+    )
+    env = _launcher_env(tmp_path)
+    env["TFG_GO2_GATE_MAX_AGE_SECONDS"] = "60"
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+        env=env,
+    )
+
+    assert result.returncode != 0
+    assert "informe caducado" in result.stderr
+
+
+def test_safe_voice_rejects_gate_report_with_broken_integrity(tmp_path: Path) -> None:
+    report = tmp_path / "tampered-report.json"
+    _safe_gate_report(report)
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    payload["complete"] = False
+    report.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+    )
+
+    assert result.returncode != 0
+    assert "integrity.canonical_payload_sha256 no coincide" in result.stderr
+
+
+def test_safe_voice_requires_explicit_noninteractive_confirmation(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "safe-report.json"
+    _safe_gate_report(report)
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+    )
+
+    assert result.returncode != 0
+    assert "Falta confirmacion" in result.stderr
+    assert "Arrancando percepcion" not in result.stdout
+
+
+def test_lab_day_voice_fails_before_release_when_gate_report_is_missing(
+    tmp_path: Path,
+) -> None:
+    missing_report = tmp_path / "missing-report.json"
+    result = subprocess.run(
+        [
+            str(LAB_DAY),
+            "voice",
+            "--interface",
+            "fake0",
+            "--gate-report",
+            str(missing_report),
+            "--confirm-readonly",
+        ],
+        cwd=REPO_ROOT,
+        env=_launcher_env(tmp_path),
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Falta el gate report" in result.stderr
+    assert "Gate HRI offline" not in result.stdout
+
+
+def test_safe_voice_forces_non_actuating_local_first_environment() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    for assignment in (
+        'export TFG_GO2_REAL_MOTION_ENABLE="0"',
+        'export TFG_GO2_REAL_NAV_ENABLE="0"',
+        'export TFG_GO2_REAL_ARM_ENABLE="0"',
+        'export TFG_GO2_REAL_FULL_ENABLE="0"',
+        'export TFG_GO2_COMMAND_TRANSPORT="audit_log"',
+        'export TFG_GO2_ALLOW_SUPERVISED_PUBLISH="0"',
+        'export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"',
+        'export VOICE_GATEWAY_MONITOR_ROS_PERCEPTION="1"',
+        'export VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD="1"',
+    ):
+        assert assignment in source
+
+    assert "--require-telemetry" in source
+    assert "run_go2_command_bridge.sh" not in source
+    assert "--no-probe" not in source
+
+
+def test_safe_voice_configures_readonly_perception_outside_gate_python() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    assert source.index("configure_perception_inputs() {") < source.index(
+        "validate_gate_report() {"
+    )
+    assert source.index(
+        "configure_perception_inputs\nshow_requirements"
+    ) < source.index('validate_gate_report "$gate_report"')
+    validation_program = source.split("<<'PY'", 1)[1].split("\nPY\n", 1)[0]
+    assert "configure_perception_inputs" not in validation_program
+    assert "TFG_GO2_FRONT_VIDEO_SOURCE_TOPIC:-/frontvideostream" in source
+    assert 'export TFG_PERCEPTION_IMAGE_TOPIC="$relay_image_topic"' in source
+
+
+def test_safe_voice_dry_run_stops_before_ros_or_control(tmp_path: Path) -> None:
+    report = tmp_path / "safe-report.json"
+    _safe_gate_report(report)
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+        "--dry-run",
+    )
+
+    assert result.returncode == 0
+    assert "Dry-run HARDWARE_SAFE_LAB" in result.stdout
+    assert (
+        "No se iniciaron ROS, relay, YOLO, Docker ni publishers de control"
+        in result.stdout
+    )
+
+
+def test_safe_voice_gate_contract_exposes_v2_integrity_and_freshness() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    assert 'gate_max_age_seconds="${TFG_GO2_GATE_MAX_AGE_SECONDS:-900}"' in source
+    assert '"schema": "tfg.go2.gate-report.v2"' in source
+    assert '"complete": True' in source
+    assert 'required_results = report.get("required_results")' in source
+    assert "integrity.canonical_payload_sha256" in source
+    assert "informe caducado" in source
+
+
+def test_safe_voice_starts_canonical_video_relay_before_yolo() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    relay_start = source.index('nohup ros2 "${relay_args[@]}"')
+    relay_ready = source.index('wait_for_relay_frame "$relay_pid" 30')
+    yolo_start = source.index('"$repo_root/scripts/run_yolo26_perception.sh"')
+
+    assert relay_start < relay_ready < yolo_start
+    assert 'relay_source_topic="/frontvideostream"' in source
+    assert 'relay_image_topic="/go2/front_camera/image_raw"' in source
+    assert '--image-topic "$relay_image_topic"' in source
+    assert 'TFG_PERCEPTION_IMAGE_TOPIC="$relay_image_topic"' in source
+
+
+def test_safe_voice_gateway_uses_host_network_without_command_dependencies() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    assert 'service="voice-gateway-hw-release"' in source
+    assert 'VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: "0"' in source
+    assert 'VOICE_GATEWAY_MONITOR_ROS_PERCEPTION: "1"' in source
+    assert 'up -d --no-deps "$service"' in source
+    assert 'payload.get("ros_command_client_available") is not False' in source
+    assert "run_go2_command_bridge.sh" not in source
+
+
+def test_safe_voice_gateway_binds_host_network_http_to_loopback() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    assert "voice_gateway.app:app --host 127.0.0.1 --port 8000" in source
+    assert "voice_gateway.app:app --host 0.0.0.0 --port 8000" not in source
+
+
+def test_safe_voice_rejects_unmeasured_spatial_inputs() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+
+    assert "TFG_PERCEPTION_MEASURED_CALIBRATION_VALIDATED=1" in source
+    assert 'unconfigured_depth_topic="/tfg/perception/unconfigured/depth"' in source
+    assert (
+        'unconfigured_camera_info_topic="/tfg/perception/unconfigured/camera_info"'
+        in source
+    )
+    assert "Depth/CameraInfo/TF requieren" in source
+    assert "LaserScan solicitado sin calibracion LiDAR validada" in source
+
+
+def test_telemetry_gate_rejects_video_without_robot_state(tmp_path: Path) -> None:
+    result = _run_telemetry_validator(
+        tmp_path,
+        ros_topics={},
+        dds_channels={"front_video_dds": {"visible": True}},
+    )
+
+    assert result.returncode != 0
+    assert "sin muestras de telemetria Go2" in result.stderr
+
+
+def test_telemetry_gate_accepts_fresh_robot_state(tmp_path: Path) -> None:
+    result = _run_telemetry_validator(
+        tmp_path,
+        ros_topics={"/utlidar/robot_odom": {"messages": 1}},
+        dds_channels={},
+    )
+
+    assert result.returncode == 0
+    assert "/utlidar/robot_odom" in result.stdout
+
+
+def test_go2_desktop_voice_launchers_use_guarded_session() -> None:
+    for relative_path in (
+        "scripts/install_v2_visualizacion_desktop.sh",
+        "scripts/install_ubuntu_desktop_launchers.sh",
+    ):
+        source = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        assert "go2_lab_day.sh session" in source
+        assert "go2_lab_day.sh session --confirm-readonly" not in source
+
+
+def test_lab_day_session_honors_no_preflight_without_network_mutation() -> None:
+    source = LAB_DAY.read_text(encoding="utf-8")
+
+    assert 'if [[ "$static_preflight" == "yes" ]]; then\n      run_preflight' in source
+    assert "Preflight omitido por peticion explicita" in source
+    assert "--no-preflight --no-open-ufw" in (
+        REPO_ROOT / "scripts/install_v2_visualizacion_desktop.sh"
+    ).read_text(encoding="utf-8")
+
+
+def test_gemini_key_stays_optional_and_out_of_versioned_config() -> None:
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    launcher = LAUNCHER.read_text(encoding="utf-8")
+
+    assert "TFG_SEMANTIC_BACKEND=rules" in env_example
+    assert "\nGEMINI_API_KEY=\n" in env_example
+    assert ".env" in gitignore
+    assert 'echo "$GEMINI_API_KEY"' not in launcher
+    assert "printf '%s' \"$GEMINI_API_KEY\"" not in launcher

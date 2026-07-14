@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+import atexit
+import hashlib
 import json
 import math
 import os
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Protocol
+from uuid import uuid4
 
 from intent_parser import CommandAction, HighLevelCommand
+
+from .ros_physical_completion import (
+    GO2_BRIDGE_STATUS_TOPIC,
+    PHYSICAL_TERMINAL_STATUS_SCHEMAS,
+    PHYSICAL_COMPLETION_STATES,
+    PHYSICAL_TERMINAL_STATES,
+    RosPhysicalCompletionProvider,
+    canonical_physical_state,
+)
 
 HARDWARE_PROFILE_MODES = {
     "HARDWARE",
@@ -21,6 +34,43 @@ HARDWARE_PROFILE_MODES = {
 }
 GO2_BRIDGE_TOPIC = "/tfg/go2/high_level_command"
 GO2_BRIDGE_MSG_TYPE = "std_msgs/msg/String"
+ROS_CLI_ENV_KEYS = frozenset(
+    {
+        "AMENT_PREFIX_PATH",
+        "CMAKE_PREFIX_PATH",
+        "COLCON_CURRENT_PREFIX",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LD_LIBRARY_PATH",
+        "LOGNAME",
+        "PATH",
+        "PYTHONPATH",
+        "ROS_AUTOMATIC_DISCOVERY_RANGE",
+        "ROS_DISTRO",
+        "ROS_DOMAIN_ID",
+        "ROS_LOCALHOST_ONLY",
+        "ROS_SECURITY_ENABLE",
+        "ROS_SECURITY_ENCLAVE",
+        "ROS_SECURITY_KEYSTORE",
+        "ROS_SECURITY_STRATEGY",
+        "ROS_STATIC_PEERS",
+        "ROS_VERSION",
+        "RMW_IMPLEMENTATION",
+        "SHELL",
+        "TERM",
+        "TFG_GO2_ACTION_ALLOWLIST_PATH",
+        "TFG_GO2_AUTHORITY_KEY_ID",
+        "TFG_GO2_AUTHORITY_KEY_VERSION",
+        "TFG_GO2_AUTHORITY_PRODUCER_ID",
+        "TFG_GO2_COMMAND_SET_APPROVAL_PATH",
+        "TFG_GO2_GATE_REPORT_PATH",
+        "TFG_TARGET_MODE",
+        "USER",
+        "VIRTUAL_ENV",
+    }
+)
 REQUIRED_SUPERVISED_GATE_IDS = {
     "vendor_control_contract_reviewed",
     "physical_stop_path_validated",
@@ -28,6 +78,46 @@ REQUIRED_SUPERVISED_GATE_IDS = {
     "clear_micro_area_marked",
     "supervisor_present",
 }
+
+
+def _physical_completion_command_binding(
+    envelope: dict[str, object],
+) -> dict[str, object]:
+    try:
+        canonical = json.dumps(
+            envelope,
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("ascii")
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "Published command cannot be bound to physical completion."
+        ) from exc
+    routing = envelope.get("vendor_routing")
+    routing_payload = routing if isinstance(routing, dict) else {}
+    api_id = routing_payload.get("api_id")
+    return {
+        "command_id": str(envelope.get("command_id") or ""),
+        "api_name": str(routing_payload.get("api_name") or ""),
+        "api_id": api_id,
+        "is_stop": bool(routing_payload.get("is_stop") is True),
+        "target_profile": routing_payload.get("profile"),
+        "command_set": routing_payload.get("command_set"),
+        "envelope_sha256": hashlib.sha256(canonical).hexdigest(),
+    }
+
+
+def _ros_cli_environment() -> dict[str, str]:
+    """Return the minimum non-secret environment needed by ``ros2 topic pub``."""
+    return {
+        key: value
+        for key in ROS_CLI_ENV_KEYS
+        if (value := os.environ.get(key)) is not None
+    }
+
+
 TARGET_MODE_TO_CONTRACT_PROFILE = {
     "HARDWARE": "HARDWARE_SAFE_LAB",
     "HARDWARE_SAFE_LAB": "HARDWARE_SAFE_LAB",
@@ -73,6 +163,8 @@ GO2_NAVIGATION_ACTIONS = {
 # Umbral por debajo del cual un vector de velocidad se considera "cero" y se enruta
 # a StopMove en lugar de Move.
 GO2_ZERO_VELOCITY_EPS = 1e-3
+MAX_COMPLETION_TIMEOUT_S = 300.0
+COMPLETION_DEADLINE_GRACE_S = 5.0
 
 # Contrato del brazo D1: acciones cuyo efecto fisico es del brazo/pinza, no de la
 # base cuadrupeda. Cada una debe conservar su accion concreta y sus parametros en
@@ -198,7 +290,12 @@ _DEFAULT_ACTION_ALLOWLIST: dict[str, object] = {
 
 class IPlatformRuntime(Protocol):
     def execute_locomotion_gait(
-        self, gait: str, parameters: dict[str, object]
+        self,
+        gait: str,
+        parameters: dict[str, object],
+        *,
+        command_id: str | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]: ...
 
     def set_arm_joint_positions(
@@ -238,6 +335,17 @@ class UnitreeRealRuntime:
         odom_pose_provider: Callable[[], tuple[float, float] | None] | None = None,
         motion_safety_gate: object | None = None,
         clock: Callable[[], float] | None = None,
+        authority_signer: object | None = None,
+        command_set_approval_path: Path | None = None,
+        completion_status_provider: (
+            Callable[[str], dict[str, object] | None] | None
+        ) = None,
+        completion_authority_verifier: object | None = None,
+        completion_timeout_s: float | None = None,
+        completion_poll_interval_s: float = 0.05,
+        completion_source_ready_timeout_s: float = 2.0,
+        completion_clock: Callable[[], float] | None = None,
+        completion_sleep: Callable[[float], None] | None = None,
     ) -> None:
         raw_target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
         self.target_mode = raw_target_mode
@@ -320,9 +428,47 @@ class UnitreeRealRuntime:
         self._odom_freshness_provider = odom_freshness_provider
         self._odom_pose_provider = odom_pose_provider
         self.motion_safety_gate = motion_safety_gate
-        self.stopmove_dedupe_window_s = _env_float("TFG_GO2_STOPMOVE_DEDUPE_S", 1.0)
         self._clock = clock or time.monotonic
-        self._last_stopmove_send_monotonic: float | None = None
+        self._authority_signer = authority_signer
+        self._completion_status_provider = completion_status_provider
+        self._completion_authority_verifier = completion_authority_verifier
+        self._completion_monitor: RosPhysicalCompletionProvider | None = None
+        self.completion_timeout_s = float(
+            completion_timeout_s
+            if completion_timeout_s is not None
+            else _env_float("TFG_GO2_COMPLETION_TIMEOUT_S", 30.0)
+        )
+        self.completion_poll_interval_s = float(completion_poll_interval_s)
+        self.completion_source_ready_timeout_s = float(
+            completion_source_ready_timeout_s
+        )
+        if (
+            self.completion_timeout_s <= 0.0
+            or self.completion_timeout_s > MAX_COMPLETION_TIMEOUT_S
+        ):
+            raise ValueError("completion_timeout_s must be in (0, 300].")
+        if self.completion_poll_interval_s <= 0.0:
+            raise ValueError("completion_poll_interval_s must be positive.")
+        if self.completion_source_ready_timeout_s <= 0.0:
+            raise ValueError("completion_source_ready_timeout_s must be positive.")
+        self._completion_clock = completion_clock or time.monotonic
+        self._completion_sleep = completion_sleep or time.sleep
+        self._completion_lock = threading.RLock()
+        self._last_physical_completion: dict[str, object] = {
+            "state": None,
+            "command_id": None,
+            "history": [],
+        }
+        raw_approval_path = os.getenv("TFG_GO2_COMMAND_SET_APPROVAL_PATH", "").strip()
+        self.command_set_approval_path = (
+            Path(command_set_approval_path).expanduser().resolve()
+            if command_set_approval_path is not None
+            else (
+                Path(raw_approval_path).expanduser().resolve()
+                if raw_approval_path
+                else None
+            )
+        )
 
     @property
     def command_transport(self) -> str:
@@ -330,7 +476,12 @@ class UnitreeRealRuntime:
         return self._command_transport
 
     def execute_locomotion_gait(
-        self, gait: str, parameters: dict[str, object]
+        self,
+        gait: str,
+        parameters: dict[str, object],
+        *,
+        command_id: str | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         if not (
             self.real_motion_enabled
@@ -342,11 +493,63 @@ class UnitreeRealRuntime:
                 "para micro-movimientos o TFG_GO2_REAL_NAV_ENABLE=1 para navegacion "
                 "tras validar parada, zona fisica y contrato Unitree."
             )
+        if self.command_transport == "ros2_topic":
+            normalized = str(gait).strip().lower()
+            if normalized in GO2_STOP_LIKE_ACTIONS:
+                return self.trigger_emergency_stop(command_id=command_id)
+            if normalized in {"move_forward", "move_backward"}:
+                if "distance_m" not in parameters:
+                    raise RuntimeError(
+                        f"Gait fisico directo '{gait}' no tiene limite espacial "
+                        "verificable; usa distance_m o movimiento relativo acotado."
+                    )
+                raw_distance = float(parameters.get("distance_m", 0.0))
+                if not math.isfinite(raw_distance) or raw_distance < 0.0:
+                    raise RuntimeError(
+                        "distance_m debe ser finita y no negativa para movimiento real."
+                    )
+                signed_distance = (
+                    raw_distance if normalized == "move_forward" else -raw_distance
+                )
+                return self.execute_relative_move(
+                    signed_distance,
+                    0.0,
+                    0.0,
+                    command_id=command_id,
+                    operator_authorization=operator_authorization,
+                )
+            if normalized in {"turn_left", "turn_right"}:
+                if "degrees" not in parameters:
+                    raise RuntimeError(
+                        f"Gait fisico directo '{gait}' no tiene limite angular "
+                        "verificable; usa degrees o movimiento relativo acotado."
+                    )
+                raw_degrees = float(parameters.get("degrees", 0.0))
+                if not math.isfinite(raw_degrees) or raw_degrees < 0.0:
+                    raise RuntimeError(
+                        "degrees debe ser finito y no negativo para giro real."
+                    )
+                signed_yaw = math.radians(raw_degrees)
+                if normalized == "turn_right":
+                    signed_yaw = -signed_yaw
+                return self.execute_relative_move(
+                    0.0,
+                    0.0,
+                    signed_yaw,
+                    command_id=command_id,
+                    operator_authorization=operator_authorization,
+                )
+            raise RuntimeError(
+                f"Gait fisico directo '{gait}' no tiene limite espacial verificable; "
+                "usa movimiento relativo acotado o StopMove."
+            )
         return self._emit_command(
             category="locomotion",
             action=gait,
             target="base",
             parameters=parameters,
+            command_id=command_id,
+            operator_authorization=operator_authorization,
         )
 
     def execute_relative_move(
@@ -354,6 +557,9 @@ class UnitreeRealRuntime:
         dx_m: float,
         dy_m: float,
         dyaw_rad: float,
+        *,
+        command_id: str | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Movimiento relativo seguro (dx adelante+, dy izquierda+, dyaw ccw+).
 
@@ -413,10 +619,16 @@ class UnitreeRealRuntime:
                 "requested": {"dx_m": dx_m, "dy_m": dy_m, "dyaw_rad": dyaw_rad},
                 "clamped_to_profile_limits": clamped,
             },
+            command_id=command_id,
+            operator_authorization=operator_authorization,
         )
 
     def execute_environment_scan(
-        self, parameters: dict[str, object] | None = None
+        self,
+        parameters: dict[str, object] | None = None,
+        *,
+        command_id: str | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Escaneo 360 acotado para descubrir objetos antes de interactuar.
 
@@ -497,12 +709,17 @@ class UnitreeRealRuntime:
                 "requested": requested,
                 "profile": profile_key,
             },
+            command_id=command_id,
+            operator_authorization=operator_authorization,
         )
 
     def execute_arm_action(
         self,
         action: str,
         parameters: dict[str, object] | None = None,
+        *,
+        command_id: str | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Contrato de comando del brazo D1 real.
 
@@ -529,6 +746,8 @@ class UnitreeRealRuntime:
             action=str(action),
             target="arm",
             parameters=dict(parameters) if parameters else {},
+            command_id=command_id,
+            operator_authorization=operator_authorization,
         )
 
     def set_arm_joint_positions(self, joints: dict[str, float]) -> dict[str, object]:
@@ -540,16 +759,21 @@ class UnitreeRealRuntime:
         """
         return self.execute_arm_action("set_arm_joint_positions", {"joints": joints})
 
-    def trigger_emergency_stop(self) -> dict[str, object]:
+    def trigger_emergency_stop(
+        self, *, command_id: str | None = None
+    ) -> dict[str, object]:
         return self._emit_command(
             category="safety",
             action="stop",
             target="system",
             parameters={"zero_motion": True, "clear_queue": True},
             allow_when_not_armed=True,
+            command_id=command_id,
         )
 
-    def take_snapshot(self, camera: str = "front") -> dict[str, object]:
+    def take_snapshot(
+        self, camera: str = "front", *, command_id: str | None = None
+    ) -> dict[str, object]:
         return self._emit_command(
             category="vision",
             action="take_snapshot",
@@ -559,6 +783,7 @@ class UnitreeRealRuntime:
                 "expected_topics": ["/go2/front_camera/image_raw", "/image_raw"],
             },
             allow_when_not_armed=True,
+            command_id=command_id,
         )
 
     def execute(self, command: HighLevelCommand) -> dict[str, object]:
@@ -566,22 +791,82 @@ class UnitreeRealRuntime:
             CommandAction.STOP,
             CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE,
         }:
-            return self.trigger_emergency_stop()
+            return self.trigger_emergency_stop(command_id=command.command_id)
         if command.action == CommandAction.REPORT_STATUS:
             return self.snapshot()
         if command.action == CommandAction.TAKE_SNAPSHOT:
-            return self.take_snapshot(str(command.parameters.get("camera", "front")))
+            return self.take_snapshot(
+                str(command.parameters.get("camera", "front")),
+                command_id=command.command_id,
+            )
         if command.action == CommandAction.EXPLORE_ENVIRONMENT:
-            return self.execute_environment_scan(command.parameters)
+            return self.execute_environment_scan(
+                command.parameters,
+                command_id=command.command_id,
+                operator_authorization=command.operator_authorization,
+            )
+        if command.action in {
+            CommandAction.MOVE_FORWARD,
+            CommandAction.MOVE_BACKWARD,
+        }:
+            raw_distance = float(command.parameters.get("distance_m", 0.0))
+            if not math.isfinite(raw_distance) or raw_distance < 0.0:
+                raise RuntimeError(
+                    "distance_m debe ser finita y no negativa para movimiento real."
+                )
+            signed_distance = (
+                raw_distance
+                if command.action == CommandAction.MOVE_FORWARD
+                else -raw_distance
+            )
+            return self.execute_relative_move(
+                signed_distance,
+                0.0,
+                0.0,
+                command_id=command.command_id,
+                operator_authorization=command.operator_authorization,
+            )
+        if command.action in {CommandAction.TURN_LEFT, CommandAction.TURN_RIGHT}:
+            raw_degrees = float(command.parameters.get("degrees", 0.0))
+            if not math.isfinite(raw_degrees) or raw_degrees < 0.0:
+                raise RuntimeError(
+                    "degrees debe ser finito y no negativo para giro real."
+                )
+            signed_yaw = math.radians(raw_degrees)
+            if command.action == CommandAction.TURN_RIGHT:
+                signed_yaw = -signed_yaw
+            return self.execute_relative_move(
+                0.0,
+                0.0,
+                signed_yaw,
+                command_id=command.command_id,
+                operator_authorization=command.operator_authorization,
+            )
         if command.target.value == "arm" or command.action.value in GO2_ARM_ACTIONS:
             # Path del brazo D1: conserva la accion concreta y sus parametros en el
             # envelope (no se colapsa en set_arm_joint_positions({})). pick_marker_object
             # llega con target="task" pero es un comando de brazo, de ahi el chequeo
             # por accion ademas de por target.
             return self.execute_arm_action(
-                command.action.value, dict(command.parameters)
+                command.action.value,
+                dict(command.parameters),
+                command_id=command.command_id,
+                operator_authorization=command.operator_authorization,
             )
-        return self.execute_locomotion_gait(command.action.value, command.parameters)
+        if self.command_transport == "ros2_topic":
+            raise RuntimeError(
+                f"La accion real '{command.action.value}' requiere un adaptador de "
+                "navegacion/interaccion fisica validado; no se degrada a Move directo."
+            )
+        # audit_log conserva la evidencia de escenarios de navegacion sin publicar
+        # nada. El bloqueo anterior evita que ese descriptor pueda alcanzar el
+        # bridge fisico como un Move generico no acotado.
+        return self.execute_locomotion_gait(
+            command.action.value,
+            command.parameters,
+            command_id=command.command_id,
+            operator_authorization=command.operator_authorization,
+        )
 
     def snapshot(self) -> dict[str, object]:
         return {
@@ -592,6 +877,7 @@ class UnitreeRealRuntime:
             "command_topic": self.command_topic,
             "command_msg_type": self.command_msg_type,
             "audit_log_path": str(self.audit_log_path),
+            "physical_completion": self._physical_completion_snapshot(),
             "supervised_publish_gate": self._supervised_publish_gate_status(),
             "real_motion_enabled": self.real_motion_enabled,
             "real_micro_motion_enabled": self.real_motion_enabled,
@@ -611,7 +897,7 @@ class UnitreeRealRuntime:
                 ),
                 "allowlist_path": str(self.action_allowlist_path),
                 "stop_routing": "stop/emergency/move~0 -> StopMove (nunca Move(0,0,0))",
-                "stopmove_dedupe_window_s": self.stopmove_dedupe_window_s,
+                "stopmove_retries_suppressed": False,
                 "require_fresh_odom": self.require_fresh_odom,
                 "odom_max_age_s": self.odom_max_age_s,
                 "command_set_verify_on_robot": bool(
@@ -623,6 +909,11 @@ class UnitreeRealRuntime:
                 ),
                 "live_gate_required_for_physical_motion": True,
                 "live_gate": self._live_motion_gate_status(),
+                "command_set_approval_required_for_physical_move": True,
+                "command_set_approval_path_configured": (
+                    self.command_set_approval_path is not None
+                ),
+                "authority_required_for_physical_move": True,
             },
         }
 
@@ -634,6 +925,8 @@ class UnitreeRealRuntime:
         target: str,
         parameters: dict[str, object],
         allow_when_not_armed: bool = False,
+        command_id: str | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         if not allow_when_not_armed and not self._any_real_control_enabled():
             raise RuntimeError(
@@ -654,6 +947,7 @@ class UnitreeRealRuntime:
         record = {
             "schema": "tfg.go2.real_command.v1",
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "command_id": command_id or f"runtime-{uuid4().hex}",
             "mode": "hardware",
             "category": category,
             "action": action,
@@ -671,15 +965,9 @@ class UnitreeRealRuntime:
         }
         if vendor_routing is not None:
             record["vendor_routing"] = vendor_routing
+        if operator_authorization is not None:
+            record["operator_authorization"] = dict(operator_authorization)
         self._append_audit_record(record)
-
-        # Un StopMove ya enviado fisicamente hace < ventana de dedupe no se reenvia
-        # (evita saturar el DataChannel WebRTC con 10 stops/s). Sigue auditado.
-        suppress_physical_send = bool(
-            vendor_routing is not None
-            and vendor_routing.get("is_stop")
-            and vendor_routing.get("deduplicated")
-        )
 
         if self.command_transport == "audit_log":
             return {
@@ -693,28 +981,339 @@ class UnitreeRealRuntime:
                 ),
             }
         if self.command_transport == "ros2_topic":
-            if suppress_physical_send:
+            is_immediate_stop = bool(
+                category == "safety"
+                or (
+                    isinstance(vendor_routing, dict)
+                    and vendor_routing.get("is_stop") is True
+                )
+            )
+            published_record = self._prepare_ros2_record(record)
+            completion_provider = None
+            completion_baseline = None
+            if not is_immediate_stop:
+                try:
+                    completion_provider = self._require_completion_status_provider()
+                except RuntimeError:
+                    self._record_completion_failure(
+                        str(record["command_id"]),
+                        "status_source_authentication_unavailable",
+                    )
+                    raise
+                completion_baseline = self._begin_completion_observation(
+                    str(record["command_id"]), completion_provider
+                )
+            self._publish_prepared_ros2_string(published_record)
+            if is_immediate_stop:
+                self._record_physical_completion(
+                    command_id=str(record["command_id"]),
+                    state="dispatching",
+                    evidence={
+                        "schema": "tfg.go2.runtime_completion.v1",
+                        "command_id": record["command_id"],
+                        "state": "dispatching",
+                        "reason": "priority_stop_published_without_blocking_wait",
+                    },
+                )
                 return {
-                    **record,
-                    "adapter_hint": "go2_stopmove_deduplicated",
+                    **published_record,
+                    "adapter_hint": "go2_ros2_string_command_published",
                     "adapter_command_accepted": True,
                     "hardware_command_sent": False,
-                    "reason": (
-                        "StopMove deduplicado: ya se publico una parada hace menos "
-                        f"de {self.stopmove_dedupe_window_s:g} s; el robot ya esta "
-                        "frenando."
+                    "ros_command_published": True,
+                    "hardware_command_state": "dispatching",
+                    "hardware_command_reason": (
+                        "priority_stop_published_without_blocking_wait"
                     ),
+                    "hardware_completion_wait_bypassed": True,
                 }
-            self._publish_ros2_string(record)
+            assert completion_provider is not None
+            terminal, history = self._wait_for_physical_completion(
+                str(record["command_id"]),
+                completion_provider,
+                baseline_fingerprint=completion_baseline,
+                timeout_s=self._completion_timeout_for_record(record),
+                expected_command_binding=_physical_completion_command_binding(
+                    published_record
+                ),
+            )
             return {
-                **record,
+                **published_record,
                 "adapter_hint": "go2_ros2_string_command_published",
                 "adapter_command_accepted": True,
                 "hardware_command_sent": True,
+                "ros_command_published": True,
+                "hardware_command_state": "completed",
+                "hardware_command_reason": "correlated_physical_completion",
+                "hardware_completion_evidence": terminal,
+                "hardware_command_history": history,
             }
         raise RuntimeError(
             "TFG_GO2_COMMAND_TRANSPORT no soportado. Usa audit_log o ros2_topic."
         )
+
+    def _require_completion_status_provider(
+        self,
+    ) -> Callable[[str], dict[str, object] | None]:
+        if self._completion_status_provider is not None:
+            if self._completion_authority_verifier is None:
+                raise RuntimeError(
+                    "Physical command blocked before ROS publication: injected "
+                    "completion source has no authority verifier."
+                )
+            return self._completion_status_provider
+        if self._completion_monitor is None:
+            self._completion_monitor = RosPhysicalCompletionProvider()
+            atexit.register(self._completion_monitor.close)
+        if not self._completion_monitor.wait_ready(
+            self.completion_source_ready_timeout_s
+        ):
+            reason = self._completion_monitor.error or "status source readiness timeout"
+            raise RuntimeError(
+                "Physical command blocked before ROS publication: " f"{reason}."
+            )
+        return self._completion_monitor.command_snapshot
+
+    def _begin_completion_observation(
+        self,
+        command_id: str,
+        provider: Callable[[str], dict[str, object] | None],
+    ) -> str | None:
+        try:
+            if (
+                self._completion_status_provider is None
+                and self._completion_monitor is not None
+            ):
+                baseline = self._completion_monitor.reset_command(command_id)
+            else:
+                baseline = provider(command_id)
+        except Exception as exc:
+            self._record_completion_failure(command_id, "status_source_error")
+            raise RuntimeError(
+                "Physical command blocked before ROS publication because its "
+                f"completion source failed for command_id={command_id}: {exc}"
+            ) from exc
+        if baseline is None:
+            return None
+        return json.dumps(baseline, sort_keys=True, separators=(",", ":"), default=str)
+
+    def _wait_for_physical_completion(
+        self,
+        command_id: str,
+        provider: Callable[[str], dict[str, object] | None],
+        *,
+        baseline_fingerprint: str | None = None,
+        timeout_s: float | None = None,
+        expected_command_binding: dict[str, object] | None = None,
+    ) -> tuple[dict[str, object], list[dict[str, object]]]:
+        effective_timeout_s = (
+            self.completion_timeout_s if timeout_s is None else float(timeout_s)
+        )
+        if not 0.0 < effective_timeout_s <= MAX_COMPLETION_TIMEOUT_S:
+            raise ValueError("completion timeout must be in (0, 300].")
+        deadline = self._completion_clock() + effective_timeout_s
+        history: list[dict[str, object]] = []
+        previous_fingerprint = baseline_fingerprint
+        while True:
+            try:
+                payload = provider(command_id)
+            except Exception as exc:
+                self._record_completion_failure(
+                    command_id, "status_source_error", history=history
+                )
+                raise RuntimeError(
+                    "Physical command failed closed because its completion source "
+                    f"raised for command_id={command_id}: {exc}"
+                ) from exc
+            if payload is not None:
+                correlated_id = str(payload.get("command_id") or "").strip()
+                state = canonical_physical_state(payload)
+                if (
+                    state in PHYSICAL_TERMINAL_STATES
+                    and self._completion_status_provider is not None
+                ):
+                    verifier = self._completion_authority_verifier
+                    try:
+                        identity = (
+                            verifier.verify(payload) if verifier is not None else None
+                        )
+                    except Exception:
+                        identity = None
+                    if (
+                        not isinstance(identity, dict)
+                        or identity.get("command_id") != correlated_id
+                        or identity.get("state") != str(payload.get("state") or "")
+                    ):
+                        state = None
+                if state in PHYSICAL_TERMINAL_STATES and (
+                    payload.get("schema") not in PHYSICAL_TERMINAL_STATUS_SCHEMAS
+                    or not isinstance(payload.get("authority"), dict)
+                    or payload.get("is_stop") is not False
+                ):
+                    state = None
+                if correlated_id == command_id and state is not None:
+                    if (
+                        state in PHYSICAL_TERMINAL_STATES
+                        and expected_command_binding is not None
+                    ):
+                        terminal_evidence = payload.get("evidence")
+                        command_binding = (
+                            terminal_evidence.get("command_binding")
+                            if isinstance(terminal_evidence, dict)
+                            else None
+                        )
+                        if command_binding != expected_command_binding:
+                            self._record_completion_failure(
+                                command_id,
+                                "terminal_command_binding_mismatch",
+                                history=history,
+                            )
+                            raise RuntimeError(
+                                "Physical command completion binding mismatch: "
+                                f"command_id={command_id}."
+                            )
+                    fingerprint = json.dumps(
+                        payload, sort_keys=True, separators=(",", ":"), default=str
+                    )
+                    if fingerprint != previous_fingerprint:
+                        event = {
+                            "state": state,
+                            "source_schema": payload.get("schema"),
+                            "evidence": dict(payload),
+                        }
+                        history.append(event)
+                        previous_fingerprint = fingerprint
+                        self._record_physical_completion(
+                            command_id=command_id,
+                            state=state,
+                            evidence=payload,
+                            history=history,
+                        )
+                        if state == "completed":
+                            return dict(payload), list(history)
+                        if state in {"failed", "canceled"}:
+                            terminal_evidence = payload.get("evidence")
+                            reason = str(
+                                payload.get("error")
+                                or payload.get("message")
+                                or payload.get("reason")
+                                or (
+                                    terminal_evidence.get("error")
+                                    if isinstance(terminal_evidence, dict)
+                                    else None
+                                )
+                                or (
+                                    terminal_evidence.get("reason")
+                                    if isinstance(terminal_evidence, dict)
+                                    else None
+                                )
+                                or state
+                            )
+                            raise RuntimeError(
+                                "Physical command did not complete: "
+                                f"command_id={command_id} state={state} reason={reason}"
+                            )
+            remaining = deadline - self._completion_clock()
+            if remaining <= 0.0:
+                self._record_completion_failure(
+                    command_id, "completion_timeout", history=history
+                )
+                raise RuntimeError(
+                    "Physical command completion timed out and failed closed: "
+                    f"command_id={command_id} timeout_s={effective_timeout_s:g}"
+                )
+            self._completion_sleep(min(self.completion_poll_interval_s, remaining))
+
+    def _completion_timeout_for_record(self, record: dict[str, object]) -> float:
+        """Give bounded physical envelopes enough time to finish, with a hard cap."""
+
+        parameters = record.get("parameters")
+        if not isinstance(parameters, dict) or parameters.get("bounded") is not True:
+            return self.completion_timeout_s
+
+        duration_s: float | None = None
+        raw_total = parameters.get("total_duration_s_max")
+        if isinstance(raw_total, (int, float)) and not isinstance(raw_total, bool):
+            if math.isfinite(float(raw_total)) and float(raw_total) >= 0.0:
+                duration_s = float(raw_total)
+        if duration_s is None:
+            durations: list[float] = []
+            for distance_key, speed_key in (
+                ("dx_m", "vx"),
+                ("dy_m", "vy"),
+                ("dyaw_rad", "vyaw"),
+            ):
+                distance = parameters.get(distance_key)
+                speed = parameters.get(speed_key)
+                if not all(
+                    isinstance(value, (int, float)) and not isinstance(value, bool)
+                    for value in (distance, speed)
+                ):
+                    continue
+                distance_value = abs(float(distance))
+                speed_value = abs(float(speed))
+                if not math.isfinite(distance_value) or not math.isfinite(speed_value):
+                    continue
+                if distance_value > 0.0 and speed_value > GO2_ZERO_VELOCITY_EPS:
+                    durations.append(distance_value / speed_value)
+            if durations:
+                duration_s = max(durations)
+        if duration_s is None:
+            return self.completion_timeout_s
+        return min(
+            MAX_COMPLETION_TIMEOUT_S,
+            max(self.completion_timeout_s, duration_s + COMPLETION_DEADLINE_GRACE_S),
+        )
+
+    def _record_completion_failure(
+        self,
+        command_id: str,
+        reason: str,
+        *,
+        history: list[dict[str, object]] | None = None,
+    ) -> None:
+        self._record_physical_completion(
+            command_id=command_id,
+            state="failed",
+            evidence={
+                "schema": "tfg.go2.runtime_completion.v1",
+                "command_id": command_id,
+                "state": "failed",
+                "reason": reason,
+            },
+            history=history,
+        )
+
+    def _record_physical_completion(
+        self,
+        *,
+        command_id: str,
+        state: str,
+        evidence: dict[str, object],
+        history: list[dict[str, object]] | None = None,
+    ) -> None:
+        with self._completion_lock:
+            self._last_physical_completion = {
+                "command_id": command_id,
+                "state": state,
+                "history": list(history or []),
+                "evidence": dict(evidence),
+            }
+
+    def _physical_completion_snapshot(self) -> dict[str, object]:
+        with self._completion_lock:
+            latest = dict(self._last_physical_completion)
+            latest["history"] = list(self._last_physical_completion.get("history", []))
+        return {
+            "required_for_ros2_non_stop": True,
+            "correlation": "exact_command_id_and_signed_envelope_sha256",
+            "states": list(PHYSICAL_COMPLETION_STATES),
+            "terminal_states": sorted(PHYSICAL_TERMINAL_STATES),
+            "timeout_seconds": self.completion_timeout_s,
+            "status_topics": [GO2_BRIDGE_STATUS_TOPIC],
+            "stop_wait_policy": "publish_immediately_without_blocking_wait",
+            "latest": latest,
+        }
 
     def _resolve_vendor_routing(
         self,
@@ -801,9 +1400,8 @@ class UnitreeRealRuntime:
         }
 
         if is_stop:
-            physical_send = self._stopmove_dedupe_decision()
-            routing["physical_send"] = physical_send
-            routing["deduplicated"] = not physical_send
+            routing["physical_send"] = True
+            routing["deduplicated"] = False
             routing["rationale"] = "Parada enrutada a StopMove (nunca Move(0,0,0))."
             return routing
 
@@ -877,26 +1475,110 @@ class UnitreeRealRuntime:
                 f"({age:.3f}s > {self.odom_max_age_s:.3f}s). Solo se permite StopMove."
             )
 
-    def _stopmove_dedupe_decision(self) -> bool:
-        """Decide si esta parada se envia fisicamente o se deduplica.
-
-        Devuelve True si debe enviarse (primera parada o fuera de la ventana),
-        False si se deduplica. Actualiza la marca temporal solo cuando se envia.
-        """
-        now = self._clock()
-        last = self._last_stopmove_send_monotonic
-        if last is None or (now - last) >= self.stopmove_dedupe_window_s:
-            self._last_stopmove_send_monotonic = now
-            return True
-        return False
-
     def _append_audit_record(self, record: dict[str, object]) -> None:
         self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
         with self.audit_log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True))
             handle.write("\n")
 
-    def _publish_ros2_string(self, record: dict[str, object]) -> None:
+    def _require_command_set_approval(self) -> dict[str, object]:
+        path = self.command_set_approval_path
+        if path is None:
+            raise RuntimeError(
+                "Move fisico bloqueado: falta TFG_GO2_COMMAND_SET_APPROVAL_PATH."
+            )
+        command_set = self.action_allowlist.get("command_set")
+        if not isinstance(command_set, dict):
+            raise RuntimeError("Move fisico bloqueado: command_set invalido.")
+        api_ids = command_set.get("api_ids")
+        if not isinstance(api_ids, dict):
+            raise RuntimeError(
+                "Move fisico bloqueado: api_ids de command_set invalidos."
+            )
+        try:
+            from go2_bridge.authority import validate_command_set_approval
+            from go2_bridge.command_bridge import ACTUATING_TARGET_PROFILES
+
+            expected_profile = ACTUATING_TARGET_PROFILES.get(self.target_mode)
+            if expected_profile is None:
+                raise RuntimeError(
+                    "Move fisico bloqueado: TFG_TARGET_MODE no tiene un perfil "
+                    "actuante de aprobacion."
+                )
+
+            return validate_command_set_approval(
+                path,
+                allowlist_path=self.action_allowlist_path,
+                expected_command_set=str(command_set.get("id") or ""),
+                expected_api_ids={
+                    GO2_STOP_API_NAME: int(api_ids[GO2_STOP_API_NAME]),
+                    GO2_MOVE_API_NAME: int(api_ids[GO2_MOVE_API_NAME]),
+                },
+                expected_profile=expected_profile,
+            )
+        except (ImportError, KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"Move fisico bloqueado por aprobacion de command-set: {exc}"
+            ) from exc
+
+    def _sign_physical_envelope(self, record: dict[str, object]) -> dict[str, object]:
+        unsigned = dict(record)
+        unsigned.setdefault("command_id", f"runtime-{uuid4().hex}")
+        signer = self._authority_signer
+        if signer is None:
+            try:
+                from go2_bridge.authority import (
+                    EnvelopeAuthoritySigner,
+                    load_authority_key_from_env,
+                    load_authority_producer_id,
+                )
+
+                key = load_authority_key_from_env(required=True)
+                producer_id = load_authority_producer_id(required=True)
+                assert key is not None
+                assert producer_id is not None
+                signer = EnvelopeAuthoritySigner(key, producer_id=producer_id)
+                self._authority_signer = signer
+            except (ImportError, ValueError) as exc:
+                raise RuntimeError(
+                    f"Move fisico bloqueado: autoridad HMAC no disponible: {exc}"
+                ) from exc
+        sign = getattr(signer, "sign", None)
+        if not callable(sign):
+            raise RuntimeError("Move fisico bloqueado: signer HMAC invalido.")
+        try:
+            signed = sign(unsigned)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"Move fisico bloqueado: no se pudo firmar la autoridad HMAC: {exc}"
+            ) from exc
+        if not isinstance(signed, dict):
+            raise RuntimeError(
+                "Move fisico bloqueado: signer HMAC devolvio dato invalido."
+            )
+        return signed
+
+    def _attach_command_set_approval(
+        self, record: dict[str, object]
+    ) -> dict[str, object]:
+        routing = record.get("vendor_routing")
+        if (
+            not isinstance(routing, dict)
+            or routing.get("api_name") != GO2_MOVE_API_NAME
+        ):
+            return record
+        authorized = dict(record)
+        authorized_routing = dict(routing)
+        authorized_routing["command_set_approval"] = (
+            self._require_command_set_approval()
+        )
+        # Derived from an approval bound to the exact allowlist bytes. Editing
+        # verify_on_robot in the YAML invalidates the approval SHA-256.
+        authorized_routing["verify_on_robot"] = False
+        authorized["vendor_routing"] = authorized_routing
+        return authorized
+
+    def _prepare_ros2_record(self, record: dict[str, object]) -> dict[str, object]:
         self._require_supervised_publish_gate(record)
         self._require_live_motion_gate(record)
         if self.command_msg_type != GO2_BRIDGE_MSG_TYPE:
@@ -905,7 +1587,31 @@ class UnitreeRealRuntime:
                 "UnitreeRealRuntime. Un bridge Unitree especifico debe consumir "
                 "ese JSON o definir otro runtime concreto."
             )
-        payload = json.dumps(record, ensure_ascii=False, sort_keys=True)
+        routing = record.get("vendor_routing")
+        is_stop = isinstance(routing, dict) and routing.get("is_stop") is True
+        if (
+            not is_stop
+            and isinstance(routing, dict)
+            and routing.get("api_name") == GO2_MOVE_API_NAME
+        ):
+            if not isinstance(record.get("operator_authorization"), dict):
+                raise RuntimeError(
+                    "Movimiento fisico bloqueado: falta autorizacion humana firmada."
+                )
+        approved_record = (
+            record if is_stop else self._attach_command_set_approval(record)
+        )
+        published_record = (
+            approved_record
+            if is_stop
+            else self._sign_physical_envelope(approved_record)
+        )
+        return published_record
+
+    def _publish_prepared_ros2_string(
+        self, published_record: dict[str, object]
+    ) -> None:
+        payload = json.dumps(published_record, ensure_ascii=False, sort_keys=True)
         subprocess.run(
             [
                 "ros2",
@@ -918,7 +1624,13 @@ class UnitreeRealRuntime:
             ],
             check=True,
             timeout=_env_float("TFG_GO2_COMMAND_TIMEOUT_SECONDS", 5.0),
+            env=_ros_cli_environment(),
         )
+
+    def _publish_ros2_string(self, record: dict[str, object]) -> dict[str, object]:
+        published_record = self._prepare_ros2_record(record)
+        self._publish_prepared_ros2_string(published_record)
+        return published_record
 
     def _live_motion_gate_status(self) -> dict[str, object]:
         gate = self.motion_safety_gate
@@ -1058,76 +1770,29 @@ class UnitreeRealRuntime:
                 "reason": "Falta TFG_GO2_GATE_REPORT_PATH con informe presencial existente.",
                 "report_path": str(self.gate_report_path or ""),
             }
-        try:
-            report = json.loads(self.gate_report_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            return {
-                "allowed": False,
-                "required": True,
-                "reason": f"No se pudo leer el informe presencial: {exc}.",
-                "report_path": str(self.gate_report_path),
-            }
         expected_profile = self._contract_target_profile()
-        report_profile = str(report.get("canonical_target_profile") or "").strip()
-        if report_profile != expected_profile:
+        max_report_age_s = _env_float("TFG_GO2_GATE_REPORT_MAX_AGE_S", 900.0)
+        try:
+            from go2_bridge.command_bridge import validate_gate_report
+
+            report = validate_gate_report(
+                self.gate_report_path,
+                target_mode=expected_profile,
+                max_age_s=max_report_age_s,
+            )
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
             return {
                 "allowed": False,
                 "required": True,
-                "reason": (
-                    "El perfil del informe presencial no coincide con el runtime: "
-                    f"{report_profile or 'ausente'} != {expected_profile}."
-                ),
+                "reason": f"Informe presencial v2 rechazado: {exc}.",
                 "report_path": str(self.gate_report_path),
             }
         generated_at = _parse_datetime(report.get("generated_at"))
         now = datetime.now(timezone.utc)
-        max_report_age_s = _env_float("TFG_GO2_GATE_REPORT_MAX_AGE_S", 900.0)
         report_age_s = (
             (now - generated_at).total_seconds() if generated_at is not None else None
         )
-        if (
-            report_age_s is None
-            or report_age_s < -5.0
-            or report_age_s > max_report_age_s
-        ):
-            return {
-                "allowed": False,
-                "required": True,
-                "reason": (
-                    "El informe presencial esta caducado o no tiene fecha valida; "
-                    "genera evidencia nueva antes de publicar movimiento."
-                ),
-                "report_path": str(self.gate_report_path),
-                "report_age_s": report_age_s,
-                "max_report_age_s": max_report_age_s,
-            }
-        if (
-            report.get("version") != "2026.05.go2-gate-report-v1"
-            or report.get("activation_effect") != "none"
-            or report.get("control_publish_remains_disabled") is not True
-        ):
-            return {
-                "allowed": False,
-                "required": True,
-                "reason": "El informe presencial no cumple el contrato append-only esperado.",
-                "report_path": str(self.gate_report_path),
-            }
-        gates = {
-            str(item.get("id")): str(item.get("status"))
-            for item in report.get("gates", [])
-            if isinstance(item, dict)
-        }
         required_gate_ids = self._contract_required_gate_ids(expected_profile)
-        missing = sorted(
-            gate_id for gate_id in required_gate_ids if gates.get(gate_id) != "PASS"
-        )
-        if report.get("all_required_evidence_passed") is not True or missing:
-            return {
-                "allowed": False,
-                "required": True,
-                "reason": f"Gates presenciales incompletos: {missing}.",
-                "report_path": str(self.gate_report_path),
-            }
         return {
             "allowed": True,
             "required": True,

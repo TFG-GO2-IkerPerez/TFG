@@ -152,6 +152,15 @@ def build_outcome_message(command: HighLevelCommand, outcome: CommandOutcome) ->
         )
 
     if outcome.executed:
+        execution = outcome.execution if isinstance(outcome.execution, dict) else {}
+        if (
+            execution.get("mode") == "hardware"
+            and execution.get("transport") == "ros2_topic"
+        ):
+            return (
+                "Orden validada y enviada al bridge fisico. El movimiento aun no "
+                "se considera completado; confirma su estado en la telemetria ROS."
+            )
         canonical = EXECUTED_ACTION_MESSAGES.get(command.action)
         if canonical is None:
             return (

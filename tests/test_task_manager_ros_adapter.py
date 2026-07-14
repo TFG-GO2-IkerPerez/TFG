@@ -89,6 +89,40 @@ def test_build_outcome_message_covers_confirmation_and_execution() -> None:
     assert "pinza" in EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN].lower()
 
 
+def test_build_outcome_message_never_claims_physical_completion_on_dispatch() -> None:
+    command = HighLevelCommand(
+        raw_text="avanza diez centimetros",
+        normalized_text="avanza diez centimetros",
+        action=CommandAction.MOVE_FORWARD,
+        target=CommandTarget.BASE,
+        parameters={"distance_m": 0.1},
+        confidence=0.95,
+        source="test",
+    )
+    outcome = CommandOutcome(
+        accepted=True,
+        executed=True,
+        requires_confirmation=False,
+        state_before="executing",
+        state_after="idle",
+        safety=SafetyDecision(allowed=True),
+        execution={
+            "mode": "hardware",
+            "transport": "ros2_topic",
+            "command_id": "dispatch-message-1",
+            "hardware_command_sent": False,
+            "ros_command_published": True,
+            "hardware_command_state": "ros_published_unconfirmed",
+            "hardware_command_reason": "ros_published_unconfirmed",
+        },
+    )
+
+    message = build_outcome_message(command, outcome)
+
+    assert "enviada al bridge fisico" in message
+    assert "no se considera completado" in message
+
+
 def test_build_outcome_message_varies_confirmation_across_utterances() -> None:
     # Variacion natural: distintas formas de pedir lo mismo no dan siempre la
     # misma frase de confirmacion.

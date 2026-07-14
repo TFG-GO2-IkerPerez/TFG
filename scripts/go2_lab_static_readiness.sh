@@ -3,6 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 contract_path="$repo_root/config/lab/go2_real_adapter_contract.json"
+physical_completion_calibration="${TFG_GO2_PHYSICAL_COMPLETION_CALIBRATION_PATH:-}"
+physical_completion_evidence_manifest="${TFG_GO2_PHYSICAL_COMPLETION_EVIDENCE_MANIFEST_PATH:-}"
 
 go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
 if [[ -f "$go2_lab_env" ]]; then
@@ -13,11 +15,14 @@ fi
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 timeout_seconds="${TFG_GO2_STATIC_TIMEOUT:-6}"
 domain_id="${ROS_DOMAIN_ID:-0}"
-run_preflight="yes"
-open_ufw="yes"
+run_preflight="no"
+open_ufw="no"
 run_probe="yes"
 run_ping="yes"
 require_pass="no"
+bridge_preflight="no"
+gate_report="${TFG_GO2_GATE_REPORT_PATH:-}"
+target_mode="${TFG_TARGET_MODE:-}"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -33,15 +38,28 @@ Opciones:
   --interface IFACE      Interfaz Ethernet conectada al Go2. Default: $interface
   --timeout SEGUNDOS     Timeout corto para consultas ROS2. Default: $timeout_seconds
   --domain ID            ROS_DOMAIN_ID del Go2. Default: $domain_id
-  --no-preflight         No configura IP/UFW/DDS; solo audita el entorno actual.
-  --no-open-ufw          No solicita reglas UFW multicast/unicast.
+  --configure            Configura IP/DDS mediante preflight antes de auditar.
+  --open-ufw             Con --configure, solicita reglas UFW de laboratorio.
+  --no-preflight         Alias compatible del modo audit-only por defecto.
+  --no-open-ufw          No solicita reglas UFW multicast/unicast (default).
   --no-ping              No comprueba IPs conocidas del Go2.
   --no-probe             No ejecuta probe_go2_observability.sh.
   --require-pass         Devuelve error si el resultado contiene WARN.
+  --bridge-preflight     Solo valida configuracion SDK2 local; no carga ROS ni abre red.
+  --gate-report PATH     Informe v2 para --bridge-preflight.
+  --target-mode PROFILE  MICRO, MAPPED o FULL para --bridge-preflight.
+  --physical-completion-calibration PATH
+                        Calibracion privada firmada de odometria/completion para
+                        SDK2 no-StopMove; tambien TFG_GO2_PHYSICAL_COMPLETION_CALIBRATION_PATH.
+  --physical-completion-evidence-manifest PATH
+                        Manifiesto privado que rehashea la evidencia fisica; tambien
+                        TFG_GO2_PHYSICAL_COMPLETION_EVIDENCE_MANIFEST_PATH.
 
 Garantia:
-  Este script es SOLO LECTURA respecto al robot. No publica /cmd_vel, no llama
-  a servicios de movimiento y no toca CPU/memoria interna del Go2.
+  Por defecto es audit-only y no modifica la red del host. --configure habilita
+  el preflight de red de forma explicita. Nunca publica movimiento ni toca el Go2.
+  --bridge-preflight solo lee y verifica archivos locales antes de delegar al
+  preflight SDK2; no carga ROS, no inicializa SDK2 ni abre red.
 EOF
 }
 
@@ -58,6 +76,14 @@ while [[ $# -gt 0 ]]; do
     --domain)
       domain_id="${2:?Falta dominio}"
       shift 2
+      ;;
+    --configure)
+      run_preflight="yes"
+      shift
+      ;;
+    --open-ufw)
+      open_ufw="yes"
+      shift
       ;;
     --no-preflight)
       run_preflight="no"
@@ -79,6 +105,26 @@ while [[ $# -gt 0 ]]; do
       require_pass="yes"
       shift
       ;;
+    --bridge-preflight)
+      bridge_preflight="yes"
+      shift
+      ;;
+    --gate-report)
+      gate_report="${2:?Falta gate report}"
+      shift 2
+      ;;
+    --target-mode)
+      target_mode="${2:?Falta perfil actuante}"
+      shift 2
+      ;;
+    --physical-completion-calibration)
+      physical_completion_calibration="${2:?Falta calibracion de completion fisica}"
+      shift 2
+      ;;
+    --physical-completion-evidence-manifest)
+      physical_completion_evidence_manifest="${2:?Falta manifiesto de evidencia fisica}"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -91,7 +137,90 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-timestamp="$(date '+%Y%m%d-%H%M%S')"
+if [[ "$open_ufw" == "yes" && "$run_preflight" != "yes" ]]; then
+  echo "[FAIL] --open-ufw exige --configure." >&2
+  exit 2
+fi
+
+if [[ "$bridge_preflight" == "yes" ]]; then
+  if [[ "$run_preflight" == "yes" || "$open_ufw" == "yes" ]]; then
+    echo "[FAIL] --bridge-preflight no admite --configure ni --open-ufw." >&2
+    exit 2
+  fi
+  if [[ -z "$target_mode" ]]; then
+    echo "[FAIL] --bridge-preflight exige --target-mode actuante." >&2
+    exit 2
+  fi
+  if [[ -z "$gate_report" ]]; then
+    echo "[FAIL] --bridge-preflight exige --gate-report v2." >&2
+    exit 2
+  fi
+  if [[ -z "$physical_completion_calibration" ]]; then
+    echo "[FAIL] SDK2 no-StopMove exige una calibracion privada aprobada de odometria/completion." >&2
+    echo "[INFO] Exporta TFG_GO2_PHYSICAL_COMPLETION_CALIBRATION_PATH=/ruta/privada/calibration.json" >&2
+    echo "[INFO] La plantilla versionada no es aprobable: config/lab/go2_physical_completion_calibration.template.json" >&2
+    exit 2
+  fi
+  if [[ "$(realpath -m -- "$physical_completion_calibration")" == \
+    "$repo_root/config/lab/go2_physical_completion_calibration.template.json" ]]; then
+    echo "[FAIL] template debe ser false; la plantilla versionada no puede autorizar SDK2." >&2
+    echo "[FAIL] approved debe ser true tras la calibracion fisica supervisada." >&2
+    echo "[INFO] Este gate solo leyo archivos locales; ROS, SDK2, red y movimiento siguen sin iniciar." >&2
+    exit 2
+  fi
+  if [[ -z "${TFG_GO2_PHYSICAL_COMPLETION_CALIBRATION_KEY_FILE:-}" ]]; then
+    echo "[FAIL] Falta TFG_GO2_PHYSICAL_COMPLETION_CALIBRATION_KEY_FILE para verificar la firma HMAC." >&2
+    echo "[INFO] Usa un archivo privado 0400/0600 de al menos 32 bytes; no pongas la clave en variables ni en el repo." >&2
+    exit 2
+  fi
+  if [[ -z "$physical_completion_evidence_manifest" ]]; then
+    echo "[FAIL] Falta el manifiesto privado de evidencia fisica verificable." >&2
+    echo "[INFO] Exporta TFG_GO2_PHYSICAL_COMPLETION_EVIDENCE_MANIFEST_PATH=/ruta/privada/evidence-manifest.json" >&2
+    exit 2
+  fi
+  export TFG_GO2_PHYSICAL_COMPLETION_CALIBRATION_PATH="$physical_completion_calibration"
+  export TFG_GO2_PHYSICAL_COMPLETION_EVIDENCE_MANIFEST_PATH="$physical_completion_evidence_manifest"
+  export PYTHONPATH="$repo_root/ros2_ws/src/bridges/go2_bridge:${PYTHONPATH:-}"
+  "$python_bin" - "$physical_completion_calibration" "$target_mode" <<'PY'
+from pathlib import Path
+import sys
+
+from go2_bridge.command_bridge import ACTUATING_TARGET_PROFILES
+from go2_bridge.physical_completion import load_physical_completion_policy
+
+calibration_path = Path(sys.argv[1])
+target_mode = sys.argv[2]
+expected_profile = ACTUATING_TARGET_PROFILES.get(target_mode)
+if expected_profile is None:
+    raise SystemExit(f"[FAIL] Perfil actuante desconocido: {target_mode}")
+try:
+    policy = load_physical_completion_policy(
+        calibration_path,
+        expected_profile=expected_profile,
+    )
+except (OSError, TypeError, ValueError) as exc:
+    raise SystemExit(
+        "[FAIL] Calibracion de odometria/completion no apta para SDK2 "
+        f"no-StopMove: {exc}\n"
+        "[INFO] Este gate solo leyo archivos locales; ROS, SDK2, red y "
+        "movimiento siguen sin iniciar."
+    ) from exc
+print(
+    "[PASS] Calibracion firmada y evidencia rehasheada de odometria/completion "
+    f"aprobadas para {target_mode}: id={policy.calibration_id} "
+    "(solo verificacion local)"
+)
+PY
+  exec env TFG_TARGET_MODE="$target_mode" \
+    "$repo_root/scripts/run_go2_command_bridge.sh" \
+    --preflight-only --sdk2 --armed \
+    --interface "$interface" --domain "$domain_id" --gate-report "$gate_report"
+fi
+
+timestamp="$(date -u '+%Y%m%d-%H%M%S')"
+started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+git_commit_current="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
+git_branch_current="$(git -C "$repo_root" branch --show-current 2>/dev/null || true)"
 evidence_root="$repo_root/var/go2_lab_safe"
 mkdir -p "$evidence_root"
 log_dir="$(mktemp -d "$evidence_root/static_readiness_${timestamp}_XXXXXX")"
@@ -101,6 +230,15 @@ printf '%s\n' "$log_dir" >"$latest_file"
 pass_count=0
 warn_count=0
 fail_count=0
+info_count=0
+contract_status="MISSING"
+cyclonedds_status="MISSING"
+ros_network_status="MISSING"
+interface_status="MISSING"
+ros_graph_status="MISSING"
+no_motion_status="PASS"
+termination_signal=""
+finalized="false"
 
 phase() {
   printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -114,6 +252,11 @@ pass() {
 warn() {
   warn_count=$((warn_count + 1))
   printf '[WARN] %s\n' "$*"
+}
+
+info() {
+  info_count=$((info_count + 1))
+  printf '[INFO] %s\n' "$*"
 }
 
 fail_soft() {
@@ -134,6 +277,8 @@ topic_exists() {
 
 write_report() {
   local status="$1"
+  local recorded_at
+  recorded_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   cat >"$log_dir/summary.txt" <<EOF
 Go2 static readiness
 status=$status
@@ -146,6 +291,8 @@ pass=$pass_count
 warn=$warn_count
 fail=$fail_count
 require_pass=$require_pass
+configure=$run_preflight
+info=$info_count
 logs=$log_dir
 
 Notas:
@@ -153,7 +300,115 @@ Notas:
 - Si algun topico falta, no implica fallo del robot; indica que esa capacidad no esta exportada en esta sesion.
 - La fase de micro-movimientos reales requiere otro paso de habilitacion y validacion con supervisor.
 EOF
+
+  STATUS="$status" \
+  TIMESTAMP="$timestamp" \
+  STARTED_AT="$started_at" \
+  RECORDED_AT="$recorded_at" \
+  TERMINATION_SIGNAL="$termination_signal" \
+  GIT_COMMIT="$git_commit_current" \
+  GIT_BRANCH="$git_branch_current" \
+  LOG_DIR="$log_dir" \
+  "$python_bin" - "$contract_status" "$cyclonedds_status" "$ros_network_status" \
+    "$interface_status" "$ros_graph_status" "$no_motion_status" <<'PY'
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+required = [
+    "contract_manifest",
+    "cyclonedds",
+    "ros_network_scope",
+    "interface_present",
+    "ros_graph_readonly",
+    "no_motion_policy",
+]
+statuses = dict(zip(required, sys.argv[1:], strict=True))
+git_commit = os.environ["GIT_COMMIT"]
+git_commit_present = bool(re.fullmatch(r"[0-9a-f]{40}", git_commit))
+recorded_at = datetime.fromisoformat(
+    os.environ["RECORDED_AT"].replace("Z", "+00:00")
+)
+age_seconds = max(
+    0,
+    int((datetime.now(timezone.utc) - recorded_at).total_seconds()),
+)
+timestamps_fresh = (
+    bool(os.environ["STARTED_AT"])
+    and bool(os.environ["RECORDED_AT"])
+    and age_seconds <= 300
+)
+required_results = [
+    {"name": name, "status": statuses[name]}
+    for name in required
+]
+non_pass = [name for name, value in statuses.items() if value != "PASS"]
+integrity_ok = (
+    os.environ["STATUS"] == "PASS"
+    and not non_pass
+    and git_commit_present
+    and timestamps_fresh
+)
+report = {
+    "schema": "tfg.go2-static-readiness.v2",
+    "status": "PASS" if integrity_ok else os.environ["STATUS"],
+    "complete": integrity_ok,
+    "timestamp": os.environ["TIMESTAMP"],
+    "started_at": os.environ["STARTED_AT"],
+    "recorded_at": os.environ["RECORDED_AT"],
+    "scope": "go2_read_only_static_readiness_no_motion",
+    "git": {"branch": os.environ["GIT_BRANCH"], "commit": git_commit},
+    "freshness": {
+        "age_seconds": age_seconds,
+        "max_age_seconds": 300,
+        "is_fresh": timestamps_fresh,
+    },
+    "required_checks": required,
+    "required_results": required_results,
+    "checks": required_results,
+    "integrity": {
+        "required_order_valid": True,
+        "missing_checks": [name for name in required if not statuses[name] or statuses[name] == "MISSING"],
+        "duplicate_checks": [],
+        "unexpected_checks": [],
+        "non_pass_checks": non_pass,
+        "git_commit_present": git_commit_present,
+        "timestamps_fresh": timestamps_fresh,
+    },
+    "activation_effect": "none",
+    "termination_signal": os.environ.get("TERMINATION_SIGNAL") or None,
 }
+payload = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
+log_dir = Path(os.environ["LOG_DIR"])
+temporary = log_dir / ".summary.json.tmp"
+temporary.write_text(payload, encoding="utf-8")
+temporary.replace(log_dir / "summary.json")
+latest = log_dir.parent / "static_readiness_latest.json"
+temporary = latest.with_suffix(".tmp")
+temporary.write_text(payload, encoding="utf-8")
+temporary.replace(latest)
+PY
+}
+
+handle_termination() {
+  local signal_name="$1"
+  local exit_code="$2"
+  [[ "$finalized" == "true" ]] && exit "$exit_code"
+  termination_signal="$signal_name"
+  finalized="true"
+  write_report "FAIL"
+  exit "$exit_code"
+}
+
+trap 'handle_termination HUP 129' HUP
+trap 'handle_termination INT 130' INT
+trap 'handle_termination TERM 143' TERM
 
 phase "Go2 static readiness: comprobaciones sin movimiento"
 echo "Repo:      $repo_root"
@@ -173,7 +428,7 @@ if [[ "$run_preflight" == "yes" ]]; then
     warn "preflight_go2_ethernet no completo. Revisa $log_dir/preflight.log"
   fi
 else
-  warn "Preflight omitido por --no-preflight."
+  info "Preflight omitido: auditoria sin cambios de red del host."
 fi
 
 phase "Entorno ROS/Unitree"
@@ -194,14 +449,18 @@ export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 } | tee "$log_dir/env.txt"
 
 if [[ "${RMW_IMPLEMENTATION:-}" == "rmw_cyclonedds_cpp" ]]; then
+  cyclonedds_status="PASS"
   pass "CycloneDDS activo."
 else
+  cyclonedds_status="FAIL"
   fail_soft "RMW no es CycloneDDS."
 fi
 
 if [[ -z "${ROS_LOCALHOST_ONLY:-}" || "${ROS_LOCALHOST_ONLY:-0}" == "0" ]]; then
+  ros_network_status="PASS"
   pass "ROS_LOCALHOST_ONLY no bloquea red externa."
 else
+  ros_network_status="FAIL"
   fail_soft "ROS_LOCALHOST_ONLY esta activo; el host no descubrira el Go2 por red."
 fi
 
@@ -213,6 +472,7 @@ fi
 
 phase "Interfaz Ethernet y CycloneDDS"
 if ip link show "$interface" >/dev/null 2>&1; then
+  interface_status="PASS"
   pass "La interfaz solicitada existe: $interface."
   ip -brief addr show "$interface" | tee "$log_dir/interface.txt"
   carrier_file="/sys/class/net/$interface/carrier"
@@ -227,6 +487,7 @@ if ip link show "$interface" >/dev/null 2>&1; then
     warn "$interface no tiene IP 192.168.123.x; el preflight debe configurarla."
   fi
 else
+  interface_status="FAIL"
   fail_soft "La interfaz solicitada no existe en este host: $interface."
   ip -brief link >"$log_dir/interfaces_available.txt" 2>&1 || true
 fi
@@ -256,11 +517,15 @@ if [[ "$run_ping" == "yes" ]]; then
     fi
   done
 else
-  warn "Ping robot omitido por --no-ping."
+  info "Ping robot omitido por opcion de auditoria."
 fi
 
 phase "ROS graph de solo lectura"
+topic_list_ok="false"
+node_list_ok="false"
 if run_timeout "$log_dir/topics.txt" ros2 topic list && [[ -s "$log_dir/topics.txt" ]]; then
+  topic_list_ok="true"
+  ros_graph_status="PASS"
   pass "ros2 topic list devolvio datos."
 else
   warn "ros2 topic list no devolvio datos en ${timeout_seconds}s."
@@ -268,10 +533,14 @@ else
 fi
 
 if run_timeout "$log_dir/nodes.txt" ros2 node list && [[ -s "$log_dir/nodes.txt" ]]; then
+  node_list_ok="true"
   pass "ros2 node list devolvio datos."
 else
   warn "ros2 node list no devolvio nodos en ${timeout_seconds}s."
   : >"$log_dir/nodes.txt"
+fi
+if [[ "$topic_list_ok" != "true" || "$node_list_ok" != "true" ]]; then
+  ros_graph_status="WARN"
 fi
 
 echo "Topics principales detectados:"
@@ -309,10 +578,12 @@ for field, filename in (
 )
 PY
 then
+  contract_status="FAIL"
   fail_soft "No se pudo cargar el manifiesto protegido: $contract_path"
   write_report "FAIL"
   exit 1
 fi
+contract_status="PASS"
 
 mapfile -t topics_readonly <"$log_dir/observed_read_only_topics.txt"
 mapfile -t topics_control_candidates <"$log_dir/control_candidates_for_bridge.txt"
@@ -330,10 +601,10 @@ done
 
 for topic in "${topics_control_candidates[@]}"; do
   if topic_exists "$topic"; then
-    warn "Canal candidato de control visible, NO usado por este script: $topic"
+    info "Canal candidato de control visible, NO usado por este script: $topic"
     ros2 topic info -v "$topic" >"$log_dir/topic_info_${topic//\//_}.txt" 2>&1 || true
   else
-    warn "Canal candidato de control no visible ahora: $topic"
+    info "Canal candidato de control no visible ahora: $topic"
   fi
 done
 
@@ -353,7 +624,7 @@ if [[ "$run_probe" == "yes" ]]; then
     warn "probe_go2_observability no completo. Revisa $log_dir/probe_go2_observability.log"
   fi
 else
-  warn "Probe especializado omitido por --no-probe."
+  info "Probe especializado omitido por opcion de auditoria."
 fi
 
 phase "Comandos prohibidos en esta fase"
@@ -374,6 +645,7 @@ Para micro-movimiento real futuro:
 - usar TFG_GO2_REAL_MOTION_ENABLE=1 solo con supervisor presente.
 - mantener TFG_GO2_COMMAND_TRANSPORT=audit_log hasta validar el puente ROS.
 EOF
+no_motion_status="PASS"
 
 status="PASS"
 if (( fail_count > 0 )); then
@@ -383,6 +655,7 @@ elif (( warn_count > 0 )); then
 fi
 
 write_report "$status"
+finalized="true"
 
 phase "Resumen"
 cat "$log_dir/summary.txt"

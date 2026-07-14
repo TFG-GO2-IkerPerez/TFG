@@ -115,6 +115,24 @@ def test_unconfigured_gate_allows_move() -> None:
     assert gate.allows_move().allowed is True
 
 
+def test_telemetry_attestation_provider_is_a_fail_closed_move_barrier() -> None:
+    state = {"ready": False}
+    gate = MotionSafetyGate(
+        telemetry_attestation_provider=lambda: (
+            state["ready"],
+            "telemetria no acreditada",
+        )
+    )
+
+    blocked = gate.allows_move()
+    assert blocked.allowed is False
+    assert "telemetria no acreditada" in blocked.reasons
+    assert gate.allows_stop() is True
+
+    state["ready"] = True
+    assert gate.allows_move().allowed is True
+
+
 def test_factory_wires_all_barriers(monkeypatch: pytest.MonkeyPatch) -> None:
     t = {"v": 0.0}
     gate = build_motion_safety_gate(clock=lambda: t["v"])

@@ -73,11 +73,12 @@ def test_micro_move_flows_capped_to_sport_move(
     runtime = UnitreeRealRuntime()
     bridge = Go2Bridge(publisher=DryRunBridge())
 
-    # distance_m: lo evalua el SafetySupervisor (micro <= 0.2 m);
-    # vx: lo enruta/capa el runtime (Move capado a 0.12 m/s en micro_lab).
+    # distance_m: lo evalua el SafetySupervisor (micro <= 0.2 m) y el runtime
+    # la convierte en un Move relativo acotado con StopMove final.
     command = _cmd(
         CommandAction.MOVE_FORWARD, CommandTarget.BASE, {"distance_m": 0.2, "vx": 0.9}
     )
+    command.command_id = "voice-pipeline-1"
     decision = supervisor.evaluate(command)
     assert decision.allowed is True
     assert decision.requires_confirmation is True
@@ -88,6 +89,10 @@ def test_micro_move_flows_capped_to_sport_move(
     assert vendor.api_id == 1008
     assert vendor.is_stop is False
     assert vendor.parameters["vx"] == pytest.approx(0.12)
+    assert vendor.parameters["dx_m"] == pytest.approx(0.2)
+    assert vendor.parameters["bounded"] is True
+    assert vendor.parameters["stop_after"] is True
+    assert envelope["command_id"] == "voice-pipeline-1"
 
 
 def test_uslam_navigation_flows_to_bridge(

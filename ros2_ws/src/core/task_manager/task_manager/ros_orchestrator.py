@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Mapping
 
 from intent_parser import CommandAction, HighLevelCommand, RuleIntentParser
 from safety_supervisor import SafetyDecision
@@ -27,6 +28,7 @@ try:
     from go2_d1_interfaces.srv import SubmitHighLevelCommand
     from nav_msgs.msg import Odometry
     from rclpy.node import Node
+    from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import LaserScan
     from std_msgs.msg import Float32
 except ImportError as exc:  # pragma: no cover - exercised only in ROS-capable envs
@@ -40,6 +42,23 @@ else:
 PERCEPTION_INVENTORY_SCHEMA = "tfg.perception.inventory.v1"
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 SCAN_REVIEW_TOPIC = "/tfg/hri/scan_review"
+MOTION_SAFETY_STATE_TOPIC = "/tfg/go2/motion_safety_state"
+TELEMETRY_STATUS_TOPIC = "/tfg/go2/telemetry_status"
+LIVE_SAFETY_AUTHORITY_REASON = "live_safety_authority_unavailable"
+MAX_OPERATOR_AUTHORIZATION_JSON_BYTES = 16_384
+OPERATOR_AUTHORIZATION_REQUIRED_REASON = (
+    "Se requiere autorizacion fisica verificada para este comando hardware."
+)
+TELEMETRY_SOURCE_NAMES = frozenset(
+    {"low_state", "sport_mode", "odometry", "point_cloud"}
+)
+TELEMETRY_SOURCE_TYPES = {
+    "low_state": "unitree_go/msg/LowState",
+    "sport_mode": "unitree_go/msg/SportModeState",
+    "odometry": "nav_msgs/msg/Odometry",
+    "point_cloud": "sensor_msgs/msg/PointCloud2",
+}
+MAX_TELEMETRY_AUTHORITY_HIGH_WATER = 8
 OBJECT_MOTION_ACTIONS = frozenset(
     {
         CommandAction.FIND_VISUAL_TARGET,
@@ -60,6 +79,358 @@ TRUSTED_SPATIAL_SOURCES = frozenset(
         "semantic_discovery_ground_truth",
     }
 )
+
+
+def perception_inventory_qos():
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+
+    qos = QoSProfile(depth=1)
+    qos.reliability = ReliabilityPolicy.RELIABLE
+    qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+    return qos
+
+
+def normalize_perception_inventory_ingress(
+    payload: dict[str, object], *, target_mode: str
+) -> dict[str, object]:
+    """Canonicalize the schema-less simulator inventory at the ROS ingress."""
+
+    if payload.get("schema") is not None:
+        return dict(payload)
+    if not (
+        payload.get("mode") == "semantic_discovery_ground_truth"
+        and payload.get("requires_real_perception_replacement") is True
+    ):
+        return dict(payload)
+    try:
+        from voice_gateway.perception_events import normalize_inventory
+    except ImportError as exc:
+        raise ValueError("normalizador de inventario HRI no disponible") from exc
+    return normalize_inventory(payload, target_mode=target_mode)
+
+
+def load_live_safety_authority_signer(
+    environment: Mapping[str, str] | None = None,
+) -> tuple[object | None, str | None]:
+    """Load the application-level signer without exposing key material in errors."""
+
+    try:
+        from go2_bridge.authority import (
+            LiveSafetyAuthoritySigner,
+            load_authority_key_from_env,
+            load_authority_producer_id,
+        )
+
+        key = load_authority_key_from_env(environment, required=True)
+        producer_id = load_authority_producer_id(environment, required=True)
+        assert key is not None
+        assert producer_id is not None
+        return LiveSafetyAuthoritySigner(key, producer_id=producer_id), None
+    except (ImportError, ValueError) as exc:
+        return None, str(exc)
+
+
+def load_telemetry_authority_verifier(
+    environment: Mapping[str, str] | None = None,
+) -> tuple[object | None, str | None]:
+    """Load rotating verification keys for read-only telemetry attestations."""
+
+    try:
+        from go2_bridge.authority import (
+            TelemetryAuthorityVerifier,
+            load_authority_keyring_from_env,
+        )
+
+        keys = load_authority_keyring_from_env(environment, required=True)
+        return TelemetryAuthorityVerifier(keys), None
+    except (ImportError, ValueError) as exc:
+        return None, str(exc)
+
+
+def load_operator_authorization_verifier(
+    environment: Mapping[str, str] | None = None,
+) -> tuple[object | None, str | None]:
+    """Load rotating command-authority keys without exposing configuration data."""
+
+    try:
+        from go2_bridge.authority import load_authority_keyring_from_env
+        from go2_bridge.operator_authorization import OperatorAuthorizationVerifier
+
+        keys = load_authority_keyring_from_env(environment, required=True)
+        return OperatorAuthorizationVerifier(keys), None
+    except (ImportError, ValueError):
+        return None, "operator_authority_unavailable"
+
+
+def parse_operator_authorization_json(raw_json: str) -> dict[str, object]:
+    """Parse one bounded JSON object while rejecting extensions and duplicate keys."""
+
+    if not isinstance(raw_json, str) or not raw_json:
+        raise ValueError("operator authorization is missing")
+    try:
+        encoded_size = len(raw_json.encode("utf-8"))
+    except UnicodeError as exc:
+        raise ValueError("operator authorization encoding is invalid") from exc
+    if encoded_size > MAX_OPERATOR_AUTHORIZATION_JSON_BYTES:
+        raise ValueError("operator authorization is too large")
+
+    def reject_constant(_value: str) -> object:
+        raise ValueError("operator authorization contains invalid JSON constants")
+
+    def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        payload: dict[str, object] = {}
+        for key, value in pairs:
+            if key in payload:
+                raise ValueError("operator authorization contains duplicate keys")
+            payload[key] = value
+        return payload
+
+    try:
+        payload = json.loads(
+            raw_json,
+            object_pairs_hook=unique_object,
+            parse_constant=reject_constant,
+        )
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("operator authorization is not strict JSON") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("operator authorization must be a JSON object")
+    return payload
+
+
+@dataclass(frozen=True)
+class ValidatedTelemetryStatus:
+    authority_identity: dict[str, str]
+    generated_at_ns: int
+    sequence: int
+    remaining_ttl_s: float
+    battery_soc: float
+    motor_temp_c: float
+    fault: bool
+    mode: str
+
+    @property
+    def authority_id(self) -> tuple[str, str, str]:
+        return (
+            self.authority_identity["producer_id"],
+            self.authority_identity["key_id"],
+            self.authority_identity["key_version"],
+        )
+
+
+def _telemetry_number(
+    value: object,
+    field_name: str,
+    *,
+    minimum: float,
+    maximum: float,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field_name} is not numeric")
+    parsed = float(value)
+    if not math.isfinite(parsed) or not minimum <= parsed <= maximum:
+        raise ValueError(f"{field_name} is outside the accepted range")
+    return parsed
+
+
+def validate_telemetry_status_payload(
+    payload: Mapping[str, object],
+    identity: Mapping[str, object],
+    *,
+    expected_outputs: Mapping[str, str],
+    expected_sources: Mapping[str, Mapping[str, str]],
+    now_ros_ns: int,
+    max_age_s: float,
+    previous_sequence: int | None,
+) -> ValidatedTelemetryStatus:
+    """Validate provenance-neutral fields after cryptographic verification."""
+
+    if not math.isfinite(max_age_s) or not 0.2 <= max_age_s <= 5.0:
+        raise ValueError("telemetry max_age_s must be in 0.2..5.0")
+    if isinstance(now_ros_ns, bool) or not isinstance(now_ros_ns, int):
+        raise ValueError("telemetry validation clock is invalid")
+    generated_at_ns = payload.get("generated_at_ns")
+    sequence = identity.get("sequence")
+    if (
+        isinstance(generated_at_ns, bool)
+        or not isinstance(generated_at_ns, int)
+        or generated_at_ns < 1
+        or identity.get("generated_at_ns") != generated_at_ns
+        or isinstance(sequence, bool)
+        or not isinstance(sequence, int)
+        or sequence < 1
+    ):
+        raise ValueError("telemetry replay fields are invalid")
+    if previous_sequence is not None and sequence <= previous_sequence:
+        raise ValueError("telemetry sequence did not advance")
+    age_s = (now_ros_ns - generated_at_ns) / 1_000_000_000
+    if not -0.1 <= age_s <= max_age_s:
+        raise ValueError(f"telemetry status is stale or future: age_s={age_s:.3f}")
+    transport_age_s = max(0.0, age_s)
+
+    exact = {
+        "schema": payload.get("schema") == "tfg.go2.telemetry-status.v1",
+        "clock": payload.get("clock") == "ros_clock",
+        "read_only": payload.get("read_only") is True,
+        "control_capable": payload.get("control_capable") is False,
+        "decision_authority": (
+            payload.get("decision_authority") == "observation_and_motion_safety_only"
+        ),
+        "authority_ready": payload.get("authority_ready") is True,
+        "inputs_ready": payload.get("motion_safety_inputs_ready") is True,
+        "outputs": payload.get("outputs") == dict(expected_outputs),
+    }
+    failed = [name for name, passed in exact.items() if not passed]
+    if failed:
+        raise ValueError(f"telemetry status contract failed: {failed}")
+    sources = payload.get("sources")
+    if not isinstance(sources, dict) or set(sources) != TELEMETRY_SOURCE_NAMES:
+        raise ValueError("telemetry status sources are not the closed expected set")
+    if set(expected_sources) != TELEMETRY_SOURCE_NAMES:
+        raise ValueError("expected telemetry sources are not the closed expected set")
+
+    source_manifest: dict[str, dict[str, object]] = {}
+    remaining_ttls = [max_age_s - transport_age_s]
+    for name in sorted(TELEMETRY_SOURCE_NAMES):
+        source = sources.get(name)
+        expected_source = expected_sources[name]
+        if not isinstance(source, dict):
+            raise ValueError(f"telemetry source {name} is not an object")
+        receive = source.get("receive")
+        source_timing = source.get("source")
+        if not isinstance(receive, dict) or not isinstance(source_timing, dict):
+            raise ValueError(f"telemetry source {name} timing is invalid")
+        source_manifest[name] = {
+            "topic": source.get("topic"),
+            "message_type": source.get("message_type"),
+            "ready": source.get("ready"),
+            "receive_freshness": receive.get("freshness"),
+            "source_freshness": source_timing.get("freshness"),
+        }
+        expected_manifest = {
+            "topic": expected_source.get("topic"),
+            "message_type": expected_source.get("message_type"),
+            "ready": True,
+            "receive_freshness": "fresh",
+            "source_freshness": "fresh",
+        }
+        if source_manifest[name] != expected_manifest:
+            raise ValueError(f"telemetry source manifest mismatch: {name}")
+        if not (
+            source.get("supported") is True
+            and source.get("seen") is True
+            and source.get("valid") is True
+        ):
+            raise ValueError(f"telemetry source is not positively validated: {name}")
+        receive_age_s = _telemetry_number(
+            receive.get("age_s"),
+            f"sources.{name}.receive.age_s",
+            minimum=0.0,
+            maximum=5.0,
+        )
+        receive_max_age_s = _telemetry_number(
+            receive.get("max_age_s"),
+            f"sources.{name}.receive.max_age_s",
+            minimum=0.001,
+            maximum=5.0,
+        )
+        source_age_s = _telemetry_number(
+            source_timing.get("age_s"),
+            f"sources.{name}.source.age_s",
+            minimum=-0.1,
+            maximum=5.0,
+        )
+        source_max_age_s = _telemetry_number(
+            source_timing.get("max_age_s"),
+            f"sources.{name}.source.max_age_s",
+            minimum=0.001,
+            maximum=5.0,
+        )
+        remaining_ttls.extend(
+            (
+                receive_max_age_s - receive_age_s - transport_age_s,
+                source_max_age_s - max(0.0, source_age_s) - transport_age_s,
+            )
+        )
+
+    if payload.get("source_manifest") != source_manifest:
+        raise ValueError("telemetry source manifest is not bound to source details")
+
+    safety_snapshot = payload.get("safety_snapshot")
+    if not isinstance(safety_snapshot, dict) or set(safety_snapshot) != {
+        "health",
+        "motion_mode",
+    }:
+        raise ValueError("telemetry safety snapshot is invalid")
+    health = safety_snapshot.get("health")
+    motion_mode = safety_snapshot.get("motion_mode")
+    if not isinstance(health, dict) or set(health) != {
+        "battery_soc",
+        "motor_temp_c",
+        "fault",
+    }:
+        raise ValueError("telemetry health snapshot is invalid")
+    if not isinstance(motion_mode, dict) or set(motion_mode) != {"mode", "fault"}:
+        raise ValueError("telemetry motion mode snapshot is invalid")
+    if health.get("fault") is not False or motion_mode.get("fault") is not False:
+        raise ValueError("telemetry safety snapshot is not ready")
+    battery_soc = _telemetry_number(
+        health.get("battery_soc"),
+        "safety_snapshot.health.battery_soc",
+        minimum=0.0,
+        maximum=1.0,
+    )
+    motor_temp_c = _telemetry_number(
+        health.get("motor_temp_c"),
+        "safety_snapshot.health.motor_temp_c",
+        minimum=-40.0,
+        maximum=150.0,
+    )
+    mode = motion_mode.get("mode")
+    if not isinstance(mode, str) or not mode.strip() or mode != mode.strip().lower():
+        raise ValueError("telemetry motion mode value is invalid")
+
+    remaining_ttl_s = min(remaining_ttls)
+    if not math.isfinite(remaining_ttl_s) or remaining_ttl_s <= 0.0:
+        raise ValueError("telemetry status or source expired before acceptance")
+
+    authority_identity: dict[str, str] = {}
+    for field_name in ("producer_id", "key_id", "key_version", "nonce"):
+        value = identity.get(field_name)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"telemetry authority identity is missing {field_name}")
+        authority_identity[field_name] = value
+    return ValidatedTelemetryStatus(
+        authority_identity=authority_identity,
+        generated_at_ns=generated_at_ns,
+        sequence=sequence,
+        remaining_ttl_s=remaining_ttl_s,
+        battery_soc=battery_soc,
+        motor_temp_c=motor_temp_c,
+        fault=False,
+        mode=mode,
+    )
+
+
+def blocking_live_safety_payload(
+    payload: dict[str, object], *, error: str
+) -> dict[str, object]:
+    blocked = dict(payload)
+    reasons = blocked.get("blocking_reasons")
+    normalized = (
+        [str(reason) for reason in reasons] if isinstance(reasons, list) else []
+    )
+    if LIVE_SAFETY_AUTHORITY_REASON not in normalized:
+        normalized.append(LIVE_SAFETY_AUTHORITY_REASON)
+    blocked["movement_allowed"] = False
+    blocked["navigation_allowed"] = False
+    blocked["blocking_reasons"] = normalized
+    blocked["navigation_blocking_reasons"] = list(normalized)
+    blocked["authority_error"] = error
+    blocked.pop("authority", None)
+    return blocked
+
+
 REQUIRED_AFFORDANCE = {
     CommandAction.FIND_VISUAL_TARGET: "approach",
     CommandAction.PUSH_OBJECT: "push_object",
@@ -365,14 +736,21 @@ class VoiceOrchestratorNode(
         self.declare_parameter("service_name", "/hri/submit_high_level_command")
         self.declare_parameter("perception_inventory_topic", PERCEPTION_INVENTORY_TOPIC)
         self.declare_parameter("scan_review_topic", SCAN_REVIEW_TOPIC)
-        self.declare_parameter("scan_topic", "/scan")
-        self.declare_parameter("odom_topic", "/odom")
+        self.declare_parameter("scan_topic", "/tfg/go2/safety_scan")
+        self.declare_parameter("low_state_topic", "/lowstate")
+        self.declare_parameter("sport_mode_state_topic", "/sportmodestate")
+        self.declare_parameter("odom_source_topic", "/utlidar/robot_odom")
+        self.declare_parameter("cloud_source_topic", "/utlidar/cloud")
+        self.declare_parameter("odom_topic", "/tfg/go2/odom")
         self.declare_parameter("health_topic", "/tfg/go2/health")
         self.declare_parameter("motion_mode_topic", "/tfg/go2/motion_mode")
+        self.declare_parameter("cloud_topic", "/tfg/go2/cloud")
+        self.declare_parameter("telemetry_status_topic", TELEMETRY_STATUS_TOPIC)
         self.declare_parameter(
             "localization_quality_topic", "/tfg/go2/localization_quality"
         )
         self.declare_parameter("safety_ack_topic", "/tfg/go2/safety_ack")
+        self.declare_parameter("motion_safety_state_topic", MOTION_SAFETY_STATE_TOPIC)
 
         self.parser = RuleIntentParser()
         log_path = Path(self.get_parameter("command_log_path").value)
@@ -380,11 +758,41 @@ class VoiceOrchestratorNode(
         self.target_mode = target_mode
         self.live_motion_safety = (
             LiveMotionSafetyState(
-                odom_max_age_s=float(os.getenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5"))
+                odom_max_age_s=float(os.getenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")),
+                require_telemetry_attestation=True,
+                telemetry_attestation_max_age_s=float(
+                    os.getenv("TFG_GO2_TELEMETRY_STATUS_MAX_AGE_S", "1.5")
+                ),
             )
             if target_mode.startswith("HARDWARE")
             else None
         )
+        self._motion_safety_signer: object | None = None
+        self._motion_safety_authority_error: str | None = None
+        self._motion_safety_sequence = max(1, time.time_ns())
+        self._telemetry_authority_verifier: object | None = None
+        self._telemetry_authority_error: str | None = None
+        self._telemetry_sequence_high_water: dict[tuple[str, str, str], int] = {}
+        self._telemetry_lock = threading.RLock()
+        self._operator_authorization_verifier: object | None = None
+        self._operator_authorization_error: str | None = None
+        if self.live_motion_safety is not None:
+            (
+                self._motion_safety_signer,
+                self._motion_safety_authority_error,
+            ) = load_live_safety_authority_signer()
+            (
+                self._telemetry_authority_verifier,
+                self._telemetry_authority_error,
+            ) = load_telemetry_authority_verifier()
+            (
+                self._operator_authorization_verifier,
+                self._operator_authorization_error,
+            ) = load_operator_authorization_verifier()
+            if self._telemetry_authority_verifier is None:
+                self.live_motion_safety.invalidate_telemetry_attestation(
+                    "telemetry_authority_unavailable"
+                )
         hardware_runtime = (
             UnitreeRealRuntime(
                 odom_freshness_provider=self.live_motion_safety.odom_age_s,
@@ -435,7 +843,7 @@ class VoiceOrchestratorNode(
             String,
             perception_inventory_topic,
             self._handle_perception_inventory,
-            10,
+            perception_inventory_qos(),
         )
         self.scan_review_subscription = self.create_subscription(
             String,
@@ -444,20 +852,57 @@ class VoiceOrchestratorNode(
             10,
         )
         self.live_safety_subscriptions: list[object] = []
+        self.motion_safety_publisher = None
+        self.motion_safety_timer = None
         if self.live_motion_safety is not None:
+            self._telemetry_expected_outputs = {
+                "health": str(self.get_parameter("health_topic").value),
+                "motion_mode": str(self.get_parameter("motion_mode_topic").value),
+                "odometry": str(self.get_parameter("odom_topic").value),
+                "point_cloud": str(self.get_parameter("cloud_topic").value),
+                "telemetry_status": str(
+                    self.get_parameter("telemetry_status_topic").value
+                ),
+            }
+            self._telemetry_expected_sources = {
+                "low_state": {
+                    "topic": str(self.get_parameter("low_state_topic").value),
+                    "message_type": TELEMETRY_SOURCE_TYPES["low_state"],
+                },
+                "sport_mode": {
+                    "topic": str(self.get_parameter("sport_mode_state_topic").value),
+                    "message_type": TELEMETRY_SOURCE_TYPES["sport_mode"],
+                },
+                "odometry": {
+                    "topic": str(self.get_parameter("odom_source_topic").value),
+                    "message_type": TELEMETRY_SOURCE_TYPES["odometry"],
+                },
+                "point_cloud": {
+                    "topic": str(self.get_parameter("cloud_source_topic").value),
+                    "message_type": TELEMETRY_SOURCE_TYPES["point_cloud"],
+                },
+            }
+            self.motion_safety_publisher = self.create_publisher(
+                String,
+                self.get_parameter("motion_safety_state_topic").value,
+                10,
+            )
+            self.motion_safety_timer = self.create_timer(
+                0.2, self._publish_motion_safety_state
+            )
             self.live_safety_subscriptions.extend(
                 [
                     self.create_subscription(
                         LaserScan,
                         self.get_parameter("scan_topic").value,
                         self._handle_safety_scan,
-                        10,
+                        qos_profile_sensor_data,
                     ),
                     self.create_subscription(
                         Odometry,
                         self.get_parameter("odom_topic").value,
                         self._handle_safety_odom,
-                        10,
+                        qos_profile_sensor_data,
                     ),
                     self.create_subscription(
                         String,
@@ -469,6 +914,12 @@ class VoiceOrchestratorNode(
                         String,
                         self.get_parameter("motion_mode_topic").value,
                         self._handle_motion_mode,
+                        10,
+                    ),
+                    self.create_subscription(
+                        String,
+                        self.get_parameter("telemetry_status_topic").value,
+                        self._handle_telemetry_status,
                         10,
                     ),
                     self.create_subscription(
@@ -498,6 +949,7 @@ class VoiceOrchestratorNode(
     def _handle_submit_high_level_command(self, request, response):
         source = request.source or "ros_service"
         command = self.parser.parse(request.text, source=source)
+        command.command_id = str(getattr(request, "command_id", "") or "") or None
         parameter_overrides = self._safe_parameter_overrides(
             str(getattr(request, "parameter_overrides_json", "") or "")
         )
@@ -513,25 +965,66 @@ class VoiceOrchestratorNode(
                 **resolution.parameters,
             }
 
+        auto_confirm = bool(request.auto_confirm)
         confirmation_count = (
             request.confirmation_count if request.confirmation_count > 0 else None
         )
-        if resolution.allowed:
+        hardware_profile = self.target_mode.startswith("HARDWARE")
+        if hardware_profile:
+            # Caller-supplied counters are display state, never physical authority.
+            auto_confirm = False
+            confirmation_count = None
+            command.operator_authorization = None
+
+        authorization_outcome = None
+        if (
+            resolution.allowed
+            and hardware_profile
+            and command.action
+            not in {CommandAction.STOP, CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE}
+        ):
+            boundary_decision = self.task_manager.safety_supervisor.evaluate(command)
+            if boundary_decision.requires_confirmation:
+                try:
+                    authorization, confirmation_count = (
+                        self._verify_operator_authorization(
+                            str(
+                                getattr(request, "operator_authorization_json", "")
+                                or ""
+                            ),
+                            command,
+                        )
+                    )
+                    command.operator_authorization = authorization
+                except Exception:  # Proof failures are intentionally indistinguishable.
+                    authorization_outcome = self._blocked_outcome(
+                        OPERATOR_AUTHORIZATION_REQUIRED_REASON,
+                        auto_confirm=False,
+                        confirmation_count=None,
+                        requires_confirmation=True,
+                        required_confirmations=max(
+                            1, int(boundary_decision.required_confirmations)
+                        ),
+                    )
+
+        if authorization_outcome is not None:
+            outcome = authorization_outcome
+        elif resolution.allowed:
             outcome = self.task_manager.handle_command(
                 command,
-                auto_confirm=request.auto_confirm,
+                auto_confirm=auto_confirm,
                 confirmation_count=confirmation_count,
             )
         else:
             outcome = self._blocked_outcome(
                 resolution.reason or "Objetivo perceptivo no autorizado.",
-                auto_confirm=bool(request.auto_confirm),
+                auto_confirm=auto_confirm,
                 confirmation_count=confirmation_count,
             )
         if outcome.executed:
             command_msg = self._command_to_msg(command)
             if hasattr(command_msg, "command_id"):
-                command_msg.command_id = str(getattr(request, "command_id", "") or "")
+                command_msg.command_id = str(command.command_id or "")
             self.command_publisher.publish(command_msg)
         self.result_publisher.publish(self._outcome_to_msg(outcome))
         self.status_publisher.publish(
@@ -553,6 +1046,34 @@ class VoiceOrchestratorNode(
         response.parameters_json = dump_parameters(command)
         response.message = build_outcome_message(command, outcome)
         return response
+
+    def _verify_operator_authorization(
+        self,
+        raw_json: str,
+        command: HighLevelCommand,
+    ) -> tuple[dict[str, object], int]:
+        authorization = parse_operator_authorization_json(raw_json)
+        verifier = self._operator_authorization_verifier
+        verify = getattr(verifier, "verify", None)
+        if verifier is None or not callable(verify):
+            raise ValueError(
+                self._operator_authorization_error
+                or "operator authorization verifier is unavailable"
+            )
+        identity = verify(
+            authorization,
+            command_id=str(command.command_id or ""),
+            action=command.action.value,
+            target=command.target.value,
+            parameters=dict(command.parameters),
+            target_profile=self.target_mode,
+        )
+        if not isinstance(identity, dict):
+            raise ValueError("operator authorization verifier returned invalid data")
+        confirmation_count = authorization.get("confirmation_count")
+        if confirmation_count != 2:
+            raise ValueError("operator authorization confirmation count is invalid")
+        return authorization, confirmation_count
 
     def _safe_parameter_overrides(self, raw_json: str) -> dict[str, object]:
         if not raw_json:
@@ -580,6 +1101,10 @@ class VoiceOrchestratorNode(
             payload = json.loads(message.data)
             if not isinstance(payload, dict):
                 raise ValueError("el inventario no es un objeto JSON")
+            payload = normalize_perception_inventory_ingress(
+                payload,
+                target_mode=self.target_mode,
+            )
         except (json.JSONDecodeError, ValueError) as exc:
             with self._perception_lock:
                 self._perception_inventory = None
@@ -648,34 +1173,163 @@ class VoiceOrchestratorNode(
             if not isinstance(payload, dict):
                 raise ValueError("health no es un objeto")
         except (json.JSONDecodeError, ValueError) as exc:
+            self.live_motion_safety.close_health_from_raw(
+                battery_soc=None,
+                motor_temp_c=None,
+                fault=True,
+            )
             self.get_logger().warning(f"Estado Go2 invalido: {exc}")
             return
         battery = _float_or_none(payload.get("battery_soc"))
-        if battery is not None and battery > 1.0:
-            battery /= 100.0
         temperature = _float_or_none(payload.get("motor_temp_c"))
         temperatures = payload.get("motor_temperatures_c")
         if temperature is None and isinstance(temperatures, list):
             parsed = [_float_or_none(value) for value in temperatures]
             valid = [value for value in parsed if value is not None]
             temperature = max(valid) if valid else None
-        self.live_motion_safety.update_health(
+        contract_invalid = not (
+            payload.get("schema") == "tfg.go2.health.v1"
+            and isinstance(payload.get("fault"), bool)
+            and battery is not None
+            and 0.0 <= battery <= 1.0
+            and temperature is not None
+            and -40.0 <= temperature <= 150.0
+        )
+        self.live_motion_safety.close_health_from_raw(
             battery_soc=battery,
             motor_temp_c=temperature,
-            fault=bool(payload.get("fault", False)),
+            fault=contract_invalid or payload.get("fault") is True,
         )
 
     def _handle_motion_mode(self, message: String) -> None:
         if self.live_motion_safety is None:
             return
-        mode = message.data
+        mode: str | None = None
+        fault = True
         try:
             payload = json.loads(message.data)
             if isinstance(payload, dict):
-                mode = str(payload.get("mode") or "")
+                raw_mode = payload.get("mode")
+                if isinstance(raw_mode, str):
+                    mode = raw_mode
+                fault = not (
+                    payload.get("schema") == "tfg.go2.motion-mode.v1"
+                    and payload.get("fault") is False
+                )
+            else:
+                raise ValueError("motion mode no es un objeto")
         except json.JSONDecodeError:
-            pass
-        self.live_motion_safety.update_motion_mode(mode)
+            fault = True
+        except ValueError:
+            fault = True
+        self.live_motion_safety.close_motion_mode_from_raw(None if fault else mode)
+
+    def _close_from_authenticated_telemetry(
+        self, payload: Mapping[str, object]
+    ) -> None:
+        state = self.live_motion_safety
+        if state is None:
+            return
+        snapshot = payload.get("safety_snapshot")
+        health = snapshot.get("health") if isinstance(snapshot, dict) else None
+        motion_mode = (
+            snapshot.get("motion_mode") if isinstance(snapshot, dict) else None
+        )
+        if isinstance(health, dict):
+            battery_soc = _float_or_none(health.get("battery_soc"))
+            motor_temp_c = _float_or_none(health.get("motor_temp_c"))
+            health_invalid = not (
+                set(health) == {"battery_soc", "motor_temp_c", "fault"}
+                and isinstance(health.get("fault"), bool)
+                and battery_soc is not None
+                and 0.0 <= battery_soc <= 1.0
+                and motor_temp_c is not None
+                and -40.0 <= motor_temp_c <= 150.0
+            )
+            state.close_health_from_raw(
+                battery_soc=battery_soc,
+                motor_temp_c=motor_temp_c,
+                fault=health_invalid or health.get("fault") is True,
+            )
+        else:
+            state.close_health_from_raw(
+                battery_soc=None,
+                motor_temp_c=None,
+                fault=True,
+            )
+        if isinstance(motion_mode, dict):
+            mode = motion_mode.get("mode")
+            mode_invalid = not (
+                set(motion_mode) == {"mode", "fault"}
+                and isinstance(mode, str)
+                and motion_mode.get("fault") is False
+            )
+            state.close_motion_mode_from_raw(None if mode_invalid else mode)
+        else:
+            state.close_motion_mode_from_raw(None)
+
+    def _handle_telemetry_status(self, message: String) -> None:
+        state = self.live_motion_safety
+        if state is None:
+            return
+        try:
+            payload = json.loads(message.data)
+            if not isinstance(payload, dict):
+                raise ValueError("telemetry status is not an object")
+            verifier = self._telemetry_authority_verifier
+            verify = getattr(verifier, "verify", None)
+            if not callable(verify):
+                raise ValueError(
+                    self._telemetry_authority_error
+                    or "telemetry authority verifier is unavailable"
+                )
+            with self._telemetry_lock:
+                identity = verify(payload)
+                if not isinstance(identity, dict):
+                    raise ValueError("telemetry authority identity is invalid")
+                self._close_from_authenticated_telemetry(payload)
+                preliminary_authority_id = tuple(
+                    str(identity.get(field_name) or "")
+                    for field_name in ("producer_id", "key_id", "key_version")
+                )
+                previous_sequence = self._telemetry_sequence_high_water.get(
+                    preliminary_authority_id
+                )
+                now_ros_ns = int(self.get_clock().now().nanoseconds)
+                accepted = validate_telemetry_status_payload(
+                    payload,
+                    identity,
+                    expected_outputs=self._telemetry_expected_outputs,
+                    expected_sources=self._telemetry_expected_sources,
+                    now_ros_ns=now_ros_ns,
+                    max_age_s=state.telemetry_attestation_max_age_s,
+                    previous_sequence=previous_sequence,
+                )
+                if (
+                    accepted.authority_id not in self._telemetry_sequence_high_water
+                    and len(self._telemetry_sequence_high_water)
+                    >= MAX_TELEMETRY_AUTHORITY_HIGH_WATER
+                ):
+                    raise ValueError("telemetry authority high-water set is full")
+                if not state.accept_signed_telemetry(
+                    identity=accepted.authority_identity,
+                    sequence=accepted.sequence,
+                    generated_at_ns=accepted.generated_at_ns,
+                    remaining_ttl_s=accepted.remaining_ttl_s,
+                    battery_soc=accepted.battery_soc,
+                    motor_temp_c=accepted.motor_temp_c,
+                    fault=accepted.fault,
+                    mode=accepted.mode,
+                ):
+                    raise ValueError("telemetry live safety state rejected acceptance")
+                self._telemetry_sequence_high_water[accepted.authority_id] = (
+                    accepted.sequence
+                )
+            self._telemetry_authority_error = None
+        except Exception as exc:
+            self._telemetry_authority_error = str(exc)
+            state.invalidate_telemetry_attestation("telemetry_attestation_invalid")
+            self.get_logger().warning(f"Telemetria Go2 no acreditada: {exc}")
 
     def _handle_localization_quality(self, message: Float32) -> None:
         if self.live_motion_safety is not None:
@@ -697,6 +1351,39 @@ class VoiceOrchestratorNode(
             health=payload.get("health") is True,
         )
         self.get_logger().info(f"Reconocimiento de seguridad: {result}")
+
+    def _publish_motion_safety_state(self) -> None:
+        if self.live_motion_safety is None or self.motion_safety_publisher is None:
+            return
+        payload = self.live_motion_safety.readiness(target_mode=self.target_mode)
+        signer = self._motion_safety_signer
+        if signer is None:
+            payload = blocking_live_safety_payload(
+                payload,
+                error=(
+                    self._motion_safety_authority_error
+                    or "live safety authority signer is not configured"
+                ),
+            )
+        else:
+            self._motion_safety_sequence += 1
+            sign = getattr(signer, "sign", None)
+            try:
+                if not callable(sign):
+                    raise TypeError("live safety authority signer is invalid")
+                signed = sign(payload, sequence=self._motion_safety_sequence)
+                if not isinstance(signed, dict):
+                    raise TypeError(
+                        "live safety authority signer returned invalid data"
+                    )
+                payload = signed
+                self._motion_safety_authority_error = None
+            except Exception as exc:  # A failed signer can only downgrade to blocking.
+                self._motion_safety_authority_error = str(exc)
+                payload = blocking_live_safety_payload(payload, error=str(exc))
+        self.motion_safety_publisher.publish(
+            String(data=json.dumps(payload, ensure_ascii=True, sort_keys=True))
+        )
 
     def _resolve_command_target(
         self,
@@ -751,6 +1438,8 @@ class VoiceOrchestratorNode(
         *,
         auto_confirm: bool,
         confirmation_count: int | None,
+        requires_confirmation: bool = False,
+        required_confirmations: int = 0,
     ) -> CommandOutcome:
         confirmations_provided = (
             int(confirmation_count)
@@ -760,12 +1449,15 @@ class VoiceOrchestratorNode(
         outcome = CommandOutcome(
             accepted=False,
             executed=False,
-            requires_confirmation=False,
+            requires_confirmation=requires_confirmation,
+            required_confirmations=required_confirmations,
             confirmations_provided=confirmations_provided,
             state_before=self.task_manager.state,
             state_after=self.task_manager.state,
             safety=SafetyDecision(
                 allowed=False,
+                requires_confirmation=requires_confirmation,
+                required_confirmations=required_confirmations,
                 safety_level="blocked",
                 reason=reason,
             ),
