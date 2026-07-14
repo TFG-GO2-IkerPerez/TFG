@@ -13,6 +13,8 @@ descargan en arranque seguro o en tests.
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,6 +47,7 @@ class Yolo26Config:
     confidence: float = 0.35
     iou: float = 0.5
     max_fps: float = 10.0
+    max_detections: int = 100
     class_map: dict[int, str] = field(default_factory=dict)
     color_map: dict[str, str] = field(default_factory=dict)
 
@@ -57,6 +60,8 @@ class Yolo26Config:
             raise PerceptionConfigError("confidence debe estar en [0, 1].")
         if self.max_fps <= 0.0:
             raise PerceptionConfigError("max_fps debe ser > 0.")
+        if self.max_detections <= 0:
+            raise PerceptionConfigError("max_detections debe ser > 0.")
 
 
 def _coerce_scalar(value: Any) -> float:
@@ -96,12 +101,39 @@ def canonical_class_name(raw_name: str) -> str:
     return CANONICAL_CLASS_ALIASES.get(normalized, normalized)
 
 
+def _class_name(names: Any, class_id: int) -> str:
+    """Read class names from mappings and sequence-based detector outputs."""
+
+    fallback = f"class_{class_id}"
+    if isinstance(names, Mapping):
+        return str(names.get(class_id, fallback))
+    if isinstance(names, Sequence) and not isinstance(names, (str, bytes)):
+        try:
+            return str(names[class_id])
+        except IndexError:
+            return fallback
+    return fallback
+
+
+def _coerce_track_id(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        numeric = _coerce_scalar(value)
+    except (IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(numeric) or numeric < 0.0 or not numeric.is_integer():
+        return None
+    return int(numeric)
+
+
 def results_to_detections(
     results: Any,
     *,
     class_map: dict[int, str] | None = None,
     color_map: dict[str, str] | None = None,
     min_confidence: float = 0.0,
+    max_detections: int | None = None,
 ) -> list[Detection2D]:
     """Convierte Results (reales o falsos) en Detection2D. Funcion pura.
 
@@ -109,6 +141,8 @@ def results_to_detections(
     `.conf`, `.cls`. El nombre de clase sale de `class_map` o de `result.names`.
     """
 
+    if max_detections is not None and max_detections <= 0:
+        raise ValueError("max_detections debe ser > 0 cuando se especifica.")
     class_map = class_map or {}
     color_map = color_map or {}
     detections: list[Detection2D] = []
@@ -118,22 +152,53 @@ def results_to_detections(
         if boxes is None:
             continue
         for box in boxes:
-            confidence = _coerce_scalar(box.conf)
-            if confidence < min_confidence:
+            try:
+                confidence = _coerce_scalar(box.conf)
+                class_value = _coerce_scalar(box.cls)
+                x1, y1, x2, y2 = _coerce_xyxy(box.xyxy)
+            except (
+                AttributeError,
+                IndexError,
+                KeyError,
+                TypeError,
+                ValueError,
+                OverflowError,
+            ):
                 continue
-            class_id = int(_coerce_scalar(box.cls))
-            object_class = canonical_class_name(
-                str(names.get(class_id, f"class_{class_id}"))
-            )
-            x1, y1, x2, y2 = _coerce_xyxy(box.xyxy)
+            if (
+                not math.isfinite(confidence)
+                or not math.isfinite(class_value)
+                or not class_value.is_integer()
+                or confidence < min_confidence
+                or not all(math.isfinite(value) for value in (x1, y1, x2, y2))
+                or x2 < x1
+                or y2 < y1
+            ):
+                continue
+            class_id = int(class_value)
+            object_class = canonical_class_name(_class_name(names, class_id))
             detections.append(
                 Detection2D(
                     object_class=object_class,
                     confidence=confidence,
                     bbox=BoundingBox2D(x1, y1, x2, y2),
                     color=color_map.get(object_class),
+                    track_id=_coerce_track_id(getattr(box, "id", None)),
                 )
             )
+    detections.sort(
+        key=lambda item: (
+            -item.confidence,
+            item.object_class,
+            item.bbox.x_min,
+            item.bbox.y_min,
+            item.bbox.x_max,
+            item.bbox.y_max,
+            item.track_id if item.track_id is not None else -1,
+        )
+    )
+    if max_detections is not None:
+        return detections[:max_detections]
     return detections
 
 
@@ -179,6 +244,7 @@ class UltralyticsYolo26Backend:
             conf=self.config.confidence,
             iou=self.config.iou,
             device=self.config.device,
+            max_det=self.config.max_detections,
             verbose=False,
         )
         return results_to_detections(
@@ -186,4 +252,5 @@ class UltralyticsYolo26Backend:
             class_map=self.config.class_map,
             color_map=self.config.color_map,
             min_confidence=self.config.confidence,
+            max_detections=self.config.max_detections,
         )

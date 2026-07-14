@@ -14,20 +14,21 @@ perception_bridge:
       max_fps: 10.0
 
     topics:
-      image: /frontvideostream
-      depth: /camera/depth/image_rect_raw
-      camera_info: /camera/color/camera_info
+      image: /go2/front_camera/image_raw
+      # Sentinels sin publisher: 3D queda ausente hasta aportar calibracion medida.
+      depth: /tfg/perception/unconfigured/depth
+      camera_info: /tfg/perception/unconfigured/camera_info
       scan: /scan
 
     frames:
       # Vacio usa msg.header.frame_id de la imagen.
       camera: ""
       lidar: ""
-      target: map
-      base: base_link
+      target: ""
+      base: ""
 
-    # Solo true cuando depth esta registrado pixel a pixel con RGB.
-    depth_aligned_to_color: true
+    # Solo true en una config de calibracion medida, nunca en el perfil stock.
+    depth_aligned_to_color: false
     stand_off_m: 0.55
 
     tracking:

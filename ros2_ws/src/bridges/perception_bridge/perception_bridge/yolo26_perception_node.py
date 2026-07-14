@@ -194,6 +194,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 self.get_parameter("tracking.merge_distance_m").value
             ),
             retention_s=float(self.get_parameter("tracking.retention_s").value),
+            max_tracks=int(self.get_parameter("tracking.max_tracks").value),
         )
         self.latest_depth: Any | None = None
         self.latest_depth_time_s: float | None = None
@@ -273,8 +274,10 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             "yolo26.confidence": 0.35,
             "yolo26.iou": 0.5,
             "yolo26.max_fps": 10.0,
+            "yolo26.max_detections": 100,
             "tracking.merge_distance_m": 0.35,
             "tracking.retention_s": 300.0,
+            "tracking.max_tracks": 128,
             "lidar.enabled": False,
             "lidar.calibration_validated": False,
             "lidar.camera_to_scan_yaw_deg": 0.0,
@@ -311,6 +314,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             confidence=float(self.get_parameter("yolo26.confidence").value),
             iou=float(self.get_parameter("yolo26.iou").value),
             max_fps=float(self.get_parameter("yolo26.max_fps").value),
+            max_detections=int(self.get_parameter("yolo26.max_detections").value),
         )
         backend = UltralyticsYolo26Backend(config)
         backend.load()

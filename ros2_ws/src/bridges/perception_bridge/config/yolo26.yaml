@@ -10,16 +10,16 @@ perception_bridge:
       iou: 0.50
       max_fps: 10.0
     topics:
-      image: /frontvideostream
-      depth: /camera/depth/image_rect_raw
-      camera_info: /camera/color/camera_info
+      image: /go2/front_camera/image_raw
+      depth: /tfg/perception/unconfigured/depth
+      camera_info: /tfg/perception/unconfigured/camera_info
       scan: /scan
     frames:
       camera: ""
       lidar: ""
-      target: map
-      base: base_link
-    depth_aligned_to_color: true
+      target: ""
+      base: ""
+    depth_aligned_to_color: false
     stand_off_m: 0.55
     tracking:
       merge_distance_m: 0.35

@@ -10,6 +10,7 @@ SERVICE = ROOT / "systemd" / "tfg-yolo26-runtime-validation.service"
 WRAPPER = ROOT / "scripts" / "yolo26_runtime_validation_service.sh"
 MONITOR = ROOT / "scripts" / "monitor_tfg_background_jobs.sh"
 GITIGNORE = ROOT / ".gitignore"
+SYSTEMD_RENDERER = ROOT / "scripts" / "lib" / "systemd_unit_renderer.sh"
 
 
 def test_controller_reports_honest_baseline_and_custom_dataset_gate() -> None:
@@ -42,12 +43,18 @@ def test_controller_runs_ros_abi_gate_before_cuda() -> None:
 def test_runtime_validation_is_boot_persistent_bounded_and_post_semantic() -> None:
     service = SERVICE.read_text(encoding="utf-8")
     wrapper = WRAPPER.read_text(encoding="utf-8")
+    renderer = SYSTEMD_RENDERER.read_text(encoding="utf-8")
 
-    assert "User=tfgold" in service
+    assert "User=__TFG_SERVICE_USER__" in service
+    assert "Group=__TFG_SERVICE_GROUP__" in service
+    assert "WorkingDirectory=__TFG_REPO_ROOT__" in service
+    assert 'Environment="HOME=__TFG_SERVICE_HOME__"' in service
+    assert "/home/tfgold" not in service
     assert "WantedBy=multi-user.target" in service
     assert "ConditionACPower=true" in service
-    assert "tfg-yolo26-runtime-validation-controller" in service
-    assert "run_yolo26_runtime_validation.py" in wrapper
+    assert "tools/run_yolo26_runtime_validation.py" in service
+    assert '--repo "$TFG_REPO_ROOT"' in service
+    assert "tfg-yolo26-runtime-validation-controller" not in service
     assert "hri-qwen3-1.7b-v8-context-r2" in service
     assert "Restart=on-failure" in service
     assert "RestartPreventExitStatus=2 130" in service
@@ -56,8 +63,13 @@ def test_runtime_validation_is_boot_persistent_bounded_and_post_semantic() -> No
     assert "baseline_ready_awaiting_real_dataset" in service
     assert 'systemctl enable "$unit"' in wrapper
     assert 'systemctl start --no-block "$unit"' in wrapper
-    assert "systemd-analyze verify" in wrapper
-    assert "ln -sfn" in wrapper
+    assert "tfg_verify_installed_systemd_unit_template" in wrapper
+    assert "systemd-analyze verify" in renderer
+    assert 'source "$repo_root/scripts/lib/systemd_unit_renderer.sh"' in wrapper
+    assert 'unit_dir="$(tfg_systemd_unit_dir)"' in wrapper
+    assert "tfg_install_systemd_unit_template" in wrapper
+    assert "install)" in wrapper
+    assert "ln -sfn" not in wrapper
 
 
 def test_unified_monitor_exposes_yolo_runtime_phase_and_gpu_metrics() -> None:

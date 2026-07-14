@@ -26,8 +26,9 @@ def _assign_ids(
 ) -> list[tuple[str, bool]]:
     """Devuelve (object_id, ambiguous) por deteccion, en orden de entrada.
 
-    Ambiguo = hay mas de un objeto con la misma (clase, color). El id es estable
-    y legible: `clase_color_n` (n incrementa por grupo).
+    Ambiguo = hay mas de un objeto con la misma (clase, color). El id es
+    determinista y legible dentro del frame: `clase_color_n`. No representa un
+    track persistente; esa garantia requiere el registro espacial localizado.
     """
 
     totals = Counter(classes_colors)

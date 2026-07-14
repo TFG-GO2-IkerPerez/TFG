@@ -22,12 +22,17 @@ class LocalizedObjectRegistry:
     """Fusiona observaciones por clase, color y proximidad en coordenadas map."""
 
     def __init__(
-        self, *, merge_distance_m: float = 0.35, retention_s: float = 300.0
+        self,
+        *,
+        merge_distance_m: float = 0.35,
+        retention_s: float = 300.0,
+        max_tracks: int = 128,
     ) -> None:
-        if merge_distance_m <= 0.0 or retention_s <= 0.0:
+        if merge_distance_m <= 0.0 or retention_s <= 0.0 or max_tracks <= 0:
             raise ValueError("Los umbrales del registro deben ser positivos.")
         self.merge_distance_m = merge_distance_m
         self.retention_s = retention_s
+        self.max_tracks = max_tracks
         self._tracks: dict[str, _Track] = {}
         self._next_by_class_color: Counter[tuple[str, str]] = Counter()
         self._update_cycle = 0
@@ -41,6 +46,28 @@ class LocalizedObjectRegistry:
         self._next_by_class_color[key] += 1
         return f"{key[0]}_{key[1]}_{self._next_by_class_color[key]}"
 
+    @staticmethod
+    def _observation_sort_key(
+        observation: LocalizedObservation,
+    ) -> tuple[object, ...]:
+        """Stable tie-breaker independent of detector list order."""
+
+        bbox = observation.detection.bbox
+        return (
+            observation.x_m,
+            observation.y_m,
+            -observation.detection.confidence,
+            bbox.x_min,
+            bbox.y_min,
+            bbox.x_max,
+            bbox.y_max,
+            (
+                observation.detection.track_id
+                if observation.detection.track_id is not None
+                else -1
+            ),
+        )
+
     def update(
         self,
         observations: list[LocalizedObservation],
@@ -50,46 +77,60 @@ class LocalizedObjectRegistry:
     ) -> tuple[PerceivedObject, ...]:
         self._expire(now_s)
         self._update_cycle += 1
-        claimed: set[str] = set()
-        for observation in observations:
+        candidate_edges: list[tuple[float, str, tuple[object, ...], int]] = []
+        for index, observation in enumerate(observations):
             key = self._key(observation)
-            candidates = [
-                track
-                for track in self._tracks.values()
-                if track.object_id not in claimed
-                and self._key(track.observation) == key
-            ]
-            track = min(
-                candidates,
-                key=lambda item: math.hypot(
-                    item.observation.x_m - observation.x_m,
-                    item.observation.y_m - observation.y_m,
-                ),
-                default=None,
-            )
-            if (
-                track is None
-                or math.hypot(
+            for object_id, track in self._tracks.items():
+                if self._key(track.observation) != key:
+                    continue
+                distance = math.hypot(
                     track.observation.x_m - observation.x_m,
                     track.observation.y_m - observation.y_m,
                 )
-                > self.merge_distance_m
-            ):
-                object_id = self._new_id(key)
-                track = _Track(
-                    object_id,
-                    observation,
-                    now_s,
-                    captured_at,
-                    self._update_cycle,
-                )
-                self._tracks[object_id] = track
-            else:
-                track.observation = observation
-                track.last_seen_s = now_s
-                track.captured_at = captured_at
-                track.last_seen_cycle = self._update_cycle
-            claimed.add(track.object_id)
+                if distance <= self.merge_distance_m:
+                    candidate_edges.append(
+                        (
+                            distance,
+                            object_id,
+                            self._observation_sort_key(observation),
+                            index,
+                        )
+                    )
+
+        claimed_tracks: set[str] = set()
+        claimed_observations: set[int] = set()
+        for _distance, object_id, _sort_key, index in sorted(candidate_edges):
+            if object_id in claimed_tracks or index in claimed_observations:
+                continue
+            track = self._tracks[object_id]
+            track.observation = observations[index]
+            track.last_seen_s = now_s
+            track.captured_at = captured_at
+            track.last_seen_cycle = self._update_cycle
+            claimed_tracks.add(object_id)
+            claimed_observations.add(index)
+
+        # The fixed-capacity registry preserves known tracks under overload instead
+        # of allowing a noisy detector stream to grow CPU and memory without bound.
+        unmatched = sorted(
+            (
+                (self._observation_sort_key(observation), index, observation)
+                for index, observation in enumerate(observations)
+                if index not in claimed_observations
+            ),
+        )
+        for _sort_key, _index, observation in unmatched:
+            if len(self._tracks) >= self.max_tracks:
+                break
+            key = self._key(observation)
+            object_id = self._new_id(key)
+            self._tracks[object_id] = _Track(
+                object_id,
+                observation,
+                now_s,
+                captured_at,
+                self._update_cycle,
+            )
         return self.snapshot(now_s=now_s)
 
     @property

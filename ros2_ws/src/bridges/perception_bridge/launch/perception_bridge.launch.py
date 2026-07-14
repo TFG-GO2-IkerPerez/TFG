@@ -33,12 +33,16 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("backend", default_value="yolo26"),
             DeclareLaunchArgument("weights_path", default_value=""),
             DeclareLaunchArgument("device", default_value="cpu"),
-            DeclareLaunchArgument("image_topic", default_value="/frontvideostream"),
             DeclareLaunchArgument(
-                "depth_topic", default_value="/camera/depth/image_rect_raw"
+                "image_topic", default_value="/go2/front_camera/image_raw"
             ),
             DeclareLaunchArgument(
-                "camera_info_topic", default_value="/camera/color/camera_info"
+                "depth_topic",
+                default_value="/tfg/perception/unconfigured/depth",
+            ),
+            DeclareLaunchArgument(
+                "camera_info_topic",
+                default_value="/tfg/perception/unconfigured/camera_info",
             ),
             DeclareLaunchArgument("scan_topic", default_value="/scan"),
             DeclareLaunchArgument("lidar_enabled", default_value="false"),

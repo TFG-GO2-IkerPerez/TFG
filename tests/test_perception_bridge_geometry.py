@@ -90,6 +90,33 @@ def test_registry_keeps_stable_ids_and_marks_duplicates() -> None:
     assert registry.snapshot(now_s=12.0) == ()
 
 
+def test_registry_association_is_independent_of_detector_order() -> None:
+    registry = LocalizedObjectRegistry(merge_distance_m=0.35, retention_s=10.0)
+    registry.update([_observation(0.0), _observation(0.3)], now_s=0.0)
+
+    updated = registry.update([_observation(0.15), _observation(0.0)], now_s=1.0)
+
+    positions_by_id = {item.object_id: item.x_m for item in updated}
+    assert positions_by_id == {"ball_blue_1": 0.0, "ball_blue_2": 0.15}
+
+
+def test_registry_caps_tracks_without_replacing_current_matches() -> None:
+    registry = LocalizedObjectRegistry(
+        merge_distance_m=0.2,
+        retention_s=10.0,
+        max_tracks=2,
+    )
+    registry.update([_observation(0.0), _observation(1.0)], now_s=0.0)
+
+    updated = registry.update(
+        [_observation(0.05), _observation(1.05), _observation(2.0)],
+        now_s=1.0,
+    )
+
+    positions_by_id = {item.object_id: item.x_m for item in updated}
+    assert positions_by_id == {"ball_blue_1": 0.05, "ball_blue_2": 1.05}
+
+
 def test_retained_track_serializes_its_own_capture_age_and_stale_state() -> None:
     registry = LocalizedObjectRegistry(retention_s=300.0)
     captured_at = "2026-07-13T10:00:00+00:00"

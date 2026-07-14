@@ -53,6 +53,49 @@ class _FakeResult:
         self.names = names
 
 
+def test_results_to_detections_accepts_sequence_names_and_preserves_native_track_id() -> (
+    None
+):
+    result = _FakeResult(
+        boxes=[
+            _FakeBox(
+                xyxy=[[10.0, 20.0, 60.0, 120.0]],
+                conf=[0.91],
+                cls=[0],
+            )
+        ],
+        names=["sports ball"],
+    )
+    result.boxes[0].id = [42]
+
+    detections = results_to_detections([result])
+
+    assert detections[0].object_class == "ball"
+    assert detections[0].track_id == 42
+
+
+def test_results_to_detections_skips_malformed_boxes_and_applies_a_deterministic_cap() -> (
+    None
+):
+    result = _FakeResult(
+        boxes=[
+            _FakeBox(xyxy=[[10.0, 0.0, 20.0, 10.0]], conf=[0.4], cls=[0]),
+            _FakeBox(xyxy=[[20.0, 0.0, 10.0, 10.0]], conf=[0.99], cls=[0]),
+            _FakeBox(xyxy=[[0.0, 0.0, 10.0, 10.0]], conf=[0.9], cls=[1]),
+            _FakeBox(xyxy=[[30.0, 0.0, 40.0, 10.0]], conf=[0.8], cls=[2]),
+        ],
+        names={0: "broken", 1: "bottle", 2: "cup"},
+    )
+
+    detections = results_to_detections([result], max_detections=1)
+
+    assert [(item.object_class, item.confidence) for item in detections] == [
+        ("bottle", 0.9)
+    ]
+    with pytest.raises(ValueError, match="max_detections"):
+        results_to_detections([result], max_detections=0)
+
+
 def test_results_to_detections_normalizes_fake_results() -> None:
     result = _FakeResult(
         boxes=[
@@ -114,6 +157,8 @@ def test_yolo26_config_rejects_unsupported_model() -> None:
     with pytest.raises(PerceptionConfigError):
         Yolo26Config(model="yolov3")
     assert Yolo26Config().model == DEFAULT_MODEL == "yolo26n"
+    with pytest.raises(PerceptionConfigError, match="max_detections"):
+        Yolo26Config(max_detections=0)
 
 
 def test_ultralytics_backend_fails_clearly_without_package() -> None:

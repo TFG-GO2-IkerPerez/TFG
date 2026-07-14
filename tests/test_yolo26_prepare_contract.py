@@ -8,6 +8,7 @@ SERVICE = ROOT / "systemd" / "tfg-yolo26-prepare.service"
 VERIFIER = ROOT / "tools" / "verify_yolo26_prepared_runtime.py"
 MONITOR = ROOT / "scripts" / "monitor_tfg_background_jobs.sh"
 ROS_ABI_SMOKE = ROOT / "scripts" / "smoke_yolo26_ros_abi.sh"
+SYSTEMD_RENDERER = ROOT / "scripts" / "lib" / "systemd_unit_renderer.sh"
 
 
 def test_prepare_installs_ultralytics_through_explicit_spec_and_lockfile() -> None:
@@ -67,8 +68,13 @@ def test_prepare_refuses_implicit_latest_ultralytics_by_default() -> None:
 def test_persistent_prepare_service_is_pinned_resumable_and_gpu_isolated() -> None:
     service = SERVICE.read_text(encoding="utf-8")
     wrapper = SERVICE_WRAPPER.read_text(encoding="utf-8")
+    renderer = SYSTEMD_RENDERER.read_text(encoding="utf-8")
 
-    assert "User=tfgold" in service
+    assert "User=__TFG_SERVICE_USER__" in service
+    assert "Group=__TFG_SERVICE_GROUP__" in service
+    assert "WorkingDirectory=__TFG_REPO_ROOT__" in service
+    assert 'Environment="HOME=__TFG_SERVICE_HOME__"' in service
+    assert "/home/tfgold" not in service
     assert "WantedBy=multi-user.target" in service
     assert "CUDA_VISIBLE_DEVICES=" in service
     assert "TFG_ULTRALYTICS_SPEC=ultralytics==8.4.92" in service
@@ -85,8 +91,13 @@ def test_persistent_prepare_service_is_pinned_resumable_and_gpu_isolated() -> No
     assert "RestartPreventExitStatus=2 5 6" in service
     assert 'systemctl enable "$unit"' in wrapper
     assert 'systemctl start --no-block "$unit"' in wrapper
-    assert "systemd-analyze verify" in wrapper
+    assert "tfg_verify_installed_systemd_unit_template" in wrapper
+    assert "systemd-analyze verify" in renderer
     assert "loginctl enable-linger" not in wrapper
+    assert 'source "$repo_root/scripts/lib/systemd_unit_renderer.sh"' in wrapper
+    assert 'unit_dir="$(tfg_systemd_unit_dir)"' in wrapper
+    assert "tfg_install_systemd_unit_template" in wrapper
+    assert "install)" in wrapper
 
 
 def test_prepare_runtime_verifier_and_unified_monitor_are_wired() -> None:

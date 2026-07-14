@@ -165,6 +165,25 @@ def test_2d_inventory_marks_duplicates_ambiguous_and_is_json_stable() -> None:
     assert inv.to_json() == json.dumps(data, ensure_ascii=False, sort_keys=True)
 
 
+def test_2d_native_track_id_does_not_claim_a_persistent_inventory_identity() -> None:
+    inventory = build_2d_inventory(
+        [
+            Detection2D(
+                "ball",
+                0.9,
+                BoundingBox2D(0, 0, 10, 10),
+                color="orange",
+                track_id=42,
+            )
+        ],
+        updated_at="t",
+    ).to_dict()
+
+    item = inventory["detections"][0]
+    assert item["object_id"] == "ball_orange_1"
+    assert "track_id" not in item
+
+
 def test_localized_inventory_includes_coordinates() -> None:
     det = Detection2D("button", 0.9, BoundingBox2D(0, 0, 10, 10), color="red")
     obs = LocalizedObservation(

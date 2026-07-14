@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$repo_root/scripts/lib/systemd_unit_renderer.sh"
 source_unit="$repo_root/systemd/tfg-yolo26-prepare.service"
-installed_unit="/etc/systemd/system/tfg-yolo26-prepare.service"
+unit_dir="$(tfg_systemd_unit_dir)"
+installed_unit="$unit_dir/tfg-yolo26-prepare.service"
 unit="tfg-yolo26-prepare.service"
 action="${1:-status}"
 
@@ -12,10 +14,10 @@ install_unit() {
     printf 'ERROR: unit template not found: %s\n' "$source_unit" >&2
     exit 2
   fi
-  if [[ ! -f "$installed_unit" ]] || ! cmp -s "$source_unit" "$installed_unit"; then
-    sudo install -o root -g root -m 0644 "$source_unit" "$installed_unit"
+  tfg_install_systemd_unit_template "$source_unit" "$installed_unit" "$repo_root"
+  if [[ "$TFG_SYSTEMD_UNIT_CHANGED" == "yes" ]]; then
+    sudo systemctl daemon-reload
   fi
-  sudo systemctl daemon-reload
 }
 
 case "$action" in
@@ -31,12 +33,16 @@ case "$action" in
       -p Id -p LoadState -p ActiveState -p SubState -p MainPID \
       -p NRestarts -p Result -p ExecMainStatus -p ControlGroup || true
     ;;
+  install)
+    install_unit
+    printf '[PASS] YOLO26 preparation unit materialized without starting it.\n'
+    ;;
   logs)
     journalctl -u "$unit" -n "${TFG_YOLO26_PREPARE_LOG_LINES:-120}" --no-pager
     ;;
   verify)
-    install_unit
-    systemd-analyze verify "$installed_unit"
+    tfg_verify_installed_systemd_unit_template \
+      "$source_unit" "$installed_unit" "$repo_root"
     if ! systemctl is-enabled "$unit" >/dev/null 2>&1; then
       printf 'ERROR: service is not enabled for boot recovery: %s\n' "$unit" >&2
       exit 2
@@ -52,7 +58,7 @@ case "$action" in
     printf '[PASS] YOLO26 preparation service disabled.\n'
     ;;
   *)
-    printf 'Usage: %s {start|status|logs|verify|stop|disable}\n' "$0" >&2
+    printf 'Usage: %s {install|start|status|logs|verify|stop|disable}\n' "$0" >&2
     exit 2
     ;;
 esac
