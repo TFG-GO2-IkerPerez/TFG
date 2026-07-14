@@ -186,14 +186,15 @@ def test_handle_envelope_autodetects_scan_and_publishes_sequence(
     assert dry.sent[-1].is_stop
 
 
-def test_non_scan_envelope_is_not_expanded(monkeypatch, tmp_path) -> None:
+def test_legacy_unbounded_move_is_rejected_without_publish(
+    monkeypatch, tmp_path
+) -> None:
     runtime = _runtime(monkeypatch, tmp_path)
     envelope = runtime.execute_locomotion_gait("move_forward", {"vx": 0.1})
     dry = DryRunBridge()
-    sent = Go2Bridge(publisher=dry, sleep_fn=lambda _: None).handle_scan_envelope(
-        envelope
-    )
-    assert len(sent) == 1 and len(dry.sent) == 1
+    with pytest.raises(ValueError, match="bounded=true"):
+        Go2Bridge(publisher=dry, sleep_fn=lambda _: None).handle_scan_envelope(envelope)
+    assert dry.sent == []
 
 
 def test_plan_scan_segments_is_pure_finite_and_braked(monkeypatch, tmp_path) -> None:

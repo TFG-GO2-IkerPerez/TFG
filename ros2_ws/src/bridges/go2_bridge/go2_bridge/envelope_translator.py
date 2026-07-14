@@ -22,6 +22,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import math
 import time
 
 # Debe coincidir con GO2_BRIDGE_TOPIC del runtime (verificado por test).
@@ -59,9 +60,12 @@ HARD_BLOCKED_API = {
 # manipulado o con un bug que pida mas (p.ej. vyaw=5.0) se rechaza fail-closed.
 BRIDGE_MAX_LINEAR_MPS = 1.0
 BRIDGE_MAX_ANGULAR_RADPS = 1.5
-BRIDGE_MAX_SCAN_SEGMENTS = 64
+BRIDGE_MAX_SCAN_SEGMENTS = 48
 BRIDGE_MAX_SCAN_STEP_HOLD_S = 8.0
-BRIDGE_MAX_SCAN_TOTAL_HOLD_S = 180.0
+BRIDGE_MAX_SCAN_TOTAL_HOLD_S = 90.0
+BRIDGE_MIN_SCAN_ANGULAR_RADPS = 0.1
+BRIDGE_MAX_BOUNDED_STEP_HOLD_S = 5.0
+BRIDGE_MAX_BOUNDED_TOTAL_HOLD_S = 12.0
 _LINEAR_VELOCITY_KEYS = ("vx", "vy")
 _ANGULAR_VELOCITY_KEYS = ("vyaw", "angular_speed_rad_s")
 
@@ -203,6 +207,94 @@ def is_scan_command(vendor_command: VendorCommand) -> bool:
     )
 
 
+def has_scan_metadata(vendor_command: VendorCommand) -> bool:
+    return "scan_pattern" in vendor_command.parameters
+
+
+def _finite_number(params: dict[str, object], key: str) -> float:
+    value = params.get(key, 0.0)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise ValueError(f"{key} debe ser un numero finito.")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"{key} debe ser un numero finito.")
+    return result
+
+
+def _stop_command(reference: VendorCommand) -> VendorCommand:
+    return VendorCommand(
+        transport="sport_api",
+        topic=reference.topic,
+        api_id=SPORT_STOPMOVE_API_ID,
+        api_name=SPORT_STOPMOVE_API_NAME,
+        parameters={},
+        is_stop=True,
+    )
+
+
+def plan_bounded_move_steps(vendor_command: VendorCommand) -> list[ScanStep]:
+    """Turn a relative Move into finite per-axis Move/Stop pairs."""
+
+    params = vendor_command.parameters
+    if vendor_command.api_name != "Move" or vendor_command.is_stop:
+        raise ValueError("El plan acotado solo admite Move.")
+    if params.get("bounded") is not True or params.get("stop_after") is not True:
+        raise ValueError("SDK2 exige bounded=true y stop_after=true para cada Move.")
+    if has_scan_metadata(vendor_command):
+        raise ValueError("Un barrido debe pasar por plan_scan_segments.")
+
+    stop = _stop_command(vendor_command)
+    axes = (
+        ("x", "dx_m", "vx"),
+        ("y", "dy_m", "vy"),
+        ("yaw", "dyaw_rad", "vyaw"),
+    )
+    steps: list[ScanStep] = []
+    total_hold_s = 0.0
+    for index, (axis, displacement_key, velocity_key) in enumerate(axes):
+        displacement = _finite_number(params, displacement_key)
+        velocity = _finite_number(params, velocity_key)
+        if abs(displacement) < 1e-6:
+            if abs(velocity) >= 1e-6:
+                raise ValueError(
+                    f"Move acotado inconsistente: {velocity_key} sin {displacement_key}."
+                )
+            continue
+        if abs(velocity) < 1e-6 or displacement * velocity <= 0.0:
+            raise ValueError(
+                f"Move acotado inconsistente: {displacement_key} y {velocity_key} "
+                "deben ser no nulos y compartir sentido."
+            )
+        hold_s = abs(displacement / velocity)
+        if hold_s > BRIDGE_MAX_BOUNDED_STEP_HOLD_S:
+            raise ValueError(
+                f"Move acotado en {axis} dura {hold_s:.2f}s; limite "
+                f"{BRIDGE_MAX_BOUNDED_STEP_HOLD_S:.2f}s."
+            )
+        total_hold_s += hold_s
+        move_params = {"vx": 0.0, "vy": 0.0, "vyaw": 0.0, "bounded": True}
+        move_params[velocity_key] = velocity
+        move = VendorCommand(
+            transport="sport_api",
+            topic=vendor_command.topic,
+            api_id=vendor_command.api_id,
+            api_name=vendor_command.api_name,
+            parameters=move_params,
+            is_stop=False,
+        )
+        steps.append(ScanStep(f"move_{axis}", move, hold_s, index, "bounded_axis"))
+        steps.append(ScanStep("bounded_stop", stop, 0.0, index, "stop_after_axis"))
+
+    if not steps:
+        raise ValueError("Move acotado sin desplazamiento; debe enrutarse a StopMove.")
+    if total_hold_s > BRIDGE_MAX_BOUNDED_TOTAL_HOLD_S:
+        raise ValueError(
+            f"Move acotado demasiado largo ({total_hold_s:.2f}s); limite "
+            f"{BRIDGE_MAX_BOUNDED_TOTAL_HOLD_S:.2f}s."
+        )
+    return steps
+
+
 def plan_scan_segments(vendor_command: VendorCommand) -> list[ScanStep]:
     """Expande un Move de barrido 360 en una secuencia FINITA y FRENADA.
 
@@ -214,6 +306,8 @@ def plan_scan_segments(vendor_command: VendorCommand) -> list[ScanStep]:
     if not is_scan_command(vendor_command):
         raise ValueError("plan_scan_segments requiere un Move de barrido 360 valido.")
     params = vendor_command.parameters
+    if vendor_command.api_name != "Move":
+        raise ValueError("El barrido 360 solo admite la API Move.")
     segment_count = int(params["segment_count"])
     if not 1 <= segment_count <= BRIDGE_MAX_SCAN_SEGMENTS:
         raise ValueError(
@@ -238,17 +332,39 @@ def plan_scan_segments(vendor_command: VendorCommand) -> list[ScanStep]:
             f"Barrido 360 demasiado largo ({total_hold_s:.1f}s); limite "
             f"{BRIDGE_MAX_SCAN_TOTAL_HOLD_S}s."
         )
-    vyaw = float(params.get("vyaw", params.get("angular_speed_rad_s", 0.0)))
-    segment_yaw_rad = float(params.get("segment_yaw_rad", 0.0))
+    if params.get("bounded") is not True or params.get("stop_after") is not True:
+        raise ValueError("El barrido 360 debe ser bounded y terminar en StopMove.")
+    if params.get("perception_expected") is not True:
+        raise ValueError("El barrido 360 debe declarar perception_expected=true.")
+    vx = _finite_number(params, "vx")
+    vy = _finite_number(params, "vy")
+    vyaw = _finite_number(params, "vyaw")
+    angular_speed = _finite_number(params, "angular_speed_rad_s")
+    segment_yaw_rad = _finite_number(params, "segment_yaw_rad")
+    total_yaw_rad = _finite_number(params, "total_yaw_rad")
+    absolute_total = _finite_number(params, "absolute_total_yaw_rad")
+    if abs(vx) >= 1e-6 or abs(vy) >= 1e-6:
+        raise ValueError("El barrido in_place_360 no puede incluir traslacion.")
+    if abs(vyaw) < BRIDGE_MIN_SCAN_ANGULAR_RADPS:
+        raise ValueError("Velocidad angular de barrido demasiado baja o nula.")
+    if abs(vyaw - angular_speed) > 1e-6:
+        raise ValueError("vyaw y angular_speed_rad_s no coinciden.")
+    if vyaw * segment_yaw_rad <= 0.0 or vyaw * total_yaw_rad <= 0.0:
+        raise ValueError("El sentido angular del barrido es inconsistente.")
+    if (
+        abs(absolute_total - math.tau) > 0.05
+        or abs(abs(total_yaw_rad) - math.tau) > 0.05
+    ):
+        raise ValueError("El barrido in_place_360 debe cubrir aproximadamente 2*pi.")
+    if abs((segment_yaw_rad * segment_count) - total_yaw_rad) > 0.05:
+        raise ValueError("La suma de segmentos no coincide con el giro total.")
+    expected_duration = abs(segment_yaw_rad / vyaw)
+    if abs(segment_duration_s - expected_duration) > max(
+        0.05, expected_duration * 0.05
+    ):
+        raise ValueError("segment_duration_s no coincide con angulo/velocidad.")
 
-    stop_command = VendorCommand(
-        transport="sport_api",
-        topic=vendor_command.topic,
-        api_id=SPORT_STOPMOVE_API_ID,
-        api_name=SPORT_STOPMOVE_API_NAME,
-        parameters={},
-        is_stop=True,
-    )
+    stop_command = _stop_command(vendor_command)
     steps: list[ScanStep] = []
     for index in range(segment_count):
         rotate = VendorCommand(
@@ -331,6 +447,9 @@ class Go2Bridge:
         if is_scan_command(vendor_command):
             self._publish_scan_steps(plan_scan_segments(vendor_command))
             return vendor_command
+        if vendor_command.api_name == "Move":
+            self._publish_scan_steps(plan_bounded_move_steps(vendor_command))
+            return vendor_command
         self.publisher.publish(vendor_command)
         return vendor_command
 
@@ -343,7 +462,9 @@ class Go2Bridge:
         sleep_fn nulo para no esperar el tiempo fisico del robot.
         """
         vendor_command = self.translator.translate(envelope)
-        if not is_scan_command(vendor_command):
-            self.publisher.publish(vendor_command)
-            return [vendor_command]
-        return self._publish_scan_steps(plan_scan_segments(vendor_command))
+        if is_scan_command(vendor_command):
+            return self._publish_scan_steps(plan_scan_segments(vendor_command))
+        if vendor_command.api_name == "Move":
+            return self._publish_scan_steps(plan_bounded_move_steps(vendor_command))
+        self.publisher.publish(vendor_command)
+        return [vendor_command]
