@@ -181,6 +181,12 @@ def test_stop_script_bounds_ros2_daemon_cleanup() -> None:
     assert "pkill -TERM -f" not in content
     assert "pkill -KILL -f" not in content
     assert 'process_group="$(ps -o pgid=' in content
+    assert "group_has_live_owned_members" in content
+    assert "$2 !~ /^Z/" in content
+    assert "group_reap_deadline" in content
+    reused_warning = content.index("ya no coincide con $name")
+    next_block = content.index("fi", reused_warning)
+    assert 'cleanup_failed="yes"' not in content[reused_warning:next_block]
 
     supervisor = _read("ros2_ws/src/apps/control_center/control_center/supervisor.py")
     assert "_simulation_residual_process_ids" in supervisor

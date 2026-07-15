@@ -97,6 +97,17 @@ signal_owned_group() {
   kill -"$signal_name" "$pid" >/dev/null 2>&1 || true
 }
 
+group_has_live_owned_members() {
+  local process_group="$1"
+  local owner_uid=""
+  owner_uid="$(id -u)"
+  ps -eo pgid=,stat=,uid= 2>/dev/null | awk \
+    -v target_group="$process_group" -v target_uid="$owner_uid" '
+      $1 == target_group && $3 == target_uid && $2 !~ /^Z/ { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '
+}
+
 sanitize_environment
 protect_ancestor_chain
 
@@ -124,7 +135,6 @@ if [[ -f "$pid_file" ]]; then
       signal_owned_group "$pid" TERM
     elif kill -0 "$pid" >/dev/null 2>&1; then
       echo "[WARN] PID $pid ya no coincide con $name; se conserva para evitar matar un proceso reutilizado."
-      cleanup_failed="yes"
     fi
   done <"$pid_file"
 fi
@@ -167,8 +177,20 @@ for pid in "${!tracked_pids[@]}"; do
     signal_owned_group "$pid" KILL
   fi
 done
+group_reap_deadline=$((SECONDS + 2))
+while ((SECONDS < group_reap_deadline)); do
+  live_group="no"
+  for process_group in "${!tracked_groups[@]}"; do
+    if group_has_live_owned_members "$process_group"; then
+      live_group="yes"
+      break
+    fi
+  done
+  [[ "$live_group" == "no" ]] && break
+  sleep 0.1
+done
 for process_group in "${!tracked_groups[@]}"; do
-  if kill -0 -- "-$process_group" >/dev/null 2>&1; then
+  if group_has_live_owned_members "$process_group"; then
     cleanup_failed="yes"
     echo "[FAIL] El grupo de procesos TFG $process_group sigue vivo tras SIGKILL." >&2
   fi
