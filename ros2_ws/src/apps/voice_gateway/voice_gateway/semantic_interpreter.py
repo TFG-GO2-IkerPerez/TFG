@@ -307,6 +307,7 @@ AFFORDANCE_TO_SEMANTIC_ACTION = {
     "return_home": "return_home",
     "go_to_pose": "go_to_pose",
     "go_to_charging_station": "go_to_charging_station",
+    "emergency_abort_to_safe_zone": "emergency_abort_to_safe_zone",
     "stop": "stop",
     "cancel": "cancel",
     "report_status": "report",
@@ -608,6 +609,7 @@ class SemanticInterpreter:
         self.gemini_endpoint = configured_endpoint or gemini_generate_content_endpoint(
             self.gemini_model
         )
+        self.gemini_endpoint_allowed = is_allowed_gemini_endpoint(self.gemini_endpoint)
         self.cloud_min_interval_seconds = max(
             0.0, float(cloud_min_interval_seconds or 0.0)
         )
@@ -640,7 +642,11 @@ class SemanticInterpreter:
         cloud_budget: CloudRequestBudget | None = None,
     ) -> dict[str, Any]:
         backend = self.configured_backend
-        cloud_ready = backend in CLOUD_BACKENDS and bool(self.gemini_api_key)
+        cloud_ready = (
+            backend in CLOUD_BACKENDS
+            and bool(self.gemini_api_key)
+            and self.gemini_endpoint_allowed
+        )
         local_endpoint_configured = bool(self.local_endpoint)
         local_endpoint_is_loopback = is_loopback_http_endpoint(self.local_endpoint)
         local_ready = local_endpoint_configured and local_endpoint_is_loopback
@@ -696,6 +702,16 @@ class SemanticInterpreter:
             )
         elif (
             fallback_reason is None
+            and backend in CLOUD_BACKENDS
+            and bool(self.gemini_api_key)
+            and not self.gemini_endpoint_allowed
+        ):
+            fallback_reason = (
+                "Gemini endpoint must use the official HTTPS host; using "
+                "deterministic rules."
+            )
+        elif (
+            fallback_reason is None
             and backend != "rules"
             and not cloud_ready
             and not (backend == "local_model" and local_ready)
@@ -736,6 +752,7 @@ class SemanticInterpreter:
                 "provider": "gemini",
                 "configured": backend in CLOUD_BACKENDS,
                 "api_key_configured": bool(self.gemini_api_key),
+                "endpoint_allowed": self.gemini_endpoint_allowed,
                 "model": self.gemini_model,
                 "models": list(self.gemini_models),
                 "timeout_seconds": self.timeout_seconds,
@@ -809,6 +826,7 @@ class SemanticInterpreter:
                     local_candidate,
                     rules_candidate=candidate,
                     raw_text=raw_text,
+                    semantic_context=context_snapshot,
                 )
                 if policy_errors:
                     raise LocalSemanticInterpreterError(
@@ -883,6 +901,18 @@ class SemanticInterpreter:
                 fallback=fallback,
                 local_attempted=local_was_attempted,
             )
+        if not self.gemini_endpoint_allowed:
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=(
+                    "Gemini endpoint must use the official HTTPS host; using "
+                    "deterministic rules."
+                ),
+                local_attempted=local_was_attempted,
+            )
         available_models = self._available_gemini_models()
         if not available_models:
             backoff_status = self._cloud_backoff_status()
@@ -947,6 +977,7 @@ class SemanticInterpreter:
                 cloud_candidate,
                 rules_candidate=candidate,
                 raw_text=raw_text,
+                semantic_context=context_snapshot,
             )
             if policy_errors:
                 raise CloudSemanticInterpreterError(
@@ -1127,6 +1158,8 @@ class SemanticInterpreter:
         }
 
     def _available_gemini_models(self) -> tuple[str, ...]:
+        if not self.gemini_endpoint_allowed:
+            return ()
         with self._cloud_state_lock:
             now = time.monotonic()
             models: list[str] = []
@@ -1335,6 +1368,8 @@ class SemanticInterpreter:
         semantic_context: dict[str, Any] | None,
         budget: CloudRequestBudget,
     ) -> dict[str, Any]:
+        if not is_allowed_gemini_endpoint(endpoint):
+            raise CloudSemanticInterpreterError("cloud_endpoint_not_allowed")
         request_timeout = budget.reserve_timeout(self.cloud_request_timeout_seconds)
         self._record_cloud_attempt(model)
         request = urllib.request.Request(
@@ -1645,6 +1680,20 @@ def is_loopback_http_endpoint(endpoint: str) -> bool:
     return hostname in {"127.0.0.1", "localhost", "::1"}
 
 
+def is_allowed_gemini_endpoint(endpoint: str) -> bool:
+    """Keep the API key bound to the Google Developer API origin."""
+
+    parsed = urllib.parse.urlparse(str(endpoint or "").strip())
+    return bool(
+        parsed.scheme == "https"
+        and (parsed.hostname or "").lower() == "generativelanguage.googleapis.com"
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.port in {None, 443}
+        and parsed.path.startswith("/v1")
+    )
+
+
 def build_cloud_semantic_prompt(
     raw_text: str,
     *,
@@ -1756,6 +1805,16 @@ def build_semantic_context_snapshot(
     closed_groups = closed_groups if isinstance(closed_groups, dict) else {}
     semantic_actions = {"report", "scan", "stop", "cancel", "return_home"}
     for actions in closed_groups.values():
+        if not isinstance(actions, (list, tuple)):
+            continue
+        for action in actions:
+            semantic = _semantic_action_from_affordance(action)
+            if semantic is not None:
+                semantic_actions.add(semantic)
+    for profile in profiles.values():
+        if not isinstance(profile, dict):
+            continue
+        actions = profile.get("allowed_actions")
         if not isinstance(actions, (list, tuple)):
             continue
         for action in actions:
@@ -1933,6 +1992,7 @@ def compact_semantic_context_snapshot(
                         "go_to_pose",
                         "return_home",
                         "go_to_charging_station",
+                        "emergency_abort_to_safe_zone",
                         "stop",
                         "cancel",
                     }
@@ -2962,11 +3022,90 @@ def should_attempt_cloud_after_local_candidate(candidate: dict[str, Any]) -> boo
     }
 
 
+def semantic_action_has_text_evidence(raw_text: str, requested_action: str) -> bool:
+    """Require an action-shaped signal in the original utterance.
+
+    Optional models may normalize wording, but they cannot supply the verb that
+    authorizes a closed action. This deliberately checks a compact set of action
+    families instead of treating a successful reparse of model-generated text as
+    evidence about what the operator originally said.
+    """
+
+    action = MODEL_ACTION_ALIASES.get(
+        str(requested_action or "").strip(), str(requested_action or "").strip()
+    )
+    if action == "none":
+        return True
+    if action in CRITICAL_ACTIONS:
+        return critical_text_supports_action(raw_text, action)
+
+    semantic_anchor = semantic_action_anchor(raw_text)
+    if semantic_anchor == action:
+        return True
+    if action == "report" and semantic_report_intent_anchor(raw_text) is not None:
+        return True
+    if action == "scan" and is_scan_command_text(raw_text):
+        return True
+
+    normalized = normalize_text(raw_text)
+    negated_patterns = {
+        "approach": r"\b(?:no|nunca)\b.{0,20}\b(?:acerc|aproxim|reduce|acorta)",
+        "inspect": r"\b(?:no|nunca)\b.{0,20}\b(?:inspeccion|examin|analiz|observ)",
+        "take_snapshot": r"\b(?:no|nunca)\b.{0,20}\b(?:foto|fotograf|captur|retrat)",
+        "scan": r"\b(?:no|nunca)\b.{0,20}\b(?:escane|barrido|explor)",
+        "push": r"\b(?:no|nunca)\b.{0,20}\b(?:empuj|aparta)",
+        "grasp": r"\b(?:no|nunca)\b.{0,20}\b(?:coge|coj|agarr|sujet)",
+        "press": r"\b(?:no|nunca)\b.{0,20}\b(?:pulsa|presion|acciona)",
+        "go_to_pose": r"\b(?:no|nunca)\b.{0,24}\b(?:ve|dirig|naveg|acude)",
+        "return_home": r"\b(?:no|nunca)\b.{0,24}\b(?:vuelve|regresa|retorna)",
+        "go_to_charging_station": (
+            r"\b(?:no|nunca)\b.{0,24}\b(?:carg|recarg|estacion de carga)"
+        ),
+        "report": r"\b(?:no|nunca)\b.{0,20}\b(?:informa|describe|dime|muestra)",
+    }
+    negated = negated_patterns.get(action)
+    if negated and re.search(negated, normalized):
+        return False
+
+    positive_patterns = {
+        "approach": r"\b(?:acerc\w*|aproxim\w*|reduce\w*|acorta\w*)\b",
+        "inspect": r"\b(?:inspeccion\w*|examin\w*|analiz\w*|observ\w*)\b",
+        "take_snapshot": (
+            r"\b(?:foto|fotografia|fotograf\w*|captura\w*|imagen|retrata\w*|"
+            r"inmortaliza\w*)\b"
+        ),
+        "scan": r"\b(?:escane\w*|barrido|explora\w*|reconocimiento)\b",
+        "report": (
+            r"\b(?:estado|inventario|capacidades|acciones disponibles|"
+            r"objetos detectados|que ves|que estas haciendo)\b"
+        ),
+        "push": r"\b(?:empuj\w*|aparta\w*)\b",
+        "grasp": r"\b(?:coge\w*|coj\w*|agarr\w*|sujet\w*)\b",
+        "press": r"\b(?:pulsa\w*|presion\w*|acciona\w*)\b",
+        "go_to_pose": (
+            r"\b(?:ve|dirig\w*|naveg\w*|acude\w*)\b.{0,48}"
+            r"\b(?:zona segura|area segura|zona de inspeccion|"
+            r"area de inspeccion|area preparada)\b"
+        ),
+        "return_home": (
+            r"\b(?:vuelve\w*|regresa\w*|retorna\w*|recupera\w*)\b.{0,36}"
+            r"\b(?:origen|inicio|posicion inicial|punto de partida|sitio seguro)\b"
+        ),
+        "go_to_charging_station": (
+            r"\b(?:ve|dirig\w*|naveg\w*|acude\w*|vuelve\w*)\b.{0,40}"
+            r"\b(?:cargador|estacion de carga|base de carga|recarga)\b"
+        ),
+    }
+    pattern = positive_patterns.get(action)
+    return bool(pattern and re.search(pattern, normalized))
+
+
 def cloud_candidate_policy_errors(
     candidate: dict[str, Any],
     *,
     rules_candidate: dict[str, Any],
     raw_text: str,
+    semantic_context: dict[str, Any] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     requested_action = str(candidate.get("requested_action") or "")
@@ -2986,6 +3125,18 @@ def cloud_candidate_policy_errors(
     hinted_action = semantic_action_anchor(raw_text)
     if hinted_action and requested_action not in {hinted_action, "none"}:
         errors.append("semantic_action_conflicts_with_text_anchor")
+    if (
+        candidate.get("candidate_status") == "proposed"
+        and requested_action != "none"
+        and not semantic_action_has_text_evidence(raw_text, requested_action)
+    ):
+        errors.append("action_requires_deterministic_text_evidence")
+
+    context = compact_semantic_context_snapshot(semantic_context)
+    if context is not None and candidate.get("candidate_status") == "proposed":
+        graph_actions = set(context["catalog"]["semantic_actions"])
+        if graph_actions and requested_action not in graph_actions:
+            errors.append("action_not_in_active_graph")
     return errors
 
 

@@ -340,6 +340,48 @@ def test_critical_model_actions_require_action_specific_command_evidence() -> No
         )
 
 
+def test_optional_model_cannot_invent_any_closed_action_from_unrelated_text() -> None:
+    rules_unknown = {"requested_action": "none"}
+    actions = (
+        "approach",
+        "inspect",
+        "take_snapshot",
+        "scan",
+        "report",
+        "push",
+        "grasp",
+        "press",
+        "go_to_pose",
+        "return_home",
+        "go_to_charging_station",
+        "stop",
+        "cancel",
+        "emergency_abort_to_safe_zone",
+    )
+
+    for action in actions:
+        errors = cloud_candidate_policy_errors(
+            {"requested_action": action, "candidate_status": "proposed"},
+            rules_candidate=rules_unknown,
+            raw_text="cuentame un chiste sobre astronomia",
+        )
+        assert "action_requires_deterministic_text_evidence" in errors, action
+
+
+def test_optional_model_action_must_belong_to_bounded_active_graph() -> None:
+    context = _snapshot(_detection("ball_blue_1", "ball", "blue"))
+    context["catalog"]["semantic_actions"] = ["report", "scan"]
+
+    errors = cloud_candidate_policy_errors(
+        {"requested_action": "take_snapshot", "candidate_status": "proposed"},
+        rules_candidate={"requested_action": "none"},
+        raw_text="haz una foto de la pelota azul",
+        semantic_context=context,
+    )
+
+    assert "action_not_in_active_graph" in errors
+
+
 def test_model_unknown_object_placeholders_normalize_to_null() -> None:
     normalized = normalize_cloud_object(
         {"class": "person", "color": "unknown", "object_id": None}

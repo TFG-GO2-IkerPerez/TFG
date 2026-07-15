@@ -602,7 +602,7 @@ def test_text_command_recovers_unknown_via_semantic_interpreter_candidate(
     assert recovery["candidate_source"] == "deterministic_rules"
 
 
-def test_text_command_cloud_semantic_recovery_uses_configurable_threshold(
+def test_text_command_cloud_semantic_recovery_requires_action_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = 0
@@ -673,20 +673,11 @@ def test_text_command_cloud_semantic_recovery_uses_configurable_threshold(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["command"]["action"] == "take_snapshot"
-    assert payload["command"]["source"] == "test+semantic_interpreter"
-    assert payload["outcome"]["executed"] is True
-    recovery = payload["semantic_recovery"]
-    assert recovery == {
-        "applied": True,
-        "method": "semantic_interpreter",
-        "canonical_text": "robot, ensename la pelota naranja",
-        "reason": "unknown_intent_reparsed_by_closed_parser",
-        "confidence": 0.82,
-        "min_confidence": 0.8,
-        "candidate_source": "api_model",
-        "active_backend": "cloud_gemini",
-    }
+    assert payload["command"]["action"] == "unknown"
+    assert payload["command"]["source"] == "test"
+    assert payload["outcome"]["accepted"] is False
+    assert payload["outcome"]["executed"] is False
+    assert payload["semantic_recovery"] == {"applied": False}
     assert calls == 1
 
 
@@ -1207,7 +1198,7 @@ def test_dialogue_turn_recovers_unknown_status_question_via_semantic_reparse(
     assert attached["execution_boundary"]["may_call_task_manager"] is False
 
 
-def test_dialogue_turn_cloud_recovery_reuses_attached_candidate_once(
+def test_dialogue_turn_cloud_candidate_without_action_evidence_stays_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = 0
@@ -1276,15 +1267,17 @@ def test_dialogue_turn_cloud_recovery_reuses_attached_candidate_once(
     assert response.status_code == 200
     payload = response.json()
     attached = payload["semantic_interpreter"]
-    assert payload["command"]["action"] == "take_snapshot"
-    assert payload["semantic_frame"]["command_action"] == "take_snapshot"
-    assert attached["provider"]["active_backend"] == "cloud_gemini"
-    assert attached["candidate"]["source"] == "api_model"
+    assert payload["command"] is None
+    assert payload["semantic_frame"]["command_action"] is None
+    assert payload["graph_node"] == "unknown_intent"
+    assert attached["provider"]["active_backend"] == "rules_fallback"
+    assert (
+        "action_requires_deterministic_text_evidence"
+        in attached["provider"]["fallback"]
+    )
+    assert attached["candidate"]["source"] == "deterministic_rules"
     recovery = attached["recovery"]
-    assert recovery["applied"] is True
-    assert recovery["canonical_text"] == "robot, ensename la pelota naranja"
-    assert recovery["candidate_source"] == "api_model"
-    assert recovery["active_backend"] == "cloud_gemini"
+    assert recovery["applied"] is False
     assert calls == 1
 
 

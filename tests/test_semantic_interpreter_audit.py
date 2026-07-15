@@ -104,7 +104,9 @@ def test_invalid_local_candidate_fails_closed_to_safe_rules(
         lambda *_args, **_kwargs: copy.deepcopy(invalid),
     )
 
-    result = interpreter.interpret("blorpea", schema=SCHEMA)
+    result = interpreter.interpret(
+        "robot estado", schema=SCHEMA, force_optional_model=True
+    )
 
     assert result.candidate["source"] == "deterministic_rules"
     assert result.validation["schema_status"] == "ok"
@@ -128,6 +130,33 @@ def test_missing_schema_validator_keeps_rules_safe_and_blocks_model_candidates(
     assert rules_validation["schema_status"] == "ok"
     assert model_validation["schema_status"] == "error"
     assert "schema_validator_unavailable" in model_validation["errors"]
+
+
+def test_gemini_key_is_never_sent_to_an_untrusted_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="private-test-key",
+        gemini_endpoint="https://example.invalid/v1/interactions",
+        local_first_before_cloud=False,
+    )
+    monkeypatch.setattr(
+        semantic_module.urllib.request,
+        "urlopen",
+        lambda *_args, **_kwargs: pytest.fail("untrusted endpoint must not be called"),
+    )
+
+    result = interpreter.interpret(
+        "haz una foto de la pelota azul",
+        schema=SCHEMA,
+        force_optional_model=True,
+    )
+
+    assert result.provider["active_backend"] == "rules_fallback"
+    assert result.provider["cloud"]["endpoint_allowed"] is False
+    assert "official HTTPS host" in result.provider["fallback"]
+    assert result.candidate["source"] == "deterministic_rules"
 
 
 def test_local_semantic_clarification_can_escalate_once_to_cloud(
@@ -191,7 +220,9 @@ def test_accepted_local_action_does_not_spend_cloud_budget(
         lambda *_args, **_kwargs: pytest.fail("cloud must not be called"),
     )
 
-    result = interpreter.interpret("blorpea", schema=SCHEMA)
+    result = interpreter.interpret(
+        "robot estado", schema=SCHEMA, force_optional_model=True
+    )
 
     assert result.provider["active_backend"] == "local_model"
     assert result.provider["cloud"]["attempted"] is False
