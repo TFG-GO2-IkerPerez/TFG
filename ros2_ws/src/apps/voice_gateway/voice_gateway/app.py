@@ -4347,8 +4347,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "real_motion_enabled": _real_motion_enabled(),
             "gateway_mode": mode_name,
         }
-        dialogue_action = str(
+        raw_dialogue_action = (
             (turn.command or {}).get("action") if isinstance(turn.command, dict) else ""
+        )
+        dialogue_action = str(
+            getattr(raw_dialogue_action, "value", raw_dialogue_action) or ""
         )
         dialogue_gate = current_scan_gate(dialogue_action) if dialogue_action else None
         if (

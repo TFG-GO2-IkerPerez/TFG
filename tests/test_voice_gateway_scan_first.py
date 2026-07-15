@@ -159,6 +159,25 @@ def test_lab_discovery_blocks_object_command_before_scan(
     assert status.status_code == 200
 
 
+def test_hardware_dialogue_status_bypasses_scan_gate_with_enum_action(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_SAFE_LAB")
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "diagnostico", "session_id": "hardware-status"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "report_status"
+    assert payload["safety"]["allowed"] is True
+    assert payload["blocked"] is False
+    assert payload.get("scan_gate", {}).get("allowed", True) is True
+
+
 def test_audio_command_blocks_object_command_before_scan(
     tmp_path: Path, monkeypatch
 ) -> None:
