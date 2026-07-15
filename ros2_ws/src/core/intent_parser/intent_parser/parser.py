@@ -585,6 +585,8 @@ class RuleIntentParser:
             "yellow": "yellow",
             "naranja": "orange",
             "orange": "orange",
+            # ASR may preserve the Portuguese cognate in noisy speech.
+            "laranja": "orange",
             "verde": "green",
             "green": "green",
             "azul": "blue",
@@ -629,6 +631,8 @@ class RuleIntentParser:
             "vete hacia",
             "acercate",
             "acercarte",
+            # Faster-Whisper may clip the first syllable of "acercate".
+            "recate",
             "acerca a",
             "aproximate",
             "aproxima",
