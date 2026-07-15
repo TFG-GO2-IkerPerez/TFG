@@ -385,7 +385,7 @@ preflight_host() {
   fi
 
   if [[ -n "${CYCLONEDDS_URI:-}" ]]; then
-    echo "[PASS] CYCLONEDDS_URI=${CYCLONEDDS_URI}"
+    echo "[PASS] CYCLONEDDS_URI configurado (valor omitido por seguridad)."
   else
     echo "[INFO] CYCLONEDDS_URI no fijado globalmente; los scripts de Go2/simulacion configuran su perfil cuando procede."
   fi

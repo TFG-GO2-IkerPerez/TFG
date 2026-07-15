@@ -393,6 +393,8 @@ def test_control_center_launcher_loads_local_env_for_optional_backends() -> None
     assert 'if [[ -f "$repo_root/.env" ]]; then' in content
     assert 'source "$repo_root/.env"' in content
     assert "control_center.app:create_app" in content
+    assert "CYCLONEDDS_URI configurado (valor omitido por seguridad)." in content
+    assert 'echo "[PASS] CYCLONEDDS_URI=${CYCLONEDDS_URI}"' not in content
 
 
 def test_runtime_launchers_apply_promoted_semantic_env_after_user_env() -> None:
