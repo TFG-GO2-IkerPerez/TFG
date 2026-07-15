@@ -144,6 +144,7 @@ print_plan() {
     printf '%s\n' "smoke_tfg_control_center_graphical"
     printf '%s\n' "graphical_control_center_cleanup"
   fi
+  printf '%s\n' "final_repository_state"
   printf '%s\n' "final_zero_residuals"
 }
 
@@ -167,6 +168,10 @@ started_epoch="$(date +%s)"
 started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 git_commit_current="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
 git_branch_current="$(git -C "$repo_root" branch --show-current 2>/dev/null || true)"
+git_commit_final=""
+git_branch_final=""
+clean_at_end="false"
+git_state_final_valid="false"
 if [[ -z "$output_dir" ]]; then
   output_dir="$repo_root/var/simulation_release/$timestamp"
 fi
@@ -247,6 +252,9 @@ report = {
     "git": {
         "branch": os.environ["GIT_BRANCH"],
         "commit": os.environ["GIT_COMMIT"],
+        "final_branch": None,
+        "final_commit": None,
+        "clean_at_end": False,
     },
     "scope": "ubuntu_native_simulation_no_physical_robot",
     "graphical_required": os.environ["INCLUDE_GRAPHICAL"] == "true",
@@ -263,6 +271,7 @@ report = {
         "unexpected_checks": [],
         "non_pass_checks": required,
         "git_commit_present": False,
+        "git_state_final_valid": False,
         "timestamps_fresh": False,
     },
 }
@@ -344,6 +353,42 @@ check_zero_residuals() {
   [[ ! -s "$process_log" && ! -s "$port_log" && ! -s "$container_log" ]]
 }
 
+capture_final_repository_state() {
+  git_commit_final="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
+  git_branch_final="$(git -C "$repo_root" branch --show-current 2>/dev/null || true)"
+  if [[ -z "$(git -C "$repo_root" status --porcelain --untracked-files=all 2>/dev/null)" ]]; then
+    clean_at_end="true"
+  else
+    clean_at_end="false"
+  fi
+  if [[ "$git_commit_final" == "$git_commit_current" && \
+    "$git_branch_final" == "$git_branch_current" && \
+    "$clean_at_end" == "true" ]]; then
+    git_state_final_valid="true"
+  else
+    git_state_final_valid="false"
+  fi
+}
+
+run_final_repository_state_check() {
+  capture_final_repository_state
+  [[ "$git_commit_final" == "$git_commit_current" ]] || {
+    printf '[FAIL] HEAD cambio durante el release: inicio=%s final=%s\n' \
+      "$git_commit_current" "$git_commit_final" >&2
+    return 1
+  }
+  [[ "$git_branch_final" == "$git_branch_current" ]] || {
+    printf '[FAIL] La rama cambio durante el release: inicio=%s final=%s\n' \
+      "$git_branch_current" "$git_branch_final" >&2
+    return 1
+  }
+  [[ "$clean_at_end" == "true" ]] || {
+    printf '[FAIL] El worktree termino con cambios.\n' >&2
+    git -C "$repo_root" status --short >&2 || true
+    return 1
+  }
+}
+
 finalize() {
   local original_rc=$?
   local final_rc="$original_rc"
@@ -368,6 +413,8 @@ finalize() {
   if (( original_rc != 0 )); then
     overall_status="FAIL"
   fi
+
+  capture_final_repository_state
 
   if [[ "$cleanup_recorded" != "true" ]]; then
     cleanup_started="$(date +%s)"
@@ -407,11 +454,16 @@ finalize() {
   FINISHED_EPOCH="$finished_epoch" \
   GIT_COMMIT="$git_commit_current" \
   GIT_BRANCH="$git_branch_current" \
+  GIT_FINAL_COMMIT="$git_commit_final" \
+  GIT_FINAL_BRANCH="$git_branch_final" \
+  CLEAN_AT_END="$clean_at_end" \
+  GIT_STATE_FINAL_VALID="$git_state_final_valid" \
   INCLUDE_GRAPHICAL="$include_graphical" \
   "$python_bin" - <<'PY' || report_rc=$?
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
 import json
 import os
 import re
@@ -453,6 +505,10 @@ termination_signal = os.environ["TERMINATION_SIGNAL"]
 order_valid = names == required
 git_commit = os.environ["GIT_COMMIT"]
 git_commit_present = bool(re.fullmatch(r"[0-9a-f]{40}", git_commit))
+git_final_commit = os.environ["GIT_FINAL_COMMIT"]
+git_final_branch = os.environ["GIT_FINAL_BRANCH"]
+clean_at_end = os.environ["CLEAN_AT_END"] == "true"
+git_state_final_valid = os.environ["GIT_STATE_FINAL_VALID"] == "true"
 finished_epoch = int(os.environ["FINISHED_EPOCH"])
 evidence_age_seconds = max(0, int(time.time()) - finished_epoch)
 timestamps_fresh = (
@@ -470,6 +526,55 @@ for name in required:
             "status": matching[0] if len(matching) == 1 else ("MISSING" if not matching else "DUPLICATE"),
         }
     )
+output = Path(os.environ["OUTPUT_DIR"])
+graphical_required = os.environ["INCLUDE_GRAPHICAL"] == "true"
+graphical_evidence_link = output / "graphical_evidence.json"
+
+
+def artifact_matches(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    path_value = item.get("path")
+    expected_size = item.get("size_bytes")
+    expected_sha256 = item.get("sha256")
+    if not isinstance(path_value, str) or not isinstance(expected_size, int):
+        return False
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        return False
+    path = Path(path_value)
+    if not path.is_file() or path.stat().st_size != expected_size:
+        return False
+    return hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha256
+
+
+graphical_evidence: dict[str, object] = {
+    "available": False,
+    "link": str(graphical_evidence_link),
+}
+graphical_evidence_valid = not graphical_required
+if graphical_required and graphical_evidence_link.is_file():
+    try:
+        manifest = json.loads(graphical_evidence_link.read_text(encoding="utf-8"))
+        graphical_evidence = {
+            "available": True,
+            "link": str(graphical_evidence_link),
+            "stable_manifest": manifest.get("stable_manifest"),
+            "artifacts": {
+                key: manifest.get(key)
+                for key in ("summary", "visual_render_png", "visual_render_pixels")
+            },
+        }
+        graphical_evidence_valid = (
+            manifest.get("schema") == "tfg.control-center-graphical-evidence.v1"
+            and manifest.get("status") == "PASS"
+            and manifest.get("complete") is True
+            and all(
+                artifact_matches(manifest.get(key))
+                for key in ("summary", "visual_render_png", "visual_render_pixels")
+            )
+        )
+    except (OSError, ValueError, TypeError):
+        graphical_evidence_valid = False
 integrity_ok = (
     os.environ["OVERALL_STATUS"] == "PASS"
     and complete
@@ -480,6 +585,8 @@ integrity_ok = (
     and not non_pass
     and order_valid
     and git_commit_present
+    and git_state_final_valid
+    and graphical_evidence_valid
     and timestamps_fresh
 )
 report = {
@@ -493,13 +600,17 @@ report = {
     "git": {
         "branch": os.environ["GIT_BRANCH"],
         "commit": os.environ["GIT_COMMIT"],
+        "final_branch": git_final_branch,
+        "final_commit": git_final_commit,
+        "clean_at_end": clean_at_end,
     },
     "freshness": {
         "age_seconds": evidence_age_seconds,
         "max_age_seconds": 300,
         "is_fresh": timestamps_fresh,
     },
-    "graphical_required": os.environ["INCLUDE_GRAPHICAL"] == "true",
+    "graphical_required": graphical_required,
+    "graphical_evidence": graphical_evidence,
     "termination_signal": termination_signal or None,
     "required_checks": required,
     "required_results": required_results,
@@ -511,10 +622,11 @@ report = {
         "unexpected_checks": unexpected,
         "non_pass_checks": non_pass,
         "git_commit_present": git_commit_present,
+        "git_state_final_valid": git_state_final_valid,
+        "graphical_evidence_valid": graphical_evidence_valid,
         "timestamps_fresh": timestamps_fresh,
     },
 }
-output = Path(os.environ["OUTPUT_DIR"])
 json_payload = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
 lines = [
     "# TFG simulation release",
@@ -522,7 +634,10 @@ lines = [
     f"- Status: **{report['status']}**",
     f"- Scope: `{report['scope']}`",
     f"- Commit: `{report['git']['commit']}`",
+    f"- Final commit: `{report['git']['final_commit']}`",
+    f"- Worktree clean at end: `{str(report['git']['clean_at_end']).lower()}`",
     f"- Graphical required: `{str(report['graphical_required']).lower()}`",
+    f"- Graphical evidence: `{report['graphical_evidence']['link']}`",
     f"- Complete: `{str(report['complete']).lower()}`",
     "",
     "## Checks",
@@ -910,11 +1025,13 @@ if [[ "$include_graphical" == "true" ]]; then
     "$repo_root/scripts/smoke_nav2_sim.sh" --gui --no-slam --timeout 45
   run_zero_residual_check "graphical_nav2_cleanup"
   run_step "smoke_tfg_control_center_graphical" "$step_timeout_s" \
+    env TFG_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/graphical_evidence.json" \
     "$repo_root/scripts/smoke_tfg_control_center_graphical.sh"
   run_zero_residual_check "graphical_control_center_cleanup"
 fi
 
 cleanup_recorded="true"
+run_step "final_repository_state" 120 run_final_repository_state_check
 run_zero_residual_check "final_zero_residuals"
 execution_complete="true"
 log "Release de simulacion validado."

@@ -306,10 +306,12 @@ finalize() {
   SCENARIO="$scenario" \
   BACKEND="$backend" \
   PORT="$port" \
+  GRAPHICAL_EVIDENCE_LINK_FILE="${TFG_GRAPHICAL_EVIDENCE_LINK_FILE:-}" \
   python3 - <<'PY' || report_rc=$?
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
 import json
 import os
 import re
@@ -317,6 +319,25 @@ import time
 from pathlib import Path
 
 log_dir = Path(os.environ["LOG_DIR"])
+
+
+def atomic_write(path: Path, content: str) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(content, encoding="utf-8")
+    temporary.replace(path)
+
+
+def artifact(path: Path) -> dict[str, object] | None:
+    if not path.is_file():
+        return None
+    payload = path.read_bytes()
+    return {
+        "path": str(path),
+        "size_bytes": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
 rows = []
 for line in Path(os.environ["CHECKS_TSV"]).read_text(encoding="utf-8").splitlines():
     if not line:
@@ -401,11 +422,32 @@ report = {
     "log_dir": str(log_dir),
     "timestamp": os.environ["TIMESTAMP"],
 }
-temporary = log_dir / ".summary.json.tmp"
-temporary.write_text(
-    json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8"
-)
-temporary.replace(log_dir / "summary.json")
+stable_manifest = log_dir.parent / "latest.json"
+render_artifacts = {
+    "visual_render_png": artifact(log_dir / "visual-render.png"),
+    "visual_render_pixels": artifact(log_dir / "visual-render-pixels.json"),
+}
+report["evidence"] = {
+    "stable_manifest": str(stable_manifest),
+    "artifacts": render_artifacts,
+}
+summary_path = log_dir / "summary.json"
+atomic_write(summary_path, json.dumps(report, indent=2, ensure_ascii=True) + "\n")
+manifest = {
+    "schema": "tfg.control-center-graphical-evidence.v1",
+    "status": report["status"],
+    "complete": report["complete"],
+    "log_dir": str(log_dir),
+    "stable_manifest": str(stable_manifest),
+    "summary": artifact(summary_path),
+    "visual_render_png": render_artifacts["visual_render_png"],
+    "visual_render_pixels": render_artifacts["visual_render_pixels"],
+}
+manifest_payload = json.dumps(manifest, indent=2, ensure_ascii=True) + "\n"
+atomic_write(stable_manifest, manifest_payload)
+link_file = os.environ["GRAPHICAL_EVIDENCE_LINK_FILE"]
+if link_file:
+    atomic_write(Path(link_file), manifest_payload)
 (log_dir / ".final_status").write_text(report["status"] + "\n", encoding="ascii")
 PY
   if (( report_rc != 0 )); then

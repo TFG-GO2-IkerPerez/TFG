@@ -82,6 +82,7 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     assert steps.index("smoke_nav2_sim_graphical") < steps.index(
         "smoke_tfg_control_center_graphical"
     )
+    assert steps.index("final_repository_state") < steps.index("final_zero_residuals")
     assert steps[-1] == "final_zero_residuals"
 
 
@@ -90,6 +91,7 @@ def test_headless_plan_only_omits_graphical_smoke() -> None:
 
     assert "smoke_tfg_control_center_graphical" not in steps
     assert "smoke_nav2_sim_graphical" not in steps
+    assert steps[-2] == "final_repository_state"
     assert steps[-1] == "final_zero_residuals"
 
 
@@ -147,9 +149,28 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert '"schema": "tfg.simulation-release.v2"' in content
     assert '"complete": complete and integrity_ok' in content
     assert '"git_commit_present": git_commit_present' in content
+    assert '"final_commit": git_final_commit' in content
+    assert '"clean_at_end": clean_at_end' in content
+    assert '"git_state_final_valid": git_state_final_valid' in content
     assert '"timestamps_fresh": timestamps_fresh' in content
     assert '"age_seconds": evidence_age_seconds' in content
     assert 'git_commit_current="$(git -C "$repo_root" rev-parse HEAD' in content
+    assert 'git_commit_final="$(git -C "$repo_root" rev-parse HEAD' in content
+    assert 'git_branch_final="$(git -C "$repo_root" branch --show-current' in content
+    assert 'git -C "$repo_root" status --porcelain --untracked-files=all' in content
+    assert (
+        'run_step "final_repository_state" 120 run_final_repository_state_check'
+        in content
+    )
+    assert 'run_zero_residual_check "final_zero_residuals"' in content
+    assert content.index('run_step "final_repository_state"') < content.rindex(
+        'run_zero_residual_check "final_zero_residuals"'
+    )
+    assert (
+        'TFG_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/graphical_evidence.json"'
+        in content
+    )
+    assert '"graphical_evidence_valid": graphical_evidence_valid' in content
     assert 'record_check "$name" "TIMEOUT"' in content
     assert 'record_check "$name" "TERMINATED"' in content
     assert 'pgrep -af "$runtime_process_pattern"' in content

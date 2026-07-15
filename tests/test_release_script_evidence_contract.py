@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,14 @@ def test_graphical_smoke_persists_verified_stop_and_render_evidence() -> None:
     assert 'status_by_name.get("runtime_stop_verified") == "PASS"' in content
     assert "visual-render.png" in content
     assert "visual-render-pixels.json" in content
+    assert '"schema": "tfg.control-center-graphical-evidence.v1"' in content
+    assert 'stable_manifest = log_dir.parent / "latest.json"' in content
+    assert '"sha256": hashlib.sha256(payload).hexdigest()' in content
+    assert '"size_bytes": len(payload)' in content
+    assert (
+        'GRAPHICAL_EVIDENCE_LINK_FILE="${TFG_GRAPHICAL_EVIDENCE_LINK_FILE:-}"'
+        in content
+    )
     assert '"schema": "tfg.control-center-graphical-smoke.v2"' in content
     assert '"complete": integrity_ok' in content
     assert '"git_commit_present": git_commit_present' in content
@@ -69,3 +78,10 @@ def test_graphical_smoke_embedded_python_blocks_compile() -> None:
     assert blocks, "el smoke grafico debe contener bloques Python verificables"
     for index, source in enumerate(blocks, start=1):
         compile(source, f"smoke_tfg_control_center_graphical.py#{index}", "exec")
+
+
+def test_release_evidence_scripts_have_valid_bash_syntax() -> None:
+    simulation_release = REPO_ROOT / "scripts" / "validate_simulation_release.sh"
+
+    for script in (simulation_release, GRAPHICAL_SMOKE):
+        subprocess.run(["bash", "-n", str(script)], check=True, cwd=REPO_ROOT)
