@@ -67,6 +67,25 @@ def test_go2_lab_day_accepts_standard_help_flag(tmp_path: Path) -> None:
     assert not result.stderr
 
 
+def test_go2_static_readiness_rejects_invalid_domain_before_ros_setup(
+    tmp_path: Path,
+) -> None:
+    script = REPO_ROOT / "scripts/go2_lab_static_readiness.sh"
+
+    result = subprocess.run(
+        ["bash", str(script), "--domain", "233", "--no-ping", "--no-probe"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "ROS_DOMAIN_ID debe ser un entero entre 0 y 232: 233" in result.stderr
+    assert "Go2 static readiness" not in result.stdout
+
+
 def test_rosbag_info_help_offers_safe_operational_next_steps(tmp_path: Path) -> None:
     script = REPO_ROOT / "scripts/rosbag_info.sh"
 

@@ -137,6 +137,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ ! "$domain_id" =~ ^[0-9]{1,3}$ ]] || ((10#$domain_id > 232)); then
+  echo "ROS_DOMAIN_ID debe ser un entero entre 0 y 232: $domain_id" >&2
+  exit 2
+fi
+domain_id="$((10#$domain_id))"
+
 if [[ "$open_ufw" == "yes" && "$run_preflight" != "yes" ]]; then
   echo "[FAIL] --open-ufw exige --configure." >&2
   exit 2
