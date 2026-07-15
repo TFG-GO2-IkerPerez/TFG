@@ -114,8 +114,17 @@ var/validation/*
 !var/validation/.gitkeep
 var/final_sim_evidence/
 var/simulation_release/
+var/ui_audit*/
+var/evidence/
 var/wheels/*
 !var/wheels/.gitkeep
+
+# Ubicaciones genericas de artefactos pesados o privados. Los contratos y
+# ejemplos versionables viven bajo config/, docs/ y tests/.
+/data/
+/models/
+/evidence/
+/private/
 
 # Material operativo local entre Codex y usuario; no forma parte del paquete publico.
 CLAUDE.md

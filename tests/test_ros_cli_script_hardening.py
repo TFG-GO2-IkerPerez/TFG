@@ -67,6 +67,44 @@ def test_go2_lab_day_accepts_standard_help_flag(tmp_path: Path) -> None:
     assert not result.stderr
 
 
+def test_rosbag_info_help_offers_safe_operational_next_steps(tmp_path: Path) -> None:
+    script = REPO_ROOT / "scripts/rosbag_info.sh"
+
+    result = subprocess.run(
+        ["bash", str(script), "--help"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "sin reproducirla ni publicar ROS" in result.stdout
+    assert "ROS_DOMAIN_ID aislado" in result.stdout
+    assert "no lo reproduzcas contra un Go2 real" in result.stdout
+    assert not result.stderr
+
+
+def test_go2_lab_day_defaults_to_non_mutating_preflight_and_exports_domain() -> None:
+    content = _read("scripts/go2_lab_day.sh")
+
+    assert 'open_ufw="no"' in content
+    assert 'export ROS_DOMAIN_ID="$domain_id"' in content
+    assert "--open-ufw requiere --configure" in content
+    preflight_body = content.split("run_preflight() {", 1)[1].split(
+        "run_static_readiness", 1
+    )[0]
+    assert "args+=(--configure)" in preflight_body
+    assert "args+=(--open-ufw)" in preflight_body
+    static_body = content.split("run_static_readiness() {", 1)[1].split(
+        "run_record_readonly", 1
+    )[0]
+    assert static_body.index("run_preflight") < static_body.index(
+        "args+=(--no-preflight)"
+    )
+
+
 def test_go2_voice_precreates_writable_compose_bind_mounts() -> None:
     content = _read("scripts/run_go2_lab_safe_voice.sh")
     compose_position = content.index("docker compose")
@@ -136,6 +174,19 @@ def test_stop_script_bounds_ros2_daemon_cleanup() -> None:
 
     assert 'source "$repo_root/scripts/lib/ros2_cli_daemon.sh"' in content
     assert "tfg_stop_ros2_cli_daemon" in content
+    assert "protect_ancestor_chain" in content
+    assert "is_safe_owned_pid" in content
+    assert "stat -c '%u'" in content
+    assert 'kill -"$signal_name" -- "-$pid"' in content
+    assert "pkill -TERM -f" not in content
+    assert "pkill -KILL -f" not in content
+    assert 'process_group="$(ps -o pgid=' in content
+
+    supervisor = _read("ros2_ws/src/apps/control_center/control_center/supervisor.py")
+    assert "_simulation_residual_process_ids" in supervisor
+    assert 'item == b"TFG_TARGET_MODE=SIMULATION"' in supervisor
+    assert "pkill -TERM -f" not in supervisor
+    assert "pkill -KILL -f" not in supervisor
 
 
 def test_ros2_daemon_helper_has_timeouts_and_stale_process_fallback() -> None:
@@ -152,20 +203,45 @@ def test_desktop_ros_status_uses_direct_cli() -> None:
     assert "tfg_reset_ros2_cli_daemon" in content
 
 
+def test_desktop_emergency_stop_is_mode_aware_and_truthful() -> None:
+    installer = _read("scripts/install_v2_visualizacion_desktop.sh")
+    stop_script = _read("scripts/tfg_emergency_stop.sh")
+
+    assert "./scripts/tfg_emergency_stop.sh" in installer
+    assert "V2 05 PARADA SOFTWARE.desktop" in installer
+    assert "V2 05 PARADA EXTREMA.desktop" not in installer
+    assert "/api/control/emergency-stop" in stop_script
+    assert "/api/emergency-stop" in stop_script
+    assert "sdk_stop_dispatched" in stop_script
+    assert "priority_stop_dispatched" in stop_script
+    assert "bridge_command_id" in stop_script
+    assert "physical_stop_confirmed" in stop_script
+    assert "El software no acredita inmovilidad fisica" in stop_script
+    assert '[[ "$mode" == HARDWARE*' in stop_script
+    assert "local_shutdown_completed" in stop_script
+    assert "scripts/emergency_stop_sim.sh" in stop_script
+    assert "gpu-reset" not in stop_script
+
+
 def test_control_center_desktop_launcher_is_canonical_entrypoint() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
+    desktop_launcher = _read("scripts/tfg_control_center_desktop.sh")
     start = content.find('write_script "00-centro-control.sh"')
     end = content.find('write_script "00-lanzar-demo-voz-nav2.sh"', start)
     assert start != -1 and end != -1
     launcher = content[start:end]
 
     assert 'TFG_DESKTOP_REPO_ROOT="${TFG_REPO_ROOT:-' in content
-    assert 'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh' in launcher
+    assert "tfg_control_center_desktop.sh" in launcher
+    assert "Reinstala los iconos desde el checkout actual." in launcher
     assert 'cd "$HOME/TFG/TFG"' not in content
-    assert "./scripts/tfg_control_center.sh" in launcher
+    assert "./scripts/tfg_control_center.sh" in desktop_launcher
     assert "/demo" not in launcher
     assert "run_voice_nav2_demo.sh" not in launcher
-    assert 'read -rp "Pulsa Enter para cerrar esta terminal..."' in launcher
+    assert 'read -rp "Pulsa Enter para cerrar esta terminal..."' in desktop_launcher
+    assert "discover_gnome_session_environment" in desktop_launcher
+    assert "wayland_display_is_safe" in desktop_launcher
+    assert "gnome-terminal --wait" in desktop_launcher
     assert (
         'write_entry "V2 00 Centro de Control.desktop" "V2 00 Centro de Control"'
         in content
@@ -183,9 +259,19 @@ def test_control_center_launcher_exposes_guarded_dev_reload() -> None:
     assert "control_center.app:create_app" in content
     assert "--factory" in content
     assert '--reload-dir "$repo_root/ros2_ws/src/apps/control_center"' in content
+    assert "127.0.0.1|localhost|::1)" in content
+    assert "solo puede enlazarse a loopback" in content
     assert '[[ "$dev_reload" == "yes" && "$start_simulation" == "yes" ]]' in content
     assert "no se combina con --start-simulation" in content
-    assert "trap cleanup EXIT INT TERM" in content
+    assert "trap cleanup EXIT" in content
+    assert "handle_termination" in content
+    assert "trap 'handle_termination TERM 143' TERM" in content
+    assert 'url_host="[$host]"' in content
+    assert "stop_existing_control_center || {" in content
+    assert 'setsid "$python_bin" "${uvicorn_args[@]}"' in content
+    assert "acquire_instance_lock" in content
+    assert "flock -n" in content
+    assert 'kill -TERM -- "-$server_pid"' in content
 
 
 def test_hri_offline_release_includes_hri_resource_gates() -> None:
@@ -232,6 +318,8 @@ def test_v2_desktop_launcher_smoke_tracks_main_entries() -> None:
     )
     assert "contains_stale_path" in content
     assert "desktop-file-validate" in content
+    assert ".install-manifest.sha256" in content
+    assert "sha256sum --quiet -c" in content
     assert (
         "go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe"
         in content
@@ -245,9 +333,13 @@ def test_graphical_control_center_smoke_forces_single_host_ros() -> None:
     assert 'post_json "runtime-config"' in content
     assert '"ros_localhost_only":"1"' in content
     assert '"rmw_implementation":"rmw_cyclonedds_cpp"' in content
+    assert '"target_mode":"SIMULATION"' in content
     assert "Runtime ROS local aislado configurado para smoke grafico" in content
     assert "TFG_CONTROL_CENTER_GRAPHICAL_STOP_TIMEOUT" in content
     assert "wait_no_visual_residuals" in content
+    assert 'fuser -k "${port}/tcp"' not in content
+    assert '"$repo_root/scripts/stop_voice_nav2_demo.sh"' in content
+    assert '"$log_dir/fallback_stop.log"' in content
 
 
 def test_control_center_smoke_validates_startup_milestone_events() -> None:
@@ -257,7 +349,7 @@ def test_control_center_smoke_validates_startup_milestone_events() -> None:
     assert 'id="go2-readiness-summary"' in content
     assert 'd["release_gate"]["schema"]' in content
     assert 'd["go2_readiness"]["schema"]' in content
-    assert "tfg.control_center.hri_offline_release.v1" in content
+    assert "tfg.control_center.hri_offline_release.v2" in content
     assert "tfg.control_center.go2_static_readiness.v1" in content
     assert "$api_base/resources" in content
     assert "resources.json" in content
@@ -286,6 +378,7 @@ def test_control_center_smoke_cleanup_uses_canonical_runtime_stop() -> None:
     assert 'curl -fsS -X POST "$api_base/stop"' in cleanup
     assert '"$repo_root/scripts/stop_voice_nav2_demo.sh"' in cleanup
     assert '"$log_dir/fallback_stop.log"' in cleanup
+    assert "pkill -TERM -f" not in cleanup
 
 
 def test_control_center_launcher_loads_local_env_for_optional_backends() -> None:
@@ -410,7 +503,10 @@ def test_go2_lab_static_readiness_wrapper_forwards_safe_audit_flags() -> None:
     for option in ("--no-preflight", "--no-open-ufw", "--no-ping", "--no-probe"):
         assert f"args+=({option})" in content
     assert 'static_preflight="no"' in content
-    assert 'static_require_pass="yes"' in content
+    session_start = content.index("  session)")
+    session = content[session_start : content.index("  stop)", session_start)]
+    assert 'static_require_pass="yes"' in session
+    assert "--require-telemetry" in _read("scripts/run_go2_lab_safe_voice.sh")
 
 
 def test_static_readiness_requires_clean_pass_when_requested() -> None:
@@ -421,6 +517,20 @@ def test_static_readiness_requires_clean_pass_when_requested() -> None:
     assert 'require_pass="yes"' in content
     assert '"$require_pass" == "yes" && "$status" != "PASS"' in content
     assert 'mktemp -d "$evidence_root/static_readiness_${timestamp}_XXXXXX"' in content
+
+
+def test_static_readiness_defaults_to_non_mutating_audit() -> None:
+    content = _read("scripts/go2_lab_static_readiness.sh")
+
+    assert 'run_preflight="no"' in content
+    assert 'open_ufw="no"' in content
+    assert "--configure" in content
+    assert 'run_preflight="yes"' in content
+    assert 'info "Preflight omitido: auditoria sin cambios de red del host."' in content
+    assert 'info "Ping robot omitido por opcion de auditoria."' in content
+    assert 'info "Probe especializado omitido por opcion de auditoria."' in content
+    assert 'info "Canal candidato de control visible' in content
+    assert 'warn "Canal candidato de control visible' not in content
 
 
 def test_v2_static_readiness_launcher_is_network_non_mutating() -> None:

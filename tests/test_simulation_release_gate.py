@@ -31,6 +31,10 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
         "doctor_ubuntu_accelerated_host"
     )
     assert steps.index("doctor_ubuntu_accelerated_host") < steps.index("pytest_full")
+    assert steps.index("doctor_ubuntu_robotics_tools") < steps.index(
+        "ros_offline_workspace_bridge"
+    )
+    assert steps.index("ros_offline_workspace_bridge") < steps.index("pytest_full")
     assert steps.index("pytest_full") < steps.index("validate_hri_offline_release")
     assert steps.index("validate_hri_offline_release") < steps.index(
         "smoke_voice_local_roundtrip"
@@ -89,6 +93,13 @@ def test_headless_plan_only_omits_graphical_smoke() -> None:
     assert steps[-1] == "final_zero_residuals"
 
 
+def test_ros_offline_only_plan_is_focal_and_keeps_a_release_manifest_result() -> None:
+    assert _plan("--ros-offline-only") == [
+        "ros_offline_workspace_bridge",
+        "final_zero_residuals",
+    ]
+
+
 def test_release_gate_rejects_existing_evidence_directory(tmp_path: Path) -> None:
     output = tmp_path / "existing"
     output.mkdir()
@@ -125,12 +136,27 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
         'run_step "git_diff_check"'
     )
     assert 'export TFG_TARGET_MODE="SIMULATION"' in content
+    assert 'export TFG_SIM_RMW_IMPLEMENTATION="$RMW_IMPLEMENTATION"' in content
+    assert 'RMW_IMPLEMENTATION" == "rmw_cyclonedds_cpp"' in content
     assert 'export TFG_GO2_REAL_MOTION_ENABLE="0"' in content
+    assert "export PYTHONNOUSERSITE=1" in content
     assert "final_residual_processes_after_force.log" in content
     assert 'run_zero_residual_check "final_zero_residuals"' in content
     assert 'scope": "ubuntu_native_simulation_no_physical_robot"' in content
+    assert '"required_results": required_results' in content
+    assert '"schema": "tfg.simulation-release.v2"' in content
+    assert '"complete": complete and integrity_ok' in content
+    assert '"git_commit_present": git_commit_present' in content
+    assert '"timestamps_fresh": timestamps_fresh' in content
+    assert '"age_seconds": evidence_age_seconds' in content
+    assert 'git_commit_current="$(git -C "$repo_root" rev-parse HEAD' in content
+    assert 'record_check "$name" "TIMEOUT"' in content
+    assert 'record_check "$name" "TERMINATED"' in content
     assert 'pgrep -af "$runtime_process_pattern"' in content
-    assert 'pkill -TERM -f "$runtime_process_pattern"' in content
+    assert "terminate_runtime_processes_excluding_ancestors" in content
+    assert "is_current_process_or_ancestor" in content
+    assert 'kill -TERM "$candidate_pid"' in content
+    assert 'pkill -TERM -f "$runtime_process_pattern"' not in content
     assert "bt_navigator" in content
     assert "controller_server" in content
     assert 'run_step "smoke_voice_nav2_motion"' in content
@@ -149,6 +175,47 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert '"$api_base/emergency-stop"' in graphical
     assert '"emergency_stop_verified": true' in graphical
     assert '"runtime_stop_verified": true' in graphical
+    assert '"required_results": required_results' in graphical
+    assert '"visual_windows_detected"' in graphical
+    assert '"visual_render_captured"' in graphical
+    assert "ImageGrab.grab(all_screens=True)" in graphical
+    assert "xwininfo -root -tree" in graphical
+
+
+def test_ros_offline_workspace_bridge_gate_is_local_non_actuating_and_complete() -> (
+    None
+):
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert 'run_step "ros_offline_workspace_bridge"' in content
+    assert "TFG_ROS_WORKSPACE" in content
+    assert "PYTHONNOUSERSITE=1" in content
+    assert "ROS_LOCALHOST_ONLY=1" in content
+    assert 'TFG_GO2_BRIDGE_BACKEND="dry_run"' in content
+    assert "TFG_GO2_BRIDGE_ARMED=0" in content
+    assert 'TFG_GO2_ROBOT_IP=""' in content
+    for package in (
+        "go2_bridge",
+        "go2_video_bridge",
+        "perception_bridge",
+        "task_manager",
+    ):
+        assert package in content
+    assert "colcon build --symlink-install --packages-up-to" in content
+    assert "colcon test --packages-select" in content
+    assert "colcon test-result --verbose --all" in content
+    assert (
+        "ros2 launch go2_bridge go2_telemetry_adapter.launch.py --show-args" in content
+    )
+    assert (
+        "ros2 launch perception_bridge perception_bridge.launch.py --show-args"
+        in content
+    )
+    assert "smoke_go2_command_bridge.sh" in content
+    assert "printf '%s\\n' \"ros_offline_workspace_bridge\"" in content
+    assert "TFG_GO2_BRIDGE_BACKEND=dry_run" in content
+    assert "TFG_GO2_BRIDGE_ARMED=0" in content
+    assert 'TFG_GO2_ROBOT_IP=""' in content
 
 
 def test_nav2_smoke_requires_live_nodes_topics_and_laserscan() -> None:
@@ -162,6 +229,30 @@ def test_nav2_smoke_requires_live_nodes_topics_and_laserscan() -> None:
         assert node in content
     assert "sensor_msgs/msg/LaserScan" in content
     assert "if (( probe_rc != 0 ))" in content
+
+
+def test_nav2_smoke_is_loopback_only_and_cleans_its_own_process_group() -> None:
+    script = REPO_ROOT / "scripts" / "smoke_nav2_sim.sh"
+    content = script.read_text(encoding="utf-8")
+
+    assert "export ROS_LOCALHOST_ONLY=1" in content
+    assert 'export RMW_IMPLEMENTATION="rmw_cyclonedds_cpp"' in content
+    assert 'ros_domain_id="${TFG_NAV2_SMOKE_ROS_DOMAIN_ID:-43}"' in content
+    assert "write_local_cyclonedds_profile" in content
+    assert "pgrep -x gzserver" in content
+    assert 'setsid "${run_cmd[@]}"' in content
+    assert 'kill -TERM -- "-$nav2_process_group"' in content
+    assert "stop_voice_nav2_demo.sh" not in content
+
+    rejected = subprocess.run(
+        ["bash", str(script), "--no-localhost-only"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+    assert rejected.returncode == 2
+    assert "solo admite DDS local" in rejected.stderr
 
 
 def test_release_gate_heartbeat_does_not_delay_fast_steps() -> None:
