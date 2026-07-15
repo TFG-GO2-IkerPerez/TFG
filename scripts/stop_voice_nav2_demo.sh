@@ -50,7 +50,9 @@ protect_ancestor_chain() {
 
 process_cmdline() {
   local pid="$1"
-  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true
+  # The process can disappear between the ownership check and this read. Let
+  # cat own the open so its error redirection also covers that race.
+  cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' ' ' || true
 }
 
 is_safe_owned_pid() {

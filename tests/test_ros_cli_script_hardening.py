@@ -487,6 +487,32 @@ def test_perception_inventory_smoke_validates_endpoint_and_motion_gate() -> None
     assert "perception inventory endpoint: lidar ready, visual-only blocked" in content
 
 
+def test_action_catalog_seeds_public_perception_contract_before_object_action() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+
+    fixture = content.index("publish_catalog_perception_fixture()")
+    fixture_call = content.index("publish_catalog_perception_fixture\n")
+    visual_action = content.index(
+        'submit_expected "find_visual_target" "robot, busca el punto amarillo"'
+    )
+
+    assert fixture < fixture_call < visual_action
+    assert '"/tfg/perception/detections"' in content
+    assert '"semantic_discovery_ground_truth"' in content
+    assert '"requires_real_perception_replacement": True' in content
+    assert '"motion_target_ready": True' in content
+    assert '"affordances": ["approach"]' in content
+    assert '"--wait-matching-subscriptions",\n        "2"' in content
+    assert '"--times",\n        "3"' in content
+
+
+def test_stop_script_reads_proc_cmdline_without_redirection_race() -> None:
+    content = _read("scripts/stop_voice_nav2_demo.sh")
+
+    assert 'cat "/proc/$pid/cmdline" 2>/dev/null | tr' in content
+    assert "tr '\\0' ' ' <\"/proc/$pid/cmdline\"" not in content
+
+
 def test_v2_desktop_installer_creates_desktop_root() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
