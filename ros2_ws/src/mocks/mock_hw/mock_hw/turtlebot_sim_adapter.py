@@ -42,7 +42,12 @@ from .sim_catalog import (
     point_inside_geofence,
     scenario_visual_catalog,
 )
-from .action_state import ACTION_STATE_TOPIC, action_state_payload, utc_now_iso
+from .action_state import (
+    ACTION_STATE_TOPIC,
+    BUSY_PHASES,
+    action_state_payload,
+    utc_now_iso,
+)
 from .environment_discovery import discovery_inventory_for_scenario
 
 
@@ -566,6 +571,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.recovery_active = False
         self.recovery_fallbacks = []
 
+    def _prepare_action_identity(self, command: HighLevelCommandMsg) -> bool:
+        """Keep the interrupted action identity while a soft stop settles it."""
+
+        phase = str(self.current_action_state.get("phase") or "idle")
+        preempting_active_action = command.action == "stop" and phase in BUSY_PHASES
+        if not preempting_active_action:
+            self._begin_action(command)
+        return preempting_active_action
+
     def _begin_recovery_nav(self, fallbacks: list[dict[str, object]]) -> None:
         """Inicia una navegacion de repliegue a zona segura con puntos de reserva.
 
@@ -885,7 +899,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
         action = command.action
-        self._begin_action(command)
+        preempting_active_action = self._prepare_action_identity(command)
         guided_context_actions = {
             "continue_guided_route",
             "take_snapshot",
@@ -906,7 +920,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.status["last_action"] = action
         acceptance = action_acceptance_message(action, parameters)
         self.status["last_message"] = acceptance
-        self._set_action_state("accepted", acceptance)
+        self._set_action_state(
+            "preempting" if preempting_active_action else "accepted",
+            acceptance,
+            action="stop" if preempting_active_action else None,
+        )
 
         if action == "move_forward":
             self._cancel_navigation()
@@ -1305,6 +1323,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _stop(self) -> None:
         self._cancel_navigation()
+        self.recovery_active = False
+        self.recovery_fallbacks = []
         self._publish_zero_twist()
         self.motion_twist = None
         self.motion_kind = None
