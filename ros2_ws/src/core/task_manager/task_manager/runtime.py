@@ -155,9 +155,14 @@ GO2_SPORT_CATEGORIES = {"locomotion", "safety"}
 GO2_NAVIGATION_ACTIONS = {
     "approach_marker",
     "approach_object",
+    "continue_guided_route",
+    "go_to_charging_station",
     "go_to_pose",
+    "guided_demo_route",
     "navigate",
     "navigate_to",
+    "patrol_hazardous_zones",
+    "patrol_route",
     "return_home",
 }
 # Umbral por debajo del cual un vector de velocidad se considera "cero" y se enruta
@@ -356,11 +361,9 @@ class UnitreeRealRuntime:
         )
         self.real_motion_enabled = not explicit_safe_profile and (
             _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
-            or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
         )
         self.real_navigation_enabled = not explicit_safe_profile and (
             _env_flag("TFG_GO2_REAL_NAV_ENABLE")
-            or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
         )
         self.real_arm_enabled = not explicit_safe_profile and (
             _env_flag("TFG_GO2_REAL_ARM_ENABLE")
@@ -483,20 +486,23 @@ class UnitreeRealRuntime:
         command_id: str | None = None,
         operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        if not (
-            self.real_motion_enabled
-            or self.real_navigation_enabled
-            or self.real_full_enabled
-        ):
+        normalized = str(gait).strip().lower()
+        if normalized in GO2_STOP_LIKE_ACTIONS:
+            return self.trigger_emergency_stop(command_id=command_id)
+        if normalized in GO2_NAVIGATION_ACTIONS:
+            if not (self.real_navigation_enabled or self.real_full_enabled):
+                raise RuntimeError(
+                    "Navegacion Go2 real no habilitada. Activa "
+                    "TFG_GO2_REAL_NAV_ENABLE=1 tras validar mapa, TF, costmaps, "
+                    "geofence y parada fisica."
+                )
+        elif not (self.real_motion_enabled or self.real_full_enabled):
             raise RuntimeError(
-                "Movimiento Go2 real no habilitado. Activa TFG_GO2_REAL_MOTION_ENABLE=1 "
-                "para micro-movimientos o TFG_GO2_REAL_NAV_ENABLE=1 para navegacion "
-                "tras validar parada, zona fisica y contrato Unitree."
+                "Movimiento Go2 real no habilitado. Activa "
+                "TFG_GO2_REAL_MOTION_ENABLE=1 tras validar parada, zona fisica y "
+                "contrato Unitree."
             )
         if self.command_transport == "ros2_topic":
-            normalized = str(gait).strip().lower()
-            if normalized in GO2_STOP_LIKE_ACTIONS:
-                return self.trigger_emergency_stop(command_id=command_id)
             if normalized in {"move_forward", "move_backward"}:
                 if "distance_m" not in parameters:
                     raise RuntimeError(
@@ -570,14 +576,9 @@ class UnitreeRealRuntime:
         enruta a StopMove (el robot permanece quieto), nunca a Move(0,0,0). El
         envelope marca `bounded`/`stop_after` para que el bridge frene al final.
         """
-        if not (
-            self.real_motion_enabled
-            or self.real_navigation_enabled
-            or self.real_full_enabled
-        ):
+        if not (self.real_motion_enabled or self.real_full_enabled):
             raise RuntimeError(
                 "Movimiento Go2 real no habilitado. Activa TFG_GO2_REAL_MOTION_ENABLE=1 "
-                "para micro-movimientos o TFG_GO2_REAL_NAV_ENABLE=1 para navegacion "
                 "tras validar parada, zona fisica y contrato Unitree."
             )
 
@@ -638,15 +639,11 @@ class UnitreeRealRuntime:
         envelope Sport Mode `Move`, pero recibe suficientes metadatos para ejecutar
         una secuencia cerrada y frenada, no un giro indefinido.
         """
-        if not (
-            self.real_motion_enabled
-            or self.real_navigation_enabled
-            or self.real_full_enabled
-        ):
+        if not (self.real_motion_enabled or self.real_full_enabled):
             raise RuntimeError(
-                "Escaneo 360 Go2 real no habilitado. Usa HARDWARE_MICRO_LAB "
-                "o activa TFG_GO2_REAL_MOTION_ENABLE=1 tras validar zona libre, "
-                "parada fisica y supervision."
+                "Escaneo 360 Go2 real no habilitado. Activa "
+                "TFG_GO2_REAL_MOTION_ENABLE=1 tras validar zona libre, parada fisica "
+                "y supervision."
             )
 
         requested = dict(parameters) if parameters else {}

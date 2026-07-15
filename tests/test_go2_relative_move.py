@@ -12,6 +12,8 @@ from intent_parser import CommandAction, CommandTarget, HighLevelCommand
 
 def _runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str):
     monkeypatch.setenv("TFG_TARGET_MODE", mode)
+    if mode == "HARDWARE_MICRO_LAB":
+        monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
     monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "cmd.jsonl"))
     return UnitreeRealRuntime()
@@ -79,6 +81,7 @@ def test_relative_move_respects_freshness_gate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "cmd.jsonl"))
     runtime = UnitreeRealRuntime(odom_freshness_provider=lambda: None)
@@ -152,6 +155,7 @@ def test_execute_does_not_degrade_navigation_to_direct_move(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MAPPED_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_NAV_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "cmd.jsonl"))
     runtime = UnitreeRealRuntime()

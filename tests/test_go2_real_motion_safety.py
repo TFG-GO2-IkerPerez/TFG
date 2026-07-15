@@ -38,6 +38,7 @@ def test_real_stopmove_routing_zero_velocity_goes_to_stopmove(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     result = runtime.execute_locomotion_gait(
@@ -54,6 +55,7 @@ def test_real_stopmove_routing_nonzero_velocity_goes_to_capped_move(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     result = runtime.execute_locomotion_gait(
@@ -149,6 +151,7 @@ def test_real_api_allowlist_blocks_action_outside_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     # Sit no esta en la allowlist de micro_lab (y no es una parada). Sin vector
@@ -161,6 +164,7 @@ def test_real_api_allowlist_accepts_capped_move(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     result = runtime.execute_locomotion_gait("move_forward", {"vx": 0.05})
@@ -189,6 +193,7 @@ def test_realtime_motion_gate_blocks_move_without_fresh_odom(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     monkeypatch.setenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")
     runtime = _audit_runtime(
@@ -203,6 +208,7 @@ def test_realtime_motion_gate_blocks_move_with_stale_odom(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     monkeypatch.setenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")
     runtime = _audit_runtime(monkeypatch, tmp_path, odom_freshness_provider=lambda: 2.0)
@@ -215,6 +221,7 @@ def test_realtime_motion_gate_allows_stopmove_even_without_odom(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     runtime = _audit_runtime(
         monkeypatch, tmp_path, odom_freshness_provider=lambda: None
@@ -229,6 +236,7 @@ def test_realtime_motion_gate_allows_move_with_fresh_odom(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     monkeypatch.setenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")
     runtime = _audit_runtime(monkeypatch, tmp_path, odom_freshness_provider=lambda: 0.1)
@@ -243,6 +251,7 @@ def test_motion_safety_snapshot_exposes_profile_and_gates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     snapshot = runtime.snapshot()
@@ -260,6 +269,7 @@ def test_environment_scan_builds_bounded_360_move_envelope(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     result = runtime.execute_environment_scan({})
@@ -283,6 +293,7 @@ def test_environment_scan_is_used_by_high_level_dispatch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
     command = HighLevelCommand(
         raw_text="explora el laboratorio",
@@ -312,6 +323,7 @@ def test_environment_scan_respects_freshness_gate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_REQUIRE_FRESH_ODOM", "1")
     runtime = _audit_runtime(
         monkeypatch, tmp_path, odom_freshness_provider=lambda: None

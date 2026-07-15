@@ -453,6 +453,7 @@ def test_hardware_ros2_topic_transport_rejects_publish_without_supervised_gate(
     from task_manager.runtime import UnitreeRealRuntime
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv(
         "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
@@ -472,6 +473,7 @@ def test_hardware_ros2_topic_transport_rejects_direct_vendor_topic(
     report_path = tmp_path / "report_latest.json"
     _write_complete_go2_gate_report(report_path)
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
     monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
@@ -526,6 +528,7 @@ def test_hardware_ros2_topic_transport_accepts_fixed_bridge_after_supervised_gat
         return None
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
     monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
@@ -703,6 +706,7 @@ def test_hardware_ros2_topic_transport_blocks_move_without_live_motion_gate(
     report_path = tmp_path / "report_latest.json"
     _write_complete_go2_gate_report(report_path)
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
     monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))
@@ -730,6 +734,7 @@ def test_hardware_ros2_topic_rejects_open_loop_velocity_gait(
     from task_manager.runtime import UnitreeRealRuntime
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv(
         "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
@@ -780,6 +785,7 @@ def test_hardware_publish_rejects_mismatched_or_stale_profile_report(
 
     report_path = tmp_path / "report_latest.json"
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
     monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report_path))

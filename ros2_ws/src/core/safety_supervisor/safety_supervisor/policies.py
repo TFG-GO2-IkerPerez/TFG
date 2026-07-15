@@ -76,14 +76,11 @@ class SafetySupervisor:
         self.target_mode = (
             "HARDWARE" if raw_target_mode in HARDWARE_PROFILE_MODES else raw_target_mode
         )
+        explicit_safe_profile = raw_target_mode == "HARDWARE_SAFE_LAB"
         if real_motion_enabled is None:
-            real_motion_enabled = _env_flag(
-                "TFG_GO2_REAL_MOTION_ENABLE"
-            ) or raw_target_mode in {"HARDWARE_MICRO_LAB", "HARDWARE_FULL_LAB"}
+            real_motion_enabled = _env_flag("TFG_GO2_REAL_MOTION_ENABLE")
         if real_navigation_enabled is None:
-            real_navigation_enabled = _env_flag(
-                "TFG_GO2_REAL_NAV_ENABLE"
-            ) or raw_target_mode in {"HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB"}
+            real_navigation_enabled = _env_flag("TFG_GO2_REAL_NAV_ENABLE")
         if real_arm_enabled is None:
             real_arm_enabled = _env_flag(
                 "TFG_GO2_REAL_ARM_ENABLE"
@@ -99,10 +96,14 @@ class SafetySupervisor:
             real_micro_backward_m = _env_float("TFG_GO2_REAL_MICRO_BACKWARD_M", 0.10)
         if real_micro_turn_deg is None:
             real_micro_turn_deg = _env_float("TFG_GO2_REAL_MICRO_TURN_DEG", 15.0)
-        self.real_motion_enabled = bool(real_motion_enabled)
-        self.real_navigation_enabled = bool(real_navigation_enabled)
-        self.real_arm_enabled = bool(real_arm_enabled)
-        self.real_full_enabled = bool(real_full_enabled)
+        self.real_motion_enabled = not explicit_safe_profile and bool(
+            real_motion_enabled
+        )
+        self.real_navigation_enabled = not explicit_safe_profile and bool(
+            real_navigation_enabled
+        )
+        self.real_arm_enabled = not explicit_safe_profile and bool(real_arm_enabled)
+        self.real_full_enabled = not explicit_safe_profile and bool(real_full_enabled)
         self.real_micro_forward_m = float(real_micro_forward_m)
         self.real_micro_backward_m = float(real_micro_backward_m)
         self.real_micro_turn_deg = float(real_micro_turn_deg)
@@ -416,13 +417,33 @@ class SafetySupervisor:
                     self._evaluate_base_motion(command)
                 )
 
+        if command.action == CommandAction.EXPLORE_ENVIRONMENT:
+            if self.real_motion_enabled or self.real_full_enabled:
+                return SafetyDecision(
+                    allowed=True,
+                    requires_confirmation=True,
+                    safety_level="confirm",
+                    reason=(
+                        "Escaneo real habilitado por el interlock de movimiento. "
+                        "Requiere zona despejada, parada fisica y confirmacion humana."
+                    ),
+                )
+            return SafetyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                safety_level="blocked",
+                reason=(
+                    "Escaneo real reconocido pero bloqueado hasta activar "
+                    "TFG_GO2_REAL_MOTION_ENABLE=1 con zona fisica despejada."
+                ),
+            )
+
         if command.action in {
             CommandAction.GO_TO_POSE,
             CommandAction.RETURN_HOME,
             CommandAction.GO_TO_CHARGING_STATION,
             CommandAction.PATROL_ROUTE,
             CommandAction.PATROL_HAZARDOUS_ZONES,
-            CommandAction.EXPLORE_ENVIRONMENT,
             CommandAction.APPROACH_MARKER,
             CommandAction.GUIDED_DEMO_ROUTE,
             CommandAction.CONTINUE_GUIDED_ROUTE,

@@ -69,6 +69,7 @@ def test_micro_move_flows_capped_to_sport_move(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _audit_env(monkeypatch, tmp_path, "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     supervisor = SafetySupervisor()
     runtime = UnitreeRealRuntime()
     bridge = Go2Bridge(publisher=DryRunBridge())
