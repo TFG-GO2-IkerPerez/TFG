@@ -191,6 +191,11 @@ def test_ros_offline_workspace_bridge_gate_is_local_non_actuating_and_complete()
     assert "TFG_ROS_WORKSPACE" in content
     assert "PYTHONNOUSERSITE=1" in content
     assert "ROS_LOCALHOST_ONLY=1" in content
+    assert 'source "$HOME/.config/tfg/ros_lab.env"' not in content
+    assert "unset CYCLONEDDS_URI" in content
+    assert "unset TFG_SIM_CYCLONEDDS_URI" in content
+    assert "unset TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI" in content
+    assert "unset VOICE_GATEWAY_CYCLONEDDS_URI" in content
     assert 'TFG_GO2_BRIDGE_BACKEND="dry_run"' in content
     assert "TFG_GO2_BRIDGE_ARMED=0" in content
     assert 'TFG_GO2_ROBOT_IP=""' in content

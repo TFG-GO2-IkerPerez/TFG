@@ -787,12 +787,13 @@ if [[ "$ros_offline_only" != "true" && -n "$(git status --porcelain)" ]]; then
   exit 2
 fi
 
-if [[ -f "$HOME/.config/tfg/ros_lab.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$HOME/.config/tfg/ros_lab.env"
-  set +a
-fi
+# A simulation release must never inherit the real-lab NIC or DDS profile.
+# Every runtime smoke below either uses localhost discovery or writes its own
+# temporary CycloneDDS configuration.
+unset CYCLONEDDS_URI
+unset TFG_SIM_CYCLONEDDS_URI
+unset TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI
+unset VOICE_GATEWAY_CYCLONEDDS_URI
 export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 [[ "$RMW_IMPLEMENTATION" == "rmw_cyclonedds_cpp" ]] || {
