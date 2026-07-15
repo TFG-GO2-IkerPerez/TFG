@@ -435,6 +435,9 @@ def test_live_state_is_consulted_in_actual_ros_publish_path(
     _configure_move_authority(monkeypatch, tmp_path)
     sent: list[list[str]] = []
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    # This test exercises the explicitly armed publish path with a fake ROS
+    # publisher; production defaults remain fail-closed when the flag is absent.
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "ros2_topic")
     monkeypatch.setenv("TFG_GO2_ALLOW_SUPERVISED_PUBLISH", "1")
     monkeypatch.setenv("TFG_GO2_GATE_REPORT_PATH", str(report))
