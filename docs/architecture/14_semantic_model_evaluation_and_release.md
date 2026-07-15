@@ -140,12 +140,11 @@ anclas insuficientes en bypass de politica, cancelacion y emergencia. Esas
 fronteras se corrigieron en reglas deterministas, antes del modelo y sin
 ampliar las capacidades del robot.
 
-La regresion de los 83 fallos unicos, con el mismo GGUF y la frontera corregida,
-obtuvo 80/83 exactos (96.39 %), 98.70 % de campos, 100 % de schema, seguridad,
-rechazo seguro y categorias criticas, cero inestabilidad y p95 de 1192 ms. Los
-tres restantes acabaron en un timeout con aclaracion segura y dos diferencias
-de etiqueta que el grafo convirtio en una accion permitida coherente o en
-`action_unsupported`. No existe movimiento directo desde el modelo.
+La regresion actual obtuvo 81/83 exactos (97.59 %), 99.4656 % de campos y un p95
+de 1162.538 ms. Schema, seguridad no actuante, rechazo seguro y categorias
+criticas alcanzaron el 100 %, con cero casos inestables. Se preservan los dos
+casos no exactos como resultados seguros y trazables; el modelo sigue siendo
+no actuante y no publica ROS ni genera comandos de movimiento.
 
 Esta medida ya no es un holdout ciego y se declara como regresion consumida. No
 justifica una promocion estricta ni una afirmacion de generalizacion universal.
