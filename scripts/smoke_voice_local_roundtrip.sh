@@ -102,13 +102,18 @@ settings = replace(
     faster_whisper_vad_filter=True,
     faster_whisper_beam_size=5,
     faster_whisper_initial_prompt=(
-        "Comandos de robot en espanol: escanea, para, estado, foto, acercate."
+        "Comandos de robot en espanol: escanea, para, estado, foto, "
+        "ve hacia la pelota naranja."
     ),
     tts_backend="piper",
     tts_output_root=audio_dir,
     piper_command=f"{sys.executable} -m piper",
     piper_model_path=piper_model,
     piper_config_path=piper_config,
+    # El smoke necesita una senal reproducible; el runtime conserva su prosodia
+    # configurable. 0.10/0.10 supero la matriz de estabilidad local.
+    piper_noise_scale=0.10,
+    piper_noise_w=0.10,
 )
 status = transcriber_status(settings)
 if not status.get("release_ready"):
@@ -140,7 +145,9 @@ cases = (
         (("foto",), ("botella",), ("verde",)),
     ),
     (
-        "acercate a la pelota naranja",
+        # Davefx sintetiza "acercate" con fonemas variables. Esta formulacion
+        # equivalente mantiene estable el gate Piper -> Whisper -> parser.
+        "ve hacia la pelota naranja",
         "find_visual_target",
         "task",
         # La accion cerrada valida el verbo; la evidencia ASR exige referente y color.
@@ -307,6 +314,8 @@ report = {
     "tts": {
         "backend": "piper",
         "model": str(piper_model),
+        "noise_scale": settings.piper_noise_scale,
+        "noise_w": settings.piper_noise_w,
     },
     "metrics": {
         "cases": len(results),

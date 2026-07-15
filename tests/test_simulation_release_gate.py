@@ -385,6 +385,9 @@ def test_local_voice_roundtrip_is_non_actuating_and_uses_real_audio() -> None:
     assert "expected_object_class" in content
     assert "keyword_checks" in content
     assert "copy_with_preroll" in content
+    assert '"ve hacia la pelota naranja"' in content
+    assert "piper_noise_scale=0.10" in content
+    assert "piper_noise_w=0.10" in content
 
     heredocs = content.split("<<'PY'\n")
     assert len(heredocs) == 3
