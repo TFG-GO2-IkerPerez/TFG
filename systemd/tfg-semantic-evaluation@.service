@@ -7,16 +7,17 @@ StartLimitBurst=3
 
 [Service]
 Type=exec
-User=tfgold
-Group=tfgold
-WorkingDirectory=/home/tfgold/TFG/TFG
-Environment=HOME=/home/tfgold
-Environment=XDG_CACHE_HOME=/home/tfgold/.cache
+User=__TFG_SERVICE_USER__
+Group=__TFG_SERVICE_GROUP__
+WorkingDirectory=__TFG_REPO_ROOT__
+Environment="HOME=__TFG_SERVICE_HOME__"
+Environment="TFG_REPO_ROOT=__TFG_REPO_ROOT__"
+Environment="XDG_CACHE_HOME=__TFG_SERVICE_HOME__/.cache"
 Environment=PYTHONUNBUFFERED=1
 Environment=TOKENIZERS_PARALLELISM=false
-EnvironmentFile=/home/tfgold/TFG/TFG/var/semantic/campaigns/%i/evaluation.env
-ExecCondition=/bin/bash -lc 'report="/home/tfgold/TFG/TFG/var/semantic/campaigns/%i/evaluation-controller.json"; test ! -f "$report" || ! jq -e '\''(.status == "promoted") or (.status == "dev_blocked") or (.status == "release_blocked")'\'' "$report" >/dev/null'
-ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="/home/tfgold/TFG/TFG/var/semantic/campaigns/%i"; mkdir -p "$state_dir"; exec ./.venv/bin/python tools/run_semantic_evaluation_release.py --campaign "%i" --source-campaign "$TFG_SEMANTIC_SOURCE_CAMPAIGN" --model "$TFG_SEMANTIC_MODEL" --corpus-manifest "$TFG_SEMANTIC_CORPUS_MANIFEST" --evaluation-commit "$TFG_SEMANTIC_EVALUATION_COMMIT" --repetitions "${TFG_SEMANTIC_DEV_REPETITIONS:-2}" --timeout-seconds "${TFG_SEMANTIC_TIMEOUT_SECONDS:-8}" --max-p95-ms "${TFG_SEMANTIC_MAX_P95_MS:-4000}" >> "$state_dir/evaluation-console.log" 2>&1'
+EnvironmentFile=__TFG_REPO_ROOT__/var/semantic/campaigns/%i/evaluation.env
+ExecCondition=/bin/bash -lc 'report="var/semantic/campaigns/%i/evaluation-controller.json"; test ! -f "$report" || ! jq -e '\''(.status == "promoted") or (.status == "dev_blocked") or (.status == "release_blocked")'\'' "$report" >/dev/null'
+ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="var/semantic/campaigns/%i"; mkdir -p "$state_dir"; exec ./.venv/bin/python tools/run_semantic_evaluation_release.py --campaign "%i" --source-campaign "$TFG_SEMANTIC_SOURCE_CAMPAIGN" --model "$TFG_SEMANTIC_MODEL" --corpus-manifest "$TFG_SEMANTIC_CORPUS_MANIFEST" --evaluation-commit "$TFG_SEMANTIC_EVALUATION_COMMIT" --repetitions "${TFG_SEMANTIC_DEV_REPETITIONS:-2}" --timeout-seconds "${TFG_SEMANTIC_TIMEOUT_SECONDS:-8}" --max-p95-ms "${TFG_SEMANTIC_MAX_P95_MS:-4000}" >> "$state_dir/evaluation-console.log" 2>&1'
 Restart=on-failure
 RestartSec=30s
 SuccessExitStatus=2

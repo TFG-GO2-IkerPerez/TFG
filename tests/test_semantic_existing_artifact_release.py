@@ -63,6 +63,13 @@ def test_persistent_evaluation_service_has_bounded_retry_and_shutdown() -> None:
     assert "RestartPreventExitStatus=2 130" in unit
     assert "KillMode=control-group" in unit
     assert "EnvironmentFile=" in unit
+    assert "User=__TFG_SERVICE_USER__" in unit
+    assert "WorkingDirectory=__TFG_REPO_ROOT__" in unit
+    assert "/home/tfgold" not in unit
+    assert 'source "$repo_root/scripts/lib/systemd_unit_renderer.sh"' in manager
+    assert 'unit_dir="$(tfg_systemd_unit_dir)"' in manager
+    assert "tfg_install_systemd_unit_template" in manager
+    assert "install)" in manager
     assert "enable --now" in manager
     assert "evaluation environment is immutable" in manager
     assert "tfg-semantic-evaluation@" in monitor

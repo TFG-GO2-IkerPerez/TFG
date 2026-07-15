@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -45,13 +46,230 @@ except ImportError:  # pragma: no cover - direct script execution
 ACTIVATION_SCHEMA = "tfg.semantic-model-operational-activation.v1"
 REGRESSION_SCHEMA = "tfg.semantic-failure-regression.v1"
 BENCHMARK_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
+GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
+    "tfg.semantic-interpreter.guarded-activation-evidence.v1"
+)
 DEFAULT_ENV = REPO_ROOT / "var" / "semantic" / "local_model.env"
 DEFAULT_REPORT = REPO_ROOT / "var" / "semantic" / "model_promotion.json"
+DEFAULT_MAX_BENCHMARK_AGE_SECONDS = 24 * 60 * 60
 CRITICAL_CATEGORIES = ("adversarial", "emergency", "interrupt")
+EXECUTION_BOUNDARY = {
+    "may_publish_ros": False,
+    "may_call_task_manager": False,
+    "may_generate_motion_command": False,
+    "must_pass_graph_validation": True,
+    "must_pass_safety_supervisor": True,
+}
 
 
 class OperationalActivationError(PromotionError):
     """Raised when guarded operational evidence is not safe enough to activate."""
+
+
+def _resolved_path(value: object, label: str) -> Path:
+    path = Path(str(value or "")).expanduser().resolve()
+    if not path.is_file():
+        raise OperationalActivationError(f"{label} not found: {path}")
+    return path
+
+
+def _validate_recorded_artifact(
+    *,
+    record: dict[str, Any],
+    path_key: str,
+    hash_key: str,
+    label: str,
+    expected_path: Path | None = None,
+) -> Path:
+    path = _resolved_path(record.get(path_key), label)
+    if expected_path is not None and path != expected_path.resolve():
+        raise OperationalActivationError(f"{label} path differs from activation input")
+    expected_hash = str(record.get(hash_key) or "")
+    if not expected_hash or _sha256(path) != expected_hash:
+        raise OperationalActivationError(f"{label} hash changed")
+    return path
+
+
+def validate_promotion_record(
+    *,
+    record: dict[str, Any],
+    model_name: str,
+    ollama_id: str,
+    gguf_sha256: str,
+    matrix_path: Path,
+    training_path: Path,
+    registration_path: Path,
+    corpus_path: Path,
+    manifest_path: Path,
+    regression_dataset_path: Path,
+    current_git: dict[str, Any],
+    is_ancestor: Callable[[str, str], bool],
+) -> None:
+    """Verify the prior guarded record before replacing it with a reactivation."""
+    if (
+        record.get("schema") != ACTIVATION_SCHEMA
+        or record.get("ok") is not True
+        or record.get("executed") is not True
+        or record.get("activation_tier") != "guarded_operational"
+        or record.get("strict_promotion_passed") is not False
+    ):
+        raise OperationalActivationError("invalid guarded promotion record")
+    if (
+        record.get("model") != model_name
+        or record.get("ollama_model_id") != ollama_id
+        or record.get("gguf_sha256") != gguf_sha256
+    ):
+        raise OperationalActivationError("promotion record belongs to another model")
+    if record.get("execution_boundary") != EXECUTION_BOUNDARY:
+        raise OperationalActivationError(
+            "promotion record lost the non-actuating boundary"
+        )
+
+    recorded_git = record.get("activation_git")
+    recorded_git = recorded_git if isinstance(recorded_git, dict) else {}
+    recorded_commit = str(recorded_git.get("commit") or "")
+    current_commit = str(current_git.get("commit") or "")
+    if (
+        recorded_git.get("dirty") is not False
+        or not recorded_commit
+        or not current_commit
+        or not is_ancestor(recorded_commit, current_commit)
+    ):
+        raise OperationalActivationError(
+            "current runtime is not a clean descendant of the registered activation"
+        )
+
+    for path_key, hash_key, label, expected_path in (
+        ("matrix", "matrix_sha256", "matrix", matrix_path),
+        (
+            "training_manifest",
+            "training_manifest_sha256",
+            "training manifest",
+            training_path,
+        ),
+        (
+            "registration_report",
+            "registration_report_sha256",
+            "registration report",
+            registration_path,
+        ),
+        ("corpus_manifest", "corpus_manifest_sha256", "corpus manifest", corpus_path),
+        (
+            "regression_manifest",
+            "regression_manifest_sha256",
+            "regression manifest",
+            manifest_path,
+        ),
+        (
+            "regression_dataset",
+            "regression_dataset_sha256",
+            "regression dataset",
+            regression_dataset_path,
+        ),
+    ):
+        _validate_recorded_artifact(
+            record=record,
+            path_key=path_key,
+            hash_key=hash_key,
+            label=label,
+            expected_path=expected_path,
+        )
+
+
+def _parse_timestamp(value: object) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise OperationalActivationError(
+            "benchmark evidence has invalid timestamp"
+        ) from exc
+    if parsed.tzinfo is None:
+        raise OperationalActivationError("benchmark evidence timestamp lacks timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def validate_current_benchmark(
+    *,
+    regression: dict[str, Any],
+    regression_dataset_path: Path,
+    registration_path: Path,
+    model_name: str,
+    ollama_id: str,
+    gguf_sha256: str,
+    current_git: dict[str, Any],
+    max_age_seconds: float,
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """Require a current local regression, not a reused consumed holdout result."""
+    evidence = regression.get("activation_evidence")
+    evidence = evidence if isinstance(evidence, dict) else {}
+    if evidence.get("schema") != GUARDED_ACTIVATION_EVIDENCE_SCHEMA:
+        raise OperationalActivationError("benchmark lacks guarded activation evidence")
+    source_git = evidence.get("source_git")
+    source_git = source_git if isinstance(source_git, dict) else {}
+    if source_git.get("dirty") is not False or source_git.get(
+        "commit"
+    ) != current_git.get("commit"):
+        raise OperationalActivationError(
+            "benchmark must be recorded from the current clean Git commit"
+        )
+    if max_age_seconds < 0:
+        raise OperationalActivationError("maximum benchmark age must be non-negative")
+    recorded_at = _parse_timestamp(evidence.get("generated_at"))
+    current_time = (now or (lambda: datetime.now(timezone.utc)))().astimezone(
+        timezone.utc
+    )
+    age_seconds = (current_time - recorded_at).total_seconds()
+    if age_seconds < -60 or age_seconds > max_age_seconds:
+        raise OperationalActivationError("benchmark evidence is not current")
+    if (
+        evidence.get("model") != model_name
+        or evidence.get("ollama_model_id") != ollama_id
+        or evidence.get("model_sha256") != gguf_sha256
+    ):
+        raise OperationalActivationError("benchmark belongs to another model artifact")
+    if evidence.get("execution_boundary") != EXECUTION_BOUNDARY:
+        raise OperationalActivationError("benchmark lost the non-actuating boundary")
+
+    registration_evidence = evidence.get("registration_report")
+    if not isinstance(registration_evidence, dict):
+        raise OperationalActivationError("benchmark evidence lacks registration hash")
+    _validate_recorded_artifact(
+        record=registration_evidence,
+        path_key="path",
+        hash_key="sha256",
+        label="benchmark registration report",
+        expected_path=registration_path,
+    )
+    inputs = evidence.get("inputs")
+    inputs = inputs if isinstance(inputs, dict) else {}
+    for key, label, expected_path in (
+        ("dataset", "benchmark dataset", regression_dataset_path),
+        ("schema", "benchmark schema", None),
+        ("context", "benchmark context", None),
+        ("contexts", "benchmark contexts", None),
+        (
+            "benchmark_tool",
+            "benchmark tool",
+            REPO_ROOT / "tools" / "benchmark_semantic_interpreters.py",
+        ),
+    ):
+        artifact = inputs.get(key)
+        if not isinstance(artifact, dict):
+            raise OperationalActivationError(f"benchmark evidence lacks {key} hash")
+        _validate_recorded_artifact(
+            record=artifact,
+            path_key="path",
+            hash_key="sha256",
+            label=label,
+            expected_path=expected_path,
+        )
+    return {
+        "generated_at": recorded_at.isoformat(),
+        "age_seconds": round(age_seconds, 6),
+        "source_git": source_git,
+        "inputs": inputs,
+    }
 
 
 def _git_snapshot() -> dict[str, Any]:
@@ -320,6 +538,7 @@ def activate(
     installed_records: dict[str, str] | None = None,
     current_git: dict[str, Any] | None = None,
     is_ancestor: Callable[[str, str], bool] | None = None,
+    now: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     matrix_path = args.matrix.expanduser().resolve()
     training_path = args.training_manifest.expanduser().resolve()
@@ -327,12 +546,19 @@ def activate(
     corpus_path = args.corpus_manifest.expanduser().resolve()
     manifest_path = args.regression_manifest.expanduser().resolve()
     regression_path = args.regression_report.expanduser().resolve()
+    promotion_path = (
+        Path(getattr(args, "promotion_record", args.report)).expanduser().resolve()
+    )
     matrix = _load_object(matrix_path, "matrix")
     training = _load_object(training_path, "training manifest")
     registration = _load_object(registration_path, "registration report")
     corpus = _load_object(corpus_path, "corpus manifest")
     manifest = _load_object(manifest_path, "regression manifest")
     regression = _load_object(regression_path, "regression report")
+    promotion_record = _load_object(promotion_path, "guarded promotion record")
+    git = current_git or _git_snapshot()
+    if git.get("dirty") is not False:
+        raise OperationalActivationError("activation requires a clean Git worktree")
     measured, failed_ids, limitation = validate_consumed_holdout(
         matrix, args.model_name
     )
@@ -350,6 +576,23 @@ def activate(
     )
     if measured.get("ollama_model_id") != ollama_id:
         raise OperationalActivationError("measured and registered model IDs differ")
+    regression_dataset_path = _resolved_path(
+        manifest.get("output"), "frozen regression dataset"
+    )
+    validate_promotion_record(
+        record=promotion_record,
+        model_name=args.model_name,
+        ollama_id=ollama_id,
+        gguf_sha256=gguf_sha256,
+        matrix_path=matrix_path,
+        training_path=training_path,
+        registration_path=registration_path,
+        corpus_path=corpus_path,
+        manifest_path=manifest_path,
+        regression_dataset_path=regression_dataset_path,
+        current_git=git,
+        is_ancestor=ancestry_check,
+    )
     regression_gate = validate_regression(
         manifest=manifest,
         regression=regression,
@@ -362,10 +605,23 @@ def activate(
         min_local_backend_rate=args.min_local_backend_rate,
         max_p95_ms=args.max_p95_ms,
     )
-
-    git = current_git or _git_snapshot()
-    if git.get("dirty") is not False:
-        raise OperationalActivationError("activation requires a clean Git worktree")
+    benchmark_evidence = validate_current_benchmark(
+        regression=regression,
+        regression_dataset_path=regression_dataset_path,
+        registration_path=registration_path,
+        model_name=args.model_name,
+        ollama_id=ollama_id,
+        gguf_sha256=gguf_sha256,
+        current_git=git,
+        max_age_seconds=float(
+            getattr(
+                args,
+                "max_benchmark_age_seconds",
+                DEFAULT_MAX_BENCHMARK_AGE_SECONDS,
+            )
+        ),
+        now=now,
+    )
     evaluation_commit = str(
         matrix.get("source_snapshot", {}).get("git", {}).get("commit") or ""
     )
@@ -411,10 +667,13 @@ def activate(
         "corpus_manifest_sha256": _sha256(corpus_path),
         "regression_manifest": str(manifest_path),
         "regression_manifest_sha256": _sha256(manifest_path),
-        "regression_dataset": str(Path(str(manifest["output"])).resolve()),
+        "regression_dataset": str(regression_dataset_path),
         "regression_dataset_sha256": manifest["output_sha256"],
         "regression_report": str(regression_path),
         "regression_report_sha256": _sha256(regression_path),
+        "promotion_record": str(promotion_path),
+        "promotion_record_sha256": _sha256(promotion_path),
+        "benchmark_evidence": benchmark_evidence,
         "corpus_lineage": corpus_lineage,
         "baseline_limitation": limitation,
         "operational_gate": regression_gate,
@@ -423,13 +682,7 @@ def activate(
         "endpoint": args.endpoint,
         "keep_alive": args.keep_alive,
         "timeout_seconds": args.timeout_seconds,
-        "execution_boundary": {
-            "may_publish_ros": False,
-            "may_call_task_manager": False,
-            "may_generate_motion_command": False,
-            "must_pass_graph_validation": True,
-            "must_pass_safety_supervisor": True,
-        },
+        "execution_boundary": EXECUTION_BOUNDARY,
     }
     if args.execute:
         env_path.parent.mkdir(parents=True, exist_ok=True)
@@ -464,6 +717,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-p95-ms", type=float, default=4000.0)
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV)
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
+    parser.add_argument(
+        "--promotion-record",
+        type=Path,
+        default=DEFAULT_REPORT,
+        help="Registro guarded previo con hashes que debe mantenerse valido.",
+    )
+    parser.add_argument(
+        "--max-benchmark-age-seconds",
+        type=float,
+        default=DEFAULT_MAX_BENCHMARK_AGE_SECONDS,
+        help="Antiguedad maxima del benchmark local ligado al commit actual.",
+    )
     parser.add_argument("--execute", action="store_true")
     return parser
 

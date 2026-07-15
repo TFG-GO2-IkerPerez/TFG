@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$repo_root/scripts/lib/systemd_unit_renderer.sh"
 campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v6}"
 profile="${TFG_SEMANTIC_PROFILE:-final}"
 corpus_manifest="${TFG_SEMANTIC_CORPUS_MANIFEST:-$repo_root/var/semantic/corpus/manifest.json}"
@@ -13,7 +14,7 @@ release_manifest="${state_dir}/release-controller.json"
 unit_template="${repo_root}/systemd/tfg-semantic-campaign@.service"
 release_unit_template="${repo_root}/systemd/tfg-semantic-release@.service"
 ollama_dropin_template="${repo_root}/systemd/ollama-tfg-semantic.conf"
-unit_dir="/etc/systemd/system"
+unit_dir="$(tfg_systemd_unit_dir)"
 installed_unit="${unit_dir}/tfg-semantic-campaign@.service"
 installed_release_unit="${unit_dir}/tfg-semantic-release@.service"
 ollama_dropin_dir="${unit_dir}/ollama.service.d"
@@ -93,7 +94,7 @@ campaign_is_complete() {
 install_unit() {
   require_systemd_system
   require_tooling
-  local source target
+  local source target unit_changed="no"
   for source in \
     "${unit_template}" \
     "${release_unit_template}" \
@@ -105,8 +106,9 @@ install_unit() {
   done
   for source in "${unit_template}" "${release_unit_template}"; do
     target="${unit_dir}/$(basename "${source}")"
-    if [[ ! -f "${target}" ]] || ! cmp -s "${source}" "${target}"; then
-      sudo install -o root -g root -m 0644 "${source}" "${target}"
+    tfg_install_systemd_unit_template "${source}" "${target}" "$repo_root"
+    if [[ "$TFG_SYSTEMD_UNIT_CHANGED" == "yes" ]]; then
+      unit_changed="yes"
     fi
   done
   sudo install -d -o root -g root -m 0755 "${ollama_dropin_dir}"
@@ -115,8 +117,11 @@ install_unit() {
     sudo install -o root -g root -m 0644 \
       "${ollama_dropin_template}" "${installed_ollama_dropin}"
     ollama_config_changed="yes"
+    unit_changed="yes"
   fi
-  sudo systemctl daemon-reload
+  if [[ "$unit_changed" == "yes" ]]; then
+    sudo systemctl daemon-reload
+  fi
 }
 
 ensure_ollama_runtime_config() {
@@ -193,6 +198,10 @@ print_checkpoint_status() {
 }
 
 case "${action}" in
+  install)
+    install_unit
+    printf '[PASS] Semantic service units materialized without starting them.\n'
+    ;;
   start)
     validate_campaign_name
     validate_profile
@@ -262,9 +271,17 @@ case "${action}" in
     ;;
   verify)
     validate_campaign_name
-    install_unit
-    systemd-analyze verify "${installed_unit}"
-    systemd-analyze verify "${installed_release_unit}"
+    require_systemd_system
+    require_tooling
+    tfg_verify_installed_systemd_unit_template \
+      "${unit_template}" "${installed_unit}" "$repo_root"
+    tfg_verify_installed_systemd_unit_template \
+      "${release_unit_template}" "${installed_release_unit}" "$repo_root"
+    if [[ ! -f "${installed_ollama_dropin}" ]] \
+      || ! cmp -s "${ollama_dropin_template}" "${installed_ollama_dropin}"; then
+      printf 'ERROR: installed Ollama semantic drop-in is missing or stale.\n' >&2
+      exit 2
+    fi
     if campaign_is_complete; then
       printf '[PASS] Campaign is complete; service launch is intentionally inhibited.\n'
       exit 0
@@ -298,7 +315,7 @@ case "${action}" in
     printf '[PASS] Disabled persistent semantic services for: %s\n' "${campaign}"
     ;;
   *)
-    printf 'Usage: %s {start|status|checkpoints|logs|stop|retry-dev|verify|disable}\n' "$0" >&2
+    printf 'Usage: %s {install|start|status|checkpoints|logs|stop|retry-dev|verify|disable}\n' "$0" >&2
     exit 2
     ;;
 esac

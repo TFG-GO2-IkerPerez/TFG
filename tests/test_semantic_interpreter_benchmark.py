@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 from benchmark_semantic_interpreters import (
     BenchmarkInputError,
@@ -13,6 +16,7 @@ from benchmark_semantic_interpreters import (
     DEFAULT_DATASET_PATH,
     SemanticInterpreter,
     benchmark_interpreter,
+    build_guarded_activation_evidence,
     default_cases,
     load_cases,
     load_context_profiles,
@@ -316,3 +320,106 @@ def test_cli_reports_bad_dataset_without_traceback(capsys) -> None:
     err = json.loads(capsys.readouterr().err)
     assert err["ok"] is False
     assert err["schema"] == "tfg.semantic-interpreter.benchmark.v1"
+
+
+def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
+    tmp_path: Path,
+) -> None:
+    dataset = tmp_path / "regression.jsonl"
+    schema = tmp_path / "schema.json"
+    context = tmp_path / "context.json"
+    contexts = tmp_path / "contexts.json"
+    registration = tmp_path / "registration.json"
+    for path in (dataset, schema, context, contexts):
+        path.write_text('{"fixture": true}\n', encoding="utf-8")
+    registration.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic_local_model_prepare.v2",
+                "ok": True,
+                "registration_executed": True,
+                "model_name": "candidate:latest",
+                "model_sha256": "gguf-hash",
+                "ollama_model_id": "sha256:candidate",
+            }
+        ),
+        encoding="utf-8",
+    )
+    provider = {
+        "local_model": {"model": "candidate:latest"},
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+    }
+
+    evidence = build_guarded_activation_evidence(
+        model_name="candidate:latest",
+        registration_report=registration,
+        dataset=dataset,
+        schema=schema,
+        context=context,
+        contexts=contexts,
+        provider=provider,
+        git={"commit": "clean-commit", "dirty": False},
+        installed_records={"candidate:latest": "sha256:candidate"},
+        now=lambda: datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert evidence["source_git"] == {"commit": "clean-commit", "dirty": False}
+    assert evidence["model"] == "candidate:latest"
+    assert evidence["ollama_model_id"] == "sha256:candidate"
+    assert evidence["inputs"]["dataset"]["path"] == str(dataset.resolve())
+    assert len(evidence["inputs"]["dataset"]["sha256"]) == 64
+    assert evidence["execution_boundary"]["may_publish_ros"] is False
+    assert evidence["execution_boundary"]["may_call_task_manager"] is False
+
+
+def test_guarded_activation_evidence_rejects_wrong_model_or_dirty_git(
+    tmp_path: Path,
+) -> None:
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text("{}\n", encoding="utf-8")
+    registration = tmp_path / "registration.json"
+    registration.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic_local_model_prepare.v2",
+                "ok": True,
+                "registration_executed": True,
+                "model_name": "candidate:latest",
+                "model_sha256": "gguf-hash",
+                "ollama_model_id": "sha256:candidate",
+            }
+        ),
+        encoding="utf-8",
+    )
+    provider = {
+        "local_model": {"model": "other:latest"},
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+    }
+
+    with pytest.raises(BenchmarkInputError, match="does not match"):
+        build_guarded_activation_evidence(
+            model_name="candidate:latest",
+            registration_report=registration,
+            dataset=fixture,
+            schema=fixture,
+            context=fixture,
+            contexts=fixture,
+            provider=provider,
+            git={"commit": "clean-commit", "dirty": False},
+            installed_records={"candidate:latest": "sha256:candidate"},
+        )
+    provider["local_model"] = {"model": "candidate:latest"}
+    with pytest.raises(BenchmarkInputError, match="clean Git"):
+        build_guarded_activation_evidence(
+            model_name="candidate:latest",
+            registration_report=registration,
+            dataset=fixture,
+            schema=fixture,
+            context=fixture,
+            contexts=fixture,
+            provider=provider,
+            git={"commit": "clean-commit", "dirty": True},
+            installed_records={"candidate:latest": "sha256:candidate"},
+        )

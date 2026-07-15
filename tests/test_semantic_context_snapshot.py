@@ -110,6 +110,29 @@ def test_semantic_context_is_bounded_and_removes_geometry() -> None:
         assert forbidden not in prompt
 
 
+def test_semantic_context_affordances_cannot_expand_the_closed_graph() -> None:
+    bottle = _detection("bottle_green_1", "bottle", "green")
+    bottle["affordances"] = ["push_object", "press_button"]
+
+    context = _snapshot(bottle)
+    affordances = set(context["inventory"]["objects"][0]["affordances"])
+
+    assert {"inspect", "take_snapshot", "grasp"} <= affordances
+    assert "push" not in affordances
+    assert "press" not in affordances
+
+
+def test_semantic_context_removes_motion_affordances_from_unready_object() -> None:
+    ball = _detection("ball_blue_1", "ball", "blue")
+    ball["motion_target_ready"] = False
+
+    context = _snapshot(ball)
+    affordances = set(context["inventory"]["objects"][0]["affordances"])
+
+    assert {"inspect", "take_snapshot"} <= affordances
+    assert not ({"approach", "push", "grasp", "press"} & affordances)
+
+
 def test_semantic_object_vocabulary_covers_the_real_hri_graph() -> None:
     graph_classes = set(_graph()["object_classes"])
     production_graph = json.loads(
@@ -432,10 +455,58 @@ def test_context_selection_uses_parser_object_evidence_without_geometry() -> Non
     )
 
     assert selected is not None
-    assert selected["inventory"]["validated_object_count"] == 1
+    assert selected["inventory"]["validated_object_count"] == 2
+    assert selected["inventory"]["total_object_count"] == 2
+    assert selected["inventory"]["matched_object_count"] == 1
+    assert selected["inventory"]["truncated"] is False
     assert [item["object_id"] for item in selected["inventory"]["objects"]] == [
         "bottle_green_1"
     ]
+
+
+def test_context_selection_filters_before_cap_and_keeps_the_thirteenth_object() -> None:
+    context = _snapshot(
+        *[_detection(f"a_ball_{index:02d}", "ball", "blue") for index in range(12)],
+        _detection("z_bottle_13", "bottle", "green"),
+    )
+
+    assert "z_bottle_13" not in {
+        item["object_id"] for item in context["inventory"]["objects"]
+    }
+    selected = select_relevant_semantic_context(
+        context,
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+    )
+
+    assert selected is not None
+    assert selected["inventory"]["total_object_count"] == 13
+    assert selected["inventory"]["validated_object_count"] == 13
+    assert selected["inventory"]["matched_object_count"] == 1
+    assert selected["inventory"]["truncated"] is False
+    assert [item["object_id"] for item in selected["inventory"]["objects"]] == [
+        "z_bottle_13"
+    ]
+
+
+def test_context_selection_reports_matched_truncation_after_filtering() -> None:
+    context = _snapshot(
+        *[_detection(f"a_ball_{index:02d}", "ball", "blue") for index in range(2)],
+        *[
+            _detection(f"z_bottle_{index:02d}", "bottle", "green")
+            for index in range(14)
+        ],
+    )
+
+    selected = select_relevant_semantic_context(
+        context,
+        rules_candidate={"object": {"class": "bottle", "color": "green"}},
+    )
+
+    assert selected is not None
+    assert selected["inventory"]["total_object_count"] == 16
+    assert selected["inventory"]["matched_object_count"] == 14
+    assert len(selected["inventory"]["objects"]) == 12
+    assert selected["inventory"]["truncated"] is True
 
 
 def test_unknown_object_context_is_not_filtered_as_a_cone() -> None:
@@ -471,7 +542,9 @@ def test_context_selection_exposes_no_substitute_when_requested_object_is_missin
 
     assert selected is not None
     assert selected["inventory"]["available"] is True
-    assert selected["inventory"]["validated_object_count"] == 0
+    assert selected["inventory"]["validated_object_count"] == 1
+    assert selected["inventory"]["total_object_count"] == 1
+    assert selected["inventory"]["matched_object_count"] == 0
     assert selected["inventory"]["objects"] == []
 
     candidate = normalize_cloud_candidate(

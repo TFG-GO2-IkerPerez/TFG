@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$repo_root/scripts/lib/systemd_unit_renderer.sh"
 campaign="${TFG_SEMANTIC_CAMPAIGN:-hri-qwen3-1.7b-v8-context-r2}"
 source_campaign="${TFG_SEMANTIC_SOURCE_CAMPAIGN:-hri-qwen3-1.7b-v8}"
 model="${TFG_SEMANTIC_MODEL:-tfg-semantic-hri-qwen3-1.7b-v8-final}"
@@ -13,10 +14,13 @@ state_root="$repo_root/var/semantic/campaigns/$campaign"
 env_file="$state_root/evaluation.env"
 unit="tfg-semantic-evaluation@${campaign}.service"
 unit_source="$repo_root/systemd/tfg-semantic-evaluation@.service"
-unit_target="/etc/systemd/system/tfg-semantic-evaluation@.service"
+unit_dir="$(tfg_systemd_unit_dir)"
+unit_target="$unit_dir/tfg-semantic-evaluation@.service"
 ollama_source="$repo_root/systemd/ollama-tfg-semantic.conf"
-ollama_target="/etc/systemd/system/ollama.service.d/tfg-semantic.conf"
+ollama_dropin_dir="$unit_dir/ollama.service.d"
+ollama_target="$ollama_dropin_dir/tfg-semantic.conf"
 action="${1:-status}"
+ollama_config_changed="no"
 
 validate() {
   [[ "$campaign" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || {
@@ -27,35 +31,64 @@ validate() {
     printf 'ERROR: invalid source campaign: %s\n' "$source_campaign" >&2
     exit 2
   }
-  [[ "$repetitions" =~ ^[0-9]+$ ]] && ((repetitions >= 2)) || {
+  if [[ ! "$repetitions" =~ ^[0-9]+$ ]] || ((repetitions < 2)); then
     printf 'ERROR: DEV repetitions must be at least two.\n' >&2
     exit 2
-  }
+  fi
   [[ -f "$corpus_manifest" ]] || {
     printf 'ERROR: corpus manifest not found: %s\n' "$corpus_manifest" >&2
     exit 2
   }
 }
 
-install_runtime() {
+require_tooling() {
   for tool in curl install jq ollama sudo systemctl systemd-analyze timeout; do
     command -v "$tool" >/dev/null || {
       printf 'ERROR: required tool not found: %s\n' "$tool" >&2
       exit 2
     }
   done
-  sudo install -o root -g root -m 0644 "$unit_source" "$unit_target"
-  sudo install -d -o root -g root -m 0755 /etc/systemd/system/ollama.service.d
+}
+
+install_units() {
+  local source unit_changed="no"
+  for source in "$unit_source" "$ollama_source"; do
+    if [[ ! -f "$source" ]]; then
+      printf 'ERROR: unit template not found: %s\n' "$source" >&2
+      exit 2
+    fi
+  done
+
+  tfg_install_systemd_unit_template "$unit_source" "$unit_target" "$repo_root"
+  if [[ "$TFG_SYSTEMD_UNIT_CHANGED" == "yes" ]]; then
+    unit_changed="yes"
+  fi
+
+  sudo install -d -o root -g root -m 0755 "$ollama_dropin_dir"
   if [[ ! -f "$ollama_target" ]] || ! cmp -s "$ollama_source" "$ollama_target"; then
     sudo install -o root -g root -m 0644 "$ollama_source" "$ollama_target"
+    ollama_config_changed="yes"
+    unit_changed="yes"
+  fi
+  if [[ "$unit_changed" == "yes" ]]; then
     sudo systemctl daemon-reload
+  fi
+}
+
+ensure_ollama_runtime_config() {
+  if [[ "$ollama_config_changed" == "yes" ]]; then
     sudo systemctl restart ollama.service
   else
-    sudo systemctl daemon-reload
     sudo systemctl start ollama.service
   fi
   timeout 90 bash -c \
     'until curl -fsS --max-time 2 http://127.0.0.1:11434/api/version >/dev/null; do sleep 1; done'
+}
+
+install_runtime() {
+  require_tooling
+  install_units
+  ensure_ollama_runtime_config
 }
 
 write_environment() {
@@ -93,6 +126,11 @@ write_environment() {
 }
 
 case "$action" in
+  install)
+    require_tooling
+    install_units
+    printf '[PASS] Semantic evaluation unit materialized without starting it.\n'
+    ;;
   start)
     validate
     install_runtime
@@ -126,12 +164,17 @@ case "$action" in
     ;;
   verify)
     validate
-    install_runtime
-    systemd-analyze verify "$unit_target"
+    require_tooling
+    tfg_verify_installed_systemd_unit_template \
+      "$unit_source" "$unit_target" "$repo_root"
+    if [[ ! -f "$ollama_target" ]] || ! cmp -s "$ollama_source" "$ollama_target"; then
+      printf 'ERROR: installed Ollama semantic drop-in is missing or stale.\n' >&2
+      exit 2
+    fi
     printf '[PASS] Semantic evaluation service contract verified.\n'
     ;;
   *)
-    printf 'Usage: %s {start|status|logs|stop|verify}\n' "$0" >&2
+    printf 'Usage: %s {install|start|status|logs|stop|verify}\n' "$0" >&2
     exit 2
     ;;
 esac

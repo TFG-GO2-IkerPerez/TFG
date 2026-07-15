@@ -291,7 +291,11 @@ def test_systemd_release_controller_is_persistent_and_non_actuating() -> None:
     assert "systemctl --user" not in manager
     assert "--allow-holdout" not in training_unit
     assert "tools/run_semantic_campaign_guard.py" in training_unit
-    assert "User=tfgold" in training_unit
+    assert "User=__TFG_SERVICE_USER__" in training_unit
+    assert "WorkingDirectory=__TFG_REPO_ROOT__" in training_unit
+    assert "/home/tfgold" not in training_unit
+    assert 'source "$repo_root/scripts/lib/systemd_unit_renderer.sh"' in manager
+    assert "tfg_install_systemd_unit_template" in manager
     assert "WantedBy=multi-user.target" in training_unit
     assert "--allow-holdout" in controller
     assert '"3"' in controller

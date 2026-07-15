@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import math
+import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
@@ -36,6 +39,9 @@ from voice_gateway.semantic_interpreter import (  # noqa: E402
 )
 
 REPORT_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
+GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
+    "tfg.semantic-interpreter.guarded-activation-evidence.v1"
+)
 DEFAULT_SCHEMA_PATH = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_candidate.schema.json"
 )
@@ -125,6 +131,172 @@ DEFAULT_CASES: tuple[dict[str, Any], ...] = (
 
 class BenchmarkInputError(ValueError):
     """Raised for invalid benchmark inputs."""
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _artifact(path: Path, label: str) -> dict[str, str]:
+    resolved = path.expanduser().resolve()
+    if not resolved.is_file():
+        raise BenchmarkInputError(f"{label} file not found: {resolved}")
+    return {"path": str(resolved), "sha256": _sha256(resolved)}
+
+
+def _load_object(path: Path, label: str) -> dict[str, Any]:
+    resolved = path.expanduser().resolve()
+    if not resolved.is_file():
+        raise BenchmarkInputError(f"{label} file not found: {resolved}")
+    payload = json.loads(resolved.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise BenchmarkInputError(f"{label} must be a JSON object")
+    return payload
+
+
+def _git_snapshot() -> dict[str, Any]:
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=15,
+    )
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=20,
+    )
+    if commit.returncode != 0 or status.returncode != 0:
+        raise BenchmarkInputError("cannot establish current Git state")
+    return {"commit": commit.stdout.strip(), "dirty": bool(status.stdout.strip())}
+
+
+def _installed_model_records() -> dict[str, str]:
+    result = subprocess.run(
+        ["ollama", "list"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=15,
+    )
+    if result.returncode != 0:
+        raise BenchmarkInputError(
+            "cannot query local Ollama artifact: " + result.stderr.strip()
+        )
+    records: dict[str, str] = {}
+    for line in result.stdout.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) >= 2:
+            records[fields[0]] = fields[1]
+    return records
+
+
+def _require_guarded_activation_arguments(args: argparse.Namespace) -> None:
+    if not args.guarded_activation_evidence:
+        return
+    if args.backend != "local_model" or not args.live_models or not args.force_model:
+        raise BenchmarkInputError(
+            "guarded activation evidence requires local_model, --live-models, "
+            "and --force-model"
+        )
+    if not args.model_name:
+        raise BenchmarkInputError("guarded activation evidence requires --model-name")
+    if args.registration_report is None:
+        raise BenchmarkInputError(
+            "guarded activation evidence requires --registration-report"
+        )
+    if args.dataset is None:
+        raise BenchmarkInputError(
+            "guarded activation evidence requires an explicit --dataset"
+        )
+    if args.contexts is None or args.no_context:
+        raise BenchmarkInputError(
+            "guarded activation evidence requires --contexts and semantic context"
+        )
+
+
+def build_guarded_activation_evidence(
+    *,
+    model_name: str,
+    registration_report: Path,
+    dataset: Path,
+    schema: Path,
+    context: Path,
+    contexts: Path,
+    provider: dict[str, Any],
+    git: dict[str, Any],
+    installed_records: dict[str, str],
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """Bind a local-only benchmark to the exact candidate and clean source."""
+    if git.get("dirty") is not False or not str(git.get("commit") or ""):
+        raise BenchmarkInputError("guarded benchmark requires a clean Git commit")
+    local = provider.get("local_model")
+    local = local if isinstance(local, dict) else {}
+    if local.get("model") != model_name:
+        raise BenchmarkInputError(
+            "guarded benchmark local model does not match --model-name"
+        )
+    if (
+        provider.get("may_publish_ros") is not False
+        or provider.get("may_call_task_manager") is not False
+    ):
+        raise BenchmarkInputError("benchmark interpreter is not non-actuating")
+
+    registration_path = registration_report.expanduser().resolve()
+    registration = _load_object(registration_path, "registration report")
+    if registration.get("schema") != "tfg.semantic_local_model_prepare.v2":
+        raise BenchmarkInputError("unexpected model registration schema")
+    if (
+        registration.get("ok") is not True
+        or registration.get("registration_executed") is not True
+        or registration.get("model_name") != model_name
+    ):
+        raise BenchmarkInputError("registration report does not authorize this model")
+    model_sha256 = str(registration.get("model_sha256") or "")
+    ollama_model_id = str(registration.get("ollama_model_id") or "")
+    if not model_sha256 or not ollama_model_id:
+        raise BenchmarkInputError("registration report has incomplete model identity")
+    if installed_records.get(model_name) != ollama_model_id:
+        raise BenchmarkInputError("installed local model differs from registration")
+
+    timestamp = (now or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc)
+    return {
+        "schema": GUARDED_ACTIVATION_EVIDENCE_SCHEMA,
+        "generated_at": timestamp.replace(microsecond=0).isoformat(),
+        "source_git": {"commit": git["commit"], "dirty": False},
+        "model": model_name,
+        "ollama_model_id": ollama_model_id,
+        "model_sha256": model_sha256,
+        "registration_report": _artifact(registration_path, "registration report"),
+        "inputs": {
+            "dataset": _artifact(dataset, "dataset"),
+            "schema": _artifact(schema, "schema"),
+            "context": _artifact(context, "context"),
+            "contexts": _artifact(contexts, "contexts"),
+            "benchmark_tool": _artifact(Path(__file__), "benchmark tool"),
+        },
+        "execution_boundary": {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "may_generate_motion_command": False,
+            "must_pass_graph_validation": True,
+            "must_pass_safety_supervisor": True,
+        },
+    }
 
 
 @dataclass(frozen=True)
@@ -879,6 +1051,25 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--guarded-activation-evidence",
+        action="store_true",
+        help=(
+            "Sella procedencia local para activar guarded_operational. Exige "
+            "local_model, inferencia forzada, Git limpio y el modelo registrado."
+        ),
+    )
+    parser.add_argument(
+        "--model-name",
+        default=None,
+        help="Nombre exacto de Ollama para --guarded-activation-evidence.",
+    )
+    parser.add_argument(
+        "--registration-report",
+        type=Path,
+        default=None,
+        help="Registro local preparado que fija ID Ollama y SHA-256 del GGUF.",
+    )
+    parser.add_argument(
         "--repetitions",
         type=int,
         default=1,
@@ -926,6 +1117,13 @@ def main(
 ) -> int:
     args = build_parser().parse_args(argv)
     try:
+        _require_guarded_activation_arguments(args)
+        guarded_start_git = (
+            _git_snapshot() if args.guarded_activation_evidence else None
+        )
+        guarded_start_records = (
+            _installed_model_records() if args.guarded_activation_evidence else None
+        )
         schema = load_schema(args.schema)
         cases = load_cases(args.dataset)
         if args.split != "all":
@@ -973,17 +1171,45 @@ def main(
             repetitions=args.repetitions,
             clock=clock,
         )
-    except (BenchmarkInputError, RuntimeError, json.JSONDecodeError) as exc:
+        payload = result.to_dict()
+        if args.guarded_activation_evidence:
+            guarded_end_git = _git_snapshot()
+            guarded_end_records = _installed_model_records()
+            if guarded_start_git != guarded_end_git:
+                raise BenchmarkInputError(
+                    "Git changed while guarded benchmark was running"
+                )
+            if guarded_start_records != guarded_end_records:
+                raise BenchmarkInputError(
+                    "local Ollama artifacts changed while guarded benchmark was running"
+                )
+            payload["activation_evidence"] = build_guarded_activation_evidence(
+                model_name=str(args.model_name),
+                registration_report=args.registration_report,
+                dataset=args.dataset,
+                schema=args.schema,
+                context=args.context,
+                contexts=args.contexts,
+                provider=interpreter.status(),
+                git=guarded_end_git,
+                installed_records=guarded_end_records,
+            )
+    except (BenchmarkInputError, OSError, RuntimeError, json.JSONDecodeError) as exc:
         print(_error_json(str(exc)), file=sys.stderr)
         return 2
 
-    text = result_to_json(result, compact=args.compact)
+    text = json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=None if args.compact else 2,
+        sort_keys=True,
+    )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(text, encoding="utf-8")
     else:
         print(text)
-    return 0 if result.to_dict()["ok"] else 1
+    return 0 if payload["ok"] else 1
 
 
 if __name__ == "__main__":

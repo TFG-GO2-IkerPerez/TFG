@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -182,35 +184,72 @@ def test_execute_plan_requires_resume_for_existing_uncheckpointed_output(
         _assert_plan_can_execute(plan)
 
 
-def test_persistent_supervisor_uses_system_service_without_user_linger() -> None:
-    source = (
-        Path(__file__).resolve().parents[1]
-        / "scripts"
-        / "semantic_training_campaign.sh"
-    ).read_text(encoding="utf-8")
-    unit = (
-        Path(__file__).resolve().parents[1]
-        / "systemd"
-        / "tfg-semantic-campaign@.service"
-    ).read_text(encoding="utf-8")
+def test_persistent_supervisor_uses_system_service_without_user_linger(
+    tmp_path: Path,
+) -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "scripts" / "semantic_training_campaign.sh").read_text(
+        encoding="utf-8"
+    )
+    unit_template = root / "systemd" / "tfg-semantic-campaign@.service"
+    unit = unit_template.read_text(encoding="utf-8")
 
-    release_unit = (
-        Path(__file__).resolve().parents[1]
-        / "systemd"
-        / "tfg-semantic-release@.service"
-    ).read_text(encoding="utf-8")
-    ollama_dropin = (
-        Path(__file__).resolve().parents[1] / "systemd" / "ollama-tfg-semantic.conf"
-    ).read_text(encoding="utf-8")
-    guard = (
-        Path(__file__).resolve().parents[1] / "tools" / "run_semantic_campaign_guard.py"
-    ).read_text(encoding="utf-8")
+    release_unit = (root / "systemd" / "tfg-semantic-release@.service").read_text(
+        encoding="utf-8"
+    )
+    ollama_dropin = (root / "systemd" / "ollama-tfg-semantic.conf").read_text(
+        encoding="utf-8"
+    )
+    guard = (root / "tools" / "run_semantic_campaign_guard.py").read_text(
+        encoding="utf-8"
+    )
+
+    portable_root = tmp_path / "portable checkout"
+    portable_root.mkdir()
+    rendered_unit = tmp_path / unit_template.name
+    renderer = root / "scripts" / "lib" / "systemd_unit_renderer.sh"
+    render_command = [
+        "bash",
+        "-c",
+        'source "$1"; tfg_render_systemd_unit "$2" "$3" "$4"',
+        "bash",
+        str(renderer),
+    ]
+    render = subprocess.run(
+        [*render_command, str(unit_template), str(rendered_unit), str(portable_root)],
+        cwd=root,
+        env={**os.environ, "TFG_SYSTEMD_SERVICE_USER": "root"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert render.returncode == 0, render.stderr
+    materialized = rendered_unit.read_text(encoding="utf-8")
+    escaped_root = str(portable_root).replace(" ", r"\x20")
+    assert "User=root" in materialized
+    assert f"WorkingDirectory={escaped_root}" in materialized
+    assert f'Environment="TFG_REPO_ROOT={escaped_root}"' in materialized
+    assert "__TFG_" not in materialized
+
+    unsafe_root = tmp_path / "unsafe%checkout"
+    unsafe_root.mkdir()
+    unsafe_output = tmp_path / "unsafe.service"
+    rejected = subprocess.run(
+        [*render_command, str(unit_template), str(unsafe_output), str(unsafe_root)],
+        cwd=root,
+        env={**os.environ, "TFG_SYSTEMD_SERVICE_USER": "root"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rejected.returncode == 2
+    assert "unsafe repository root" in rejected.stderr
+    assert not unsafe_output.exists()
 
     assert 'profile="${TFG_SEMANTIC_PROFILE:-final}"' in unit
     assert '--profile "$profile"' in unit
     assert (
-        "EnvironmentFile=-/home/tfgold/TFG/TFG/var/semantic/campaigns/"
-        "%i/campaign.env"
+        "EnvironmentFile=-__TFG_REPO_ROOT__/var/semantic/campaigns/" "%i/campaign.env"
     ) in unit
     assert '"--execute"' in guard
     assert '"--resume"' in guard
@@ -238,8 +277,16 @@ def test_persistent_supervisor_uses_system_service_without_user_linger() -> None
     assert "TimeoutStopSec=150s" in unit
     assert "tools/run_semantic_campaign_guard.py" in unit
     assert "app-org.gnome.Terminal" not in unit
-    assert "User=tfgold" in unit
-    assert "User=tfgold" in release_unit
+    for portable_unit in (unit, release_unit):
+        assert "User=__TFG_SERVICE_USER__" in portable_unit
+        assert "Group=__TFG_SERVICE_GROUP__" in portable_unit
+        assert "WorkingDirectory=__TFG_REPO_ROOT__" in portable_unit
+        assert 'Environment="HOME=__TFG_SERVICE_HOME__"' in portable_unit
+        assert "/home/tfgold" not in portable_unit
+    assert 'source "$repo_root/scripts/lib/systemd_unit_renderer.sh"' in source
+    assert 'unit_dir="$(tfg_systemd_unit_dir)"' in source
+    assert "tfg_install_systemd_unit_template" in source
+    assert "install)" in source
     assert "WantedBy=multi-user.target" in unit
     assert "WantedBy=multi-user.target" in release_unit
     assert "After=network-online.target ollama.service" in unit

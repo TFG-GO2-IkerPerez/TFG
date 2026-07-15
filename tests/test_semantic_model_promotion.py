@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -286,6 +287,17 @@ def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Names
     )
     manifest_path = tmp_path / "regression-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    schema_path = tmp_path / "candidate.schema.json"
+    schema_path.write_text('{"type": "object"}\n', encoding="utf-8")
+    context_path = tmp_path / "context.json"
+    context_path.write_text('{"inventory": {}}\n', encoding="utf-8")
+    contexts_path = tmp_path / "benchmark-contexts.json"
+    contexts_path.write_text('{"profiles": {}}\n', encoding="utf-8")
+    benchmark_tool = (
+        Path(__file__).resolve().parents[1]
+        / "tools"
+        / ("benchmark_semantic_interpreters.py")
+    )
     regression_report: dict[str, object] = {
         "schema": "tfg.semantic-interpreter.benchmark.v1",
         "ok": True,
@@ -308,9 +320,85 @@ def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Names
         "repetitions": 1,
         "evaluated_case_ids": ["test-1"],
         "unstable_cases": 0,
+        "activation_evidence": {
+            "schema": "tfg.semantic-interpreter.guarded-activation-evidence.v1",
+            "generated_at": "2026-07-14T12:00:00+00:00",
+            "source_git": {"commit": "current", "dirty": False},
+            "model": "candidate:latest",
+            "ollama_model_id": "sha256:accepted",
+            "model_sha256": _sha256(evidence["gguf"]),
+            "registration_report": {
+                "path": str(registration_path),
+                "sha256": _sha256(registration_path),
+            },
+            "inputs": {
+                "dataset": {
+                    "path": str(regression_dataset),
+                    "sha256": _sha256(regression_dataset),
+                },
+                "schema": {"path": str(schema_path), "sha256": _sha256(schema_path)},
+                "context": {
+                    "path": str(context_path),
+                    "sha256": _sha256(context_path),
+                },
+                "contexts": {
+                    "path": str(contexts_path),
+                    "sha256": _sha256(contexts_path),
+                },
+                "benchmark_tool": {
+                    "path": str(benchmark_tool),
+                    "sha256": _sha256(benchmark_tool),
+                },
+            },
+            "execution_boundary": {
+                "may_publish_ros": False,
+                "may_call_task_manager": False,
+                "may_generate_motion_command": False,
+                "must_pass_graph_validation": True,
+                "must_pass_safety_supervisor": True,
+            },
+        },
     }
     regression_report_path = tmp_path / "regression-report.json"
     regression_report_path.write_text(json.dumps(regression_report), encoding="utf-8")
+    promotion_record_path = tmp_path / "previous-activation.json"
+    promotion_record_path.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic-model-operational-activation.v1",
+                "ok": True,
+                "executed": True,
+                "activation_tier": "guarded_operational",
+                "strict_promotion_passed": False,
+                "model": "candidate:latest",
+                "ollama_model_id": "sha256:accepted",
+                "gguf_sha256": _sha256(evidence["gguf"]),
+                "activation_git": {"commit": "abc", "dirty": False},
+                "matrix": str(matrix_path),
+                "matrix_sha256": _sha256(matrix_path),
+                "training_manifest": str(training_path),
+                "training_manifest_sha256": _sha256(training_path),
+                "registration_report": str(registration_path),
+                "registration_report_sha256": _sha256(registration_path),
+                "corpus_manifest": str(evidence["corpus_path"]),
+                "corpus_manifest_sha256": _sha256(evidence["corpus_path"]),
+                "regression_manifest": str(manifest_path),
+                "regression_manifest_sha256": _sha256(manifest_path),
+                "regression_dataset": str(regression_dataset),
+                "regression_dataset_sha256": _sha256(regression_dataset),
+                "regression_report": str(regression_report_path),
+                "regression_report_sha256": _sha256(regression_report_path),
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                    "must_pass_graph_validation": True,
+                    "must_pass_safety_supervisor": True,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     args = argparse.Namespace(
         matrix=matrix_path,
         training_manifest=training_path,
@@ -328,6 +416,8 @@ def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Names
         max_p95_ms=4000.0,
         env_file=tmp_path / "runtime.env",
         report=tmp_path / "activation.json",
+        promotion_record=promotion_record_path,
+        max_benchmark_age_seconds=24 * 60 * 60,
         execute=True,
     )
     return regression_report, args
@@ -344,6 +434,7 @@ def test_guarded_activation_is_explicit_and_preserves_safety_gates(
         current_git={"commit": "current", "dirty": False},
         is_ancestor=lambda ancestor, descendant: (ancestor, descendant)
         in {("abc", "abc"), ("abc", "current")},
+        now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
     )
 
     assert report["ok"] is True
@@ -368,4 +459,40 @@ def test_guarded_activation_rejects_any_critical_category_regression(
             installed_records={"candidate:latest": "sha256:accepted"},
             current_git={"commit": "current", "dirty": False},
             is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_requires_current_exact_benchmark_evidence(
+    tmp_path: Path,
+) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["activation_evidence"]["source_git"]["commit"] = "older"
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(OperationalActivationError, match="current clean Git commit"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_rejects_tampered_registered_artifact_hash(
+    tmp_path: Path,
+) -> None:
+    _regression, args = _guarded_evidence(tmp_path)
+    record = json.loads(args.promotion_record.read_text(encoding="utf-8"))
+    record["matrix_sha256"] = "tampered"
+    args.promotion_record.write_text(json.dumps(record), encoding="utf-8")
+
+    with pytest.raises(OperationalActivationError, match="matrix hash changed"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
         )
