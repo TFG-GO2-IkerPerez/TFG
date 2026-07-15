@@ -118,6 +118,74 @@ def test_release_gate_rejects_existing_evidence_directory(tmp_path: Path) -> Non
     assert "directorio de evidencia ya existe" in result.stderr
 
 
+def test_final_repository_check_runs_inside_timeout_subshell(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "tracked.txt").write_text("clean\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "tracked.txt"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=TFG Test",
+            "-c",
+            "user.email=tfg-test@example.invalid",
+            "commit",
+            "-qm",
+            "initial",
+        ],
+        check=True,
+    )
+    commit = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    branch = subprocess.run(
+        ["git", "-C", str(repo), "branch", "--show-current"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    content = SCRIPT.read_text(encoding="utf-8")
+    function_source = (
+        "run_final_repository_state_check() {"
+        + content.split("run_final_repository_state_check() {", 1)[1].split("\n}", 1)[0]
+        + "\n}"
+    )
+    harness = f"""
+{function_source}
+repo_root="$1"
+git_commit_current="$2"
+git_branch_current="$3"
+export repo_root git_commit_current git_branch_current
+export -f run_final_repository_state_check
+timeout 5s bash -Eeuo pipefail -c run_final_repository_state_check
+"""
+
+    clean = subprocess.run(
+        ["bash", "-Eeuo", "pipefail", "-c", harness, "bash", str(repo), commit, branch],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert clean.returncode == 0, clean.stderr
+
+    (repo / "untracked.txt").write_text("dirty\n", encoding="utf-8")
+    dirty = subprocess.run(
+        ["bash", "-Eeuo", "pipefail", "-c", harness, "bash", str(repo), commit, branch],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert dirty.returncode == 1
+    assert "El worktree termino con cambios" in dirty.stderr
+
+
 def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     content = SCRIPT.read_text(encoding="utf-8")
 
@@ -158,6 +226,17 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'git_commit_final="$(git -C "$repo_root" rev-parse HEAD' in content
     assert 'git_branch_final="$(git -C "$repo_root" branch --show-current' in content
     assert 'git -C "$repo_root" status --porcelain --untracked-files=all' in content
+    assert (
+        "export repo_root output_dir git_commit_current git_branch_current" in content
+    )
+    repository_check = content.split("run_final_repository_state_check() {", 1)[
+        1
+    ].split("\n}", 1)[0]
+    assert "capture_final_repository_state" not in repository_check
+    assert 'final_commit="$(git -C "$repo_root" rev-parse HEAD' in repository_check
+    assert (
+        'final_branch="$(git -C "$repo_root" branch --show-current' in repository_check
+    )
     assert (
         'run_step "final_repository_state" 120 run_final_repository_state_check'
         in content

@@ -371,18 +371,24 @@ capture_final_repository_state() {
 }
 
 run_final_repository_state_check() {
-  capture_final_repository_state
-  [[ "$git_commit_final" == "$git_commit_current" ]] || {
+  local final_commit final_branch final_clean
+  final_commit="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
+  final_branch="$(git -C "$repo_root" branch --show-current 2>/dev/null || true)"
+  final_clean="false"
+  if [[ -z "$(git -C "$repo_root" status --porcelain --untracked-files=all 2>/dev/null)" ]]; then
+    final_clean="true"
+  fi
+  [[ "$final_commit" == "$git_commit_current" ]] || {
     printf '[FAIL] HEAD cambio durante el release: inicio=%s final=%s\n' \
-      "$git_commit_current" "$git_commit_final" >&2
+      "$git_commit_current" "$final_commit" >&2
     return 1
   }
-  [[ "$git_branch_final" == "$git_branch_current" ]] || {
+  [[ "$final_branch" == "$git_branch_current" ]] || {
     printf '[FAIL] La rama cambio durante el release: inicio=%s final=%s\n' \
-      "$git_branch_current" "$git_branch_final" >&2
+      "$git_branch_current" "$final_branch" >&2
     return 1
   }
-  [[ "$clean_at_end" == "true" ]] || {
+  [[ "$final_clean" == "true" ]] || {
     printf '[FAIL] El worktree termino con cambios.\n' >&2
     git -C "$repo_root" status --short >&2 || true
     return 1
@@ -706,7 +712,7 @@ run_step() {
   set +e
   if declare -F "$1" >/dev/null 2>&1; then
     local function_name="$1"
-    export repo_root output_dir
+    export repo_root output_dir git_commit_current git_branch_current
     export -f "$function_name"
     timeout --foreground --signal=TERM --kill-after=20s "$timeout_s" \
       bash -Eeuo pipefail -c "$function_name" >"$log_path" 2>&1 &
