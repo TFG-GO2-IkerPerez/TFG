@@ -167,6 +167,7 @@ let robotSpeaking = false;
 let ttsAbortController = null;
 let ttsGeneration = 0;
 let pttRequested = false;
+let pttRequestToken = 0;
 let pttPointerId = null;
 let discardRecordedAudio = false;
 let voiceSafetyHold = false;
@@ -4032,18 +4033,23 @@ async function refreshMicrophoneDevices() {
   }
 }
 
-function stopRecorderTracks(recorder) {
-  recorder?.stream?.getTracks().forEach((track) => track.stop());
+function stopStreamTracks(stream) {
+  stream?.getTracks().forEach((track) => track.stop());
 }
 
-function releaseRecorder({ discard = true } = {}) {
-  const recorder = mediaRecorder;
+function stopRecorderTracks(recorder) {
+  stopStreamTracks(recorder?.stream);
+}
+
+function releaseRecorder({ recorder = mediaRecorder, discard = true } = {}) {
   if (!recorder) {
     return;
   }
   discardRecordedAudio = discard;
   if (recorder.state === "recording") {
-    mediaRecorder = null;
+    if (mediaRecorder === recorder) {
+      mediaRecorder = null;
+    }
     recorder.stop();
     return;
   }
@@ -4053,7 +4059,11 @@ function releaseRecorder({ discard = true } = {}) {
   }
 }
 
-async function ensureRecorder() {
+function isPushToTalkRequestActive(requestToken) {
+  return pttRequested && !voiceSafetyHold && requestToken === pttRequestToken;
+}
+
+async function ensureRecorder(requestToken) {
   if (mediaRecorder) {
     return mediaRecorder;
   }
@@ -4069,6 +4079,10 @@ async function ensureRecorder() {
       autoGainControl: true,
     },
   });
+  if (!isPushToTalkRequestActive(requestToken)) {
+    stopStreamTracks(stream);
+    return null;
+  }
   const mimeType = selectRecorderMimeType();
   const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
   mediaRecorder = recorder;
@@ -4097,11 +4111,11 @@ async function ensureRecorder() {
     recordingStatus.textContent = "Audio capturado. Interpretando...";
     await previewAudio(blob);
   });
-  await refreshMicrophoneDevices();
+  void refreshMicrophoneDevices();
   return recorder;
 }
 
-async function startRecording() {
+async function startRecording(requestToken) {
   if (hriBusy || voiceSafetyHold || isRuntimeEmergency()) {
     pttRequested = false;
     updateRecordLabel();
@@ -4109,8 +4123,14 @@ async function startRecording() {
   }
   stopRobotSpeech();
   try {
-    const recorder = await ensureRecorder();
-    if (!pttRequested || voiceSafetyHold) {
+    const recorder = await ensureRecorder(requestToken);
+    if (!recorder || !isPushToTalkRequestActive(requestToken)) {
+      if (recorder) {
+        releaseRecorder({ recorder, discard: true });
+      }
+      if (requestToken === pttRequestToken && !pttRequested) {
+        recordingStatus.textContent = "Grabacion cancelada; no se ha enviado audio.";
+      }
       updateRecordLabel();
       return;
     }
@@ -4803,6 +4823,7 @@ function beginPushToTalk(event) {
     return;
   }
   pttRequested = true;
+  const requestToken = ++pttRequestToken;
   discardRecordedAudio = false;
   if (event?.pointerId !== undefined) {
     pttPointerId = event.pointerId;
@@ -4813,7 +4834,7 @@ function beginPushToTalk(event) {
     }
   }
   updateRecordLabel();
-  startRecording();
+  startRecording(requestToken);
 }
 
 function endPushToTalk({ discard = false, pointerId = null } = {}) {

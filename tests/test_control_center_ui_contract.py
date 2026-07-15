@@ -65,6 +65,39 @@ def test_voice_console_uses_real_push_to_talk_and_persistent_microphone() -> Non
     assert "touch-action: none" in css
 
 
+def test_ptt_release_during_microphone_setup_stops_late_stream() -> None:
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    ensure_start = js.find("async function ensureRecorder(requestToken)")
+    start_start = js.find("async function startRecording(requestToken)")
+    stop_start = js.find("function stopRecording(", start_start)
+    begin_start = js.find("function beginPushToTalk(event)")
+    assert (
+        ensure_start != -1
+        and start_start != -1
+        and stop_start != -1
+        and begin_start != -1
+    )
+
+    ensure_body = js[ensure_start:start_start]
+    start_body = js[start_start:stop_start]
+    begin_body = js[begin_start : js.find("function endPushToTalk", begin_start)]
+
+    assert "function stopStreamTracks(stream)" in js
+    assert "if (!isPushToTalkRequestActive(requestToken))" in ensure_body
+    assert "stopStreamTracks(stream);" in ensure_body
+    assert "return null;" in ensure_body
+    assert "const recorder = await ensureRecorder(requestToken);" in start_body
+    assert "if (!recorder || !isPushToTalkRequestActive(requestToken))" in start_body
+    assert "releaseRecorder({ recorder, discard: true });" in start_body
+    assert (
+        'recordingStatus.textContent = "Grabacion cancelada; no se ha enviado audio.";'
+        in start_body
+    )
+    assert "const requestToken = ++pttRequestToken;" in begin_body
+    assert "startRecording(requestToken);" in begin_body
+
+
 def test_tts_is_abortable_and_cannot_start_during_capture_or_stop() -> None:
     js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
 
