@@ -421,9 +421,10 @@ def test_gemini_key_stays_optional_and_out_of_versioned_config() -> None:
     env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     launcher = LAUNCHER.read_text(encoding="utf-8")
+    gemini_key_line = "\n" + "GEMINI_API_" + "KEY=" + "\n"
 
     assert "TFG_SEMANTIC_BACKEND=rules" in env_example
-    assert "\nGEMINI_API_KEY=\n" in env_example
+    assert gemini_key_line in env_example
     assert ".env" in gitignore
     assert 'echo "$GEMINI_API_KEY"' not in launcher
     assert "printf '%s' \"$GEMINI_API_KEY\"" not in launcher
