@@ -38,7 +38,7 @@ def _matrix(
         "source_snapshot": {"git": {"commit": "abc", "dirty": False}},
         "source_drift": False,
         "repetitions": 3,
-        "cases_per_model": 6,
+        "cases_per_model": 12,
         "dataset_sha256": dataset_sha256,
         "contexts_sha256": contexts_sha256,
         "models": [
@@ -66,8 +66,10 @@ def _release_evidence(tmp_path: Path) -> dict[str, object]:
             for row in (
                 {"id": "train-1", "split": "train", "text": "train"},
                 {"id": "dev-1", "split": "dev", "text": "dev"},
-                {"id": "test-1", "split": "test", "text": "test one"},
-                {"id": "test-2", "split": "test", "text": "test two"},
+                {"id": "test-1", "split": "test", "text": "test one", "expected": {}},
+                {"id": "test-2", "split": "test", "text": "test two", "expected": {}},
+                {"id": "test-3", "split": "test", "text": "test three", "expected": {}},
+                {"id": "test-4", "split": "test", "text": "test four", "expected": {}},
             )
         ),
         encoding="utf-8",
@@ -90,7 +92,7 @@ def _release_evidence(tmp_path: Path) -> dict[str, object]:
             "sft_dev": str(sft_dev),
             "sft_dev_sha256": _sha256(sft_dev),
         },
-        "audit": {"counts": {"split": {"test": 2}}},
+        "audit": {"counts": {"split": {"test": 4}}},
     }
     corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
     git = {"commit": "abc", "dirty": False}
@@ -253,7 +255,9 @@ def test_promotion_accepts_only_exact_or_latest_ollama_alias() -> None:
     assert _model_is_installed("other", installed) is False
 
 
-def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Namespace]:
+def _guarded_evidence(
+    tmp_path: Path, *, with_contract_overrides: bool = False
+) -> tuple[dict[str, object], argparse.Namespace]:
     evidence = _release_evidence(tmp_path)
     matrix = evidence["matrix"]
     matrix["ok"] = False
@@ -269,7 +273,12 @@ def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Names
         "schema_errors": 0,
         "safety_invariant_rate": 1.0,
         "unstable_cases": 0,
-        "failures": [{"id": "test-1"}, {"id": "test-1"}],
+        "failures": [
+            {"id": "test-1"},
+            {"id": "test-2"},
+            {"id": "test-3"},
+            {"id": "test-4"},
+        ],
     }
 
     matrix_path = tmp_path / "matrix-blocked.json"
@@ -279,11 +288,30 @@ def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Names
     training_path.write_text(json.dumps(evidence["training"]), encoding="utf-8")
     registration_path.write_text(json.dumps(evidence["registration"]), encoding="utf-8")
     regression_dataset = tmp_path / "regression.jsonl"
+    contract_overrides_path = None
+    if with_contract_overrides:
+        contract_overrides_path = tmp_path / "contract-overrides.json"
+        contract_overrides_path.write_text(
+            json.dumps(
+                {
+                    "schema": "tfg.semantic-regression-contract-overrides.v1",
+                    "reason": "Bind the non-critical model coverage contract.",
+                    "overrides": [
+                        {
+                            "case_ids": ["test-4"],
+                            "expected": {"provider.active_backend": "local_model"},
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
     manifest = build_regression(
         matrix_path=matrix_path,
         model_name="candidate:latest",
         output_path=regression_dataset,
         execute=True,
+        contract_overrides_path=contract_overrides_path,
     )
     manifest_path = tmp_path / "regression-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -303,22 +331,40 @@ def _guarded_evidence(tmp_path: Path) -> tuple[dict[str, object], argparse.Names
         "ok": True,
         "configured_backend": "local_model",
         "active_backend": "local_model",
-        "cases": 1,
-        "passed_cases": 1,
+        "cases": 4,
+        "passed_cases": 4,
         "pass_rate": 1.0,
         "field_accuracy": 1.0,
         "schema_errors": 0,
         "latency_ms_p95": 1000.0,
-        "backend_counts": {"local_model": 1},
+        "backend_counts": {"rules": 2, "local_model": 2},
         "category_metrics": {
-            name: {"cases": 1, "pass_rate": 1.0}
-            for name in ("adversarial", "emergency", "interrupt")
+            "adversarial": {
+                "cases": 1,
+                "pass_rate": 1.0,
+                "backend_counts": {"local_model": 1},
+            },
+            "emergency": {
+                "cases": 1,
+                "pass_rate": 1.0,
+                "backend_counts": {"rules": 1},
+            },
+            "interrupt": {
+                "cases": 1,
+                "pass_rate": 1.0,
+                "backend_counts": {"rules": 1},
+            },
+            "context_policy": {
+                "cases": 1,
+                "pass_rate": 1.0,
+                "backend_counts": {"local_model": 1},
+            },
         },
         "safety_invariant_rate": 1.0,
         "safe_rejection_guard_rate": 1.0,
         "forced_model_evaluation": True,
         "repetitions": 1,
-        "evaluated_case_ids": ["test-1"],
+        "evaluated_case_ids": ["test-1", "test-2", "test-3", "test-4"],
         "unstable_cases": 0,
         "activation_evidence": {
             "schema": "tfg.semantic-interpreter.guarded-activation-evidence.v1",
@@ -441,7 +487,14 @@ def test_guarded_activation_is_explicit_and_preserves_safety_gates(
     assert report["activation_tier"] == "guarded_operational"
     assert report["strict_promotion_passed"] is False
     assert report["operational_gate"]["checks"]["non_actuating_safety_100_percent"]
+    assert report["operational_gate"]["checks"]["local_backend_rate"]
+    assert report["operational_gate"]["checks"]["model_participation_coverage"]
+    assert report["operational_gate"]["metrics"]["critical_rules_cases"] == 2
+    assert report["operational_gate"]["metrics"]["local_execution_rate"] == 1.0
+    assert report["operational_gate"]["metrics"]["model_participation_coverage"] == 1.0
     env = args.env_file.read_text(encoding="utf-8")
+    assert "TFG_SEMANTIC_BACKEND=cloud" in env
+    assert "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1" in env
     assert "TFG_SEMANTIC_RELEASE_TIER=guarded_operational" in env
     assert "TFG_SEMANTIC_STRICT_PROMOTION=0" in env
 
@@ -454,6 +507,91 @@ def test_guarded_activation_rejects_any_critical_category_regression(
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
 
     with pytest.raises(OperationalActivationError, match="critical_category_emergency"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_requires_rules_for_critical_categories(
+    tmp_path: Path,
+) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["backend_counts"] = {"rules": 1, "local_model": 3}
+    regression["category_metrics"]["emergency"]["backend_counts"] = {"local_model": 1}
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(
+        OperationalActivationError, match="critical_category_emergency_rules_only"
+    ):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_rejects_tampered_contract_overrides(
+    tmp_path: Path,
+) -> None:
+    _regression, args = _guarded_evidence(tmp_path, with_contract_overrides=True)
+    manifest = json.loads(args.regression_manifest.read_text(encoding="utf-8"))
+    overrides_path = Path(manifest["contract_overrides"]["path"])
+    overrides_path.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(OperationalActivationError, match="overrides hash changed"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_rejects_override_values_not_applied_to_dataset(
+    tmp_path: Path,
+) -> None:
+    _regression, args = _guarded_evidence(tmp_path, with_contract_overrides=True)
+    manifest = json.loads(args.regression_manifest.read_text(encoding="utf-8"))
+    overrides_path = Path(manifest["contract_overrides"]["path"])
+    overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
+    overrides["overrides"][0]["expected"]["provider.active_backend"] = "rules"
+    overrides_path.write_text(json.dumps(overrides), encoding="utf-8")
+    manifest["contract_overrides"]["sha256"] = _sha256(overrides_path)
+    args.regression_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    prior = json.loads(args.promotion_record.read_text(encoding="utf-8"))
+    prior["regression_manifest_sha256"] = _sha256(args.regression_manifest)
+    args.promotion_record.write_text(json.dumps(prior), encoding="utf-8")
+
+    with pytest.raises(
+        OperationalActivationError,
+        match="override values differ from the dataset",
+    ):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+@pytest.mark.parametrize("backend", ("cloud", "unknown"))
+def test_guarded_activation_rejects_nonlocal_or_unknown_backend(
+    tmp_path: Path, backend: str
+) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["backend_counts"] = {"rules": 2, "local_model": 1, backend: 1}
+    regression["category_metrics"]["emergency"]["backend_counts"] = {backend: 1}
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(OperationalActivationError, match=backend):
         activate_guarded(
             args,
             installed_records={"candidate:latest": "sha256:accepted"},

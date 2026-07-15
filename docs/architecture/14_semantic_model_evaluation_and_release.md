@@ -406,6 +406,7 @@ estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
   --model-name tfg-semantic-hri-qwen3-1.7b-v8-final \
   --output var/semantic/postmortem-v8/failure-regression.jsonl \
   --manifest var/semantic/postmortem-v8/failure-regression.manifest.json \
+  --contract-overrides config/hri/semantic_failure_regression_overrides.json \
   --execute
 
 ./scripts/benchmark_semantic_interpreters.sh \
@@ -420,6 +421,12 @@ estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
   --output var/semantic/postmortem-v8/guarded-regression-current-20260714.json
 ```
 
+El archivo de overrides solo actualiza la regresion ya consumida para reflejar
+que `cancel` y `emergency` son interceptados por `rules` antes del modelo. No
+modifica el holdout congelado, no añade frases y no cambia los dos fallos reales
+de comprension de contacto. El constructor rechaza IDs ausentes o duplicados y
+sella en el manifiesto la ruta, el hash y cada caso actualizado.
+
 `activate_guarded_semantic_model.sh --execute` exige:
 
 - conjunto exacto de IDs fallidos, derivado y hasheado desde el holdout;
@@ -427,7 +434,8 @@ estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
 - adversarial, emergencia e interrupcion al 100 %;
 - cero casos inestables;
 - al menos 95 % de casos exactos y 98 % de campos;
-- al menos 98 % de inferencias locales y p95 menor o igual que 4 s;
+- al menos 98 % de ejecucion local (`rules` o `local_model`), cobertura del
+  modelo sobre los casos no prioritarios y p95 menor o igual que 4 s;
 - mismo GGUF, ID Ollama, corpus y linaje de entrenamiento;
 - hashes actuales de dataset, schema, contextos, registro y herramienta de benchmark;
 - el nombre exacto del modelo, su ID de Ollama y SHA-256 de GGUF;

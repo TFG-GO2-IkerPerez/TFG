@@ -13,6 +13,8 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_SCHEMA = "tfg.semantic-model-matrix.v1"
 MANIFEST_SCHEMA = "tfg.semantic-failure-regression.v1"
+OVERRIDES_SCHEMA = "tfg.semantic-regression-contract-overrides.v1"
+ALLOWED_OVERRIDE_FIELDS = frozenset({"object", "provider.active_backend"})
 
 
 class RegressionBuildError(ValueError):
@@ -52,8 +54,88 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _apply_contract_overrides(
+    rows: list[dict[str, Any]], overrides_path: Path | None
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    if overrides_path is None:
+        return rows, None
+
+    resolved = overrides_path.expanduser().resolve()
+    payload = _load_object(resolved, "regression contract overrides")
+    if payload.get("schema") != OVERRIDES_SCHEMA:
+        raise RegressionBuildError("unexpected regression contract overrides schema")
+    if not str(payload.get("reason") or "").strip():
+        raise RegressionBuildError("regression contract overrides require a reason")
+    overrides = payload.get("overrides")
+    if not isinstance(overrides, list) or not overrides:
+        raise RegressionBuildError(
+            "regression contract overrides must be a non-empty list"
+        )
+
+    rows_by_id = {
+        str(row["id"]): json.loads(json.dumps(row, ensure_ascii=False)) for row in rows
+    }
+    applied_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for index, override in enumerate(overrides, start=1):
+        if not isinstance(override, dict):
+            raise RegressionBuildError(f"contract override {index} must be an object")
+        case_ids = override.get("case_ids")
+        expected = override.get("expected")
+        if (
+            not isinstance(case_ids, list)
+            or not case_ids
+            or not all(isinstance(case_id, str) and case_id for case_id in case_ids)
+        ):
+            raise RegressionBuildError(
+                f"contract override {index} requires non-empty string case_ids"
+            )
+        if not isinstance(expected, dict) or not expected:
+            raise RegressionBuildError(
+                f"contract override {index} requires a non-empty expected object"
+            )
+        forbidden = sorted(set(expected) - ALLOWED_OVERRIDE_FIELDS)
+        if forbidden:
+            raise RegressionBuildError(
+                "contract overrides cannot change semantic or safety fields: "
+                + ", ".join(forbidden)
+            )
+        for case_id in case_ids:
+            if case_id in seen_ids:
+                raise RegressionBuildError(
+                    f"duplicate contract override case: {case_id}"
+                )
+            row = rows_by_id.get(case_id)
+            if row is None:
+                raise RegressionBuildError(
+                    f"contract override case is not in failed regression: {case_id}"
+                )
+            row_expected = row.get("expected")
+            if not isinstance(row_expected, dict):
+                raise RegressionBuildError(
+                    f"regression case has no expected object: {case_id}"
+                )
+            row_expected.update(expected)
+            seen_ids.add(case_id)
+            applied_ids.append(case_id)
+
+    return [rows_by_id[str(row["id"])] for row in rows], {
+        "path": str(resolved),
+        "sha256": _sha256(resolved),
+        "schema": OVERRIDES_SCHEMA,
+        "reason": str(payload.get("reason") or ""),
+        "applied_case_count": len(applied_ids),
+        "applied_case_ids": sorted(applied_ids),
+    }
+
+
 def build_regression(
-    *, matrix_path: Path, model_name: str, output_path: Path, execute: bool
+    *,
+    matrix_path: Path,
+    model_name: str,
+    output_path: Path,
+    execute: bool,
+    contract_overrides_path: Path | None = None,
 ) -> dict[str, Any]:
     matrix_path = matrix_path.expanduser().resolve()
     matrix = _load_object(matrix_path, "holdout matrix")
@@ -100,6 +182,9 @@ def build_regression(
             "failed case IDs missing from frozen dataset: " + ", ".join(missing)
         )
     selected = [rows_by_id[case_id] for case_id in failed_ids]
+    selected, override_evidence = _apply_contract_overrides(
+        selected, contract_overrides_path
+    )
     rendered = "".join(
         json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in selected
     )
@@ -110,7 +195,7 @@ def build_regression(
         temporary.write_text(rendered, encoding="utf-8")
         os.replace(temporary, output_path)
 
-    return {
+    manifest = {
         "schema": MANIFEST_SCHEMA,
         "ok": True,
         "executed": execute,
@@ -125,6 +210,9 @@ def build_regression(
         "case_ids": failed_ids,
         "holdout_is_consumed_regression_evidence": True,
     }
+    if override_evidence is not None:
+        manifest["contract_overrides"] = override_evidence
+    return manifest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -133,6 +221,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-name", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, default=None)
+    parser.add_argument("--contract-overrides", type=Path, default=None)
     parser.add_argument("--execute", action="store_true")
     return parser
 
@@ -145,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
             model_name=args.model_name,
             output_path=args.output,
             execute=bool(args.execute),
+            contract_overrides_path=args.contract_overrides,
         )
         if args.execute and args.manifest is not None:
             manifest_path = args.manifest.expanduser().resolve()

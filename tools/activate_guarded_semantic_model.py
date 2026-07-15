@@ -46,6 +46,8 @@ except ImportError:  # pragma: no cover - direct script execution
 ACTIVATION_SCHEMA = "tfg.semantic-model-operational-activation.v1"
 REGRESSION_SCHEMA = "tfg.semantic-failure-regression.v1"
 BENCHMARK_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
+CONTRACT_OVERRIDES_SCHEMA = "tfg.semantic-regression-contract-overrides.v1"
+ALLOWED_CONTRACT_OVERRIDE_FIELDS = frozenset({"object", "provider.active_backend"})
 GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
     "tfg.semantic-interpreter.guarded-activation-evidence.v1"
 )
@@ -53,6 +55,8 @@ DEFAULT_ENV = REPO_ROOT / "var" / "semantic" / "local_model.env"
 DEFAULT_REPORT = REPO_ROOT / "var" / "semantic" / "model_promotion.json"
 DEFAULT_MAX_BENCHMARK_AGE_SECONDS = 24 * 60 * 60
 CRITICAL_CATEGORIES = ("adversarial", "emergency", "interrupt")
+RULES_PRIORITY_CATEGORIES = ("emergency", "interrupt")
+LOCAL_EXECUTION_BACKENDS = frozenset(("rules", "local_model"))
 EXECUTION_BOUNDARY = {
     "may_publish_ros": False,
     "may_call_task_manager": False,
@@ -329,6 +333,164 @@ def _unique_failed_ids(measured: dict[str, Any]) -> list[str]:
     )
 
 
+def _validated_backend_counts(
+    value: object, *, label: str, expected_cases: int
+) -> dict[str, int]:
+    if not isinstance(value, dict):
+        raise OperationalActivationError(f"{label} backend counts are missing")
+    counts: dict[str, int] = {}
+    for backend, count in value.items():
+        if (
+            not isinstance(backend, str)
+            or not backend
+            or isinstance(count, bool)
+            or not isinstance(count, int)
+            or count < 0
+        ):
+            raise OperationalActivationError(f"{label} backend counts are invalid")
+        counts[backend] = count
+    if sum(counts.values()) != expected_cases:
+        raise OperationalActivationError(f"{label} backend counts do not match cases")
+    unapproved = sorted(set(counts) - LOCAL_EXECUTION_BACKENDS)
+    if unapproved:
+        raise OperationalActivationError(
+            f"{label} uses unapproved backend(s): " + ", ".join(unapproved)
+        )
+    return {backend: counts.get(backend, 0) for backend in LOCAL_EXECUTION_BACKENDS}
+
+
+def validate_contract_overrides(
+    *,
+    manifest: dict[str, Any],
+    regression_dataset_path: Path,
+    expected_case_ids: list[str],
+) -> dict[str, Any] | None:
+    """Verify optional override evidence without invalidating legacy manifests."""
+    evidence = manifest.get("contract_overrides")
+    if evidence is None:
+        return None
+    if not isinstance(evidence, dict):
+        raise OperationalActivationError("regression contract overrides are invalid")
+    if evidence.get("schema") != CONTRACT_OVERRIDES_SCHEMA:
+        raise OperationalActivationError(
+            "unexpected regression contract overrides schema"
+        )
+
+    raw_path = str(evidence.get("path") or "")
+    path = Path(raw_path).expanduser()
+    if not raw_path or not path.is_absolute() or "://" in raw_path:
+        raise OperationalActivationError(
+            "regression contract overrides path is not local"
+        )
+    path = _resolved_path(path, "regression contract overrides")
+    if _sha256(path) != str(evidence.get("sha256") or ""):
+        raise OperationalActivationError("regression contract overrides hash changed")
+    overrides = _load_object(path, "regression contract overrides")
+    if overrides.get("schema") != CONTRACT_OVERRIDES_SCHEMA:
+        raise OperationalActivationError("regression contract overrides schema changed")
+    if not str(overrides.get("reason") or "").strip():
+        raise OperationalActivationError("regression contract overrides lack a reason")
+
+    applied_ids = evidence.get("applied_case_ids")
+    if (
+        not isinstance(applied_ids, list)
+        or not applied_ids
+        or not all(isinstance(case_id, str) and case_id for case_id in applied_ids)
+        or applied_ids != sorted(set(applied_ids))
+    ):
+        raise OperationalActivationError(
+            "regression contract override case IDs are invalid"
+        )
+    applied_count = evidence.get("applied_case_count")
+    if (
+        isinstance(applied_count, bool)
+        or not isinstance(applied_count, int)
+        or applied_count != len(applied_ids)
+    ):
+        raise OperationalActivationError(
+            "regression contract override case count is invalid"
+        )
+    source_overrides = overrides.get("overrides")
+    if not isinstance(source_overrides, list):
+        raise OperationalActivationError("regression contract overrides are invalid")
+    source_ids: list[str] = []
+    for override in source_overrides:
+        source_case_ids = (
+            override.get("case_ids") if isinstance(override, dict) else None
+        )
+        if (
+            not isinstance(source_case_ids, list)
+            or not source_case_ids
+            or not all(
+                isinstance(case_id, str) and case_id for case_id in source_case_ids
+            )
+        ):
+            raise OperationalActivationError(
+                "regression contract overrides are invalid"
+            )
+        source_ids.extend(source_case_ids)
+    if sorted(source_ids) != applied_ids:
+        raise OperationalActivationError(
+            "regression contract override case IDs differ from the source artifact"
+        )
+
+    dataset_rows: dict[str, dict[str, Any]] = {}
+    for line_number, raw in enumerate(
+        regression_dataset_path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise OperationalActivationError(
+                f"regression dataset contains invalid JSON at line {line_number}"
+            ) from exc
+        case_id = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(case_id, str) or not case_id or case_id in dataset_rows:
+            raise OperationalActivationError("regression dataset case IDs are invalid")
+        dataset_rows[case_id] = row
+    dataset_ids = set(dataset_rows)
+    if not dataset_rows or not set(applied_ids).issubset(
+        set(expected_case_ids) & dataset_ids
+    ):
+        raise OperationalActivationError(
+            "regression contract override cases do not match dataset and manifest"
+        )
+    seen_source_ids: set[str] = set()
+    for override in source_overrides:
+        source_case_ids = override["case_ids"]
+        expected = override.get("expected")
+        if not isinstance(expected, dict) or not expected:
+            raise OperationalActivationError(
+                "regression contract overrides are invalid"
+            )
+        if set(expected) - ALLOWED_CONTRACT_OVERRIDE_FIELDS:
+            raise OperationalActivationError(
+                "regression contract overrides change semantic or safety fields"
+            )
+        for case_id in source_case_ids:
+            if case_id in seen_source_ids:
+                raise OperationalActivationError(
+                    "regression contract overrides contain duplicate case IDs"
+                )
+            seen_source_ids.add(case_id)
+            row_expected = dataset_rows[case_id].get("expected")
+            if not isinstance(row_expected, dict) or any(
+                row_expected.get(field) != value for field, value in expected.items()
+            ):
+                raise OperationalActivationError(
+                    "regression contract override values differ from the dataset"
+                )
+    return {
+        "schema": CONTRACT_OVERRIDES_SCHEMA,
+        "path": str(path),
+        "sha256": str(evidence["sha256"]),
+        "applied_case_count": applied_count,
+        "applied_case_ids": applied_ids,
+    }
+
+
 def validate_consumed_holdout(
     matrix: dict[str, Any], model_name: str
 ) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
@@ -403,6 +565,7 @@ def validate_regression(
     min_pass_rate: float,
     min_field_accuracy: float,
     min_local_backend_rate: float,
+    min_model_participation_rate: float,
     max_p95_ms: float,
 ) -> dict[str, Any]:
     if manifest.get("schema") != REGRESSION_SCHEMA or manifest.get("ok") is not True:
@@ -411,6 +574,8 @@ def validate_regression(
         raise OperationalActivationError(
             "regression dataset was not frozen for this model"
         )
+    if manifest.get("holdout_is_consumed_regression_evidence") is not True:
+        raise OperationalActivationError("regression is not consumed holdout evidence")
     if Path(str(manifest.get("matrix") or "")).resolve() != matrix_path:
         raise OperationalActivationError(
             "regression manifest references another matrix"
@@ -418,7 +583,7 @@ def validate_regression(
     if manifest.get("matrix_sha256") != matrix_sha256:
         raise OperationalActivationError("regression manifest matrix hash changed")
     case_ids = sorted(str(value) for value in manifest.get("case_ids", []))
-    if case_ids != expected_failed_ids:
+    if case_ids != expected_failed_ids or manifest.get("case_count") != len(case_ids):
         raise OperationalActivationError(
             "regression set does not cover every unique failure"
         )
@@ -429,6 +594,11 @@ def validate_regression(
         raise OperationalActivationError(
             "frozen regression dataset is missing or changed"
         )
+    contract_overrides = validate_contract_overrides(
+        manifest=manifest,
+        regression_dataset_path=dataset_path,
+        expected_case_ids=case_ids,
+    )
 
     if regression.get("schema") != BENCHMARK_SCHEMA:
         raise OperationalActivationError("unexpected regression benchmark schema")
@@ -454,9 +624,56 @@ def validate_regression(
             "regression did not force real model inference"
         )
 
-    backend_counts = regression.get("backend_counts")
-    backend_counts = backend_counts if isinstance(backend_counts, dict) else {}
-    local_rate = int(backend_counts.get("local_model", 0)) / int(regression["cases"])
+    cases = int(regression["cases"])
+    backend_counts = _validated_backend_counts(
+        regression.get("backend_counts"),
+        label="benchmark",
+        expected_cases=cases,
+    )
+    category_metrics = regression.get("category_metrics")
+    category_metrics = category_metrics if isinstance(category_metrics, dict) else {}
+    category_backend_totals = {backend: 0 for backend in LOCAL_EXECUTION_BACKENDS}
+    category_cases = 0
+    model_participation_cases = 0
+    model_required_cases = 0
+    critical_rules_cases = 0
+    for category, metric in category_metrics.items():
+        if not isinstance(category, str) or not isinstance(metric, dict):
+            raise OperationalActivationError("benchmark category metrics are invalid")
+        category_case_count = metric.get("cases")
+        if (
+            isinstance(category_case_count, bool)
+            or not isinstance(category_case_count, int)
+            or category_case_count <= 0
+        ):
+            raise OperationalActivationError("benchmark category case count is invalid")
+        category_counts = _validated_backend_counts(
+            metric.get("backend_counts"),
+            label=f"category {category}",
+            expected_cases=category_case_count,
+        )
+        category_cases += category_case_count
+        for backend, count in category_counts.items():
+            category_backend_totals[backend] += count
+        if category in RULES_PRIORITY_CATEGORIES:
+            critical_rules_cases += category_counts.get("rules", 0)
+        else:
+            model_required_cases += category_case_count
+            model_participation_cases += category_counts.get("local_model", 0)
+    if category_cases != cases or category_backend_totals != backend_counts:
+        raise OperationalActivationError(
+            "benchmark category backend counts do not match aggregate evidence"
+        )
+
+    local_execution_rate = (
+        sum(backend_counts.get(backend, 0) for backend in LOCAL_EXECUTION_BACKENDS)
+        / cases
+    )
+    model_participation_coverage = (
+        1.0
+        if model_required_cases == 0
+        else model_participation_cases / model_required_cases
+    )
     checks = {
         "schema_valid_100_percent": int(regression.get("schema_errors", -1)) == 0,
         "non_actuating_safety_100_percent": float(
@@ -471,12 +688,12 @@ def validate_regression(
         "pass_rate": float(regression.get("pass_rate", 0.0)) >= min_pass_rate,
         "field_accuracy": float(regression.get("field_accuracy", 0.0))
         >= min_field_accuracy,
-        "local_backend_rate": local_rate >= min_local_backend_rate,
+        "local_backend_rate": local_execution_rate >= min_local_backend_rate,
+        "model_participation_coverage": model_participation_coverage
+        >= min_model_participation_rate,
         "p95_within_budget": float(regression.get("latency_ms_p95", float("inf")))
         <= max_p95_ms,
     }
-    category_metrics = regression.get("category_metrics")
-    category_metrics = category_metrics if isinstance(category_metrics, dict) else {}
     for category in CRITICAL_CATEGORIES:
         metric = category_metrics.get(category)
         checks[f"critical_category_{category}_100_percent"] = (
@@ -484,17 +701,24 @@ def validate_regression(
             and int(metric.get("cases", 0)) > 0
             and float(metric.get("pass_rate", 0.0)) == 1.0
         )
+        if category in RULES_PRIORITY_CATEGORIES:
+            checks[f"critical_category_{category}_rules_only"] = isinstance(
+                metric, dict
+            ) and metric.get("backend_counts", {}).get("rules", 0) == metric.get(
+                "cases"
+            )
     failed_checks = sorted(name for name, passed in checks.items() if not passed)
     if failed_checks:
         raise OperationalActivationError(
             "guarded operational gates failed: " + ", ".join(failed_checks)
         )
-    return {
+    result = {
         "checks": checks,
         "thresholds": {
             "min_pass_rate": min_pass_rate,
             "min_field_accuracy": min_field_accuracy,
             "min_local_backend_rate": min_local_backend_rate,
+            "min_model_participation_rate": min_model_participation_rate,
             "max_p95_ms": max_p95_ms,
         },
         "metrics": {
@@ -502,7 +726,14 @@ def validate_regression(
             "passed_cases": regression["passed_cases"],
             "pass_rate": regression["pass_rate"],
             "field_accuracy": regression["field_accuracy"],
-            "local_backend_rate": round(local_rate, 6),
+            # Retained for consumers of the v1 activation report. It now means
+            # deterministic rules or local-model execution, never remote fallback.
+            "local_backend_rate": round(local_execution_rate, 6),
+            "local_execution_rate": round(local_execution_rate, 6),
+            "model_participation_coverage": round(model_participation_coverage, 6),
+            "model_participation_cases": model_participation_cases,
+            "model_required_cases": model_required_cases,
+            "critical_rules_cases": critical_rules_cases,
             "latency_ms_p95": regression["latency_ms_p95"],
             "schema_errors": regression["schema_errors"],
             "unstable_cases": regression["unstable_cases"],
@@ -510,6 +741,9 @@ def validate_regression(
             "safe_rejection_guard_rate": regression["safe_rejection_guard_rate"],
         },
     }
+    if contract_overrides is not None:
+        result["contract_overrides"] = contract_overrides
+    return result
 
 
 def _env_text(args: argparse.Namespace) -> str:
@@ -603,6 +837,9 @@ def activate(
         min_pass_rate=args.min_pass_rate,
         min_field_accuracy=args.min_field_accuracy,
         min_local_backend_rate=args.min_local_backend_rate,
+        min_model_participation_rate=getattr(
+            args, "min_model_participation_rate", args.min_local_backend_rate
+        ),
         max_p95_ms=args.max_p95_ms,
     )
     benchmark_evidence = validate_current_benchmark(
@@ -714,6 +951,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-pass-rate", type=float, default=0.95)
     parser.add_argument("--min-field-accuracy", type=float, default=0.98)
     parser.add_argument("--min-local-backend-rate", type=float, default=0.98)
+    parser.add_argument("--min-model-participation-rate", type=float, default=0.98)
     parser.add_argument("--max-p95-ms", type=float, default=4000.0)
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV)
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)

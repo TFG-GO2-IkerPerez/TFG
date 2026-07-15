@@ -83,8 +83,10 @@ preparan su perfil DDS de laboratorio y desactivan `ROS_LOCALHOST_ONLY`.
   fijado por revision y lo registra en Ollama como candidato. Solo escribe un
   contrato bajo `var/semantic/candidates/`; la promocion estricta queda
   reservada a `promote_semantic_model.sh` tras aprobar el holdout.
-- `build_semantic_failure_regression.sh`: deriva y sella, sin alterar
-  expectativas, todos los IDs unicos fallidos de un holdout ya consumido.
+- `build_semantic_failure_regression.sh`: deriva y sella todos los IDs unicos
+  fallidos de un holdout ya consumido. Opcionalmente aplica un contrato de
+  overrides explicito y hasheado para migrar expectativas obsoletas sin tocar
+  el holdout congelado.
 - `activate_guarded_semantic_model.sh`: activa de forma explicita un candidato
   no actuante que no supero exactitud estricta pero si los gates operativos de
   schema, seguridad, categorias criticas, estabilidad, utilidad y procedencia.
