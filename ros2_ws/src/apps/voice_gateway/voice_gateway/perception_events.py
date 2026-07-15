@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
 from collections import Counter, deque
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
+PERCEPTION_HEALTH_SCHEMA = "tfg.perception.health.v1"
+PERCEPTION_HEALTH_TTL_S = 5.0
+MAX_PERCEPTION_HEALTH_FUTURE_SKEW_S = 1.0
 
 # Deliberately mirrors perception_bridge.contracts without importing across the
 # package boundary. Only the gateway adds simulation-only sources below.
@@ -45,6 +49,178 @@ HARDWARE_INVENTORY_UNAVAILABLE_REASON = (
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _aware_utc_timestamp(value: object) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def _utc_datetime(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _effective_health_profile(target_mode: str | None) -> str:
+    mode = str(target_mode or "").strip().upper()
+    if mode != "HARDWARE":
+        return mode
+    configured = os.environ.get("TFG_TARGET_MODE", "").strip().upper()
+    return configured if is_hardware_target_mode(configured) else mode
+
+
+def normalize_perception_health(
+    payload: dict[str, Any] | None,
+    *,
+    target_mode: str | None,
+    now: datetime | None = None,
+    ttl_seconds: float = PERCEPTION_HEALTH_TTL_S,
+    received_age_s: float | None = None,
+) -> dict[str, Any]:
+    """Validate health evidence and force unsafe claims to a closed state."""
+
+    if not math.isfinite(ttl_seconds) or ttl_seconds <= 0.0:
+        raise ValueError("Perception health TTL must be finite and positive.")
+    data = dict(payload) if isinstance(payload, dict) else {}
+    current = _utc_datetime(now or datetime.now(timezone.utc))
+    errors: list[str] = []
+    stale_reasons: list[str] = []
+
+    if data.get("schema") != PERCEPTION_HEALTH_SCHEMA:
+        errors.append("Schema de salud de percepcion no valido.")
+
+    updated_at = _aware_utc_timestamp(data.get("updated_at"))
+    received_at = _aware_utc_timestamp(data.get("received_at"))
+    updated_age_s: float | None = None
+    received_wall_age_s: float | None = None
+    if updated_at is None:
+        errors.append("updated_at ausente o no valido.")
+    else:
+        updated_age_s = (current - updated_at).total_seconds()
+        if updated_age_s < -MAX_PERCEPTION_HEALTH_FUTURE_SKEW_S:
+            errors.append("updated_at esta en el futuro.")
+        else:
+            updated_age_s = max(0.0, updated_age_s)
+            if updated_age_s > ttl_seconds:
+                stale_reasons.append(
+                    "La salud de percepcion esta obsoleta por updated_at."
+                )
+
+    if received_at is None:
+        errors.append("received_at ausente o no valido.")
+    else:
+        received_wall_age_s = (current - received_at).total_seconds()
+        if received_wall_age_s < -MAX_PERCEPTION_HEALTH_FUTURE_SKEW_S:
+            errors.append("received_at esta en el futuro.")
+        else:
+            received_wall_age_s = max(0.0, received_wall_age_s)
+            if received_wall_age_s > ttl_seconds:
+                stale_reasons.append(
+                    "La salud de percepcion esta obsoleta desde su recepcion."
+                )
+    if (
+        updated_at is not None
+        and received_at is not None
+        and (updated_at - received_at).total_seconds()
+        > MAX_PERCEPTION_HEALTH_FUTURE_SKEW_S
+    ):
+        errors.append("updated_at es posterior a received_at.")
+    if received_age_s is not None and received_age_s > ttl_seconds:
+        stale_reasons.append(
+            "La salud de percepcion supero el TTL desde su recepcion local."
+        )
+
+    state = data.get("state")
+    motion_ready = data.get("motion_target_ready")
+    perception_not_ready = data.get("perception_not_ready")
+    reasons = data.get("reasons")
+    if not isinstance(state, str) or not state.strip():
+        errors.append("state ausente o no valido.")
+    if not isinstance(motion_ready, bool):
+        errors.append("motion_target_ready debe ser booleano.")
+    if not isinstance(perception_not_ready, bool):
+        errors.append("perception_not_ready debe ser booleano.")
+    if not isinstance(reasons, list) or not all(
+        isinstance(reason, str) for reason in reasons
+    ):
+        errors.append("reasons debe ser una lista de texto.")
+
+    reported_ready = isinstance(state, str) and state.strip().lower() == "ready"
+    readiness_flags = motion_ready is True and perception_not_ready is False
+    if reported_ready != readiness_flags:
+        errors.append("El estado y los flags de readiness son incoherentes.")
+
+    expected_profile = _effective_health_profile(target_mode)
+    reported_profile = str(data.get("profile") or "").strip().upper()
+    profile_consistent = bool(expected_profile) and reported_profile == expected_profile
+    if not profile_consistent:
+        errors.append("El perfil de salud no coincide con el target activo.")
+
+    stale = bool(stale_reasons)
+    valid = not errors and not stale
+    normalized_reasons = (
+        [str(reason) for reason in reasons] if isinstance(reasons, list) else []
+    )
+    for reason in [*errors, *stale_reasons]:
+        if reason not in normalized_reasons:
+            normalized_reasons.append(reason)
+
+    normalized = {
+        **data,
+        "state": str(state).strip().lower() if isinstance(state, str) else state,
+        "valid": valid,
+        "stale": stale,
+        "target_profile_consistent": profile_consistent,
+        "age_seconds": updated_age_s,
+        "received_age_seconds": (
+            received_age_s if received_age_s is not None else received_wall_age_s
+        ),
+        "reasons": normalized_reasons,
+    }
+    if valid:
+        return normalized
+
+    normalized["reported_state"] = state
+    normalized["state"] = (
+        str(state).strip().lower()
+        if isinstance(state, str) and state.strip().lower() != "ready"
+        else "unavailable"
+    )
+    normalized["motion_target_ready"] = False
+    normalized["perception_not_ready"] = True
+    return normalized
+
+
+def perception_health_ready_for_target(
+    payload: dict[str, Any] | None,
+    *,
+    target_mode: str,
+    now: datetime | None = None,
+    ttl_seconds: float = PERCEPTION_HEALTH_TTL_S,
+) -> bool:
+    health = normalize_perception_health(
+        payload,
+        target_mode=target_mode,
+        now=now,
+        ttl_seconds=ttl_seconds,
+    )
+    return (
+        health.get("valid") is True
+        and health.get("state") == "ready"
+        and health.get("motion_target_ready") is True
+        and health.get("perception_not_ready") is False
+    )
 
 
 def _float_or_none(value: Any) -> float | None:
@@ -498,11 +674,28 @@ class PerceptionInventoryStore:
 
 
 class PerceptionHealthStore:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float = PERCEPTION_HEALTH_TTL_S,
+        target_mode: str | None = None,
+        clock: Callable[[], float] | None = None,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not math.isfinite(ttl_seconds) or ttl_seconds <= 0.0:
+            raise ValueError("Perception health TTL must be finite and positive.")
         self._lock = threading.RLock()
-        self._snapshot: dict[str, Any] = {
-            "schema": "tfg.perception.health.v1",
-            "updated_at": utc_now_iso(),
+        self._ttl_seconds = float(ttl_seconds)
+        self._target_mode = target_mode
+        self._clock = clock or time.monotonic
+        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._received_monotonic: float | None = None
+        initial_now = _utc_datetime(self._now())
+        self._payload: dict[str, Any] = {
+            "schema": PERCEPTION_HEALTH_SCHEMA,
+            "updated_at": initial_now.isoformat(),
+            "received_at": None,
+            "profile": None,
             "state": "unavailable",
             "motion_target_ready": False,
             "perception_not_ready": True,
@@ -511,12 +704,37 @@ class PerceptionHealthStore:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return dict(self._snapshot)
+            received_age_s = (
+                None
+                if self._received_monotonic is None
+                else max(0.0, self._clock() - self._received_monotonic)
+            )
+            target_mode = self._target_mode
+            if target_mode is None:
+                target_mode = os.environ.get("TFG_TARGET_MODE", "SIMULATION")
+            return normalize_perception_health(
+                self._payload,
+                target_mode=target_mode,
+                now=self._now(),
+                ttl_seconds=self._ttl_seconds,
+                received_age_s=received_age_s,
+            )
 
     def update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        received_at = _utc_datetime(self._now())
         with self._lock:
-            self._snapshot = dict(payload)
-            return dict(self._snapshot)
+            self._received_monotonic = self._clock()
+            self._payload = {**dict(payload), "received_at": received_at.isoformat()}
+            target_mode = self._target_mode
+            if target_mode is None:
+                target_mode = os.environ.get("TFG_TARGET_MODE", "SIMULATION")
+            return normalize_perception_health(
+                self._payload,
+                target_mode=target_mode,
+                now=received_at,
+                ttl_seconds=self._ttl_seconds,
+                received_age_s=0.0,
+            )
 
 
 class PerceptionInventoryMonitor:

@@ -66,6 +66,20 @@ def _semantic_ground_truth_inventory() -> dict[str, object]:
     }
 
 
+def _ready_health(profile: str = "HARDWARE_MICRO_LAB") -> dict[str, object]:
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "schema": "tfg.perception.health.v1",
+        "updated_at": now,
+        "received_at": now,
+        "profile": profile,
+        "state": "ready",
+        "motion_target_ready": True,
+        "perception_not_ready": False,
+        "reasons": [],
+    }
+
+
 def test_inventory_age_is_fail_closed_for_invalid_timestamp() -> None:
     assert inventory_age_seconds({}) is None
     assert inventory_age_seconds({"updated_at": "not-a-date"}) is None
@@ -181,15 +195,7 @@ def test_hardware_requires_health_and_explicit_scan_review(
     monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "1")
     client = _client(tmp_path)
     client.app.state.perception_inventory_store.update(_localized_inventory())
-    client.app.state.perception_health_store.update(
-        {
-            "schema": "tfg.perception.health.v1",
-            "state": "ready",
-            "motion_target_ready": True,
-            "perception_not_ready": False,
-            "reasons": [],
-        }
-    )
+    client.app.state.perception_health_store.update(_ready_health())
 
     before = client.get("/api/perception/inventory").json()["scan_gate"]
     assert before["scan_ready"] is False
@@ -230,15 +236,7 @@ def test_hardware_inventory_revision_invalidates_review_for_all_gateway_paths(
     first_inventory = _localized_inventory()
     first_inventory["updated_at"] = datetime.now(timezone.utc).isoformat()
     client.app.state.perception_inventory_store.update(first_inventory)
-    client.app.state.perception_health_store.update(
-        {
-            "schema": "tfg.perception.health.v1",
-            "state": "ready",
-            "motion_target_ready": True,
-            "perception_not_ready": False,
-            "reasons": [],
-        }
-    )
+    client.app.state.perception_health_store.update(_ready_health())
 
     accepted = client.post(
         "/api/perception/scan-review",
@@ -298,15 +296,7 @@ def test_hardware_semantic_ground_truth_never_opens_scan_gate(
     client.app.state.perception_inventory_store.update(
         _semantic_ground_truth_inventory()
     )
-    client.app.state.perception_health_store.update(
-        {
-            "schema": "tfg.perception.health.v1",
-            "state": "ready",
-            "motion_target_ready": True,
-            "perception_not_ready": False,
-            "reasons": [],
-        }
-    )
+    client.app.state.perception_health_store.update(_ready_health())
 
     accepted = client.post(
         "/api/perception/scan-review",
@@ -351,7 +341,7 @@ def test_hardware_recomputes_spoofable_summary_and_blocks_unknown_source() -> No
     decision = scan_gate_decision(
         "approach_marker",
         inventory=inventory,
-        health={"state": "ready", "motion_target_ready": True},
+        health=_ready_health(),
         target_mode="HARDWARE_MICRO_LAB",
         scenario="lab_discovery",
         scan_coverage_complete=True,

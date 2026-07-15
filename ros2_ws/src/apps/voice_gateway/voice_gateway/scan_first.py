@@ -14,6 +14,7 @@ from perception_bridge.scan_gate import (
 from .perception_events import (
     hardware_inventory_motion_policy,
     is_hardware_target_mode,
+    perception_health_ready_for_target,
 )
 
 MAX_INVENTORY_FUTURE_SKEW_S = 1.0
@@ -97,9 +98,10 @@ def scan_gate_decision(
         summary = dict(raw_summary) if isinstance(raw_summary, dict) else {}
         summary["motion_ready_count"] = motion_ready_count
         inventory_for_gate = {**data, "summary": summary}
-        perception_healthy = str(
-            health_data.get("state") or ""
-        ).lower() == "ready" and bool(health_data.get("motion_target_ready"))
+        perception_healthy = perception_health_ready_for_target(
+            health_data,
+            target_mode=mode,
+        )
         coverage = bool(scan_coverage_complete)
         accepted = bool(operator_accepted)
         max_age_s = 5.0
