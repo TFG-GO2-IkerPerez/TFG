@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, constr
+
+
+# ROS 2 Humble ships Pydantic 1.8, which does not enforce Field(max_length=...)
+# on PEP 604 optional strings. A constrained type keeps the same validation in
+# both the ROS system interpreter and the project's Pydantic 2 environment.
+CommandId = constr(max_length=128)
 
 
 class CommandAction(str, Enum):
@@ -52,10 +58,10 @@ class CommandTarget(str, Enum):
 class HighLevelCommand(BaseModel):
     # Correlacion interna extremo a extremo. Se excluye del contrato semantico
     # publico para que ningun modelo pueda elegir o falsificar el identificador.
-    command_id: str | None = Field(default=None, exclude=True, max_length=128)
+    command_id: Optional[CommandId] = Field(default=None, exclude=True)
     # Comprobante interno emitido por el gateway tras dos peticiones humanas
     # separadas. No pertenece al contrato semantico ni puede elegirlo un modelo.
-    operator_authorization: dict[str, Any] | None = Field(default=None, exclude=True)
+    operator_authorization: Optional[dict[str, Any]] = Field(default=None, exclude=True)
     raw_text: str
     normalized_text: str
     action: CommandAction = CommandAction.UNKNOWN
@@ -64,4 +70,4 @@ class HighLevelCommand(BaseModel):
     confidence: float = 0.0
     requires_confirmation: bool = False
     source: str = "text"
-    matched_rule: str | None = None
+    matched_rule: Optional[str] = None
