@@ -55,6 +55,10 @@ def hardware_gateway(
         utc_clock=lambda: datetime(2026, 7, 14, 10, 0, tzinfo=timezone.utc),
     )
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    # Isolate browser/session confirmation from scan-first and physical-motion
+    # readiness; this fixture never connects to a robot.
+    monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "0")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setattr(gateway_app, "RosOrchestratorClient", _CaptureRosClient)
     monkeypatch.setattr(
         gateway_app, "_load_operator_authorization_signer", lambda: (signer, None)

@@ -78,6 +78,13 @@ def hardware_gateway(
     )
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    # This suite isolates the server-owned confirmation protocol. The production
+    # default keeps scan-first enabled; discovery gating has its own integration
+    # coverage and must not mask the confirmation assertions here.
+    monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "0")
+    # The ROS client is a capture-only fixture. Enable the synthetic micro-motion
+    # path so this suite reaches the server-owned confirmation ledger.
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setattr(gateway_app, "RosOrchestratorClient", _CaptureOnlyRosClient)
     monkeypatch.setattr(
         gateway_app,

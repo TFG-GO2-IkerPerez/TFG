@@ -70,6 +70,10 @@ def hardware_gateway(
         utc_clock=lambda: datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
     )
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    # The capture-only ROS client exercises the confirmation/ledger flow only;
+    # production keeps both gates closed until real lab evidence exists.
+    monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "0")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setattr(gateway_app, "RosOrchestratorClient", _CaptureRosClient)
     monkeypatch.setattr(
         gateway_app,
