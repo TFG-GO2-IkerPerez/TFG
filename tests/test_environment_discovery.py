@@ -31,6 +31,21 @@ def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> Non
     }
 
 
+def test_lab_semantic_inventory_preserves_object_color_selectors() -> None:
+    inventory = discovery_inventory_for_scenario("lab_semantic", max_range_m=10.0)
+    observed = {
+        item["object_id"]: (item["object_class"], item["color"])
+        for item in inventory["detections"]
+    }
+
+    assert observed == {
+        "ball_orange": ("ball", "orange"),
+        "bottle_green": ("bottle", "green"),
+        "box_blue": ("box", "blue"),
+        "button_red": ("button", "red"),
+    }
+
+
 def test_discovery_invalidation_publishes_empty_unusable_revision() -> None:
     inventory = invalidated_discovery_inventory_for_scenario(
         "lab_discovery",
