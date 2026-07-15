@@ -173,6 +173,42 @@ def test_perception_readiness_exposes_bounded_sensor_evidence_and_stale_state() 
     assert "overflow-wrap: anywhere" in css
 
 
+def test_real_scan_acceptance_requires_completed_exploration_and_current_review() -> (
+    None
+):
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert "let realScanAcceptanceEvidence = null;" in js
+    assert "function scanAcceptanceEvidence(perceptionPayload, runtimePayload)" in js
+    assert 'gatewayJson("/api/runtime/action-state")' in js
+    assert 'String(runtime.action || "") !== "explore_environment"' in js
+    assert 'String(runtime.phase || "") !== "completed"' in js
+    assert "Falta el action_id confirmado de la exploracion." in js
+    assert "La revision expuesta no corresponde al inventario actual." in js
+    assert "health.valid !== true" in js
+    assert "health.stale === true" in js
+    assert "function scanAcceptanceEvidenceMatches(expected, current)" in js
+    assert "action_updated_at" in js
+    assert "inventory_revision" in js
+
+    accept_start = js.find("async function acceptRealScan()")
+    repeat_start = js.find("async function repeatRealScan()", accept_start)
+    accept_body = js[accept_start:repeat_start]
+    assert accept_start != -1 and repeat_start != -1
+    assert 'gatewayJson("/api/perception/inventory")' in accept_body
+    assert 'gatewayJson("/api/runtime/action-state")' in accept_body
+    assert "if (!currentEvidence.available)" in accept_body
+    assert (
+        "if (!realScanAcceptanceEvidence || !scanAcceptanceEvidenceMatches("
+        in accept_body
+    )
+    assert accept_body.find("if (!currentEvidence.available)") < accept_body.find(
+        "scan_coverage_complete: true"
+    )
+    assert "reason: scanAcceptanceReason(currentEvidence)" in accept_body
+    assert "realScanReason.textContent = error.message;" in accept_body
+
+
 def test_hardware_confirmation_is_explicit_and_never_uses_client_counts() -> None:
     html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
     js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")

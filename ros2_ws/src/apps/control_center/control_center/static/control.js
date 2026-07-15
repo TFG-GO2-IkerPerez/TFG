@@ -172,6 +172,7 @@ let pttPointerId = null;
 let discardRecordedAudio = false;
 let voiceSafetyHold = false;
 let runtimeActionState = null;
+let realScanAcceptanceEvidence = null;
 let runtimeEventSource = null;
 let lastSupervisorEvent = null;
 let currentOperationalGuide = null;
@@ -2379,7 +2380,79 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
   perceptionEvidenceGrid.replaceChildren(...evidence);
 }
 
-function renderRealScanReview(payload) {
+function scanAcceptanceEvidence(perceptionPayload, runtimePayload) {
+  const inventory = perceptionPayload?.inventory || {};
+  const health = perceptionPayload?.health || {};
+  const gate = perceptionPayload?.scan_gate || {};
+  const runtime = runtimePayload?.state || {};
+  const actionId = String(runtime.action_id || "").trim();
+  const actionUpdatedAt = String(runtime.updated_at || "").trim();
+  const inventoryRevision = String(inventory.updated_at || "").trim();
+  const reasons = [];
+
+  if (
+    runtimePayload?.monitor_error
+    || runtimePayload?.monitor_available === false
+    || runtime.available !== true
+  ) {
+    reasons.push("El estado ROS de la exploracion no esta disponible.");
+  }
+  if (String(runtime.action || "") !== "explore_environment") {
+    reasons.push("La ultima accion confirmada no es explore_environment.");
+  }
+  if (String(runtime.phase || "") !== "completed") {
+    reasons.push("explore_environment debe terminar en completed antes de aceptar.");
+  }
+  if (!actionId || ["none", "null", "unknown"].includes(actionId.toLowerCase())) {
+    reasons.push("Falta el action_id confirmado de la exploracion.");
+  }
+  if (!actionUpdatedAt) {
+    reasons.push("Falta la revision temporal del action state.");
+  }
+  if (perceptionPayload?.monitor_error || perceptionPayload?.monitor_available === false) {
+    reasons.push("El inventario de percepcion no esta disponible.");
+  }
+  if (perceptionPayload?.health_monitor_error || perceptionPayload?.health_monitor_available === false) {
+    reasons.push("La salud de percepcion no esta disponible.");
+  }
+  if (inventory.available !== true || !inventoryRevision) {
+    reasons.push("No hay un inventario actual disponible para revisar.");
+  }
+  if (String(gate.inventory_updated_at || "").trim() !== inventoryRevision) {
+    reasons.push("La revision expuesta no corresponde al inventario actual.");
+  }
+  if (
+    String(health.state || "").toLowerCase() !== "ready"
+    || health.valid !== true
+    || health.stale === true
+    || health.motion_target_ready !== true
+    || health.perception_not_ready !== false
+  ) {
+    reasons.push("La salud de percepcion esta obsoleta, invalida o no lista.");
+  }
+
+  return {
+    available: reasons.length === 0,
+    reason: reasons.join(" "),
+    action_id: actionId,
+    action_updated_at: actionUpdatedAt,
+    inventory_revision: inventoryRevision,
+  };
+}
+
+function scanAcceptanceEvidenceMatches(expected, current) {
+  return Boolean(expected && current)
+    && expected.action_id === current.action_id
+    && expected.action_updated_at === current.action_updated_at
+    && expected.inventory_revision === current.inventory_revision;
+}
+
+function scanAcceptanceReason(evidence) {
+  return "Cobertura 360 e inventario revisados desde el Centro de Control. "
+    + `Evidencia: action_id=${evidence.action_id}; action_updated_at=${evidence.action_updated_at}; inventory_revision=${evidence.inventory_revision}.`;
+}
+
+function renderRealScanReview(payload, runtimePayload = null) {
   if (!realScanSummary || !realScanReason || !realScanOutput) {
     return;
   }
@@ -2388,12 +2461,19 @@ function renderRealScanReview(payload) {
   const review = gate?.review || {};
   const ready = Boolean(gate.scan_ready);
   const inventoryAvailable = Boolean(payload?.inventory?.available);
-  const healthReady = String(health.state || "").toLowerCase() === "ready"
-    && Boolean(health.motion_target_ready);
+  const evidence = scanAcceptanceEvidence(payload, runtimePayload);
+  const alreadyAccepted = Boolean(review.scan_coverage_complete)
+    && Boolean(review.operator_accepted)
+    && String(review.inventory_updated_at || "").trim() === evidence.inventory_revision;
+  realScanAcceptanceEvidence = evidence.available && !alreadyAccepted ? evidence : null;
   realScanSummary.textContent = ready
     ? "Entorno reconocido y aceptado."
     : `Gate: ${formatToken(gate.phase || "needs_scan")}`;
-  realScanReason.textContent = gate.reason
+  const acceptanceReason = alreadyAccepted
+    ? "El inventario actual ya esta aceptado para la evidencia de exploracion mostrada."
+    : evidence.reason;
+  realScanReason.textContent = acceptanceReason
+    || gate.reason
     || "Completa el barrido, revisa el inventario y acepta la sesion.";
   realScanOutput.textContent = formatJson({
     scan_ready: ready,
@@ -2401,11 +2481,19 @@ function renderRealScanReview(payload) {
     health_state: health.state || "unavailable",
     coverage_complete: Boolean(review.scan_coverage_complete),
     operator_accepted: Boolean(review.operator_accepted),
+    acceptance_evidence: {
+      available: evidence.available,
+      reason: acceptanceReason || null,
+      action_id: evidence.action_id || null,
+      action_updated_at: evidence.action_updated_at || null,
+      inventory_revision: evidence.inventory_revision || null,
+      reviewed_inventory_revision: review.inventory_updated_at || null,
+    },
   });
   if (acceptRealScanButton) {
-    acceptRealScanButton.disabled = !inventoryAvailable || !healthReady || clientBusy;
+    acceptRealScanButton.disabled = !realScanAcceptanceEvidence || clientBusy;
     acceptRealScanButton.title = acceptRealScanButton.disabled
-      ? "Necesita inventario localizado y health READY."
+      ? acceptanceReason || "Necesita evidencia actual de exploracion e inventario."
       : "Confirma que la cobertura 360 y el inventario se han revisado presencialmente.";
   }
 }
@@ -2526,13 +2614,17 @@ async function refreshPerceptionEnvironment() {
     return;
   }
   try {
-    const [environment, perception] = await Promise.all([
+    const [environment, perception, runtime] = await Promise.all([
       gatewayJson("/api/environment"),
       gatewayJson("/api/perception/inventory"),
+      gatewayJson("/api/runtime/action-state"),
     ]);
     renderPerceptionReadiness(perception?.health, perception);
     renderPerceptionEnvironment(environment);
-    renderRealScanReview(perception);
+    renderRuntimeAction(runtime?.state || {}, {
+      available: runtime?.monitor_available !== false && runtime?.state?.available === true,
+    });
+    renderRealScanReview(perception, runtime);
   } catch {
     renderPerceptionReadiness(null, currentState?.gateway?.body || {});
     if (perceptionSummary && perceptionList) {
@@ -2549,19 +2641,38 @@ async function acceptRealScan() {
   }
   setClientBusy(true);
   try {
+    const [perception, runtime] = await Promise.all([
+      gatewayJson("/api/perception/inventory"),
+      gatewayJson("/api/runtime/action-state"),
+    ]);
+    const currentEvidence = scanAcceptanceEvidence(perception, runtime);
+    if (!currentEvidence.available) {
+      throw new Error(currentEvidence.reason || "Falta evidencia actual para aceptar el barrido.");
+    }
+    if (!realScanAcceptanceEvidence || !scanAcceptanceEvidenceMatches(
+      realScanAcceptanceEvidence,
+      currentEvidence,
+    )) {
+      throw new Error(
+        "La evidencia de exploracion o la revision del inventario cambio; revisa el estado actual antes de aceptar.",
+      );
+    }
     const payload = await gatewayJson("/api/perception/scan-review", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         scan_coverage_complete: true,
         operator_accepted: true,
-        reason: "Cobertura 360 e inventario revisados desde el Centro de Control.",
+        reason: scanAcceptanceReason(currentEvidence),
       }),
     });
     realScanOutput.textContent = formatJson(payload);
     await refreshPerceptionEnvironment();
     await refreshActionGraph();
   } catch (error) {
+    realScanAcceptanceEvidence = null;
+    realScanSummary.textContent = "Aceptacion bloqueada.";
+    realScanReason.textContent = error.message;
     realScanOutput.textContent = `ERROR: ${error.message}`;
   } finally {
     setClientBusy(false);
