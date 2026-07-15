@@ -343,6 +343,28 @@ verify_runtime_transport() {
   log "PASS: transporte runtime verificado: domain=$runtime_domain rmw=$rmw_implementation dds=$runtime_dds"
 }
 
+verify_clean_discovery_navigation() {
+  local runtime_log_dir collision_log nav2_log
+  runtime_log_dir="$(readlink -f "$repo_root/var/voice_nav2_demo/latest")"
+  collision_log="$runtime_log_dir/collision_monitor.log"
+  nav2_log="$runtime_log_dir/nav2.log"
+
+  [[ -s "$collision_log" ]] || fail "Falta el log vivo de collision_monitor."
+  [[ -s "$nav2_log" ]] || fail "Falta el log vivo de Nav2."
+
+  if grep -Fq "Robot to stop due to PolygonStop" "$collision_log"; then
+    tail -n 60 "$collision_log" >&2 || true
+    fail "La aproximacion discovery entro en el poligono de parada."
+  fi
+  if grep -Eq "Failed to make progress|No valid trajectories|Goal failed" "$nav2_log"; then
+    tail -n 80 "$nav2_log" >&2 || true
+    fail "Nav2 necesito recuperacion o perdio una trayectoria en el laboratorio abierto."
+  fi
+  grep -Fq "Goal succeeded" "$nav2_log" || \
+    fail "Nav2 no dejo evidencia de llegada al objeto descubierto."
+  log "PASS: aproximacion discovery limpia, sin stop ni recuperacion Nav2."
+}
+
 cleanup() {
   local rc=$?
   local cleanup_rc=0
@@ -832,6 +854,7 @@ then
   fail "El flujo scan -> inventario -> aclaracion -> navegacion no cumplio el contrato."
 fi
 
+verify_clean_discovery_navigation
 log "[6/8] Inventario inicial, invalidacion y re-scan fail-closed verificados."
 log "[7/8] Revision nueva, aclaracion ordinal y accion navegable verificadas."
 log "[8/8] Solicitando parada limpia..."

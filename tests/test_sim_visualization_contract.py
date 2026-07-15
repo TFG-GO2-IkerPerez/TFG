@@ -102,7 +102,7 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
     }
     assert [item["short_label"] for item in semantic_obstacles] == ["RECOVERY"]
     assert len(obstacle_course) == 5
-    assert discovery_definition["physical_boundary"] is False
+    assert discovery_definition["physical_boundary"] is True
     assert set(discovery_stations) == {"safe_zone", "checkpoint_32", "yellow_target"}
     assert (
         DISCOVERY_DEFAULT_MIN_OBJECTS
@@ -213,6 +213,59 @@ def test_lab_discovery_full_sdf_never_raises_for_any_seed(monkeypatch) -> None:
         )
         for item in interactables.values():
             assert item["object_class"] in known_classes, item["object_class"]
+
+
+def test_lab_discovery_boundary_matches_static_map_and_keeps_discovery_dynamic(
+    monkeypatch, tmp_path
+) -> None:
+    """AMCL's static perimeter must be the same collidable, laser-visible SDF wall."""
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+
+    tree = swg.build_sdf(scenario="lab_discovery")
+    model = tree.getroot().find("model")
+    assert model is not None
+    walls = {
+        name: (x_m, y_m, sx_m, sy_m)
+        for name, x_m, y_m, sx_m, sy_m in swg.BoundaryFactory().walls
+    }
+
+    for name, (x_m, y_m, sx_m, sy_m) in walls.items():
+        link = model.find(f"link[@name='boundary_{name}']")
+        assert link is not None, name
+        collision_size = link.findtext("collision/geometry/box/size")
+        visual_size = link.findtext("visual/geometry/box/size")
+        expected_size = f"{sx_m:.3f} {sy_m:.3f} {swg.BoundaryFactory.WALL_HEIGHT_M:.3f}"
+        expected_pose = (
+            f"{x_m:.3f} {y_m:.3f} " f"{swg.BoundaryFactory.WALL_HEIGHT_M / 2:.3f} 0 0 0"
+        )
+        assert collision_size == expected_size, name
+        assert visual_size == expected_size, name
+        assert link.findtext("collision/pose") == expected_pose, name
+        assert link.findtext("visual/pose") == expected_pose, name
+        assert link.find("collision") is not None, name
+
+    swg.write_map(tmp_path, scenario="lab_discovery")
+    metadata = json.loads((tmp_path / "tfg_semantic_demo_metadata.json").read_text())
+    _magic, dimensions, _max_value, pixels = (
+        (tmp_path / "tfg_semantic_demo.pgm").read_bytes().split(b"\n", 3)
+    )
+    width, height = (int(value) for value in dimensions.split())
+    resolution = float(metadata["resolution_m"])
+    bounds = metadata["bounds"]
+
+    def pixel_at(x_m: float, y_m: float) -> int:
+        col = int((x_m - float(bounds["min_x"])) / resolution)
+        row_from_bottom = int((y_m - float(bounds["min_y"])) / resolution)
+        return pixels[(height - 1 - row_from_bottom) * width + col]
+
+    for name, (x_m, y_m, _sx_m, _sy_m) in walls.items():
+        assert pixel_at(x_m, y_m) == 0, name
+
+    assert pixel_at(0.0, 0.0) == 254
+    for name, item in metadata["interactable_objects"].items():
+        assert pixel_at(float(item["x_m"]), float(item["y_m"])) == 254, name
 
 
 def test_rviz_semantic_labels_are_compact_and_layered() -> None:

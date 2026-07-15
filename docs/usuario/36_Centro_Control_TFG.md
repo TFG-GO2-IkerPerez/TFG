@@ -73,7 +73,7 @@ Permite elegir escenario:
 - `lab_stress`
 
 `lab_discovery` es el escenario recomendado para uso diario, voz natural y
-grabaciones del flujo sim-to-real: zona abierta, sin paredes fisicas, robot
+grabaciones del flujo sim-to-real: interior abierto con perimetro observable, robot
 centrado en `x=0.0`, `y=0.0`, al menos siete objetos cercanos colocados por
 semilla y escaneo semantico 360 antes de interactuar. La cantidad puede fijarse
 para pruebas con `TFG_DISCOVERY_MIN_OBJECTS` y `TFG_DISCOVERY_MAX_OBJECTS`; el

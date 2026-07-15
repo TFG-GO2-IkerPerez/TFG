@@ -190,7 +190,7 @@ el editor grafico de Gazebo:
 | `lab_semantic` | demo principal abierta con estaciones, objetos y rutas guiadas |
 | `lab_obstacles` | pasillos, columnas, esquina ciega y costmaps |
 | `lab_interaction` | botella, pelota, caja, boton y ArUco mock |
-| `lab_discovery` | laboratorio abierto sin paredes fisicas; al menos 7 objetos cercanos generados por semilla y descubiertos por escaneo 360 |
+| `lab_discovery` | laboratorio de interior abierto con perimetro fisico para AMCL; al menos 7 objetos cercanos generados por semilla y descubiertos por escaneo 360 |
 | `lab_stress` | escenario completo para recovery, geofence y saturacion |
 
 Ejemplo:

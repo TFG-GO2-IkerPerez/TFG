@@ -114,6 +114,22 @@ def test_smoke_requires_duplicate_ordinal_exact_id_and_navigation() -> None:
     assert '"navigating" not in navigation_phases' in content
 
 
+def test_smoke_requires_clean_discovery_navigation_logs() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    verifier = content.index("verify_clean_discovery_navigation() {")
+    invocation = content.index("verify_clean_discovery_navigation", verifier + 1)
+
+    assert 'collision_log="$runtime_log_dir/collision_monitor.log"' in content
+    assert 'nav2_log="$runtime_log_dir/nav2.log"' in content
+    assert '[[ -s "$collision_log" ]]' in content
+    assert '[[ -s "$nav2_log" ]]' in content
+    assert '"Robot to stop due to PolygonStop"' in content
+    assert '"Failed to make progress|No valid trajectories|Goal failed"' in content
+    assert '"Goal succeeded"' in content
+    assert verifier < invocation
+
+
 def test_smoke_rescan_is_fail_closed_until_a_new_revision() -> None:
     content = SMOKE.read_text(encoding="utf-8")
 

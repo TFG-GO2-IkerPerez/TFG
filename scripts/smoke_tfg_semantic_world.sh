@@ -135,8 +135,10 @@ if set(interaction["interactable_objects"]) != {
     "button_red",
 }:
     raise SystemExit("[FAIL] lab_interaction no expone todos los objetos portables.")
-if discovery["scenario_definition"].get("physical_boundary") is not False:
-    raise SystemExit("[FAIL] lab_discovery debe ejecutarse sin perimetro fisico.")
+if discovery["scenario_definition"].get("physical_boundary") is not True:
+    raise SystemExit(
+        "[FAIL] lab_discovery necesita perimetro fisico alineado con el mapa AMCL."
+    )
 if discovery["obstacles"]:
     raise SystemExit("[FAIL] lab_discovery debe empezar sin obstaculos estaticos.")
 if len(discovery["interactable_objects"]) < 4:

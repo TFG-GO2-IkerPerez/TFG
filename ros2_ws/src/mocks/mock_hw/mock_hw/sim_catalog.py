@@ -1021,8 +1021,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "lab_discovery": {
         "label": "Laboratorio abierto de descubrimiento",
         "description": (
-            "Zona libre sin paredes fisicas: el robot debe girar, descubrir "
-            "objetos variables y construir un inventario semantico local."
+            "Interior abierto con perimetro fisico observable: el robot debe girar, "
+            "descubrir objetos variables y construir un inventario semantico local."
         ),
         "station_keys": ["safe_zone", "checkpoint_32", "yellow_target"],
         # Superficie HRI estatica disponible antes del escaneo. Los objetos
@@ -1036,7 +1036,10 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "button_red",
         ],
         "generated_interactables": "seeded_discovery",
-        "physical_boundary": False,
+        # AMCL necesita que el perimetro ocupado del mapa tenga la misma geometria
+        # observable en Gazebo. El interior sigue libre y los objetos descubiertos
+        # permanecen fuera del mapa estatico para entrar por laser/costmap dinamico.
+        "physical_boundary": True,
         "obstacle_short_labels": [],
         "recommended_use": "prototipo sim-to-real de escaneo 360 y objetos no mapeados",
     },
