@@ -3,9 +3,12 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import wave
 from pathlib import Path
+from threading import Event
+from time import monotonic
 from typing import Any
 
 import httpx
@@ -20,6 +23,60 @@ class TranscriptionResult(BaseModel):
     language: str | None = None
 
 
+class TranscriptionCancelled(RuntimeError):
+    """Raised when an in-flight transcription is cooperatively cancelled."""
+
+
+def _raise_if_cancelled(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise TranscriptionCancelled(
+            "Transcripcion cancelada por una orden prioritaria."
+        )
+
+
+def _stop_process(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.communicate(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+
+
+def _run_cancellable_command(
+    command: list[str], *, timeout_seconds: float, cancel_event: Event | None
+) -> None:
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    deadline = monotonic() + timeout_seconds
+    try:
+        while True:
+            _raise_if_cancelled(cancel_event)
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command, timeout_seconds)
+            try:
+                stdout, stderr = process.communicate(timeout=min(0.05, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    except (TranscriptionCancelled, subprocess.TimeoutExpired):
+        _stop_process(process)
+        raise
+    if process.returncode:
+        raise subprocess.CalledProcessError(
+            process.returncode,
+            command,
+            output=stdout,
+            stderr=stderr,
+        )
+
+
 class BaseTranscriber:
     def transcribe(
         self,
@@ -28,6 +85,7 @@ class BaseTranscriber:
         filename: str,
         mime_type: str,
         mock_transcript: str | None = None,
+        cancel_event: Event | None = None,
     ) -> TranscriptionResult:
         raise NotImplementedError
 
@@ -40,7 +98,9 @@ class MockTranscriber(BaseTranscriber):
         filename: str,
         mime_type: str,
         mock_transcript: str | None = None,
+        cancel_event: Event | None = None,
     ) -> TranscriptionResult:
+        _raise_if_cancelled(cancel_event)
         transcript = (
             mock_transcript or f"audio recibido ({filename}, {len(audio_bytes)} bytes)"
         )
@@ -48,7 +108,11 @@ class MockTranscriber(BaseTranscriber):
 
 
 def _module_available(module_name: str) -> bool:
-    return importlib.util.find_spec(module_name) is not None
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, AttributeError, ValueError):
+        # A preloaded module may not expose an import spec in embedded/test runtimes.
+        return module_name in sys.modules
 
 
 def _path_like_model_reference(value: str) -> bool:
@@ -63,6 +127,40 @@ def _resolve_faster_whisper_model(settings: GatewaySettings) -> tuple[str, bool,
         return model, False, False
     resolved_model_path = Path(model).expanduser()
     return str(resolved_model_path), True, resolved_model_path.exists()
+
+
+def _cuda_available() -> bool:
+    """Probe CTranslate2 locally; model construction remains the final authority."""
+
+    try:
+        import ctranslate2
+
+        return ctranslate2.get_cuda_device_count() > 0
+    except (ImportError, OSError, RuntimeError):
+        return False
+
+
+def _faster_whisper_runtime_candidates(
+    settings: GatewaySettings,
+) -> list[tuple[str, str]]:
+    requested_device = settings.faster_whisper_device.strip().lower() or "auto"
+    requested_compute_type = settings.faster_whisper_compute_type.strip() or "int8"
+    candidates: list[tuple[str, str]] = []
+
+    if requested_device == "auto":
+        if _cuda_available():
+            candidates.append(("cuda", requested_compute_type))
+        candidates.append(("cpu", "int8"))
+    else:
+        candidates.append((requested_device, requested_compute_type))
+
+    if (
+        settings.faster_whisper_cpu_fallback
+        and requested_device != "cpu"
+        and ("cpu", "int8") not in candidates
+    ):
+        candidates.append(("cpu", "int8"))
+    return candidates
 
 
 def transcriber_status(
@@ -127,6 +225,7 @@ def transcriber_status(
                 )
         if not package_available:
             warnings.append("El paquete faster-whisper no esta instalado.")
+        preloaded = isinstance(transcriber, FasterWhisperTranscriber)
         runtime_start_allowed = package_available and (
             (model_is_path and model_path_exists)
             or (not model_is_path and model_download_allowed)
@@ -141,19 +240,29 @@ def transcriber_status(
             "runtime_start_allowed": runtime_start_allowed,
             "device": settings.faster_whisper_device,
             "compute_type": settings.faster_whisper_compute_type,
+            "cpu_fallback_enabled": settings.faster_whisper_cpu_fallback,
+            "preloaded": preloaded,
+            "selected_device": (
+                transcriber.selected_device
+                if isinstance(transcriber, FasterWhisperTranscriber)
+                else None
+            ),
+            "selected_compute_type": (
+                transcriber.selected_compute_type
+                if isinstance(transcriber, FasterWhisperTranscriber)
+                else None
+            ),
             "vad_filter": settings.faster_whisper_vad_filter,
             "beam_size": settings.faster_whisper_beam_size,
             "package_available": package_available,
         }
         payload.update(
             {
-                "available": runtime_start_allowed,
-                "offline_ready": package_available
-                and model_is_path
-                and model_path_exists,
-                "release_ready": package_available
-                and model_is_path
-                and model_path_exists,
+                "available": preloaded or runtime_start_allowed,
+                "offline_ready": preloaded
+                or (package_available and model_is_path and model_path_exists),
+                "release_ready": preloaded
+                or (package_available and model_is_path and model_path_exists),
                 "requires_network": not model_is_path,
                 "mode": "local_asr",
                 "reason": (
@@ -246,7 +355,9 @@ class OpenAITranscriber(BaseTranscriber):
         filename: str,
         mime_type: str,
         mock_transcript: str | None = None,
+        cancel_event: Event | None = None,
     ) -> TranscriptionResult:
+        _raise_if_cancelled(cancel_event)
         if mock_transcript:
             return TranscriptionResult(
                 backend="openai_mock_override",
@@ -269,12 +380,13 @@ class OpenAITranscriber(BaseTranscriber):
         }
 
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=self.settings.asr_timeout_seconds) as client:
                 response = client.post(url, headers=headers, data=data, files=files)
                 response.raise_for_status()
         except httpx.HTTPError as exc:
             raise RuntimeError(f"OpenAI transcription failed: {exc}") from exc
 
+        _raise_if_cancelled(cancel_event)
         payload: dict[str, Any] = response.json()
         transcript = str(payload.get("text", "")).strip()
         if not transcript:
@@ -314,11 +426,25 @@ class FasterWhisperTranscriber(BaseTranscriber):
             ) from exc
 
         self.settings = settings
-        self.model = WhisperModel(
-            model_reference,
-            device=settings.faster_whisper_device,
-            compute_type=settings.faster_whisper_compute_type,
-        )
+        errors: list[str] = []
+        for device, compute_type in _faster_whisper_runtime_candidates(settings):
+            try:
+                self.model = WhisperModel(
+                    model_reference,
+                    device=device,
+                    compute_type=compute_type,
+                )
+                self.selected_device = device
+                self.selected_compute_type = compute_type
+                break
+            except (OSError, RuntimeError, ValueError) as exc:
+                errors.append(f"{device}/{compute_type}: {exc}")
+        else:
+            detail = "; ".join(errors[-2:]) or "sin detalle del runtime"
+            raise RuntimeError(
+                "No se pudo precargar faster-whisper local con el dispositivo "
+                f"configurado ni el fallback CPU: {detail}"
+            )
 
     def transcribe(
         self,
@@ -327,7 +453,9 @@ class FasterWhisperTranscriber(BaseTranscriber):
         filename: str,
         mime_type: str,
         mock_transcript: str | None = None,
+        cancel_event: Event | None = None,
     ) -> TranscriptionResult:
+        _raise_if_cancelled(cancel_event)
         suffix = Path(filename).suffix or ".webm"
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
             handle.write(audio_bytes)
@@ -354,7 +482,12 @@ class FasterWhisperTranscriber(BaseTranscriber):
                 condition_on_previous_text=False,
                 initial_prompt=self.settings.faster_whisper_initial_prompt or None,
             )
-            transcript = " ".join(segment.text.strip() for segment in segments).strip()
+            transcript_parts: list[str] = []
+            for segment in segments:
+                _raise_if_cancelled(cancel_event)
+                transcript_parts.append(segment.text.strip())
+            _raise_if_cancelled(cancel_event)
+            transcript = " ".join(transcript_parts).strip()
             return TranscriptionResult(
                 backend="faster_whisper",
                 transcript=transcript,
@@ -397,7 +530,9 @@ class VoskTranscriber(BaseTranscriber):
         filename: str,
         mime_type: str,
         mock_transcript: str | None = None,
+        cancel_event: Event | None = None,
     ) -> TranscriptionResult:
+        _raise_if_cancelled(cancel_event)
         suffix = Path(filename).suffix or ".webm"
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as input_handle:
             input_handle.write(audio_bytes)
@@ -421,10 +556,16 @@ class VoskTranscriber(BaseTranscriber):
         ]
 
         try:
-            subprocess.run(ffmpeg_command, check=True, capture_output=True)
+            _run_cancellable_command(
+                ffmpeg_command,
+                timeout_seconds=self.settings.asr_timeout_seconds,
+                cancel_event=cancel_event,
+            )
+            _raise_if_cancelled(cancel_event)
             with wave.open(str(output_path), "rb") as wav_file:
                 recognizer = self.KaldiRecognizer(self.model, wav_file.getframerate())
                 while True:
+                    _raise_if_cancelled(cancel_event)
                     chunk = wav_file.readframes(4000)
                     if not chunk:
                         break
@@ -442,6 +583,14 @@ class VoskTranscriber(BaseTranscriber):
             raise RuntimeError(
                 "ffmpeg no esta disponible en Ubuntu. Instala ffmpeg antes de usar Vosk."
             ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                "ffmpeg agoto el tiempo maximo de transcripcion."
+            ) from exc
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or exc.stdout or b"").decode("utf-8", errors="replace")
+            detail = stderr.strip()[-300:] or "sin salida de error"
+            raise RuntimeError(f"ffmpeg fallo al convertir el audio: {detail}") from exc
         finally:
             input_path.unlink(missing_ok=True)
             output_path.unlink(missing_ok=True)

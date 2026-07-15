@@ -8,6 +8,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class GatewaySettings:
     transcriber_backend: str
+    asr_timeout_seconds: float
     language: str
     openai_api_key: str
     openai_base_url: str
@@ -15,6 +16,7 @@ class GatewaySettings:
     faster_whisper_model: str
     faster_whisper_device: str
     faster_whisper_compute_type: str
+    faster_whisper_cpu_fallback: bool
     faster_whisper_allow_model_download: bool
     faster_whisper_initial_prompt: str
     faster_whisper_vad_filter: bool
@@ -41,6 +43,7 @@ class GatewaySettings:
     semantic_interpreter_recover_unknown_text: bool
     semantic_interpreter_recovery_min_confidence: float
     use_ros_orchestrator: bool
+    monitor_ros_perception: bool
     ros_service_name: str
     static_dir: Path
     command_log_path: Path
@@ -91,8 +94,21 @@ def get_settings() -> GatewaySettings:
     faster_whisper_vad_filter = os.getenv(
         "VOICE_GATEWAY_FASTER_WHISPER_VAD_FILTER", "1"
     ).lower() in {"1", "true", "yes"}
+    use_ros_orchestrator = os.getenv(
+        "VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "0"
+    ).lower() in {"1", "true", "yes"}
+    monitor_ros_perception = os.getenv(
+        "VOICE_GATEWAY_MONITOR_ROS_PERCEPTION",
+        "1" if use_ros_orchestrator else "0",
+    ).lower() in {"1", "true", "yes"}
     return GatewaySettings(
         transcriber_backend=os.getenv("VOICE_GATEWAY_TRANSCRIBER", "mock"),
+        asr_timeout_seconds=_bounded_float(
+            os.getenv("VOICE_GATEWAY_ASR_TIMEOUT_SECONDS", "30"),
+            default=30.0,
+            minimum=0.25,
+            maximum=300.0,
+        ),
         language=os.getenv("VOICE_GATEWAY_LANGUAGE", "es"),
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
         openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
@@ -104,6 +120,10 @@ def get_settings() -> GatewaySettings:
         faster_whisper_compute_type=os.getenv(
             "VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE", "int8"
         ),
+        faster_whisper_cpu_fallback=os.getenv(
+            "VOICE_GATEWAY_FASTER_WHISPER_CPU_FALLBACK", "1"
+        ).lower()
+        in {"1", "true", "yes"},
         faster_whisper_allow_model_download=os.getenv(
             "VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD", "0"
         ).lower()
@@ -208,10 +228,8 @@ def get_settings() -> GatewaySettings:
             minimum=0.0,
             maximum=1.0,
         ),
-        use_ros_orchestrator=os.getenv(
-            "VOICE_GATEWAY_USE_ROS_ORCHESTRATOR", "0"
-        ).lower()
-        in {"1", "true", "yes"},
+        use_ros_orchestrator=use_ros_orchestrator,
+        monitor_ros_perception=monitor_ros_perception,
         ros_service_name=os.getenv(
             "VOICE_GATEWAY_ROS_SERVICE_NAME", "/hri/submit_high_level_command"
         ),
@@ -267,8 +285,11 @@ def get_settings() -> GatewaySettings:
         piper_length_scale=float(os.getenv("VOICE_GATEWAY_PIPER_LENGTH_SCALE", "1.0")),
         piper_noise_scale=float(os.getenv("VOICE_GATEWAY_PIPER_NOISE_SCALE", "0.667")),
         piper_noise_w=float(os.getenv("VOICE_GATEWAY_PIPER_NOISE_W", "0.8")),
-        piper_timeout_seconds=float(
-            os.getenv("VOICE_GATEWAY_PIPER_TIMEOUT_SECONDS", "12")
+        piper_timeout_seconds=_bounded_float(
+            os.getenv("VOICE_GATEWAY_PIPER_TIMEOUT_SECONDS", "12"),
+            default=12.0,
+            minimum=0.25,
+            maximum=120.0,
         ),
         allowed_origins=_parse_allowed_origins(
             os.getenv(

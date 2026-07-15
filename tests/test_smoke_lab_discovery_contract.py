@@ -17,6 +17,11 @@ def test_smoke_launches_owned_headless_mock_discovery_demo() -> None:
     assert 'TFG_TARGET_MODE="SIMULATION"' in content
     assert 'TFG_SIM_ROS_LOCALHOST_ONLY="1"' in content
     assert 'TFG_SIM_ROS_DOMAIN_ID="$ros_domain_id"' in content
+    assert 'export ROS_DOMAIN_ID="$ros_domain_id"' in content
+    assert 'export RMW_IMPLEMENTATION="$rmw_implementation"' in content
+    assert "verify_runtime_transport" in content
+    assert "runtime.env" in content
+    assert "RMW_IMPLEMENTATION=$rmw_implementation" in content
 
 
 def test_smoke_rejects_real_or_shared_dds_environment() -> None:
@@ -31,6 +36,7 @@ def test_smoke_rejects_real_or_shared_dds_environment() -> None:
     assert "TFG_SIM_CYCLONEDDS_URI" in content
     assert "VOICE_GATEWAY_CYCLONEDDS_URI" in content
     assert "no se acepta una configuracion DDS personalizada" in content
+    assert "rmw_cyclonedds_cpp" in content
 
 
 def test_smoke_bounds_long_operations_and_cleans_up() -> None:
@@ -45,9 +51,30 @@ def test_smoke_bounds_long_operations_and_cleans_up() -> None:
     assert "check_no_existing_demo" in content
     assert "Ya hay un Voice Gateway activo" in content
     assert "no se ejecutara stop sobre procesos ajenos" in content
+    assert "request_graceful_owned_shutdown" in content
+    assert "expected_owned_runtime_regex" in content
+    assert "graceful_runtime_processes_stopped" in content
+    assert 'kill -TERM -- "-$pid"' in content
+    assert '[[ "$process_group" == "$pid" ]]' in content
+    assert '[[ "$owner" == "$(id -u)" ]]' in content
+    assert "ros2 launch bringup voice_nav2_sim_demo.launch.py" in content
+    assert "TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S" in content
     ownership = content.index("owned_demo=1")
     launcher = content.index('bash "$repo_root/scripts/run_voice_nav2_demo.sh"')
     assert ownership < launcher
+
+
+def test_smoke_cleanup_requires_final_verification_after_stopper_failure() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    graceful = content.index("request_graceful_owned_shutdown")
+    stopper = content.index('bash "$repo_root/scripts/stop_voice_nav2_demo.sh"')
+    final_verification = content.index("if ! verify_demo_stopped;", stopper)
+    ownership_cleared = content.index("owned_demo=0", final_verification)
+
+    assert graceful < stopper < final_verification < ownership_cleared
+    assert "se exige la verificacion final propia" in content
+    assert "La verificacion final encontro procesos o gateway" in content
 
 
 def test_smoke_enforces_scan_before_hri_orders() -> None:

@@ -3,6 +3,7 @@ import json
 import urllib.error
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +25,11 @@ def build_test_client(tmp_path: Path) -> TestClient:
         get_settings(),
         transcriber_backend="mock",
         use_ros_orchestrator=False,
+        semantic_interpreter_backend="rules",
+        semantic_interpreter_gemini_api_key="",
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_release_tier="unpromoted",
+        semantic_interpreter_strict_promotion=False,
         command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
         activity_root=tmp_path / "voice_gateway_activity",
         diagnostics_root=tmp_path / "diagnostics",
@@ -900,6 +906,30 @@ def test_text_command_ros_proxy_blocks_outside_geofence_before_ros(
             "source": "test_geofence",
             "allow_preempt": True,
         },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["outcome"]["accepted"] is False
+    assert payload["outcome"]["executed"] is False
+    assert payload["outcome"]["safety"]["allowed"] is False
+    assert "geofence" in payload["outcome"]["safety"]["reason"]
+    assert fake_ros.calls == []
+
+
+def test_audio_command_ros_proxy_blocks_outside_geofence_before_ros(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, fake_ros = _build_ros_proxy_test_client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/audio-command",
+        data={
+            "mock_transcript": "robot, navega a x 4.2 y 0",
+            "auto_confirm": "true",
+        },
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
     )
 
     assert response.status_code == 200
@@ -1972,7 +2002,7 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
             "object_id": "bottle_green_1",
             "class": "bottle",
             "color": "green",
-            "affordances": ["approach", "grasp", "inspect", "take_snapshot"],
+            "affordances": ["grasp", "inspect", "take_snapshot"],
             "ambiguous": False,
             "motion_target_ready": True,
         },
@@ -2910,13 +2940,8 @@ def test_hardware_arm_requires_double_confirmation(
             "source": "test",
         },
     )
-    assert single.status_code == 200
-    single_payload = single.json()
-    assert single_payload["command"]["action"] == "gripper_open"
-    assert single_payload["outcome"]["executed"] is False
-    assert single_payload["outcome"]["requires_confirmation"] is True
-    assert single_payload["outcome"]["required_confirmations"] == 2
-    assert single_payload["outcome"]["confirmations_provided"] == 1
+    assert single.status_code == 503
+    assert "authority" in single.json()["detail"].lower()
 
     double = client.post(
         "/api/text-command",
@@ -2926,12 +2951,8 @@ def test_hardware_arm_requires_double_confirmation(
             "source": "test",
         },
     )
-    assert double.status_code == 200
-    double_payload = double.json()
-    assert double_payload["outcome"]["executed"] is True
-    assert double_payload["outcome"]["confirmations_provided"] == 2
-    assert double_payload["outcome"]["execution"]["category"] == "arm"
-    assert double_payload["outcome"]["execution"]["hardware_command_sent"] is False
+    assert double.status_code == 503
+    assert "authority" in double.json()["detail"].lower()
 
 
 def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
@@ -3733,6 +3754,37 @@ def test_dialogue_execute_marks_long_running_runtime_feedback(tmp_path: Path) ->
     assert feedback["final_state_source"] == "/api/runtime/events"
 
 
+def test_dialogue_emergency_abort_waits_for_action_state_completion(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-emergency-abort"
+    expected = "robot, aborta a zona segura"
+
+    candidate = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert candidate.status_code == 200
+    assert candidate.json()["candidate_action"] == "emergency_abort_to_safe_zone"
+
+    execution = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+
+    assert execution.status_code == 200
+    payload = execution.json()
+    assert payload["runtime_feedback"]["long_running"] is True
+    assert payload["runtime_feedback"]["completion_requires_action_state"] is True
+    assert payload["dialogue_state"]["last_outcome"] == "executing"
+    assert payload["dialogue_state"]["active_task"]["status"] == "executing"
+
+
 def test_dialogue_execute_rejects_hardware_safe_lab_motion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3785,6 +3837,68 @@ def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:
     assert state["last_candidate_command_text"] is None
     assert state["active_task"] is None
     assert state["recent_tasks"][-1]["status"] == "cancelled"
+
+
+def test_dialogue_cancel_dispatches_stop_for_active_runtime_and_waits_for_terminal(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "cancel-active-runtime"
+    expected = "robot, ve a la estacion de carga"
+
+    candidate = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert candidate.status_code == 200
+    executed = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert executed.status_code == 200
+
+    store = client.app.state.runtime_action_store
+    store.update(
+        {
+            "action_id": "runtime-active-1",
+            "action": "go_to_charging_station",
+            "phase": "navigating",
+            "message": "Nav2 sigue navegando.",
+        }
+    )
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": "cancela", "session_id": session_id},
+    )
+
+    assert cancel.status_code == 200
+    payload = cancel.json()
+    assert payload["runtime_cancel_requested"] is True
+    assert payload["command"]["action"] == "stop"
+    assert payload["runtime_cancel"]["dispatch"]["command"]["action"] == "stop"
+    assert payload["runtime_cancel"]["dispatched"] is True
+    assert payload["runtime_cancel"]["completion_requires_action_state"] is True
+    assert "Solicito" in payload["spoken_response"]
+    state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert state["last_candidate_command_text"] is None
+    assert state["last_outcome"] == "preempting"
+    assert state["active_task"]["status"] == "preempting"
+
+    store.update(
+        {
+            "action_id": "runtime-active-1",
+            "action": "go_to_charging_station",
+            "phase": "canceled",
+            "message": "Nav2 cancelado y velocidad cero.",
+        }
+    )
+    settled = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert settled["active_task"] is None
+    assert settled["last_outcome"] == "canceled"
 
 
 @pytest.mark.parametrize(
@@ -4292,6 +4406,8 @@ def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
     store = client.app.state.runtime_action_store
     store.update(
         {
+            "action_id": "runtime-busy-action",
+            "command_id": "runtime-busy-command",
             "phase": "navigating",
             "action": "go_to_pose",
             "goal_label": "inspection_station",
@@ -4337,12 +4453,128 @@ def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
     )
     assert preempt_ok.status_code == 200
 
-    store.update({"phase": "completed", "action": "go_to_pose"})
+    store.update(
+        {
+            "action_id": "runtime-busy-action",
+            "command_id": "runtime-busy-command",
+            "phase": "completed",
+            "action": "go_to_pose",
+        }
+    )
     released = client.post(
         "/api/text-command",
         json={"text": "robot, avanza medio metro", "auto_confirm": True},
     )
     assert released.status_code == 200
+
+
+def test_audio_command_rejects_busy_unknown_before_semantic_recovery(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "audio-busy-1",
+            "phase": "navigating",
+            "action": "go_to_pose",
+            "goal_label": "inspection_station",
+        }
+    )
+    semantic_calls: list[str] = []
+
+    def unexpected_semantic_call(text: str, **_kwargs: object) -> None:
+        semantic_calls.append(text)
+        raise AssertionError("semantic recovery must not run while runtime is busy")
+
+    client.app.state.semantic_interpreter.interpret = unexpected_semantic_call
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "xyzzy galimatias", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "runtime_busy"
+    assert semantic_calls == []
+
+
+def test_audio_command_rechecks_runtime_after_semantic_recovery(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    def semantic_recovery_then_runtime_busy(
+        _text: str, **_kwargs: object
+    ) -> SimpleNamespace:
+        client.app.state.runtime_action_store.update(
+            {
+                "action_id": "became-busy-during-semantic",
+                "phase": "navigating",
+                "action": "go_to_pose",
+            }
+        )
+        return SimpleNamespace(
+            candidate={
+                "intent": "take_snapshot",
+                "requested_action": "take_snapshot",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.99,
+                "source": "test_semantic",
+            },
+            validation={"schema_status": "ok", "policy_status": "ok"},
+            provider={"active_backend": "test_semantic"},
+        )
+
+    client.app.state.semantic_interpreter.interpret = (
+        semantic_recovery_then_runtime_busy
+    )
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "haz lo de antes", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "runtime_busy"
+
+
+@pytest.mark.parametrize(
+    ("transcript", "expected_action"),
+    [
+        ("robot, estado", "report_status"),
+        ("robot para", "stop"),
+        ("cancelalo", "stop"),
+        ("robot, aborta a zona segura", "emergency_abort_to_safe_zone"),
+    ],
+)
+def test_audio_command_allows_closed_priority_actions_while_runtime_busy(
+    tmp_path: Path,
+    transcript: str,
+    expected_action: str,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "audio-priority-1",
+            "phase": "navigating",
+            "action": "go_to_pose",
+        }
+    )
+
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": transcript, "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["command"]["action"] == expected_action
 
 
 def test_runtime_policy_endpoint_aligns_ui_and_server(tmp_path: Path) -> None:
@@ -4461,16 +4693,104 @@ def test_demo_ui_has_command_queue_and_duplex_indicator() -> None:
     assert "async function refreshServerQueue()" in demo_js
     assert 'fetch("/api/hri/queue")' in demo_js
     assert '.command-timeline li[data-status="ejecutando"]' in demo_css
-    # Cancelar por voz descarta SOLO el candidato; nunca limpia el guard ROS.
+    # Sin runtime activo, cancelar por voz descarta SOLO el candidato; nunca limpia el guard ROS.
     assert "function discardCandidate()" in demo_js
-    cancel_branch = demo_js.split("if (cancelWords.test(normalized))", 1)[1].split(
-        "return true;", 1
-    )[0]
+    cancel_branch = demo_js.split(
+        "if (cancelWords.test(normalized) && !runtimeActionInProgress)", 1
+    )[1].split("return true;", 1)[0]
     assert "discardCandidate();" in cancel_branch
     assert "clearPreview" not in cancel_branch
     assert "clearRuntimeAction" not in cancel_branch
     # El TTS del navegador no existe ni como funcion latente.
     assert "speakWithBrowserTts" not in demo_js
+
+
+def test_demo_ui_cancels_inflight_tts_before_microphone_recording() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    speech_body = demo_js.split("async function speakAssistantResponse", 1)[1].split(
+        "function initializeSpeechControls", 1
+    )[0]
+    recording_body = demo_js.split("async function startRecording()", 1)[1].split(
+        "function stopRecording()", 1
+    )[0]
+
+    assert "let speechGeneration = 0;" in demo_js
+    assert "let activeTtsAbortController = null;" in demo_js
+    assert "function cancelPendingAssistantSpeech()" in demo_js
+    assert "activeTtsAbortController?.abort();" in demo_js
+    assert "signal: controller.signal" in speech_body
+    assert speech_body.count("canStartAssistantSpeech(generation)") >= 3
+    assert "AbortError" in speech_body
+    assert recording_body.index(
+        "cancelPendingAssistantSpeech();"
+    ) < recording_body.index("await ensureRecorder();")
+
+
+def test_demo_ui_correlates_terminal_runtime_events_with_known_ids() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    terminal_body = demo_js.split("function handleRuntimeStateEvent(state)", 1)[
+        1
+    ].split("function connectRuntimeEvents()", 1)[0]
+
+    assert "function runtimeEventIdentifiers(...sources)" in demo_js
+    assert 'read(["action_id", "actionId"])' in demo_js
+    assert 'read(["command_id", "commandId"])' in demo_js
+    assert "function terminalEventMatchesTrackedAction(state)" in demo_js
+    assert "Legacy action_state payloads had no IDs" in demo_js
+    assert terminal_body.index(
+        "if (!terminalEventMatchesTrackedAction(state))"
+    ) < terminal_body.index("runtimeActionInProgress = null;")
+
+
+def test_demo_ui_sends_short_cancellation_to_server_while_runtime_is_active() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    short_reply_body = demo_js.split("function maybeHandleShortReply(clean)", 1)[
+        1
+    ].split("function resolveRepeatRequest", 1)[0]
+
+    assert (
+        "if (cancelWords.test(normalized) && !runtimeActionInProgress)"
+        in short_reply_body
+    )
+    assert "discardCandidate();" in short_reply_body
+
+
+def test_browser_clients_require_explicit_hardware_confirmation_without_counts() -> (
+    None
+):
+    repo_root = Path(__file__).resolve().parents[1]
+    static_dir = repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static"
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    demo_js = (static_dir / "demo.js").read_text(encoding="utf-8")
+    app_send_body = app_js.split("async function sendTextCommand", 1)[1].split(
+        "async function sendAudioCommand", 1
+    )[0]
+    demo_execute_body = demo_js.split("async function executePreview()", 1)[1].split(
+        "async function executeImmediateCommand", 1
+    )[0]
+
+    for source in (app_js, demo_js):
+        assert "function renderHardwareConfirmation" in source
+        assert "La confirmacion de hardware ha caducado" in source
+        assert "hardware_confirm: true" in source
+    assert "hardware_challenge_id: hardwareConfirmation.challengeId" in app_send_body
+    assert (
+        "hardware_challenge_id: hardwareConfirmation.challengeId" in demo_execute_body
+    )
+    assert "confirmation_count:" not in app_send_body
+    assert "confirmation_count:" not in demo_execute_body
+    assert 'hardwareCancelButton.textContent = "Cancelar hardware"' in app_js
+    assert 'clearButton.textContent = "Cancelar confirmacion"' in demo_js
+    assert "La confirmacion de hardware requiere pulsar el boton" in demo_js
 
 
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
@@ -4943,6 +5263,132 @@ def test_dialogue_disambiguates_duplicate_objects_and_executes_selected_id(
     )
 
 
+def test_dialogue_execute_recovers_selected_object_id_from_durable_session_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected_object_id = "discovery_ball_orange_1"
+
+    class _ObjectEchoRosClient(_FakeRosClient):
+        def submit_text_command(self, **kwargs: object) -> dict[str, object]:
+            self.calls.append(dict(kwargs))
+            parameters = dict(kwargs.get("parameter_overrides") or {})
+            return {
+                "transcription": {
+                    "backend": "text",
+                    "transcript": str(kwargs.get("text") or ""),
+                    "language": self.language,
+                },
+                "command": {
+                    "raw_text": str(kwargs.get("text") or ""),
+                    "normalized_text": "robot busca pelota naranja descubierta",
+                    "action": "find_visual_target",
+                    "target": "task",
+                    "parameters": parameters,
+                    "confidence": None,
+                    "requires_confirmation": False,
+                    "required_confirmations": 0,
+                    "confirmations_provided": 1,
+                    "source": str(kwargs.get("source") or "dialogue_handoff"),
+                    "matched_rule": None,
+                },
+                "outcome": {
+                    "accepted": True,
+                    "executed": True,
+                    "requires_confirmation": False,
+                    "required_confirmations": 0,
+                    "confirmations_provided": 1,
+                    "message": "objetivo perceptivo aceptado",
+                },
+            }
+
+    _ObjectEchoRosClient.instances.clear()
+    monkeypatch.setattr("voice_gateway.app.RosOrchestratorClient", _ObjectEchoRosClient)
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=True,
+        monitor_ros_perception=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+    )
+    client = TestClient(create_app(settings))
+    fake_ros = _ObjectEchoRosClient.instances[-1]
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "source": "semantic_discovery_ground_truth",
+            "available": True,
+            "detections": [
+                {
+                    "object_id": "discovery_ball_blue_1",
+                    "label": "Pelota azul descubierta",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "distance_m": 1.1,
+                    "bearing_deg": -12.0,
+                    "confidence": 0.94,
+                    "validated": True,
+                    "localized": True,
+                    "approach_goal": {"x_m": 0.6, "y_m": -0.2, "yaw_deg": -8.0},
+                },
+                {
+                    "object_id": expected_object_id,
+                    "label": "Pelota naranja descubierta",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "distance_m": 2.7,
+                    "bearing_deg": 31.0,
+                    "confidence": 0.817,
+                    "validated": True,
+                    "localized": True,
+                    "approach_goal": {"x_m": -2.05, "y_m": 1.95, "yaw_deg": 90.0},
+                },
+            ],
+        }
+    )
+    session_id = "smoke-lab-discovery-ordinal"
+
+    ambiguous = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, acercate a la pelota", "session_id": session_id},
+    )
+    assert ambiguous.status_code == 200
+    assert ambiguous.json()["graph_node"] == "clarifying_object"
+
+    selected = client.post(
+        "/api/dialogue-turn",
+        json={"text": "la segunda", "session_id": session_id},
+    )
+    selected_payload = selected.json()
+    assert selected_payload["object_id"] == expected_object_id
+
+    # Reproduce the smoke failure: durable identity survives but ephemeral
+    # parameter overrides are absent when the handoff starts.
+    session = client.app.state.dialogue_manager.sessions[session_id]
+    session.pending_parameter_overrides = {}
+
+    executed = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": selected_payload["candidate_command_text"],
+            "explicit_confirm": True,
+            "source": "smoke_lab_discovery_hri",
+        },
+    )
+
+    assert executed.status_code == 200
+    parameters = executed.json()["execution"]["command"]["parameters"]
+    assert parameters["object_id"] == expected_object_id
+    assert parameters["target_name"] == expected_object_id
+    assert parameters["perception_validated"] is True
+    assert fake_ros.calls[-1]["parameter_overrides"] == parameters
+
+
 def test_dialogue_clarification_survives_late_non_explore_completion(
     tmp_path: Path,
 ) -> None:
@@ -5121,6 +5567,48 @@ def test_runtime_action_state_endpoint_reads_store_updates(tmp_path: Path) -> No
     assert state["action_id"] == "sim-000100"
     assert state["phase"] == "navigating"
     assert state["can_accept_normal_command"] is False
+
+
+def test_runtime_motion_safety_endpoint_expires_live_permission(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.motion_safety_store.update(
+        {
+            "schema": "tfg.go2.live-motion-safety.v1",
+            "target_mode": "HARDWARE_MICRO_LAB",
+            "movement_allowed": True,
+            "blocking_reasons": [],
+        }
+    )
+
+    response = client.get("/api/runtime/motion-safety")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["topic"] == "/tfg/go2/motion_safety_state"
+    assert payload["available"] is True
+    assert payload["state"]["movement_allowed"] is True
+
+
+def test_runtime_go2_bridge_endpoint_reports_only_fresh_ros_status(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.go2_bridge_store.update(
+        {
+            "schema": "tfg.go2.command_bridge.status.v1",
+            "state": "dispatched_unconfirmed",
+            "backend": "sdk2",
+            "command_id": "bridge-1",
+        }
+    )
+
+    response = client.get("/api/runtime/go2-bridge")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["topic"] == "/tfg/go2/command_bridge/status"
+    assert payload["available"] is True
+    assert payload["state"]["state"] == "dispatched_unconfirmed"
 
 
 def test_runtime_events_route_is_registered(tmp_path: Path) -> None:

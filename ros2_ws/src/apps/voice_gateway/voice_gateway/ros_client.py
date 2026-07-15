@@ -29,6 +29,7 @@ class RosOrchestratorClient:
         confirmation_count: int | None = None,
         command_id: str = "",
         parameter_overrides: dict[str, object] | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         if rclpy is None:
             raise RuntimeError(
@@ -61,6 +62,13 @@ class RosOrchestratorClient:
                     parameter_overrides or {},
                     ensure_ascii=False,
                     sort_keys=True,
+                )
+            if hasattr(request, "operator_authorization_json"):
+                request.operator_authorization_json = json.dumps(
+                    operator_authorization or {},
+                    ensure_ascii=True,
+                    sort_keys=True,
+                    separators=(",", ":"),
                 )
             request.confirmation_count = (
                 max(0, int(confirmation_count))

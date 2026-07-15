@@ -7,11 +7,34 @@ import subprocess
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
+from time import monotonic
 
 from .config import GatewaySettings
 
 
 _SAFE_AUDIO_NAME = re.compile(r"^[a-zA-Z0-9_.-]+\.wav$")
+_PROCESS_POLL_SECONDS = 0.05
+
+
+class TTSCancelled(RuntimeError):
+    """Raised when an in-flight synthesis is cooperatively cancelled."""
+
+
+def _raise_if_cancelled(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise TTSCancelled("Sintesis de voz cancelada por una orden prioritaria.")
+
+
+def _stop_process(process: subprocess.Popen[str]) -> None:
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.communicate(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
 
 
 @dataclass(frozen=True)
@@ -50,9 +73,12 @@ class TTSService:
         if backend in {"browser", "webspeech"}:
             return TTSStatus(
                 backend="browser",
-                available=True,
-                provider="browser_web_speech_api",
-                reason="El navegador reproduce la respuesta; no se genera audio en servidor.",
+                available=False,
+                provider="unsupported_browser_tts",
+                reason=(
+                    "SpeechSynthesis del navegador no esta permitido; configura Piper "
+                    "local o desactiva TTS."
+                ),
                 output_root=str(self._output_root),
             )
         if backend == "disabled":
@@ -103,7 +129,8 @@ class TTSService:
             command=" ".join(command),
         )
 
-    def speak(self, text: str) -> TTSResult:
+    def speak(self, text: str, *, cancel_event: Event | None = None) -> TTSResult:
+        _raise_if_cancelled(cancel_event)
         clean = " ".join(str(text or "").split())
         if not clean:
             raise ValueError("El texto TTS no puede estar vacio.")
@@ -117,6 +144,7 @@ class TTSService:
                 spoken=False,
                 text=clean,
                 audio_url=None,
+                # Retained response code for API compatibility; no browser speech is run.
                 reason="client_browser_fallback",
             )
         if status.backend == "disabled":
@@ -140,16 +168,48 @@ class TTSService:
         filename = f"tts-{uuid.uuid4().hex}.wav"
         output_path = self._output_root / filename
         command = self._build_piper_command(output_path)
+        process: subprocess.Popen[str] | None = None
         try:
-            subprocess.run(
+            process = subprocess.Popen(
                 command,
-                input=clean,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                capture_output=True,
-                check=True,
-                timeout=self._settings.piper_timeout_seconds,
             )
+            deadline = monotonic() + self._settings.piper_timeout_seconds
+            process_input: str | None = clean
+            while True:
+                _raise_if_cancelled(cancel_event)
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(
+                        command, self._settings.piper_timeout_seconds
+                    )
+                try:
+                    stdout, stderr = process.communicate(
+                        input=process_input,
+                        timeout=min(_PROCESS_POLL_SECONDS, remaining),
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    process_input = None
+            if process.returncode:
+                raise subprocess.CalledProcessError(
+                    process.returncode,
+                    command,
+                    output=stdout,
+                    stderr=stderr,
+                )
+            _raise_if_cancelled(cancel_event)
+        except TTSCancelled:
+            if process is not None:
+                _stop_process(process)
+            output_path.unlink(missing_ok=True)
+            raise
         except subprocess.TimeoutExpired as exc:
+            if process is not None:
+                _stop_process(process)
             output_path.unlink(missing_ok=True)
             raise RuntimeError("Piper agoto el tiempo maximo de sintesis.") from exc
         except subprocess.CalledProcessError as exc:
@@ -157,6 +217,9 @@ class TTSService:
             stderr = (exc.stderr or exc.stdout or "").strip()
             detail = stderr[-300:] if stderr else "sin salida de error"
             raise RuntimeError(f"Piper fallo al generar audio: {detail}") from exc
+        except OSError as exc:
+            output_path.unlink(missing_ok=True)
+            raise RuntimeError(f"No se pudo iniciar Piper: {exc}") from exc
 
         if not output_path.exists() or output_path.stat().st_size == 0:
             output_path.unlink(missing_ok=True)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections import deque
@@ -18,10 +19,122 @@ TERMINAL_PHASES = {
     "emergency_stopped",
     "awaiting_choice",
 }
+KNOWN_PHASES = BUSY_PHASES | TERMINAL_PHASES | {"idle"}
+UNCORRELATED_ID_TOKENS = {"", "none", "null", "unknown", "n/a"}
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _parsed_utc_timestamp(value: object) -> datetime | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _timestamp_order(incoming: object, current: object) -> int:
+    incoming_parsed = _parsed_utc_timestamp(incoming)
+    current_parsed = _parsed_utc_timestamp(current)
+    if incoming_parsed is not None and current_parsed is not None:
+        return (incoming_parsed > current_parsed) - (incoming_parsed < current_parsed)
+    incoming_raw = str(incoming or "")
+    current_raw = str(current or "")
+    return (incoming_raw > current_raw) - (incoming_raw < current_raw)
+
+
+def _correlation_parts(state: dict[str, Any]) -> tuple[str, str]:
+    action_id = str(state.get("action_id") or "").strip()
+    command_id = str(state.get("command_id") or "").strip()
+    return (
+        "" if action_id.lower() in UNCORRELATED_ID_TOKENS else action_id,
+        "" if command_id.lower() in UNCORRELATED_ID_TOKENS else command_id,
+    )
+
+
+def _has_correlation_id(state: dict[str, Any]) -> bool:
+    return any(_correlation_parts(state))
+
+
+def _is_hardware_target_mode(target_mode: str) -> bool:
+    normalized = str(target_mode or "").strip().upper()
+    return normalized == "HARDWARE" or normalized.startswith("HARDWARE_")
+
+
+def _correlation_relation(incoming: dict[str, Any], current: dict[str, Any]) -> str:
+    incoming_action, incoming_command = _correlation_parts(incoming)
+    current_action, current_command = _correlation_parts(current)
+    if incoming_action and current_action and incoming_action != current_action:
+        return "different"
+    if incoming_command and current_command and incoming_command != current_command:
+        return "different"
+    if (incoming_action and incoming_action == current_action) or (
+        incoming_command and incoming_command == current_command
+    ):
+        return "same"
+    return "unknown"
+
+
+def _same_state_from_duplicate_source(
+    incoming: dict[str, Any], current: dict[str, Any]
+) -> bool:
+    incoming_logical = {
+        key: value for key, value in incoming.items() if key != "source"
+    }
+    current_logical = {key: value for key, value in current.items() if key != "source"}
+    return incoming_logical == current_logical
+
+
+_BUSY_PHASE_ORDER = {
+    "accepted": 0,
+    "dispatching": 1,
+    "navigating": 2,
+    "dwell": 3,
+    "preempting": 4,
+}
+
+
+def _reject_correlated_regression(
+    incoming: dict[str, Any], current: dict[str, Any], *, timestamp_order: int
+) -> bool:
+    current_phase = str(current.get("phase") or "")
+    incoming_phase = str(incoming.get("phase") or "")
+    current_ids = _correlation_parts(current)
+    relation = _correlation_relation(incoming, current)
+
+    if (
+        current_phase in BUSY_PHASES
+        and any(current_ids)
+        and incoming_phase not in BUSY_PHASES
+        and relation != "same"
+    ):
+        # An uncorrelated terminal/idle event cannot release an identified action.
+        return True
+
+    if relation != "same":
+        return False
+    if (
+        current_phase == "preempting"
+        and incoming_phase in BUSY_PHASES
+        and incoming_phase != "preempting"
+    ):
+        return True
+    if timestamp_order != 0:
+        return False
+    if current_phase in TERMINAL_PHASES and incoming_phase in BUSY_PHASES:
+        return True
+    if current_phase in BUSY_PHASES and incoming_phase in BUSY_PHASES:
+        return _BUSY_PHASE_ORDER.get(incoming_phase, -1) < _BUSY_PHASE_ORDER.get(
+            current_phase, -1
+        )
+    return False
 
 
 def default_action_state() -> dict[str, Any]:
@@ -55,10 +168,12 @@ def default_action_state() -> dict[str, Any]:
 def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
     now = utc_now_iso()
     phase = str(payload.get("phase") or "idle").strip().lower()
-    can_accept = bool(
-        payload.get("can_accept_normal_command", phase not in BUSY_PHASES)
-    )
-    if phase == "emergency_stopped":
+    can_accept = bool(payload.get("can_accept_normal_command", True))
+    if (
+        phase in BUSY_PHASES
+        or phase == "emergency_stopped"
+        or phase not in KNOWN_PHASES
+    ):
         can_accept = False
     normalized = {
         **default_action_state(),
@@ -97,6 +212,8 @@ class RuntimeActionStateStore:
 
     def update(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         state = normalize_runtime_state(payload)
+        if state["phase"] in TERMINAL_PHASES and not _has_correlation_id(state):
+            return None
         with self._lock:
             # Guard de frescura: el action_state embebido en el status (1 Hz)
             # puede llegar DESPUES de un evento directo mas nuevo llevando una
@@ -104,13 +221,18 @@ class RuntimeActionStateStore:
             # updated_at anterior al actual nunca debe pisar al vigente.
             current_updated = str(self._state.get("updated_at") or "")
             incoming_updated = str(state.get("updated_at") or "")
-            if (
-                self._state.get("available")
-                and current_updated
-                and incoming_updated
-                and incoming_updated < current_updated
-            ):
-                return None
+            if self._state.get("available") and current_updated and incoming_updated:
+                timestamp_order = _timestamp_order(incoming_updated, current_updated)
+                if timestamp_order < 0:
+                    return None
+                if _reject_correlated_regression(
+                    state, self._state, timestamp_order=timestamp_order
+                ):
+                    return None
+                if timestamp_order == 0 and _same_state_from_duplicate_source(
+                    state, self._state
+                ):
+                    return None
             self._counter += 1
             event = {
                 "id": self._counter,
@@ -141,10 +263,22 @@ class RuntimeActionStateMonitor:
         *,
         topic: str = ACTION_STATE_TOPIC,
         status_topic: str = SIM_STATUS_TOPIC,
+        target_mode: str | None = None,
     ) -> None:
         self.store = store
         self.topic = topic
         self.status_topic = status_topic
+        self.target_mode = (
+            str(
+                target_mode
+                if target_mode is not None
+                else os.getenv("TFG_TARGET_MODE", "SIMULATION")
+            )
+            .strip()
+            .upper()
+            or "SIMULATION"
+        )
+        self.accepts_sim_status = not _is_hardware_target_mode(self.target_mode)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._node: Any | None = None
@@ -205,10 +339,7 @@ class RuntimeActionStateMonitor:
             qos = QoSProfile(depth=1)
             qos.reliability = ReliabilityPolicy.RELIABLE
             qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
-            node.create_subscription(String, self.topic, self._handle_action_msg, qos)
-            node.create_subscription(
-                String, self.status_topic, self._handle_status_msg, qos
-            )
+            self._register_subscriptions(node, String, qos)
             self.available = True
             self.error = None
             while not self._stop.is_set():
@@ -229,6 +360,13 @@ class RuntimeActionStateMonitor:
             except Exception:
                 pass
 
+    def _register_subscriptions(self, node: Any, message_type: Any, qos: Any) -> None:
+        node.create_subscription(message_type, self.topic, self._handle_action_msg, qos)
+        if self.accepts_sim_status:
+            node.create_subscription(
+                message_type, self.status_topic, self._handle_status_msg, qos
+            )
+
     def _handle_action_msg(self, msg: Any) -> None:
         try:
             payload = json.loads(str(msg.data or "{}"))
@@ -238,6 +376,8 @@ class RuntimeActionStateMonitor:
             self.store.update(payload)
 
     def _handle_status_msg(self, msg: Any) -> None:
+        if not self.accepts_sim_status:
+            return
         try:
             payload = json.loads(str(msg.data or "{}"))
         except json.JSONDecodeError:

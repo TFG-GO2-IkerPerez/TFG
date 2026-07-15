@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tests.asgi_client import ASGISyncClient as TestClient
 
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
+from voice_gateway.perception_events import normalize_inventory
 from voice_gateway.scan_first import inventory_age_seconds, scan_gate_decision
 
 
@@ -42,9 +44,46 @@ def _localized_inventory() -> dict[str, object]:
     }
 
 
+def _semantic_ground_truth_inventory() -> dict[str, object]:
+    return {
+        "scenario": "lab_discovery",
+        "mode": "semantic_inventory",
+        "source": "semantic_discovery_ground_truth",
+        "requires_real_perception_replacement": True,
+        "detections": [
+            {
+                "object_id": "box_blue_1",
+                "object_class": "box",
+                "color": "blue",
+                "confidence": 0.99,
+                "validated": True,
+                "motion_target_ready": True,
+                "x_m": 1.2,
+                "y_m": -0.1,
+                "approach_goal": {"x_m": 0.7, "y_m": -0.05, "yaw_deg": 0.0},
+            }
+        ],
+    }
+
+
 def test_inventory_age_is_fail_closed_for_invalid_timestamp() -> None:
     assert inventory_age_seconds({}) is None
     assert inventory_age_seconds({"updated_at": "not-a-date"}) is None
+
+
+def test_inventory_age_is_fail_closed_for_timestamp_far_in_future() -> None:
+    now = datetime(2026, 7, 14, 10, 0, 0, tzinfo=timezone.utc)
+
+    assert (
+        inventory_age_seconds({"updated_at": "2026-07-14T10:00:02+00:00"}, now=now)
+        is None
+    )
+    assert (
+        inventory_age_seconds(
+            {"updated_at": "2026-07-14T10:00:00.500000+00:00"}, now=now
+        )
+        == 0.0
+    )
 
 
 def test_known_map_does_not_require_scan_first() -> None:
@@ -165,6 +204,9 @@ def test_hardware_requires_health_and_explicit_scan_review(
     )
     assert accepted.status_code == 200
     assert accepted.json()["scan_gate"]["scan_ready"] is True
+    inventory = client.get("/api/perception/inventory").json()["inventory"]
+    assert inventory["detections"][0]["motion_target_ready"] is True
+    assert inventory["summary"]["motion_ready_count"] == 1
 
     rejected = client.post(
         "/api/perception/scan-review",
@@ -176,3 +218,148 @@ def test_hardware_requires_health_and_explicit_scan_review(
     )
     assert rejected.status_code == 200
     assert rejected.json()["scan_gate"]["scan_ready"] is False
+
+
+def test_hardware_inventory_revision_invalidates_review_for_all_gateway_paths(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "1")
+    client = _client(tmp_path)
+    first_inventory = _localized_inventory()
+    first_inventory["updated_at"] = datetime.now(timezone.utc).isoformat()
+    client.app.state.perception_inventory_store.update(first_inventory)
+    client.app.state.perception_health_store.update(
+        {
+            "schema": "tfg.perception.health.v1",
+            "state": "ready",
+            "motion_target_ready": True,
+            "perception_not_ready": False,
+            "reasons": [],
+        }
+    )
+
+    accepted = client.post(
+        "/api/perception/scan-review",
+        json={
+            "scan_coverage_complete": True,
+            "operator_accepted": True,
+            "reason": "Inventario A revisado.",
+        },
+    )
+    assert accepted.status_code == 200
+    reviewed_revision = accepted.json()["review"]["inventory_updated_at"]
+    assert accepted.json()["scan_gate"]["scan_ready"] is True
+
+    second_inventory = _localized_inventory()
+    second_inventory["updated_at"] = datetime.now(timezone.utc).isoformat()
+    assert second_inventory["updated_at"] != reviewed_revision
+    client.app.state.perception_inventory_store.update(second_inventory)
+
+    inventory_payload = client.get("/api/perception/inventory").json()
+    assert inventory_payload["scan_gate"]["scan_ready"] is False
+    assert inventory_payload["scan_gate"]["review"]["must_rescan"] is True
+    assert (
+        inventory_payload["scan_gate"]["review"]["inventory_updated_at"]
+        == reviewed_revision
+    )
+
+    text = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, busca la pelota naranja",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+    assert text.status_code == 409
+    assert text.json()["detail"]["code"] == "scan_first_blocked"
+
+    audio = client.post(
+        "/api/audio-command",
+        data={
+            "mock_transcript": "robot, busca la pelota naranja",
+            "auto_confirm": "true",
+        },
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+    assert audio.status_code == 409
+    assert audio.json()["detail"]["code"] == "scan_first_blocked"
+
+
+def test_hardware_semantic_ground_truth_never_opens_scan_gate(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "1")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(
+        _semantic_ground_truth_inventory()
+    )
+    client.app.state.perception_health_store.update(
+        {
+            "schema": "tfg.perception.health.v1",
+            "state": "ready",
+            "motion_target_ready": True,
+            "perception_not_ready": False,
+            "reasons": [],
+        }
+    )
+
+    accepted = client.post(
+        "/api/perception/scan-review",
+        json={
+            "scan_coverage_complete": True,
+            "operator_accepted": True,
+            "reason": "Payload simulado reproducido en perfil hardware.",
+        },
+    )
+
+    assert accepted.status_code == 200
+    payload = client.get("/api/perception/inventory").json()
+    inventory = payload["inventory"]
+    scan_gate = payload["scan_gate"]
+    assert inventory["detection_count"] == 1
+    assert inventory["detections"][0]["object_id"] == "box_blue_1"
+    assert inventory["detections"][0]["motion_target_ready"] is False
+    assert inventory["summary"]["motion_ready_count"] == 0
+    assert scan_gate["allowed"] is False
+    assert scan_gate["scan_ready"] is False
+    assert "requires_real_perception_replacement=true" in scan_gate["reason"]
+
+
+def test_hardware_recomputes_spoofable_summary_and_blocks_unknown_source() -> None:
+    inventory = normalize_inventory(
+        {
+            "source": "visual_pose_guess",
+            "detections": [
+                {
+                    "object_id": "bottle_green_1",
+                    "confidence": 0.99,
+                    "validated": True,
+                    "motion_target_ready": True,
+                    "x_m": 1.0,
+                    "y_m": 0.1,
+                }
+            ],
+        }
+    )
+    inventory["summary"]["motion_ready_count"] = 999
+
+    decision = scan_gate_decision(
+        "approach_marker",
+        inventory=inventory,
+        health={"state": "ready", "motion_target_ready": True},
+        target_mode="HARDWARE_MICRO_LAB",
+        scenario="lab_discovery",
+        scan_coverage_complete=True,
+        operator_accepted=True,
+    )
+
+    assert decision is not None
+    assert decision.allowed is False
+    assert decision.scan_ready is False
+    assert "visual_pose_guess" in decision.reason
+    assert "no es fiable" in decision.reason

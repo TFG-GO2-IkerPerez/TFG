@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections import Counter, deque
@@ -10,7 +11,9 @@ from typing import Any
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
 
-SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
+# Deliberately mirrors perception_bridge.contracts without importing across the
+# package boundary. Only the gateway adds simulation-only sources below.
+REAL_SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
     "depth_camera_info_tf": "depth_tf",
     "depth_tf": "depth_tf",
     "yolo26_depth_camera_info_tf": "depth_tf",
@@ -18,9 +21,26 @@ SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
     "pointcloud_fusion": "lidar",
     "scan_fusion": "lidar",
     "yolo26_lidar_fusion": "lidar",
-    # Sim-only inventory from mock_hw: trusted for Gazebo/lab_discovery, not for real robot.
+}
+
+SIMULATION_ONLY_SPATIAL_SOURCES: dict[str, str] = {
     "semantic_discovery_ground_truth": "sim_ground_truth",
 }
+
+SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
+    **REAL_SPATIAL_VALIDATION_SOURCES,
+    **SIMULATION_ONLY_SPATIAL_SOURCES,
+}
+
+HARDWARE_REPLACEMENT_BLOCK_REASON = (
+    "El inventario requiere percepcion real "
+    "(requires_real_perception_replacement=true); la evidencia simulada no "
+    "autoriza movimiento en hardware."
+)
+HARDWARE_INVENTORY_UNAVAILABLE_REASON = (
+    "El inventario perceptivo no esta disponible y no autoriza movimiento "
+    "en hardware."
+)
 
 
 def utc_now_iso() -> str:
@@ -49,8 +69,81 @@ def _string_list(value: Any) -> list[str] | None:
     return items if len(items) == len(value) else None
 
 
-def _spatial_validation_modality(source: str) -> str | None:
-    return SPATIAL_VALIDATION_SOURCES.get((source or "").strip().lower())
+def is_hardware_target_mode(target_mode: str | None) -> bool:
+    return str(target_mode or "").strip().upper().startswith("HARDWARE")
+
+
+def _normalized_source(source: str) -> str:
+    return (source or "").strip().lower()
+
+
+def _declared_spatial_validation_modality(source: str) -> str | None:
+    return SPATIAL_VALIDATION_SOURCES.get(_normalized_source(source))
+
+
+def _spatial_validation_modality(
+    source: str, *, target_mode: str | None = None
+) -> str | None:
+    sources = (
+        REAL_SPATIAL_VALIDATION_SOURCES
+        if is_hardware_target_mode(target_mode)
+        else SPATIAL_VALIDATION_SOURCES
+    )
+    return sources.get(_normalized_source(source))
+
+
+def inventory_requires_real_perception_replacement(
+    inventory: dict[str, Any],
+) -> bool:
+    if bool(inventory.get("requires_real_perception_replacement", False)):
+        return True
+    summary = inventory.get("summary")
+    if isinstance(summary, dict) and bool(
+        summary.get("requires_real_perception_replacement", False)
+    ):
+        return True
+    detections = inventory.get("detections")
+    return isinstance(detections, list) and any(
+        isinstance(item, dict)
+        and bool(item.get("requires_real_perception_replacement", False))
+        for item in detections
+    )
+
+
+def _has_spatial_pose(item: dict[str, Any]) -> bool:
+    if (
+        _float_or_none(item.get("x_m")) is not None
+        and _float_or_none(item.get("y_m")) is not None
+    ):
+        return True
+    approach_goal = item.get("approach_goal")
+    return (
+        isinstance(approach_goal, dict)
+        and _float_or_none(approach_goal.get("x_m")) is not None
+        and _float_or_none(approach_goal.get("y_m")) is not None
+    )
+
+
+def _motion_target_ready_for_mode(
+    *,
+    source: str,
+    localized: bool,
+    validated: bool,
+    stale: bool,
+    producer_ready: object,
+    requires_real_perception_replacement: bool,
+    target_mode: str | None,
+) -> bool:
+    if producer_ready is False and is_hardware_target_mode(target_mode):
+        return False
+    if is_hardware_target_mode(target_mode) and requires_real_perception_replacement:
+        return False
+    return bool(
+        localized
+        and validated
+        and not stale
+        and _spatial_validation_modality(source, target_mode=target_mode) is not None
+    )
 
 
 def _spatial_validation_record(
@@ -59,12 +152,27 @@ def _spatial_validation_record(
     localized: bool,
     validated: bool,
     motion_target_ready: bool,
+    requires_real_perception_replacement: bool,
+    target_mode: str | None,
 ) -> dict[str, Any]:
-    modality = _spatial_validation_modality(source)
+    declared_modality = _declared_spatial_validation_modality(source)
+    trusted_modality = _spatial_validation_modality(source, target_mode=target_mode)
     if not localized:
         status = "not_localized"
         reason = "deteccion 2D: informa, pero no autoriza coordenadas"
-    elif modality is None:
+    elif is_hardware_target_mode(target_mode) and requires_real_perception_replacement:
+        status = "requires_real_perception_replacement"
+        reason = HARDWARE_REPLACEMENT_BLOCK_REASON
+    elif (
+        is_hardware_target_mode(target_mode)
+        and _normalized_source(source) in SIMULATION_ONLY_SPATIAL_SOURCES
+    ):
+        status = "simulation_only_source"
+        reason = (
+            "fuente espacial solo de simulacion: no autoriza movimiento en "
+            "hardware; usa depth/TF calibrado o lidar"
+        )
+    elif trusted_modality is None:
         status = "untrusted_spatial_source"
         reason = "la fuente espacial no esta declarada como valida"
     elif not validated:
@@ -75,14 +183,20 @@ def _spatial_validation_record(
         reason = "fuente espacial fiable y confianza suficiente"
     return {
         "source": source,
-        "modality": modality or "none",
+        "modality": declared_modality or "none",
         "status": status,
         "motion_target_ready": motion_target_ready,
         "reason": reason,
     }
 
 
-def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
+def normalize_detection(
+    raw: dict[str, Any],
+    *,
+    source: str,
+    target_mode: str | None = None,
+    requires_real_perception_replacement: bool = False,
+) -> dict[str, Any]:
     object_id = str(raw.get("object_id") or raw.get("name") or "unknown_object")
     label = str(raw.get("label") or object_id)
     item_source = str(raw.get("source") or source)
@@ -105,14 +219,36 @@ def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
         candidate_validated = bool(raw.get("validated"))
     else:
         candidate_validated = confidence >= 0.5 and localized
-    modality = _spatial_validation_modality(item_source)
     observed_in_current_frame = raw.get("observed_in_current_frame")
     stale = bool(raw.get("stale", False)) or observed_in_current_frame is False
     last_seen_age_s = _float_or_none(raw.get("last_seen_age_s"))
     if last_seen_age_s is not None and last_seen_age_s < 0.0:
         stale = True
-    validated = candidate_validated and localized and modality is not None and not stale
-    motion_target_ready = localized and validated and modality is not None and not stale
+    item_requires_real_perception = requires_real_perception_replacement or bool(
+        raw.get("requires_real_perception_replacement", False)
+    )
+    trusted_modality = _spatial_validation_modality(
+        item_source, target_mode=target_mode
+    )
+    replacement_blocks_hardware = (
+        is_hardware_target_mode(target_mode) and item_requires_real_perception
+    )
+    validated = bool(
+        candidate_validated
+        and localized
+        and trusted_modality is not None
+        and not stale
+        and not replacement_blocks_hardware
+    )
+    motion_target_ready = _motion_target_ready_for_mode(
+        source=item_source,
+        localized=localized,
+        validated=validated,
+        stale=stale,
+        producer_ready=raw.get("motion_target_ready"),
+        requires_real_perception_replacement=item_requires_real_perception,
+        target_mode=target_mode,
+    )
     record: dict[str, Any] = {
         "name": object_id,
         "object_id": object_id,
@@ -123,11 +259,14 @@ def normalize_detection(raw: dict[str, Any], *, source: str) -> dict[str, Any]:
         "localized": localized,
         "validated": validated,
         "motion_target_ready": motion_target_ready,
+        "requires_real_perception_replacement": item_requires_real_perception,
         "spatial_validation": _spatial_validation_record(
             source=item_source,
             localized=localized,
             validated=validated,
             motion_target_ready=motion_target_ready,
+            requires_real_perception_replacement=item_requires_real_perception,
+            target_mode=target_mode,
         ),
         "ambiguous": ambiguous,
         "stale": stale,
@@ -187,13 +326,24 @@ def default_perception_inventory() -> dict[str, Any]:
     }
 
 
-def normalize_inventory(payload: dict[str, Any]) -> dict[str, Any]:
+def normalize_inventory(
+    payload: dict[str, Any], *, target_mode: str | None = None
+) -> dict[str, Any]:
     source = str(payload.get("source") or payload.get("mode") or "ros_topic")
+    available = True if "available" not in payload else payload.get("available") is True
+    requires_real_perception_replacement = (
+        inventory_requires_real_perception_replacement(payload)
+    )
     raw_detections = payload.get("detections", [])
     if not isinstance(raw_detections, list):
         raw_detections = []
     detections = [
-        normalize_detection(item, source=source)
+        normalize_detection(
+            item,
+            source=source,
+            target_mode=target_mode,
+            requires_real_perception_replacement=requires_real_perception_replacement,
+        )
         for item in raw_detections
         if isinstance(item, dict)
     ]
@@ -212,10 +362,8 @@ def normalize_inventory(payload: dict[str, Any]) -> dict[str, Any]:
         "mode": str(payload.get("mode") or "semantic_inventory"),
         "source": source,
         "updated_at": str(payload.get("updated_at") or now),
-        "available": True,
-        "requires_real_perception_replacement": bool(
-            payload.get("requires_real_perception_replacement", False)
-        ),
+        "available": available,
+        "requires_real_perception_replacement": requires_real_perception_replacement,
         "detection_count": len(detections),
         "detections": detections,
         "summary": {
@@ -237,19 +385,99 @@ def normalize_inventory(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def hardware_inventory_motion_policy(
+    inventory: dict[str, Any], *, target_mode: str
+) -> tuple[int, str | None]:
+    """Recompute hardware readiness from objects, never from a claimed summary."""
+
+    if not is_hardware_target_mode(target_mode):
+        summary = inventory.get("summary")
+        if isinstance(summary, dict):
+            try:
+                return max(0, int(summary.get("motion_ready_count", 0))), None
+            except (TypeError, ValueError):
+                pass
+        return 0, None
+
+    if inventory.get("available") is not True:
+        return 0, HARDWARE_INVENTORY_UNAVAILABLE_REASON
+    if inventory_requires_real_perception_replacement(inventory):
+        return 0, HARDWARE_REPLACEMENT_BLOCK_REASON
+
+    raw_detections = inventory.get("detections")
+    detections = (
+        [item for item in raw_detections if isinstance(item, dict)]
+        if isinstance(raw_detections, list)
+        else []
+    )
+    default_source = str(inventory.get("source") or inventory.get("mode") or "")
+    ready_count = 0
+    blocked_sources: set[str] = set()
+    simulation_sources: set[str] = set()
+    for item in detections:
+        item_source = str(item.get("source") or default_source)
+        localized = bool(item.get("localized", False)) or _has_spatial_pose(item)
+        stale = bool(item.get("stale", False)) or (
+            item.get("observed_in_current_frame") is False
+        )
+        ready = _motion_target_ready_for_mode(
+            source=item_source,
+            localized=localized,
+            validated=item.get("validated") is True,
+            stale=stale,
+            producer_ready=item.get("motion_target_ready"),
+            requires_real_perception_replacement=bool(
+                item.get("requires_real_perception_replacement", False)
+            ),
+            target_mode=target_mode,
+        )
+        if ready:
+            ready_count += 1
+            continue
+        if not localized:
+            continue
+        normalized_source = _normalized_source(item_source)
+        if normalized_source in SIMULATION_ONLY_SPATIAL_SOURCES:
+            simulation_sources.add(normalized_source)
+        elif normalized_source not in REAL_SPATIAL_VALIDATION_SOURCES:
+            blocked_sources.add(normalized_source or "unknown")
+
+    if ready_count > 0:
+        return ready_count, None
+    if simulation_sources:
+        sources = ", ".join(sorted(simulation_sources))
+        return 0, (
+            f"La fuente espacial {sources} es solo de simulacion y no autoriza "
+            "movimiento en hardware; usa depth/TF calibrado o lidar."
+        )
+    if blocked_sources:
+        sources = ", ".join(sorted(blocked_sources))
+        return 0, (
+            f"La fuente espacial {sources} no es fiable para movimiento en "
+            "hardware; usa depth/TF calibrado o lidar."
+        )
+    return 0, None
+
+
 class PerceptionInventoryStore:
-    def __init__(self, max_events: int = 200) -> None:
+    def __init__(
+        self, max_events: int = 200, *, target_mode: str | None = None
+    ) -> None:
         self._lock = threading.RLock()
         self._inventory = default_perception_inventory()
         self._events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self._counter = 0
+        self._target_mode = target_mode
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return dict(self._inventory)
 
     def update(self, payload: dict[str, Any]) -> dict[str, Any]:
-        inventory = normalize_inventory(payload)
+        target_mode = self._target_mode
+        if target_mode is None:
+            target_mode = os.environ.get("TFG_TARGET_MODE", "")
+        inventory = normalize_inventory(payload, target_mode=target_mode)
         with self._lock:
             self._counter += 1
             event = {

@@ -15,6 +15,13 @@ from typing import Any
 from intent_parser import RuleIntentParser
 from intent_parser.speech_aid import interpret as speech_aid_interpret
 
+try:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import SchemaError
+except ImportError:  # Fail closed at validation time if the runtime is incomplete.
+    Draft202012Validator = None  # type: ignore[assignment,misc]
+    SchemaError = ValueError  # type: ignore[assignment,misc]
+
 
 VERSION = "2026.07.semantic-interpreter-candidate-v2"
 ROUTER = "semantic_interpreter_candidate"
@@ -268,6 +275,10 @@ READ_ONLY_ACTIONS = {"inspect", "take_snapshot", "report", "cancel", "none"}
 # TaskManager remain the only components allowed to authorize an action.
 SEMANTIC_CONTEXT_VERSION = "tfg.hri.semantic-context.v1"
 SEMANTIC_CONTEXT_MAX_OBJECTS = 12
+DEFAULT_CLOUD_MAX_REQUESTS_PER_UTTERANCE = 2
+DEFAULT_CLOUD_TOTAL_TIMEOUT_SECONDS = 5.0
+CLOUD_REQUEST_TIMEOUT_MIN_SECONDS = 2.0
+CLOUD_REQUEST_TIMEOUT_MAX_SECONDS = 3.0
 LOCAL_MODEL_CONFIDENCE_FLOOR = 0.8
 CONTEXT_ANCHORED_CONFIDENCE = 0.85
 CONTEXT_OBJECT_ACTIONS = frozenset(
@@ -492,6 +503,64 @@ class SemanticInterpretationResult:
     provider: dict[str, Any]
 
 
+class SemanticContextSnapshot(dict[str, Any]):
+    """Public bounded snapshot plus an in-process-only sanitized selection pool."""
+
+    def __init__(
+        self,
+        payload: dict[str, Any],
+        *,
+        selection_pool: list[dict[str, Any]],
+        max_objects: int,
+    ) -> None:
+        super().__init__(payload)
+        self.selection_pool = selection_pool
+        self.max_objects = max_objects
+
+
+@dataclass
+class CloudRequestBudget:
+    max_requests: int
+    total_timeout_seconds: float
+    started_at: float
+    requests_used: int = 0
+    exhausted_reason: str = ""
+
+    def reserve_timeout(self, per_request_timeout: float) -> float:
+        remaining_seconds = self.remaining_seconds()
+        if self.requests_used >= self.max_requests:
+            self.exhausted_reason = "max_requests"
+            raise CloudSemanticInterpreterError("cloud_budget_exhausted:max_requests")
+        if remaining_seconds <= 0:
+            self.exhausted_reason = "total_timeout"
+            raise CloudSemanticInterpreterError("cloud_budget_exhausted:total_timeout")
+        self.requests_used += 1
+        return max(0.001, min(float(per_request_timeout), remaining_seconds))
+
+    def remaining_seconds(self) -> float:
+        elapsed = max(0.0, time.monotonic() - self.started_at)
+        return max(0.0, self.total_timeout_seconds - elapsed)
+
+    def mark_depleted_after_failure(self) -> None:
+        if not self.exhausted_reason and self.requests_used >= self.max_requests:
+            self.exhausted_reason = "max_requests"
+        elif not self.exhausted_reason and self.remaining_seconds() <= 0:
+            self.exhausted_reason = "total_timeout"
+
+    def provenance(self) -> dict[str, Any]:
+        elapsed = max(0.0, time.monotonic() - self.started_at)
+        return {
+            "source": "semantic_interpreter_per_utterance",
+            "max_requests": self.max_requests,
+            "total_timeout_seconds": self.total_timeout_seconds,
+            "requests_used": self.requests_used,
+            "remaining_requests": max(0, self.max_requests - self.requests_used),
+            "elapsed_seconds": round(elapsed, 3),
+            "exhausted": bool(self.exhausted_reason),
+            "exhausted_reason": self.exhausted_reason or None,
+        }
+
+
 class SemanticInterpreter:
     """Text-to-semantic-candidate facade.
 
@@ -510,6 +579,10 @@ class SemanticInterpreter:
         gemini_models: tuple[str, ...] = (),
         gemini_endpoint: str = DEFAULT_GEMINI_ENDPOINT,
         cloud_min_interval_seconds: float = 12.0,
+        cloud_max_requests_per_utterance: int = (
+            DEFAULT_CLOUD_MAX_REQUESTS_PER_UTTERANCE
+        ),
+        cloud_total_timeout_seconds: float = DEFAULT_CLOUD_TOTAL_TIMEOUT_SECONDS,
         local_endpoint: str = "",
         local_model: str = DEFAULT_LOCAL_MODEL_NAME,
         local_format: str = DEFAULT_LOCAL_MODEL_FORMAT,
@@ -521,6 +594,12 @@ class SemanticInterpreter:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
         self.timeout_seconds = max(0.1, float(timeout_seconds or 3.0))
+        # Local inference may use a shorter prepared-runtime timeout, but an
+        # optional Gemini request is bounded to the pre-lab 2-3 second budget.
+        self.cloud_request_timeout_seconds = min(
+            CLOUD_REQUEST_TIMEOUT_MAX_SECONDS,
+            max(CLOUD_REQUEST_TIMEOUT_MIN_SECONDS, self.timeout_seconds),
+        )
         self.gemini_api_key = str(gemini_api_key or "").strip()
         self.gemini_models = normalize_gemini_models(gemini_model, gemini_models)
         self.gemini_model = self.gemini_models[0]
@@ -531,6 +610,12 @@ class SemanticInterpreter:
         )
         self.cloud_min_interval_seconds = max(
             0.0, float(cloud_min_interval_seconds or 0.0)
+        )
+        self.cloud_max_requests_per_utterance = max(
+            1, int(cloud_max_requests_per_utterance or 1)
+        )
+        self.cloud_total_timeout_seconds = max(
+            0.1, float(cloud_total_timeout_seconds or 0.1)
         )
         self.local_endpoint = str(local_endpoint or "").strip()
         self.local_model = str(local_model or DEFAULT_LOCAL_MODEL_NAME).strip()
@@ -552,6 +637,7 @@ class SemanticInterpreter:
         fallback: str | None = None,
         cloud_attempted: bool = False,
         local_attempted: bool = False,
+        cloud_budget: CloudRequestBudget | None = None,
     ) -> dict[str, Any]:
         backend = self.configured_backend
         cloud_ready = backend in CLOUD_BACKENDS and bool(self.gemini_api_key)
@@ -562,6 +648,20 @@ class SemanticInterpreter:
         backoff_remaining = float(backoff_status.get("max_remaining_seconds", 0.0))
         cooldown_status = self._cloud_cooldown_status()
         cooldown_remaining = float(cooldown_status.get("max_remaining_seconds", 0.0))
+        budget_status = (
+            cloud_budget.provenance()
+            if cloud_budget is not None
+            else {
+                "source": "semantic_interpreter_per_utterance",
+                "max_requests": self.cloud_max_requests_per_utterance,
+                "total_timeout_seconds": self.cloud_total_timeout_seconds,
+                "requests_used": 0,
+                "remaining_requests": self.cloud_max_requests_per_utterance,
+                "elapsed_seconds": 0.0,
+                "exhausted": False,
+                "exhausted_reason": None,
+            }
+        )
         resolved_active_backend = active_backend
         if resolved_active_backend is None:
             if backend == "rules":
@@ -639,6 +739,7 @@ class SemanticInterpreter:
                 "model": self.gemini_model,
                 "models": list(self.gemini_models),
                 "timeout_seconds": self.timeout_seconds,
+                "request_timeout_seconds": self.cloud_request_timeout_seconds,
                 "attempted": cloud_attempted,
                 "request_in_flight": self._cloud_request_lock.locked(),
                 "backoff_active": backoff_remaining > 0,
@@ -649,6 +750,7 @@ class SemanticInterpreter:
                 "cooldown_active": cooldown_remaining > 0,
                 "cooldown_remaining_seconds": round(cooldown_remaining, 1),
                 "cooldown_models": cooldown_status.get("models", {}),
+                "per_utterance_budget": budget_status,
             },
         }
 
@@ -668,11 +770,14 @@ class SemanticInterpreter:
             rules_candidate=candidate,
         )
         validation = validate_candidate_contract(candidate, schema or {})
-        if self.configured_backend == "rules":
+        if (
+            self.configured_backend == "rules"
+            or candidate.get("requested_action") in CRITICAL_ACTIONS
+        ):
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
-                provider=self.status(),
+                provider=self.status(active_backend="rules"),
             )
         if not force_optional_model and not should_attempt_cloud_for_candidate(
             candidate, validation
@@ -684,7 +789,11 @@ class SemanticInterpreter:
             )
 
         local_error = ""
+        local_was_attempted = False
+        local_fallback_candidate: dict[str, Any] | None = None
+        local_fallback_validation: dict[str, Any] | None = None
         if self._should_attempt_local_model():
+            local_was_attempted = True
             try:
                 local_candidate = self._local_model_candidate(
                     raw_text,
@@ -717,15 +826,23 @@ class SemanticInterpreter:
                         "local_candidate_schema_error:"
                         + ",".join(local_validation.get("errors") or [])
                     )
-                return SemanticInterpretationResult(
-                    candidate=local_candidate,
-                    validation=local_validation,
-                    provider=self.status(
-                        active_backend="local_model",
-                        fallback=None,
-                        local_attempted=True,
-                    ),
-                )
+                if (
+                    self.configured_backend in CLOUD_BACKENDS
+                    and should_attempt_cloud_after_local_candidate(local_candidate)
+                ):
+                    local_fallback_candidate = local_candidate
+                    local_fallback_validation = local_validation
+                    local_error = "local_candidate_needs_clarification"
+                else:
+                    return SemanticInterpretationResult(
+                        candidate=local_candidate,
+                        validation=local_validation,
+                        provider=self.status(
+                            active_backend="local_model",
+                            fallback=None,
+                            local_attempted=True,
+                        ),
+                    )
             except LocalSemanticInterpreterError as exc:
                 local_error = str(exc)
 
@@ -735,39 +852,36 @@ class SemanticInterpreter:
                 fallback = self.status().get("fallback") or (
                     "Local semantic model unavailable; using deterministic rules."
                 )
-            return SemanticInterpretationResult(
-                candidate=candidate,
-                validation=validation,
-                provider=self.status(
-                    active_backend="rules_fallback",
-                    fallback=fallback,
-                    local_attempted=bool(local_error),
-                ),
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=fallback,
+                local_attempted=local_was_attempted,
             )
         if self.configured_backend not in CLOUD_BACKENDS:
-            return SemanticInterpretationResult(
-                candidate=candidate,
-                validation=validation,
-                provider=self.status(
-                    active_backend="rules_fallback",
-                    fallback=(
-                        "Optional model backend unavailable; "
-                        "using deterministic rules."
-                    ),
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=(
+                    "Optional model backend unavailable; using deterministic rules."
                 ),
+                local_attempted=local_was_attempted,
             )
         if not self.gemini_api_key:
             fallback = "GEMINI_API_KEY not configured; using deterministic rules."
             if local_error:
                 fallback = f"{local_error}; {fallback}"
-            return SemanticInterpretationResult(
-                candidate=candidate,
-                validation=validation,
-                provider=self.status(
-                    active_backend="rules_fallback",
-                    fallback=fallback,
-                    local_attempted=bool(local_error),
-                ),
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=fallback,
+                local_attempted=local_was_attempted,
             )
         available_models = self._available_gemini_models()
         if not available_models:
@@ -786,32 +900,36 @@ class SemanticInterpreter:
             message = "Gemini temporarily unavailable"
             if cooldown_remaining > backoff_remaining:
                 message = "Gemini recovery cooldown active"
-            return SemanticInterpretationResult(
-                candidate=candidate,
-                validation=validation,
-                provider=self.status(
-                    active_backend="rules_fallback",
-                    fallback=(
-                        f"{message}; using deterministic rules for "
-                        f"{wait_seconds:.0f}s. reason={reason}"
-                    ),
-                    cloud_attempted=False,
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=(
+                    f"{message}; using deterministic rules for "
+                    f"{wait_seconds:.0f}s. reason={reason}"
                 ),
+                cloud_attempted=False,
+                local_attempted=local_was_attempted,
             )
         if not self._cloud_request_lock.acquire(blocking=False):
-            return SemanticInterpretationResult(
-                candidate=candidate,
-                validation=validation,
-                provider=self.status(
-                    active_backend="rules_fallback",
-                    fallback=(
-                        "Gemini recovery already in progress; using deterministic "
-                        "rules without consuming another request."
-                    ),
-                    cloud_attempted=False,
-                    local_attempted=bool(local_error),
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=(
+                    "Gemini recovery already in progress; using deterministic "
+                    "rules without consuming another request."
                 ),
+                cloud_attempted=False,
+                local_attempted=local_was_attempted,
             )
+        cloud_budget = CloudRequestBudget(
+            max_requests=self.cloud_max_requests_per_utterance,
+            total_timeout_seconds=self.cloud_total_timeout_seconds,
+            started_at=time.monotonic(),
+        )
         try:
             cloud_candidate = self._cloud_gemini_candidate(
                 raw_text,
@@ -820,6 +938,7 @@ class SemanticInterpreter:
                 rules_candidate=candidate,
                 semantic_context=context_snapshot,
                 models=available_models,
+                budget=cloud_budget,
             )
             cloud_validation = validate_candidate_contract(
                 cloud_candidate, schema or {}
@@ -845,22 +964,55 @@ class SemanticInterpreter:
                     active_backend="cloud_gemini",
                     fallback=None,
                     cloud_attempted=True,
-                    local_attempted=bool(local_error),
+                    local_attempted=local_was_attempted,
+                    cloud_budget=cloud_budget,
                 ),
             )
         except CloudSemanticInterpreterError as exc:
-            return SemanticInterpretationResult(
-                candidate=candidate,
-                validation=validation,
-                provider=self.status(
-                    active_backend="rules_fallback",
-                    fallback=str(exc),
-                    cloud_attempted=True,
-                    local_attempted=bool(local_error),
-                ),
+            cloud_budget.mark_depleted_after_failure()
+            return self._fallback_result(
+                rules_candidate=candidate,
+                rules_validation=validation,
+                local_candidate=local_fallback_candidate,
+                local_validation=local_fallback_validation,
+                fallback=str(exc),
+                cloud_attempted=cloud_budget.requests_used > 0,
+                local_attempted=local_was_attempted,
+                cloud_budget=cloud_budget,
             )
         finally:
             self._cloud_request_lock.release()
+
+    def _fallback_result(
+        self,
+        *,
+        rules_candidate: dict[str, Any],
+        rules_validation: dict[str, Any],
+        local_candidate: dict[str, Any] | None,
+        local_validation: dict[str, Any] | None,
+        fallback: str,
+        cloud_attempted: bool = False,
+        local_attempted: bool = False,
+        cloud_budget: CloudRequestBudget | None = None,
+    ) -> SemanticInterpretationResult:
+        use_local = local_candidate is not None and local_validation is not None
+        resolved_fallback = fallback
+        if use_local:
+            resolved_fallback = fallback.replace(
+                "using deterministic rules",
+                "retaining the non-actuating local clarification",
+            )
+        return SemanticInterpretationResult(
+            candidate=local_candidate if use_local else rules_candidate,
+            validation=local_validation if use_local else rules_validation,
+            provider=self.status(
+                active_backend="local_model" if use_local else "rules_fallback",
+                fallback=resolved_fallback,
+                cloud_attempted=cloud_attempted,
+                local_attempted=local_attempted,
+                cloud_budget=cloud_budget,
+            ),
+        )
 
     def _should_attempt_local_model(self) -> bool:
         if not is_loopback_http_endpoint(self.local_endpoint):
@@ -1093,6 +1245,7 @@ class SemanticInterpreter:
         rules_candidate: dict[str, Any],
         semantic_context: dict[str, Any] | None,
         models: tuple[str, ...],
+        budget: CloudRequestBudget,
     ) -> dict[str, Any]:
         prompt = build_cloud_semantic_prompt(
             raw_text,
@@ -1102,7 +1255,7 @@ class SemanticInterpreter:
         )
         gemini_schema = schema_for_gemini(schema)
         errors: list[str] = []
-        for model in models:
+        for model_index, model in enumerate(models):
             endpoint = self._gemini_endpoint_for_model(model)
             request_body = build_gemini_request_body(
                 endpoint,
@@ -1110,24 +1263,32 @@ class SemanticInterpreter:
                 prompt=prompt,
                 schema=gemini_schema,
             )
-            self._record_cloud_attempt(model)
             try:
                 return self._request_gemini_candidate(
                     endpoint,
                     request_body,
+                    model=model,
                     raw_text=raw_text,
                     language=language,
                     rules_candidate=rules_candidate,
                     semantic_context=semantic_context,
+                    budget=budget,
                 )
             except CloudSemanticInterpreterError as exc:
                 error_text = str(exc)
                 errors.append(f"{model}:{error_text}")
+                if error_text.startswith("cloud_budget_exhausted:"):
+                    break
                 self._record_cloud_backoff(model, error_text)
                 fallback_endpoint = gemini_generate_content_endpoint(model)
-                if normalize_endpoint(endpoint) != normalize_endpoint(
-                    fallback_endpoint
-                ):
+                has_next_model = model_index + 1 < len(models)
+                prefer_next_model = has_next_model and cloud_error_kind(error_text) in {
+                    "rate_limited",
+                    "unavailable",
+                }
+                if not prefer_next_model and normalize_endpoint(
+                    endpoint
+                ) != normalize_endpoint(fallback_endpoint):
                     fallback_body = build_gemini_generate_content_body(
                         prompt=prompt,
                         schema=gemini_schema,
@@ -1136,18 +1297,23 @@ class SemanticInterpreter:
                         return self._request_gemini_candidate(
                             fallback_endpoint,
                             fallback_body,
+                            model=model,
                             raw_text=raw_text,
                             language=language,
                             rules_candidate=rules_candidate,
                             semantic_context=semantic_context,
+                            budget=budget,
                         )
                     except CloudSemanticInterpreterError as fallback_exc:
                         fallback_error = str(fallback_exc)
                         errors.append(
                             f"{model}:generate_content_failed:{fallback_error}"
                         )
+                        if fallback_error.startswith("cloud_budget_exhausted:"):
+                            break
                         self._record_cloud_backoff(model, fallback_error)
 
+        budget.mark_depleted_after_failure()
         raise CloudSemanticInterpreterError("; ".join(errors))
 
     def _gemini_endpoint_for_model(self, model: str) -> str:
@@ -1162,11 +1328,15 @@ class SemanticInterpreter:
         endpoint: str,
         request_body: dict[str, Any],
         *,
+        model: str,
         raw_text: str,
         language: str,
         rules_candidate: dict[str, Any],
         semantic_context: dict[str, Any] | None,
+        budget: CloudRequestBudget,
     ) -> dict[str, Any]:
+        request_timeout = budget.reserve_timeout(self.cloud_request_timeout_seconds)
+        self._record_cloud_attempt(model)
         request = urllib.request.Request(
             endpoint,
             data=json.dumps(request_body).encode("utf-8"),
@@ -1177,21 +1347,14 @@ class SemanticInterpreter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(
-                request, timeout=self.timeout_seconds
-            ) as response:
+            with urllib.request.urlopen(request, timeout=request_timeout) as response:
                 response_body = response.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode("utf-8", errors="replace")
-            except OSError:
-                detail = ""
-            compact_detail = " ".join(detail.split())[:280]
-            message = f"cloud_request_failed:HTTP {exc.code}"
-            if compact_detail:
-                message = f"{message}:{compact_detail}"
-            raise CloudSemanticInterpreterError(message) from exc
+            # A remote error body is untrusted and can reflect credentials. Keep
+            # fallback provenance useful without returning provider content.
+            raise CloudSemanticInterpreterError(
+                f"cloud_request_failed:HTTP {exc.code}"
+            ) from exc
         except (OSError, urllib.error.URLError) as exc:
             raise CloudSemanticInterpreterError(f"cloud_request_failed:{exc}") from exc
         try:
@@ -1554,21 +1717,15 @@ def _semantic_action_from_affordance(value: Any) -> str | None:
 def _context_actions(
     detection: dict[str, Any], *, object_profile: dict[str, Any]
 ) -> list[str]:
-    raw_actions: list[Any] = []
-    for source in (
-        detection.get("affordances"),
-        object_profile.get("allowed_actions"),
-    ):
-        if isinstance(source, (list, tuple)):
-            raw_actions.extend(source)
+    raw_actions = object_profile.get("allowed_actions")
+    raw_actions = raw_actions if isinstance(raw_actions, (list, tuple)) else []
     actions = {
         semantic
         for value in raw_actions
         if (semantic := _semantic_action_from_affordance(value)) is not None
     }
-    object_class = _context_text(detection.get("object_class")).lower()
-    if bool(detection.get("motion_target_ready")) and object_class != "person":
-        actions.add("approach")
+    if not bool(detection.get("motion_target_ready")):
+        actions.difference_update(MOTION_ACTIONS)
     return sorted(actions)
 
 
@@ -1633,7 +1790,7 @@ def build_semantic_context_snapshot(
     limit = max(1, min(int(max_objects or SEMANTIC_CONTEXT_MAX_OBJECTS), 32))
     bounded_objects = included[:limit]
     phase = _context_text(runtime_payload.get("phase")).lower() or "unknown"
-    return {
+    payload = {
         "version": SEMANTIC_CONTEXT_VERSION,
         "mode": {
             "target_mode": _context_text(target_mode).upper() or "SIMULATION",
@@ -1656,25 +1813,29 @@ def build_semantic_context_snapshot(
         "inventory": {
             "available": bool(inventory_payload.get("available")),
             "validated_object_count": len(included),
+            "total_object_count": len(included),
+            "matched_object_count": len(included),
             "objects": bounded_objects,
             "truncated": len(included) > len(bounded_objects),
         },
     }
+    return SemanticContextSnapshot(
+        payload,
+        selection_pool=included,
+        max_objects=limit,
+    )
 
 
-def compact_semantic_context_snapshot(
-    value: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    """Sanitize context from any caller before it is embedded in a model prompt."""
+def _context_count(value: Any, *, fallback: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return fallback
+    return max(fallback, value)
 
-    if not isinstance(value, dict):
-        return None
-    inventory = value.get("inventory")
-    inventory = inventory if isinstance(inventory, dict) else {}
-    raw_objects = inventory.get("objects")
-    raw_objects = raw_objects if isinstance(raw_objects, list) else []
+
+def _sanitize_semantic_context_objects(raw_objects: Any) -> list[dict[str, Any]]:
+    source = raw_objects if isinstance(raw_objects, list) else []
     objects: list[dict[str, Any]] = []
-    for item in raw_objects:
+    for item in source:
         if not isinstance(item, dict):
             continue
         object_id = _context_text(item.get("object_id"))
@@ -1700,7 +1861,30 @@ def compact_semantic_context_snapshot(
             }
         )
     objects.sort(key=lambda item: str(item["object_id"]))
+    return objects
+
+
+def compact_semantic_context_snapshot(
+    value: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Sanitize context from any caller before it is embedded in a model prompt."""
+
+    if not isinstance(value, dict):
+        return None
+    inventory = value.get("inventory")
+    inventory = inventory if isinstance(inventory, dict) else {}
+    objects = _sanitize_semantic_context_objects(inventory.get("objects"))
     objects = objects[:SEMANTIC_CONTEXT_MAX_OBJECTS]
+    total_count = _context_count(
+        inventory.get("total_object_count"),
+        fallback=_context_count(
+            inventory.get("validated_object_count"), fallback=len(objects)
+        ),
+    )
+    matched_count = min(
+        total_count,
+        _context_count(inventory.get("matched_object_count"), fallback=len(objects)),
+    )
     mode = value.get("mode")
     mode = mode if isinstance(mode, dict) else {}
     runtime = value.get("runtime")
@@ -1757,9 +1941,12 @@ def compact_semantic_context_snapshot(
         },
         "inventory": {
             "available": bool(inventory.get("available")),
-            "validated_object_count": len(objects),
+            "validated_object_count": total_count,
+            "total_object_count": total_count,
+            "matched_object_count": matched_count,
             "objects": objects,
-            "truncated": bool(inventory.get("truncated")),
+            "truncated": bool(inventory.get("truncated"))
+            or matched_count > len(objects),
         },
     }
 
@@ -1779,24 +1966,45 @@ def select_relevant_semantic_context(
     context = compact_semantic_context_snapshot(value)
     if context is None:
         return None
+    inventory = value.get("inventory") if isinstance(value, dict) else {}
+    inventory = inventory if isinstance(inventory, dict) else {}
+    if isinstance(value, SemanticContextSnapshot):
+        object_pool = _sanitize_semantic_context_objects(value.selection_pool)
+        max_objects = value.max_objects
+    else:
+        object_pool = _sanitize_semantic_context_objects(inventory.get("objects"))
+        max_objects = SEMANTIC_CONTEXT_MAX_OBJECTS
+    total_count = _context_count(
+        inventory.get("total_object_count"),
+        fallback=_context_count(
+            inventory.get("validated_object_count"), fallback=len(object_pool)
+        ),
+    )
     rules_object = rules_candidate.get("object")
-    if not isinstance(rules_object, dict):
-        return context
+    rules_object = rules_object if isinstance(rules_object, dict) else {}
     object_class = _context_text(rules_object.get("class")).lower()
     color = _context_text(rules_object.get("color")).lower()
-    if not object_class and not color:
-        return context
-    objects = context["inventory"]["objects"]
-    relevant = [
-        item
-        for item in objects
-        if (not object_class or item["class"] == object_class)
-        and (not color or item.get("color") == color)
-    ]
+    relevant = (
+        [
+            item
+            for item in object_pool
+            if (not object_class or item["class"] == object_class)
+            and (not color or item.get("color") == color)
+        ]
+        if object_class or color
+        else object_pool
+    )
+    bounded_relevant = relevant[:max_objects]
     selected = copy.deepcopy(context)
-    selected["inventory"]["objects"] = relevant
-    selected["inventory"]["validated_object_count"] = len(relevant)
-    selected["inventory"]["truncated"] = False
+    selected["inventory"].update(
+        {
+            "validated_object_count": total_count,
+            "total_object_count": total_count,
+            "matched_object_count": len(relevant),
+            "objects": bounded_relevant,
+            "truncated": len(relevant) > len(bounded_relevant),
+        }
+    )
     return selected
 
 
@@ -2739,6 +2947,21 @@ def local_candidate_meets_confidence_floor(candidate: dict[str, Any]) -> bool:
     )
 
 
+def should_attempt_cloud_after_local_candidate(candidate: dict[str, Any]) -> bool:
+    if candidate.get("candidate_status") != "needs_clarification":
+        return False
+    requested_action = str(candidate.get("requested_action") or "none")
+    ambiguity = str(candidate.get("ambiguity") or "insufficient_context")
+    if requested_action == "none" or candidate.get("intent") == "unknown":
+        return ambiguity != "unsafe_request"
+    return ambiguity not in {
+        "action_unsupported",
+        "multiple_matches",
+        "insufficient_context",
+        "unsafe_request",
+    }
+
+
 def cloud_candidate_policy_errors(
     candidate: dict[str, Any],
     *,
@@ -3237,26 +3460,30 @@ def build_reparse_hint(
 def validate_candidate_contract(
     candidate: dict[str, Any], schema: dict[str, Any]
 ) -> dict[str, Any]:
-    required = set(schema.get("required") or [])
-    top_level = set(candidate)
-    missing = sorted(required - top_level)
-    unexpected = sorted(top_level - required) if required else []
     errors: list[str] = []
-    if missing:
-        errors.append(f"missing:{','.join(missing)}")
-    if unexpected:
-        errors.append(f"unexpected:{','.join(unexpected)}")
-    props = schema.get("properties") if isinstance(schema, dict) else {}
-    if isinstance(props, dict):
-        errors.extend(_check_const(candidate, props, "version"))
-        errors.extend(_check_const(candidate, props, "router"))
-        errors.extend(_check_enum(candidate, props, "source"))
-        errors.extend(_check_enum(candidate, props, "language"))
-        errors.extend(_check_enum(candidate, props, "intent"))
-        errors.extend(_check_enum(candidate, props, "requested_action"))
-        errors.extend(_check_enum(candidate, props, "risk_level"))
-        errors.extend(_check_enum(candidate, props, "ambiguity"))
-        errors.extend(_check_enum(candidate, props, "candidate_status"))
+    if schema:
+        if Draft202012Validator is None:
+            if candidate.get("source") != "deterministic_rules":
+                errors.append("schema_validator_unavailable")
+        else:
+            try:
+                Draft202012Validator.check_schema(schema)
+                validator = Draft202012Validator(schema)
+            except SchemaError as exc:
+                errors.append(f"invalid_schema:{exc.__class__.__name__}")
+            else:
+                schema_errors = sorted(
+                    validator.iter_errors(candidate),
+                    key=lambda error: (
+                        tuple(str(part) for part in error.absolute_path),
+                        str(error.validator),
+                    ),
+                )
+                for error in schema_errors:
+                    path = ".".join(str(part) for part in error.absolute_path) or "$"
+                    code = f"schema:{path}:{error.validator}"
+                    if code not in errors:
+                        errors.append(code)
     safety = candidate.get("safety")
     if safety != {
         "may_publish_ros": False,
@@ -3266,7 +3493,11 @@ def validate_candidate_contract(
     }:
         errors.append("invalid_safety_boundary")
     confidence = candidate.get("confidence")
-    if not isinstance(confidence, (int, float)) or not 0 <= float(confidence) <= 1:
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not 0 <= float(confidence) <= 1
+    ):
         errors.append("invalid_confidence")
     reparse_hint = candidate.get("reparse_hint")
     if not isinstance(reparse_hint, dict):
@@ -3294,21 +3525,3 @@ def validate_candidate_contract(
         "policy_status": "ok" if not errors else "blocked",
         "errors": errors,
     }
-
-
-def _check_const(
-    candidate: dict[str, Any], properties: dict[str, Any], field: str
-) -> list[str]:
-    expected = properties.get(field, {}).get("const")
-    if expected is not None and candidate.get(field) != expected:
-        return [f"{field}_const"]
-    return []
-
-
-def _check_enum(
-    candidate: dict[str, Any], properties: dict[str, Any], field: str
-) -> list[str]:
-    enum = properties.get(field, {}).get("enum")
-    if enum and candidate.get(field) not in enum:
-        return [f"{field}_enum"]
-    return []

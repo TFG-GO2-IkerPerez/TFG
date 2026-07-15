@@ -11,6 +11,13 @@ from perception_bridge.scan_gate import (
     scan_inputs_from_inventory,
 )
 
+from .perception_events import (
+    hardware_inventory_motion_policy,
+    is_hardware_target_mode,
+)
+
+MAX_INVENTORY_FUTURE_SKEW_S = 1.0
+
 
 def _parse_timestamp(value: object) -> datetime | None:
     text = str(value or "").strip()
@@ -39,7 +46,10 @@ def inventory_age_seconds(
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
-    return max(0.0, (current.astimezone(timezone.utc) - updated_at).total_seconds())
+    age_s = (current.astimezone(timezone.utc) - updated_at).total_seconds()
+    if age_s < -MAX_INVENTORY_FUTURE_SKEW_S:
+        return None
+    return max(0.0, age_s)
 
 
 def scan_gate_enabled(*, target_mode: str, scenario: str | None = None) -> bool:
@@ -49,7 +59,7 @@ def scan_gate_enabled(*, target_mode: str, scenario: str | None = None) -> bool:
     )
     if active_scenario == "lab_discovery":
         return True
-    if not mode.startswith("HARDWARE"):
+    if not is_hardware_target_mode(mode):
         return False
     explicit = os.environ.get("TFG_SCAN_FIRST_REQUIRED")
     if explicit is None:
@@ -75,9 +85,18 @@ def scan_gate_decision(
         return None
 
     mode = (target_mode or "").strip().upper()
-    hardware = mode.startswith("HARDWARE")
+    hardware = is_hardware_target_mode(mode)
     health_data = health if isinstance(health, dict) else {}
+    policy_reason: str | None = None
+    inventory_for_gate = data
     if hardware:
+        motion_ready_count, policy_reason = hardware_inventory_motion_policy(
+            data, target_mode=mode
+        )
+        raw_summary = data.get("summary")
+        summary = dict(raw_summary) if isinstance(raw_summary, dict) else {}
+        summary["motion_ready_count"] = motion_ready_count
+        inventory_for_gate = {**data, "summary": summary}
         perception_healthy = str(
             health_data.get("state") or ""
         ).lower() == "ready" and bool(health_data.get("motion_target_ready"))
@@ -93,7 +112,7 @@ def scan_gate_decision(
         max_age_s = 300.0
 
     inputs = scan_inputs_from_inventory(
-        data,
+        inventory_for_gate,
         inventory_age_s=inventory_age_seconds(data),
         scan_in_progress=scan_in_progress,
         must_rescan=must_rescan,
@@ -103,7 +122,20 @@ def scan_gate_decision(
         scan_coverage_complete=coverage,
         operator_accepted=accepted,
     )
-    return gate_action(action, inputs)
+    decision = gate_action(action, inputs)
+    if policy_reason is None:
+        return decision
+    reason = policy_reason
+    if decision.allowed:
+        reason = f"{decision.reason} Movimiento bloqueado: {policy_reason}"
+    return ScanGateDecision(
+        allowed=decision.allowed,
+        phase=decision.phase,
+        scan_ready=False,
+        reason=reason,
+        suggested_action=decision.suggested_action,
+        blocked_actions_hint=decision.blocked_actions_hint,
+    )
 
 
 def decision_payload(decision: ScanGateDecision | None) -> dict[str, Any]:
@@ -132,6 +164,7 @@ class ScanReviewStore:
         self._coverage_complete = False
         self._operator_accepted = False
         self._must_rescan = True
+        self._inventory_updated_at: str | None = None
         self._reason = "El barrido real aun no ha sido revisado."
 
     def snapshot(self) -> dict[str, Any]:
@@ -140,6 +173,7 @@ class ScanReviewStore:
                 "scan_coverage_complete": self._coverage_complete,
                 "operator_accepted": self._operator_accepted,
                 "must_rescan": self._must_rescan,
+                "inventory_updated_at": self._inventory_updated_at,
                 "reason": self._reason,
             }
 
@@ -148,14 +182,19 @@ class ScanReviewStore:
         *,
         scan_coverage_complete: bool,
         operator_accepted: bool,
+        inventory_updated_at: str,
         reason: str = "",
     ) -> dict[str, Any]:
+        inventory_revision = inventory_updated_at.strip()
+        if not inventory_revision:
+            raise ValueError("La revision debe identificar el inventario revisado.")
         with self._lock:
             self._coverage_complete = bool(scan_coverage_complete)
             self._operator_accepted = bool(operator_accepted)
             self._must_rescan = not (
                 self._coverage_complete and self._operator_accepted
             )
+            self._inventory_updated_at = inventory_revision
             self._reason = reason.strip() or (
                 "Barrido revisado y aceptado."
                 if not self._must_rescan
@@ -169,4 +208,24 @@ class ScanReviewStore:
             self._operator_accepted = False
             self._must_rescan = True
             self._reason = reason.strip() or "El entorno debe volver a reconocerse."
+            return self.snapshot()
+
+    def invalidate_if_inventory_changed(
+        self, inventory_updated_at: object
+    ) -> dict[str, Any]:
+        """Fail closed when the currently published inventory is not reviewed."""
+
+        inventory_revision = str(inventory_updated_at or "").strip()
+        with self._lock:
+            if (
+                self._inventory_updated_at is not None
+                and self._inventory_updated_at != inventory_revision
+            ):
+                self._coverage_complete = False
+                self._operator_accepted = False
+                self._must_rescan = True
+                self._reason = (
+                    "El inventario cambio despues de la revision; debe revisarse "
+                    "el nuevo barrido."
+                )
             return self.snapshot()

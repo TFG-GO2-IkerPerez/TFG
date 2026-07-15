@@ -70,10 +70,18 @@ let previewPayload = null;
 let dialoguePreviewPayload = null;
 let microphoneTranscriptionEnabled = true;
 const dialogueSessionId = `demo-${Date.now().toString(36)}`;
+let pendingHardwareConfirmation = null;
+let hardwareConfirmationExpiryTimer = null;
+const executeButtonLabel = executeButton.textContent;
+const clearButtonLabel = clearButton.textContent;
 let lastSpokenResponse = "";
 let assistantSpeechEnabled = localStorage.getItem("tfgAssistantSpeechEnabled") !== "false";
 let serverTtsStatus = null;
 let currentServerAudio = null;
+let speechGeneration = 0;
+let activeTtsAbortController = null;
+let recognitionGeneration = 0;
+let activeAsrAbortController = null;
 let presentationModeEnabled = localStorage.getItem("tfgPresentationMode") === "true";
 let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
 let runtimeActionInProgress = null;
@@ -200,7 +208,7 @@ async function parseJsonResponse(response) {
 function setBusy(nextBusy) {
   busy = nextBusy;
   recordButton.disabled = nextBusy || !microphoneTranscriptionEnabled;
-  abortButton.disabled = nextBusy;
+  abortButton.disabled = false;
   if (hardStopButton) {
     hardStopButton.disabled = false;
   }
@@ -311,17 +319,92 @@ function runtimeActionLabel(action) {
   return actionSpeechLabels[action] || formatToken(action || "accion");
 }
 
+function runtimeIdentity(value) {
+  const identity = String(value || "").trim();
+  return identity && identity !== "none" ? identity : "";
+}
+
+function runtimeEventIdentifiers(...sources) {
+  const read = (keys) => {
+    for (const source of sources) {
+      if (!source || typeof source !== "object") {
+        continue;
+      }
+      for (const key of keys) {
+        const identity = runtimeIdentity(source[key]);
+        if (identity) {
+          return identity;
+        }
+      }
+    }
+    return "";
+  };
+  return {
+    actionId: read(["action_id", "actionId"]),
+    commandId: read(["command_id", "commandId"]),
+  };
+}
+
+function buildRuntimeActionTracking(action, ...identitySources) {
+  const identifiers = runtimeEventIdentifiers(...identitySources);
+  return {
+    action,
+    actionId: identifiers.actionId,
+    commandId: identifiers.commandId,
+    label: runtimeActionLabel(action),
+    startedAt: Date.now(),
+    guardUntil: Date.now() + runtimeGuardMs(action),
+  };
+}
+
+function runtimeEventConflictsWithTrackedAction(state) {
+  if (!runtimeActionInProgress) {
+    return false;
+  }
+  const identifiers = runtimeEventIdentifiers(state);
+  return Boolean(
+    (identifiers.actionId
+      && runtimeActionInProgress.actionId
+      && identifiers.actionId !== runtimeActionInProgress.actionId)
+    || (identifiers.commandId
+      && runtimeActionInProgress.commandId
+      && identifiers.commandId !== runtimeActionInProgress.commandId)
+  );
+}
+
+function terminalEventMatchesTrackedAction(state) {
+  if (!runtimeActionInProgress) {
+    return false;
+  }
+  const identifiers = runtimeEventIdentifiers(state);
+  const eventHasIdentity = Boolean(identifiers.actionId || identifiers.commandId);
+  if (!eventHasIdentity) {
+    // Legacy action_state payloads had no IDs, so retain their phase-only behavior.
+    return true;
+  }
+  if (runtimeEventConflictsWithTrackedAction(state)) {
+    return false;
+  }
+  const eventAction = String(state.action || "");
+  return !(
+    eventAction
+    && eventAction !== "none"
+    && runtimeActionInProgress.action
+    && eventAction !== runtimeActionInProgress.action
+  );
+}
+
 function beginRuntimeAction(payload) {
   const action = payload.command?.action || "";
   if (!payload.outcome?.executed || !actionNeedsRuntimeCompletion(action)) {
     return;
   }
-  runtimeActionInProgress = {
+  runtimeActionInProgress = buildRuntimeActionTracking(
     action,
-    label: runtimeActionLabel(action),
-    startedAt: Date.now(),
-    guardUntil: Date.now() + runtimeGuardMs(action),
-  };
+    payload,
+    payload.command,
+    payload.runtime_feedback
+  );
   setBusy(false);
 }
 
@@ -609,16 +692,18 @@ function handleRuntimeStateEvent(state) {
   const action = String(state.action || "");
   if (BUSY_RUNTIME_PHASES.has(phase)) {
     const label = runtimeActionLabel(action);
-    if (!runtimeActionInProgress || runtimeActionInProgress.action !== action) {
-      runtimeActionInProgress = {
-        action,
-        label,
-        startedAt: Date.now(),
-        guardUntil: Date.now() + runtimeGuardMs(action),
-      };
+    if (
+      !runtimeActionInProgress
+      || runtimeActionInProgress.action !== action
+      || runtimeEventConflictsWithTrackedAction(state)
+    ) {
+      runtimeActionInProgress = buildRuntimeActionTracking(action, state);
       liveActionStartedAt = Date.now();
     } else {
       runtimeActionInProgress.guardUntil = Date.now() + runtimeGuardMs(action);
+      const identifiers = runtimeEventIdentifiers(state);
+      runtimeActionInProgress.actionId ||= identifiers.actionId;
+      runtimeActionInProgress.commandId ||= identifiers.commandId;
     }
     setOperationalState("executing", `Estado ROS real: ${label} en fase ${formatToken(phase)}.`);
     updateLiveActionCard(state, phase, label);
@@ -627,11 +712,10 @@ function handleRuntimeStateEvent(state) {
   if (!TERMINAL_RUNTIME_PHASES.has(phase)) {
     return;
   }
-  if (!runtimeActionInProgress && phase === "idle") {
+  if (!terminalEventMatchesTrackedAction(state)) {
     return;
   }
   const label = runtimeActionInProgress?.label || runtimeActionLabel(action);
-  const wasTracking = Boolean(runtimeActionInProgress);
   runtimeActionInProgress = null;
   setBusy(false);
   const buildMessage = runtimePhaseMessages[phase]
@@ -641,7 +725,7 @@ function handleRuntimeStateEvent(state) {
   setOperationalState(phase === "emergency_stopped" ? "emergency" : "ready", message);
   updateLiveActionCard(state, phase, label, { terminal: true });
   refreshServerQueue().catch(() => {});
-  if (wasTracking && ["completed", "failed", "blocked"].includes(phase)) {
+  if (["completed", "failed", "blocked"].includes(phase)) {
     speakAssistantResponse(message).catch(() => {});
   }
   restorePendingCandidateIfAny();
@@ -815,10 +899,37 @@ function stopCurrentAudio() {
   setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
 }
 
+function microphoneIsRecording() {
+  return mediaRecorder?.state === "recording";
+}
+
+function recognitionIsActive() {
+  return Boolean(activeAsrAbortController);
+}
+
+function cancelPendingRecognition() {
+  recognitionGeneration += 1;
+  activeAsrAbortController?.abort();
+  activeAsrAbortController = null;
+  return recognitionGeneration;
+}
+
+function cancelPendingAssistantSpeech() {
+  speechGeneration += 1;
+  activeTtsAbortController?.abort();
+  activeTtsAbortController = null;
+  stopCurrentAudio();
+  return speechGeneration;
+}
+
+function canStartAssistantSpeech(generation) {
+  return generation === speechGeneration && !microphoneIsRecording() && !recognitionIsActive();
+}
 
 async function speakAssistantResponse(text, options = {}) {
   const clean = String(text || "").trim();
   const force = Boolean(options.force);
+  const generation = cancelPendingAssistantSpeech();
   lastSpokenResponse = clean || lastSpokenResponse;
   if (!clean) {
     updateSpeechStatus("Sin respuesta para reproducir.");
@@ -828,39 +939,73 @@ async function speakAssistantResponse(text, options = {}) {
     updateSpeechStatus("Voz del asistente desactivada.");
     return;
   }
+  if (!canStartAssistantSpeech(generation)) {
+    updateSpeechStatus("Voz del asistente omitida mientras el microfono esta activo.");
+    return;
+  }
   if (!serverTtsStatus) {
     await refreshTtsStatus();
   }
+  if (!canStartAssistantSpeech(generation)) {
+    return;
+  }
   if (serverTtsStatus?.backend === "piper" && serverTtsStatus.available) {
+    const controller = new AbortController();
+    activeTtsAbortController = controller;
     try {
       updateSpeechStatus("Sintetizando con Piper local...");
       const response = await fetch("/api/tts/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: clean }),
+        signal: controller.signal,
       });
       const payload = await parseJsonResponse(response);
-      if (payload.audio_url) {
-        stopCurrentAudio();
-        currentServerAudio = new Audio(payload.audio_url);
-        currentServerAudio.onplay = () => {
+      if (payload.audio_url && canStartAssistantSpeech(generation)) {
+        const audio = new Audio(payload.audio_url);
+        currentServerAudio = audio;
+        audio.onplay = () => {
+          if (currentServerAudio !== audio) {
+            audio.pause();
+            return;
+          }
           updateSpeechStatus("Hablando con Piper local...");
           setDuplexState("speaking");
         };
-        currentServerAudio.onended = () => {
+        audio.onended = () => {
+          if (currentServerAudio !== audio) {
+            return;
+          }
+          currentServerAudio = null;
           updateSpeechStatus("Respuesta Piper finalizada.");
           setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
         };
-        currentServerAudio.onerror = () => {
+        audio.onerror = () => {
+          if (currentServerAudio !== audio) {
+            return;
+          }
+          currentServerAudio = null;
           updateSpeechStatus("Fallo reproduciendo Piper. No se activa voz del navegador.");
           setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
         };
-        await currentServerAudio.play();
-        return;
+        if (canStartAssistantSpeech(generation)) {
+          await audio.play();
+          return;
+        }
+        if (currentServerAudio === audio) {
+          currentServerAudio = null;
+        }
       }
     } catch (error) {
+      if (error?.name === "AbortError" || !canStartAssistantSpeech(generation)) {
+        return;
+      }
       updateSpeechStatus(`Piper no disponible: ${error.message}. Voz automatica omitida.`);
       return;
+    } finally {
+      if (activeTtsAbortController === controller) {
+        activeTtsAbortController = null;
+      }
     }
   }
   updateSpeechStatus("Piper local no disponible. No se usa voz del navegador automaticamente.");
@@ -872,8 +1017,8 @@ function initializeSpeechControls() {
     assistantSpeechToggle.addEventListener("change", () => {
       assistantSpeechEnabled = assistantSpeechToggle.checked;
       localStorage.setItem("tfgAssistantSpeechEnabled", String(assistantSpeechEnabled));
-      if (!assistantSpeechEnabled && speechSynthesisAvailable()) {
-        stopCurrentAudio();
+      if (!assistantSpeechEnabled) {
+        cancelPendingAssistantSpeech();
       }
       updateSpeechStatus(
         assistantSpeechEnabled ? "Voz del asistente activada." : "Voz del asistente desactivada."
@@ -1555,6 +1700,94 @@ function updateOutcomeBadge(kind, label) {
   outcomeBadge.dataset.tone = kind;
 }
 
+function hardwareConfirmationFromPayload(payload) {
+  const confirmation = payload?.hardware_confirmation;
+  return confirmation && typeof confirmation === "object" ? confirmation : null;
+}
+
+function resetHardwareConfirmation(message = "", options = {}) {
+  if (hardwareConfirmationExpiryTimer) {
+    window.clearTimeout(hardwareConfirmationExpiryTimer);
+    hardwareConfirmationExpiryTimer = null;
+  }
+  pendingHardwareConfirmation = null;
+  executeButton.textContent = executeButtonLabel;
+  clearButton.textContent = clearButtonLabel;
+  if (options.disableExecute) {
+    executeButton.disabled = true;
+  }
+  if (message) {
+    recordingStatus.textContent = message;
+  }
+}
+
+function activeHardwareConfirmation(commandText) {
+  if (!pendingHardwareConfirmation) {
+    return null;
+  }
+  if (
+    pendingHardwareConfirmation.sessionId !== dialogueSessionId
+    || pendingHardwareConfirmation.commandText !== commandText
+  ) {
+    resetHardwareConfirmation();
+    return null;
+  }
+  return pendingHardwareConfirmation;
+}
+
+function renderHardwareConfirmation(confirmation, commandText) {
+  if (!confirmation) {
+    return false;
+  }
+  const challengeId = String(confirmation.challenge_id || "").trim();
+  const browserRequestToken = String(confirmation.browser_request_token || "").trim();
+  const status = String(confirmation.status || "pending").toLowerCase();
+  const expiresInSeconds = Number(confirmation.expires_in_seconds);
+  const confirmationCount = Math.max(0, Number(confirmation.confirmation_count) || 0);
+  const requiredConfirmations = Math.max(1, Number(confirmation.required_confirmations) || 1);
+  const remainingConfirmations = Math.max(0, Number(confirmation.remaining_confirmations) || 0);
+  if (!challengeId || !browserRequestToken || confirmation.authorized || ["expired", "canceled", "invalidated", "consumed"].includes(status)) {
+    const message = status === "expired"
+      ? "La confirmacion de hardware ha caducado. Previsualiza la orden de nuevo."
+      : "La confirmacion de hardware ya no esta disponible. Previsualiza la orden de nuevo.";
+    resetHardwareConfirmation(message, { disableExecute: true });
+    executionStatus.textContent = message;
+    return false;
+  }
+
+  pendingHardwareConfirmation = {
+    challengeId,
+    browserRequestToken,
+    commandText,
+    sessionId: dialogueSessionId,
+  };
+  if (hardwareConfirmationExpiryTimer) {
+    window.clearTimeout(hardwareConfirmationExpiryTimer);
+  }
+  if (Number.isFinite(expiresInSeconds) && expiresInSeconds > 0) {
+    hardwareConfirmationExpiryTimer = window.setTimeout(() => {
+      const message = "La confirmacion de hardware ha caducado. No se ha enviado ninguna orden.";
+      resetHardwareConfirmation(message, { disableExecute: true });
+      executionStatus.textContent = message;
+    }, Math.max(100, Math.ceil(expiresInSeconds * 1000)));
+  }
+
+  const nextStep = Math.min(requiredConfirmations, confirmationCount + 1);
+  const expiry = Number.isFinite(expiresInSeconds) && expiresInSeconds > 0
+    ? ` Caduca en ${Math.ceil(expiresInSeconds)} s.`
+    : "";
+  const message = `Hardware: paso ${confirmationCount} de ${requiredConfirmations} registrado; quedan ${remainingConfirmations}. Pulsa Confirmar paso ${nextStep} de ${requiredConfirmations}.${expiry}`;
+  executeButton.textContent = `Confirmar paso ${nextStep} de ${requiredConfirmations}`;
+  clearButton.textContent = "Cancelar confirmacion";
+  executeButton.disabled = false;
+  updateOutcomeBadge("confirm", "hardware");
+  setOperationalState("awaiting_confirmation", "La orden sigue retenida hasta una nueva confirmacion manual.");
+  executionStatus.textContent = "Orden retenida: confirma el paso indicado manualmente.";
+  recordingStatus.textContent = message;
+  payloadValue.textContent = `${message}\nOrden retenida: ${commandText}`;
+  return true;
+}
+
 function summarizeSafety(payload) {
   const safety = payload.safety || payload.outcome?.safety;
   if (safety?.reason) {
@@ -1759,6 +1992,10 @@ function maybeHandleShortReply(clean) {
   const confirmWords = /^(si|vale|dale|ok|okey|confirmo|confirmar|adelante|hazlo)$/;
   const cancelWords = /^(no|cancela|cancelar|dejalo|olvidalo|nada)$/;
   if (confirmWords.test(normalized)) {
+    if (pendingHardwareConfirmation) {
+      recordingStatus.textContent = "La confirmacion de hardware requiere pulsar el boton del paso indicado.";
+      return true;
+    }
     const ready = Boolean(
       dialoguePreviewPayload?.execution_ready
       && dialoguePreviewPayload?.candidate_command_text
@@ -1772,8 +2009,9 @@ function maybeHandleShortReply(clean) {
     }
     return true;
   }
-  if (cancelWords.test(normalized)) {
+  if (cancelWords.test(normalized) && !runtimeActionInProgress) {
     pendingCandidateText = "";
+    resetHardwareConfirmation();
     discardCandidate();
     recordingStatus.textContent = "Orden descartada. Puedes pedirme otra cosa cuando quieras.";
     return true;
@@ -1799,6 +2037,9 @@ async function previewText(text) {
   let clean = text.trim();
   if (!clean || busy) {
     return;
+  }
+  if (pendingHardwareConfirmation && clean !== pendingHardwareConfirmation.commandText) {
+    resetHardwareConfirmation();
   }
   if (maybeHandleShortReply(clean)) {
     return;
@@ -1845,6 +2086,10 @@ async function previewAudio(blob) {
   if (busy) {
     return;
   }
+  const generation = cancelPendingRecognition();
+  cancelPendingAssistantSpeech();
+  const controller = new AbortController();
+  activeAsrAbortController = controller;
   const formData = new FormData();
   const extension = extensionForMimeType(blob.type || "audio/webm");
   formData.append("audio", blob, `voice-command.${extension}`);
@@ -1857,8 +2102,12 @@ async function previewAudio(blob) {
     const response = await fetch("/api/audio-preview", {
       method: "POST",
       body: formData,
+      signal: controller.signal,
     });
     const payload = await parseJsonResponse(response);
+    if (generation !== recognitionGeneration) {
+      return;
+    }
     const transcript = payload.transcription?.transcript || "";
     if (maybeHandleShortReply(transcript)) {
       return;
@@ -1876,11 +2125,19 @@ async function previewAudio(blob) {
     await refreshActivity();
     recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
   } catch (error) {
+    if (error?.name === "AbortError" || generation !== recognitionGeneration) {
+      return;
+    }
     recordingStatus.textContent = `Error audio: ${error.message}`;
     updateOutcomeBadge("blocked", "error audio");
     setOperationalState("blocked", `No se pudo procesar el audio: ${error.message}`);
   } finally {
-    setBusy(false);
+    if (activeAsrAbortController === controller) {
+      activeAsrAbortController = null;
+    }
+    if (generation === recognitionGeneration) {
+      setBusy(false);
+    }
   }
 }
 
@@ -1889,6 +2146,7 @@ async function executePreview() {
     return;
   }
   const candidateCommandText = dialoguePreviewPayload.candidate_command_text;
+  const hardwareConfirmation = activeHardwareConfirmation(candidateCommandText);
   setBusy(true);
   setOperationalState("executing");
   executionStatus.textContent = "Confirmando candidato HRI y enviando orden acotada a ROS...";
@@ -1896,19 +2154,35 @@ async function executePreview() {
     await animatePipeline("runtime");
     const response = await fetch("/api/dialogue-execute", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(hardwareConfirmation
+          ? { "X-TFG-Hardware-Token": hardwareConfirmation.browserRequestToken }
+          : {}),
+      },
       body: JSON.stringify({
         session_id: dialogueSessionId,
         expected_command_text: candidateCommandText,
         explicit_confirm: true,
         source: "demo_dialogue_confirmed",
+        ...(hardwareConfirmation
+          ? {
+            hardware_challenge_id: hardwareConfirmation.challengeId,
+            hardware_confirm: true,
+          }
+          : {}),
       }),
     });
     const payload = await parseJsonResponse(response);
+    const executionPayload = payload.execution || payload;
+    if (renderHardwareConfirmation(hardwareConfirmationFromPayload(payload) || hardwareConfirmationFromPayload(executionPayload), candidateCommandText)) {
+      return;
+    }
+    resetHardwareConfirmation();
     lastExecutedCommandText = candidateCommandText;
     refreshServerQueue().catch(() => {});
-    updateExecution(payload.execution || payload);
-    updateDialogueAfterExecution(payload.execution || payload);
+    updateExecution(executionPayload);
+    updateDialogueAfterExecution(executionPayload);
     await speakAssistantResponse(lastSpokenResponse);
     payloadValue.textContent = JSON.stringify(payload, null, 2);
     dialoguePreviewPayload = null;
@@ -1935,8 +2209,14 @@ async function executePreview() {
 }
 
 async function executeImmediateCommand(text) {
-  if (busy) {
+  const priorityStop = /(?:para|stop|aborta|cancela)/i.test(text);
+  if (busy && !priorityStop) {
     return;
+  }
+  if (priorityStop) {
+    resetHardwareConfirmation();
+    cancelPendingRecognition();
+    cancelPendingAssistantSpeech();
   }
   if (blockIfRuntimeActionInProgress(text, "orden prioritaria")) {
     return;
@@ -1977,7 +2257,9 @@ async function executeImmediateCommand(text) {
 }
 
 async function executeHardStop() {
-  stopCurrentAudio();
+  resetHardwareConfirmation();
+  cancelPendingRecognition();
+  cancelPendingAssistantSpeech();
   pendingCandidateText = "";
   pushCommandTimeline("PARADA EXTREMA", "emergencia", "Stop directo enviado al runtime.");
   executionStatus.textContent = "PARADA EXTREMA: enviando stop directo sin navegar a zona segura...";
@@ -2166,10 +2448,9 @@ async function startRecording() {
     return;
   }
   try {
-    if (currentServerAudio) {
-      stopCurrentAudio();
-      updateSpeechStatus("Voz del asistente cortada para escucharte (half-duplex).");
-    }
+    cancelPendingRecognition();
+    cancelPendingAssistantSpeech();
+    updateSpeechStatus("Voz del asistente cortada para escucharte (half-duplex).");
     const recorder = await ensureRecorder();
     if (recorder.state === "inactive") {
       audioChunks = [];
@@ -2196,6 +2477,7 @@ function stopRecording() {
 function discardCandidate() {
   // Descarta SOLO el candidato previsualizado. Nunca toca el guard de
   // accion ROS: cancelar una previsualizacion no cancela una navegacion.
+  resetHardwareConfirmation();
   previewPayload = null;
   dialoguePreviewPayload = null;
   transcriptValue.textContent = "Sin entrada.";
@@ -2237,6 +2519,12 @@ function clearPreview() {
 textForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   await previewText(textField.value);
+});
+
+textField.addEventListener("input", () => {
+  if (pendingHardwareConfirmation && textField.value.trim() !== pendingHardwareConfirmation.commandText) {
+    resetHardwareConfirmation();
+  }
 });
 
 executeButton.addEventListener("click", executePreview);

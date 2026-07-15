@@ -50,6 +50,12 @@ class CommandTarget(str, Enum):
 
 
 class HighLevelCommand(BaseModel):
+    # Correlacion interna extremo a extremo. Se excluye del contrato semantico
+    # publico para que ningun modelo pueda elegir o falsificar el identificador.
+    command_id: str | None = Field(default=None, exclude=True, max_length=128)
+    # Comprobante interno emitido por el gateway tras dos peticiones humanas
+    # separadas. No pertenece al contrato semantico ni puede elegirlo un modelo.
+    operator_authorization: dict[str, Any] | None = Field(default=None, exclude=True)
     raw_text: str
     normalized_text: str
     action: CommandAction = CommandAction.UNKNOWN

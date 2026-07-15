@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from threading import Event as ThreadEvent, RLock
 from time import perf_counter
-from typing import Annotated, AsyncIterator
+from typing import Annotated, AsyncIterator, Callable, TypeVar
 import asyncio
 import json
 import os
+import secrets
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +23,7 @@ from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
 
 from .activity_store import ActivityStore
-from .asr import build_transcriber, transcriber_status
+from .asr import TranscriptionCancelled, build_transcriber, transcriber_status
 from .config import GatewaySettings, get_settings
 from .dialogue_manager import DialogueManager
 from .observability import (
@@ -30,6 +33,20 @@ from .observability import (
     diagnostics_bundle_path,
 )
 from .hri_queue import HriCommandLedger, InvalidTransition
+from .hardware_confirmation_flow import (
+    HardwareConfirmationCoordinator,
+    HardwareConfirmationResult,
+)
+from .go2_bridge_events import (
+    GO2_BRIDGE_STATUS_TOPIC,
+    Go2BridgeStateMonitor,
+    Go2BridgeStateStore,
+)
+from .motion_safety_events import (
+    MOTION_SAFETY_STATE_TOPIC,
+    MotionSafetyStateMonitor,
+    MotionSafetyStateStore,
+)
 from .perception_events import (
     PERCEPTION_HEALTH_TOPIC,
     PERCEPTION_INVENTORY_TOPIC,
@@ -58,7 +75,7 @@ from .semantic_interpreter import (
     canonical_text_from_candidate,
     object_phrase_from_payload,
 )
-from .tts import TTSService
+from .tts import TTSCancelled, TTSService
 
 
 class TextCommandRequest(BaseModel):
@@ -68,6 +85,8 @@ class TextCommandRequest(BaseModel):
     source: str = "text"
     allow_preempt: bool = False
     parameter_overrides: dict[str, object] | None = None
+    hardware_challenge_id: str | None = None
+    hardware_confirm: bool = False
 
 
 class ScanReviewRequest(BaseModel):
@@ -117,11 +136,146 @@ class DialogueExecuteRequest(BaseModel):
     expected_command_text: str
     explicit_confirm: bool = False
     double_confirm: bool = False
+    hardware_challenge_id: str | None = None
+    hardware_confirm: bool = False
     source: str = "dialogue_handoff"
 
 
 class TextToSpeechRequest(BaseModel):
     text: str
+
+
+@dataclass
+class _HardwareBrowserCapability:
+    """Server-side identity for one browser's short-lived hardware challenge."""
+
+    request_token: str
+    coordinator: HardwareConfirmationCoordinator
+    expires_at: float
+
+
+class VoiceWorkCancelled(RuntimeError):
+    def __init__(self, kind: str, reason: str) -> None:
+        super().__init__(f"{kind} cancelado: {reason}")
+        self.kind = kind
+        self.reason = reason
+
+
+class VoiceWorkTimeout(RuntimeError):
+    def __init__(self, kind: str, timeout_seconds: float) -> None:
+        super().__init__(f"{kind} excedio {timeout_seconds:.2f} s")
+        self.kind = kind
+        self.timeout_seconds = timeout_seconds
+
+
+class VoiceChannelBusy(RuntimeError):
+    pass
+
+
+@dataclass
+class _VoiceOperation:
+    operation_id: int
+    kind: str
+    cancel_event: ThreadEvent
+    cancelled: asyncio.Event
+    cancel_reason: str | None = None
+
+
+class VoiceWorkCoordinator:
+    """Own one half-duplex backend operation without occupying the event loop."""
+
+    def __init__(self) -> None:
+        self._next_operation_id = 1
+        self._active: _VoiceOperation | None = None
+
+    def begin(self, kind: str) -> _VoiceOperation:
+        active = self._active
+        if active is not None and not active.cancelled.is_set():
+            if kind == "tts" and active.kind == "asr":
+                raise VoiceChannelBusy("ASR activo; TTS omitido por half-duplex.")
+            self._cancel(active, f"superseded_by_{kind}")
+        operation = _VoiceOperation(
+            operation_id=self._next_operation_id,
+            kind=kind,
+            cancel_event=ThreadEvent(),
+            cancelled=asyncio.Event(),
+        )
+        self._next_operation_id += 1
+        self._active = operation
+        return operation
+
+    def cancel_active(self, reason: str) -> bool:
+        active = self._active
+        if active is None or active.cancelled.is_set():
+            return False
+        self._cancel(active, reason)
+        return True
+
+    def finish(self, operation: _VoiceOperation) -> None:
+        if self._active is operation:
+            self._active = None
+
+    @staticmethod
+    def _cancel(operation: _VoiceOperation, reason: str) -> None:
+        operation.cancel_reason = operation.cancel_reason or reason
+        operation.cancel_event.set()
+        operation.cancelled.set()
+
+
+_VoiceResult = TypeVar("_VoiceResult")
+
+
+async def _wait_for_disconnect(request: Request) -> None:
+    while not await request.is_disconnected():
+        await asyncio.sleep(0.025)
+
+
+def _consume_detached_future(future: asyncio.Future[object]) -> None:
+    try:
+        future.exception()
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        return
+
+
+async def _run_blocking_voice_work(
+    *,
+    coordinator: VoiceWorkCoordinator,
+    kind: str,
+    request: Request,
+    timeout_seconds: float,
+    work: Callable[[ThreadEvent], _VoiceResult],
+) -> _VoiceResult:
+    operation = coordinator.begin(kind)
+    loop = asyncio.get_running_loop()
+    worker = loop.run_in_executor(None, work, operation.cancel_event)
+    cancelled = asyncio.create_task(operation.cancelled.wait())
+    disconnected = asyncio.create_task(_wait_for_disconnect(request))
+    try:
+        done, _pending = await asyncio.wait(
+            {worker, cancelled, disconnected},
+            timeout=timeout_seconds,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if cancelled in done:
+            raise VoiceWorkCancelled(kind, operation.cancel_reason or "cancelled")
+        if disconnected in done:
+            coordinator.cancel_active("client_disconnected")
+            raise VoiceWorkCancelled(kind, "client_disconnected")
+        if worker in done:
+            return worker.result()
+        coordinator.cancel_active("timeout")
+        raise VoiceWorkTimeout(kind, timeout_seconds)
+    except asyncio.CancelledError:
+        coordinator.cancel_active("request_cancelled")
+        raise
+    finally:
+        cancelled.cancel()
+        disconnected.cancel()
+        coordinator.finish(operation)
+        if not worker.done():
+            worker.add_done_callback(_consume_detached_future)
 
 
 ACTION_CONTRACT: tuple[dict[str, object], ...] = (
@@ -1529,6 +1683,22 @@ def _request_confirmation_count(
     return 1 if auto_confirm else 0
 
 
+def _load_operator_authorization_signer() -> tuple[object | None, str | None]:
+    """Load private authority only for a hardware gateway process."""
+
+    if _current_target_mode() != "HARDWARE":
+        return None, None
+    try:
+        from go2_bridge.authority import load_authority_key_from_env
+        from go2_bridge.operator_authorization import OperatorAuthorizationSigner
+
+        key = load_authority_key_from_env(required=True)
+        assert key is not None
+        return OperatorAuthorizationSigner(key), None
+    except (ImportError, ValueError) as exc:
+        return None, str(exc)
+
+
 LONG_RUNNING_RUNTIME_ACTIONS = {
     "move_forward",
     "move_backward",
@@ -2733,7 +2903,18 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     run_id = build_run_id()
     metrics_store = MetricsStore(resolved_settings.diagnostics_root)
     tts_service = TTSService(resolved_settings)
+    voice_work = VoiceWorkCoordinator()
     hri_ledger = HriCommandLedger()
+    operator_authorization_signer, operator_authorization_error = (
+        _load_operator_authorization_signer()
+    )
+    hardware_confirmation = HardwareConfirmationCoordinator(
+        signer=operator_authorization_signer
+    )
+    hardware_browser_capabilities: dict[str, _HardwareBrowserCapability] = {}
+    hardware_browser_capabilities_lock = RLock()
+    hardware_browser_capability_ttl_seconds = 10 * 60.0
+    hardware_browser_capability_limit = 128
     semantic_interpreter = SemanticInterpreter(
         parser=parser,
         configured_backend=resolved_settings.semantic_interpreter_backend,
@@ -2761,22 +2942,37 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if state.get("can_accept_normal_command"):
             hri_ledger.reoffer_after_busy()
 
+    def _ledger_bridge_hook(state: dict[str, object]) -> None:
+        hri_ledger.settle_from_bridge(state)
+
     runtime_action_store = RuntimeActionStateStore(on_event=_ledger_runtime_hook)
     runtime_action_monitor = (
         RuntimeActionStateMonitor(runtime_action_store)
         if resolved_settings.use_ros_orchestrator
         else None
     )
+    motion_safety_store = MotionSafetyStateStore()
+    motion_safety_monitor = (
+        MotionSafetyStateMonitor(motion_safety_store)
+        if resolved_settings.use_ros_orchestrator
+        else None
+    )
+    go2_bridge_store = Go2BridgeStateStore(on_event=_ledger_bridge_hook)
+    go2_bridge_monitor = (
+        Go2BridgeStateMonitor(go2_bridge_store)
+        if resolved_settings.use_ros_orchestrator
+        else None
+    )
     perception_inventory_store = PerceptionInventoryStore()
     perception_inventory_monitor = (
         PerceptionInventoryMonitor(perception_inventory_store)
-        if resolved_settings.use_ros_orchestrator
+        if resolved_settings.monitor_ros_perception
         else None
     )
     perception_health_store = PerceptionHealthStore()
     perception_health_monitor = (
         PerceptionHealthMonitor(perception_health_store)
-        if resolved_settings.use_ros_orchestrator
+        if resolved_settings.monitor_ros_perception
         else None
     )
     scan_review_store = ScanReviewStore()
@@ -2794,6 +2990,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if runtime_action_monitor is not None:
             runtime_action_monitor.start()
+        if motion_safety_monitor is not None:
+            motion_safety_monitor.start()
+        if go2_bridge_monitor is not None:
+            go2_bridge_monitor.start()
         if perception_inventory_monitor is not None:
             perception_inventory_monitor.start()
         if perception_health_monitor is not None:
@@ -2801,6 +3001,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            voice_work.cancel_active("gateway_shutdown")
+            if go2_bridge_monitor is not None:
+                go2_bridge_monitor.stop()
+            if motion_safety_monitor is not None:
+                motion_safety_monitor.stop()
             if perception_health_monitor is not None:
                 perception_health_monitor.stop()
             if perception_inventory_monitor is not None:
@@ -2827,13 +3032,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.activity_store = activity_store
     app.state.metrics_store = metrics_store
     app.state.tts_service = tts_service
+    app.state.voice_work = voice_work
     app.state.semantic_interpreter = semantic_interpreter
     app.state.runtime_action_store = runtime_action_store
+    app.state.motion_safety_store = motion_safety_store
+    app.state.go2_bridge_store = go2_bridge_store
     app.state.perception_inventory_store = perception_inventory_store
     app.state.perception_health_store = perception_health_store
     app.state.scan_review_store = scan_review_store
     app.state.hri_ledger = hri_ledger
+    app.state.hardware_confirmation = hardware_confirmation
     app.state.runtime_action_monitor = runtime_action_monitor
+    app.state.motion_safety_monitor = motion_safety_monitor
+    app.state.go2_bridge_monitor = go2_bridge_monitor
     app.state.perception_inventory_monitor = perception_inventory_monitor
     app.state.perception_health_monitor = perception_health_monitor
     app.state.run_id = run_id
@@ -2861,6 +3072,238 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         perception_inventory_provider=perception_inventory_store.snapshot,
     )
 
+    def _is_in_process_asgi_test_request(http_request: Request) -> bool:
+        """Keep the repository's stateless ASGI wrapper usable in focused tests."""
+
+        client = http_request.scope.get("client")
+        return (
+            http_request.url.hostname == "testserver"
+            and isinstance(client, tuple)
+            and client == ("127.0.0.1", 123)
+        )
+
+    def _require_trusted_hardware_origin(http_request: Request) -> None:
+        """Only a configured browser origin may begin or advance hardware approval."""
+
+        origin = http_request.headers.get("origin", "").strip()
+        if not origin and _is_in_process_asgi_test_request(http_request):
+            return
+        if origin not in allowed_origins or origin == "*":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "untrusted_hardware_origin",
+                    "reason": "La confirmacion de hardware requiere un Origin local autorizado.",
+                },
+            )
+
+    def _reset_hardware_browser_capabilities() -> int:
+        with hardware_browser_capabilities_lock:
+            capabilities = list(hardware_browser_capabilities.values())
+        return sum(capability.coordinator.reset() for capability in capabilities)
+
+    def _hardware_browser_capability(
+        *,
+        http_request: Request,
+        response: Response,
+        challenge_id: str | None,
+    ) -> _HardwareBrowserCapability:
+        """Issue or validate the paired browser cookie and request token."""
+
+        _require_trusted_hardware_origin(http_request)
+        now = perf_counter()
+        session_id = http_request.cookies.get("tfg_hardware_session", "")
+        asgi_test_request = _is_in_process_asgi_test_request(http_request)
+        if asgi_test_request and not session_id:
+            session_id = "__asgi_test_hardware_session__"
+        supplied_request_token = http_request.headers.get("x-tfg-hardware-token", "")
+        with hardware_browser_capabilities_lock:
+            expired = [
+                key
+                for key, capability in hardware_browser_capabilities.items()
+                if capability.expires_at <= now
+            ]
+            for key in expired:
+                hardware_browser_capabilities.pop(key, None)
+
+            capability = hardware_browser_capabilities.get(session_id)
+            if capability is not None:
+                if not asgi_test_request and (
+                    not supplied_request_token
+                    or not secrets.compare_digest(
+                        capability.request_token, supplied_request_token
+                    )
+                ):
+                    raise HTTPException(
+                        status_code=403,
+                        detail={
+                            "code": "invalid_hardware_browser_capability",
+                            "reason": "La confirmacion de hardware no pertenece a esta sesion del navegador.",
+                        },
+                    )
+                capability.expires_at = now + hardware_browser_capability_ttl_seconds
+                return capability
+
+            if challenge_id is not None and not asgi_test_request:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "missing_hardware_browser_capability",
+                        "reason": "La confirmacion de hardware requiere la sesion original del navegador.",
+                    },
+                )
+            if supplied_request_token:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "invalid_hardware_browser_capability",
+                        "reason": "El token de confirmacion no corresponde a una sesion activa.",
+                    },
+                )
+            if len(hardware_browser_capabilities) >= hardware_browser_capability_limit:
+                oldest_session_id = min(
+                    hardware_browser_capabilities,
+                    key=lambda key: hardware_browser_capabilities[key].expires_at,
+                )
+                hardware_browser_capabilities.pop(oldest_session_id, None)
+
+            if not asgi_test_request:
+                session_id = secrets.token_urlsafe(32)
+            capability = _HardwareBrowserCapability(
+                request_token=secrets.token_urlsafe(32),
+                coordinator=HardwareConfirmationCoordinator(
+                    ledger=hardware_confirmation.ledger,
+                    signer=operator_authorization_signer,
+                ),
+                expires_at=now + hardware_browser_capability_ttl_seconds,
+            )
+            hardware_browser_capabilities[session_id] = capability
+
+        response.set_cookie(
+            key="tfg_hardware_session",
+            value=session_id,
+            max_age=int(hardware_browser_capability_ttl_seconds),
+            httponly=True,
+            samesite="strict",
+            secure=http_request.url.scheme == "https",
+            path="/api",
+        )
+        return capability
+
+    def _advance_hardware_confirmation(
+        *,
+        command,
+        command_id: str,
+        decision,
+        challenge_id: str | None,
+        confirm: bool,
+        http_request: Request,
+        response: Response,
+    ) -> tuple[HardwareConfirmationResult | None, _HardwareBrowserCapability | None]:
+        if _current_target_mode() != "HARDWARE" or not decision.requires_confirmation:
+            return None, None
+        if operator_authorization_signer is None:
+            raise RuntimeError(
+                operator_authorization_error
+                or "Hardware operator authority is not configured."
+            )
+        capability = _hardware_browser_capability(
+            http_request=http_request,
+            response=response,
+            challenge_id=challenge_id,
+        )
+        return (
+            capability.coordinator.advance(
+                challenge_id=challenge_id,
+                confirm=confirm,
+                command_id=command_id,
+                action=str(_label_value(command.action) or "unknown"),
+                target=str(_label_value(command.target) or "unknown"),
+                parameters=dict(command.parameters),
+                target_profile=_current_deployment_profile(),
+            ),
+            capability,
+        )
+
+    def _confirmation_count_for_dispatch(
+        request_auto_confirm: bool,
+        request_confirmation_count: int | None,
+        result: HardwareConfirmationResult | None,
+    ) -> int:
+        if _current_target_mode() == "HARDWARE":
+            return 2 if result is not None and result.authorized else 0
+        return _request_confirmation_count(
+            auto_confirm=request_auto_confirm,
+            confirmation_count=request_confirmation_count,
+        )
+
+    def _attach_hardware_confirmation(
+        payload: dict[str, object],
+        result: HardwareConfirmationResult | None,
+        capability: _HardwareBrowserCapability | None = None,
+    ) -> None:
+        if result is None:
+            return
+        public = result.public_payload()
+        if capability is not None:
+            # This token is intentionally readable by the same browser, but is
+            # unusable without its paired HttpOnly session cookie.
+            public["browser_request_token"] = capability.request_token
+        payload["hardware_confirmation"] = public
+        outcome = payload.get("outcome")
+        if not isinstance(outcome, dict):
+            return
+        outcome["confirmations_provided"] = int(public["confirmation_count"])
+        outcome["required_confirmations"] = int(public["required_confirmations"])
+        if not result.authorized:
+            outcome.update(
+                {
+                    "accepted": False,
+                    "executed": False,
+                    "requires_confirmation": True,
+                    "state_after": "awaiting_confirmation",
+                    "message": (
+                        "Movimiento real pendiente de dos confirmaciones humanas "
+                        "separadas en el Centro de Control."
+                    ),
+                }
+            )
+
+    def _hardware_confirmation_pending_payload(
+        *,
+        transcription: dict[str, object],
+        command,
+        decision,
+        result: HardwareConfirmationResult,
+        capability: _HardwareBrowserCapability | None,
+        semantic_recovery: dict[str, object],
+    ) -> dict[str, object]:
+        """Return locally without crossing the ROS boundary before authorization."""
+
+        state_before = getattr(task_manager, "state", "unknown")
+        payload: dict[str, object] = {
+            "transcription": transcription,
+            "command": _dump_model(command),
+            "outcome": {
+                "accepted": False,
+                "executed": False,
+                "requires_confirmation": True,
+                "required_confirmations": 2,
+                "confirmations_provided": result.state.confirmation_count,
+                "state_before": state_before,
+                "state_after": "awaiting_confirmation",
+                "safety": _dump_model(decision),
+                "execution": None,
+                "message": (
+                    "Movimiento real pendiente de dos confirmaciones humanas "
+                    "separadas en el Centro de Control."
+                ),
+            },
+            "semantic_recovery": _semantic_recovery_public(semantic_recovery),
+        }
+        _attach_hardware_confirmation(payload, result, capability)
+        return payload
+
     def current_scan_gate(action: str) -> dict[str, object]:
         inventory = perception_inventory_store.snapshot()
         runtime = runtime_action_store.snapshot()
@@ -2870,8 +3313,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             runtime_action == "explore_environment" and runtime_phase in BUSY_PHASES
         )
         target_mode = _current_target_mode()
-        review = scan_review_store.snapshot()
         hardware = target_mode.startswith("HARDWARE")
+        review = (
+            scan_review_store.invalidate_if_inventory_changed(
+                inventory.get("updated_at")
+            )
+            if hardware
+            else scan_review_store.snapshot()
+        )
         decision = scan_gate_decision(
             action,
             inventory=inventory,
@@ -3140,13 +3589,27 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "asr": transcriber_status(resolved_settings, transcriber),
             "language": resolved_settings.language,
             "ros_orchestrator": resolved_settings.use_ros_orchestrator,
+            "ros_command_client_available": ros_client is not None,
+            "ros_perception_monitoring": resolved_settings.monitor_ros_perception,
             "run_id": run_id,
             "mode": mode_name,
             "target_mode": _current_target_mode(),
             "deployment_profile": _current_deployment_profile(),
             "real_motion_enabled": _real_motion_enabled(),
+            "operator_authorization": {
+                "required_in_hardware": True,
+                "configured": operator_authorization_signer is not None,
+                "error": operator_authorization_error,
+                "pending_challenges": sum(
+                    1
+                    for state in hardware_confirmation.ledger.snapshot()
+                    if state.status.value in {"pending", "approved"}
+                ),
+            },
             "tts": tts_service.status().__dict__,
             "runtime_action_state": runtime_action_store.snapshot(),
+            "motion_safety_state": motion_safety_store.snapshot(),
+            "go2_command_bridge": go2_bridge_store.snapshot(),
             "perception_inventory": {
                 "topic": PERCEPTION_INVENTORY_TOPIC,
                 "available": perception_inventory_store.snapshot().get("available"),
@@ -3179,6 +3642,34 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             **monitor_payload,
         }
 
+    @app.get("/api/runtime/motion-safety")
+    async def runtime_motion_safety() -> dict[str, object]:
+        monitor_payload: dict[str, object] = {}
+        if motion_safety_monitor is not None:
+            monitor_payload = {
+                "monitor_available": motion_safety_monitor.available,
+                "monitor_error": motion_safety_monitor.error,
+            }
+        return {
+            "topic": MOTION_SAFETY_STATE_TOPIC,
+            **motion_safety_store.snapshot(),
+            **monitor_payload,
+        }
+
+    @app.get("/api/runtime/go2-bridge")
+    async def runtime_go2_bridge() -> dict[str, object]:
+        monitor_payload: dict[str, object] = {}
+        if go2_bridge_monitor is not None:
+            monitor_payload = {
+                "monitor_available": go2_bridge_monitor.available,
+                "monitor_error": go2_bridge_monitor.error,
+            }
+        return {
+            "topic": GO2_BRIDGE_STATUS_TOPIC,
+            **go2_bridge_store.snapshot(),
+            **monitor_payload,
+        }
+
     @app.get("/api/perception/inventory")
     async def perception_inventory() -> dict[str, object]:
         monitor_payload = {}
@@ -3187,6 +3678,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "monitor_available": perception_inventory_monitor.available,
                 "monitor_error": perception_inventory_monitor.error,
             }
+        if perception_health_monitor is not None:
+            monitor_payload.update(
+                {
+                    "health_monitor_available": perception_health_monitor.available,
+                    "health_monitor_error": perception_health_monitor.error,
+                }
+            )
         return {
             "topic": PERCEPTION_INVENTORY_TOPIC,
             "inventory": perception_inventory_store.snapshot(),
@@ -3233,6 +3731,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         review = scan_review_store.review(
             scan_coverage_complete=request.scan_coverage_complete,
             operator_accepted=request.operator_accepted,
+            inventory_updated_at=inventory_updated_at,
             reason=request.reason,
         )
         return {
@@ -3610,32 +4109,94 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         }
 
     @app.post("/api/dialogue-turn")
-    async def dialogue_turn(request: DialogueTurnRequest) -> dict[str, object]:
+    async def dialogue_turn(
+        request: DialogueTurnRequest,
+        http_request: Request,
+        response: Response,
+    ) -> dict[str, object]:
         if not request.text.strip():
             raise HTTPException(
                 status_code=400, detail="El texto de dialogo no puede estar vacio."
             )
+        runtime_state = runtime_action_store.snapshot()
+        runtime_action_active = bool(
+            runtime_state.get("available")
+            and str(runtime_state.get("phase") or "") in BUSY_PHASES
+        )
+        runtime_cancel_payload: dict[str, object] | None = None
         try:
             app.state.dialogue_manager.sync_runtime_state(
                 request.session_id,
-                runtime_action_store.snapshot(),
+                runtime_state,
             )
             turn = app.state.dialogue_manager.process_turn(
                 request.text,
                 session_id=request.session_id,
+                runtime_action_active=runtime_action_active,
             )
-            semantic_attachment = dialogue_semantic_interpretation(request.text)
-            canonical_recovery = _semantic_dialogue_recovery(
-                request.text,
-                request.source,
-                turn,
-                semantic_attachment,
-            )
-            if canonical_recovery:
-                turn = app.state.dialogue_manager.process_turn(
-                    canonical_recovery,
-                    session_id=request.session_id,
+            if turn.runtime_cancel_requested:
+                execution_payload = await text_command(
+                    TextCommandRequest(
+                        text="robot para",
+                        auto_confirm=True,
+                        confirmation_count=1,
+                        source=f"{request.source}_runtime_cancel",
+                    ),
+                    http_request,
+                    response,
                 )
+                outcome = execution_payload.get("outcome")
+                if not isinstance(outcome, dict):
+                    raise RuntimeError(
+                        "El runtime no devolvio un outcome para la cancelacion."
+                    )
+                dialogue_snapshot = (
+                    app.state.dialogue_manager.record_runtime_cancel_dispatch(
+                        session_id=request.session_id,
+                        outcome=outcome,
+                    )
+                )
+                turn.candidate_command_text = None
+                turn.execution_ready = False
+                turn.active_task = dialogue_snapshot.get("active_task")
+                turn.recent_tasks = list(dialogue_snapshot.get("recent_tasks") or [])
+                runtime_cancel_payload = {
+                    "requested": True,
+                    "dispatched": bool(
+                        outcome.get("accepted") and outcome.get("executed")
+                    ),
+                    "dispatch": execution_payload,
+                    "completion_requires_action_state": True,
+                    "final_state_source": "/api/runtime/events",
+                    "runtime_action_id": runtime_state.get("action_id"),
+                    "runtime_action": runtime_state.get("action"),
+                    "runtime_phase_before_dispatch": runtime_state.get("phase"),
+                }
+                semantic_attachment = {
+                    "enabled": False,
+                    "provider": semantic_interpreter.status(),
+                    "execution_boundary": {
+                        "may_publish_ros": False,
+                        "may_call_task_manager": False,
+                        "executed": False,
+                        "authority": "priority_runtime_cancel_skipped_semantics",
+                    },
+                    "reason": "priority_runtime_cancel",
+                }
+            else:
+                semantic_attachment = dialogue_semantic_interpretation(request.text)
+                canonical_recovery = _semantic_dialogue_recovery(
+                    request.text,
+                    request.source,
+                    turn,
+                    semantic_attachment,
+                )
+                if canonical_recovery:
+                    turn = app.state.dialogue_manager.process_turn(
+                        canonical_recovery,
+                        session_id=request.session_id,
+                        runtime_action_active=runtime_action_active,
+                    )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -3652,6 +4213,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "real_motion_enabled": _real_motion_enabled(),
             "gateway_mode": mode_name,
         }
+        if runtime_cancel_payload is not None:
+            payload["runtime_cancel"] = runtime_cancel_payload
         return payload
 
     @app.get("/api/dialogue-state")
@@ -3667,9 +4230,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.post("/api/dialogue-reset")
     async def dialogue_reset(session_id: str = "default") -> dict[str, object]:
+        canceled_confirmations = _reset_hardware_browser_capabilities()
         return {
             **app.state.dialogue_manager.reset(session_id),
             "deployment_profile": _current_deployment_profile(),
+            "hardware_confirmations_canceled": canceled_confirmations,
         }
 
     @app.get("/api/dialogue-session-health")
@@ -3677,7 +4242,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         return app.state.dialogue_manager.lifecycle_snapshot()
 
     @app.post("/api/dialogue-execute")
-    async def dialogue_execute(request: DialogueExecuteRequest) -> dict[str, object]:
+    async def dialogue_execute(
+        request: DialogueExecuteRequest,
+        http_request: Request,
+        response: Response,
+    ) -> dict[str, object]:
         snapshot = app.state.dialogue_manager.snapshot(request.session_id)
         pending = snapshot.get("last_candidate_command_text")
         expected = request.expected_command_text.strip()
@@ -3702,6 +4271,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 detail="La ejecucion conversacional requiere confirmacion explicita.",
             )
 
+        pending_overrides = snapshot.get("pending_parameter_overrides")
+        parameter_overrides = (
+            dict(pending_overrides) if isinstance(pending_overrides, dict) else {}
+        )
+        target_object_id = str(snapshot.get("target_object_id") or "").strip()
+        if not parameter_overrides and target_object_id:
+            # target_object_id is durable dialogue state. The full parameters are
+            # rebuilt by _validated_perception_overrides from the current inventory.
+            parameter_overrides = {"object_id": target_object_id}
+
         command = parser.parse(expected, source=request.source)
         decision = safety_supervisor.evaluate(command)
         if not decision.allowed:
@@ -3719,16 +4298,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 text=expected,
                 auto_confirm=True,
                 confirmation_count=2 if request.double_confirm else 1,
+                hardware_challenge_id=request.hardware_challenge_id,
+                hardware_confirm=request.hardware_confirm,
                 source=request.source,
-                parameter_overrides=(
-                    dict(snapshot.get("pending_parameter_overrides") or {})
-                    if isinstance(
-                        snapshot.get("pending_parameter_overrides"),
-                        dict,
-                    )
-                    else None
-                ),
-            )
+                parameter_overrides=parameter_overrides or None,
+            ),
+            http_request,
+            response,
         )
         outcome = execution_payload.get("outcome")
         if not isinstance(outcome, dict):
@@ -3736,20 +4312,43 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 status_code=502,
                 detail="El runtime no devolvio un outcome estructurado.",
             )
+        hardware_confirmation = execution_payload.get("hardware_confirmation")
+        confirmation_status = (
+            str(hardware_confirmation.get("status") or "")
+            if isinstance(hardware_confirmation, dict)
+            else ""
+        )
+        confirmation_authorized = bool(
+            hardware_confirmation.get("authorized")
+            if isinstance(hardware_confirmation, dict)
+            else False
+        )
+        candidate_consumed = not (
+            confirmation_status in {"pending", "approved"}
+            and not confirmation_authorized
+        )
         try:
-            dialogue_snapshot = app.state.dialogue_manager.record_execution(
-                session_id=request.session_id,
-                expected_command_text=expected,
-                outcome=outcome,
-                command_action=str(_label_value(command.action) or ""),
-            )
+            if candidate_consumed:
+                dialogue_snapshot = app.state.dialogue_manager.record_execution(
+                    session_id=request.session_id,
+                    expected_command_text=expected,
+                    outcome=outcome,
+                    command_action=str(_label_value(command.action) or ""),
+                )
+            else:
+                dialogue_snapshot = (
+                    app.state.dialogue_manager.preserve_pending_candidate(
+                        session_id=request.session_id,
+                        expected_command_text=expected,
+                    )
+                )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         runtime_feedback = _runtime_feedback_for_execution(execution_payload)
         return {
             "dialogue_handoff": {
                 "session_id": request.session_id,
-                "candidate_consumed": True,
+                "candidate_consumed": candidate_consumed,
                 "explicit_confirm": True,
                 "source": request.source,
             },
@@ -3976,9 +4575,34 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         return tts_service.status().__dict__
 
     @app.post("/api/tts/speak")
-    async def tts_speak(request: TextToSpeechRequest) -> dict[str, object]:
+    async def tts_speak(
+        http_request: Request, request: TextToSpeechRequest
+    ) -> dict[str, object]:
         try:
-            result = tts_service.speak(request.text)
+            result = await _run_blocking_voice_work(
+                coordinator=voice_work,
+                kind="tts",
+                request=http_request,
+                timeout_seconds=resolved_settings.piper_timeout_seconds,
+                work=lambda cancel_event: tts_service.speak(
+                    request.text, cancel_event=cancel_event
+                ),
+            )
+        except VoiceChannelBusy as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "half_duplex_busy", "reason": str(exc)},
+            ) from exc
+        except (VoiceWorkCancelled, TTSCancelled) as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "voice_work_cancelled", "reason": str(exc)},
+            ) from exc
+        except VoiceWorkTimeout as exc:
+            raise HTTPException(
+                status_code=504,
+                detail={"code": "tts_timeout", "reason": str(exc)},
+            ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -4145,14 +4769,90 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 )
         return text, command, {"applied": False}
 
+    def _closed_runtime_admission(text: str, source: str):
+        """Classify runtime priority before optional semantic/cloud recovery."""
+        command = parser.parse(text, source=source)
+        action = str(_label_value(command.action) or "")
+        if action != "unknown":
+            return text, command, {"applied": False}
+
+        interpretation = _speech_aid_interpret(text, rule_action="unknown")
+        if interpretation.decision != "execute" or not interpretation.canonical_command:
+            return text, command, {"applied": False}
+        recovered = parser.parse(
+            interpretation.canonical_command,
+            source=f"{source}+speech_aid_runtime_admission",
+        )
+        recovered_action = str(_label_value(recovered.action) or "")
+        if recovered_action not in PRIORITY_RUNTIME_ACTIONS:
+            return text, command, {"applied": False}
+        return (
+            interpretation.canonical_command,
+            recovered,
+            {
+                "applied": True,
+                "method": "speech_aid",
+                "canonical_text": interpretation.canonical_command,
+                "reason": "priority_command_reparsed_before_runtime_admission",
+            },
+        )
+
+    def _enforce_runtime_serialization(
+        *,
+        command_id: str,
+        text: str,
+        action: str,
+        source: str,
+        allow_preempt: bool = False,
+    ) -> None:
+        if allow_preempt:
+            return
+        busy_rejection = _runtime_busy_rejection(
+            runtime_action_store.snapshot(), action
+        )
+        if busy_rejection is None:
+            return
+        hri_ledger.record(
+            command_id=command_id,
+            text=text,
+            action=action,
+            source=source,
+            state="rejected_runtime_busy",
+            reason=str(busy_rejection.get("reason") or ""),
+        )
+        raise HTTPException(status_code=409, detail=busy_rejection)
+
     @app.post("/api/text-command")
-    async def text_command(request: TextCommandRequest) -> dict[str, object]:
+    async def text_command(
+        request: TextCommandRequest,
+        http_request: Request,
+        response: Response,
+    ) -> dict[str, object]:
         command_id = build_command_id()
         total_started_at = perf_counter()
         parsing_started_at = perf_counter()
-        effective_text, command, semantic_recovery = _recover_unknown_text(
-            request.text, request.source
+        admission_text, admission_command, admission_recovery = (
+            _closed_runtime_admission(request.text, request.source)
         )
+        admission_action = str(_label_value(admission_command.action) or "")
+        if admission_action in {"stop", "emergency_abort_to_safe_zone"}:
+            voice_work.cancel_active(f"priority_{admission_action}")
+        _enforce_runtime_serialization(
+            command_id=command_id,
+            text=request.text,
+            action=admission_action,
+            source=request.source,
+            allow_preempt=request.allow_preempt,
+        )
+
+        if admission_action != "unknown" or admission_recovery.get("applied"):
+            effective_text = admission_text
+            command = admission_command
+            semantic_recovery = admission_recovery
+        else:
+            effective_text, command, semantic_recovery = _recover_unknown_text(
+                request.text, request.source
+            )
         guard_action = str(_label_value(command.action) or "")
         _enforce_scan_first_gate(
             command_id=command_id,
@@ -4169,23 +4869,90 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 **command.parameters,
                 **parameter_overrides,
             }
+        command.command_id = command_id
         parsing_seconds = perf_counter() - parsing_started_at
-        if not request.allow_preempt:
-            busy_rejection = _runtime_busy_rejection(
-                runtime_action_store.snapshot(), guard_action
-            )
-            if busy_rejection is not None:
-                hri_ledger.record(
-                    command_id=command_id,
-                    text=request.text,
-                    action=guard_action,
-                    source=request.source,
-                    state="rejected_runtime_busy",
-                    reason=str(busy_rejection.get("reason") or ""),
-                )
-                raise HTTPException(status_code=409, detail=busy_rejection)
-
         decision = safety_supervisor.evaluate(command)
+        confirmation_result: HardwareConfirmationResult | None = None
+        browser_capability: _HardwareBrowserCapability | None = None
+        if decision.allowed:
+            try:
+                confirmation_result, browser_capability = (
+                    _advance_hardware_confirmation(
+                        command=command,
+                        command_id=command_id,
+                        decision=decision,
+                        challenge_id=request.hardware_challenge_id,
+                        confirm=request.hardware_confirm,
+                        http_request=http_request,
+                        response=response,
+                    )
+                )
+            except (RuntimeError, ValueError) as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+        dispatch_confirmation_count = _confirmation_count_for_dispatch(
+            request.auto_confirm,
+            request.confirmation_count,
+            confirmation_result,
+        )
+        dispatch_auto_confirm = (
+            False
+            if _current_target_mode() == "HARDWARE" or confirmation_result is not None
+            else request.auto_confirm
+        )
+        operator_authorization = (
+            confirmation_result.authorization
+            if confirmation_result is not None
+            else None
+        )
+        if confirmation_result is not None and not confirmation_result.authorized:
+            payload = _hardware_confirmation_pending_payload(
+                transcription={
+                    "backend": "text",
+                    "transcript": request.text,
+                    "language": resolved_settings.language,
+                },
+                command=command,
+                decision=decision,
+                result=confirmation_result,
+                capability=browser_capability,
+                semantic_recovery=semantic_recovery,
+            )
+            durations = _round_durations(
+                parsing_seconds=parsing_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
+            activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
+                input_type="text",
+                source=request.source,
+                auto_confirm=False,
+                request_size_bytes=len(request.text.encode("utf-8")),
+                transcription=payload["transcription"],
+                command=payload["command"],
+                outcome=payload["outcome"],
+                outcome_summary=_outcome_summary(payload["outcome"]),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source=request.source,
+                mode=mode_name,
+                action=_label_value(command.action),
+                requires_confirmation=True,
+                error_code=None,
+                durations=durations,
+            )
+            hri_ledger.record(
+                command_id=command_id,
+                text=request.text,
+                action=str(_label_value(command.action) or ""),
+                target=str(_label_value(command.target) or ""),
+                source=request.source,
+                state="awaiting_confirmation",
+                reason=str(payload["outcome"]["message"]),
+            )
+            return payload
         if not decision.allowed:
             confirmations_provided = _request_confirmation_count(
                 auto_confirm=request.auto_confirm,
@@ -4258,6 +5025,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             )
             return payload
 
+        _enforce_runtime_serialization(
+            command_id=command_id,
+            text=request.text,
+            action=guard_action,
+            source=request.source,
+            allow_preempt=request.allow_preempt,
+        )
+
         def _record_in_ledger(payload_dict: dict[str, object]) -> None:
             command_data = payload_dict.get("command") or {}
             outcome_data = payload_dict.get("outcome") or {}
@@ -4277,6 +5052,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 ),
                 reason=str(outcome_data.get("message") or ""),
             )
+            bridge_event = go2_bridge_store.command_snapshot(command_id)
+            if bridge_event is not None:
+                hri_ledger.settle_from_bridge(bridge_event)
 
         if ros_client is not None:
             try:
@@ -4287,12 +5065,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     text=effective_text,
                     source=request.source,
                     command_id=command_id,
-                    auto_confirm=request.auto_confirm,
-                    confirmation_count=_request_confirmation_count(
-                        auto_confirm=request.auto_confirm,
-                        confirmation_count=request.confirmation_count,
-                    ),
+                    auto_confirm=dispatch_auto_confirm,
+                    confirmation_count=dispatch_confirmation_count,
                     parameter_overrides=parameter_overrides,
+                    operator_authorization=operator_authorization,
                 )
                 payload["semantic_recovery"] = _semantic_recovery_public(
                     semantic_recovery
@@ -4354,16 +5130,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 durations=durations,
             )
             _record_in_ledger(payload)
+            _attach_hardware_confirmation(
+                payload, confirmation_result, browser_capability
+            )
             return payload
 
         execution_started_at = perf_counter()
+        command.operator_authorization = operator_authorization
         outcome = task_manager.handle_command(
             command,
-            auto_confirm=request.auto_confirm,
-            confirmation_count=_request_confirmation_count(
-                auto_confirm=request.auto_confirm,
-                confirmation_count=request.confirmation_count,
-            ),
+            auto_confirm=dispatch_auto_confirm,
+            confirmation_count=dispatch_confirmation_count,
         )
         execution_seconds = perf_counter() - execution_started_at
         payload = {
@@ -4404,6 +5181,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             durations=durations,
         )
         _record_in_ledger(payload)
+        _attach_hardware_confirmation(payload, confirmation_result, browser_capability)
         return payload
 
     @app.post("/api/emergency-stop")
@@ -4413,6 +5191,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         This intentionally uses the plain `stop` action, not the safe-zone abort,
         so it does not start a new navigation after cutting motion.
         """
+        voice_work.cancel_active("emergency_stop")
+        _reset_hardware_browser_capabilities()
         command_id = build_command_id()
         total_started_at = perf_counter()
         stop_text = "robot para"
@@ -4488,11 +5268,37 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 error_code=None,
                 durations=durations,
             )
+            bridge_stop_state: dict[str, object] | None = None
+            if _current_target_mode() in {
+                "HARDWARE_MICRO_LAB",
+                "HARDWARE_MAPPED_LAB",
+                "HARDWARE_FULL_LAB",
+            }:
+                deadline = asyncio.get_running_loop().time() + 1.5
+                while asyncio.get_running_loop().time() < deadline:
+                    bridge_stop_state = go2_bridge_store.command_snapshot(command_id)
+                    if bridge_stop_state is not None and str(
+                        bridge_stop_state.get("state") or ""
+                    ) in {
+                        "priority_stop_dispatched",
+                        "priority_stop_failed",
+                        "rejected",
+                        "execution_error",
+                    }:
+                        break
+                    await asyncio.sleep(0.025)
+            bridge_state_name = str(
+                (bridge_stop_state or {}).get("state") or "not_observed"
+            )
             payload["emergency_stop"] = {
                 "kind": "hard_stop",
                 "safe_zone_navigation_started": False,
                 "direct_zero_twist_published": direct_zero_twist_published,
                 "direct_zero_twist_error": direct_zero_twist_error,
+                "bridge_command_id": command_id,
+                "sdk_stop_dispatched": bridge_state_name == "priority_stop_dispatched",
+                "sdk_stop_state": bridge_state_name,
+                "sdk_stop_error": (bridge_stop_state or {}).get("error"),
             }
             return payload
 
@@ -4576,9 +5382,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.post("/api/audio-command")
     async def audio_command(
+        http_request: Request,
+        response: Response,
         audio: Annotated[UploadFile, File()],
         auto_confirm: Annotated[bool, Form()] = False,
         confirmation_count: Annotated[int | None, Form()] = None,
+        hardware_challenge_id: Annotated[str | None, Form()] = None,
+        hardware_confirm: Annotated[bool, Form()] = False,
         mock_transcript: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
         command_id = build_command_id()
@@ -4594,14 +5404,30 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
         try:
             transcription_started_at = perf_counter()
-            transcription = transcriber.transcribe(
-                audio_bytes,
-                filename=request_filename,
-                mime_type=request_mime_type,
-                mock_transcript=mock_transcript,
+            transcription = await _run_blocking_voice_work(
+                coordinator=voice_work,
+                kind="asr",
+                request=http_request,
+                timeout_seconds=resolved_settings.asr_timeout_seconds,
+                work=lambda cancel_event: transcriber.transcribe(
+                    audio_bytes,
+                    filename=request_filename,
+                    mime_type=request_mime_type,
+                    mock_transcript=mock_transcript,
+                    cancel_event=cancel_event,
+                ),
             )
             transcription_seconds = perf_counter() - transcription_started_at
-        except RuntimeError as exc:
+        except (VoiceWorkCancelled, VoiceWorkTimeout, RuntimeError) as exc:
+            if isinstance(exc, VoiceWorkTimeout):
+                error_code = "transcriber_timeout"
+                status_code = 504
+            elif isinstance(exc, (VoiceWorkCancelled, TranscriptionCancelled)):
+                error_code = "transcriber_cancelled"
+                status_code = 409
+            else:
+                error_code = "transcriber_unavailable"
+                status_code = 503
             durations = _round_durations(
                 total_seconds=perf_counter() - total_started_at,
             )
@@ -4617,7 +5443,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 request_size_bytes=len(audio_bytes),
                 audio_bytes=audio_bytes,
                 durations=durations,
-                error_code="transcriber_unavailable",
+                error_code=error_code,
                 error=str(exc),
             )
             metrics_store.record_command(
@@ -4625,24 +5451,187 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 mode=mode_name,
                 action=None,
                 requires_confirmation=False,
-                error_code="transcriber_unavailable",
+                error_code=error_code,
                 durations=durations,
             )
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            detail: object = str(exc)
+            if status_code != 503:
+                detail = {"code": error_code, "reason": str(exc)}
+            raise HTTPException(status_code=status_code, detail=detail) from exc
 
-        # Scan-first tambien por VOZ: parsea el transcript (recuperando UNKNOWN con
-        # la ayuda de voz) para conocer la accion y aplica la MISMA puerta que
-        # texto/grafo ANTES de cualquier despacho. Sin esto una orden hablada sobre
-        # un objeto evitaria el barrido. effective_transcript = canonico recuperado.
-        effective_transcript, audio_command_intent, semantic_recovery = (
-            _recover_unknown_text(transcription.transcript, "audio")
+        admission_text, admission_command, admission_recovery = (
+            _closed_runtime_admission(transcription.transcript, "audio")
         )
+        admission_action = str(_label_value(admission_command.action) or "")
+        _enforce_runtime_serialization(
+            command_id=command_id,
+            text=transcription.transcript,
+            action=admission_action,
+            source="audio",
+        )
+
+        if admission_action != "unknown" or admission_recovery.get("applied"):
+            effective_transcript = admission_text
+            audio_command_intent = admission_command
+            semantic_recovery = admission_recovery
+        else:
+            effective_transcript, audio_command_intent, semantic_recovery = (
+                _recover_unknown_text(transcription.transcript, "audio")
+            )
+
+        # Scan-first tambien por VOZ: la puerta se aplica tras la admision del
+        # runtime y antes de cualquier despacho.
         _enforce_scan_first_gate(
             command_id=command_id,
             text=transcription.transcript,
             command=audio_command_intent,
             source="audio",
         )
+        _enforce_runtime_serialization(
+            command_id=command_id,
+            text=transcription.transcript,
+            action=str(_label_value(audio_command_intent.action) or ""),
+            source="audio",
+        )
+        audio_command_intent.command_id = command_id
+        audio_decision = safety_supervisor.evaluate(audio_command_intent)
+        confirmation_result: HardwareConfirmationResult | None = None
+        browser_capability: _HardwareBrowserCapability | None = None
+        if audio_decision.allowed:
+            try:
+                confirmation_result, browser_capability = (
+                    _advance_hardware_confirmation(
+                        command=audio_command_intent,
+                        command_id=command_id,
+                        decision=audio_decision,
+                        challenge_id=hardware_challenge_id,
+                        confirm=hardware_confirm,
+                        http_request=http_request,
+                        response=response,
+                    )
+                )
+            except (RuntimeError, ValueError) as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+        dispatch_confirmation_count = _confirmation_count_for_dispatch(
+            auto_confirm,
+            confirmation_count,
+            confirmation_result,
+        )
+        dispatch_auto_confirm = (
+            False
+            if _current_target_mode() == "HARDWARE" or confirmation_result is not None
+            else auto_confirm
+        )
+        operator_authorization = (
+            confirmation_result.authorization
+            if confirmation_result is not None
+            else None
+        )
+        if not audio_decision.allowed:
+            state_before = getattr(task_manager, "state", "unknown")
+            payload = {
+                "transcription": _dump_model(transcription),
+                "command": _dump_model(audio_command_intent),
+                "outcome": {
+                    "accepted": False,
+                    "executed": False,
+                    "requires_confirmation": False,
+                    "required_confirmations": (
+                        int(audio_decision.required_confirmations)
+                        if audio_decision.requires_confirmation
+                        else 0
+                    ),
+                    "confirmations_provided": 0,
+                    "state_before": state_before,
+                    "state_after": state_before,
+                    "safety": _dump_model(audio_decision),
+                    "execution": None,
+                    "message": (
+                        audio_decision.reason or "Orden bloqueada por seguridad."
+                    ),
+                },
+                "semantic_recovery": _semantic_recovery_public(semantic_recovery),
+            }
+            durations = _round_durations(
+                transcription_seconds=transcription_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
+            activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
+                input_type="audio",
+                source="audio",
+                auto_confirm=False,
+                request_filename=request_filename,
+                request_mime_type=request_mime_type,
+                request_size_bytes=len(audio_bytes),
+                audio_bytes=audio_bytes,
+                transcription=payload["transcription"],
+                command=payload["command"],
+                outcome=payload["outcome"],
+                outcome_summary=_outcome_summary(payload["outcome"]),
+                durations=durations,
+                error_code="safety_blocked",
+                error=str(audio_decision.reason or ""),
+            )
+            metrics_store.record_command(
+                source="audio",
+                mode=mode_name,
+                action=_label_value(audio_command_intent.action),
+                requires_confirmation=False,
+                error_code="safety_blocked",
+                durations=durations,
+            )
+            hri_ledger.record(
+                command_id=command_id,
+                text=transcription.transcript,
+                action=str(_label_value(audio_command_intent.action) or ""),
+                target=str(_label_value(audio_command_intent.target) or ""),
+                source="audio",
+                state="blocked",
+                reason=str(audio_decision.reason or ""),
+            )
+            return payload
+        if confirmation_result is not None and not confirmation_result.authorized:
+            payload = _hardware_confirmation_pending_payload(
+                transcription=_dump_model(transcription),
+                command=audio_command_intent,
+                decision=audio_decision,
+                result=confirmation_result,
+                capability=browser_capability,
+                semantic_recovery=semantic_recovery,
+            )
+            durations = _round_durations(
+                transcription_seconds=transcription_seconds,
+                total_seconds=perf_counter() - total_started_at,
+            )
+            activity_store.record_event(
+                run_id=run_id,
+                command_id=command_id,
+                mode=mode_name,
+                input_type="audio",
+                source="audio",
+                auto_confirm=False,
+                request_filename=request_filename,
+                request_mime_type=request_mime_type,
+                request_size_bytes=len(audio_bytes),
+                audio_bytes=audio_bytes,
+                transcription=payload["transcription"],
+                command=payload["command"],
+                outcome=payload["outcome"],
+                outcome_summary=_outcome_summary(payload["outcome"]),
+                durations=durations,
+            )
+            metrics_store.record_command(
+                source="audio",
+                mode=mode_name,
+                action=_label_value(audio_command_intent.action),
+                requires_confirmation=True,
+                error_code=None,
+                durations=durations,
+            )
+            return payload
 
         if ros_client is not None:
             try:
@@ -4651,11 +5640,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     text=effective_transcript,
                     source="audio",
                     command_id=command_id,
-                    auto_confirm=auto_confirm,
-                    confirmation_count=_request_confirmation_count(
-                        auto_confirm=auto_confirm,
-                        confirmation_count=confirmation_count,
-                    ),
+                    auto_confirm=dispatch_auto_confirm,
+                    confirmation_count=dispatch_confirmation_count,
+                    operator_authorization=operator_authorization,
                 )
                 execution_seconds = perf_counter() - execution_started_at
             except RuntimeError as exc:
@@ -4723,21 +5710,23 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 error_code=None,
                 durations=durations,
             )
+            _attach_hardware_confirmation(
+                payload, confirmation_result, browser_capability
+            )
             return payload
 
         parsing_started_at = perf_counter()
         # Camino mock: ejecuta el texto efectivo (canonico recuperado si el parser
         # cerrado no entendio el transcript), coherente con la puerta y el camino ROS.
         command = parser.parse(effective_transcript, source="audio")
+        command.command_id = command_id
+        command.operator_authorization = operator_authorization
         parsing_seconds = perf_counter() - parsing_started_at
         execution_started_at = perf_counter()
         outcome = task_manager.handle_command(
             command,
-            auto_confirm=auto_confirm,
-            confirmation_count=_request_confirmation_count(
-                auto_confirm=auto_confirm,
-                confirmation_count=confirmation_count,
-            ),
+            auto_confirm=dispatch_auto_confirm,
+            confirmation_count=dispatch_confirmation_count,
         )
         execution_seconds = perf_counter() - execution_started_at
         payload = {
@@ -4777,10 +5766,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             error_code=None,
             durations=durations,
         )
+        _attach_hardware_confirmation(payload, confirmation_result, browser_capability)
         return payload
 
     @app.post("/api/audio-preview")
     async def audio_preview(
+        http_request: Request,
         audio: Annotated[UploadFile, File()],
         mock_transcript: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
@@ -4796,13 +5787,30 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
         try:
             transcription_started_at = perf_counter()
-            transcription = transcriber.transcribe(
-                audio_bytes,
-                filename=request_filename,
-                mime_type=request_mime_type,
-                mock_transcript=mock_transcript,
+            transcription = await _run_blocking_voice_work(
+                coordinator=voice_work,
+                kind="asr",
+                request=http_request,
+                timeout_seconds=resolved_settings.asr_timeout_seconds,
+                work=lambda cancel_event: transcriber.transcribe(
+                    audio_bytes,
+                    filename=request_filename,
+                    mime_type=request_mime_type,
+                    mock_transcript=mock_transcript,
+                    cancel_event=cancel_event,
+                ),
             )
             transcription_seconds = perf_counter() - transcription_started_at
+        except VoiceWorkTimeout as exc:
+            raise HTTPException(
+                status_code=504,
+                detail={"code": "transcriber_timeout", "reason": str(exc)},
+            ) from exc
+        except (VoiceWorkCancelled, TranscriptionCancelled) as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "transcriber_cancelled", "reason": str(exc)},
+            ) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 

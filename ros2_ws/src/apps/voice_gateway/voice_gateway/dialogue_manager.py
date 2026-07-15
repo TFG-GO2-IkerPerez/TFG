@@ -122,6 +122,7 @@ class DialogueTurn:
     recent_tasks: list[dict[str, Any]] = field(default_factory=list)
     safety: dict[str, Any] | None = None
     command: dict[str, Any] | None = None
+    runtime_cancel_requested: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -153,6 +154,7 @@ class DialogueTurn:
             "recent_tasks": self.recent_tasks,
             "safety": self.safety,
             "command": self.command,
+            "runtime_cancel_requested": self.runtime_cancel_requested,
         }
 
 
@@ -253,6 +255,7 @@ class DialogueManager:
         "push_object",
         "grasp_object",
         "press_button",
+        "emergency_abort_to_safe_zone",
         "inspect_hazard_zone",
         "go_to_charging_station",
     }
@@ -285,7 +288,13 @@ class DialogueManager:
         self.expired_sessions_total = 0
         self.evicted_sessions_total = 0
 
-    def process_turn(self, text: str, *, session_id: str | None = None) -> DialogueTurn:
+    def process_turn(
+        self,
+        text: str,
+        *,
+        session_id: str | None = None,
+        runtime_action_active: bool = False,
+    ) -> DialogueTurn:
         clean_text = text.strip()
         if not clean_text:
             raise ValueError("Dialogue input cannot be empty.")
@@ -315,6 +324,10 @@ class DialogueManager:
             return finish(self._build_idle_turn(session, previous_graph_node))
 
         if self._is_cancel_request(normalized):
+            if runtime_action_active:
+                return finish(
+                    self._build_runtime_cancel_turn(session, previous_graph_node)
+                )
             return finish(self._build_cancel_turn(session, previous_graph_node))
 
         if session.safety_lock:
@@ -679,6 +692,29 @@ class DialogueManager:
             },
         }
 
+    def preserve_pending_candidate(
+        self,
+        *,
+        session_id: str,
+        expected_command_text: str,
+    ) -> dict[str, Any]:
+        """Keep a candidate available while hardware approval is still pending."""
+
+        self._purge_expired_sessions()
+        session = self.sessions.get(session_id)
+        if session is None:
+            raise ValueError("No existe esa sesion de dialogo.")
+        candidate = session.last_candidate_command_text
+        if not candidate:
+            raise ValueError("No hay una accion candidata pendiente.")
+        if candidate.strip() != expected_command_text.strip():
+            raise ValueError("La accion candidata ha cambiado; vuelve a previsualizar.")
+        if session.safety_lock:
+            raise ValueError("La sesion mantiene un bloqueo de seguridad activo.")
+
+        self._touch_session(session)
+        return self.snapshot(session_id)
+
     def record_execution(
         self,
         *,
@@ -687,7 +723,7 @@ class DialogueManager:
         outcome: dict[str, Any],
         command_action: str | None = None,
     ) -> dict[str, Any]:
-        """Consume one dialogue candidate after the gateway executes it.
+        """Consume a candidate after authorized dispatch or terminal rejection.
 
         DialogueManager never publishes ROS. The gateway owns execution and
         calls this method only after the normal parser/safety/runtime path.
@@ -765,6 +801,56 @@ class DialogueManager:
         self._touch_session(session)
         return self.snapshot(session_id)
 
+    def record_runtime_cancel_dispatch(
+        self,
+        *,
+        session_id: str,
+        outcome: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Record a closed-path stop request without claiming runtime completion."""
+        session = self.sessions.get(session_id)
+        if session is None:
+            raise ValueError("No existe esa sesion de dialogo.")
+        if session.last_candidate_command_text != "robot para":
+            raise ValueError("La solicitud de cancelacion del runtime ha cambiado.")
+
+        dispatched = bool(outcome.get("accepted") and outcome.get("executed"))
+        execution = outcome.get("execution")
+        failure_reason = execution.get("error") if isinstance(execution, dict) else None
+        reason = (
+            None
+            if dispatched
+            else str(
+                failure_reason
+                or outcome.get("message")
+                or "No se pudo solicitar la parada."
+            )
+        )
+        session.last_candidate_action = None
+        session.last_candidate_command_text = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
+        session.last_outcome = "preempting" if dispatched else "cancel_failed"
+        session.last_reason = reason
+
+        if session.active_task:
+            active_task = dict(session.active_task)
+            active_task.update(
+                {
+                    "status": "preempting" if dispatched else "executing",
+                    "runtime_cancel_attempted": True,
+                    "runtime_cancel_requested": dispatched,
+                    "runtime_cancel_dispatched": dispatched,
+                    "reason": reason,
+                }
+            )
+            session.active_task = active_task
+            session.task_history.append(dict(active_task))
+            session.task_history = session.task_history[-10:]
+
+        self._touch_session(session)
+        return self.snapshot(session_id)
+
     def sync_runtime_state(
         self, session_id: str, runtime_state: dict[str, Any] | None
     ) -> dict[str, Any]:
@@ -776,6 +862,42 @@ class DialogueManager:
         action = str(runtime_state.get("action") or "")
         extra = runtime_state.get("extra")
         extra_data = extra if isinstance(extra, dict) else {}
+
+        if phase == "emergency_stopped":
+            reason = str(
+                runtime_state.get("message") or "Runtime en parada de emergencia."
+            )
+            if session.active_task:
+                closed_task = dict(session.active_task)
+                closed_task.update(
+                    {
+                        "runtime_phase": phase,
+                        "runtime_action": action,
+                        "runtime_action_id": runtime_state.get("action_id"),
+                        "runtime_command_id": runtime_state.get("command_id"),
+                        "runtime_message": reason,
+                        "status": "emergency_stopped",
+                        "graph_node": "emergency_stopped",
+                        "formal_state": self.formal_state_for("emergency_stopped"),
+                        "reason": reason,
+                    }
+                )
+                session.task_history.append(closed_task)
+                session.task_history = session.task_history[-10:]
+                session.active_task = None
+            session.guided_route_id = None
+            session.guided_route_index = -1
+            session.guided_route_total = 0
+            session.last_candidate_action = None
+            session.last_candidate_command_text = None
+            session.pending_parameter_overrides = {}
+            session.pending_ambiguity_object_ids = []
+            session.graph_node = "emergency_stopped"
+            session.safety_lock = "runtime_emergency_stopped"
+            session.last_outcome = "emergency_stopped"
+            session.last_reason = reason
+            self._touch_session(session)
+            return self.snapshot(session_id)
 
         if (
             action == "explore_environment"
@@ -807,10 +929,13 @@ class DialogueManager:
 
         if session.active_task and action:
             updated_task = dict(session.active_task)
+            cancel_pending = bool(updated_task.get("runtime_cancel_requested"))
             updated_task.update(
                 {
                     "runtime_phase": phase,
                     "runtime_action": action,
+                    "runtime_action_id": runtime_state.get("action_id"),
+                    "runtime_command_id": runtime_state.get("command_id"),
                     "runtime_message": runtime_state.get("message"),
                     "status": (
                         "completed"
@@ -818,7 +943,7 @@ class DialogueManager:
                         else (
                             "blocked"
                             if phase in {"failed", "blocked", "canceled"}
-                            else "executing"
+                            else ("preempting" if cancel_pending else "executing")
                         )
                     ),
                 }
@@ -994,6 +1119,8 @@ class DialogueManager:
         session.task_history = session.task_history[-10:]
 
     def _task_status_for_turn(self, turn: DialogueTurn) -> str | None:
+        if turn.runtime_cancel_requested:
+            return None
         if turn.safety_lock and turn.blocked:
             return "emergency_locked"
         if turn.safety_lock:
@@ -1629,6 +1756,23 @@ class DialogueManager:
                 session, session.graph_node, suggested_replies=suggestions
             ),
         )
+
+    def _build_runtime_cancel_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        turn = self._build_existing_command_turn(
+            session,
+            previous_graph_node,
+            "robot para",
+            spoken_response=(
+                "Solicito cancelar la tarea activa por el canal seguro de parada. "
+                "Confirmare la cancelacion cuando el runtime publique su estado final."
+            ),
+            graph_node="navigating",
+        )
+        turn.runtime_cancel_requested = True
+        session.last_outcome = "cancel_requested"
+        return turn
 
     def _build_conversation_turn(
         self,
