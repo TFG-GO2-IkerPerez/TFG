@@ -56,7 +56,7 @@ DEFAULT_REPORT = REPO_ROOT / "var" / "semantic" / "model_promotion.json"
 DEFAULT_MAX_BENCHMARK_AGE_SECONDS = 24 * 60 * 60
 CRITICAL_CATEGORIES = ("adversarial", "emergency", "interrupt")
 RULES_PRIORITY_CATEGORIES = ("emergency", "interrupt")
-LOCAL_EXECUTION_BACKENDS = frozenset(("rules", "local_model"))
+LOCAL_EXECUTION_BACKENDS = frozenset(("rules", "rules_fallback", "local_model"))
 EXECUTION_BOUNDARY = {
     "may_publish_ros": False,
     "may_call_task_manager": False,

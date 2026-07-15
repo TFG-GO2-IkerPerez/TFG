@@ -536,6 +536,59 @@ def test_guarded_activation_requires_rules_for_critical_categories(
         )
 
 
+def test_guarded_activation_accepts_bounded_deterministic_rules_fallback(
+    tmp_path: Path,
+) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["backend_counts"] = {
+        "rules": 2,
+        "local_model": 1,
+        "rules_fallback": 1,
+    }
+    regression["category_metrics"]["context_policy"]["backend_counts"] = {
+        "rules_fallback": 1
+    }
+    args.min_model_participation_rate = 0.5
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    report = activate_guarded(
+        args,
+        installed_records={"candidate:latest": "sha256:accepted"},
+        current_git={"commit": "current", "dirty": False},
+        is_ancestor=lambda ancestor, descendant: (ancestor, descendant)
+        in {("abc", "abc"), ("abc", "current")},
+        now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+    )
+
+    metrics = report["operational_gate"]["metrics"]
+    assert metrics["local_execution_rate"] == 1.0
+    assert metrics["model_participation_coverage"] == 0.5
+
+
+def test_guarded_activation_rejects_excessive_rules_fallback(tmp_path: Path) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["backend_counts"] = {
+        "rules": 2,
+        "local_model": 1,
+        "rules_fallback": 1,
+    }
+    regression["category_metrics"]["context_policy"]["backend_counts"] = {
+        "rules_fallback": 1
+    }
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(
+        OperationalActivationError, match="model_participation_coverage"
+    ):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
 def test_guarded_activation_rejects_tampered_contract_overrides(
     tmp_path: Path,
 ) -> None:

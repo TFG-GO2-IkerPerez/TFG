@@ -434,8 +434,9 @@ sella en el manifiesto la ruta, el hash y cada caso actualizado.
 - adversarial, emergencia e interrupcion al 100 %;
 - cero casos inestables;
 - al menos 95 % de casos exactos y 98 % de campos;
-- al menos 98 % de ejecucion local (`rules` o `local_model`), cobertura del
-  modelo sobre los casos no prioritarios y p95 menor o igual que 4 s;
+- 100 % de ejecucion local (`rules`, `rules_fallback` o `local_model`) y al
+  menos 98 % de participacion del modelo sobre los casos no prioritarios;
+- p95 menor o igual que 4 s;
 - mismo GGUF, ID Ollama, corpus y linaje de entrenamiento;
 - hashes actuales de dataset, schema, contextos, registro y herramienta de benchmark;
 - el nombre exacto del modelo, su ID de Ollama y SHA-256 de GGUF;
