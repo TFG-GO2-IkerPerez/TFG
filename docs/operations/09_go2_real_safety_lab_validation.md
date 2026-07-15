@@ -8,9 +8,15 @@ Orden estricto: no avanzar a un paso si el anterior no da OK.
 Requisitos previos (gate del contrato `config/lab/go2_real_adapter_contract.json`):
 supervisor presente, zona 3x3 m marcada (primer test en subzona central 1.2x1.2 m),
 parada fisica probada, rosbag de observabilidad activo, contrato del vendor revisado.
+El primer `Move` real esta bloqueado hasta validarlo con el procedimiento y la
+interfaz del vendor contra el firmware del robot, conservando evidencia de
+`Move` y `StopMove`; ninguna prueba offline ni plantilla sustituye esa
+validacion fisica. `HARDWARE_MAPPED_LAB` tambien esta bloqueado hasta validar
+presencialmente mapa, localizacion, TF, geofence, parada y adaptador de
+navegacion.
 
 ## Fase 0 - Solo lectura (sin movimiento)
-1. `./scripts/go2_lab_static_readiness.sh` -> revisar `summary.txt` (PASS/WARN) y el
+1. `./scripts/go2_lab_static_readiness.sh --require-pass` -> revisar `summary.txt` (PASS/WARN) y el
    nuevo `webrtc_catalog.json` (catalogo coherente, control no-publicable directo).
 2. Confirmar topics de observacion vivos (sportmodestate, lowstate, utlidar) por sus
    nombres reales; comparar con `config/go2/webrtc_topics_catalog.yaml`.

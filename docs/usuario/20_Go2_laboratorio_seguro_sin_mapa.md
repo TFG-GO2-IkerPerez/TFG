@@ -15,7 +15,7 @@ Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta 
 | `SIMULATION` | mundo grande Gazebo/Nav2, patrullas, objetivos, ArUco/D1 mock | ejecutable |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada auditada | ejecutable por defecto |
 | `HARDWARE_MICRO_LAB` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | implementado y gated; requiere validacion presencial |
-| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | contrato y gates preparados; adaptador Nav2/uSLAM fisico pendiente de validacion presencial |
+| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | bloqueado hasta validar fisicamente mapa, localizacion, TF, geofence, parada y adaptador Nav2/uSLAM |
 | `HARDWARE_ARM_LAB` | acciones D1 reales | contrato preparado; pendiente interfaz MoveIt/D1 validada |
 
 El endpoint que refleja esto en la interfaz es:
@@ -51,8 +51,11 @@ Script:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/go2_lab_day.sh session --backend whisper --interface "$TFG_GO2_INTERFACE" --no-preflight --no-open-ufw
+./scripts/go2_lab_day.sh session --backend whisper --interface "$TFG_GO2_INTERFACE" --no-open-ufw
 ```
+
+La sesion anterior mantiene el preflight activado; `--no-open-ufw` solo evita
+modificar UFW. No uses `--no-preflight` en este flujo.
 
 Iconos V2 instalados por el launcher canonico:
 
@@ -124,7 +127,7 @@ Interfaz del host: se detecta con `ip -br link` y se guarda como `TFG_GO2_INTERF
 Preflight:
 
 ```bash
-TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface $TFG_GO2_INTERFACE --open-ufw
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface "$TFG_GO2_INTERFACE" --configure --open-ufw
 ```
 
 ### 3. Auditoria estatica sin mover
@@ -132,7 +135,7 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interf
 Antes de abrir la voz contra hardware, ejecuta el doctor de solo lectura:
 
 ```bash
-./scripts/go2_lab_static_readiness.sh --interface $TFG_GO2_INTERFACE
+./scripts/go2_lab_static_readiness.sh --interface "$TFG_GO2_INTERFACE" --require-pass
 ```
 
 Este script:
@@ -207,7 +210,7 @@ Navegacion Nav2: no usar hasta mapa real
 Brazo D1: no mover hasta interfaz validada
 ```
 
-Si el laboratorio real ofrece mas espacio, no se improvisa: se mide el perimetro, se guarda el mapa, se actualiza `config/lab/go2_lab_micro_area.yaml` y solo entonces se pasa de micro-movimiento a `HARDWARE_MAPPED_LAB`. La simulacion grande no se copia ciegamente al robot real; sirve como gemelo de comportamiento y contrato, mientras el mapa fisico se adapta a lo que midan SLAM/odom/TF en la sala.
+Si el laboratorio real ofrece mas espacio, no se improvisa: se mide el perimetro, se guarda el mapa, se actualiza `config/lab/go2_lab_micro_area.yaml` y solo entonces se pasa de micro-movimiento a `HARDWARE_MAPPED_LAB`. Ese perfil permanece bloqueado hasta validar presencialmente el mapa, la localizacion, `map -> odom -> base_link`, el geofence, la parada fisica/vendor y el adaptador de navegacion. La simulacion grande no se copia ciegamente al robot real; sirve como gemelo de comportamiento y contrato, mientras el mapa fisico se adapta a lo que midan SLAM/odom/TF en la sala.
 
 Secuencia fisica recomendada:
 
@@ -285,6 +288,11 @@ Colocacion:
 
 ## Cuando se podra mover el Go2 desde voz
 
+El primer `Move` real debe ejecutarse exclusivamente mediante el procedimiento y
+la interfaz del vendor, con el supervisor presente, y queda bloqueado hasta
+conservar evidencia de que `Move` y `StopMove` corresponden al firmware real.
+No se habilita por tener un contrato, una plantilla o una prueba offline.
+
 Solo cuando se cumplan todos estos puntos:
 
 1. Hay canal de parada real validado con el supervisor.
@@ -292,11 +300,14 @@ Solo cuando se cumplan todos estos puntos:
 3. La orden `robot para` se prueba primero con el robot elevado o asegurado.
 4. Hay limites de velocidad conservadores.
 5. Hay una zona fisica despejada.
-6. Para Nav2, existe mapa real y TF estable.
+6. Para Nav2, existe mapa real, localizacion estable y TF estable; esto es un
+   prerrequisito fisico bloqueante para `HARDWARE_MAPPED_LAB`.
 7. Para ArUco, existe transformacion de camara al frame del robot/mapa.
 8. Para brazo D1, existe interfaz MoveIt/D1 entregada y probada por el otro TFG.
 
-Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento.
+Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento y
+`HARDWARE_MAPPED_LAB` debe permanecer bloqueado aunque su contrato este
+implementado.
 
 ## Evidencia a guardar en la primera sesion
 
