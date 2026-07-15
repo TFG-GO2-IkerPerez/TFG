@@ -56,18 +56,26 @@ representada en `required_confirmations=2`. Un cliente no debe convertir
 
 Si una interfaz existe, debe existir tambien un mock que la implemente con la misma firma y el mismo comportamiento contractual basico.
 
-## Interfaces runtime y de seguridad (estado 2026-06-14)
+## Interfaces runtime y de seguridad (estado 2026-07-13)
 
 Ademas del contrato HRI minimo, el sistema expone estas interfaces, todas usadas por la UI canonica (Centro de Control, `/control`):
 
 - `GET /api/action-contract`: catalogo auditado de 23 acciones ejecutables y perfiles.
 - `GET /api/runtime/action-state` y `GET /api/runtime/events` (SSE): estado de la accion en curso publicado por ROS en el topic `/tfg/hri/action_state` (fases `accepted -> dispatching -> navigating -> dwell -> completed/failed/blocked/canceled/emergency_stopped`). Cada evento lleva el `command_id` trazable extremo a extremo (servicio -> orquestador -> topic -> adaptador -> action_state).
+- `GET /api/runtime/motion-safety`: snapshot del topic ROS
+  `/tfg/go2/motion_safety_state`, con disponibilidad de movimiento y
+  navegacion, razones de bloqueo, entradas recibidas y salud del monitor. Es
+  observabilidad de gates en vivo, no un endpoint para armarlos ni para mover.
 - `GET /api/perception/inventory`: inventario semantico descubierto desde el topic `/tfg/perception/detections`, health desde `/tfg/perception/health` y decision scan-first vigente. En `lab_discovery` lo publica el adaptador de simulacion con verdad controlada por semilla; en robot real lo publica el pipeline obligatorio YOLO26 + profundidad/lidar + TF, apoyado por fiduciales para calibracion y zonas fijas.
 - `POST /api/perception/scan-review`: revision presencial efimera del barrido real (`scan_coverage_complete` + `operator_accepted`). Reiniciar el gateway invalida esa aceptacion. No habilita movimiento por si sola: el gate tambien exige inventario 3D fresco y health `READY`.
 - `GET /api/environment`: fusiona zonas conocidas, objetos de mapa y objetos percibidos. Mantiene `known_zones` para compatibilidad y anade el bloque `perception` con resumen de clases, colores, ambiguedades y recuentos.
 - `GET /api/runtime/policy`: listas canonicas de acciones largas, prioritarias y fases ocupadas, que la UI fusiona para no divergir del servidor.
 - `GET /api/semantic-interpreter-candidate-schema`: contrato cerrado para candidatos semanticos opcionales. Obliga a `may_publish_ros=false`, `may_call_task_manager=false`, validacion de grafo, paso por `SafetySupervisor` y `reparse_hint` auditable con frase canonica no ejecutora.
-- `POST /api/semantic-interpret`: fachada actual `rules` para traducir texto natural a candidato JSON validado. El endpoint no ejecuta acciones; sirve para evaluar comprension, fallback y futuros backends local/cloud detras de flag.
+- `POST /api/semantic-interpret`: traduce texto natural a candidato JSON
+  validado. Las reglas siguen siendo la primera ruta; el modelo local v8 puede
+  operar como proponente en nivel `guarded_operational` y Gemini queda como
+  recuperacion opcional. El endpoint no ejecuta acciones, no publica ROS y no
+  llama a `TaskManager`.
 - `POST /api/dialogue-turn`: mantiene `semantic_frame` como contrato cerrado del grafo y adjunta `semantic_interpreter` como evidencia no actuante del candidato interpretado. Esa evidencia se puede desactivar con `VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE=0` y nunca publica ROS.
 - Recuperacion de texto desconocido: si `RuleIntentParser` devuelve `unknown`, el gateway puede usar `SemanticInterpreter` para generar `reparse_hint.canonical_text` y volver a parsearlo con el parser cerrado (`VOICE_GATEWAY_SEMANTIC_INTERPRETER_RECOVER_UNKNOWN_TEXT=1`). Si la frase canonica no valida por parser, grafo o safety, no se ejecuta.
 - Cola HRI server-side: `GET /api/hri/queue`, `POST /api/hri/queue/cancel`, `POST /api/hri/queue/clear`. Registra cada orden con una FSM de ciclo de vida (previewed / awaiting_confirmation / rejected_runtime_busy / queued_after_busy / executing / completed / failed / blocked / canceled / emergency_cleared); NUNCA auto-ejecuta.
@@ -76,7 +84,17 @@ Ademas del contrato HRI minimo, el sistema expone estas interfaces, todas usadas
 - Cadena de velocidad fail-closed (simulacion): `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`; el robot solo se suscribe a `/cmd_vel_safe`. Un keepout de costmap replica el geofence del SafetySupervisor dentro de Nav2.
 - Capa Go2 real P0-P5: `UnitreeRealRuntime`, `MotionSafetyGate` y `go2_bridge`
   exponen envelopes auditados, allowlist, `StopMove`, dedupe, guards de estado y
-  bridge supervisado. Por defecto no habilitan publisher fisico sin flags y
-  evidencia presencial.
+  bridge supervisado. El bridge publica estado y auditoria en
+  `/tfg/go2/command_bridge/status` y `/tfg/go2/command_bridge/audit`; su
+  backend SDK2 solo permite `StopMove` y `Move` bounded. Por defecto queda en
+  `dry_run` y no habilita canal fisico sin armado, perfil actuante e informe
+  presencial vigente.
+
+El bridge SDK2 no convierte esas interfaces en evidencia fisica. Para un
+`Move` no-stop exige tambien autoridad HMAC, identidad anti-replay, seguridad
+en vivo y una aprobacion privada, expirable y vinculada al command-set y a la
+allowlist. La aprobacion presencial del command-set/firmware sigue pendiente;
+`StopMove` software tampoco acredita una parada fisica. Ver el
+[estado pre-laboratorio](../status/11_pre_laboratory_state_2026-07-14.md).
 
 Todas estas interfaces tienen su equivalente verificable: tests Python (`tests/test_voice_gateway_api.py`, `test_hri_command_ledger.py`, `test_hri_action_state.py`, `test_nav2_safety_config.py`) y smokes en vivo (`smoke_hri_action_lifecycle.sh`, `smoke_nav2_safety_layers.sh`).

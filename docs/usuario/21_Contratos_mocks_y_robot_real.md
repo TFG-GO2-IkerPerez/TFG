@@ -266,7 +266,7 @@ supervisado, informe con todos los gates en `PASS` y topic bridge fijo.
 cd ~/TFG/TFG
 ./scripts/update_host_repos.sh
 ./scripts/prepare_go2_lab_safe_assets.sh --open
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
+./scripts/go2_lab_static_readiness.sh --interface "$TFG_GO2_INTERFACE"
 ```
 
 El nuevo script genera logs en:
@@ -280,7 +280,7 @@ No publica movimiento. Comprueba red, CycloneDDS, topics, nodos, TF/camara/estad
 ### 2. Voz segura
 
 ```bash
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface "$TFG_GO2_INTERFACE"
 ```
 
 Frases para demostrar:

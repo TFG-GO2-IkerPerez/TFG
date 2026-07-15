@@ -39,10 +39,17 @@ vuelve a levantar con la sesion grafica actual. Si hay una simulacion o robot
 real activo, no la cierra automaticamente.
 
 Los iconos V2 instalados por `scripts/install_v2_visualizacion_desktop.sh`
-guardan la ruta del repo desde la que se generaron y no dependen de que el
-proyecto viva siempre en `~/TFG/TFG`. Si se mueve el checkout, vuelve a ejecutar
-el instalador desde la nueva ruta o define `TFG_REPO_ROOT=/ruta/al/repo` antes
-de lanzar un icono.
+guardan la ruta del repo desde la que se generaron y no dependen del directorio
+desde el que se pulse el icono. El wrapper comprueba esa ruta, prepara solo el
+entorno grafico del usuario actual (`DISPLAY`, Wayland y runtime de GNOME) y
+abre una terminal visible con cualquier error de arranque. Si se mueve el
+checkout, vuelve a ejecutar el instalador desde la nueva ruta.
+
+El Centro escucha exclusivamente en loopback (`127.0.0.1`, `localhost` o
+`::1`). El launcher bloquea arranques concurrentes, reutiliza una instancia
+saludable y, al cerrar, termina el grupo de procesos de Uvicorn para no dejar
+workers residuales. Si un puerto local esta ocupado por un proceso ajeno, lo
+informa y no lo mata.
 
 Si la web muestra `NetworkError when attempting to fetch resource`, significa
 que la pestana sigue abierta pero la API local se ha cerrado o ha sido parada

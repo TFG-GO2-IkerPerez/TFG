@@ -2,46 +2,38 @@
 
 ## Desarrollado
 
-- base Docker y build local,
-- validacion Windows para `dev`, `voice`, `sim` y `release`,
-- gateway HTTP de voz,
-- parser por reglas,
-- supervisor de seguridad,
-- `TaskManager`,
-- runtime mock y orquestacion mock,
-- campanas mock versionadas,
-- trazabilidad de audios y eventos,
-- metricas y diagnostico del gateway,
-- bundle de diagnostico e inventario del stack,
-- publicacion y consumo de imagenes GHCR,
-- runbook DDS y tooling de CycloneDDS para Ubuntu,
-- Ubuntu 22.04 nativo validado para ROS2 Humble, Gazebo, Nav2, MoveIt, ArUco y
-  `rosbag2`,
-- asistente HRI generalista con grafo cerrado, ontologia, affordances,
-  contingencias y perfiles sim-to-real,
-- handoff de dialogo a runtime con confirmacion y anti-replay,
-- JSON Schema del frame semantico, lifecycle acotado de sesiones y corpus
-  offline de lenguaje no experto,
-- Piper local con fallback textual en la interfaz,
-- Centro de Control como UI canonica para simulacion, modo Go2 seguro y panel
-  tecnico,
-- gate agregado `validate_hri_offline_release.sh` con logs y evidencia JSON/TXT,
-- capas Go2 reales P0-P5 integradas en `main` como software offline/gated:
-  `StopMove`, allowlist por perfil, dedupe, freshness, `twist_mux`, micro-move
-  capado, interlock, `Go2SlamAdapter`, percepcion como observacion,
-  `MotionSafetyGate`, health/link/rate guards y bridge supervisado sin publicacion
-  peligrosa por defecto,
-- catalogo cerrado de gestos Go2 cruzado contra el `action_allowlist`, diagnostico
-  offline read-only de salud/enlace y matriz de confusion de percepcion como
-  herramientas previas de laboratorio sin publicacion de control.
+- Ubuntu nativo como entorno canonico para ROS2 Humble, Gazebo/Nav2, `rosbag2`,
+  voz y validacion local.
+- Centro de Control, contratos HRI, grafo cerrado, `SafetySupervisor`,
+  confirmaciones, anti-replay y estado de ejecucion.
+- `SemanticInterpreter` no actuante: reglas primero, modelo local v8 protegido
+  y recuperacion opcional local/Gemini con fallback seguro.
+- Regresion v8 de 83 casos: 81 pasados, schema 100 %, invariantes de seguridad
+  100 %, rechazo seguro 100 % en sus casos y 0 inestables. El resultado habilita
+  `guarded_operational`, no una promocion estricta.
+- ASR local `faster-whisper` y TTS local Piper como rutas operativas preparadas;
+  el runtime no descarga modelos y conserva texto si Piper no esta disponible.
+- Camara frontal Go2 2D read-only, con health y timestamp de recepcion, sin
+  inventar calibracion ni TF.
+- Gates offline, auditoria, contratos de red no mutante y gate report
+  `tfg.go2.gate-report.v2`.
+- Bridge Go2 con default `dry_run`, backend SDK2 fail-closed, allowlist cerrada
+  para `StopMove` y `Move` bounded, freshness, autoridad, anti-replay y
+  auditoria.
 
 ## Pendiente
 
-- ejecucion fisica de `run_hw_release` con robot real,
-- publisher real del bridge Go2 y bridge real D1/MoveIt,
-- contratos finales con vision y sistemas externos,
-- validacion fisica de parada real, micro-movimientos y mapa pequeno de
-  laboratorio,
-- evaluacion supervisada con usuarios no expertos,
-- integracion de cualquier capa Go2 real adicional solo despues de auditoria,
-  pruebas offline y revision presencial de seguridad.
+- Confirmar en laboratorio el robot, interfaz Ethernet, DDS/discovery y
+  telemetria real.
+- Validar firmware, `api_id`, topics, command-set y canal SDK2 real.
+- Validar parada fisica/vendor, latencia y rosbag con supervisor.
+- Validar sensores y camara; completar `CameraInfo`, calibracion, TF y
+  sincronizacion antes de cualquier uso 3D.
+- Medir y fijar zona/geofence y mapa/localizacion real.
+- Validar micro-movimientos solo despues de todos los gates.
+- Validar bridge D1/MoveIt real y contratos externos.
+- Evaluar el asistente con usuarios no expertos.
+
+El software implementado, un informe v2 valido, un readiness `PASS` offline o
+un smoke en `dry_run` no demuestran que el robot real se detenga ni autorizan
+movimiento.

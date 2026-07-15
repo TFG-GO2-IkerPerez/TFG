@@ -5,19 +5,24 @@ Proyecto de TFG orientado a control por voz, orquestacion ROS 2 e integracion pr
 ## Interfaz principal
 
 La UI principal del producto es el **Centro de Control** (`/control`, puerto
-8010, icono de escritorio `V2 00 Centro de Control`), valida tanto para
-simulacion como para robot real seguro. Se arranca con
+8010, icono de escritorio `V2 00 Centro de Control`), operativo para lanzar y
+supervisar simulacion y para iniciar el flujo real de solo lectura
+`HARDWARE_SAFE_LAB`. Se arranca con
 `./scripts/tfg_control_center.sh` y ofrece voz/texto, cola de ordenes,
 parada de emergencia, tests y evidencias desde una sola pantalla. El panel
 `/demo` (puerto 8000) queda como panel HRI avanzado interno, no como interfaz
 principal. Guia de uso: `docs/usuario/36_Centro_Control_TFG.md`.
 
-Seguridad: ningun LLM controla ROS (parser cerrado, 23 acciones auditadas). En
+Seguridad: `SemanticInterpreter` puede proponer candidatos JSON, pero ningun
+modelo controla ROS ni llama a `TaskManager`; las reglas, el grafo y
+`SafetySupervisor` siguen siendo la autoridad. En
 simulacion la velocidad pasa por una cadena fail-closed
 `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (el robot solo escucha
 `/cmd_vel_safe`) y un filtro keepout de costmap replica el geofence dentro de
-Nav2. El robot real arranca en `HARDWARE_SAFE_LAB` (solo lectura/parada) y todo
-movimiento real esta gated por flags y validacion presencial.
+Nav2. El robot real arranca en `HARDWARE_SAFE_LAB` (solo lectura/parada). El
+bridge SDK2 implementado permanece fail-closed y solo admite `StopMove` y
+`Move` acotado con armado, perfil actuante e informe presencial vigente; la
+validacion fisica de parada y movimiento aun es obligatoria.
 
 ## Modelo de repos
 
@@ -30,8 +35,8 @@ sesiones privadas y artefactos generados.
 
 ## Entornos soportados
 
-- `Windows + Docker Desktop + WSL2` para `dev`, `voice`, `sim`, `release` y auditoria
-- `Ubuntu 22.04 nativo + Docker Engine/Compose` para el mismo flujo y, ademas, `hw` y `hw-release`
+- `Ubuntu 22.04 nativo + Docker Engine/Compose` como entorno canonico para `dev`, `voice`, `sim`, `release`, `hw` y `hw-release`
+- `Windows + Docker Desktop + WSL2` solo como cliente/legado para acceso remoto, GUI/visor y compatibilidad acotada; no es el entorno canonico ni la referencia de release o hardware
 - `ROS 2 Humble + rmw_cyclonedds_cpp` como base ROS soportada
 
 ## Arranque recomendado
@@ -111,8 +116,11 @@ Los entrypoints publicos de `scripts/` se mantienen estables por compatibilidad.
 
 - indice general: [docs/README.md](docs/README.md)
 - estado y roadmap: [docs/status/README.md](docs/status/README.md)
+- estado operativo pre-laboratorio: [docs/status/11_pre_laboratory_state_2026-07-14.md](docs/status/11_pre_laboratory_state_2026-07-14.md)
 - instalacion: [docs/operations/01_installation.md](docs/operations/01_installation.md)
 - inventario Ubuntu nativo: [docs/operations/08_ubuntu_native_stack_inventory.md](docs/operations/08_ubuntu_native_stack_inventory.md)
+- seguridad de movimiento y bridge SDK2: [docs/architecture/06_real_movement_safety.md](docs/architecture/06_real_movement_safety.md)
+- modelo semantico v8: [docs/architecture/14_semantic_model_evaluation_and_release.md](docs/architecture/14_semantic_model_evaluation_and_release.md)
 - guia Ubuntu 22.04 nativo: [docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md](docs/usuario/10_Ubuntu_22_04_Desktop_nativo.md)
 - guia Windows + WSL2: [docs/usuario/11_Windows_WSL2_ROS_GUI.md](docs/usuario/11_Windows_WSL2_ROS_GUI.md)
 - acceso remoto SSH: [docs/usuario/12_Acceso_remoto_SSH.md](docs/usuario/12_Acceso_remoto_SSH.md)

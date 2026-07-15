@@ -1,51 +1,55 @@
 # Testing
 
-Checked on 2026-07-05 from tests, scripts and local validation runs.
+Checked against current source on 2026-07-14.
 
 ## Test Layers
 
-- Unit tests: `pytest` over `tests/`.
-- Contract and audit tools: `tools/audit_*`, `tools/export_*`, public repo audit and script syntax audit.
-- Mock stack campaigns: `scripts/run_mock_stack.sh` plus `scripts/validate_mock_campaigns.sh`.
-- HRI offline release: `scripts/validate_hri_offline_release.sh`.
-- Lab discovery smoke: `scripts/smoke_lab_discovery_hri.sh`.
-- Host doctors: Ubuntu accelerated host, NVIDIA, ROS graphics, robotics tools, lab network and bootstrap ready.
-- Docker/build validation: `scripts/bootstrap_ubuntu_tfg.sh` and `scripts/build_docker_stack.sh`.
+- Unit and contract tests run with `pytest` from `tests/`.
+- The fast offline HRI release gate validates JSON contracts, focused parser,
+  safety, TaskManager, Go2-contract, HRI-contract and Voice Gateway tests,
+  then runs ASR, semantic, GPU, perception, baseline and TTS checks.
+- `scripts/smoke_semantic_interpreter_contract.sh` validates rules and optional
+  backend fallback through the API. It asserts that the schema forbids ROS
+  publishing and finishes without executing ROS actions.
+- `scripts/smoke_lab_discovery_hri.sh` launches an owned headless simulation,
+  verifies scan-first workflow behavior and cleans up its gateway and Gazebo
+  processes. It rejects non-simulation and real-control settings.
+- `scripts/smoke_tfg_control_center.sh` exercises the Control Center launcher
+  and its runtime/diagnostic contracts.
+- `scripts/go2_lab_static_readiness.sh` is a read-only physical-network and
+  observability audit, not a motion test.
 
-## Current Host Validation Notes
-
-- Docker build, mock stack and mock campaigns passed after aligning embedded expectations to canonical `report_status`.
-- `doctor_bootstrap_ready.sh --with-mock` passes when run with `sg docker` and the DDS env from `~/.config/tfg/ros_lab.env`.
-- `doctor_ubuntu_accelerated_host.sh` passes inside `sg docker`; the current login shell needs relogin to inherit the new `docker` group normally.
-- ROS graphics and robotics tools doctors pass on NVIDIA OpenGL.
-
-## Recommended Commands
+## Recommended Non-Actuating Checks
 
 ```bash
-source ~/.config/tfg/ros_lab.env
-sg docker -c 'bash -lc "source ~/.config/tfg/ros_lab.env && ./scripts/doctor_bootstrap_ready.sh --with-mock"'
-sg docker -c './scripts/doctor_ubuntu_accelerated_host.sh'
-./scripts/doctor_ubuntu_nvidia.sh
-./scripts/doctor_ubuntu_robotics_tools.sh
-./scripts/doctor_ros_graphics.sh
-TFG_DISCOVERY_SEED=42 TFG_DISCOVERY_MIN_OBJECTS=8 TFG_DISCOVERY_MAX_OBJECTS=8 ./scripts/smoke_lab_discovery_hri.sh
+PYTHON=.venv/bin/python ./scripts/smoke_semantic_interpreter_contract.sh
 ./scripts/validate_hri_offline_release.sh
+TFG_DISCOVERY_SMOKE_SEED=42 \
+  TFG_DISCOVERY_SMOKE_OBJECT_COUNT=8 \
+  ./scripts/smoke_lab_discovery_hri.sh
+./scripts/go2_lab_static_readiness.sh --no-preflight --no-probe
 ```
 
-## Evidence
+Run the simulation checks sequentially. They intentionally refuse to take over
+an existing gateway or Gazebo session.
 
-- `pytest.ini`
-- `tests/`
-- `tools/run_mock_scenarios.py`
-- `scripts/validate_mock_campaigns.sh`
-- `scripts/validate_hri_offline_release.sh`
-- `scripts/smoke_lab_discovery_hri.sh`
-- `scripts/doctor_bootstrap_ready.sh`
-- `scripts/validate_migration_readiness.sh`
-- `var/host_audit/latest/doctor_bootstrap_ready_summary.json`
-- `var/mock_reports/latest.json`
+## Release Artifacts
 
-## Unknowns
+The offline release gate writes `var/hri_offline_release/latest.json`; the
+Control Center reads it and displays passed/failed check names. The Go2 static
+readiness script writes a pointer and summary under `var/go2_lab_safe/`; the
+Control Center validates that the pointer remains under that directory before
+using it.
 
-- [TODO] Full physical Go2 validation is intentionally not executed in agent automation.
-- [TODO] Graphical smoke with real GNOME windows may require local desktop focus and should be repeated manually if visual evidence is needed.
+## Documentation Checks
+
+There is no dedicated Markdown linter that targets `docs/codebase/`. The
+available checks are `scripts/audit_docs_links.sh` for local Markdown links and
+`git diff --check` for whitespace/errors in the edited Markdown. They validate
+structure, not runtime or physical-lab claims.
+
+## Pending Evidence
+
+- [TODO] A passing offline, simulation or read-only readiness check does not
+  validate physical Go2 movement, physical stopping, vendor bridge semantics,
+  localization or latency. Those require supervised lab evidence.

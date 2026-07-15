@@ -77,13 +77,15 @@ El perfil activo se deriva de los flags armados:
 ## 4. Gate de movimiento por freshness de odometria
 
 En laboratorio, el movimiento real solo se permite con estado fresco del robot.
-El gate esta **OFF por defecto** (no rompe simulacion ni audit_log) y se arma con:
+La ruta ROS de seguridad en vivo (`LiveMotionSafetyState`) exige odometria
+fresca para movimiento fisico independientemente del opt-in historico. El
+runtime auditado conserva la configuracion explicita:
 
 - `TFG_GO2_REQUIRE_FRESH_ODOM=1`
 - un proveedor de odometria inyectado (devuelve la edad en segundos del ultimo
   dato de odometria, o `None` si nunca llego).
 
-Comportamiento cuando esta armado:
+Comportamiento de la ruta armada:
 
 - sin odometria (`None`) o con odometria mas vieja que `TFG_GO2_ODOM_MAX_AGE_S`
   (0.5 s por defecto): el `Move` se **bloquea**; solo se permite `StopMove`;
@@ -107,7 +109,7 @@ es la segunda barrera para `micro_lab` / `mapped_lab` / `full_lab`.
 |---|---|---|
 | `TFG_GO2_ACTION_ALLOWLIST_PATH` | `config/go2/action_allowlist.yaml` | Ruta de la allowlist |
 | `TFG_GO2_STOPMOVE_DEDUPE_S` | `1.0` | Ventana de dedupe de StopMove (s) |
-| `TFG_GO2_REQUIRE_FRESH_ODOM` | `0` | Arma el gate de freshness |
+| `TFG_GO2_REQUIRE_FRESH_ODOM` | `0` | Arma el gate de freshness del runtime auditado; la ruta ROS viva ya exige odometria fresca |
 | `TFG_GO2_ODOM_MAX_AGE_S` | `0.5` | Edad maxima de odometria para mover (s) |
 
 El transporte y los gates de publicacion supervisada
@@ -135,7 +137,62 @@ si fue parada/dedup, velocidades pedidas y capadas).
 - gate de freshness (sin odom / odom obsoleta bloquean Move; StopMove siempre
   permitido; odom fresca permite Move).
 
-## 9. Creditos
+## 9. Estado vivo de seguridad y API
+
+El orquestador publica cada 200 ms el snapshot
+`tfg.go2.live-motion-safety.v1` en `/tfg/go2/motion_safety_state`. Expone
+`movement_allowed`, `navigation_allowed`, razones de bloqueo, entradas vistas y
+el estado de scan, odometria, salud, modo de movimiento, geofence y
+localizacion. En perfiles mapeados la navegacion exige tambien localizacion
+valida.
+
+El gateway lo consume solo cuando opera con orquestador ROS y lo ofrece en
+`GET /api/runtime/motion-safety`. Un topic ausente o obsoleto se muestra como
+estado no fresco; no se interpreta como permiso. La ruta permite al Centro de
+Control y a clientes diagnosticar el gate, pero no reconoce acknowledgements,
+no cambia perfiles y no publica control.
+
+## 10. Bridge SDK2 implementado y fail-closed
+
+`go2_bridge.command_bridge` recibe envelopes auditados de
+`/tfg/go2/high_level_command` y publica su trazabilidad en
+`/tfg/go2/command_bridge/status` y `/tfg/go2/command_bridge/audit`. El backend
+por defecto es `dry_run`. El backend `sdk2` no llega a inicializarse sin todos
+estos requisitos:
+
+- `TFG_GO2_BRIDGE_ARMED=1`;
+- `TFG_TARGET_MODE` en `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` o
+  `HARDWARE_FULL_LAB`;
+- `TFG_GO2_SDK2_DOMAIN_ID` e `TFG_GO2_SDK2_INTERFACE` explicitos;
+- `TFG_GO2_GATE_REPORT_PATH` con informe vigente, perfil coincidente, evidencia
+  en `PASS`, efecto `none` y publicacion de control previamente deshabilitada.
+
+El informe se considera vigente solo si su marca `generated_at` esta entre cinco
+segundos en el futuro y 900 segundos (15 minutos) en el pasado. Superar este
+control permite iniciar el proceso SDK2; no declara el laboratorio listo ni
+prueba que el robot haya recibido una orden o se haya detenido.
+
+El subconjunto SDK2 inicial es cerrado: solo `StopMove` y `Move`. Cada `Move`
+debe ser un paso bounded, con parametros finitos y bajo los techos del bridge;
+el canal prioritario acepta exclusivamente `StopMove`. La cola es acotada, una
+parada interrumpe trabajo pendiente y el cierre intenta un `StopMove` final.
+Esto describe software implementado, no una acreditacion fisica del canal
+vendor ni de los `api_id` frente al firmware instalado.
+
+## 11. Validacion offline
+
+Ademas de la suite indicada arriba, el bridge sin robot se valida con:
+
+```bash
+./scripts/smoke_go2_real_safety_offline.sh
+./scripts/smoke_go2_command_bridge.sh
+```
+
+El segundo comando fuerza `dry_run`, no importa SDK2 ni abre red del robot. La
+apertura manual de SDK2 no es un smoke de escritorio: solo se considera despues
+del protocolo fisico de [operaciones](../operations/09_go2_real_safety_lab_validation.md).
+
+## 12. Creditos
 
 Ideas y catalogos reimplementados (sin copiar codigo); ver tambien la seccion de
 referencias de la memoria:

@@ -121,8 +121,8 @@ No permitido por defecto:
 Gate:
 
 ```bash
-./scripts/go2_lab_day.sh session --interface enp2s0
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
+./scripts/go2_lab_day.sh session --interface "$TFG_GO2_INTERFACE"
+./scripts/go2_lab_static_readiness.sh --interface "$TFG_GO2_INTERFACE"
 ./scripts/smoke_go2_lab_safe_rehearsal.sh
 ./scripts/smoke_runtime_contract.sh
 ./scripts/validate_go2_real_adapter_contract.sh
@@ -248,7 +248,7 @@ Antes de robot real:
 
 ```bash
 ./scripts/go2_lab_day.sh review
-./scripts/go2_lab_day.sh session --interface enp2s0
+./scripts/go2_lab_day.sh session --interface "$TFG_GO2_INTERFACE"
 ```
 
 ## Criterio de 100%

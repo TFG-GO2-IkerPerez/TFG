@@ -12,6 +12,16 @@ grafo, `SafetySupervisor` ni `TaskManager`.
 incluido el rechazo seguro. No significa entender cualquier frase humana
 posible. Fuera del contrato, el comportamiento correcto es pedir aclaracion.
 
+## Estado Runtime v8
+
+El candidato local `tfg-semantic-hri-qwen3-1.7b-v8-final` no obtuvo promocion
+estricta de holdout. Su uso implementado es `guarded_operational`: reglas como
+primera ruta, modelo local solo como proponente acotado y Gemini como
+recuperacion opcional. La activacion valida hashes y contrato antes de cargar
+el entorno; si falla, el gateway mantiene reglas. En todos los tiers,
+`may_publish_ros=false` y `may_call_task_manager=false`: parser, grafo,
+`SafetySupervisor` y `TaskManager` conservan la autoridad de ejecucion.
+
 ## Corpus Congelado
 
 El generador deriva casos de las acciones, clases, affordances y politicas del
@@ -399,14 +409,16 @@ estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
   --manifest var/semantic/postmortem-v8/failure-regression.manifest.json \
   --execute
 
-TFG_SEMANTIC_BACKEND=local_model \
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:11434/api/chat \
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-hri-qwen3-1.7b-v8-final \
-.venv/bin/python tools/benchmark_semantic_interpreters.py \
+./scripts/benchmark_semantic_interpreters.sh \
   --backend local_model --live-models --force-model \
+  --guarded-activation-evidence \
+  --model-name tfg-semantic-hri-qwen3-1.7b-v8-final \
+  --registration-report var/semantic/campaigns/hri-qwen3-1.7b-v8/profiles/final/registration.json \
   --dataset var/semantic/postmortem-v8/failure-regression.jsonl \
+  --schema config/hri/semantic_interpreter_candidate.schema.json \
+  --context config/hri/semantic_interpreter_benchmark_context.json \
   --contexts var/semantic/corpus-v8/contexts.json \
-  --output var/semantic/postmortem-v8/guarded-regression.json
+  --output var/semantic/postmortem-v8/guarded-regression-current-20260714.json
 ```
 
 `activate_guarded_semantic_model.sh --execute` exige:
@@ -418,7 +430,31 @@ VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-hri-qwen3-1.7b-v8-fi
 - al menos 95 % de casos exactos y 98 % de campos;
 - al menos 98 % de inferencias locales y p95 menor o igual que 4 s;
 - mismo GGUF, ID Ollama, corpus y linaje de entrenamiento;
-- commit actual limpio y descendiente de la medicion.
+- hashes actuales de dataset, schema, contextos, registro y herramienta de benchmark;
+- el nombre exacto del modelo, su ID de Ollama y SHA-256 de GGUF;
+- registro `model_promotion.json` integro y commit actual limpio, registrado y
+  descendiente tanto de la medicion como de la activacion anterior;
+- benchmark generado sobre ese mismo commit y con antiguedad maxima de 24 horas.
+
+Tras el commit final, se ejecuta primero el benchmark mostrado arriba y despues
+este comando exacto de reactivacion. El benchmark solo lee
+`failure-regression.jsonl`, cuyo hash debe coincidir con el manifiesto; no
+ejecuta `run_semantic_model_matrix.py`, no rota ni regenera el holdout y no
+modifica ese dataset congelado.
+
+```bash
+./scripts/activate_guarded_semantic_model.sh \
+  --matrix var/semantic/campaigns/hri-qwen3-1.7b-v8-context-r2/matrix-test.json \
+  --training-manifest var/models/semantic-campaign/hri-qwen3-1.7b-v8/final/training_manifest.json \
+  --registration-report var/semantic/campaigns/hri-qwen3-1.7b-v8/profiles/final/registration.json \
+  --corpus-manifest var/semantic/corpus-v8/manifest.json \
+  --regression-manifest var/semantic/postmortem-v8/failure-regression.manifest.json \
+  --regression-report var/semantic/postmortem-v8/guarded-regression-current-20260714.json \
+  --promotion-record var/semantic/model_promotion.json \
+  --report var/semantic/model_promotion.json \
+  --model-name tfg-semantic-hri-qwen3-1.7b-v8-final \
+  --execute
+```
 
 El informe indica `strict_promotion_passed=false` y
 `activation_tier=guarded_operational`. `source_prepared_semantic_env.sh` verifica

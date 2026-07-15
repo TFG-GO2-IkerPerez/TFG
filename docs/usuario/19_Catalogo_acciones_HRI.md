@@ -14,7 +14,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - La navegacion autonoma requiere confirmacion humana.
 - El geofence bloquea objetivos fuera del area permitida.
 - El abort a zona segura esta permitido siempre como accion prioritaria.
-- La parada extrema directa usa `stop` y no debe iniciar navegacion posterior.
+- La parada logica/directa usa `stop` y no debe iniciar navegacion posterior.
 - El modo real `HARDWARE_SAFE_LAB` queda bloqueado para movimiento por defecto
   mientras no exista evidencia presencial de parada, sensores y zona validada.
 - El contrato HTTP separa perfiles por accion: `SIMULATION`, `HARDWARE_SAFE_LAB`,
@@ -228,7 +228,7 @@ En robot real, todas las acciones del brazo quedan bloqueadas hasta que el TFG d
 | `report_status` | `robot, estado` | lectura de estado runtime | permitido siempre | `smoke_voice_nav2_action_catalog.sh` |
 | `emergency_abort_to_safe_zone` | `robot, aborta emergencia a zona segura` | cancela cola, STOP y Nav2 a zona segura | prioridad maxima | `smoke_voice_nav2_stress.sh` |
 
-Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `V2 05 PARADA EXTREMA`. El endpoint intenta publicar `Twist` cero en `/cmd_vel` y fuerza la accion `stop`; el script `scripts/emergency_stop_sim.sh` repite el pulso cero desde fuera del contenedor en el dominio de simulacion. Este canal es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener.
+Ademas del comando verbal `robot para`, la interfaz web expone `POST /api/emergency-stop` y el escritorio instala `V2 05 PARADA SOFTWARE`. El icono ejecuta `scripts/tfg_emergency_stop.sh`, que selecciona la ruta activa del Centro de Control o del gateway y usa el fallback de `Twist` cero en simulacion solo cuando el ultimo modo no es `HARDWARE`. Este canal es logico/directo, no un E-stop fisico certificado, y es intencionadamente distinto de `emergency_abort_to_safe_zone`, porque no genera una nueva ruta despues de detener. El script `scripts/emergency_stop_sim.sh` sigue siendo el corte directo de simulacion desde fuera del contenedor.
 
 En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada/abort logico sin navegar a zona segura. La navegacion de escape real queda pendiente de mapa y canal de parada homologado.
 

@@ -1,13 +1,17 @@
-# Known Issues
+# Problemas conocidos
 
-- el acceso a `ghcr.io/tfg-go2-ikerperez/*:stable` debe quedar resuelto para validacion desde host limpio
-- `gh` no puede listar paquetes GHCR privados sin `read:packages`
-- el perfil hardware real todavia no esta validado fisicamente con el Go2:
-  `main` ya incluye las capas Go2 P0-P5 como software offline/gated, pero falta
-  confirmar `api_id`, topics, sensores, geofence y parada con rosbag en laboratorio
-- cualquier nueva rama que toque movimiento real debe pasar pruebas offline,
-  auditoria de runtime y validacion presencial de parada/canal de movimiento antes
-  de activar publishers reales
-- los scripts que se ejecuten desde worktrees sin `.venv` deben invocarse con
-  `PYTHON=<ruta-al-venv>/python` o fallar con mensaje claro si faltan
-  dependencias
+- El robot Go2 y su red de laboratorio no estan validados en este corte.
+- DDS/discovery, firmware, `api_id`, topics, command-set y telemetria real
+  requieren una sesion presencial supervisada.
+- El bridge SDK2 esta implementado y protegido, pero permanece en `dry_run`;
+  no existe evidencia de envio SDK2 real ni de parada fisica.
+- La parada software del host no equivale a un E-stop fisico certificado.
+- La camara 2D es read-only y no habilita localizacion 3D sin calibracion,
+  `CameraInfo`, TF y sincronizacion medidos.
+- Mapa, geofence, localizacion, micro-movimientos y D1/MoveIt siguen pendientes.
+- La regresion v8 es 81/83 y no justifica promocion estricta ni PASS final,
+  aunque schema e invariantes de seguridad sean 100 %.
+- ASR/TTS local dependen de modelos y binarios ya disponibles en el host; el
+  runtime no debe descargarlos.
+- Los scripts deben ejecutarse con el `.venv` del repositorio o con un Python
+  compatible; si faltan dependencias deben fallar de forma explicita.

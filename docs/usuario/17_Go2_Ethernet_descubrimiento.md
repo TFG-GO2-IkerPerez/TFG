@@ -46,16 +46,12 @@ cd ~/TFG/TFG
 
 Conecta el Ethernet entre el PC Ubuntu y el Go2. No hace falta DHCP.
 
-Comprueba que la interfaz existe:
-
-```bash
-ip -brief addr show enp2s0
-```
-
-Si la interfaz correcta no es `enp2s0`, mira las cableadas:
+Lista las interfaces cableadas y selecciona la que exista en este host:
 
 ```bash
 ip -brief link | grep -E '^(en|eth)'
+export TFG_GO2_INTERFACE="<interfaz-cableada-del-host>"
+ip -brief addr show "$TFG_GO2_INTERFACE"
 ```
 
 Usa siempre el nombre que exista en el host. El preflight guarda esa eleccion
@@ -69,12 +65,12 @@ Comando recomendado para este laboratorio:
 
 ```bash
 cd ~/TFG/TFG
-TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface enp2s0
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface "$TFG_GO2_INTERFACE"
 ```
 
 Aceptacion minima:
 
-- `enp2s0 tiene enlace fisico activo`
+- `$TFG_GO2_INTERFACE` tiene enlace fisico activo
 - ping a `192.168.123.18` o `192.168.123.161` en `PASS`
 - `doctor_ros_lab_network` en `PASS`
 - `Workspace Unitree ROS2 cargado` en `PASS`
@@ -101,7 +97,7 @@ file:///home/tfgold/.config/tfg/cyclonedds-lab.xml
 ### D.1. Comprobar observabilidad real antes de abrir RViz o rqt
 
 ```bash
-./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
+./scripts/probe_go2_observability.sh --interface "$TFG_GO2_INTERFACE" --timeout 4
 ```
 
 La sonda deja dos JSON en `var/go2_camera/`:
@@ -180,7 +176,7 @@ cd ~/TFG/TFG
 Despues abre RViz desde el escritorio Ubuntu local:
 
 ```bash
-./scripts/go2_front_camera_rviz.sh --interface enp2s0
+./scripts/go2_front_camera_rviz.sh --interface "$TFG_GO2_INTERFACE"
 ```
 
 Ese launcher usa por defecto el cliente RPC del SDK en el host, que es la ruta estable cuando `/frontvideostream` llega fragmentado y no como JPEG directo. La configuracion RViz deja preparada tambien `External Camera` sobre `/image_raw`.
@@ -188,7 +184,7 @@ Ese launcher usa por defecto el cliente RPC del SDK en el host, que es la ruta e
 O guarda una captura unica sin GUI:
 
 ```bash
-./scripts/go2_front_camera_bridge.sh --interface enp2s0 --once --snapshot ./var/go2_camera/front-camera-latest.jpg
+./scripts/go2_front_camera_bridge.sh --interface "$TFG_GO2_INTERFACE" --once --snapshot ./var/go2_camera/front-camera-latest.jpg
 ```
 
 Este camino no instala nada en el robot. Solo prepara el host Ubuntu para leer la camara y publicarla localmente.
@@ -243,8 +239,8 @@ No hace falta montar DHCP si el robot ya usa IPs fijas; basta con poner una IP e
 Comando manual equivalente:
 
 ```bash
-sudo ip link set enp2s0 up
-sudo ip addr add 192.168.123.51/24 dev enp2s0
+sudo ip link set "$TFG_GO2_INTERFACE" up
+sudo ip addr add 192.168.123.51/24 dev "$TFG_GO2_INTERFACE"
 ```
 
 Si ya has puesto otra IP libre, como `192.168.123.32/24`, tambien sirve. Evita siempre `.18` y `.161`.
@@ -256,7 +252,7 @@ Ejemplo con interfaz explicita:
 ```bash
 cd ~/TFG/TFG
 ./scripts/preflight_go2_ethernet.sh \
-  --interface enp2s0 \
+  --interface "$TFG_GO2_INTERFACE" \
   --robot-ip 192.168.123.18 \
   --robot-ip 192.168.123.161
 ```
@@ -289,7 +285,7 @@ Puedes probar:
 Si hay varias interfaces, usa siempre la explicita:
 
 ```bash
-./scripts/preflight_go2_ethernet.sh --interface enp3s0
+./scripts/preflight_go2_ethernet.sh --interface "$TFG_GO2_INTERFACE"
 ```
 
 ## 6. Cargar entorno de laboratorio
@@ -369,15 +365,15 @@ Checklist:
 Para abrir multicast si UFW esta activo:
 
 ```bash
-sudo ufw allow in on enp3s0 proto udp to 224.0.0.0/4
-sudo ufw allow out on enp3s0 proto udp to 224.0.0.0/4
+sudo ufw allow in on "$TFG_GO2_INTERFACE" proto udp to 224.0.0.0/4
+sudo ufw allow out on "$TFG_GO2_INTERFACE" proto udp to 224.0.0.0/4
 sudo ufw reload
 ```
 
 O deja que el preflight lo intente:
 
 ```bash
-./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw
+./scripts/preflight_go2_ethernet.sh --interface "$TFG_GO2_INTERFACE" --open-ufw
 ```
 
 ## 9. Evidencia
@@ -398,7 +394,7 @@ Cuando el descubrimiento funcione, ya se puede pasar a:
 - validar la camara frontal desde el host Ubuntu con `go2_front_camera_rviz.sh`;
 - abrir `go2_rviz_observability.sh` o el icono `RViz Bueno Camara` para ver TF, odom, cloud y camara en una sola sesion RViz;
 - validar primero `probe_go2_observability.sh` antes de esperar `map`, `odom` o `tf` en RViz;
-- abrir `run_go2_lab_safe_voice.sh` o el icono `TFG Go2 Lab Voz Segura` para probar voz/contrato sin permitir movimiento real;
+- abrir `run_go2_lab_safe_voice.sh` o el icono `V2 18 Go2 Lab Voz Segura` para probar voz/contrato sin permitir movimiento real;
 - grabar `rosbag2`;
 - probar adaptadores reales;
 - ejecutar control solo si el robot esta asegurado y el supervisor de seguridad esta activo.

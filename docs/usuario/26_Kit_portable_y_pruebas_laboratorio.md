@@ -47,7 +47,7 @@ No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni 
 3. Colocar el Go2 parado, con espacio libre alrededor.
 4. Colocar solo un objeto cada vez dentro de la zona, fuera de la trayectoria inicial.
 5. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
-6. Abrir la consola `TFG Go2 Lab Voz Segura` o el launcher equivalente.
+6. Abrir `V2 18 Go2 Lab Voz Segura` o el script equivalente.
 7. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
 7. Grabar rosbag si se van a conservar evidencias.
 
@@ -66,17 +66,30 @@ Ese comando ejecuta el rehearsal sin robot y genera los marcadores/checklist por
 Con el robot conectado por Ethernet, usar el lanzador unico:
 
 ```bash
-./scripts/go2_lab_day.sh preflight --interface enp2s0
-./scripts/go2_lab_day.sh static-readiness --interface enp2s0
-./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper
+export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"
+export TFG_GO2_GATE_OPERATOR="$USER"
+./scripts/go2_lab_day.sh gates-init
+# Registra los cinco gates segun docs/usuario/29_Evidencia_gates_Go2.md.
+./scripts/go2_lab_day.sh gates-report
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/$TFG_GO2_GATE_SESSION/report_latest.json"
+./scripts/go2_lab_day.sh preflight --interface $TFG_GO2_INTERFACE
+./scripts/go2_lab_day.sh static-readiness --interface $TFG_GO2_INTERFACE
+./scripts/go2_lab_day.sh voice --interface $TFG_GO2_INTERFACE --backend whisper
 ./scripts/go2_lab_day.sh stop
 ```
 
 Atajo equivalente para una sesion guiada completa:
 
 ```bash
-./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper
+./scripts/go2_lab_day.sh session --interface $TFG_GO2_INTERFACE --backend whisper
 ```
+
+`voice` y `session` exigen escribir `SOLO LECTURA`. Tambien fallan si falta la
+interfaz, el informe no contiene todos los gates `HARDWARE_SAFE_LAB` en `PASS`
+o el probe no recibe telemetria de estado. Un `static-readiness` con avisos
+puede conservarse como diagnostico; no sustituye el probe fresco del arranque.
+Whisper, rules y el modelo semantico preparado son locales. Gemini solo se usa
+como recuperacion opcional si `GEMINI_API_KEY` existe en `.env`.
 
 ```text
 robot, estado
@@ -169,4 +182,4 @@ cd ~/TFG/TFG
 
 Este comando valida la release HRI offline, ensaya `HARDWARE_SAFE_LAB` sin
 robot y genera los assets locales. La sesion presencial completa empieza con
-`./scripts/go2_lab_day.sh session --interface enp2s0`.
+`./scripts/go2_lab_day.sh session --interface $TFG_GO2_INTERFACE`.

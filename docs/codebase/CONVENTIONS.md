@@ -1,50 +1,54 @@
 # Conventions
 
-Checked on 2026-07-05 from repo config, docs and scripts.
+Checked against current source on 2026-07-14.
 
-## Code Style
+## Safety And HRI Contracts
 
-- Python code uses type hints where practical and pytest for regression coverage.
-- ROS packages keep standard package boundaries under `ros2_ws/src`.
-- Bash scripts use `set -euo pipefail` where possible and shared helpers from `scripts/lib/bootstrap_common.sh`.
-- JSON/YAML configs are preferred for HRI graphs, playbooks, contracts, maps and perception policy.
-- Public user-facing docs are Spanish-first.
+- Treat semantic interpretation as non-actuating data. New semantic backends
+  must keep `may_publish_ros` and `may_call_task_manager` false.
+- Preserve the execution order: closed parser/dialogue policy, safety decision,
+  confirmation, `TaskManager`, runtime strategy. Do not add a shortcut from an
+  LLM, UI or bridge to a robot-control topic.
+- Keep unknown or ambiguous language in clarification/recovery flows. Any
+  recovery text must be re-parsed by the canonical rule parser.
+- Fail closed when freshness, scan, health, link, mode, pose/geofence or
+  localization evidence is unavailable. Keep stop outside motion-blocking
+  barriers.
 
-## Operational Rules
+## Runtime Modes
 
-- Use `scripts/tfg_control_center.sh` as the product entry point.
-- Use `scripts/README.md` as the script catalog before changing operational flows.
-- Use focused doctors and smokes after changing scripts, HRI contracts, perception or simulation.
-- Keep mock behavior explicitly marked as mock and replaceable.
-- Do not execute real robot movement without explicit user confirmation, correct mode and checklist.
+- Make `SIMULATION` and hardware profiles explicit. Simulation permissions are
+  not inherited by a hardware profile.
+- Keep real-control flags disabled by default. A Go2 read-only or static
+  readiness workflow must not publish movement commands.
+- Route an enabled supervised Go2 command only through the reviewed high-level
+  bridge envelope. Do not publish guessed or direct vendor commands.
+- Treat the command-set approval as private, expiring and pending until a
+  supervised session records it. HMAC authority and anti-replay are required
+  for a future non-stop SDK2 envelope; neither proves physical behavior.
+- Do not describe host abort or process shutdown as a physical E-stop.
 
-## Repository Hygiene
+## Documentation And Evidence
 
-- Do not commit `privado/`, `.env`, `var/`, models, datasets, rosbags, captures or generated evidence.
-- Do not add real-looking secrets, even in tests.
-- Do not introduce FastDDS; CycloneDDS remains the expected RMW.
-- Do not add offline agent tools as ROS runtime dependencies.
+- State whether a claim is sourced from code, a local artifact or a supervised
+  lab observation. Do not promote a static check to physical validation.
+- Reference source paths and stable endpoint or script names where possible.
+- Keep `privado/`, `.env`, `var/`, models, datasets, rosbags and captures out
+  of public versioned documentation unless their publication has been reviewed.
+- The Control Center is the canonical UI; `/demo` is compatibility/advanced.
 
-## Test Naming And Contracts
+## Test And Script Practice
 
-- HRI actions use canonical names like `report_status`, `stop`, `go_to_pose`, `take_snapshot` and `emergency_abort_to_safe_zone`.
-- `status` may exist as compatibility alias in dialogue code, but tests and playbooks should prefer `report_status`.
-- Scan-first and perception readiness should fail closed when data is unavailable.
+- Use the repository `.venv` for Python checks when available.
+- Run simulation smokes sequentially: their launchers own processes and refuse
+  to disturb a pre-existing session.
+- Keep release checks offline and non-actuating. A physical lab session needs
+  its own supervised, recorded gate evidence.
 
 ## Evidence
 
-- `.gitignore`
-- `.pre-commit-config.yaml`
-- `setup.cfg`
-- `pytest.ini`
-- `scripts/README.md`
-- `scripts/lib/bootstrap_common.sh`
-- `docs/governance/10_public_repo_hygiene.md`
-- `config/hri/non_expert_utterance_corpus.json`
-- `config/hri_playbooks/*.yaml`
-- `tests/test_intent_parser.py`
-- `tests/test_perception_scan_gate.py`
-
-## Unknowns
-
-- [TODO] Some legacy docs still reference old names or demo-era assumptions; prefer current status docs and tests when conflicts appear.
+- `ros2_ws/src/apps/voice_gateway/voice_gateway/semantic_interpreter.py`
+- `ros2_ws/src/core/task_manager/task_manager/manager.py`
+- `scripts/smoke_lab_discovery_hri.sh`
+- `scripts/go2_lab_day.sh`
+- `config/lab/go2_real_adapter_contract.json`

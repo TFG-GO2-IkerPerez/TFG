@@ -1,68 +1,102 @@
 # Architecture
 
-Checked on 2026-07-05 from architecture docs, status docs and runtime scripts.
+Checked against current source on 2026-07-14. This document describes code
+contracts and local release gates; it is not evidence that a physical Go2 has
+been validated.
 
-## Product Shape
+## Product Boundary
 
-The project is an HRI laboratory assistant for non-expert users. The canonical UI is the Control Center. The old `/demo` gateway surface remains as compatibility and advanced panel.
+The Control Center is the canonical operator UI. The Voice Gateway is the HRI
+HTTP service and retains the `/demo` surface as a compatibility and advanced
+panel. `lab_discovery` is the primary demo workflow: scan first, build a
+perception inventory, resolve ambiguity, then propose target-dependent work.
 
-The main final-use mode is `lab_discovery`: open laboratory, scan-first behavior, nearby objects, inventory, ambiguity handling and visual target navigation.
+## HRI And Execution Flow
 
-## Main Flow
+1. The Control Center starts a selected simulation and exposes its observed
+   state, diagnostics and latest release artifacts. It tears down an active
+   runtime before changing to simulation.
+2. The Voice Gateway accepts dialogue through `POST /api/dialogue-turn`.
+   `DialogueManager` produces the closed-graph turn and the route attaches a
+   `semantic_interpreter` evidence object to the response.
+3. `POST /api/semantic-interpret` is an independent interpretation endpoint.
+   It returns a schema-validated semantic candidate, validation result,
+   provider state and context snapshot. Its execution fields explicitly report
+   `may_publish_ros: false`, `may_call_task_manager: false` and
+   `executed: false`.
+4. `SemanticInterpreter` starts from deterministic rules. Optional local or
+   cloud backends must produce policy- and schema-valid candidates; unavailable
+   or rejected optional backends fall back to rules. The interpreter itself
+   cannot publish ROS or call `TaskManager`.
+5. A command that is actually selected for execution reaches `TaskManager`.
+   It evaluates `SafetySupervisor`, enforces required confirmations, and only
+   then delegates to the selected runtime. A runtime failure produces a
+   `safe_blocked` outcome rather than an executed command.
 
-1. User interacts through the Control Center or Voice Gateway.
-2. Voice Gateway parses natural language through the intent parser and dialogue manager.
-3. HRI graph and playbooks constrain candidate actions, confirmations, recovery and suggestions.
-4. Safety supervisor and scan gate block unsafe or under-specified actions.
-5. In simulation, task manager and mock/sim adapters execute ROS actions and publish state.
-6. In real robot preparation, Go2 adapters remain gated by mode, checklist, confirmation and emergency stop paths.
-7. Perception bridge publishes inventory/health and blocks motion to visual targets until scan/perception readiness is explicit.
+The semantic attachment may support a controlled reparse of unknown language,
+but it does not bypass the closed intent parser, safety decision, confirmation
+or runtime path.
 
-## Safety Model
+## Runtime Modes
 
-- Real movement is not inherited blindly from simulation.
-- Physical robot actions must pass mode, checklist, confirmation and stop/abort guards.
-- `lab_discovery` requires scan-first and inventory review before target-dependent actions.
-- Hardware target-dependent actions require `motion_ready_count > 0`: a visual
-  box with untrusted spatial source remains informational and does not unlock
-  movement.
-- Person handling and unknown commands are blocked or routed through safe dialogue.
-- Emergency stop and interruption commands stay priority commands.
+`TaskManager` chooses `MockHardwareRuntime` for `SIMULATION` and
+`UnitreeRealRuntime` only for hardware profile modes. The action contract
+reports the current target mode, deployment profile and real-profile flags.
 
-## Perception Model
+- `SIMULATION` permits Gazebo/TurtleBot3 base motion and Nav2 on the demo map.
+- `HARDWARE_SAFE_LAB` is read-only by default: vision may be observed, while
+  base motion, navigation and arm control are blocked until their independent
+  conditions are met.
+- The Go2 adapter contract defaults to no control publishing. Its supervised
+  ROS transport is restricted to `/tfg/go2/high_level_command`, requires an
+  explicit supervised-publish flag and a passing physical-gate report. Direct
+  vendor-topic publishing is forbidden by the contract.
+- The command bridge defaults to `dry_run`. Its SDK2 `Move` path is bounded and
+  requires live safety, profile/gate evidence, anti-replay, HMAC envelope
+  authority and a private expiring command-set approval. The approval and
+  supervised physical validation are still pending; implementation is not
+  physical evidence.
 
-- YOLO26/perception is the real physical-robot path.
-- Runtime must not download models on hot paths or depend on internet.
-- `config/perception/yolo26.yaml` points at local assets and enforces missing-model behavior.
-- `perception_bridge` separates backends, scan gate, health and detections.
-- The inventory contract exposes `motion_target_ready` per object and
-  `motion_ready_count` in the summary; only depth/TF or LiDAR-declared spatial
-  sources count for hardware motion readiness.
+## Live Motion Safety
 
-## Agent Tooling Boundary
+`LiveMotionSafetyState` provides a non-actuating, fail-closed view to the
+operator surfaces. It tracks odometry freshness, forward scan/interlock,
+robot health, link watchdog, motion mode, pose/geofence and, for mapped
+hardware modes, localization quality. Its readiness payload exposes movement
+and navigation decisions with blocking reasons and observed-input flags.
 
-- TurboVec and local context indices are offline agent/evaluation tooling only.
-- Agent indices must not be imported by ROS nodes or robot contracts.
-- Private context may be indexed locally, but never committed.
+`MotionSafetyGate` composes those barriers for a move attempt. Movement is
+allowed only if every configured barrier permits it. Mapped navigation adds
+localization quality. `StopMove` is always allowed and is deliberately kept
+outside the motion barriers.
+
+The Voice Gateway publishes this observation through
+`GET /api/runtime/motion-safety`; this endpoint reports the monitor/store state
+and does not actuate the robot.
+
+## Go2 Validation Status
+
+The implementation contains a gated `UnitreeRealRuntime` and read-only Go2
+tooling. It does not establish a validated physical stop or safe movement.
+The physical-stop protocol still labels the vendor stop as requiring supervised
+validation, the host logical abort as not a physical stop, and a future runtime
+stop as pending vendor-contract review. The adapter contract marks required
+physical gates, including the stop path, as unvalidated.
 
 ## Evidence
 
-- `docs/architecture/01_system_architecture.md`
-- `docs/architecture/09_scan_first_gate.md`
-- `docs/architecture/06_real_movement_safety.md`
-- `docs/status/09_reality_checkpoint_2026-06-26.md`
-- `docs/usuario/36_Centro_Control_TFG.md`
-- `docs/usuario/37_Supergrafo_HRI_y_utilidades_simulacion.md`
-- `config/hri/proactive_assistant_graph.json`
-- `config/hri/dialogue_playbooks.json`
+- `ros2_ws/src/apps/voice_gateway/voice_gateway/app.py`
+- `ros2_ws/src/apps/voice_gateway/voice_gateway/semantic_interpreter.py`
+- `ros2_ws/src/apps/voice_gateway/voice_gateway/dialogue_manager.py`
+- `ros2_ws/src/core/task_manager/task_manager/manager.py`
+- `ros2_ws/src/core/task_manager/task_manager/live_motion_safety.py`
+- `ros2_ws/src/core/task_manager/task_manager/motion_safety_gate.py`
 - `config/lab/go2_real_adapter_contract.json`
 - `config/lab/go2_physical_stop_protocol.json`
-- `ros2_ws/src/apps/voice_gateway/voice_gateway/dialogue_manager.py`
-- `ros2_ws/src/apps/voice_gateway/voice_gateway/scan_first.py`
-- `ros2_ws/src/bridges/perception_bridge/perception_bridge/scan_gate.py`
-- `ros2_ws/src/bridges/perception_bridge/perception_bridge/contracts.py`
+- `config/lab/go2_command_set_approval.schema.json`
 
-## Unknowns
+## Pending Evidence
 
-- [TODO] Real Go2 physical validation is still blocked until supervised lab tests are performed.
-- [TODO] Final real-lab perception weights and latency reports must be produced outside Git and referenced as local evidence.
+- [TODO] Supervised physical-lab validation of the vendor stop path, runtime
+  stop behavior, real motion limits, bridge message contract and latency.
+- [TODO] Real Go2 perception, localization, map/TF and navigation evidence.

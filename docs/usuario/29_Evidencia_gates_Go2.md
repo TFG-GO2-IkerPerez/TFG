@@ -20,7 +20,12 @@ export TFG_GO2_GATE_OPERATOR="$USER"
 ## Registrar evidencia
 
 Los estados permitidos son `PENDING`, `PASS` y `FAIL`. Un `PASS` exige testigo
-y una ruta de evidencia existente.
+y una ruta de evidencia existente. Al registrarlo se calcula y se guarda un
+SHA-256 del contenido. Puede ser un archivo regular o un directorio de rosbag:
+para directorios, el digest se obtiene de un manifiesto determinista de rutas,
+tamanos y SHA-256 de cada archivo. No se admiten enlaces simbolicos, dispositivos
+ni arboles excesivos, para que una ruta no pueda cambiar de significado entre el
+registro y la revision.
 
 ```bash
 ./scripts/go2_lab_gate_evidence.sh record \
@@ -37,7 +42,58 @@ Consultar:
 
 ```bash
 ./scripts/go2_lab_day.sh gates-report
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/$TFG_GO2_GATE_SESSION/report_latest.json"
 ```
+
+El productor genera `tfg.go2.gate-report.v2`. El launcher read-only acepta solo
+un informe `status=complete` y `complete=true`, con perfil
+`HARDWARE_SAFE_LAB`, todos sus gates en `PASS`,
+`control_publish_remains_disabled=true` y `activation_effect=none`.
+
+Cada informe contiene la sesion, operador, evidencia por gate, `HEAD` de Git y
+timestamps ISO-8601. Cuando el perfil es actuante, tambien sella un digest
+determinista de los bytes y permisos de todos los archivos rastreados del
+worktree, ligado a ese `HEAD`. Al validar, el commit y ese digest deben coincidir
+con el repositorio actual: un informe queda obsoleto tras cualquier cambio en
+archivos rastreados o al cambiar de commit, aunque el payload y las evidencias
+fisicas sigan intactos. Los archivos no rastreados no forman parte de este
+binding. El productor exige que las evidencias `PASS` existan,
+conserven el SHA-256 registrado y sean recientes (900 segundos por defecto;
+ajustable con `TFG_GO2_GATE_MAX_AGE_SECONDS`). El payload se sella con SHA-256
+canonico; modificar cualquier campo fuera de `integrity` invalida el sello. Un
+gate pendiente, una evidencia caducada, una sustitucion posterior de archivo o
+rosbag, o datos de sesion/registro invalidos dejan el informe incompleto o hacen
+que el productor falle cerrado. El digest aparece en cada entrada de `gates`,
+`required_results` y `evidences`, por lo que tambien queda cubierto por el hash
+canonico del informe. Los informes no actuantes de preparacion conservan su uso
+local: no requieren un binding de worktree para emitirse o validarse.
+
+Para comprobar de nuevo un informe ya emitido sin modificar registros ni activar
+ningun componente:
+
+```bash
+./scripts/go2_lab_gate_evidence.sh validate \
+  --report "$PWD/var/go2_lab_safe/gate_evidence/$TFG_GO2_GATE_SESSION/report_latest.json"
+```
+
+El preflight local del bridge ejecuta esta misma validacion antes de cargar ROS
+o SDK2 y, ademas, exige que el informe corresponda exactamente al perfil
+actuante solicitado:
+
+```bash
+./scripts/go2_lab_day.sh bridge-preflight \
+  --target-mode HARDWARE_MICRO_LAB \
+  --interface "$TFG_GO2_INTERFACE" \
+  --gate-report "$TFG_GO2_GATE_REPORT_PATH"
+```
+
+Un `PASS` de sello/evidencias no basta para abrir SDK2. Autoridad, atestacion de
+telemetria, aprobacion privada e identidad del robot son checks independientes y
+fail-closed. Este comando es local: no consulta ROS, no abre red y no mueve el
+robot.
+
+El informe no habilita movimiento: solo permite iniciar observabilidad con todas
+las capacidades reales forzadas a cero.
 
 Para generar la bag de observabilidad sin escribir topicos a mano:
 

@@ -12,7 +12,7 @@ Esta fase convierte la Ubuntu nativa en una workstation grafica para ROS2:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/install_ubuntu_desktop_launchers.sh
+./scripts/install_v2_visualizacion_desktop.sh
 ```
 
 Tambien se instalan desde el orquestador:
@@ -21,29 +21,15 @@ Tambien se instalan desde el orquestador:
 ./scripts/tfg_ubuntu_workstation.sh setup --headless
 ```
 
-Instala accesos directos en el escritorio y en el menu de aplicaciones:
+Este es el instalador canonico del Centro de Control y de los accesos V2. El
+script `install_ubuntu_desktop_launchers.sh` se conserva como compatibilidad para
+herramientas ROS individuales, no como entrada principal.
 
-- TFG ROS Shell
-- TFG Doctor
-- TFG RViz2
-- TFG Gazebo
-- TFG Nav2 GUI
-- TFG Nav2 SLAM
-- TFG MoveIt Setup
-- TFG MoveIt Panda
-- TFG rqt
-- TFG ArUco Markers
-- TFG ArUco Camera
-- TFG ArUco ROS Topic
-- TFG Lab DDS
-- TFG Go2 Ethernet
-- TFG Go2 ROS Shell
-- TFG Go2 Probe
-- TFG Go2 RViz
-- TFG Go2 rqt
-- RViz Bueno Camara
-- TFG Go2 Lab Voz Segura
-- TFG Go2 Lab STOP
+Instala los accesos V2 en el escritorio y en el menu de aplicaciones. Las
+entradas relevantes son `V2 00 Centro de Control`, `V2 18 Go2 Lab Voz Segura`,
+`V2 19 Go2 Assets laboratorio`, `V2 20 Go2 Lab STOP` y `V2 21 Go2 Static
+Readiness`. Los accesos con prefijo `TFG ...` pertenecen al instalador heredado
+si se ejecuta expresamente; no forman parte del conjunto V2.
 
 ## 2. Modo laboratorio DDS
 
@@ -106,16 +92,24 @@ Si el Go2 no publica `sensor_msgs/msg/Image` hacia el host, prepara la pila host
 ./scripts/doctor_go2_camera_host.sh
 ```
 
+Primero identifica la interfaz Ethernet y guardala en
+`~/.config/tfg/ros_lab.env`; no se presupone un nombre concreto:
+
+```bash
+ip -br link
+export TFG_GO2_INTERFACE=eno1  # sustituye eno1 por la interfaz observada
+```
+
 Snapshot rapido sin GUI:
 
 ```bash
-./scripts/go2_front_camera_bridge.sh --interface enp2s0 --once --snapshot ./var/go2_camera/front-camera-latest.jpg
+./scripts/go2_front_camera_bridge.sh --interface $TFG_GO2_INTERFACE --once --snapshot ./var/go2_camera/front-camera-latest.jpg
 ```
 
 RViz local de camara, preparado para escritorio:
 
 ```bash
-./scripts/go2_front_camera_rviz.sh --interface enp2s0
+./scripts/go2_front_camera_rviz.sh --interface $TFG_GO2_INTERFACE
 ```
 
 Ese camino usa por defecto el cliente RPC del SDK en el host, publica `/go2/front_camera/image_raw` y carga una configuracion RViz centrada en camaras:
@@ -126,7 +120,7 @@ Ese camino usa por defecto el cliente RPC del SDK en el host, publica `/go2/fron
 RViz integrado para robot + camara:
 
 ```bash
-./scripts/go2_rviz_observability.sh --interface enp2s0
+./scripts/go2_rviz_observability.sh --interface $TFG_GO2_INTERFACE
 ```
 
 Ese launcher hace preflight Ethernet, levanta el bridge host-only de camara frontal y abre una configuracion RViz con TF, odom, cloud e imagen en la misma sesion.
@@ -134,7 +128,7 @@ Ese launcher hace preflight Ethernet, levanta el bridge host-only de camara fron
 Antes de insistir con RViz o rqt sobre el robot real, ejecuta la sonda:
 
 ```bash
-./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
+./scripts/probe_go2_observability.sh --interface $TFG_GO2_INTERFACE --timeout 4
 ```
 
 O desde el icono:
@@ -167,13 +161,22 @@ Estos launchers usan `source_unitree_go2_ros_graph_env.sh`, que deja `rviz2` y `
 
 Para voz contra el Go2 real sin mapa, usa el icono:
 
-- `TFG Go2 Lab Voz Segura`
+- `V2 18 Go2 Lab Voz Segura`
 
-Ese launcher arranca `run_go2_lab_safe_voice.sh` con `TFG_TARGET_MODE=HARDWARE` y `TFG_GO2_REAL_MOTION_ENABLE=0`. La interfaz entiende comandos, pero bloquea movimiento, brazo y navegacion real hasta validar mapa, parada y adaptador Unitree.
+Ese launcher entra por `go2_lab_day.sh session`: muestra los requisitos, pide
+la confirmacion `SOLO LECTURA`, valida el informe presencial, la interfaz y
+telemetria fresca, y solo entonces abre el panel. Fuerza movimiento, Nav2,
+brazo y perfil full a `0`, con transporte `audit_log`; nunca arranca el bridge
+de comandos.
+
+Antes de usar el icono deben existir `TFG_GO2_INTERFACE` en
+`~/.config/tfg/ros_lab.env` y un `gates-report` completo para
+`HARDWARE_SAFE_LAB`. El backend por defecto es Whisper local. Gemini, si se
+configura en `.env`, queda como recuperacion opcional local-first.
 
 Para cerrar ese modo:
 
-- `TFG Go2 Lab STOP`
+- `V2 20 Go2 Lab STOP`
 
 Si quieres fijar una camara concreta:
 

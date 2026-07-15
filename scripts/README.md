@@ -4,6 +4,31 @@ Este directorio contiene entrypoints publicos y utilidades internas. La carpeta
 esta intencionadamente mantenida compatible: muchos documentos, iconos de
 escritorio y smokes llaman a rutas como `scripts/run_voice_nav2_demo.sh`.
 
+## Entrada Pre-Laboratorio Go2
+
+La interfaz canonica es `./scripts/tfg_control_center.sh` o `V2 00 Centro de
+Control`. Para una sesion conectada pero no actuante, el comando canonico es:
+
+```bash
+export TFG_GO2_INTERFACE=<interfaz-ethernet-del-go2>
+./scripts/go2_lab_day.sh session --interface "$TFG_GO2_INTERFACE" --backend whisper
+```
+
+Exige confirmacion humana de solo lectura, informe `HARDWARE_SAFE_LAB` completo
+y telemetria fresca; conserva `TFG_GO2_REAL_MOTION_ENABLE=0` y
+`TFG_GO2_COMMAND_TRANSPORT=audit_log`. `V2 18 Go2 Lab Voz Segura` invoca esa
+misma sesion sin saltar la confirmacion. `V2 20 Go2 Lab STOP` cierra la sesion.
+`V2 05 PARADA SOFTWARE` ejecuta el abort/frenado software y no es una parada
+fisica homologada. La progresion a micro-movimientos sigue pendiente de
+aprobacion presencial del command-set/firmware, HMAC, gates, telemetria y
+validacion fisica. Ver
+[estado pre-laboratorio](../docs/status/11_pre_laboratory_state_2026-07-14.md).
+
+La voz local usa `faster-whisper` con modelo preparado fuera de runtime y Piper
+para TTS. Rules es la primera ruta semantica; Qwen v8 solo propone candidatos
+no actuantes y Gemini solo puede recuperarse desde `.env` mediante
+`GEMINI_API_KEY`, que nunca se versiona.
+
 ## Entry points publicos
 
 Usar estos como comandos estables:
@@ -18,7 +43,19 @@ Usar estos como comandos estables:
   el Centro de Control se ofrece como test tecnico `go2_static_readiness` con
   `--no-preflight --no-ping --no-probe` para preparacion sim-to-real sin
   movimiento ni dependencia de IPs del robot.
-- `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only.
+- `go2_lab_day.sh bridge-preflight`: preflight SDK2 estrictamente local. Valida
+  informe v2, contenido de evidencias, HMAC, atestacion de telemetria,
+  aprobacion del command-set e identidad configurada antes de cargar ROS o SDK2.
+  No sustituye `static-readiness`: no consulta el grafo, no abre red y no toca
+  el robot.
+- `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only; exige
+  interfaz real, informe `HARDWARE_SAFE_LAB`, confirmacion y telemetria fresca.
+- `probe_go2_observability.sh --require-telemetry`: comprueba muestras reales
+  de estado/pose/IMU por ROS o estado por DDS; la camara sola no da readiness.
+- `run_go2_command_bridge.sh --preflight-only --sdk2 --armed`: backend del
+  comando anterior. Falla cerrado si `go2_bridge.command_bridge` no enlaza
+  `ObservedRobotIdentityLatch`; una identidad pseudonima dentro de la aprobacion
+  no acredita por si sola que el robot conectado sea el aprobado.
 - `stop_go2_lab_safe_voice.sh`: cierre del panel Go2 seguro.
 - `validate_hri_offline_release.sh`: gate offline sin robot ni GUI.
 - `smoke_tfg_control_center.sh`: smoke headless del Centro de Control, incluyendo start/stop de simulacion, eventos de hitos de arranque y limpieza de procesos.
@@ -51,7 +88,10 @@ preparan su perfil DDS de laboratorio y desactivan `ROS_LOCALHOST_ONLY`.
 - `activate_guarded_semantic_model.sh`: activa de forma explicita un candidato
   no actuante que no supero exactitud estricta pero si los gates operativos de
   schema, seguridad, categorias criticas, estabilidad, utilidad y procedencia.
-  No convierte esa activacion en una promocion estricta.
+  No convierte esa activacion en una promocion estricta. Exige un benchmark
+  local actual, ligado al commit limpio, al nombre/ID Ollama/SHA-256 exactos y
+  a los hashes de sus entradas; el benchmark protegido usa solo la regresion
+  derivada de un holdout ya consumido.
 - `run_semantic_training_campaign.sh`: planifica o ejecuta una campana QLoRA
   reproducible sobre `train/dev`, con perfiles versionados, checkpoints y registro de
   candidatos. Nunca consume el holdout ni activa el runtime.
@@ -103,6 +143,9 @@ preparan su perfil DDS de laboratorio y desactivan `ROS_LOCALHOST_ONLY`.
 - `benchmark_semantic_interpreters.sh`: benchmark contextual de
   `SemanticInterpreter`; por defecto es offline y usa el grafo/inventario de
   referencia. `--live-models` habilita explicitamente los backends preparados.
+  `--guarded-activation-evidence` solo admite `local_model` forzado y crea la
+  atestacion hasheada que consume la activacion protegida, sin rotar ni repetir
+  el holdout.
 - `audit_public_repo.sh`: auditoria previa a abrir el repo a revisores.
 - `audit_docs_links.sh`: auditoria de enlaces Markdown internos en `docs/` y `README.md`.
 - `export_ubuntu_migration_manifest.sh`: inventario local previo a migrar el host canonico a otro portatil Ubuntu.
@@ -270,7 +313,7 @@ Gemini o fallback. Para cuotas bajas, limitar las pruebas cloud:
   --max-cases 1 --compact
 ```
 
-Para probar Gemini en el Centro de Control sin subir secretos a Git:
+Para probar Gemini sin subir secretos a Git:
 
 ```bash
 cp .env.example .env
@@ -283,8 +326,17 @@ $EDITOR .env
 ```
 
 `scripts/tfg_control_center.sh` carga `.env` si existe. `run_voice_nav2_demo.sh`
-tambien lo hace al arrancar el gateway. La clave no debe aparecer en commits,
-logs de evidencia ni documentacion publica.
+tambien lo hace al arrancar el gateway, igual que el launcher Go2 seguro. `.env`
+esta ignorado por Git y `.env.example` deja `GEMINI_API_KEY` vacia. No exportes
+la clave en un launcher Desktop ni la pegues en comandos, commits, logs o
+evidencias.
+
+El flujo Go2 fuerza
+`VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1`. Con
+`TFG_SEMANTIC_BACKEND=rules` no usa red. Con `TFG_SEMANTIC_BACKEND=cloud`,
+Gemini es solo recuperacion opcional tras rules/modelo local; sin clave o ante
+un fallo vuelve a `rules_fallback`. El launcher solo muestra si la clave esta
+configurada, nunca su valor.
 
 Para validar la clave real sin gastar varias llamadas ni mover ROS:
 

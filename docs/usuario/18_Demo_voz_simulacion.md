@@ -46,7 +46,7 @@ El panel web muestra:
 - lista viva de lanzadores, smokes, mapas, logs y modo Go2 seguro desde `GET /api/operator-launchers`;
 - matriz viva de acciones disponibles, habilitables y bloqueadas por perfil desde `GET /api/action-availability`;
 - boton explicito para confirmar y ejecutar;
-- boton rojo `PARADA EXTREMA` para cortar la accion sin iniciar una ruta nueva;
+- boton rojo `PARADA ROJA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
 
 RViz2/Gazebo muestran:
@@ -60,7 +60,7 @@ RViz2/Gazebo muestran:
 - brazo D1 mock y estado de agarre;
 - camaras frontal y externa mock como topics ROS de imagen.
 - geofence software, velocity clamp y estado de abort seguro.
-- parada extrema directa: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
+- parada logica/directa de simulacion: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
 
 RViz usa etiquetas cortas (`Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40`) para evitar solapes. Los nombres largos y la semantica completa quedan en el panel web, `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`.
 
@@ -147,7 +147,7 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 - los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states` y camaras mock publican;
 - el gateway HTTP responde.
 
-Dentro de `/demo`, el bloque `Herramientas operativas y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada extrema y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
+Dentro de `/demo`, el bloque `Herramientas operativas y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada logica/directa y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
 
 El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ver que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
 
@@ -256,7 +256,7 @@ Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu 
 - `V2 02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
 - `V2 03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
 - `V2 04 Abrir visualizadores`: abre RViz2 y Gazebo si se cerraron las ventanas.
-- `V2 05 PARADA EXTREMA`: envia `/api/emergency-stop` y `Twist` cero en `/cmd_vel`, sin ruta posterior.
+- `V2 05 PARADA SOFTWARE`: ejecuta `scripts/tfg_emergency_stop.sh`, que selecciona la ruta activa del Centro de Control o del gateway y usa el fallback de `Twist` cero en simulacion solo cuando el ultimo modo no es `HARDWARE`. No es un E-stop fisico certificado.
 - `V2 06 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
 - `V2 07 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
 - `V2 08 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
@@ -280,7 +280,7 @@ Secuencia recomendada:
 3. abrir o traer al frente navegador, Gazebo y RViz2;
 4. usar el panel de voz;
 5. si una ventana se cierra, reabrirla con `02`, `03` o `04`;
-6. si quieres cortar una accion sin apagar todo, pulsar `V2 05 PARADA EXTREMA` o el boton rojo de la web;
+6. si quieres cortar una accion sin apagar todo, pulsar `V2 05 PARADA SOFTWARE` o el boton rojo de la web;
 7. si algo no se ve, ejecutar `06 Smoke movimiento` y `07 Smoke contrato visual`;
 8. si quieres evidencia fuerte de seguridad, ejecutar `08 Smoke stress seguridad`;
 9. si quieres mostrar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
@@ -392,7 +392,7 @@ Acciones ya contempladas:
 - `patrol_hazardous_zones`: ruta compuesta por inspeccion critica, vertido peligroso, laberinto y zona segura con dwell-time acotado.
 - `explore_environment`: ruta semantica de exploracion mock; sustituible por Frontier-Based Exploration real.
 - `emergency_abort_to_safe_zone`: preempcion prioritaria, STOP y navegacion a zona segura.
-- `/api/emergency-stop`: parada extrema directa; usa `stop`, cancela flujo y no planifica ruta nueva.
+- `/api/emergency-stop`: parada logica/directa de simulacion; usa `stop`, cancela flujo y no planifica ruta nueva.
 - `inspect_hazard_zone`: navegacion a vertido peligroso e inspeccion visual mock.
 - `go_to_charging_station`: navegacion a la zona de carga de bateria.
 - `find_visual_target`: busqueda visual mock de objetivo amarillo y aproximacion por Nav2.
@@ -650,7 +650,7 @@ Secuencia recomendada:
 8. Di "robot, captura camara externa"; revisa el topic mock que mantiene estable la interfaz de percepcion.
 9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
 10. Di "robot, aborta emergencia a zona segura" durante una patrulla para mostrar preempcion.
-11. Pulsa `PARADA EXTREMA` para mostrar el canal de corte inmediato sin ruta posterior.
+11. Pulsa `PARADA ROJA` para mostrar el canal de corte inmediato sin ruta posterior.
 12. Di "robot para" para cerrar con una orden segura.
 
 ## Explicacion tecnica resumida

@@ -15,7 +15,7 @@ Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta 
 | `SIMULATION` | mundo grande Gazebo/Nav2, patrullas, objetivos, ArUco/D1 mock | ejecutable |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada auditada | ejecutable por defecto |
 | `HARDWARE_MICRO_LAB` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | implementado y gated; requiere validacion presencial |
-| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | implementado como perfil gated; requiere mapa/localizacion/geofence reales |
+| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | contrato y gates preparados; adaptador Nav2/uSLAM fisico pendiente de validacion presencial |
 | `HARDWARE_ARM_LAB` | acciones D1 reales | contrato preparado; pendiente interfaz MoveIt/D1 validada |
 
 El endpoint que refleja esto en la interfaz es:
@@ -51,16 +51,10 @@ Script:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/go2_lab_day.sh session --backend whisper --interface "$TFG_GO2_INTERFACE" --no-preflight --no-open-ufw
 ```
 
-Icono de escritorio:
-
-```text
-TFG Go2 Lab Voz Segura
-```
-
-Iconos V2 equivalentes si reinstalas la vista de exposicion:
+Iconos V2 instalados por el launcher canonico:
 
 ```text
 V2 18 Go2 Lab Voz Segura
@@ -87,11 +81,7 @@ Para parar:
 ./scripts/stop_go2_lab_safe_voice.sh
 ```
 
-Icono:
-
-```text
-TFG Go2 Lab STOP
-```
+Usa `V2 20 Go2 Lab STOP` para cerrar ese modo.
 
 ## Secuencia de laboratorio recomendada
 
@@ -100,10 +90,13 @@ TFG Go2 Lab STOP
 ```bash
 cd ~/TFG/TFG
 ./scripts/update_host_repos.sh
-./scripts/install_ubuntu_desktop_launchers.sh
+./scripts/install_v2_visualizacion_desktop.sh
 ```
 
-Tambien puedes reinstalar los iconos V2 de exposicion:
+El instalador heredado `install_ubuntu_desktop_launchers.sh` queda disponible
+solo para accesos ROS individuales. La interfaz principal y el flujo Go2 usan V2.
+
+Puedes reinstalar los iconos V2 con:
 
 ```bash
 ./scripts/install_v2_visualizacion_desktop.sh
@@ -125,13 +118,13 @@ Valores conocidos:
 Go2: 192.168.123.18
 Go2: 192.168.123.161
 PC Ubuntu recomendado: 192.168.123.51/24
-Interfaz habitual: enp2s0
+Interfaz del host: se detecta con `ip -br link` y se guarda como `TFG_GO2_INTERFACE`
 ```
 
 Preflight:
 
 ```bash
-TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface $TFG_GO2_INTERFACE --open-ufw
 ```
 
 ### 3. Auditoria estatica sin mover
@@ -139,7 +132,7 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interf
 Antes de abrir la voz contra hardware, ejecuta el doctor de solo lectura:
 
 ```bash
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
+./scripts/go2_lab_static_readiness.sh --interface $TFG_GO2_INTERFACE
 ```
 
 Este script:
@@ -158,8 +151,8 @@ Si un topic no aparece, se documenta como capacidad no exportada en esa sesion. 
 ### 4. Abrir observabilidad sin mover
 
 ```bash
-./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
-./scripts/go2_rviz_observability.sh --interface enp2s0
+./scripts/probe_go2_observability.sh --interface $TFG_GO2_INTERFACE --timeout 4
+./scripts/go2_rviz_observability.sh --interface $TFG_GO2_INTERFACE
 ```
 
 Validacion minima:
@@ -174,7 +167,7 @@ Validacion minima:
 ### 5. Arrancar voz segura
 
 ```bash
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface $TFG_GO2_INTERFACE
 ```
 
 Frases seguras para probar:
@@ -318,29 +311,41 @@ El grabador selecciona automaticamente solo los topicos visibles declarados en
 `config/lab/go2_real_adapter_contract.json`. Nunca incluye candidatos de
 control como `/arm_Command` o `/api/sport/request`. Deten la captura con
 `Ctrl+C` y deja tambien el log de `probe_go2_observability.sh`.
-## Gate obligatorio antes de la sesion
+## Gates obligatorios antes de la sesion
 
-La entrada recomendada ejecuta primero toda la validacion HRI offline:
+Inicia una sesion presencial, registra los cinco gates de
+`HARDWARE_SAFE_LAB` y genera el informe:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/go2_lab_day.sh session --interface enp2s0
+export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"
+export TFG_GO2_GATE_OPERATOR="$USER"
+./scripts/go2_lab_day.sh gates-init
+# Registra cada gate con go2_lab_gate_evidence.sh record.
+./scripts/go2_lab_day.sh gates-report
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/$TFG_GO2_GATE_SESSION/report_latest.json"
+./scripts/go2_lab_day.sh session --interface $TFG_GO2_INTERFACE
 ```
 
 `go2_lab_day.sh session` encadena:
 
-1. `validate_hri_offline_release.sh`;
-2. preflight Ethernet/CycloneDDS;
-3. auditoria real de solo lectura;
-4. panel de voz `HARDWARE_SAFE_LAB`.
+1. muestra requisitos y exige escribir `SOLO LECTURA`;
+2. `validate_hri_offline_release.sh`;
+3. preflight Ethernet/CycloneDDS;
+4. auditoria real de solo lectura;
+5. validacion estructural del gate report;
+6. probe obligatorio con muestras de telemetria de estado;
+7. panel de voz `HARDWARE_SAFE_LAB`.
 
 El wrapper directo `run_go2_lab_safe_voice.sh` tambien ejecuta el gate por
 defecto. La opcion `--skip-offline-release` existe solo para wrappers que ya lo
-hayan completado en esa misma secuencia.
+hayan completado en esa misma secuencia. En ejecucion no interactiva se exige
+`--confirm-readonly`; los iconos Desktop no lo pasan y conservan la
+confirmacion humana.
 
 ## Evidencia presencial append-only
 
-Antes de implementar cualquier publisher fisico, inicia una sesion de gates:
+El registro presencial se crea con:
 
 ```bash
 export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"

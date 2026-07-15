@@ -8,7 +8,11 @@ Esta guia aplica solo a la ruta Windows.
 - Ubuntu sobre WSL2 lleva la shell Linux y el bloque ROS visual.
 - La Ubuntu nativa nueva tiene su propia guia en [10_Ubuntu_22_04_Desktop_nativo.md](10_Ubuntu_22_04_Desktop_nativo.md).
 
-## Flujo canonico
+## Flujo de compatibilidad Windows/WSL2
+
+Esta guia conserva la ruta Windows/WSL2 como cliente/legado y referencia
+historica para compatibilidad. Ubuntu 22.04 nativo es el entorno canonico del
+proyecto y la unica referencia para release, laboratorio y hardware real.
 
 1. abrir PowerShell en `C:\TFG\TFG`;
 2. ejecutar `.\scripts\bootstrap_wsl_tfg.ps1 -Distro Ubuntu-22.04`;
@@ -33,8 +37,8 @@ Ese wrapper:
 
 ## Distro recomendada
 
-- `Ubuntu-22.04` es la opcion preferida para mantener paridad con ROS Humble y con la futura Ubuntu nativa.
-- `Ubuntu` 24.04 en WSL puede servir para GUI y simulacion, pero no es la referencia publica del proyecto.
+- `Ubuntu-22.04` es la opcion historica de compatibilidad para mantener paridad con ROS Humble.
+- `Ubuntu` 24.04 en WSL puede servir para GUI y simulacion acotada, pero no es la referencia publica ni canonica del proyecto.
 
 ## Validacion corta en WSL
 
@@ -89,5 +93,5 @@ gazebo
 
 ## Limites de esta ruta
 
-- Windows + WSL2 es valido para `dev`, `voice`, `sim` y `release`.
-- `hw` y `hw-release` siguen reservados a Ubuntu 22.04 nativo.
+- Windows + WSL2 queda limitado a cliente/legado, acceso remoto, GUI/visor y compatibilidad acotada de `dev`, `voice` y `sim`.
+- `release`, `hw` y `hw-release` se preparan y validan en Ubuntu 22.04 nativo; WSL2 no es una referencia de release ni de hardware.
