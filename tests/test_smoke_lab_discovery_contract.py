@@ -114,6 +114,32 @@ def test_smoke_requires_duplicate_ordinal_exact_id_and_navigation() -> None:
     assert '"navigating" not in navigation_phases' in content
 
 
+def test_smoke_rescan_is_fail_closed_until_a_new_revision() -> None:
+    content = SMOKE.read_text(encoding="utf-8")
+
+    initial_revision = content.index('first_revision = str(inventory.get("updated_at")')
+    rescan = content.index('"source": "smoke_lab_discovery_hri_rescan"')
+    invalidated = content.index(
+        'invalidated_inventory.get("available") or invalidated_inventory.get("detections")'
+    )
+    blocked = content.index('"source": "smoke_lab_discovery_hri_rescan_guard"')
+    graph_blocked = content.index('graph_during_rescan.get("execution_ready") is True')
+    new_revision = content.index(
+        'rescanned_revision in {"", first_revision, invalidated_revision}'
+    )
+    executable = content.index('if selected.get("execution_ready") is not True')
+
+    assert (
+        initial_revision
+        < rescan
+        < invalidated
+        < blocked
+        < graph_blocked
+        < new_revision
+        < executable
+    )
+
+
 def test_smoke_seed_produces_two_valid_navigable_balls(monkeypatch) -> None:
     from mock_hw.environment_discovery import discovery_inventory_for_scenario
     from voice_gateway.perception_events import normalize_inventory

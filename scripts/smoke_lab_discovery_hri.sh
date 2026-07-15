@@ -626,6 +626,99 @@ if inventory.get("scenario") != "lab_discovery" or not inventory.get("available"
     fail("El inventario activo no pertenece a lab_discovery", inventory)
 if not isinstance(detections, list) or len(detections) < 2:
     fail("El scan no publico suficientes detecciones", inventory)
+first_revision = str(inventory.get("updated_at") or "")
+if not first_revision:
+    fail("El scan inicial no publico una revision de inventario", inventory)
+
+rescan_baseline = last_event_id()
+rescan_response = request_json(
+    "/api/text-command",
+    method="POST",
+    payload={
+        "text": "robot, explora el laboratorio",
+        "auto_confirm": True,
+        "allow_preempt": False,
+        "source": "smoke_lab_discovery_hri_rescan",
+    },
+    timeout=30,
+)
+if rescan_response.get("command", {}).get("action") != "explore_environment":
+    fail("La orden de re-scan no resolvio explore_environment", rescan_response)
+if not rescan_response.get("outcome", {}).get("executed"):
+    fail("El gateway no ejecuto el re-scan", rescan_response)
+
+invalidated_payload = request_json("/api/perception/inventory", timeout=5)
+invalidated_inventory = invalidated_payload.get("inventory") or {}
+if not isinstance(invalidated_inventory, dict):
+    fail("La invalidacion del re-scan no publico inventario estructurado", invalidated_payload)
+invalidated_revision = str(invalidated_inventory.get("updated_at") or "")
+if not invalidated_revision or invalidated_revision == first_revision:
+    fail(
+        "El re-scan no publico una revision de invalidacion nueva",
+        {
+            "first_revision": first_revision,
+            "invalidated_revision": invalidated_revision,
+        },
+    )
+if invalidated_inventory.get("available") or invalidated_inventory.get("detections"):
+    fail("El inventario anterior siguio utilizable durante el re-scan", invalidated_inventory)
+invalidated_gate = invalidated_payload.get("scan_gate") or {}
+if not isinstance(invalidated_gate, dict) or invalidated_gate.get("scan_ready") is not False:
+    fail("La puerta scan-first se reabrio durante el re-scan", invalidated_payload)
+
+blocked_during_rescan = expect_http_error(
+    "/api/text-command",
+    status=409,
+    payload={
+        "text": "robot, ve a la pelota azul",
+        "auto_confirm": True,
+        "source": "smoke_lab_discovery_hri_rescan_guard",
+    },
+)
+blocked_rescan_detail = blocked_during_rescan.get("detail") or {}
+if not isinstance(blocked_rescan_detail, dict) or blocked_rescan_detail.get("code") not in {
+    "runtime_busy",
+    "scan_first_blocked",
+}:
+    fail("Una accion sobre objetos no quedo bloqueada durante el re-scan", blocked_during_rescan)
+
+graph_during_rescan = request_json(
+    "/api/dialogue-turn",
+    method="POST",
+    payload={
+        "text": "robot, acercate a la pelota azul",
+        "session_id": f"smoke-rescan-blocked-{int(time.time())}",
+        "source": "smoke_lab_discovery_hri_rescan_guard",
+    },
+)
+if graph_during_rescan.get("execution_ready") is True:
+    fail("El grafo dejo ejecutable un objeto invalidado durante el re-scan", graph_during_rescan)
+progress("PASS: el re-scan invalida la revision previa y bloquea gateway/grafo.")
+
+wait_for_action("explore_environment", rescan_baseline, SCAN_TIMEOUT)
+rescanned_payload = request_json("/api/perception/inventory", timeout=5)
+rescanned_inventory = rescanned_payload.get("inventory") or {}
+if not isinstance(rescanned_inventory, dict):
+    fail("El inventario posterior al re-scan no es estructurado", rescanned_payload)
+rescanned_revision = str(rescanned_inventory.get("updated_at") or "")
+if rescanned_revision in {"", first_revision, invalidated_revision}:
+    fail(
+        "El re-scan exitoso no publico una revision nueva",
+        {
+            "first_revision": first_revision,
+            "invalidated_revision": invalidated_revision,
+            "rescanned_revision": rescanned_revision,
+        },
+    )
+if rescanned_inventory.get("available") is not True:
+    fail("El re-scan exitoso no publico inventario utilizable", rescanned_inventory)
+if (rescanned_payload.get("scan_gate") or {}).get("scan_ready") is not True:
+    fail("La revision nueva no reabrio la puerta scan-first", rescanned_payload)
+inventory = rescanned_inventory
+detections = inventory.get("detections") or []
+if not isinstance(detections, list) or len(detections) < 2:
+    fail("La revision nueva no contiene suficientes detecciones", inventory)
+progress("PASS: re-scan completo con revision nueva; las acciones vuelven a estar permitidas.")
 
 groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
 for item in detections:
@@ -739,8 +832,8 @@ then
   fail "El flujo scan -> inventario -> aclaracion -> navegacion no cumplio el contrato."
 fi
 
-log "[6/8] Inventario repetido y bloqueo previo al scan verificados."
-log "[7/8] Aclaracion ordinal, object_id exacto y accion navegable verificados."
+log "[6/8] Inventario inicial, invalidacion y re-scan fail-closed verificados."
+log "[7/8] Revision nueva, aclaracion ordinal y accion navegable verificadas."
 log "[8/8] Solicitando parada limpia..."
 stop_owned_demo || fail "No se pudo verificar la parada limpia de lab_discovery."
 run_completed=1

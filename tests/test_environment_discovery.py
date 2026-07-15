@@ -5,7 +5,9 @@ import math
 from mock_hw.environment_discovery import (
     affordances_for_object,
     build_detection_inventory,
+    catalog_allows_interaction,
     discovery_inventory_for_scenario,
+    invalidated_discovery_inventory_for_scenario,
 )
 from mock_hw.sim_catalog import DISCOVERY_BASES, scenario_visual_catalog
 
@@ -27,6 +29,35 @@ def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> Non
         "cup",
         "person",
     }
+
+
+def test_discovery_invalidation_publishes_empty_unusable_revision() -> None:
+    inventory = invalidated_discovery_inventory_for_scenario(
+        "lab_discovery",
+        updated_at="2026-07-15T10:00:00.000001+00:00",
+        scan_state="scanning",
+        reason="Nuevo reconocimiento en curso.",
+    )
+
+    assert inventory["available"] is False
+    assert inventory["detections"] == []
+    assert inventory["scan_state"] == "scanning"
+    assert inventory["updated_at"] == "2026-07-15T10:00:00.000001+00:00"
+    assert inventory["invalid_reason"] == "Nuevo reconocimiento en curso."
+
+
+def test_discovery_failure_states_stay_unusable() -> None:
+    for scan_state in ("failed", "canceled"):
+        inventory = invalidated_discovery_inventory_for_scenario(
+            "lab_discovery",
+            updated_at=f"2026-07-15T10:00:0{len(scan_state)}.000001+00:00",
+            scan_state=scan_state,
+            reason=f"Reconocimiento {scan_state}.",
+        )
+
+        assert inventory["available"] is False
+        assert inventory["detections"] == []
+        assert inventory["scan_state"] == scan_state
 
 
 def test_discovery_affordances_follow_object_class(monkeypatch) -> None:
@@ -53,6 +84,15 @@ def test_discovery_affordances_follow_object_class(monkeypatch) -> None:
     assert all("approach" in item.affordances for item in by_class["person"])
     assert all("push_object" not in item.affordances for item in by_class["person"])
     assert all("grasp_object" not in item.affordances for item in by_class["person"])
+
+
+def test_mock_interactions_use_catalog_semantics_not_claimed_parameters() -> None:
+    assert catalog_allows_interaction("push_object", {"object_class": "ball"})
+    assert catalog_allows_interaction("grasp_object", {"object_class": "bottle"})
+    assert catalog_allows_interaction("press_button", {"object_class": "button"})
+    assert not catalog_allows_interaction("push_object", {"object_class": "bottle"})
+    assert not catalog_allows_interaction("grasp_object", {"object_class": "person"})
+    assert not catalog_allows_interaction("press_button", None)
 
 
 def test_extended_discovery_classes_have_conservative_affordances() -> None:

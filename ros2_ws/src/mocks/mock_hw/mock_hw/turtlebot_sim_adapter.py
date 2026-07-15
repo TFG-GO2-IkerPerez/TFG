@@ -4,6 +4,7 @@ import json
 import math
 import time
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 try:
@@ -48,7 +49,11 @@ from .action_state import (
     action_state_payload,
     utc_now_iso,
 )
-from .environment_discovery import discovery_inventory_for_scenario
+from .environment_discovery import (
+    catalog_allows_interaction,
+    discovery_inventory_for_scenario,
+    invalidated_discovery_inventory_for_scenario,
+)
 
 
 def _safe_loads(payload: str) -> dict[str, object]:
@@ -477,6 +482,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         }
         self.discovery_scan_complete = False
         self.pending_discovery_scan = False
+        self.discovery_inventory_revision: str | None = None
         self.status: dict[str, Any] = {
             "mode": "ready",
             "scenario": self.scenario_name,
@@ -939,6 +945,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._cancel_navigation()
             self._turn(-float(parameters.get("degrees", 90.0)))
         elif action == "stop":
+            if self.pending_discovery_scan:
+                self._publish_discovery_inventory(
+                    available=False,
+                    scan_state="canceled",
+                    reason="El reconocimiento se cancelo antes de producir inventario.",
+                )
             self.pending_discovery_scan = False
             self._stop()
             self.status["last_message"] = "Parada publicada en /cmd_vel."
@@ -1009,6 +1021,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 message = (
                     "Inicio el reconocimiento 360 del laboratorio abierto. "
                     "Hasta completar el giro, las acciones sobre objetos permanecen bloqueadas."
+                )
+                self._publish_discovery_inventory(
+                    available=False,
+                    scan_state="scanning",
+                    reason=message,
                 )
                 self._turn(360.0)
                 self.status["last_message"] = message
@@ -1263,12 +1280,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.status["mode"] = "ready"
         if timed_out:
             self.pending_discovery_scan = False
+            timeout_message = f"Movimiento detenido por timeout de seguridad: progreso {progress:.2f}."
             if completed_action == "explore_environment":
                 self.discovery_scan_complete = False
                 self.vision_state["mode"] = "discovery_scan_failed"
-            self.status["last_message"] = (
-                f"Movimiento detenido por timeout de seguridad: progreso {progress:.2f}."
-            )
+                self._publish_discovery_inventory(
+                    available=False,
+                    scan_state="failed",
+                    reason=timeout_message,
+                )
+            self.status["last_message"] = timeout_message
             self._set_action_state("failed", self.status["last_message"])
         elif completed_discovery_scan:
             inventory = self._publish_discovery_inventory()
@@ -1469,7 +1490,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self._publish_status()
                 return
             target_name = discovered_key or target_name
-            parameters = {**parameters, "target_name": target_name}
+            object_class = str(discovered_item.get("object_class") or "unknown")
+            if not catalog_allows_interaction(action, discovered_item):
+                self.status["last_message"] = (
+                    f"Interaccion bloqueada: la semantica de {target_name} no permite "
+                    f"{action}."
+                )
+                self._set_action_state("blocked", self.status["last_message"])
+                self._publish_status()
+                return
+            parameters = {
+                **parameters,
+                "target_name": target_name,
+                "object_class": object_class,
+            }
         allowed_classes = {
             "push_object": {"ball", "soft_object"},
             "grasp_object": {"bottle", "soft_object"},
@@ -1533,8 +1567,37 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.vision_state["mode"] = f"press_complete_mock:{target_name}"
         self._complete_action(action)
 
-    def _publish_discovery_inventory(self) -> dict[str, object]:
-        inventory = discovery_inventory_for_scenario(self.scenario_name)
+    def _next_discovery_inventory_revision(self) -> str:
+        candidate = datetime.now(timezone.utc)
+        if self.discovery_inventory_revision is not None:
+            previous = datetime.fromisoformat(self.discovery_inventory_revision)
+            if candidate <= previous:
+                candidate = previous + timedelta(microseconds=1)
+        revision = candidate.isoformat(timespec="microseconds")
+        self.discovery_inventory_revision = revision
+        return revision
+
+    def _publish_discovery_inventory(
+        self,
+        *,
+        available: bool = True,
+        scan_state: str = "ready",
+        reason: str = "",
+    ) -> dict[str, object]:
+        revision = self._next_discovery_inventory_revision()
+        if available:
+            inventory = discovery_inventory_for_scenario(
+                self.scenario_name,
+                updated_at=revision,
+            )
+        else:
+            self.discovery_scan_complete = False
+            inventory = invalidated_discovery_inventory_for_scenario(
+                self.scenario_name,
+                updated_at=revision,
+                scan_state=scan_state,
+                reason=reason,
+            )
         msg = String()
         msg.data = json.dumps(inventory, ensure_ascii=False, sort_keys=True)
         self.discovery_pub.publish(msg)
@@ -1543,6 +1606,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             detections = []
         self.status["environment_inventory"] = {
             "scenario": self.scenario_name,
+            "available": inventory.get("available") is True,
+            "updated_at": revision,
+            "scan_state": inventory.get("scan_state"),
             "detections": len(detections),
             "objects": [
                 {

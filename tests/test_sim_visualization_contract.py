@@ -417,3 +417,13 @@ def test_discovery_inventory_is_published_only_after_full_rotation() -> None:
     assert "motion_accumulated_rotation" in ADAPTER_SOURCE
     assert "Reconocimiento 360 completado" in ADAPTER_SOURCE
     assert "Primero debo completar el reconocimiento 360" in ADAPTER_SOURCE
+
+
+def test_discovery_scan_failures_keep_the_inventory_fail_closed() -> None:
+    assert "discovery_inventory_revision" in ADAPTER_SOURCE
+    assert 'scan_state="scanning"' in ADAPTER_SOURCE
+    assert 'scan_state="failed"' in ADAPTER_SOURCE
+    assert 'scan_state="canceled"' in ADAPTER_SOURCE
+    assert "available=False" in ADAPTER_SOURCE
+    assert "invalidated_discovery_inventory_for_scenario" in ADAPTER_SOURCE
+    assert "catalog_allows_interaction" in ADAPTER_SOURCE

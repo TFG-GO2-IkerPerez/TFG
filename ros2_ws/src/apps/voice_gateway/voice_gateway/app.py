@@ -54,6 +54,7 @@ from .perception_events import (
     PerceptionHealthStore,
     PerceptionInventoryMonitor,
     PerceptionInventoryStore,
+    utc_now_iso,
 )
 from .perceived_objects import perception_parameters
 from .ros_client import RosOrchestratorClient
@@ -67,6 +68,7 @@ from .runtime_events import (
 from .scan_first import (
     ScanReviewStore,
     decision_payload,
+    inventory_age_seconds,
     scan_gate_decision,
 )
 from .semantic_interpreter import (
@@ -3343,6 +3345,113 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "health": perception_health_store.snapshot(),
         }
 
+    def invalidate_simulation_discovery_inventory(reason: str) -> None:
+        inventory = perception_inventory_store.snapshot()
+        scenario = str(
+            inventory.get("scenario") or os.environ.get("TFG_SIM_SCENARIO", "")
+        )
+        if _current_target_mode() != "SIMULATION" or scenario != "lab_discovery":
+            return
+        perception_inventory_store.update(
+            {
+                "scenario": scenario,
+                "mode": "semantic_discovery_invalidated",
+                "source": "semantic_discovery_ground_truth",
+                "updated_at": utc_now_iso(),
+                "available": False,
+                "requires_real_perception_replacement": True,
+                "invalid_reason": reason,
+                "detections": [],
+            }
+        )
+
+    def hardware_scan_review_evidence() -> dict[str, object]:
+        """Build acceptance evidence from server-owned, live runtime stores."""
+
+        runtime = runtime_action_store.snapshot()
+        if (
+            runtime.get("available") is not True
+            or str(runtime.get("action") or "") != "explore_environment"
+            or str(runtime.get("phase") or "") != "completed"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_runtime_not_completed",
+                    "reason": (
+                        "El servidor no confirma un explore_environment completado "
+                        "para el inventario que se intenta aceptar."
+                    ),
+                },
+            )
+        action_id = str(runtime.get("action_id") or "").strip()
+        action_updated_at = str(runtime.get("updated_at") or "").strip()
+        if action_id.lower() in {"", "none", "null", "unknown", "n/a"}:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_uncorrelated_action",
+                    "reason": (
+                        "El explore_environment completado no tiene un action_id "
+                        "correlacionado."
+                    ),
+                },
+            )
+        if not action_updated_at:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_uncorrelated_action",
+                    "reason": "El action_state correlacionado no tiene revision temporal.",
+                },
+            )
+
+        inventory = perception_inventory_store.snapshot()
+        inventory_revision = str(inventory.get("updated_at") or "").strip()
+        if inventory.get("available") is not True or not inventory_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_inventory_unavailable",
+                    "reason": "No hay un inventario actual disponible para revisar.",
+                },
+            )
+        inventory_age_s = inventory_age_seconds(inventory)
+        if inventory_age_s is None or inventory_age_s > 5.0:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_inventory_stale",
+                    "reason": "La revision del inventario no es valida o ya no esta fresca.",
+                },
+            )
+
+        health = perception_health_store.snapshot()
+        if not (
+            health.get("valid") is True
+            and health.get("stale") is False
+            and str(health.get("state") or "") == "ready"
+            and health.get("motion_target_ready") is True
+            and health.get("perception_not_ready") is False
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "scan_review_perception_unhealthy",
+                    "reason": (
+                        "La salud de percepcion del servidor es invalida, obsoleta "
+                        "o no esta lista."
+                    ),
+                    "health_reasons": list(health.get("reasons") or []),
+                },
+            )
+        return {
+            "action_id": action_id,
+            "action_updated_at": action_updated_at,
+            "inventory_revision": inventory_revision,
+            "health_updated_at": str(health.get("updated_at") or ""),
+        }
+
     def semantic_context_snapshot() -> dict[str, object]:
         """Expose only bounded semantic evidence to optional model backends."""
 
@@ -3706,8 +3815,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     "reason": "La aceptacion manual del barrido solo aplica a hardware.",
                 },
             )
+        accepting = request.scan_coverage_complete or request.operator_accepted
+        server_evidence = hardware_scan_review_evidence() if accepting else None
         inventory_updated_at = str(
-            perception_inventory_store.snapshot().get("updated_at") or ""
+            (
+                server_evidence.get("inventory_revision")
+                if server_evidence is not None
+                else perception_inventory_store.snapshot().get("updated_at")
+            )
+            or ""
         ).strip()
         if not inventory_updated_at:
             raise HTTPException(
@@ -3722,12 +3838,29 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "operator_accepted": request.operator_accepted,
             "reason": request.reason,
             "inventory_updated_at": inventory_updated_at,
+            "server_evidence": server_evidence,
         }
         if ros_client is not None:
             try:
                 ros_client.publish_scan_review(review_payload)
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if server_evidence is not None:
+            current_evidence = hardware_scan_review_evidence()
+            if current_evidence != server_evidence:
+                scan_review_store.invalidate(
+                    "La evidencia cambio durante la aceptacion; debe revisarse de nuevo."
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "scan_review_evidence_changed",
+                        "reason": (
+                            "El action_state, el inventario o la salud cambiaron "
+                            "durante la aceptacion."
+                        ),
+                    },
+                )
         review = scan_review_store.review(
             scan_coverage_complete=request.scan_coverage_complete,
             operator_accepted=request.operator_accepted,
@@ -3736,6 +3869,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
         return {
             "review": review,
+            "server_evidence": server_evidence,
             "scan_gate": current_scan_gate("find_visual_target"),
         }
 
@@ -4213,6 +4347,31 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "real_motion_enabled": _real_motion_enabled(),
             "gateway_mode": mode_name,
         }
+        dialogue_action = str(
+            (turn.command or {}).get("action") if isinstance(turn.command, dict) else ""
+        )
+        dialogue_gate = current_scan_gate(dialogue_action) if dialogue_action else None
+        if (
+            dialogue_gate
+            and dialogue_gate.get("enabled")
+            and not dialogue_gate.get("allowed")
+        ):
+            gate_reason = str(
+                dialogue_gate.get("reason")
+                or "La accion sobre objetos requiere un inventario valido y fresco."
+            )
+            turn.execution_ready = False
+            turn.requires_confirmation = False
+            turn.blocked = True
+            turn.reason = gate_reason
+            turn.candidate_command_text = None
+            turn.object_allowed_actions = []
+            turn.object_blocked_actions = list(
+                dict.fromkeys([*turn.object_blocked_actions, "scan_first"])
+            )
+            turn.suggested_replies = ["explore_environment", "report_status"]
+            payload["scan_gate"] = dialogue_gate
+            payload.update(turn.to_dict())
         if runtime_cancel_payload is not None:
             payload["runtime_cancel"] = runtime_cancel_payload
         return payload
@@ -4704,12 +4863,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         scan_first_blocked cuando la puerta esta activa y no permite la accion.
         """
         guard_action = str(_label_value(command.action) or "")
-        if guard_action == "explore_environment" and _current_target_mode().startswith(
-            "HARDWARE"
-        ):
-            scan_review_store.invalidate(
-                "Se ha iniciado un nuevo barrido; requiere revision al terminar."
-            )
+        if guard_action == "explore_environment":
+            if _current_target_mode().startswith("HARDWARE"):
+                scan_review_store.invalidate(
+                    "Se ha iniciado un nuevo barrido; requiere revision al terminar."
+                )
+            else:
+                invalidate_simulation_discovery_inventory(
+                    "Se ha iniciado un nuevo reconocimiento; el inventario anterior "
+                    "deja de ser utilizable hasta completarlo."
+                )
         gate = current_scan_gate(guard_action)
         if gate.get("enabled") and not gate.get("allowed"):
             hri_ledger.record(
