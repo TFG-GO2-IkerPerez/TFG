@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any, Optional
 
 from pydantic import BaseModel
 
@@ -26,7 +27,7 @@ class CommandOutcome(BaseModel):
     state_before: str
     state_after: str
     safety: SafetyDecision
-    execution: dict[str, object] | None = None
+    execution: Optional[dict[str, Any]] = None
 
 
 def _build_default_runtime(log_path: Path | None) -> HardwareRuntime:

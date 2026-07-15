@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Event as ThreadEvent, RLock
 from time import perf_counter
-from typing import Annotated, AsyncIterator, Callable, TypeVar
+from typing import Annotated, Any, AsyncIterator, Callable, Optional, TypeVar
 import asyncio
 import json
 import os
@@ -81,11 +81,11 @@ from .tts import TTSCancelled, TTSService
 class TextCommandRequest(BaseModel):
     text: str
     auto_confirm: bool = False
-    confirmation_count: int | None = None
+    confirmation_count: Optional[int] = None
     source: str = "text"
     allow_preempt: bool = False
-    parameter_overrides: dict[str, object] | None = None
-    hardware_challenge_id: str | None = None
+    parameter_overrides: Optional[dict[str, Any]] = None
+    hardware_challenge_id: Optional[str] = None
     hardware_confirm: bool = False
 
 
@@ -116,7 +116,7 @@ class EnvironmentUpdateRequest(BaseModel):
 
 class AssistantSuggestionRequest(BaseModel):
     context: str = "idle"
-    object_class: str | None = None
+    object_class: Optional[str] = None
 
 
 class DialogueTurnRequest(BaseModel):
@@ -128,7 +128,7 @@ class DialogueTurnRequest(BaseModel):
 class SemanticInterpretRequest(BaseModel):
     text: str
     source: str = "semantic_interpret"
-    language: str | None = None
+    language: Optional[str] = None
 
 
 class DialogueExecuteRequest(BaseModel):
@@ -136,7 +136,7 @@ class DialogueExecuteRequest(BaseModel):
     expected_command_text: str
     explicit_confirm: bool = False
     double_confirm: bool = False
-    hardware_challenge_id: str | None = None
+    hardware_challenge_id: Optional[str] = None
     hardware_confirm: bool = False
     source: str = "dialogue_handoff"
 

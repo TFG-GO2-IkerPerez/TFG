@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -164,7 +164,7 @@ class OpenToolRequest(BaseModel):
 
 
 class CloseToolRequest(BaseModel):
-    tool: str | None = None
+    tool: Optional[str] = None
 
 
 class RunTestRequest(BaseModel):
@@ -184,13 +184,13 @@ class EvidenceExportRequest(BaseModel):
 
 
 class RuntimeConfigRequest(BaseModel):
-    ros_domain_id: str | None = None
-    rmw_implementation: str | None = None
-    ros_localhost_only: str | None = None
-    target_mode: str | None = None
-    default_scenario: str | None = None
-    default_backend: str | None = None
-    go2_interface: str | None = None
+    ros_domain_id: Optional[str] = None
+    rmw_implementation: Optional[str] = None
+    ros_localhost_only: Optional[str] = None
+    target_mode: Optional[str] = None
+    default_scenario: Optional[str] = None
+    default_backend: Optional[str] = None
+    go2_interface: Optional[str] = None
 
 
 class RosbagStartRequest(BaseModel):

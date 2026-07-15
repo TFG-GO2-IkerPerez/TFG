@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Optional
 
 from pydantic import BaseModel
 
@@ -37,7 +38,7 @@ class SafetyDecision(BaseModel):
     requires_confirmation: bool = False
     required_confirmations: int = 0
     safety_level: str = "ok"
-    reason: str | None = None
+    reason: Optional[str] = None
 
     def __init__(self, **data: object) -> None:
         super().__init__(**data)

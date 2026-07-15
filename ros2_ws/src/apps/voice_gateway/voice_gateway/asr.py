@@ -9,7 +9,7 @@ import wave
 from pathlib import Path
 from threading import Event
 from time import monotonic
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 from pydantic import BaseModel
@@ -20,7 +20,7 @@ from .config import GatewaySettings
 class TranscriptionResult(BaseModel):
     backend: str
     transcript: str
-    language: str | None = None
+    language: Optional[str] = None
 
 
 class TranscriptionCancelled(RuntimeError):
