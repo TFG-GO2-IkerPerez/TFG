@@ -29,6 +29,9 @@ perception_bridge:
 
     # Solo true en una config de calibracion medida, nunca en el perfil stock.
     depth_aligned_to_color: false
+    depth:
+      # Rechaza fusion RGB-D sin timestamps de adquisicion cercanos y medidos.
+      max_image_depth_delta_s: 0.2
     stand_off_m: 0.55
 
     tracking:

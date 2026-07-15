@@ -20,6 +20,8 @@ perception_bridge:
       target: ""
       base: ""
     depth_aligned_to_color: false
+    depth:
+      max_image_depth_delta_s: 0.2
     stand_off_m: 0.55
     tracking:
       merge_distance_m: 0.35
