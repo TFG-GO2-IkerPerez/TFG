@@ -340,6 +340,7 @@ def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
                 "registration_executed": True,
                 "model_name": "candidate:latest",
                 "model_sha256": "gguf-hash",
+                "ollama_model_name": "candidate:latest",
                 "ollama_model_id": "sha256:candidate",
             }
         ),
@@ -366,6 +367,7 @@ def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
 
     assert evidence["source_git"] == {"commit": "clean-commit", "dirty": False}
     assert evidence["model"] == "candidate:latest"
+    assert evidence["ollama_model_name"] == "candidate:latest"
     assert evidence["ollama_model_id"] == "sha256:candidate"
     assert evidence["inputs"]["dataset"]["path"] == str(dataset.resolve())
     assert len(evidence["inputs"]["dataset"]["sha256"]) == 64
@@ -422,4 +424,57 @@ def test_guarded_activation_evidence_rejects_wrong_model_or_dirty_git(
             provider=provider,
             git={"commit": "clean-commit", "dirty": True},
             installed_records={"candidate:latest": "sha256:candidate"},
+        )
+
+
+def test_guarded_activation_evidence_resolves_registered_latest_alias(
+    tmp_path: Path,
+) -> None:
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text("{}\n", encoding="utf-8")
+    registration = tmp_path / "registration.json"
+    registration.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic_local_model_prepare.v2",
+                "ok": True,
+                "registration_executed": True,
+                "model_name": "candidate",
+                "model_sha256": "gguf-hash",
+                "ollama_model_name": "candidate:latest",
+                "ollama_model_id": "sha256:candidate",
+            }
+        ),
+        encoding="utf-8",
+    )
+    provider = {
+        "local_model": {"model": "candidate"},
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+    }
+
+    evidence = build_guarded_activation_evidence(
+        model_name="candidate",
+        registration_report=registration,
+        dataset=fixture,
+        schema=fixture,
+        context=fixture,
+        contexts=fixture,
+        provider=provider,
+        git={"commit": "clean-commit", "dirty": False},
+        installed_records={"candidate:latest": "sha256:candidate"},
+    )
+
+    assert evidence["ollama_model_name"] == "candidate:latest"
+    with pytest.raises(BenchmarkInputError, match="differs from registration"):
+        build_guarded_activation_evidence(
+            model_name="candidate",
+            registration_report=registration,
+            dataset=fixture,
+            schema=fixture,
+            context=fixture,
+            contexts=fixture,
+            provider=provider,
+            git={"commit": "clean-commit", "dirty": False},
+            installed_records={"candidate:latest": "sha256:other"},
         )

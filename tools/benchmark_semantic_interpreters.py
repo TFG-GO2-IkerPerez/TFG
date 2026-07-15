@@ -270,7 +270,8 @@ def build_guarded_activation_evidence(
     ollama_model_id = str(registration.get("ollama_model_id") or "")
     if not model_sha256 or not ollama_model_id:
         raise BenchmarkInputError("registration report has incomplete model identity")
-    if installed_records.get(model_name) != ollama_model_id:
+    registered_ollama_name = str(registration.get("ollama_model_name") or model_name)
+    if installed_records.get(registered_ollama_name) != ollama_model_id:
         raise BenchmarkInputError("installed local model differs from registration")
 
     timestamp = (now or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc)
@@ -279,6 +280,7 @@ def build_guarded_activation_evidence(
         "generated_at": timestamp.replace(microsecond=0).isoformat(),
         "source_git": {"commit": git["commit"], "dirty": False},
         "model": model_name,
+        "ollama_model_name": registered_ollama_name,
         "ollama_model_id": ollama_model_id,
         "model_sha256": model_sha256,
         "registration_report": _artifact(registration_path, "registration report"),
