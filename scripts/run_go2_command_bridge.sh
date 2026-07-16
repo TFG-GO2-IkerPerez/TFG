@@ -10,10 +10,14 @@ interface="${TFG_GO2_INTERFACE:-}"
 domain="${TFG_GO2_SDK2_DOMAIN_ID:-0}"
 gate_report="${TFG_GO2_GATE_REPORT_PATH:-}"
 pid_file="${TFG_GO2_BRIDGE_PID_FILE:-$repo_root/var/go2_lab_safe/command_bridge.pid}"
+adapter_pid_file="${TFG_GO2_ACTION_STATE_ADAPTER_PID_FILE:-$(dirname "$pid_file")/action_state_adapter.pid}"
 lock_file="${TFG_GO2_BRIDGE_LOCK_FILE:-${pid_file}.lock}"
 bridge_pid=""
-pid_tmp=""
+adapter_pid=""
+bridge_pid_tmp=""
+adapter_pid_tmp=""
 bridge_module="go2_bridge.command_bridge"
+adapter_module="go2_bridge.action_state_adapter_node"
 
 usage() {
   cat <<'EOF'
@@ -455,7 +459,12 @@ if active_venv != expected_venv or sys.prefix == sys.base_prefix:
         f"expected={expected_venv}"
     )
 
-for module_name in ("rclpy", "std_msgs.msg", "go2_bridge.command_bridge_node"):
+for module_name in (
+    "rclpy",
+    "std_msgs.msg",
+    "go2_bridge.command_bridge_node",
+    "go2_bridge.action_state_adapter_node",
+):
     importlib.import_module(module_name)
 
 backend = sys.argv[2]
@@ -467,7 +476,15 @@ else:
     print("[PASS] Imports ROS2 y bridge validados en la .venv del repo")
 PY
 
-mkdir -p "$(dirname "$pid_file")" "$(dirname "$lock_file")"
+if [[ "$pid_file" == "$adapter_pid_file" ]]; then
+  printf '[FAIL] Bridge y action-state adapter requieren PID files distintos: %s\n' "$pid_file" >&2
+  exit 2
+fi
+
+mkdir -p \
+  "$(dirname "$pid_file")" \
+  "$(dirname "$adapter_pid_file")" \
+  "$(dirname "$lock_file")"
 if ! command -v flock >/dev/null 2>&1; then
   printf '[FAIL] Se necesita flock para gestionar una unica instancia del bridge.\n' >&2
   exit 2
@@ -479,49 +496,99 @@ if ! flock -n "$bridge_lock_fd"; then
 fi
 
 remove_owned_pid_file() {
+  local owned_pid_file="$1"
+  local owned_pid="$2"
   local recorded_pid=""
-  if [[ -n "$bridge_pid" && -f "$pid_file" ]]; then
-    IFS= read -r recorded_pid <"$pid_file" || true
-    if [[ "$recorded_pid" == "$bridge_pid" ]]; then
-      rm -f "$pid_file"
+  if [[ -n "$owned_pid" && -f "$owned_pid_file" ]]; then
+    IFS= read -r recorded_pid <"$owned_pid_file" || true
+    if [[ "$recorded_pid" == "$owned_pid" ]]; then
+      rm -f "$owned_pid_file"
     fi
   fi
-  [[ -z "$pid_tmp" ]] || rm -f "$pid_tmp"
 }
 
-signal_bridge() {
-  if [[ -n "$bridge_pid" ]] && kill -0 "$bridge_pid" 2>/dev/null; then
-    kill -TERM "$bridge_pid" 2>/dev/null || true
-  fi
+remove_owned_pid_files() {
+  remove_owned_pid_file "$pid_file" "$bridge_pid"
+  remove_owned_pid_file "$adapter_pid_file" "$adapter_pid"
+  [[ -z "$bridge_pid_tmp" ]] || rm -f "$bridge_pid_tmp"
+  [[ -z "$adapter_pid_tmp" ]] || rm -f "$adapter_pid_tmp"
+}
+
+signal_managed_children() {
+  local managed_pid=""
+  for managed_pid in "$bridge_pid" "$adapter_pid"; do
+    if [[ -n "$managed_pid" ]] && kill -0 "$managed_pid" 2>/dev/null; then
+      kill -TERM "$managed_pid" 2>/dev/null || true
+    fi
+  done
 }
 
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM HUP
-  if [[ -n "$bridge_pid" ]] && kill -0 "$bridge_pid" 2>/dev/null; then
-    signal_bridge
-    wait "$bridge_pid" 2>/dev/null || true
-  fi
-  remove_owned_pid_file
+  signal_managed_children
+  [[ -z "$bridge_pid" ]] || wait "$bridge_pid" 2>/dev/null || true
+  [[ -z "$adapter_pid" ]] || wait "$adapter_pid" 2>/dev/null || true
+  remove_owned_pid_files
   exit "$exit_code"
 }
 
 trap cleanup EXIT
-trap signal_bridge INT TERM HUP
+trap signal_managed_children INT TERM HUP
 
 printf '[TFG] Go2 command bridge backend=%s armed=%s interface=%s sdk2_domain=%s ros_domain=%s rmw=%s\n' \
   "$backend" "$armed" "${interface:-n/a}" "$domain" \
   "${ROS_DOMAIN_ID:-0}" "${RMW_IMPLEMENTATION:-default}"
 "$python_bin" -m "$bridge_module" &
 bridge_pid=$!
-pid_tmp="${pid_file}.$$"
-printf '%s\n' "$bridge_pid" >"$pid_tmp"
-mv -f "$pid_tmp" "$pid_file"
-pid_tmp=""
+bridge_pid_tmp="${pid_file}.$$"
+printf '%s\n' "$bridge_pid" >"$bridge_pid_tmp"
+mv -f "$bridge_pid_tmp" "$pid_file"
+bridge_pid_tmp=""
 printf '[TFG] Bridge gestionado pid=%s pid_file=%s\n' "$bridge_pid" "$pid_file"
 
+if [[ "$backend" == "sdk2" ]]; then
+  "$python_bin" -m "$adapter_module" \
+    --ros-args -p "target_mode:=$target_mode" &
+  adapter_pid=$!
+  adapter_pid_tmp="${adapter_pid_file}.$$"
+  printf '%s\n' "$adapter_pid" >"$adapter_pid_tmp"
+  mv -f "$adapter_pid_tmp" "$adapter_pid_file"
+  adapter_pid_tmp=""
+  printf '[TFG] Action-state adapter read-only gestionado pid=%s pid_file=%s\n' \
+    "$adapter_pid" "$adapter_pid_file"
+fi
+
 set +e
-wait "$bridge_pid"
-bridge_rc=$?
+if [[ -z "$adapter_pid" ]]; then
+  wait "$bridge_pid"
+  group_rc=$?
+else
+  finished_pid=""
+  wait -n -p finished_pid "$bridge_pid" "$adapter_pid"
+  group_rc=$?
+  sibling_pid="$adapter_pid"
+  sibling_name="action-state adapter"
+  if [[ "$finished_pid" == "$adapter_pid" ]]; then
+    sibling_pid="$bridge_pid"
+    sibling_name="command bridge"
+    if ((group_rc == 0)); then
+      printf '[FAIL] Action-state adapter termino antes que el command bridge.\n' >&2
+      group_rc=1
+    fi
+  fi
+  sibling_was_running="0"
+  if kill -0 "$sibling_pid" 2>/dev/null; then
+    sibling_was_running="1"
+    kill -TERM "$sibling_pid" 2>/dev/null || true
+  fi
+  wait "$sibling_pid"
+  sibling_rc=$?
+  if ((group_rc == 0 && sibling_was_running == 0 && sibling_rc != 0)); then
+    printf '[FAIL] %s fallo durante la parada gestionada (rc=%s).\n' \
+      "$sibling_name" "$sibling_rc" >&2
+    group_rc=$sibling_rc
+  fi
+fi
 set -e
-exit "$bridge_rc"
+exit "$group_rc"

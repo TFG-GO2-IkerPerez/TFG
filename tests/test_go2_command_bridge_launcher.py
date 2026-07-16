@@ -5,9 +5,13 @@ import hashlib
 import hmac
 import json
 import os
+import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -345,6 +349,106 @@ def _run_preflight(
     )
 
 
+def _managed_launcher_sandbox(
+    tmp_path: Path,
+) -> tuple[Path, Path, Path, Path, dict[str, str]]:
+    sandbox = tmp_path / "repo"
+    scripts = sandbox / "scripts"
+    python_bin = sandbox / ".venv/bin/python"
+    scripts.mkdir(parents=True)
+    python_bin.parent.mkdir(parents=True)
+
+    launcher = scripts / SCRIPT.name
+    launcher.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    launcher.chmod(0o755)
+    call_log = tmp_path / "launcher-calls.log"
+    child_pid_root = tmp_path / "child-pids"
+    child_pid_root.mkdir()
+    python_bin.write_text(
+        """#!/usr/bin/env bash
+set -u
+if [[ "${1:-}" == "-" ]]; then
+  cat >/dev/null
+  printf 'python-check\n' >>"$TFG_TEST_CALL_LOG"
+  exit 0
+fi
+if [[ "${1:-}" != "-m" || -z "${2:-}" ]]; then
+  exit 64
+fi
+module="$2"
+name="${module##*.}"
+printf '%s\n' "$$" >"$TFG_TEST_CHILD_PID_ROOT/$name.pid"
+printf 'start:%s:key=%s:producer=%s\n' \
+  "$module" "${TFG_GO2_AUTHORITY_KEY_FILE:-}" \
+  "${TFG_GO2_AUTHORITY_PRODUCER_ID:-}" >>"$TFG_TEST_CALL_LOG"
+if [[ "${TFG_TEST_FAIL_MODULE:-}" == "$module" ]]; then
+  sleep 0.15
+  printf 'fail:%s\n' "$module" >>"$TFG_TEST_CALL_LOG"
+  exit "${TFG_TEST_FAIL_RC:-1}"
+fi
+if [[ "${TFG_TEST_EXIT_MODULE:-}" == "$module" ]]; then
+  exit "${TFG_TEST_EXIT_RC:-0}"
+fi
+trap 'printf "stop:%s\\n" "$module" >>"$TFG_TEST_CALL_LOG"; exit 0' TERM INT HUP
+while :; do
+  sleep 0.05
+done
+""",
+        encoding="utf-8",
+    )
+    python_bin.chmod(0o755)
+    (scripts / "source_ros_env.sh").write_text(
+        "printf 'ros-env\\n' >>\"$TFG_TEST_CALL_LOG\"\n",
+        encoding="utf-8",
+    )
+    gate_report = tmp_path / "gate-report.json"
+    gate_report.write_text("{}\n", encoding="utf-8")
+    bridge_pid_file = tmp_path / "command_bridge.pid"
+    adapter_pid_file = tmp_path / "action_state_adapter.pid"
+    env = os.environ.copy()
+    env.update(
+        {
+            "TFG_TARGET_MODE": "HARDWARE_MICRO_LAB",
+            "TFG_GO2_BRIDGE_PID_FILE": str(bridge_pid_file),
+            "TFG_GO2_ACTION_STATE_ADAPTER_PID_FILE": str(adapter_pid_file),
+            "TFG_GO2_BRIDGE_LOCK_FILE": str(tmp_path / "command_bridge.lock"),
+            "TFG_GO2_AUTHORITY_KEY_FILE": str(tmp_path / "authority.key"),
+            "TFG_GO2_AUTHORITY_PRODUCER_ID": "pytest-managed-producer",
+            "TFG_TEST_CALL_LOG": str(call_log),
+            "TFG_TEST_CHILD_PID_ROOT": str(child_pid_root),
+        }
+    )
+    env.pop("TFG_GO2_AUTHORITY_KEY", None)
+    return launcher, gate_report, bridge_pid_file, adapter_pid_file, env
+
+
+def _sdk2_launcher_command(launcher: Path, gate_report: Path) -> list[str]:
+    return [
+        str(launcher),
+        "--sdk2",
+        "--armed",
+        "--interface",
+        "lo",
+        "--gate-report",
+        str(gate_report),
+    ]
+
+
+def _wait_for_file(path: Path, *, timeout: float = 3.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not path.is_file() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert path.is_file(), f"timed out waiting for {path}"
+
+
+def _process_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def test_bridge_launcher_defaults_to_dry_run_and_requires_explicit_sdk2_arm() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
 
@@ -360,25 +464,152 @@ def test_bridge_launcher_defaults_to_dry_run_and_requires_explicit_sdk2_arm() ->
     assert 'python_bin="$repo_root/.venv/bin/python"' in source
     assert "active_venv = Path(sys.prefix).resolve()" in source
     assert 'importlib.import_module("rclpy")' not in source
-    assert '"rclpy", "std_msgs.msg", "go2_bridge.command_bridge_node"' in source
+    for module_name in (
+        "rclpy",
+        "std_msgs.msg",
+        "go2_bridge.command_bridge_node",
+        "go2_bridge.action_state_adapter_node",
+    ):
+        assert f'"{module_name}"' in source
     assert 'importlib.import_module("unitree_sdk2py.core.channel")' in source
     assert 'bridge_module="go2_bridge.command_bridge"' in source
     assert 'bridge_module="go2_bridge.command_bridge_node"' in source
+    assert 'adapter_module="go2_bridge.action_state_adapter_node"' in source
     assert '"$python_bin" -m "$bridge_module" &' in source
+    assert '"$python_bin" -m "$adapter_module" \\\n' in source
+    assert '--ros-args -p "target_mode:=$target_mode" &' in source
     assert '"$python_bin" -m go2_bridge.command_bridge &' not in source
     assert 'export TFG_TARGET_MODE="$target_mode"' in source
     assert "--preflight-only" in source
 
 
-def test_bridge_launcher_manages_one_owned_pid_until_python_exits() -> None:
+def test_bridge_launcher_manages_owned_group_pids_until_children_exit() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
 
     assert "TFG_GO2_BRIDGE_PID_FILE" in source
+    assert "TFG_GO2_ACTION_STATE_ADAPTER_PID_FILE" in source
     assert "TFG_GO2_BRIDGE_LOCK_FILE" in source
     assert "flock -n" in source
-    assert "remove_owned_pid_file" in source
-    assert 'kill -TERM "$bridge_pid"' in source
+    assert "remove_owned_pid_files" in source
+    assert "signal_managed_children" in source
+    assert 'wait -n -p finished_pid "$bridge_pid" "$adapter_pid"' in source
     assert 'wait "$bridge_pid"' in source
+    assert 'wait "$adapter_pid"' in source
+
+
+def test_sdk2_manages_adapter_after_preflight_with_shared_authority(
+    tmp_path: Path,
+) -> None:
+    launcher, report, bridge_pid_file, adapter_pid_file, env = (
+        _managed_launcher_sandbox(tmp_path)
+    )
+    process = subprocess.Popen(
+        _sdk2_launcher_command(launcher, report),
+        cwd=launcher.parents[1],
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        _wait_for_file(bridge_pid_file)
+        _wait_for_file(adapter_pid_file)
+        bridge_pid = int(bridge_pid_file.read_text(encoding="utf-8"))
+        adapter_pid = int(adapter_pid_file.read_text(encoding="utf-8"))
+        os.kill(bridge_pid, signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=5)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=3)
+
+    assert process.returncode == 0, stdout + stderr
+    calls = (tmp_path / "launcher-calls.log").read_text(encoding="utf-8").splitlines()
+    bridge_start = next(
+        line
+        for line in calls
+        if line.startswith("start:go2_bridge.command_bridge_node:")
+    )
+    adapter_start = next(
+        line
+        for line in calls
+        if line.startswith("start:go2_bridge.action_state_adapter_node:")
+    )
+    expected_authority = (
+        f"key={tmp_path / 'authority.key'}:producer=pytest-managed-producer"
+    )
+    assert expected_authority in bridge_start
+    assert expected_authority in adapter_start
+    assert calls[:3] == ["python-check", "ros-env", "python-check"]
+    assert calls.index(bridge_start) > 2
+    assert calls.index(adapter_start) > 2
+    assert not bridge_pid_file.exists()
+    assert not adapter_pid_file.exists()
+    assert not _process_exists(bridge_pid)
+    assert not _process_exists(adapter_pid)
+
+
+@pytest.mark.parametrize(
+    ("failed_module", "failure_rc"),
+    [
+        ("go2_bridge.command_bridge_node", 23),
+        ("go2_bridge.action_state_adapter_node", 17),
+    ],
+)
+def test_sdk2_child_failure_fails_and_cleans_managed_group(
+    tmp_path: Path, failed_module: str, failure_rc: int
+) -> None:
+    launcher, report, bridge_pid_file, adapter_pid_file, env = (
+        _managed_launcher_sandbox(tmp_path)
+    )
+    env.update(
+        {
+            "TFG_TEST_FAIL_MODULE": failed_module,
+            "TFG_TEST_FAIL_RC": str(failure_rc),
+        }
+    )
+
+    result = subprocess.run(
+        _sdk2_launcher_command(launcher, report),
+        cwd=launcher.parents[1],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == failure_rc, result.stdout + result.stderr
+    assert not bridge_pid_file.exists()
+    assert not adapter_pid_file.exists()
+    for pid_path in (tmp_path / "child-pids").glob("*.pid"):
+        assert not _process_exists(int(pid_path.read_text(encoding="utf-8")))
+
+
+def test_plain_dry_run_does_not_start_action_state_adapter(tmp_path: Path) -> None:
+    launcher, _report, bridge_pid_file, adapter_pid_file, env = (
+        _managed_launcher_sandbox(tmp_path)
+    )
+    env.pop("TFG_GO2_AUTHORITY_KEY_FILE")
+    env.pop("TFG_GO2_AUTHORITY_PRODUCER_ID")
+    env["TFG_TEST_EXIT_MODULE"] = "go2_bridge.command_bridge"
+
+    result = subprocess.run(
+        [str(launcher)],
+        cwd=launcher.parents[1],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "launcher-calls.log").read_text(encoding="utf-8")
+    assert "start:go2_bridge.command_bridge:key=:producer=" in calls
+    assert "go2_bridge.action_state_adapter_node" not in calls
+    assert not bridge_pid_file.exists()
+    assert not adapter_pid_file.exists()
 
 
 def test_bridge_launcher_never_embeds_credentials_or_direct_vendor_publish() -> None:
@@ -399,8 +630,10 @@ def test_sdk2_preflight_is_before_ros_and_channel_initialization() -> None:
     ros_source = source.index('source "$repo_root/scripts/source_ros_env.sh"')
     sdk_import = source.index('importlib.import_module("unitree_sdk2py.core.channel")')
     bridge_start = source.index('"$python_bin" -m "$bridge_module" &')
+    adapter_start = source.index('"$python_bin" -m "$adapter_module" \\\n')
 
     assert preflight < preflight_exit < ros_source < sdk_import < bridge_start
+    assert bridge_start < adapter_start
     for check in (
         "gate_report_v2",
         "evidence_integrity",
