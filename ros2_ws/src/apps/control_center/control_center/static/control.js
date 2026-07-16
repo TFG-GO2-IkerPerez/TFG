@@ -136,12 +136,26 @@ const runtimeCommandIdValue = document.getElementById("runtime-command-id-value"
 const runtimeNextOptionsValue = document.getElementById("runtime-next-options-value");
 const perceptionSummary = document.getElementById("perception-summary");
 const perceptionList = document.getElementById("perception-list");
+const perceptionRescanButton = document.getElementById("perception-rescan-button");
+const perceptionScanStatus = document.getElementById("perception-scan-status");
+const perceptionScanProgress = document.getElementById("perception-scan-progress");
+const perceptionScanProgressLabel = document.getElementById("perception-scan-progress-label");
+const perceptionSourceValue = document.getElementById("perception-source-value");
+const perceptionRevisionValue = document.getElementById("perception-revision-value");
+const perceptionChangeValue = document.getElementById("perception-change-value");
+const perceptionRescanRecommendation = document.getElementById("perception-rescan-recommendation");
+const perceptionInventoryOutput = document.getElementById("perception-inventory-output");
 const perceptionReadinessStatus = document.getElementById("perception-readiness-status");
 const perceptionReadinessUpdated = document.getElementById("perception-readiness-updated");
 const perceptionEvidenceGrid = document.getElementById("perception-evidence-grid");
 const realScanSummary = document.getElementById("real-scan-summary");
 const realScanReason = document.getElementById("real-scan-reason");
 const realScanOutput = document.getElementById("real-scan-output");
+const realScanStatus = document.getElementById("real-scan-status");
+const realScanProgress = document.getElementById("real-scan-progress");
+const realScanProgressLabel = document.getElementById("real-scan-progress-label");
+const realScanRevisionValue = document.getElementById("real-scan-revision-value");
+const realScanChangeValue = document.getElementById("real-scan-change-value");
 const repeatRealScanButton = document.getElementById("repeat-real-scan-button");
 const acceptRealScanButton = document.getElementById("accept-real-scan-button");
 const nativeToolButtons = Array.from(document.querySelectorAll("[data-tool]"));
@@ -939,6 +953,20 @@ function formatNextActionForSpeech(raw) {
 
 function cleanPerceptionLabel(value) {
   return String(value || "").replace(/_/g, " ").trim();
+}
+
+function perceptionAffordanceLabel(value) {
+  const labels = {
+    approach: "Acercarse",
+    find_visual_target: "Localizar",
+    inspect_object: "Inspeccionar",
+    take_snapshot: "Capturar imagen",
+    push_object: "Empujar",
+    pick_object: "Recoger",
+    report_status: "Describir",
+  };
+  const key = String(value || "").trim().toLowerCase();
+  return labels[key] || cleanPerceptionLabel(key);
 }
 
 function perceptionColorLabel(color, masculine = false) {
@@ -2452,6 +2480,183 @@ function scanAcceptanceReason(evidence) {
     + `Evidencia: action_id=${evidence.action_id}; action_updated_at=${evidence.action_updated_at}; inventory_revision=${evidence.inventory_revision}.`;
 }
 
+function scanInventoryViewModel(payload, runtimePayload = null) {
+  const inventory = payload?.inventory && typeof payload.inventory === "object"
+    ? payload.inventory
+    : {};
+  const gate = payload?.scan_gate && typeof payload.scan_gate === "object"
+    ? payload.scan_gate
+    : {};
+  const review = gate.review && typeof gate.review === "object" ? gate.review : {};
+  const inventoryChange = gate.inventory_change && typeof gate.inventory_change === "object"
+    ? gate.inventory_change
+    : {};
+  const runtime = runtimePayload?.state && typeof runtimePayload.state === "object"
+    ? runtimePayload.state
+    : {};
+  const revision = String(inventory.updated_at || gate.inventory_updated_at || "").trim();
+  const reviewedRevision = String(review.inventory_updated_at || "").trim();
+  const scanState = String(inventory.scan_state || "").trim().toLowerCase();
+  const runtimeExploring = String(runtime.action || "") === "explore_environment";
+  const scanInProgress = scanState === "scanning"
+    || (runtimeExploring && busyRuntimePhases.has(String(runtime.phase || "")));
+  const explorationCompleted = runtimeExploring && String(runtime.phase || "") === "completed";
+  const inventoryAvailable = inventory.available === true;
+  const changeDetected = inventoryChange.must_rescan === true
+    || (review.must_rescan === true && Boolean(reviewedRevision));
+  const phase = String(gate.phase || "needs_scan");
+  const rescanRequired = changeDetected || phase === "scan_stale";
+  const complete = !scanInProgress && !rescanRequired && inventoryAvailable
+    && (gate.scan_ready === true || explorationCompleted || scanState === "completed");
+  const changeReason = String(
+    inventoryChange.reason
+      || (changeDetected ? review.reason : "")
+      || (rescanRequired ? gate.reason : "")
+      || "",
+  ).trim();
+
+  let status = "Barrido pendiente";
+  let progressLabel = "Sin progreso disponible";
+  if (scanInProgress) {
+    status = "Barrido 360 en curso";
+    progressLabel = `Fase ROS: ${formatToken(runtime.phase || scanState || "scanning")}`;
+  } else if (changeDetected) {
+    status = "Inventario invalidado";
+    progressLabel = "El entorno cambio desde la revision aceptada";
+  } else if (rescanRequired) {
+    status = "Barrido obsoleto";
+    progressLabel = "Debe completarse un barrido nuevo";
+  } else if (complete && gate.scan_ready === true) {
+    status = "Inventario listo";
+    progressLabel = "Barrido completado y gate abierto";
+  } else if (complete) {
+    status = "Barrido completado";
+    progressLabel = "Inventario disponible; falta revision o aceptacion";
+  } else if (inventoryAvailable) {
+    status = "Inventario disponible";
+    progressLabel = `Gate: ${formatToken(phase)}`;
+  }
+
+  let changeLabel = "Sin inventario";
+  if (changeDetected) {
+    changeLabel = "Cambio material detectado";
+  } else if (reviewedRevision && revision === reviewedRevision) {
+    changeLabel = "Sin cambios desde la revision";
+  } else if (inventoryAvailable && revision) {
+    changeLabel = "Nueva revision disponible";
+  }
+
+  let recommendation = "Reescaneo recomendado para crear un inventario actual.";
+  if (scanInProgress) {
+    recommendation = "Reescaneo en curso; espera a la revision nueva antes de actuar.";
+  } else if (rescanRequired) {
+    recommendation = `Reescaneo requerido: ${changeReason || "el inventario actual ya no es valido."}`;
+  } else if (gate.scan_ready === true) {
+    recommendation = "Reescaneo no necesario: el inventario actual conserva el gate abierto.";
+  } else if (inventoryAvailable) {
+    recommendation = "Reescaneo no necesario por ahora; revisa y acepta el inventario actual.";
+  }
+
+  return {
+    changeDetected,
+    changeLabel,
+    changeReason,
+    complete,
+    inventory,
+    inventoryAvailable,
+    phase,
+    progressLabel,
+    recommendation,
+    rescanRequired,
+    revision,
+    scanInProgress,
+    source: String(inventory.source || "").trim(),
+    status,
+  };
+}
+
+function renderScanProgress(progress, model) {
+  if (!progress) {
+    return;
+  }
+  if (model.scanInProgress) {
+    progress.removeAttribute("value");
+    progress.textContent = "Barrido en curso";
+    return;
+  }
+  const value = model.complete ? 100 : 0;
+  progress.value = value;
+  progress.textContent = `${value}%`;
+}
+
+function renderScanInventoryStatus(payload, runtimePayload = null) {
+  const model = scanInventoryViewModel(payload, runtimePayload);
+  const revisionLabel = model.revision || "Sin revision";
+  const tone = model.rescanRequired || model.changeDetected
+    ? "warn"
+    : model.complete ? "ok" : "neutral";
+
+  if (perceptionScanStatus) {
+    perceptionScanStatus.textContent = model.status;
+    perceptionScanStatus.dataset.tone = tone;
+  }
+  if (perceptionScanProgressLabel) {
+    perceptionScanProgressLabel.textContent = model.progressLabel;
+  }
+  renderScanProgress(perceptionScanProgress, model);
+  if (perceptionSourceValue) {
+    perceptionSourceValue.textContent = model.source ? formatToken(model.source) : "No disponible";
+    perceptionSourceValue.title = model.source;
+  }
+  if (perceptionRevisionValue) {
+    perceptionRevisionValue.textContent = revisionLabel;
+    perceptionRevisionValue.title = model.revision;
+  }
+  if (perceptionChangeValue) {
+    perceptionChangeValue.textContent = model.changeLabel;
+    perceptionChangeValue.title = model.changeReason;
+    perceptionChangeValue.dataset.tone = model.changeDetected ? "warn" : model.inventoryAvailable ? "ok" : "neutral";
+  }
+  if (perceptionRescanRecommendation) {
+    perceptionRescanRecommendation.textContent = model.recommendation;
+    perceptionRescanRecommendation.dataset.tone = model.rescanRequired ? "warn" : model.complete ? "ok" : "neutral";
+  }
+  if (perceptionRescanButton) {
+    perceptionRescanButton.disabled = model.scanInProgress || !canUsePerceptionPrompt();
+    perceptionRescanButton.title = model.scanInProgress
+      ? "Ya hay un barrido 360 en curso."
+      : model.recommendation;
+  }
+  if (perceptionInventoryOutput) {
+    perceptionInventoryOutput.textContent = formatJson({
+      inventory: model.inventory,
+      scan_gate: payload?.scan_gate || {},
+      health: payload?.health || {},
+      monitor_available: payload?.monitor_available,
+      monitor_error: payload?.monitor_error || null,
+    });
+  }
+
+  if (realScanStatus) {
+    realScanStatus.textContent = model.status;
+    realScanStatus.dataset.tone = tone;
+  }
+  if (realScanProgressLabel) {
+    realScanProgressLabel.textContent = model.progressLabel;
+  }
+  renderScanProgress(realScanProgress, model);
+  if (realScanRevisionValue) {
+    realScanRevisionValue.textContent = revisionLabel;
+    realScanRevisionValue.title = model.revision;
+  }
+  if (realScanChangeValue) {
+    realScanChangeValue.textContent = model.changeLabel;
+    realScanChangeValue.title = model.changeReason;
+    realScanChangeValue.dataset.tone = model.changeDetected ? "warn" : model.inventoryAvailable ? "ok" : "neutral";
+  }
+  return model;
+}
+
 function renderRealScanReview(payload, runtimePayload = null) {
   if (!realScanSummary || !realScanReason || !realScanOutput) {
     return;
@@ -2459,13 +2664,14 @@ function renderRealScanReview(payload, runtimePayload = null) {
   const gate = payload?.scan_gate || {};
   const health = payload?.health || {};
   const review = gate?.review || {};
+  const scanModel = renderScanInventoryStatus(payload, runtimePayload);
   const ready = Boolean(gate.scan_ready);
   const inventoryAvailable = Boolean(payload?.inventory?.available);
   const evidence = scanAcceptanceEvidence(payload, runtimePayload);
   const phase = String(gate.phase || "needs_scan");
   const reviewInvalidated = review.must_rescan === true
     && Boolean(String(review.inventory_updated_at || "").trim());
-  const rescanRequired = phase === "scan_stale" || reviewInvalidated;
+  const rescanRequired = phase === "scan_stale" || reviewInvalidated || scanModel.rescanRequired;
   const alreadyAccepted = Boolean(review.scan_coverage_complete)
     && Boolean(review.operator_accepted)
     && String(review.inventory_updated_at || "").trim() === evidence.inventory_revision;
@@ -2507,11 +2713,12 @@ function renderRealScanReview(payload, runtimePayload = null) {
   }
 }
 
-function renderPerceptionEnvironment(payload) {
+function renderPerceptionEnvironment(payload, perceptionPayload = null) {
   if (!perceptionSummary || !perceptionList) {
     return;
   }
   const perception = payload?.perception || {};
+  const inventory = perceptionPayload?.inventory || {};
   const zones = Array.isArray(payload?.known_zones) ? payload.known_zones : [];
   const detections = zones.filter((item) => item?.kind === "perceived_object");
   if (!payload || !perception.available) {
@@ -2561,8 +2768,6 @@ function renderPerceptionEnvironment(payload) {
     const parts = [
       item.object_class ? formatToken(item.object_class) : null,
       item.color ? formatToken(item.color) : null,
-      Number.isFinite(Number(item.distance_m)) ? `${Number(item.distance_m).toFixed(2)} m` : null,
-      Number.isFinite(Number(item.confidence)) ? `confianza ${formatConfidence(item.confidence)}` : "confianza n/d",
       model.stale
         ? `obsoleto${Number.isFinite(Number(item.last_seen_age_s)) ? ` ${Number(item.last_seen_age_s).toFixed(1)} s` : ""}`
         : item.observed_in_current_frame === true
@@ -2570,12 +2775,52 @@ function renderPerceptionEnvironment(payload) {
           : "frescura n/d",
       motionReady ? "movimiento validado" : "solo observacion",
       model.requiresReplacement ? "requiere percepcion real" : null,
-      item.source ? `fuente ${formatToken(item.source)}` : null,
       spatial.modality && spatial.modality !== "none" ? formatToken(spatial.modality) : null,
       item.ambiguous ? "ambiguo" : null,
     ].filter(Boolean);
     detail.textContent = parts.join(" · ");
     body.append(label, detail);
+
+    const facts = document.createElement("dl");
+    facts.className = "perception-object-facts";
+    const factValues = [
+      ["Fuente", item.source || inventory.source || "No disponible"],
+      ["Confianza", Number.isFinite(Number(item.confidence)) ? formatConfidence(item.confidence) : "No disponible"],
+      ["Distancia", Number.isFinite(Number(item.distance_m)) ? `${Number(item.distance_m).toFixed(2)} m` : "No disponible"],
+    ];
+    factValues.forEach(([name, value]) => {
+      const fact = document.createElement("div");
+      const term = document.createElement("dt");
+      const description = document.createElement("dd");
+      term.textContent = name;
+      description.textContent = name === "Fuente" ? formatToken(value) : value;
+      fact.append(term, description);
+      facts.appendChild(fact);
+    });
+    body.appendChild(facts);
+
+    const affordances = Array.isArray(item.affordances)
+      ? item.affordances.filter((affordance) => String(affordance || "").trim())
+      : [];
+    const affordanceBlock = document.createElement("div");
+    affordanceBlock.className = "perception-affordances";
+    const affordanceLabel = document.createElement("span");
+    affordanceLabel.textContent = "Affordances publicadas";
+    const affordanceList = document.createElement("ul");
+    if (affordances.length) {
+      affordances.forEach((affordance) => {
+        const entry = document.createElement("li");
+        entry.textContent = perceptionAffordanceLabel(affordance);
+        affordanceList.appendChild(entry);
+      });
+    } else {
+      const entry = document.createElement("li");
+      entry.textContent = "No publicadas";
+      entry.dataset.empty = "true";
+      affordanceList.appendChild(entry);
+    }
+    affordanceBlock.append(affordanceLabel, affordanceList);
+    body.appendChild(affordanceBlock);
     if (model.validationReason) {
       const reason = document.createElement("p");
       reason.className = "perception-chip-reason";
@@ -2632,7 +2877,7 @@ async function refreshPerceptionEnvironment() {
       gatewayJson("/api/runtime/action-state"),
     ]);
     renderPerceptionReadiness(perception?.health, perception);
-    renderPerceptionEnvironment(environment);
+    renderPerceptionEnvironment(environment, perception);
     renderRuntimeAction(runtime?.state || {}, {
       available: runtime?.monitor_available !== false && runtime?.state?.available === true,
     });
@@ -2642,6 +2887,9 @@ async function refreshPerceptionEnvironment() {
     if (perceptionSummary && perceptionList) {
       perceptionSummary.textContent = "No se pudo consultar percepcion.";
       perceptionList.textContent = "Revisa que el gateway HRI siga activo.";
+      if (perceptionInventoryOutput) {
+        perceptionInventoryOutput.textContent = "ERROR: inventario no disponible.";
+      }
     }
     renderRealScanReview(null);
   }
@@ -4924,6 +5172,7 @@ realModeSelect?.addEventListener("change", () => renderUiLocks(currentState));
 armRealModeButton.addEventListener("click", configureRealMode);
 acceptRealScanButton?.addEventListener("click", acceptRealScan);
 repeatRealScanButton?.addEventListener("click", repeatRealScan);
+perceptionRescanButton?.addEventListener("click", repeatRealScan);
 executeCandidateButton.addEventListener("click", executeCandidate);
 actionGraphEls.execute?.addEventListener("click", executeCandidate);
 actionGraphEls.cancel?.addEventListener("click", resetCandidate);

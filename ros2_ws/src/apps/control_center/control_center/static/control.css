@@ -390,6 +390,7 @@ h3 {
   position: sticky;
   top: 10px;
   z-index: 8;
+  min-height: 44px;
   white-space: nowrap;
 }
 
@@ -609,6 +610,7 @@ h3 {
 }
 
 .mc-crumb {
+  min-height: 24px;
   border: 1px solid var(--line);
   background: var(--surface-3);
   color: var(--muted);
@@ -618,6 +620,10 @@ h3 {
   font-weight: 700;
   cursor: pointer;
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+}
+
+.action-graph button {
+  min-height: 24px;
 }
 
 .mc-crumb:hover {
@@ -1979,7 +1985,28 @@ input::placeholder {
 }
 
 .perception-panel strong[data-tone="warn"] {
-  color: var(--warning);
+  color: var(--warn);
+}
+
+.perception-panel strong[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.perception-overview {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.perception-overview > div {
+  min-width: 0;
+}
+
+.perception-overview .button {
+  flex: none;
+  min-height: 40px;
 }
 
 .perception-list {
@@ -1997,6 +2024,8 @@ input::placeholder {
   align-items: center;
   gap: 8px;
   min-height: 42px;
+  flex: 1 1 320px;
+  width: min(100%, 520px);
   max-width: 100%;
   padding: 9px;
   border: 1px solid var(--line-strong);
@@ -2028,6 +2057,80 @@ input::placeholder {
   line-height: 1.25;
 }
 
+.perception-object-facts,
+.inventory-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 9px 0 0;
+}
+
+.perception-object-facts div,
+.inventory-meta div {
+  min-width: 0;
+}
+
+.perception-object-facts dt,
+.inventory-meta dt {
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.perception-object-facts dd,
+.inventory-meta dd {
+  min-width: 0;
+  margin: 3px 0 0;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.inventory-meta dd[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.inventory-meta dd[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.perception-affordances {
+  margin-top: 9px;
+}
+
+.perception-affordances > span {
+  margin-bottom: 5px;
+  font-size: 0.65rem;
+}
+
+.perception-affordances ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.perception-affordances li {
+  padding: 3px 7px;
+  border: 1px solid rgba(var(--primary-rgb), 0.4);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.perception-affordances li[data-empty="true"] {
+  border-color: var(--line);
+  color: var(--muted-2);
+}
+
 .perception-chip-reason {
   margin: 7px 0 0;
   color: var(--warn);
@@ -2050,6 +2153,94 @@ input::placeholder {
 .perception-chip-actions button {
   min-height: 30px;
   padding-inline: 9px;
+}
+
+.scan-progress-panel {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-3);
+}
+
+.real-scan-progress-panel {
+  margin-top: 12px;
+}
+
+.scan-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 12px;
+}
+
+.scan-progress-head > span {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  text-transform: none;
+}
+
+.scan-progress-head strong[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.scan-progress-head strong[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.scan-progress-panel progress {
+  width: 100%;
+  height: 10px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  accent-color: var(--primary);
+  background: var(--surface-4);
+}
+
+.scan-progress-panel progress::-webkit-progress-bar {
+  background: var(--surface-4);
+}
+
+.scan-progress-panel progress::-webkit-progress-value {
+  background: var(--primary);
+}
+
+.scan-progress-panel progress::-moz-progress-bar {
+  background: var(--primary);
+}
+
+.scan-progress-panel .inventory-meta {
+  margin-top: 2px;
+}
+
+.rescan-recommendation {
+  margin: 0;
+  padding-left: 9px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.rescan-recommendation[data-tone="ok"] {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.rescan-recommendation[data-tone="warn"] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.perception-json-details {
+  grid-column: 1 / -1;
 }
 
 .execution-bar {
@@ -2774,6 +2965,10 @@ h4,
 }
 
 @media (max-width: 620px) {
+  html {
+    scroll-padding-top: 244px;
+  }
+
   .topbar-copy .eyebrow,
   .topbar-copy .subtitle {
     display: none;
@@ -2794,6 +2989,17 @@ h4,
     width: 100%;
   }
 
+  .status-strip {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .status-strip .pill {
+    flex: none;
+  }
+
   .inline-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2805,7 +3011,7 @@ h4,
 
   .ops-dashboard {
     display: grid;
-    grid-template-columns: repeat(4, minmax(118px, 1fr));
+    grid-template-columns: repeat(8, minmax(118px, 1fr));
     overflow-x: auto;
     padding-bottom: 4px;
   }
@@ -2826,6 +3032,20 @@ h4,
 
   .perception-evidence-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .perception-overview {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .perception-overview .button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .inventory-meta {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -30,6 +30,9 @@ def test_mobile_topbar_keeps_the_emergency_control_in_view() -> None:
         ".topbar {\n    position: sticky;\n    top: 0;\n    z-index: 9;" in mobile_rules
     )
     assert "#emergency-button" in css
+    assert "min-height: 44px" in css
+    assert "scroll-padding-top: 244px;" in css
+    assert "grid-template-columns: repeat(8, minmax(118px, 1fr));" in css
 
 
 def test_real_json_details_start_collapsed_and_action_groups_do_not_skip_a_heading() -> (
@@ -207,6 +210,84 @@ def test_real_scan_acceptance_requires_completed_exploration_and_current_review(
     )
     assert "reason: scanAcceptanceReason(currentEvidence)" in accept_body
     assert "realScanReason.textContent = error.message;" in accept_body
+
+
+def test_inventory_ui_exposes_live_object_facts_affordances_and_folded_json() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    for element_id in (
+        "perception-source-value",
+        "perception-revision-value",
+        "perception-change-value",
+        "perception-rescan-recommendation",
+        "perception-rescan-button",
+        "perception-inventory-output",
+    ):
+        assert f'id="{element_id}"' in html
+    inventory_details = html.split("Ver JSON tecnico del inventario", 1)[0].rsplit(
+        '<details class="json-details perception-json-details">', 1
+    )[1]
+    assert " open" not in inventory_details
+
+    assert "perception-object-facts" in js
+    assert '["Fuente", item.source || inventory.source || "No disponible"]' in js
+    assert '["Confianza", Number.isFinite(Number(item.confidence))' in js
+    assert '["Distancia", Number.isFinite(Number(item.distance_m))' in js
+    assert "Array.isArray(item.affordances)" in js
+    assert 'affordanceLabel.textContent = "Affordances publicadas";' in js
+    assert "perceptionAffordanceLabel(affordance)" in js
+    assert "inventory: model.inventory" in js
+    assert ".perception-object-facts" in css
+    assert ".perception-affordances" in css
+
+
+def test_scan_progress_revision_change_and_rescan_recommendation_are_accessible() -> (
+    None
+):
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    for element_id in (
+        "perception-scan-status",
+        "perception-scan-progress",
+        "perception-scan-progress-label",
+        "real-scan-status",
+        "real-scan-progress",
+        "real-scan-progress-label",
+    ):
+        assert f'id="{element_id}"' in html
+    assert html.count("<progress") == 2
+    assert 'id="perception-scan-status" role="status"' in html
+    assert 'id="real-scan-status" role="status"' in html
+    assert "function scanInventoryViewModel(payload, runtimePayload = null)" in js
+    assert 'scanState === "scanning"' in js
+    assert 'String(runtime.action || "") === "explore_environment"' in js
+    assert 'busyRuntimePhases.has(String(runtime.phase || ""))' in js
+    assert "inventoryChange.must_rescan === true" in js
+    assert "review.must_rescan === true" in js
+    assert 'status = "Inventario invalidado";' in js
+    assert 'status = "Barrido obsoleto";' in js
+    assert "!rescanRequired && inventoryAvailable" in js
+    assert "recommendation = `Reescaneo requerido:" in js
+    assert 'recommendation = "Reescaneo no necesario:' in js
+    assert 'progress.removeAttribute("value")' in js
+    assert "progress.value = value" in js
+    assert ".scan-progress-panel progress" in css
+    assert '.rescan-recommendation[data-tone="warn"]' in css
+
+
+def test_semantic_backend_status_is_a_live_non_actuating_boundary() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert 'id="semantic-backend-value" role="status"' in html
+    assert 'aria-label="Estado del interprete semantico"' in html
+    assert "status.active_backend" in js
+    assert "status.configured_backend" in js
+    assert "!status.may_publish_ros && !status.may_call_task_manager" in js
 
 
 def test_hardware_confirmation_is_explicit_and_never_uses_client_counts() -> None:

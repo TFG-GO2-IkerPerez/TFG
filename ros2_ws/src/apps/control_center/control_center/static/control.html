@@ -300,7 +300,7 @@
             </div>
             <div>
               <span>Comprension semantica</span>
-              <strong id="semantic-backend-value">Sin gateway HRI.</strong>
+              <strong id="semantic-backend-value" role="status">Sin gateway HRI.</strong>
             </div>
             <div>
               <span>Modelo/API opcional</span>
@@ -347,9 +347,38 @@
           </div>
 
           <section class="perception-panel" aria-label="Inventario reconocido">
-            <div>
-              <span>Reconocimiento 360</span>
-              <strong id="perception-summary">Sin inventario de percepcion.</strong>
+            <div class="perception-overview">
+              <div>
+                <span>Reconocimiento 360 / objetos en vivo</span>
+                <strong id="perception-summary" role="status">Sin inventario de percepcion.</strong>
+              </div>
+              <button id="perception-rescan-button" class="button secondary small" type="button">
+                Repetir barrido
+              </button>
+            </div>
+            <div class="scan-progress-panel" aria-labelledby="perception-scan-status">
+              <div class="scan-progress-head">
+                <strong id="perception-scan-status" role="status">Barrido pendiente</strong>
+                <span id="perception-scan-progress-label">Sin progreso disponible</span>
+              </div>
+              <progress id="perception-scan-progress" max="100" value="0" aria-describedby="perception-scan-progress-label">0%</progress>
+              <dl class="inventory-meta" aria-label="Revision del inventario">
+                <div>
+                  <dt>Fuente</dt>
+                  <dd id="perception-source-value">No disponible</dd>
+                </div>
+                <div>
+                  <dt>Revision</dt>
+                  <dd id="perception-revision-value">Sin revision</dd>
+                </div>
+                <div>
+                  <dt>Cambio</dt>
+                  <dd id="perception-change-value">Sin inventario</dd>
+                </div>
+              </dl>
+              <p id="perception-rescan-recommendation" class="rescan-recommendation" role="status">
+                Reescaneo recomendado para crear un inventario actual.
+              </p>
             </div>
             <div class="perception-readiness" id="perception-readiness" aria-label="Evidencia de readiness de percepcion">
               <div class="perception-readiness-head">
@@ -364,6 +393,10 @@
             <div id="perception-list" class="perception-list">
               Ejecuta "explora el laboratorio" en el escenario Descubrimiento.
             </div>
+            <details class="json-details perception-json-details">
+              <summary>Ver JSON tecnico del inventario</summary>
+              <pre id="perception-inventory-output" class="output-box">Sin inventario tecnico.</pre>
+            </details>
           </section>
 
           <section class="action-graph" id="action-graph" aria-label="Grafo de acciones guiado">
@@ -518,6 +551,23 @@
               <button id="repeat-real-scan-button" class="button secondary small" type="button">Repetir barrido</button>
               <button id="accept-real-scan-button" class="button primary small" type="button" disabled>Aceptar inventario</button>
             </div>
+          </div>
+          <div class="scan-progress-panel real-scan-progress-panel" aria-labelledby="real-scan-status">
+            <div class="scan-progress-head">
+              <strong id="real-scan-status" role="status">Barrido pendiente</strong>
+              <span id="real-scan-progress-label">Sin progreso disponible</span>
+            </div>
+            <progress id="real-scan-progress" max="100" value="0" aria-describedby="real-scan-progress-label">0%</progress>
+            <dl class="inventory-meta" aria-label="Revision del barrido real">
+              <div>
+                <dt>Revision actual</dt>
+                <dd id="real-scan-revision-value">Sin revision</dd>
+              </div>
+              <div>
+                <dt>Cambio</dt>
+                <dd id="real-scan-change-value">Sin inventario</dd>
+              </div>
+            </dl>
           </div>
           <p id="real-scan-reason" class="panel-note">
             Las acciones sobre objetos permanecen bloqueadas hasta tener YOLO26,
