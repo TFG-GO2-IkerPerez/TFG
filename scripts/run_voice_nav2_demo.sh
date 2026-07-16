@@ -22,6 +22,37 @@ rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
 nav_params="$repo_root/config/nav2/nav2_params_tfg.yaml"
 gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
+release_owned_processes_file="${TFG_SIM_RELEASE_OWNED_PROCESSES_FILE:-}"
+release_owned_containers_file="${TFG_SIM_RELEASE_OWNED_CONTAINERS_FILE:-}"
+
+require_usable_x11_display() {
+  if [[ -z "${DISPLAY:-}" ]]; then
+    echo "No hay DISPLAY X11. WAYLAND_DISPLAY por si solo no es suficiente para esta demo." >&2
+    echo "Lanza este script desde una sesion Ubuntu con XWayland/X11, o usa --headless." >&2
+    return 1
+  fi
+  if ! command -v xwininfo >/dev/null 2>&1; then
+    echo "Falta xwininfo para validar el DISPLAY X11 requerido por los smokes graficos." >&2
+    return 1
+  fi
+  if ! timeout --foreground --kill-after=1s 5s xwininfo -root -tree >/dev/null 2>&1; then
+    echo "DISPLAY no apunta a un servidor X11 utilizable: $DISPLAY" >&2
+    return 1
+  fi
+}
+
+force_simulation_safety_env() {
+  export TFG_TARGET_MODE="SIMULATION"
+  export TFG_GO2_REAL_MOTION_ENABLE="0"
+  export TFG_GO2_REAL_NAV_ENABLE="0"
+  export TFG_GO2_REAL_ARM_ENABLE="0"
+  export TFG_GO2_REAL_FULL_ENABLE="0"
+  export TFG_GO2_ALLOW_SUPERVISED_PUBLISH="0"
+  export TFG_GO2_BRIDGE_ARMED="0"
+  export TFG_GO2_BRIDGE_BACKEND="dry_run"
+  export TFG_GO2_COMMAND_TRANSPORT="audit_log"
+  export TFG_GO2_ROBOT_IP=""
+}
 
 usage() {
   cat <<'EOF'
@@ -94,14 +125,11 @@ source "$repo_root/scripts/source_prepared_asr_env.sh"
 if [[ "${TFG_TARGET_MODE:-SIMULATION}" == HARDWARE* ]]; then
   echo "[WARN] TFG_TARGET_MODE hardware ignorado por el launcher de simulacion." >&2
 fi
-export TFG_TARGET_MODE="SIMULATION"
-export TFG_GO2_REAL_MOTION_ENABLE="0"
-export TFG_GO2_REAL_NAV_ENABLE="0"
-export TFG_GO2_REAL_ARM_ENABLE="0"
 # The promoted model contract overrides stale local values and activates the
 # validated recovery chain. Cloud credentials remain private in .env.
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_prepared_semantic_env.sh"
+force_simulation_safety_env
 
 if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
   if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then
@@ -153,10 +181,8 @@ semantic_props="$scenario_dir/tfg_demo_stations.sdf"
 scenario_map_dir="$scenario_dir/maps"
 nav_map="${TFG_NAV_MAP:-$scenario_map_dir/tfg_semantic_demo.yaml}"
 
-if [[ "$gui" == "yes" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-  echo "No hay DISPLAY/WAYLAND_DISPLAY. Lanza este script desde el escritorio Ubuntu local." >&2
-  echo "Por SSH solo puedes usar --headless, pero no veras RViz/Gazebo." >&2
-  exit 1
+if [[ "$gui" == "yes" ]]; then
+  require_usable_x11_display || exit 1
 fi
 
 set +u
@@ -246,7 +272,11 @@ cleanup_failed_start() {
   fi
   if [[ "$demo_ready" != "yes" && "$rc" -ne 0 ]]; then
     echo "[WARN] El arranque fallo; cerrando procesos parciales de la simulacion." >&2
-    "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+    if [[ -n "$release_owned_processes_file" ]]; then
+      echo "[WARN] La invocacion de release cerrara solo los procesos registrados." >&2
+    else
+      "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+    fi
   fi
   exit "$rc"
 }
@@ -313,12 +343,49 @@ record_pid() {
   printf '%s=%s\n' "$name" "$pid" >>"$pid_file"
 }
 
+process_start_ticks() {
+  local pid="$1"
+  local stat_line stat_tail
+  local -a stat_fields=()
+  IFS= read -r stat_line <"/proc/$pid/stat" || return 1
+  stat_tail="${stat_line##*) }"
+  read -r -a stat_fields <<<"$stat_tail"
+  [[ ${#stat_fields[@]} -ge 20 ]] || return 1
+  printf '%s' "${stat_fields[19]}"
+}
+
+record_release_owned_pid() {
+  local name="$1"
+  local pid="$2"
+  local metadata owner_uid process_group session_id start_ticks
+  [[ -n "$release_owned_processes_file" ]] || return 0
+  metadata="$(ps -o uid=,pgid=,sid= -p "$pid" 2>/dev/null | awk 'NF {print $1, $2, $3; exit}')"
+  read -r owner_uid process_group session_id <<<"$metadata"
+  start_ticks="$(process_start_ticks "$pid" 2>/dev/null || true)"
+  [[ "$owner_uid" == "$(id -u)" && "$pid" =~ ^[0-9]+$ && \
+    "$process_group" =~ ^[0-9]+$ && "$session_id" =~ ^[0-9]+$ && \
+    "$start_ticks" =~ ^[0-9]+$ ]] || return 1
+  name="${name//$'\t'/ }"
+  printf '%s\t%s\t%s\t%s\t%s\n' \
+    "$pid" "$process_group" "$session_id" "$start_ticks" "$name" \
+    >>"$release_owned_processes_file"
+}
+
+record_release_owned_container() {
+  local container_id="$1"
+  [[ -n "$release_owned_containers_file" && -n "$container_id" ]] || return 0
+  printf '%s\n' "$container_id" >>"$release_owned_containers_file"
+}
+
 start_background() {
   local name="$1"
   local log_file="$2"
+  local pid
   shift 2
   nohup setsid "$@" >"$log_file" 2>&1 </dev/null &
-  record_pid "$name" "$!"
+  pid="$!"
+  record_pid "$name" "$pid"
+  record_release_owned_pid "$name" "$pid" || true
 }
 
 build_gateway_image() {
@@ -329,6 +396,7 @@ build_gateway_image() {
     timeout --foreground -s TERM -k 15 "${gateway_build_timeout}s" \
     bash "$repo_root/scripts/build_docker_stack.sh" --release-only >"$build_log" 2>&1 &
   gateway_build_pid="$!"
+  record_release_owned_pid GATEWAY_BUILD_PID "$gateway_build_pid" || true
   while kill -0 "$gateway_build_pid" >/dev/null 2>&1; do
     sleep "$gateway_build_heartbeat"
     if kill -0 "$gateway_build_pid" >/dev/null 2>&1; then
@@ -517,16 +585,20 @@ echo
 # chocan en Gazebo con "Entity [turtlebot3_waffle] already exists". Si ya hay
 # un gzserver vivo, fallar limpio con diagnostico en vez de pisar la sesion
 # existente. --force-clean reaprovecha el host parando lo anterior.
-if [[ "$force_clean" != "yes" ]] && pgrep -x gzserver >/dev/null 2>&1; then
-  echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
-  echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
-  echo "       o relanza con --force-clean para reaprovechar el host." >&2
-  # No disparar cleanup_failed_start: rechazar NO debe tumbar la sesion viva.
-  trap - EXIT
-  exit 3
+if pgrep -x gzserver >/dev/null 2>&1; then
+  if [[ "$force_clean" != "yes" || -n "$release_owned_processes_file" ]]; then
+    echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
+    echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
+    echo "       o relanza fuera del release con --force-clean para reaprovechar el host." >&2
+    # No disparar cleanup_failed_start: rechazar NO debe tumbar la sesion viva.
+    trap - EXIT
+    exit 3
+  fi
 fi
 
-"$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]; then
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+fi
 
 cd "$repo_root/ros2_ws"
 colcon build --symlink-install --packages-up-to voice_gateway bringup mock_hw
@@ -626,6 +698,12 @@ fi
 
 echo "[TFG] Arrancando Voice Gateway en Docker host-network..."
 docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release up -d voice-gateway-hw-release >"$log_dir/voice_gateway_docker.log" 2>&1
+while IFS= read -r container_id; do
+  record_release_owned_container "$container_id"
+done < <(
+  docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release \
+    ps -q voice-gateway-hw-release 2>/dev/null
+)
 gateway_timeout="180"
 if [[ "$backend" == "whisper" ]]; then
   gateway_timeout="360"
