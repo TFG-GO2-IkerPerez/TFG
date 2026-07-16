@@ -5,20 +5,29 @@ Offline: sin red, sin Ultralytics, sin pesos.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
-from prepare_yolo26_lab_dataset import CANONICAL_CLASSES
+from prepare_yolo26_lab_dataset import (
+    CANONICAL_CLASSES,
+    compute_prepared_dataset_hash,
+)
 from yolo26_acceptance_gate import (
     AcceptanceError,
     acceptance_from_evaluation_report,
+    build_acceptance_report,
     compute_acceptance,
     load_acceptance_thresholds,
     main,
     per_class_from_confusion_matrix,
     per_class_from_val_metrics,
 )
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "config" / "perception" / "yolo26_lab_dataset.yaml"
 
 
 def test_per_class_from_confusion_matrix_rows_predicted() -> None:
@@ -193,6 +202,63 @@ def _full_diagonal_report(weak_class: str | None = None) -> dict:
     }
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_bound_evaluation(
+    tmp_path: Path, config_path: Path, *, weak_class: str | None = None
+) -> tuple[Path, Path, Path]:
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    dataset = tmp_path / "dataset"
+    (dataset / "images" / "test").mkdir(parents=True)
+    (dataset / "labels" / "test").mkdir(parents=True)
+    dataset_yaml = dataset / "dataset.yaml"
+    dataset_yaml.write_text(
+        json.dumps({"names": list(CANONICAL_CLASSES)}), encoding="utf-8"
+    )
+    (dataset / "images" / "test" / "frame.jpg").write_bytes(b"frame")
+    (dataset / "labels" / "test" / "frame.txt").write_text(
+        "0 0.5 0.5 0.1 0.1\n", encoding="utf-8"
+    )
+    (dataset / "dataset_manifest.json").write_text(
+        json.dumps(
+            {
+                "schema": "tfg.yolo26.lab-dataset-preparation.v1",
+                "ok": True,
+                "classes": list(CANONICAL_CLASSES),
+                "dataset_yaml": str(dataset_yaml.resolve()),
+                "hashes": {
+                    "config_sha256": _sha256(config_path),
+                    "dataset_sha256": compute_prepared_dataset_hash(dataset),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    evaluation = tmp_path / "evaluation.json"
+    payload = {
+        **_full_diagonal_report(weak_class),
+        "schema": "tfg.yolo26.lab-evaluation.v1",
+        "mode": "completed",
+        "ok": True,
+        "classes": list(CANONICAL_CLASSES),
+        "inputs": {
+            "config": str(config_path.resolve()),
+            "dataset_yaml": str(dataset_yaml.resolve()),
+            "weights": str(weights.resolve()),
+        },
+        "hashes": {
+            "config_sha256": _sha256(config_path),
+            "dataset_yaml_sha256": _sha256(dataset_yaml),
+            "weights_sha256": _sha256(weights),
+        },
+    }
+    evaluation.write_text(json.dumps(payload), encoding="utf-8")
+    return evaluation, weights, dataset
+
+
 def test_acceptance_from_evaluation_report_accepts_strong_model() -> None:
     config = {
         "evaluation": {"acceptance": {"default": {"precision": 0.5, "recall": 0.5}}}
@@ -211,19 +277,62 @@ def test_acceptance_from_evaluation_report_rejects_weak_class() -> None:
     assert "button" in verdict["failing_required_classes"]
 
 
-def test_cli_exit_codes(tmp_path: Path) -> None:
-    config_path = tmp_path / "pipeline.yaml"
-    config_path.write_text(
-        "evaluation:\n  acceptance:\n    default: {precision: 0.5, recall: 0.5}\n",
-        encoding="utf-8",
+def test_bound_acceptance_covers_exact_evaluation_and_local_inputs(
+    tmp_path: Path,
+) -> None:
+    config_path = CONFIG
+    evaluation, weights, dataset = _write_bound_evaluation(tmp_path, config_path)
+
+    report = build_acceptance_report(config_path, evaluation)
+
+    assert report["accepted"] is True
+    assert report["source"] == {
+        "hash_algorithm": "sha256",
+        "predicted_axis": "rows",
+        "evaluation_report_sha256": _sha256(evaluation),
+        "config_sha256": _sha256(config_path),
+        "weights_sha256": _sha256(weights),
+        "dataset_yaml_sha256": _sha256(dataset / "dataset.yaml"),
+        "dataset_manifest_sha256": _sha256(dataset / "dataset_manifest.json"),
+        "dataset_sha256": compute_prepared_dataset_hash(dataset),
+    }
+
+
+def test_bound_acceptance_rejects_stale_dataset_or_weights(tmp_path: Path) -> None:
+    config_path = CONFIG
+    evaluation, weights, dataset = _write_bound_evaluation(tmp_path, config_path)
+    weights.write_bytes(b"changed")
+    with pytest.raises(AcceptanceError, match="weights hash"):
+        build_acceptance_report(config_path, evaluation)
+
+    weights.write_bytes(b"weights")
+    (dataset / "labels" / "test" / "frame.txt").write_text(
+        "0 0.4 0.4 0.2 0.2\n", encoding="utf-8"
     )
-    ok_report = tmp_path / "eval_ok.json"
-    ok_report.write_text(json.dumps(_full_diagonal_report()), encoding="utf-8")
+    with pytest.raises(AcceptanceError, match="stale"):
+        build_acceptance_report(config_path, evaluation)
+
+
+def test_bound_acceptance_rejects_stale_config(tmp_path: Path) -> None:
+    config_path = tmp_path / "pipeline.yaml"
+    config_path.write_bytes(CONFIG.read_bytes())
+    evaluation, _, _ = _write_bound_evaluation(tmp_path, config_path)
+    build_acceptance_report(config_path, evaluation)
+    config_path.write_bytes(config_path.read_bytes() + b"\n# changed\n")
+
+    with pytest.raises(AcceptanceError, match="config hash"):
+        build_acceptance_report(config_path, evaluation)
+
+
+def test_cli_exit_codes(tmp_path: Path) -> None:
+    config_path = CONFIG
+    ok_report, _, _ = _write_bound_evaluation(tmp_path, config_path)
     assert (
         main(["--config", str(config_path), "--evaluation-report", str(ok_report)]) == 0
     )
-    bad_report = tmp_path / "eval_bad.json"
-    bad_report.write_text(json.dumps(_full_diagonal_report("cone")), encoding="utf-8")
+    bad_root = tmp_path / "bad"
+    bad_root.mkdir()
+    bad_report, _, _ = _write_bound_evaluation(bad_root, config_path, weak_class="cone")
     assert (
         main(["--config", str(config_path), "--evaluation-report", str(bad_report)])
         == 1
