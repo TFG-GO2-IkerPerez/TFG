@@ -1476,7 +1476,7 @@ class DialogueManager:
         session.pending_ambiguity_object_ids = []
 
         if action_intent and self._is_action_blocked_for_object(
-            action_intent, allowed_actions, blocked_actions
+            object_class, action_intent, allowed_actions, blocked_actions
         ):
             session.graph_node = "blocked_or_unknown"
             session.last_candidate_action = action_intent
@@ -2558,11 +2558,17 @@ class DialogueManager:
         self, session: DialogueSession, previous_graph_node: str
     ) -> DialogueTurn:
         object_profile = self._object_profile("person")
-        command_text = "robot, saca una foto"
+        allowed_actions = list(object_profile.get("allowed_actions", []))
+        consent_affordance_allowed = "take_snapshot_with_permission" in set(
+            allowed_actions
+        )
+        command_text = "robot, saca una foto" if consent_affordance_allowed else None
         command_payload, safety_payload, execution_ready, requires_confirmation = (
             self._evaluate_candidate_command(command_text)
         )
-        blocked = bool(safety_payload and safety_payload.get("allowed") is False)
+        blocked = not consent_affordance_allowed or bool(
+            safety_payload and safety_payload.get("allowed") is False
+        )
         session.graph_node = "blocked_or_unknown" if blocked else "task_complete"
         session.target_object = "person"
         session.target_descriptor = session.target_descriptor or "persona con permiso"
@@ -2572,12 +2578,13 @@ class DialogueManager:
         session.last_reason = (
             str(safety_payload.get("reason"))
             if safety_payload and safety_payload.get("reason")
-            else "consentimiento registrado"
+            else (
+                "consentimiento registrado"
+                if consent_affordance_allowed
+                else "la clase persona no autoriza captura con permiso"
+            )
         )
         session.turns += 1
-        allowed_actions = list(object_profile.get("allowed_actions", []))
-        if "take_snapshot" not in allowed_actions:
-            allowed_actions.append("take_snapshot")
         suggestions = ["take_snapshot", "report_status", "cancel"]
         return DialogueTurn(
             session_id=session.session_id,
@@ -2945,13 +2952,11 @@ class DialogueManager:
             "inspect",
         }:
             return "robot, ve a la estacion de carga"
-        if object_class == "safe_zone" and action_intent in {
-            "go",
-            "approach",
-            "find",
-            "inspect",
-        }:
-            return "robot, ve a la zona segura"
+        if object_class == "safe_zone":
+            if action_intent == "inspect":
+                return "robot, saca una foto"
+            if action_intent in {"go", "approach", "find"}:
+                return "robot, ve a la zona segura"
         if object_class == "inspection_zone" and action_intent in {
             "go",
             "approach",
@@ -3219,35 +3224,52 @@ class DialogueManager:
             return "press"
         return None
 
+    @staticmethod
+    def _canonical_affordance_for_object(
+        object_class: str, action_intent: str
+    ) -> str | None:
+        if action_intent in {"approach", "find", "go"}:
+            destination_affordances = {
+                "charging_station": "go_to_charging_station",
+                "inspection_zone": "go_to_pose",
+                "marker": "approach_marker",
+                "safe_zone": "return_home",
+            }
+            return destination_affordances.get(object_class, "approach_object")
+        if action_intent == "inspect":
+            inspection_affordances = {
+                "charging_station": "inspect_zone",
+                "inspection_zone": "inspect_zone",
+                "marker": "inspect_marker",
+                "safe_zone": "take_snapshot",
+                "unknown": "inspect_without_contact",
+            }
+            return inspection_affordances.get(object_class, "inspect_object")
+        return {
+            "avoid": "avoid_if_nav2_validated",
+            "converse": "conversation",
+            "hold": "grasp_object",
+            "kick": "push_object",
+            "photo": "take_snapshot",
+            "press": "press_button",
+            "push": "push_object",
+        }.get(action_intent)
+
     def _is_action_blocked_for_object(
         self,
+        object_class: str,
         action_intent: str,
         allowed_actions: list[str],
         blocked_actions: list[str],
     ) -> bool:
-        explicit_contracts = {
-            "push": "push_object",
-            "hold": "grasp_object",
-            "press": "press_button",
-        }
-        if explicit_contracts.get(action_intent) in allowed_actions:
-            return False
-        aliases = {
-            "push": {"push", "drag"},
-            "kick": {"kick", "push", "drag"},
-            "hold": {"grasp", "grasp_unless_tool_validated", "hold_until_d1_validated"},
-            "carry": {"carry_until_d1_validated", "grasp_unless_tool_validated"},
-            "follow": {"follow_without_consent"},
-            "photo": {"photo_without_permission"},
-            "approach": {"approach_person_without_consent"},
-            "press": {
-                "press_until_d1_validated",
-                "press_unknown_system",
-                "touch_marker_until_d1_validated",
-            },
-        }
-        candidates = aliases.get(action_intent, {action_intent})
-        return bool(candidates.intersection(set(blocked_actions)))
+        canonical_affordance = self._canonical_affordance_for_object(
+            object_class, action_intent
+        )
+        if canonical_affordance is None or canonical_affordance not in set(
+            allowed_actions
+        ):
+            return True
+        return action_intent in set(blocked_actions)
 
     def _is_confirmation_request(self, normalized: str) -> bool:
         return any(

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from intent_parser import CommandAction, RuleIntentParser
 from voice_gateway.app import ACTION_CONTRACT, LAB_ACTION_PROFILES
+from voice_gateway.dialogue_manager import DialogueManager
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +154,151 @@ def test_dialogue_policy_uses_closed_orchestrator_without_runtime_llm() -> None:
     assert policy["external_model_status"] == "disabled_current_phase"
     assert "SafetySupervisor" in policy["execution_rule"]
     assert "publish ROS commands directly" in policy["forbidden"]
+
+
+def test_formal_state_graph_is_reachable_and_structurally_closed() -> None:
+    graph = load_graph()
+    contexts = graph["contexts"]
+    model = graph["formal_state_model"]
+    formal_states = set(model["states"])
+    terminal_states = set(model["terminal_states"])
+    initial = model["initial"]
+
+    assert initial in formal_states
+    assert terminal_states <= formal_states
+    assert formal_states <= set(contexts)
+
+    for context_id, node in contexts.items():
+        targets = node.get("next", [])
+        assert isinstance(targets, list), context_id
+        assert len(targets) == len(set(targets)), context_id
+        for target in targets:
+            assert (
+                target in contexts
+            ), f"undeclared transition: {context_id} -> {target}"
+
+    reachable: set[str] = set()
+    pending = [initial]
+    while pending:
+        state = pending.pop()
+        if state in reachable:
+            continue
+        reachable.add(state)
+        pending.extend(
+            target
+            for target in contexts[state].get("next", [])
+            if target in formal_states and target not in reachable
+        )
+
+    assert reachable == formal_states
+    for state in terminal_states:
+        assert contexts[state].get("next", []) == [], state
+
+
+def test_formal_state_aliases_match_context_metadata() -> None:
+    graph = load_graph()
+    contexts = graph["contexts"]
+    formal_states = set(graph["formal_state_model"]["states"])
+    state_aliases = graph["state_aliases"]
+
+    for state in formal_states:
+        primary_alias = contexts[state].get("operational_alias")
+        declared = state_aliases.get(state)
+        if primary_alias is None:
+            assert declared is None, state
+            continue
+        assert declared is not None, state
+        aliases = declared.split("|")
+        assert aliases[0] == primary_alias, state
+
+    for state, declared in state_aliases.items():
+        assert state in formal_states
+        aliases = declared.split("|")
+        assert aliases and all(aliases), state
+        assert len(aliases) == len(set(aliases)), state
+        for alias in aliases:
+            assert alias in contexts, f"undeclared alias: {state} -> {alias}"
+            assert alias not in formal_states, f"formal state used as alias: {alias}"
+
+
+def test_declared_lifecycle_matches_runtime_completion_and_locking() -> None:
+    graph = load_graph()
+    model = graph["formal_state_model"]
+    contexts = graph["contexts"]
+    terminal_states = set(model["terminal_states"])
+
+    assert "this JSON is not runtime authority" in model["authority"]
+    assert "task_completed" not in terminal_states
+    assert "new_task" in contexts["task_completed"]["suggestions"]
+    assert "asking_goal" in contexts["task_completed"]["next"]
+
+    assert terminal_states == {"emergency_stopped"}
+    emergency = contexts["emergency_stopped"]
+    assert emergency["next"] == []
+    assert "operational_alias" not in emergency
+    assert "emergency_stopped" not in graph["state_aliases"]
+    release_actions = set(model["terminal_release_actions"]["emergency_stopped"])
+    assert release_actions == {"dialogue_reset", "cancel"}
+    assert release_actions <= set(emergency["suggestions"])
+
+    dialogue = DialogueManager(graph)
+    session_id = "contract-lifecycle"
+    candidate = dialogue.process_turn(
+        "robot, explora el laboratorio", session_id=session_id
+    )
+    assert candidate.candidate_command_text
+    executing = dialogue.record_execution(
+        session_id=session_id,
+        expected_command_text=candidate.candidate_command_text,
+        outcome={"accepted": True, "executed": True},
+        command_action="explore_environment",
+    )
+    assert executing["graph_node"] == "navigating"
+    completed = dialogue.sync_runtime_state(
+        session_id,
+        {
+            "available": True,
+            "phase": "completed",
+            "action": "explore_environment",
+            "action_id": "offline-completed",
+        },
+    )
+    assert completed["graph_node"] == "task_complete"
+    assert completed["formal_state"] == "task_completed"
+
+    locked = dialogue.sync_runtime_state(
+        session_id,
+        {
+            "available": True,
+            "phase": "emergency_stopped",
+            "action": "stop",
+            "action_id": "offline-emergency",
+        },
+    )
+    assert locked["graph_node"] == "emergency_stopped"
+    assert locked["safety_lock"] == "runtime_emergency_stopped"
+    rejected = dialogue.process_turn(
+        "robot, avanza 20 centimetros", session_id=session_id
+    )
+    assert rejected.blocked is True
+    assert rejected.graph_node == "emergency_stopped"
+    assert rejected.safety_lock == "runtime_emergency_stopped"
+
+    cancelled = dialogue.process_turn("cancela", session_id=session_id)
+    assert cancelled.graph_node == "idle"
+    assert cancelled.safety_lock is None
+    dialogue.sync_runtime_state(
+        session_id,
+        {
+            "available": True,
+            "phase": "emergency_stopped",
+            "action": "stop",
+            "action_id": "offline-emergency-reset",
+        },
+    )
+    reset = dialogue.process_turn("reinicia conversacion", session_id=session_id)
+    assert reset.graph_node == "idle"
+    assert reset.safety_lock is None
 
 
 def test_contingencies_reference_declared_actions_and_graph_nodes() -> None:

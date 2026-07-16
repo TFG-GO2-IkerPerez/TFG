@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.proactive-assistant-graph-v3",
+  "version": "2026.07.proactive-assistant-graph-v4",
   "name": "TFG Go2-D1 proactive closed-world assistant",
   "purpose": "Turn the robot from a passive command executor into a proactive laboratory assistant while keeping every real action inside a closed, auditable contract.",
   "dialogue_policy": {
@@ -36,7 +36,8 @@
     "In SIMULATION, use mocks only when the UI labels them as mock."
   ],
   "formal_state_model": {
-    "version": "2026.05.formal-hri-state-model-v1",
+    "version": "2026.07.formal-hri-state-model-v2",
+    "authority": "Descriptive projection only. ROS action_state determines live action completion and DialogueManager enforces the session safety_lock; this JSON is not runtime authority.",
     "initial": "asking_goal",
     "states": [
       "asking_goal",
@@ -54,9 +55,14 @@
       "emergency_stopped"
     ],
     "terminal_states": [
-      "task_completed",
       "emergency_stopped"
     ],
+    "terminal_release_actions": {
+      "emergency_stopped": [
+        "dialogue_reset",
+        "cancel"
+      ]
+    },
     "safety_states": [
       "blocked_by_safety",
       "recovering",
@@ -78,7 +84,7 @@
       "recovering",
       "emergency_stopped"
     ],
-    "transition_contract": "Every formal state must exist under contexts, every next target must resolve to an existing context, and every physical execution state still passes through SafetySupervisor and TaskManager."
+    "transition_contract": "Every formal state must exist under contexts, every next target must resolve to an existing context, every formal state must be reachable from initial, and terminal states must have zero declarative next edges. Explicit reset or cancel releases are runtime lifecycle controls, not normal graph transitions. Every physical execution state still passes through SafetySupervisor and TaskManager."
   },
   "contexts": {
     "idle": {
@@ -451,16 +457,14 @@
       "operational_alias": "blocked_or_unknown"
     },
     "emergency_stopped": {
-      "prompt": "Parada de emergencia activa o enviada. No se ejecutan nuevas acciones fisicas hasta reiniciar el flujo.",
+      "prompt": "Parada de emergencia activa o enviada. La sesion permanece bloqueada y no acepta nuevas acciones fisicas hasta un reset o cancelacion explicitos del dialogo.",
       "suggestions": [
         "report_status",
         "dialogue_reset",
+        "cancel",
         "safe_alternatives"
       ],
-      "next": [
-        "asking_goal"
-      ],
-      "operational_alias": "task_complete"
+      "next": []
     },
     "object_not_found": {
       "prompt": "No he podido validar ese objeto con percepcion disponible. Puedo pedir un marcador, tomar una foto o volver a una tarea segura.",
@@ -499,6 +503,7 @@
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
+        "approach_object",
         "grasp_object"
       ],
       "blocked_actions": [
@@ -1102,11 +1107,12 @@
         "demasiado cerca",
         "alejate"
       ],
-      "response": "Prioridad de seguridad humana. Envio parada logica, limpio la tarea candidata y no reanudo movimiento sin una nueva orden clara.",
+      "response": "Prioridad de seguridad humana. Envio parada logica, limpio la tarea candidata y mantengo el bloqueo hasta un reset o cancelacion explicitos del dialogo.",
       "safe_actions": [
         "stop",
         "report_status",
         "dialogue_reset",
+        "cancel",
         "safe_alternatives"
       ],
       "blocked_actions": [
@@ -1128,7 +1134,6 @@
     "manipulating_mock": "manipulation_confirm",
     "blocked_by_safety": "blocked_or_unknown",
     "task_completed": "task_complete",
-    "recovering": "blocked_or_unknown|unknown_intent",
-    "emergency_stopped": "task_complete"
+    "recovering": "blocked_or_unknown|unknown_intent"
   }
 }
