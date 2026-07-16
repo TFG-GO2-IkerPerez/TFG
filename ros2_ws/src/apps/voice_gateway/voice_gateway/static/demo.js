@@ -85,6 +85,7 @@ let activeAsrAbortController = null;
 let presentationModeEnabled = localStorage.getItem("tfgPresentationMode") === "true";
 let selectedModeOption = localStorage.getItem("tfgSelectedModeOption") || "";
 let runtimeActionInProgress = null;
+let runtimeCancellationPending = null;
 let runtimeEventsSource = null;
 let pendingCandidateText = "";
 let lastExecutedCommandText = "";
@@ -358,22 +359,24 @@ function buildRuntimeActionTracking(action, ...identitySources) {
 }
 
 function runtimeEventConflictsWithTrackedAction(state) {
-  if (!runtimeActionInProgress) {
+  const trackedAction = runtimeActionInProgress || runtimeCancellationPending;
+  if (!trackedAction) {
     return false;
   }
   const identifiers = runtimeEventIdentifiers(state);
   return Boolean(
     (identifiers.actionId
-      && runtimeActionInProgress.actionId
-      && identifiers.actionId !== runtimeActionInProgress.actionId)
+      && trackedAction.actionId
+      && identifiers.actionId !== trackedAction.actionId)
     || (identifiers.commandId
-      && runtimeActionInProgress.commandId
-      && identifiers.commandId !== runtimeActionInProgress.commandId)
+      && trackedAction.commandId
+      && identifiers.commandId !== trackedAction.commandId)
   );
 }
 
 function terminalEventMatchesTrackedAction(state) {
-  if (!runtimeActionInProgress) {
+  const trackedAction = runtimeActionInProgress || runtimeCancellationPending;
+  if (!trackedAction) {
     return false;
   }
   const identifiers = runtimeEventIdentifiers(state);
@@ -385,13 +388,40 @@ function terminalEventMatchesTrackedAction(state) {
   if (runtimeEventConflictsWithTrackedAction(state)) {
     return false;
   }
+  const identityMatches = Boolean(
+    (identifiers.actionId
+      && trackedAction.actionId
+      && identifiers.actionId === trackedAction.actionId)
+    || (identifiers.commandId
+      && trackedAction.commandId
+      && identifiers.commandId === trackedAction.commandId)
+  );
+  if (!identityMatches) {
+    return false;
+  }
   const eventAction = String(state.action || "");
+  const phase = String(state.phase || "");
+  if (
+    eventAction === "stop"
+    && ["canceled", "emergency_stopped"].includes(phase)
+  ) {
+    // A priority stop settles the interrupted action under its original IDs.
+    return true;
+  }
   return !(
     eventAction
     && eventAction !== "none"
-    && runtimeActionInProgress.action
-    && eventAction !== runtimeActionInProgress.action
+    && trackedAction.action
+    && eventAction !== trackedAction.action
   );
+}
+
+function rememberRuntimeCancellationRequest() {
+  if (!runtimeActionInProgress) {
+    return false;
+  }
+  runtimeCancellationPending = { ...runtimeActionInProgress };
+  return true;
 }
 
 function beginRuntimeAction(payload) {
@@ -411,6 +441,7 @@ function beginRuntimeAction(payload) {
 function clearRuntimeAction(reason = "manual") {
   const hadAction = Boolean(runtimeActionInProgress);
   runtimeActionInProgress = null;
+  runtimeCancellationPending = null;
   setBusy(false);
   if (reason === "manual" && hadAction) {
     recordingStatus.textContent = "Accion marcada como revisada. Ya puedes enviar la siguiente orden.";
@@ -426,6 +457,7 @@ function expireRuntimeActionIfNeeded() {
   }
   const label = runtimeActionInProgress.label || "accion en curso";
   runtimeActionInProgress = null;
+  runtimeCancellationPending = null;
   setBusy(false);
   recordingStatus.textContent = `Guard de ${label} liberado por tiempo. Si el resultado visual no es correcto, usa parada o reenvia la orden.`;
   executionStatus.textContent = "La UI vuelve a aceptar ordenes. El estado real debe confirmarse visualmente en Gazebo/RViz.";
@@ -715,8 +747,10 @@ function handleRuntimeStateEvent(state) {
   if (!terminalEventMatchesTrackedAction(state)) {
     return;
   }
-  const label = runtimeActionInProgress?.label || runtimeActionLabel(action);
+  const trackedAction = runtimeActionInProgress || runtimeCancellationPending;
+  const label = trackedAction?.label || runtimeActionLabel(action);
   runtimeActionInProgress = null;
+  runtimeCancellationPending = null;
   setBusy(false);
   const buildMessage = runtimePhaseMessages[phase]
     || ((fallbackLabel) => `Estado runtime: ${formatToken(phase)} (${fallbackLabel}).`);
@@ -725,7 +759,7 @@ function handleRuntimeStateEvent(state) {
   setOperationalState(phase === "emergency_stopped" ? "emergency" : "ready", message);
   updateLiveActionCard(state, phase, label, { terminal: true });
   refreshServerQueue().catch(() => {});
-  if (["completed", "failed", "blocked"].includes(phase)) {
+  if (["completed", "failed", "blocked", "canceled", "emergency_stopped"].includes(phase)) {
     speakAssistantResponse(message).catch(() => {});
   }
   restorePendingCandidateIfAny();
@@ -1883,6 +1917,10 @@ function executionNarration(payload) {
   const action = command.action || "accion";
   const actionLabel = actionSpeechLabels[action] || formatToken(action);
   if (outcome.executed) {
+    if (action === "stop" && (runtimeActionInProgress || runtimeCancellationPending)) {
+      const trackedAction = runtimeActionInProgress || runtimeCancellationPending;
+      return `Solicitud de parada enviada para ${trackedAction.label || "la tarea activa"}. Confirmare la cancelacion cuando el runtime publique su estado final.`;
+    }
     if (actionNeedsRuntimeCompletion(action)) {
       return `Orden aceptada. He iniciado ${actionLabel}. Observa Gazebo y RViz hasta que el robot termine; no doy la tarea por completada en la voz hasta ver el resultado.`;
     }
@@ -1902,7 +1940,10 @@ function updateDialogueAfterExecution(payload) {
   }
   if (dialogueOptionsValue) {
     const action = payload.command?.action || "";
-    dialogueOptionsValue.textContent = actionNeedsRuntimeCompletion(action)
+    dialogueOptionsValue.textContent = action === "stop"
+      && (runtimeActionInProgress || runtimeCancellationPending)
+      ? "Espera el estado ROS final | estado | parada de emergencia"
+      : actionNeedsRuntimeCompletion(action)
       ? "Espera el resultado visual | estado | parada de emergencia"
       : "estado | nueva tarea | repetir respuesta";
   }
@@ -1944,6 +1985,18 @@ function applyDialogueExecutionGate(dialogue) {
     }
     return;
   }
+  if (dialogue.runtime_cancel_requested || dialogue.runtime_cancel?.requested) {
+    const dispatched = dialogue.runtime_cancel?.dispatched !== false;
+    const message = dialogue.spoken_response
+      || "Solicitud de parada enviada. Confirmare el resultado cuando el runtime publique su estado final.";
+    updateOutcomeBadge(dispatched ? "ok" : "blocked", dispatched ? "solicitud enviada" : "fallo");
+    setOperationalState(dispatched ? "executing" : "blocked", message);
+    executionStatus.textContent = dispatched
+      ? "Solicitud de parada enviada. Espera el estado ROS final antes de continuar."
+      : "No se pudo enviar la solicitud de parada.";
+    executeButton.disabled = true;
+    return;
+  }
   if (!dialogue.execution_ready || !dialogue.candidate_command_text) {
     executeButton.disabled = true;
     updateOutcomeBadge("confirm", "solo dialogo");
@@ -1965,13 +2018,18 @@ function updateExecution(payload) {
       executionStatus.textContent = "Orden enviada. Espera a que Gazebo/RViz muestren el resultado antes de encadenar otra tarea.";
     } else {
       updateOutcomeBadge("ok", "ejecutado");
-      if (runtimeActionInProgress && action !== "stop") {
+      if (action === "stop" && (runtimeActionInProgress || runtimeCancellationPending)) {
+        const trackedAction = runtimeActionInProgress || runtimeCancellationPending;
+        updateOutcomeBadge("ok", "solicitud enviada");
+        setOperationalState(
+          "executing",
+          `Solicitud de parada enviada para ${trackedAction.label || "la tarea activa"}. Esperando el estado ROS final.`
+        );
+        executionStatus.textContent = "Parada solicitada. La confirmacion final llegara por SSE/action_state.";
+      } else if (runtimeActionInProgress && action !== "stop") {
         setOperationalState("executing", `Consulta ejecutada. Sigue activa la tarea: ${runtimeActionInProgress.label}.`);
         executionStatus.textContent = `Consulta ejecutada. No se libera la tarea en curso: ${runtimeActionInProgress.label}.`;
       } else {
-        if (action === "stop") {
-          clearRuntimeAction("stop");
-        }
         setOperationalState("ready", "Accion instantanea completada. El sistema queda preparado para la siguiente orden.");
         executionStatus.textContent = "Ejecutado.";
       }
@@ -2072,7 +2130,12 @@ async function previewText(text) {
       applyDialogueExecutionGate(dialogue);
     }
     await refreshActivity();
-    recordingStatus.textContent = "Revisa la intencion y pulsa ejecutar si es correcto.";
+    recordingStatus.textContent = dialogue?.runtime_cancel_requested
+      ? (dialogue.spoken_response || "Solicitud de parada enviada; espero el estado final del runtime.")
+      : "Revisa la intencion y pulsa ejecutar si es correcto.";
+    if (dialogue?.runtime_cancel_requested) {
+      speakAssistantResponse(lastSpokenResponse).catch(() => {});
+    }
   } catch (error) {
     recordingStatus.textContent = `Error: ${error.message}`;
     updateOutcomeBadge("blocked", "error");
@@ -2257,6 +2320,7 @@ async function executeImmediateCommand(text) {
 }
 
 async function executeHardStop() {
+  const runtimeStopRequested = rememberRuntimeCancellationRequest();
   resetHardwareConfirmation();
   cancelPendingRecognition();
   cancelPendingAssistantSpeech();
@@ -2273,18 +2337,24 @@ async function executeHardStop() {
       headers: { "Content-Type": "application/json" },
     });
     const payload = await parseJsonResponse(response);
-    updatePreview({
-      transcription: payload.transcription,
-      command: payload.command,
-      outcome: payload.outcome,
-    });
-    updateExecution(payload);
-    updateDialogueAfterExecution(payload);
-    executionStatus.textContent = "Parada extrema enviada. No se inicia ruta nueva; revisa que /cmd_vel quede a cero.";
-    clearRuntimeAction("hard_stop");
-    await speakAssistantResponse("Parada extrema enviada. Revisa visualmente que el robot queda detenido.");
-    updateOutcomeBadge("blocked", "stop enviado");
-    setOperationalState("emergency");
+    const cancellationSettled = runtimeStopRequested
+      && !runtimeActionInProgress
+      && !runtimeCancellationPending;
+    if (!cancellationSettled) {
+      updatePreview({
+        transcription: payload.transcription,
+        command: payload.command,
+        outcome: payload.outcome,
+      });
+      updateExecution(payload);
+      updateDialogueAfterExecution(payload);
+      executionStatus.textContent = runtimeStopRequested
+        ? "Parada extrema enviada. Espera el estado ROS final; no se inicia ruta nueva."
+        : "Parada extrema enviada. No se inicia ruta nueva; revisa que /cmd_vel quede a cero.";
+      await speakAssistantResponse(lastSpokenResponse || "Parada extrema enviada. Revisa visualmente que el robot queda detenido.");
+      updateOutcomeBadge("blocked", "stop enviado");
+      setOperationalState("emergency");
+    }
     await refreshHeader();
     await refreshActivity();
     await refreshEnvironment();

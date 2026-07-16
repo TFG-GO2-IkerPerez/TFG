@@ -4785,9 +4785,79 @@ def test_demo_ui_correlates_terminal_runtime_events_with_known_ids() -> None:
     assert 'read(["command_id", "commandId"])' in demo_js
     assert "function terminalEventMatchesTrackedAction(state)" in demo_js
     assert "Legacy action_state payloads had no IDs" in demo_js
+    assert "const identityMatches = Boolean(" in demo_js
+    assert "if (!identityMatches)" in demo_js
     assert terminal_body.index(
         "if (!terminalEventMatchesTrackedAction(state))"
     ) < terminal_body.index("runtimeActionInProgress = null;")
+
+
+def test_demo_ui_keeps_priority_stop_pending_until_terminal_runtime_state() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    execution_body = demo_js.split("function updateExecution(payload)", 1)[1].split(
+        "function maybeHandleShortReply", 1
+    )[0]
+    hard_stop_body = demo_js.split("async function executeHardStop()", 1)[1].split(
+        "async function refreshActivity", 1
+    )[0]
+    terminal_body = demo_js.split("function handleRuntimeStateEvent(state)", 1)[
+        1
+    ].split("function connectRuntimeEvents", 1)[0]
+    matcher_body = demo_js.split(
+        "function terminalEventMatchesTrackedAction(state)", 1
+    )[1].split("function rememberRuntimeCancellationRequest", 1)[0]
+
+    assert "let runtimeCancellationPending = null;" in demo_js
+    assert "function rememberRuntimeCancellationRequest()" in demo_js
+    assert (
+        'action === "stop" && (runtimeActionInProgress || runtimeCancellationPending)'
+        in execution_body
+    )
+    assert (
+        "Parada solicitada. La confirmacion final llegara por SSE/action_state."
+        in execution_body
+    )
+    assert 'clearRuntimeAction("stop")' not in execution_body
+    assert 'eventAction === "stop"' in matcher_body
+    assert '["canceled", "emergency_stopped"].includes(phase)' in matcher_body
+    assert "identityMatches" in matcher_body
+    assert "const cancellationSettled = runtimeStopRequested" in hard_stop_body
+    assert "if (!cancellationSettled)" in hard_stop_body
+    assert '"canceled", "emergency_stopped"' in terminal_body
+    assert terminal_body.index(
+        "if (!terminalEventMatchesTrackedAction(state))"
+    ) < terminal_body.index("runtimeCancellationPending = null;")
+    assert terminal_body.index('"canceled", "emergency_stopped"') < terminal_body.index(
+        "speakAssistantResponse(message)"
+    )
+
+
+def test_demo_ui_preserves_runtime_cancel_acknowledgment() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    dialogue_gate_body = demo_js.split(
+        "function applyDialogueExecutionGate(dialogue)", 1
+    )[1].split("function updateExecution", 1)[0]
+    preview_body = demo_js.split("async function previewText(text)", 1)[1].split(
+        "async function previewAudio", 1
+    )[0]
+
+    assert "dialogue.runtime_cancel_requested" in dialogue_gate_body
+    assert (
+        'setOperationalState(dispatched ? "executing" : "blocked", message)'
+        in dialogue_gate_body
+    )
+    assert (
+        "Solicitud de parada enviada. Espera el estado ROS final antes de continuar."
+        in dialogue_gate_body
+    )
+    assert "dialogue?.runtime_cancel_requested" in preview_body
+    assert "speakAssistantResponse(lastSpokenResponse).catch(() => {});" in preview_body
 
 
 def test_demo_ui_sends_short_cancellation_to_server_while_runtime_is_active() -> None:
