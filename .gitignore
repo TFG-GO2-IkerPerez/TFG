@@ -114,6 +114,7 @@ var/validation/*
 !var/validation/.gitkeep
 var/final_sim_evidence/
 var/simulation_release/
+var/pre_lab_release/
 var/ui_audit*/
 var/evidence/
 var/wheels/*
@@ -122,7 +123,9 @@ var/wheels/*
 # Ubicaciones genericas de artefactos pesados o privados. Los contratos y
 # ejemplos versionables viven bajo config/, docs/ y tests/.
 /data/
+/datasets/
 /models/
+/rosbags/
 /evidence/
 /private/
 
