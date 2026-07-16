@@ -11,8 +11,9 @@ resultados tecnicos saneados y reproducibles.
 
 ## Resultado de la fase estatica
 
-- CycloneDDS observo telemetria de estado del Go2, IMU, odometria y los canales
-  de observabilidad del LiDAR a bordo.
+- CycloneDDS observo telemetria de estado del Go2, IMU y canales de
+  observabilidad del LiDAR a bordo. El grafo anuncio topics de odometria, pero
+  no entregaron muestras durante la ventana capturada.
 - La readiness no actuante termino con **27 PASS, 7 WARN y 0 FAIL**. Los avisos
   corresponden a fuentes opcionales sin muestra durante la ventana, no a una
   autorizacion degradada.
@@ -29,6 +30,67 @@ resultados tecnicos saneados y reproducibles.
   marcada siguen `PENDING`; por ello el informe de gates esta incompleto.
 - Todos los flags de movimiento, navegacion, brazo y publicacion supervisada
   permanecieron desactivados.
+
+## Analisis offline completo de la captura
+
+La captura decodificada `20260716-130322-go2-static-decoded` se analizo desde
+almacenamiento rosbag2, sin inicializar `rclpy`, unirse al grafo DDS, abrir red
+ni publicar. El informe tecnico privado se conserva en
+`var/go2_lab_capture/static_observability_analysis_latest.json` y declara
+`read_only=true`, `network_access=none`, `ros_graph_joined=false` y
+`may_authorize_hardware=false`.
+
+### Observaciones
+
+- El contrato de la bolsa es `2026.07.go2-real-adapter-contract-v6`: 11 topics
+  declarados, 5 activos y 7.030 mensajes en una ventana de aproximadamente
+  24,7 s. Los topics activos fueron `/lf/lowstate`, `/lf/sportmodestate`,
+  `/tf_static`, `/utlidar/imu` y `/utlidar/lidar_state`.
+- No hubo topics de control. No hubo mensajes en
+  `/utlidar/cloud_base`, `/utlidar/grid_map`, `/utlidar/height_map`,
+  `/utlidar/range_info`, `/utlidar/robot_odom` ni `/utlidar/robot_pose`.
+  Es una ausencia durante esta ventana, no un diagnostico de averia.
+- `LowState` aporto 494 muestras a unos 20 Hz; sus ticks fueron estrictamente
+  crecientes. La lista de version de identidad fue `[0, 0]`, el serial crudo no
+  se incluyo y el informe marca la identidad como no utilizable.
+- El mensaje contiene 20 slots de estado de motor y 16 aparecieron con el campo
+  vendor `mode` distinto de cero. Esto no valida un recuento fisico de motores.
+  Los contadores `lost` observados fueron constantes por indice durante la
+  captura: la mayor parte en 0, con valores no cero en los indices 2, 5, 7, 13,
+  14 y 15.
+- `SportModeState` aporto 247 muestras a unos 10 Hz, con modo 5, tipo de marcha
+  0, codigo de error 0 y todos los checks de estacionariedad dentro de los
+  umbrales de esta captura. Su `source_stamp` fue `[0, 0]` en todas las
+  muestras.
+- El estado del LiDAR aporto 123 muestras a unos 5 Hz y el IMU del LiDAR 6.165
+  muestras a unos 250 Hz. Los strings de version del propio LiDAR se observan
+  como `1.2.3`, `1.0.0.38` y `1.0.9`; son campos observados de ese componente,
+  no una identidad del robot ni una prueba de firmware del Go2.
+- El `tf_static` observado solo contiene cuatro pares de frames de la camara
+  orbital. No contiene `map` ni un frame base del Go2.
+
+### Interpretacion y limites
+
+La version/identidad `[0, 0]` y el serial omitido no identifican el robot ni su
+firmware. Tampoco se debe inferir firmware del Go2 a partir de los strings de
+version del LiDAR. Un contador `lost` constante, incluido un valor no cero, es
+solo evidencia historica de un contador vendor: por si solo no prueba un fallo
+actual, perdida de comunicacion ni su ausencia. Hace falta validar la semantica
+vendor y una politica live de delta/timeout antes de diagnosticar.
+
+El `source_stamp` cero no sirve para evaluar frescura. Los timestamps de la
+bolsa describen el replay y permiten calcular su duracion, pero no sustituyen
+un reloj o heartbeat fresco del robot. La estacionariedad calculada es una
+propiedad de las muestras grabadas, no una afirmacion sobre el estado presente.
+Los topics sin mensajes y los campos cero o constantes se reportan tal cual; no
+se rellenan ni se reparan por inferencia.
+
+El resultado es apto para inspeccion y replay aislado, nunca para autorizar
+hardware o movimiento. La ausencia de odometria, pose y nube, junto con la
+ausencia de un frame `map`, impide satisfacer los validadores estrictos de
+movimiento. Cualquier prueba posterior debe repetir una ruta online con
+telemetria fresca, identidad aprobada, parada fisica y todos los gates
+presenciales cerrados.
 
 ## Vision primaria externa
 
@@ -72,6 +134,10 @@ Estas rutas estan ignoradas por Git. La evidencia incluye readiness, health,
 inventario, logs de arranque, rosbag y el informe de gates. No debe copiarse a
 documentacion publica sin saneamiento.
 
+El cierre offline sello 868 ficheros (aproximadamente 329 MiB) en un manifiesto
+SHA-256 privado. Esto permite detectar cambios accidentales en capturas, grafo,
+PCAP, bolsa e informe sin volver a conectar el Go2.
+
 ## Replica offline reutilizable
 
 La bolsa decodificada se puede validar y reproducir sin Ethernet, en loopback y
@@ -88,6 +154,32 @@ solo reproduce topics read-only con mensajes. En esta sesion se decodifico de
 nuevo un `unitree_go/msg/LowState` desde otro proceso local, confirmando que la
 captura sirve para desarrollar consumidores ROS 2 sin el robot. El replay nunca
 equivale a presencia de hardware, calibracion ni permiso de movimiento.
+
+El analisis offline completo de esa bolsa se repite con:
+
+```bash
+./scripts/analyze_go2_offline_capture.sh
+```
+
+Sin argumentos usa el puntero privado
+`var/go2_lab_capture/static_decoded_bag_latest.txt` y actualiza el informe
+privado anterior. Tambien admite una bolsa explicita y una salida alternativa:
+
+```bash
+./scripts/analyze_go2_offline_capture.sh /ruta/privada/captura \
+  --output var/go2_lab_capture/analisis.json
+```
+
+El launcher exige que los flags de movimiento/publicacion esten desactivados,
+carga solo los overlays locales de ROS 2 y Unitree, y delega la lectura al
+analizador directo de rosbag2. Admite las parejas vendor `/lowstate` y
+`/lf/lowstate`, y `/sportmodestate` y `/lf/sportmodestate`, conservando el
+resumen por topic para poder compararlas. No consulta el robot ni usa red. La
+ruta de la bolsa y cualquier serial permanecen fuera de este documento; el
+informe omite
+`LowState.sn`, pero conserva otros strings tecnicos sin sanear y declara
+`public_safe=false`. Debe permanecer bajo `var/`. Si faltan los overlays o la
+bolsa privada, el comando falla cerrado.
 
 El adaptador canonico de telemetria tambien se ejecuto contra ese replay con
 CycloneDDS. Recibio `LowState` y `SportModeState`, publico los topics canonicos

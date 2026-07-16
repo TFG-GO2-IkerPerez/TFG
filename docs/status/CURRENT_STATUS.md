@@ -40,6 +40,11 @@ no existe todavia un PASS final de laboratorio.
   dominio aislado, con salida fail-closed y cierre limpio; no acreditan hardware
   presente. La parada fisica y el area de micro-movimiento siguen pendientes,
   de modo que el gate no esta completo.
+- El analisis rosbag2 offline recorre todas las muestras sin crear contexto ROS:
+  confirma tasas estables de estado/IMU y ausencia de deltas en los contadores
+  vendor `lost`, pero tambien que identidad/version de `LowState` y el sello de
+  origen deportivo no son utilizables, y que no hubo odometria ni nube. El JSON
+  conserva metadata privada y no es publicable ni autoriza hardware.
 - El inventario admite objetos declarados por el operador para dialogo y
   affordances sin exigir vision. Son volatiles y semanticos, no aceptan pose ni
   publican ROS y permanecen incapaces de autorizar movimiento.
@@ -63,6 +68,7 @@ no existe todavia un PASS final de laboratorio.
 | Camara 2D Go2 | Diagnostico opcional | No alimenta YOLO26 primario ni habilita objetivo 3D |
 | LiDAR Go2 | Autoridad local de seguridad | No se asocia con bbox de camara externa |
 | Replay de telemetria Go2 | Bolsa tipada validada en loopback | Historico read-only; no prueba frescura ni presencia del robot |
+| Analisis estatico rosbag2 | Todas las muestras agregadas offline | Metadata privada; sin identidad, calibracion ni autoridad fisica |
 | Objetos declarados por operador | Disponibles para HRI semantico | Sin pose, persistencia ni autoridad espacial |
 | Readiness Go2 | Reforzada y no actuante | Sin autorizacion de movimiento ni telemetria presencial validada |
 | SDK2, parada y movimiento | Bloqueados | Requieren gates y evidencia presencial |

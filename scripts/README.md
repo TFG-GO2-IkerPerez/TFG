@@ -43,6 +43,29 @@ Usar estos como comandos estables:
   el Centro de Control se ofrece como test tecnico `go2_static_readiness` con
   `--no-preflight --no-ping --no-probe` para preparacion sim-to-real sin
   movimiento ni dependencia de IPs del robot.
+- `analyze_go2_offline_capture.sh`: analiza una rosbag Go2 ya capturada desde
+  almacenamiento local, sin `rclpy`, red, grafo DDS ni publicaciones. Usa por
+  defecto el puntero privado
+  `var/go2_lab_capture/static_decoded_bag_latest.txt` y genera el informe
+  privado `var/go2_lab_capture/static_observability_analysis_latest.json`.
+  Reconoce las variantes vendor con y sin prefijo `/lf` y conserva resultados
+  separados cuando una bolsa contiene ambas.
+  Acepta `BAG` como primer argumento y `--output RUTA` para otra salida:
+
+  ```bash
+  ./scripts/analyze_go2_offline_capture.sh
+  ./scripts/analyze_go2_offline_capture.sh /ruta/privada/captura \
+    --output var/go2_lab_capture/analisis.json
+  ```
+
+  Exige que los flags de movimiento, navegacion, brazo, publicacion supervisada
+  y bridge armado esten desactivados. Carga los overlays locales necesarios y
+  falla cerrado si falta la bolsa privada o el soporte de tipos. El resultado
+  es evidencia historica read-only: no identifica el firmware del Go2, no
+  convierte contadores `lost` en fallos actuales, no usa `source_stamp` cero
+  para frescura y no autoriza hardware ni movimiento. Omite `LowState.sn`,
+  pero conserva metadata tecnica no saneada y marca `public_safe=false`; no se
+  debe publicar el JSON fuera de `var/`.
 - `go2_lab_day.sh bridge-preflight`: preflight SDK2 estrictamente local. Valida
   informe v2, contenido de evidencias, HMAC, atestacion de telemetria,
   aprobacion del command-set e identidad configurada antes de cargar ROS o SDK2.
