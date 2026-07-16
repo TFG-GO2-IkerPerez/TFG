@@ -93,6 +93,8 @@ def test_semantic_context_is_bounded_and_removes_geometry() -> None:
     assert set(objects[0]) == {
         "object_id",
         "class",
+        "label",
+        "aliases",
         "color",
         "affordances",
         "ambiguous",

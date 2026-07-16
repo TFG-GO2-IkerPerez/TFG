@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -45,8 +46,12 @@ def _float(value: Any, fallback: float) -> float:
         return fallback
 
 
-def _position_label(item: dict[str, Any]) -> str:
-    bearing = _float(item.get("bearing_deg"), 0.0)
+def _position_label(item: dict[str, Any]) -> str | None:
+    if "bearing_deg" not in item:
+        return None
+    bearing = _float(item.get("bearing_deg"), float("nan"))
+    if not math.isfinite(bearing):
+        return None
     if abs(bearing) <= 25.0:
         return "delante"
     if bearing > 0.0:
@@ -57,8 +62,13 @@ def _position_label(item: dict[str, Any]) -> str:
 def describe_detection(item: dict[str, Any]) -> str:
     label = str(item.get("label") or item.get("object_id") or "objeto")
     distance = _float(item.get("distance_m"), -1.0)
-    distance_text = f", a {distance:.1f} metros" if distance >= 0.0 else ""
-    return f"{label}, {_position_label(item)}{distance_text}"
+    position = _position_label(item)
+    details: list[str] = []
+    if position:
+        details.append(position)
+    if math.isfinite(distance) and distance >= 0.0:
+        details.append(f"a {distance:.1f} metros")
+    return f"{label}, {', '.join(details)}" if details else label
 
 
 def motion_target_ready(item: dict[str, Any]) -> bool:
@@ -71,6 +81,18 @@ def motion_target_ready(item: dict[str, Any]) -> bool:
     if "validated" in item:
         return bool(item.get("validated"))
     return False
+
+
+def semantic_object_ready(item: dict[str, Any]) -> bool:
+    """True para dialogo fiable, independiente de la autoridad espacial."""
+
+    if bool(item.get("stale", False)):
+        return False
+    if item.get("observed_in_current_frame") is False:
+        return False
+    if "semantic_validated" in item:
+        return bool(item.get("semantic_validated"))
+    return bool(item.get("validated", False))
 
 
 def motion_block_reason(item: dict[str, Any]) -> str:
@@ -107,7 +129,9 @@ def resolve_perceived_object(
     object_class: str,
     allowed_object_ids: set[str] | None = None,
 ) -> PerceivedObjectResolution:
-    if not isinstance(inventory, dict) or not bool(inventory.get("available")):
+    if not isinstance(inventory, dict) or not bool(
+        inventory.get("semantic_available", inventory.get("available"))
+    ):
         return PerceivedObjectResolution(
             status="unavailable",
             selected=None,
@@ -137,19 +161,19 @@ def resolve_perceived_object(
             reason=f"No se ha observado ningun objeto de clase {object_class}.",
         )
 
-    requested_id = next(
-        (
-            str(item.get("object_id"))
-            for item in detections
-            if str(item.get("object_id") or "")
-            and _contains(normalized, _normalize(str(item.get("object_id"))))
-        ),
-        None,
-    )
-    if requested_id:
-        detections = [
-            item for item in detections if str(item.get("object_id")) == requested_id
-        ]
+    identity_matches = []
+    for item in detections:
+        raw_aliases = item.get("aliases")
+        aliases = raw_aliases if isinstance(raw_aliases, (list, tuple)) else []
+        identities = [item.get("object_id"), item.get("label"), *aliases]
+        if any(
+            _contains(normalized, _normalize(str(identity)))
+            for identity in identities
+            if str(identity or "").strip()
+        ):
+            identity_matches.append(item)
+    if identity_matches:
+        detections = identity_matches
 
     requested_color = next(
         (

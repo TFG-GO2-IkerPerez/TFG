@@ -390,6 +390,35 @@
               </div>
               <div id="perception-evidence-grid" class="perception-evidence-grid" role="list" aria-label="Evidencia de sensores y sincronizacion"></div>
             </div>
+            <form id="operator-object-form" class="operator-object-form">
+              <div class="operator-object-form-head">
+                <strong>Objeto confirmado por operador</strong>
+                <span id="operator-object-status" role="status" data-tone="neutral">Solo semantica</span>
+              </div>
+              <label>
+                <span>Clase</span>
+                <select id="operator-object-class" required>
+                  <option value="">Selecciona una clase</option>
+                </select>
+              </label>
+              <label>
+                <span>Nombre</span>
+                <input id="operator-object-label" type="text" maxlength="80" autocomplete="off" placeholder="Pelota de espuma" required>
+              </label>
+              <label>
+                <span>Color</span>
+                <input id="operator-object-color" type="text" maxlength="80" autocomplete="off" placeholder="Naranja">
+              </label>
+              <label>
+                <span>Alias</span>
+                <input id="operator-object-aliases" type="text" maxlength="300" autocomplete="off" placeholder="balon, la naranja">
+              </label>
+              <label class="operator-object-confirmation">
+                <input id="operator-object-presence" type="checkbox" required>
+                <span>Confirmo que esta presente</span>
+              </label>
+              <button id="operator-object-add" class="button secondary small" type="submit">Anadir</button>
+            </form>
             <div id="perception-list" class="perception-list">
               Ejecuta "explora el laboratorio" en el escenario Descubrimiento.
             </div>

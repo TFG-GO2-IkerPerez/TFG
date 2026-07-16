@@ -15,6 +15,8 @@ from typing import Any
 from intent_parser import RuleIntentParser
 from intent_parser.speech_aid import interpret as speech_aid_interpret
 
+from .perceived_objects import semantic_object_ready
+
 try:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError
@@ -1827,7 +1829,7 @@ def build_semantic_context_snapshot(
     if not isinstance(raw_detections, list):
         raw_detections = []
     for detection in raw_detections:
-        if not isinstance(detection, dict) or not bool(detection.get("validated")):
+        if not isinstance(detection, dict) or not semantic_object_ready(detection):
             continue
         object_id = _context_text(detection.get("object_id"))
         object_class = _context_text(detection.get("object_class")).lower()
@@ -1839,6 +1841,18 @@ def build_semantic_context_snapshot(
             {
                 "object_id": object_id,
                 "class": object_class,
+                "label": _context_text(detection.get("label")) or object_id,
+                "aliases": sorted(
+                    {
+                        _context_text(alias)
+                        for alias in (
+                            detection.get("aliases")
+                            if isinstance(detection.get("aliases"), (list, tuple))
+                            else []
+                        )
+                        if _context_text(alias)
+                    }
+                )[:4],
                 "color": _context_text(detection.get("color")).lower() or None,
                 "affordances": _context_actions(detection, object_profile=profile),
                 "ambiguous": bool(detection.get("ambiguous")),
@@ -1870,7 +1884,11 @@ def build_semantic_context_snapshot(
             "semantic_actions": sorted(semantic_actions),
         },
         "inventory": {
-            "available": bool(inventory_payload.get("available")),
+            "available": bool(
+                inventory_payload.get(
+                    "semantic_available", inventory_payload.get("available")
+                )
+            ),
             "validated_object_count": len(included),
             "total_object_count": len(included),
             "matched_object_count": len(included),
@@ -1907,6 +1925,18 @@ def _sanitize_semantic_context_objects(raw_objects: Any) -> list[dict[str, Any]]
             {
                 "object_id": object_id,
                 "class": object_class,
+                "label": _context_text(item.get("label")) or object_id,
+                "aliases": sorted(
+                    {
+                        _context_text(alias)
+                        for alias in (
+                            item.get("aliases")
+                            if isinstance(item.get("aliases"), (list, tuple))
+                            else []
+                        )
+                        if _context_text(alias)
+                    }
+                )[:4],
                 "color": _context_text(item.get("color")).lower() or None,
                 "affordances": sorted(
                     {

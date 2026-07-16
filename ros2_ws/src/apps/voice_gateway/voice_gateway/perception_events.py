@@ -9,6 +9,8 @@ from collections import Counter, deque
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from .operator_objects import OperatorObjectRegistry
+
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
 PERCEPTION_HEALTH_SCHEMA = "tfg.perception.health.v1"
@@ -410,6 +412,11 @@ def normalize_detection(
     replacement_blocks_hardware = (
         is_hardware_target_mode(target_mode) and item_requires_real_perception
     )
+    semantic_validated = bool(
+        raw.get("semantic_validated", confidence >= 0.5)
+        and not stale
+        and not replacement_blocks_hardware
+    )
     validated = bool(
         candidate_validated
         and localized
@@ -433,6 +440,7 @@ def normalize_detection(
         "kind": "perceived_object",
         "source": item_source,
         "confidence": confidence,
+        "semantic_validated": semantic_validated,
         "localized": localized,
         "validated": validated,
         "motion_target_ready": motion_target_ready,
@@ -461,9 +469,17 @@ def normalize_detection(
         "color",
         "risk",
         "approach_goal",
+        "confidence_scope",
+        "presence_confirmed",
+        "registered_at",
+        "provenance",
     ):
         if key in raw:
             record[key] = raw[key]
+    if "aliases" in raw:
+        aliases = _string_list(raw.get("aliases"))
+        if aliases is not None:
+            record["aliases"] = aliases
     if "affordances" in raw:
         affordances = _string_list(raw.get("affordances"))
         if affordances is not None:
@@ -489,6 +505,7 @@ def default_perception_inventory() -> dict[str, Any]:
         "source": "gateway_fallback",
         "updated_at": now,
         "available": False,
+        "semantic_available": False,
         "requires_real_perception_replacement": False,
         "detection_count": 0,
         "detections": [],
@@ -497,6 +514,8 @@ def default_perception_inventory() -> dict[str, Any]:
             "colors": {},
             "ambiguous_count": 0,
             "validated_count": 0,
+            "semantic_validated_count": 0,
+            "operator_declared_count": 0,
             "motion_ready_count": 0,
             "localized_count": 0,
         },
@@ -508,6 +527,11 @@ def normalize_inventory(
 ) -> dict[str, Any]:
     source = str(payload.get("source") or payload.get("mode") or "ros_topic")
     available = True if "available" not in payload else payload.get("available") is True
+    semantic_available = (
+        available
+        if "semantic_available" not in payload
+        else payload.get("semantic_available") is True
+    )
     requires_real_perception_replacement = (
         inventory_requires_real_perception_replacement(payload)
     )
@@ -540,6 +564,7 @@ def normalize_inventory(
         "source": source,
         "updated_at": str(payload.get("updated_at") or now),
         "available": available,
+        "semantic_available": semantic_available,
         "requires_real_perception_replacement": requires_real_perception_replacement,
         "detection_count": len(detections),
         "detections": detections,
@@ -551,6 +576,12 @@ def normalize_inventory(
             ),
             "validated_count": sum(
                 1 for item in detections if bool(item.get("validated"))
+            ),
+            "semantic_validated_count": sum(
+                1 for item in detections if bool(item.get("semantic_validated"))
+            ),
+            "operator_declared_count": sum(
+                1 for item in detections if item.get("source") == "operator_declared"
             ),
             "motion_ready_count": sum(
                 1 for item in detections if bool(item.get("motion_target_ready"))
@@ -645,27 +676,120 @@ class PerceptionInventoryStore:
         self._events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self._counter = 0
         self._target_mode = target_mode
+        self._operator_objects = OperatorObjectRegistry()
+
+    def _target_mode_value(self) -> str:
+        if self._target_mode is not None:
+            return self._target_mode
+        return os.environ.get("TFG_TARGET_MODE", "")
+
+    def _merged_inventory_locked(self) -> dict[str, Any]:
+        operator_objects = self._operator_objects.snapshot()
+        if not operator_objects:
+            return dict(self._inventory)
+        live = dict(self._inventory)
+        live_detections = live.get("detections")
+        live_detections = (
+            [dict(item) for item in live_detections if isinstance(item, dict)]
+            if isinstance(live_detections, list)
+            else []
+        )
+        operator_ids = {str(item["object_id"]) for item in operator_objects}
+        detections = [
+            item
+            for item in live_detections
+            if str(item.get("object_id") or "") not in operator_ids
+        ]
+        detections.extend(operator_objects)
+        live_available = bool(live.get("available"))
+        payload = {
+            **live,
+            "available": live_available,
+            "semantic_available": True,
+            "mode": (
+                "mixed_operator_perception" if live_available else "operator_declared"
+            ),
+            "source": (
+                f"{live.get('source') or 'ros_topic'}+operator_declared"
+                if live_available
+                else "operator_declared"
+            ),
+            "updated_at": max(
+                str(live.get("updated_at") or ""),
+                *(str(item.get("registered_at") or "") for item in operator_objects),
+            ),
+            "detections": detections,
+        }
+        return normalize_inventory(payload, target_mode=self._target_mode_value())
+
+    def _append_event_locked(
+        self, event_type: str, inventory: dict[str, Any], **extra: Any
+    ) -> dict[str, Any]:
+        self._counter += 1
+        event = {
+            "id": self._counter,
+            "time": utc_now_iso(),
+            "type": event_type,
+            "inventory": inventory,
+            **extra,
+        }
+        self._events.append(event)
+        return dict(event)
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return dict(self._inventory)
+            return self._merged_inventory_locked()
 
     def update(self, payload: dict[str, Any]) -> dict[str, Any]:
-        target_mode = self._target_mode
-        if target_mode is None:
-            target_mode = os.environ.get("TFG_TARGET_MODE", "")
-        inventory = normalize_inventory(payload, target_mode=target_mode)
+        inventory = normalize_inventory(payload, target_mode=self._target_mode_value())
         with self._lock:
-            self._counter += 1
-            event = {
-                "id": self._counter,
-                "time": utc_now_iso(),
-                "type": "perception_inventory",
-                "inventory": inventory,
-            }
             self._inventory = inventory
-            self._events.append(event)
-        return dict(event)
+            merged = self._merged_inventory_locked()
+            return self._append_event_locked("perception_inventory", merged)
+
+    def register_operator_object(
+        self,
+        *,
+        object_class: str,
+        label: str,
+        color: str | None,
+        aliases: list[str] | tuple[str, ...],
+        affordances: list[str] | tuple[str, ...],
+        risk: str,
+    ) -> dict[str, Any]:
+        with self._lock:
+            item = self._operator_objects.register(
+                object_class=object_class,
+                label=label,
+                color=color,
+                aliases=aliases,
+                affordances=affordances,
+                risk=risk,
+            )
+            inventory = self._merged_inventory_locked()
+            event = self._append_event_locked(
+                "operator_object_registered", inventory, object=dict(item)
+            )
+            return {"object": dict(item), "inventory": inventory, "event": event}
+
+    def remove_operator_object(self, object_id: str) -> dict[str, Any]:
+        with self._lock:
+            removed = self._operator_objects.remove(object_id)
+            inventory = self._merged_inventory_locked()
+            event = self._append_event_locked(
+                "operator_object_removed", inventory, object=dict(removed)
+            )
+            return {"object": removed, "inventory": inventory, "event": event}
+
+    def operator_objects_snapshot(self) -> dict[str, Any]:
+        objects = self._operator_objects.snapshot()
+        return {
+            "schema": "tfg.operator_objects.v1",
+            "volatile": True,
+            "spatial_authority": False,
+            "object_count": len(objects),
+            "objects": objects,
+        }
 
     def events_after(self, last_id: int = 0) -> list[dict[str, Any]]:
         with self._lock:

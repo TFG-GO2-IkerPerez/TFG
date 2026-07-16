@@ -17,6 +17,7 @@ from .perceived_objects import (
     motion_target_ready,
     perception_parameters,
     resolve_perceived_object,
+    semantic_object_ready,
 )
 from .response_planner import DialogueResponsePlanner
 
@@ -2416,15 +2417,14 @@ class DialogueManager:
     def _validated_inventory_detections(self) -> list[dict[str, Any]]:
         inventory = self._perception_inventory_snapshot()
         raw_detections = (
-            inventory.get("detections") if inventory.get("available") else []
+            inventory.get("detections")
+            if inventory.get("semantic_available", inventory.get("available"))
+            else []
         )
         detections = [
             dict(item)
             for item in raw_detections
-            if isinstance(item, dict)
-            and bool(item.get("validated", True))
-            and not bool(item.get("stale", False))
-            and item.get("observed_in_current_frame") is not False
+            if isinstance(item, dict) and semantic_object_ready(item)
         ]
         detections.sort(
             key=lambda item: (
@@ -2466,12 +2466,20 @@ class DialogueManager:
         ]
         extra = len(detections) - len(described)
         suffix = f"; y {extra} mas" if extra > 0 else ""
-        response = (
-            "Ahora mismo tengo inventario validado: "
-            f"{'; '.join(described)}{suffix}. "
-            "Puedes pedirme aproximacion, foto o inspeccion sobre esos objetos; "
-            "si hay riesgo o ambiguedad pedire confirmacion."
-        )
+        if any(motion_target_ready(item) for item in detections):
+            response = (
+                "Ahora mismo tengo inventario validado: "
+                f"{'; '.join(described)}{suffix}. "
+                "Puedes pedirme aproximacion, foto o inspeccion sobre esos objetos; "
+                "si hay riesgo o ambiguedad pedire confirmacion."
+            )
+        else:
+            response = (
+                "Ahora mismo tengo inventario semantico: "
+                f"{'; '.join(described)}{suffix}. "
+                "Puedo razonar sobre esos objetos o buscarlos sin moverme. Para "
+                "acercarme necesito localizacion y validacion espacial."
+            )
         return response, self._inventory_object_suggestions(detections)
 
     def _inventory_object_suggestions(
@@ -2490,7 +2498,7 @@ class DialogueManager:
                     f"robot, ensename {phrase}",
                 ]
             )
-            if object_class in {"ball", "soft_object"}:
+            if object_class in {"ball", "soft_object"} and motion_target_ready(item):
                 suggestions.append(f"robot, empuja {phrase}")
             if len(suggestions) >= 6:
                 break

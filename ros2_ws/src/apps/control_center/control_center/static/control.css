@@ -2009,6 +2009,66 @@ input::placeholder {
   min-height: 40px;
 }
 
+.operator-object-form {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.operator-object-form-head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.operator-object-form-head > span {
+  margin: 0;
+}
+
+.operator-object-form-head > span[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.operator-object-form-head > span[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.operator-object-form label {
+  min-width: 0;
+}
+
+.operator-object-form input[type="text"],
+.operator-object-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+}
+
+.operator-object-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+}
+
+.operator-object-confirmation > span {
+  margin: 0;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  text-transform: none;
+}
+
+.operator-object-form .button {
+  min-height: 38px;
+}
+
 .perception-list {
   display: flex;
   flex-wrap: wrap;
@@ -2153,6 +2213,14 @@ input::placeholder {
 .perception-chip-actions button {
   min-height: 30px;
   padding-inline: 9px;
+}
+
+.perception-chip-actions .perception-chip-remove {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
 }
 
 .scan-progress-panel {

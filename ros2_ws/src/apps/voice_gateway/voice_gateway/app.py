@@ -101,6 +101,14 @@ class ScanReviewRequest(BaseModel):
     reason: str = ""
 
 
+class OperatorObjectRegistrationRequest(BaseModel):
+    object_class: str
+    label: str
+    color: Optional[str] = None
+    aliases: tuple[str, ...] = ()
+    presence_confirmed: bool = False
+
+
 class QueueCancelRequest(BaseModel):
     entry_id: int
 
@@ -3789,6 +3797,129 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "health": perception_health_store.snapshot(),
             "scan_gate": current_scan_gate("find_visual_target"),
             **monitor_payload,
+        }
+
+    @app.get("/api/perception/operator-objects")
+    async def perception_operator_objects() -> dict[str, object]:
+        object_profiles = app.state.assistant_graph.get("object_classes", {})
+        class_catalog = []
+        if isinstance(object_profiles, dict):
+            class_catalog = sorted(
+                (
+                    {
+                        "object_class": object_class,
+                        "label": str(profile.get("label") or object_class),
+                        "risk": str(profile.get("risk") or "unknown"),
+                    }
+                    for object_class, profile in object_profiles.items()
+                    if isinstance(profile, dict)
+                ),
+                key=lambda item: (item["label"].casefold(), item["object_class"]),
+            )
+        return {
+            **perception_inventory_store.operator_objects_snapshot(),
+            "class_catalog": class_catalog,
+            "boundary": {
+                "semantic_only": True,
+                "persistent": False,
+                "may_publish_ros": False,
+                "spatial_authority": False,
+                "motion_target_ready": False,
+            },
+        }
+
+    @app.post("/api/perception/operator-objects")
+    async def perception_register_operator_object(
+        request: OperatorObjectRegistrationRequest,
+    ) -> dict[str, object]:
+        if not request.presence_confirmed:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "operator_object_presence_not_confirmed",
+                    "reason": (
+                        "El operador debe confirmar que el objeto esta presente. "
+                        "La declaracion seguira sin autoridad espacial."
+                    ),
+                },
+            )
+
+        object_class = request.object_class.strip().lower()
+        object_profiles = app.state.assistant_graph.get("object_classes", {})
+        profile = (
+            object_profiles.get(object_class)
+            if isinstance(object_profiles, dict)
+            else None
+        )
+        if not isinstance(profile, dict):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "operator_object_class_not_in_graph",
+                    "reason": (
+                        "La clase debe existir en el grafo HRI antes de poder "
+                        "declararse."
+                    ),
+                    "object_class": object_class,
+                },
+            )
+
+        try:
+            result = perception_inventory_store.register_operator_object(
+                object_class=object_class,
+                label=request.label,
+                color=request.color,
+                aliases=request.aliases,
+                affordances=tuple(profile.get("allowed_actions") or ()),
+                risk=str(profile.get("risk") or "unknown"),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        scan_review_store.invalidate(
+            "El operador modifico el inventario; debe revisarse de nuevo antes "
+            "de cualquier movimiento."
+        )
+        return {
+            **result,
+            "boundary": {
+                "semantic_only": True,
+                "persistent": False,
+                "may_publish_ros": False,
+                "spatial_authority": False,
+                "motion_target_ready": False,
+            },
+        }
+
+    @app.delete("/api/perception/operator-objects/{object_id}")
+    async def perception_remove_operator_object(object_id: str) -> dict[str, object]:
+        try:
+            result = perception_inventory_store.remove_operator_object(object_id)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "operator_object_not_found",
+                    "reason": "El objeto declarado no existe en esta sesion.",
+                    "object_id": object_id,
+                },
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        scan_review_store.invalidate(
+            "El operador modifico el inventario; debe revisarse de nuevo antes "
+            "de cualquier movimiento."
+        )
+        return {
+            **result,
+            "boundary": {
+                "semantic_only": True,
+                "persistent": False,
+                "may_publish_ros": False,
+                "spatial_authority": False,
+                "motion_target_ready": False,
+            },
         }
 
     @app.post("/api/perception/scan-review")

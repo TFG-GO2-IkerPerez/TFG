@@ -148,6 +148,14 @@ const perceptionInventoryOutput = document.getElementById("perception-inventory-
 const perceptionReadinessStatus = document.getElementById("perception-readiness-status");
 const perceptionReadinessUpdated = document.getElementById("perception-readiness-updated");
 const perceptionEvidenceGrid = document.getElementById("perception-evidence-grid");
+const operatorObjectForm = document.getElementById("operator-object-form");
+const operatorObjectClass = document.getElementById("operator-object-class");
+const operatorObjectLabel = document.getElementById("operator-object-label");
+const operatorObjectColor = document.getElementById("operator-object-color");
+const operatorObjectAliases = document.getElementById("operator-object-aliases");
+const operatorObjectPresence = document.getElementById("operator-object-presence");
+const operatorObjectAdd = document.getElementById("operator-object-add");
+const operatorObjectStatus = document.getElementById("operator-object-status");
 const realScanSummary = document.getElementById("real-scan-summary");
 const realScanReason = document.getElementById("real-scan-reason");
 const realScanOutput = document.getElementById("real-scan-output");
@@ -2756,6 +2764,99 @@ function renderRealScanReview(payload, runtimePayload = null) {
   }
 }
 
+function setOperatorObjectStatus(message, tone = "neutral") {
+  if (!operatorObjectStatus) {
+    return;
+  }
+  operatorObjectStatus.textContent = message;
+  operatorObjectStatus.dataset.tone = tone;
+}
+
+function renderOperatorObjectCatalog(payload) {
+  if (!operatorObjectClass || !operatorObjectAdd) {
+    return;
+  }
+  const catalog = Array.isArray(payload?.class_catalog) ? payload.class_catalog : [];
+  const previous = operatorObjectClass.value;
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Selecciona una clase";
+  const options = catalog.map((item) => {
+    const option = document.createElement("option");
+    option.value = String(item.object_class || "");
+    option.textContent = String(item.label || item.object_class || "Clase");
+    option.title = formatToken(item.risk || "unknown");
+    return option;
+  }).filter((option) => option.value);
+  operatorObjectClass.replaceChildren(placeholder, ...options);
+  if (options.some((option) => option.value === previous)) {
+    operatorObjectClass.value = previous;
+  }
+  const count = Number(payload?.object_count || 0);
+  setOperatorObjectStatus(
+    count ? `${count} declarados · solo semantica` : "Solo semantica",
+    count ? "ok" : "neutral",
+  );
+  operatorObjectAdd.disabled = !currentState?.gateway?.available || options.length === 0;
+}
+
+async function registerOperatorObject(event) {
+  event.preventDefault();
+  if (!requireGatewayForHri() || !operatorObjectForm) {
+    return;
+  }
+  const aliases = String(operatorObjectAliases?.value || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  setOperatorObjectStatus("Registrando...", "neutral");
+  if (operatorObjectAdd) {
+    operatorObjectAdd.disabled = true;
+  }
+  try {
+    await gatewayJson("/api/perception/operator-objects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        object_class: operatorObjectClass?.value || "",
+        label: operatorObjectLabel?.value || "",
+        color: operatorObjectColor?.value || null,
+        aliases,
+        presence_confirmed: Boolean(operatorObjectPresence?.checked),
+      }),
+    });
+    if (operatorObjectLabel) operatorObjectLabel.value = "";
+    if (operatorObjectColor) operatorObjectColor.value = "";
+    if (operatorObjectAliases) operatorObjectAliases.value = "";
+    if (operatorObjectPresence) operatorObjectPresence.checked = false;
+    setOperatorObjectStatus("Objeto registrado · solo semantica", "ok");
+    await refreshPerceptionEnvironment();
+    await refreshActionGraph();
+  } catch (error) {
+    setOperatorObjectStatus(error.message, "warn");
+  } finally {
+    if (operatorObjectAdd) {
+      operatorObjectAdd.disabled = !currentState?.gateway?.available;
+    }
+  }
+}
+
+async function removeOperatorObject(objectId) {
+  if (!requireGatewayForHri()) {
+    return;
+  }
+  setOperatorObjectStatus("Retirando...", "neutral");
+  try {
+    await gatewayJson(`/api/perception/operator-objects/${encodeURIComponent(objectId)}`, {
+      method: "DELETE",
+    });
+    await refreshPerceptionEnvironment();
+    await refreshActionGraph();
+  } catch (error) {
+    setOperatorObjectStatus(error.message, "warn");
+  }
+}
+
 function renderPerceptionEnvironment(payload, perceptionPayload = null) {
   if (!perceptionSummary || !perceptionList) {
     return;
@@ -2763,23 +2864,32 @@ function renderPerceptionEnvironment(payload, perceptionPayload = null) {
   const perception = payload?.perception || {};
   const inventory = perceptionPayload?.inventory || {};
   const zones = Array.isArray(payload?.known_zones) ? payload.known_zones : [];
-  const detections = zones.filter((item) => item?.kind === "perceived_object");
-  if (!payload || !perception.available) {
+  const inventoryDetections = Array.isArray(inventory.detections)
+    ? inventory.detections
+    : [];
+  const detections = inventoryDetections.length
+    ? inventoryDetections
+    : zones.filter((item) => item?.kind === "perceived_object");
+  if (
+    !payload
+    || (!perception.available && !inventory.available && !inventory.semantic_available)
+  ) {
     perceptionSummary.textContent = "Sin inventario activo.";
     perceptionList.textContent = "Ejecuta reconocimiento 360 en lab_discovery.";
     return;
   }
-  const classes = perception.summary?.classes || {};
+  const summary = inventory.summary || perception.summary || {};
+  const classes = summary.classes || {};
   const classText = Object.entries(classes)
     .map(([name, count]) => `${count} ${formatToken(name)}`)
     .join(", ");
-  const motionReadyCount = Number.isFinite(Number(perception.summary?.motion_ready_count))
-    ? Number(perception.summary.motion_ready_count)
+  const motionReadyCount = Number.isFinite(Number(summary.motion_ready_count))
+    ? Number(summary.motion_ready_count)
     : detections.filter((item) => Boolean(item?.motion_target_ready)).length;
   const staleCount = detections.filter((item) => Boolean(item?.stale) || item?.observed_in_current_frame === false).length;
   const replacementCount = detections.filter((item) => Boolean(item?.requires_real_perception_replacement)).length;
   perceptionSummary.textContent = [
-    `${perception.detection_count || detections.length || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`,
+    `${inventory.detection_count || perception.detection_count || detections.length || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`,
     `${motionReadyCount} con movimiento validado.`,
     staleCount
       ? `${staleCount} obsoletos: repite el barrido 360 antes de mover.`
@@ -2901,6 +3011,17 @@ function renderPerceptionEnvironment(payload, perceptionPayload = null) {
       actions.appendChild(approachButton);
     }
 
+    if (item.source === "operator_declared") {
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "button ghost small perception-chip-remove";
+      removeButton.textContent = "×";
+      removeButton.title = `Retirar ${model.target} del inventario de esta sesion`;
+      removeButton.setAttribute("aria-label", removeButton.title);
+      removeButton.addEventListener("click", () => removeOperatorObject(item.object_id));
+      actions.appendChild(removeButton);
+    }
+
     chip.append(body, actions);
     perceptionList.appendChild(chip);
   });
@@ -2911,14 +3032,17 @@ async function refreshPerceptionEnvironment() {
     renderPerceptionReadiness(null);
     renderPerceptionEnvironment(null);
     renderRealScanReview(null);
+    renderOperatorObjectCatalog(null);
     return;
   }
   try {
-    const [environment, perception, runtime] = await Promise.all([
+    const [environment, perception, runtime, operatorObjects] = await Promise.all([
       gatewayJson("/api/environment"),
       gatewayJson("/api/perception/inventory"),
       gatewayJson("/api/runtime/action-state"),
+      gatewayJson("/api/perception/operator-objects"),
     ]);
+    renderOperatorObjectCatalog(operatorObjects);
     renderPerceptionReadiness(perception?.health, perception);
     renderPerceptionEnvironment(environment, perception);
     renderRuntimeAction(runtime?.state || {}, {
@@ -2926,6 +3050,7 @@ async function refreshPerceptionEnvironment() {
     });
     renderRealScanReview(perception, runtime);
   } catch {
+    setOperatorObjectStatus("Registro no disponible", "warn");
     renderPerceptionReadiness(null, currentState?.gateway?.body || {});
     if (perceptionSummary && perceptionList) {
       perceptionSummary.textContent = "No se pudo consultar percepcion.";
@@ -5314,6 +5439,7 @@ document.addEventListener("visibilitychange", () => {
     endPushToTalk({ discard: true });
   }
 });
+operatorObjectForm?.addEventListener("submit", registerOperatorObject);
 
 updateRecordLabel();
 refreshMicrophoneDevices();
