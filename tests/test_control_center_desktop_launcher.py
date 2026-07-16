@@ -51,3 +51,10 @@ def test_canonical_launcher_owns_the_single_runtime_and_stop_path() -> None:
     assert "control_center.app:create_app" in source
     assert 'kill -TERM -- "-$server_pid"' in source
     assert 'url="http://${url_host}:${port}/control"' in source
+
+
+def test_canonical_launcher_reports_browser_open_failures_truthfully() -> None:
+    source = CANONICAL_LAUNCHER.read_text(encoding="utf-8")
+
+    assert 'if ! xdg-open "$url" >/dev/null 2>&1; then' in source
+    assert "xdg-open no pudo abrir el navegador. Abre manualmente: $url" in source

@@ -341,7 +341,9 @@ open_url() {
     return 0
   fi
   if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$url" >/dev/null 2>&1 || true
+    if ! xdg-open "$url" >/dev/null 2>&1; then
+      echo "[WARN] xdg-open no pudo abrir el navegador. Abre manualmente: $url" >&2
+    fi
   else
     echo "[WARN] xdg-open no disponible. Abre manualmente: $url"
   fi
