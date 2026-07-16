@@ -611,11 +611,11 @@ def validate_regression(
         )
     repetitions = int(regression.get("repetitions", 0))
     if (
-        repetitions < 1
+        repetitions < 3
         or int(regression.get("cases", 0)) != len(case_ids) * repetitions
     ):
         raise OperationalActivationError(
-            "regression benchmark case count is incomplete"
+            "regression benchmark requires three complete repetitions"
         )
     if regression.get("configured_backend") != "local_model":
         raise OperationalActivationError("regression did not exercise the local model")

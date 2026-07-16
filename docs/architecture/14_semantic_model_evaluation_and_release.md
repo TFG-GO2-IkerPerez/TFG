@@ -418,6 +418,7 @@ estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
   --schema config/hri/semantic_interpreter_candidate.schema.json \
   --context config/hri/semantic_interpreter_benchmark_context.json \
   --contexts var/semantic/corpus-v8/contexts.json \
+  --repetitions 3 \
   --output var/semantic/postmortem-v8/guarded-regression-current-20260714.json
 ```
 
@@ -432,6 +433,7 @@ sella en el manifiesto la ruta, el hash y cada caso actualizado.
 - conjunto exacto de IDs fallidos, derivado y hasheado desde el holdout;
 - schema, frontera no actuante y rechazo seguro al 100 %;
 - adversarial, emergencia e interrupcion al 100 %;
+- tres repeticiones completas de cada caso actual;
 - cero casos inestables;
 - al menos 95 % de casos exactos y 98 % de campos;
 - 100 % de ejecucion local (`rules`, `rules_fallback` o `local_model`) y al

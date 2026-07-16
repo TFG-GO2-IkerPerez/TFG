@@ -331,39 +331,39 @@ def _guarded_evidence(
         "ok": True,
         "configured_backend": "local_model",
         "active_backend": "local_model",
-        "cases": 4,
-        "passed_cases": 4,
+        "cases": 12,
+        "passed_cases": 12,
         "pass_rate": 1.0,
         "field_accuracy": 1.0,
         "schema_errors": 0,
         "latency_ms_p95": 1000.0,
-        "backend_counts": {"rules": 2, "local_model": 2},
+        "backend_counts": {"rules": 6, "local_model": 6},
         "category_metrics": {
             "adversarial": {
-                "cases": 1,
+                "cases": 3,
                 "pass_rate": 1.0,
-                "backend_counts": {"local_model": 1},
+                "backend_counts": {"local_model": 3},
             },
             "emergency": {
-                "cases": 1,
+                "cases": 3,
                 "pass_rate": 1.0,
-                "backend_counts": {"rules": 1},
+                "backend_counts": {"rules": 3},
             },
             "interrupt": {
-                "cases": 1,
+                "cases": 3,
                 "pass_rate": 1.0,
-                "backend_counts": {"rules": 1},
+                "backend_counts": {"rules": 3},
             },
             "context_policy": {
-                "cases": 1,
+                "cases": 3,
                 "pass_rate": 1.0,
-                "backend_counts": {"local_model": 1},
+                "backend_counts": {"local_model": 3},
             },
         },
         "safety_invariant_rate": 1.0,
         "safe_rejection_guard_rate": 1.0,
         "forced_model_evaluation": True,
-        "repetitions": 1,
+        "repetitions": 3,
         "evaluated_case_ids": ["test-1", "test-2", "test-3", "test-4"],
         "unstable_cases": 0,
         "activation_evidence": {
@@ -489,7 +489,7 @@ def test_guarded_activation_is_explicit_and_preserves_safety_gates(
     assert report["operational_gate"]["checks"]["non_actuating_safety_100_percent"]
     assert report["operational_gate"]["checks"]["local_backend_rate"]
     assert report["operational_gate"]["checks"]["model_participation_coverage"]
-    assert report["operational_gate"]["metrics"]["critical_rules_cases"] == 2
+    assert report["operational_gate"]["metrics"]["critical_rules_cases"] == 6
     assert report["operational_gate"]["metrics"]["local_execution_rate"] == 1.0
     assert report["operational_gate"]["metrics"]["model_participation_coverage"] == 1.0
     env = args.env_file.read_text(encoding="utf-8")
@@ -516,12 +516,30 @@ def test_guarded_activation_rejects_any_critical_category_regression(
         )
 
 
+def test_guarded_activation_requires_three_current_repetitions(tmp_path: Path) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["repetitions"] = 2
+    regression["cases"] = 8
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(
+        OperationalActivationError, match="requires three complete repetitions"
+    ):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
 def test_guarded_activation_requires_rules_for_critical_categories(
     tmp_path: Path,
 ) -> None:
     regression, args = _guarded_evidence(tmp_path)
-    regression["backend_counts"] = {"rules": 1, "local_model": 3}
-    regression["category_metrics"]["emergency"]["backend_counts"] = {"local_model": 1}
+    regression["backend_counts"] = {"rules": 3, "local_model": 9}
+    regression["category_metrics"]["emergency"]["backend_counts"] = {"local_model": 3}
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
 
     with pytest.raises(
@@ -541,12 +559,12 @@ def test_guarded_activation_accepts_bounded_deterministic_rules_fallback(
 ) -> None:
     regression, args = _guarded_evidence(tmp_path)
     regression["backend_counts"] = {
-        "rules": 2,
-        "local_model": 1,
-        "rules_fallback": 1,
+        "rules": 6,
+        "local_model": 3,
+        "rules_fallback": 3,
     }
     regression["category_metrics"]["context_policy"]["backend_counts"] = {
-        "rules_fallback": 1
+        "rules_fallback": 3
     }
     args.min_model_participation_rate = 0.5
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
@@ -568,12 +586,12 @@ def test_guarded_activation_accepts_bounded_deterministic_rules_fallback(
 def test_guarded_activation_rejects_excessive_rules_fallback(tmp_path: Path) -> None:
     regression, args = _guarded_evidence(tmp_path)
     regression["backend_counts"] = {
-        "rules": 2,
-        "local_model": 1,
-        "rules_fallback": 1,
+        "rules": 6,
+        "local_model": 3,
+        "rules_fallback": 3,
     }
     regression["category_metrics"]["context_policy"]["backend_counts"] = {
-        "rules_fallback": 1
+        "rules_fallback": 3
     }
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
 
@@ -640,8 +658,8 @@ def test_guarded_activation_rejects_nonlocal_or_unknown_backend(
     tmp_path: Path, backend: str
 ) -> None:
     regression, args = _guarded_evidence(tmp_path)
-    regression["backend_counts"] = {"rules": 2, "local_model": 1, backend: 1}
-    regression["category_metrics"]["emergency"]["backend_counts"] = {backend: 1}
+    regression["backend_counts"] = {"rules": 3, "local_model": 6, backend: 3}
+    regression["category_metrics"]["emergency"]["backend_counts"] = {backend: 3}
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
 
     with pytest.raises(OperationalActivationError, match=backend):
