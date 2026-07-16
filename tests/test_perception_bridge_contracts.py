@@ -6,6 +6,7 @@ Offline: no ROS, no Ultralytics, no red.
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 from perception_bridge.contracts import (
@@ -33,14 +34,35 @@ def test_bounding_box_geometry_and_validation() -> None:
     assert box.center == (60, 120)
     with pytest.raises(ValueError):
         BoundingBox2D(100, 0, 10, 50)
+    with pytest.raises(ValueError):
+        BoundingBox2D(math.nan, 0, 10, 50)
 
 
 def test_detection_clamps_confidence_and_requires_class() -> None:
     assert clamp_confidence(2.0) == 1.0 and clamp_confidence(-1.0) == 0.0
+    assert clamp_confidence(math.nan) == 0.0
+    assert clamp_confidence(math.inf) == 0.0
     det = Detection2D("ball", 1.5, BoundingBox2D(0, 0, 10, 10))
     assert det.confidence == 1.0
     with pytest.raises(ValueError):
         Detection2D("", 0.5, BoundingBox2D(0, 0, 1, 1))
+
+
+def test_localized_observation_rejects_non_finite_spatial_evidence() -> None:
+    detection = Detection2D("ball", 0.9, BoundingBox2D(0, 0, 10, 10))
+    with pytest.raises(ValueError, match="geometria finita"):
+        LocalizedObservation(detection, math.nan, 0.0, 1.0, 0.0, "map", "lidar_fusion")
+    with pytest.raises(ValueError, match="approach_goal"):
+        LocalizedObservation(
+            detection,
+            1.0,
+            0.0,
+            1.0,
+            0.0,
+            "map",
+            "lidar_fusion",
+            approach_goal={"x_m": 0.5, "y_m": 0.0},
+        )
 
 
 def test_perceived_object_2d_never_exposes_coordinates() -> None:

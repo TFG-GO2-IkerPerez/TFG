@@ -255,6 +255,36 @@ def test_scan_inputs_from_untrusted_localized_payload_blocks_hardware() -> None:
     assert gate_action("approach_marker", inputs).allowed is False
 
 
+def test_scan_inputs_recompute_stale_motion_readiness_from_detections() -> None:
+    payload = {
+        "available": True,
+        "detections": [
+            {
+                "object_id": "ball_orange_1",
+                "localized": True,
+                "validated": True,
+                "motion_target_ready": True,
+                "observed_in_current_frame": False,
+                "stale": True,
+            }
+        ],
+        # A producer summary must not override per-object freshness evidence.
+        "summary": {
+            "localized_count": 1,
+            "validated_count": 1,
+            "motion_ready_count": 1,
+        },
+    }
+
+    inputs = scan_inputs_from_inventory(
+        payload, inventory_age_s=1.0, require_localized=True
+    )
+
+    assert inputs.localized_count == 1
+    assert inputs.validated_count == 0
+    assert is_scan_ready(inputs) is False
+
+
 def test_scan_inputs_without_age_is_not_ready() -> None:
     payload = build_2d_inventory(
         [Detection2D("ball", 0.9, BoundingBox2D(0, 0, 10, 10), color="orange")],

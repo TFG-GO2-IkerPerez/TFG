@@ -151,6 +151,11 @@ def test_retained_track_serializes_its_own_capture_age_and_stale_state() -> None
     assert tracked["last_seen_age_s"] == 5.0
     assert tracked["observed_in_current_frame"] is False
     assert tracked["stale"] is True
+    assert tracked["validated"] is False
+    assert tracked["motion_target_ready"] is False
+    assert tracked["spatial_validation"]["status"] == "stale"
+    assert payload["summary"]["validated_count"] == 0
+    assert payload["summary"]["motion_ready_count"] == 0
 
     current_2d = detections["bottle_green_2d_1"]
     assert current_2d["captured_at"] == "2026-07-13T10:00:05+00:00"

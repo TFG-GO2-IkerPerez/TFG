@@ -221,6 +221,33 @@ def _motion_ready_count_from_summary(summary: object) -> int:
     return _int_from_summary(summary, "validated_count")
 
 
+def _current_motion_ready_count(detections: object, summary: object) -> int:
+    """Count current motion targets from item evidence, never a stale summary."""
+
+    if not isinstance(detections, list):
+        return _motion_ready_count_from_summary(summary)
+    return sum(
+        1
+        for detection in detections
+        if isinstance(detection, dict)
+        and not bool(detection.get("stale", False))
+        and detection.get("observed_in_current_frame") is not False
+        and bool(
+            detection.get("motion_target_ready", detection.get("validated", False))
+        )
+    )
+
+
+def _localized_count_from_detections(detections: object, summary: object) -> int:
+    if not isinstance(detections, list):
+        return _int_from_summary(summary, "localized_count")
+    return sum(
+        1
+        for detection in detections
+        if isinstance(detection, dict) and bool(detection.get("localized", False))
+    )
+
+
 def scan_inputs_from_inventory(
     inventory: dict[str, object] | None,
     *,
@@ -251,8 +278,8 @@ def scan_inputs_from_inventory(
         scan_in_progress=scan_in_progress,
         inventory_available=bool(data.get("available")),
         detection_count=detection_count,
-        localized_count=_int_from_summary(summary, "localized_count"),
-        validated_count=_motion_ready_count_from_summary(summary),
+        localized_count=_localized_count_from_detections(detections, summary),
+        validated_count=_current_motion_ready_count(detections, summary),
         inventory_age_s=inventory_age_s,
         max_inventory_age_s=max_inventory_age_s,
         must_rescan=must_rescan,

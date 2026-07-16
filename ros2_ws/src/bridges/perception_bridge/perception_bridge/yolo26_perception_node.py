@@ -119,6 +119,32 @@ def inventory_payload_with_freshness(
                     "stale": False,
                 }
         detection.update(freshness)
+        stale = bool(detection.get("stale", False)) or (
+            detection.get("observed_in_current_frame") is False
+        )
+        if stale:
+            # A retained track remains useful for reporting, but its prior spatial
+            # evidence cannot authorize a new movement decision.
+            detection["validated"] = False
+        motion_target_ready = bool(detection.get("motion_target_ready")) and not stale
+        detection["motion_target_ready"] = motion_target_ready
+        spatial_validation = detection.get("spatial_validation")
+        if isinstance(spatial_validation, dict):
+            spatial_validation["motion_target_ready"] = motion_target_ready
+            if stale:
+                spatial_validation["status"] = "stale"
+                spatial_validation["reason"] = (
+                    "objeto no observado en el frame actual; requiere nuevo barrido"
+                )
+
+    summary = payload.get("summary")
+    if isinstance(summary, dict):
+        summary["validated_count"] = sum(
+            1 for detection in detections if bool(detection.get("validated"))
+        )
+        summary["motion_ready_count"] = sum(
+            1 for detection in detections if bool(detection.get("motion_target_ready"))
+        )
     return payload
 
 
@@ -546,17 +572,21 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             return None
         camera_translation, camera_rotation = _transform_values(camera_tf)
         base_translation, base_rotation = _transform_values(base_tf)
-        object_x, object_y, _object_z = rotate_and_translate_point(
-            point_camera, camera_translation, camera_rotation
-        )
-        return self._build_localized_observation(
-            detection,
-            object_x=object_x,
-            object_y=object_y,
-            base_translation=base_translation,
-            base_rotation=base_rotation,
-            source="yolo26_depth_camera_info_tf",
-        )
+        try:
+            object_x, object_y, _object_z = rotate_and_translate_point(
+                point_camera, camera_translation, camera_rotation
+            )
+            return self._build_localized_observation(
+                detection,
+                object_x=object_x,
+                object_y=object_y,
+                base_translation=base_translation,
+                base_rotation=base_rotation,
+                source="yolo26_depth_camera_info_tf",
+            )
+        except ValueError:
+            self.tf_valid = False
+            return None
 
     def _localize_lidar(
         self, detection: Any, image_stamp_s: float | None
@@ -604,17 +634,21 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             association.distance_m * math.sin(association.bearing_rad),
             0.0,
         )
-        object_x, object_y, _object_z = rotate_and_translate_point(
-            point_scan, scan_translation, scan_rotation
-        )
-        return self._build_localized_observation(
-            detection,
-            object_x=object_x,
-            object_y=object_y,
-            base_translation=base_translation,
-            base_rotation=base_rotation,
-            source="yolo26_lidar_fusion",
-        )
+        try:
+            object_x, object_y, _object_z = rotate_and_translate_point(
+                point_scan, scan_translation, scan_rotation
+            )
+            return self._build_localized_observation(
+                detection,
+                object_x=object_x,
+                object_y=object_y,
+                base_translation=base_translation,
+                base_rotation=base_rotation,
+                source="yolo26_lidar_fusion",
+            )
+        except ValueError:
+            self.tf_valid = False
+            return None
 
     def _localize(
         self,
