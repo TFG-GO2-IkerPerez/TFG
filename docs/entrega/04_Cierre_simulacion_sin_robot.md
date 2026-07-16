@@ -18,33 +18,29 @@ No se declara cerrado el Go2 real. El robot fisico queda para un goal futuro
 con acceso al laboratorio, supervisor, zona medida, parada fisica y adaptador
 Unitree homologado.
 
-## Evidencia ejecutada
+## Evidencia vigente
 
-Validacion offline agregada:
+El cierre no depende de nombres de directorio historicos. La evidencia canonica
+de simulacion es `var/simulation_release/latest.json`; solo es valida cuando su
+schema es `tfg.simulation-release.v2`, el estado es `PASS`, esta completa, exige
+evidencia grafica, coincide con el `HEAD` actual y sigue dentro de su ventana de
+frescura.
+
+Tras completar el release final de simulacion se ejecuta el gate no actuante:
 
 ```text
-./scripts/validate_hri_offline_release.sh
-PASS: /home/tfgold/TFG/TFG/var/hri_offline_release/20260531-130114
+./scripts/validate_pre_lab_release_gate.sh
 ```
 
-Validacion de simulacion sin robot:
+Su resultado canonico es `var/pre_lab_release/latest.json`. Combina la evidencia
+final de simulacion con rehearsal Go2 seguro, static readiness en modo audit-only
+y el paquete documental. No configura red, no ejecuta probe real, no publica
+movimiento y mantiene `physical_motion_allowed=false`.
 
-```text
-./scripts/run_voice_nav2_demo.sh --backend mock --headless --no-browser
-PASS: /home/tfgold/TFG/TFG/var/voice_nav2_demo/20260531-130331
-
-./scripts/smoke_tfg_semantic_world.sh
-PASS: mundo con 8 estaciones, 7 obstaculos y perimetro fisico
-
-./scripts/smoke_voice_nav2_action_catalog.sh
-PASS: 23 acciones auditadas aceptadas y publicadas en ROS
-
-./scripts/smoke_voice_nav2_contract.sh
-PASS: movimiento Nav2, camaras mock y brazo mock sustituible
-
-./scripts/smoke_voice_nav2_stress.sh
-PASS: /home/tfgold/TFG/TFG/var/rosbags/20260531-130742-stress
-```
+La ausencia de robot, supervisor o parada fisica validada antes del laboratorio
+no se rellena con evidencia sintetica ni bloquea este cierre de simulacion. Esos
+gates se registran como `DEFERRED_TO_SUPERVISED_LAB` y deben superarse en una
+sesion posterior antes de cualquier autorizacion fisica.
 
 ## Que se puede demostrar sin robot
 
