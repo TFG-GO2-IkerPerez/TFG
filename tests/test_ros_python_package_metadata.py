@@ -105,6 +105,7 @@ def test_voice_gateway_keeps_uvicorn_launcher_without_a_fake_console_entry_point
 def test_ros_entrypoints_use_hardened_node_wrappers() -> None:
     assert _literal_setup_value("go2_bridge", "entry_points") == {
         "console_scripts": [
+            "go2_action_state_adapter = go2_bridge.action_state_adapter_node:main",
             "go2_command_bridge = go2_bridge.command_bridge_node:main",
             "go2_telemetry_adapter = go2_bridge.telemetry_adapter_node:main",
         ]
@@ -121,7 +122,10 @@ def test_install_metadata_carries_launch_and_static_assets() -> None:
     bridge_data_files = ast.literal_eval(bridge_keywords["data_files"])
     assert (
         "share/go2_bridge/launch",
-        ["launch/go2_telemetry_adapter.launch.py"],
+        [
+            "launch/go2_action_state_adapter.launch.py",
+            "launch/go2_telemetry_adapter.launch.py",
+        ],
     ) in bridge_data_files
 
     voice_keywords = _setup_keywords("voice_gateway")

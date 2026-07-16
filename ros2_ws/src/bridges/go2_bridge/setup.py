@@ -11,13 +11,17 @@ setup(
         ("share/go2_bridge/config", ["config/go2_bridge.yaml"]),
         (
             "share/go2_bridge/launch",
-            ["launch/go2_telemetry_adapter.launch.py"],
+            [
+                "launch/go2_action_state_adapter.launch.py",
+                "launch/go2_telemetry_adapter.launch.py",
+            ],
         ),
     ],
     install_requires=[],
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
+            "go2_action_state_adapter = go2_bridge.action_state_adapter_node:main",
             "go2_command_bridge = go2_bridge.command_bridge_node:main",
             "go2_telemetry_adapter = go2_bridge.telemetry_adapter_node:main",
         ]
