@@ -20,11 +20,11 @@ final de laboratorio.
 - El adaptador gestionado de `action_state` firmado y los contratos scan-first
   se comprueban ahora dentro de la static readiness Go2. Es un control local
   no actuante, no una atestacion de telemetria ni una prueba del robot.
-- El modelo local v8 permanece en `guarded_operational`: reglas primero,
-  proponente local no actuante y Gemini solo como recuperacion opcional. Para
-  activar evidencia en el `HEAD` exacto se necesita nueva evidencia generada
-  en arbol limpio y tres repeticiones completas; el holdout anterior sigue
-  consumido y no sirve para esa reevaluacion.
+- El modelo local v8 esta activado en `guarded_operational`: reglas primero,
+  proponente local no actuante y Gemini solo como recuperacion opcional. La
+  medicion de cierre ejecuta 83 casos tres veces: 240/249 exactos, 99,16 % de
+  campos, schema y seguridad al 100 %, cero inestables y p95 de 1,15 s. El
+  loader solo acepta la evidencia ligada al `HEAD` limpio vigente.
 - YOLO26 local esta preparado para precarga y observacion. Faltan dataset
   fisico etiquetado, calibracion medida y evidencia de sensores antes de usar
   percepcion fuera de lectura 2D read-only.
@@ -41,7 +41,7 @@ final de laboratorio.
 | HRI offline y simulacion ROS | Disponible para pruebas sin robot | Resultado final solo desde `action_state=completed` |
 | Scan-first medido | Implementado en runtime/UI | Requiere evidencia actual; no habilita movimiento |
 | `action_state` firmado gestionado | Contrato local comprobable | No es telemetria fisica ni completitud del Go2 |
-| SemanticInterpreter v8 | `guarded_operational`, no actuante | Activacion exact-HEAD pendiente de evidencia nueva 3x |
+| SemanticInterpreter v8 | `guarded_operational`, no actuante y medido 3x | Reglas y Safety conservan autoridad; Gemini requiere opt-in |
 | ASR/TTS local | Preparados | Confirmar recursos del host; no descargar en runtime |
 | YOLO26 local | Preparado para observacion/preload | Dataset, calibracion y validacion fisica pendientes |
 | Camara 2D Go2 | Read-only | Sin `CameraInfo`, TF y sincronizacion no hay objetivo 3D |
@@ -51,10 +51,10 @@ final de laboratorio.
 
 ## Evidencia y limites
 
-- `var/semantic/postmortem-v8/guarded-regression-current-20260714.json`:
-  regresion anterior de 81/83, `schema_errors=0`, seguridad 83/83, rechazo
-  seguro 3/3 y 0 inestables. Es evidencia consumida de guarded, no evidencia
-  nueva del `HEAD` actual.
+- `var/semantic/postmortem-v8/guarded-regression-exact-head-final.json`:
+  regresion de cierre 3x con 240/249, `schema_errors=0`, seguridad y rechazo
+  seguro al 100 % y 0 inestables. Los nueve desacuerdos son tres casos de
+  contacto repetidos y permanecen bloqueados por affordances.
 - `var/semantic/model_promotion.json`: activacion
   `guarded_operational`; no es promocion estricta.
 - `scripts/validate_simulation_release.sh`: exige evidencia grafica general y

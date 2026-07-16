@@ -419,7 +419,7 @@ estricta pero conserva utilidad y seguridad se usa una via separada y explicita:
   --context config/hri/semantic_interpreter_benchmark_context.json \
   --contexts var/semantic/corpus-v8/contexts.json \
   --repetitions 3 \
-  --output var/semantic/postmortem-v8/guarded-regression-current-20260714.json
+  --output var/semantic/postmortem-v8/guarded-regression-exact-head-final.json
 ```
 
 El archivo de overrides solo actualiza la regresion ya consumida para reflejar
@@ -441,6 +441,8 @@ sella en el manifiesto la ruta, el hash y cada caso actualizado.
 - p95 menor o igual que 4 s;
 - mismo GGUF, ID Ollama, corpus y linaje de entrenamiento;
 - hashes actuales de dataset, schema, contextos, registro y herramienta de benchmark;
+- snapshot de esos cinco inputs antes de parsearlos y comprobacion posterior a
+  las inferencias, de modo que cualquier cambio concurrente invalida la prueba;
 - el nombre exacto del modelo, su ID de Ollama y SHA-256 de GGUF;
 - registro `model_promotion.json` integro y commit actual limpio, registrado y
   descendiente tanto de la medicion como de la activacion anterior;
@@ -459,7 +461,7 @@ modifica ese dataset congelado.
   --registration-report var/semantic/campaigns/hri-qwen3-1.7b-v8/profiles/final/registration.json \
   --corpus-manifest var/semantic/corpus-v8/manifest.json \
   --regression-manifest var/semantic/postmortem-v8/failure-regression.manifest.json \
-  --regression-report var/semantic/postmortem-v8/guarded-regression-current-20260714.json \
+  --regression-report var/semantic/postmortem-v8/guarded-regression-exact-head-final.json \
   --promotion-record var/semantic/model_promotion.json \
   --report var/semantic/model_promotion.json \
   --model-name tfg-semantic-hri-qwen3-1.7b-v8-final \
@@ -471,3 +473,8 @@ El informe indica `strict_promotion_passed=false` y
 los hashes del holdout, manifiesto, dataset de regresion, informe, entrenamiento,
 registro y corpus antes de cargar `local_model.env`. Una alteracion deja el
 backend en reglas; nunca habilita una ruta directa a ROS.
+
+El digest canonico y los hashes detectan corrupcion accidental o cambios entre
+medicion, activacion y arranque. No se presentan como firma frente a un usuario
+local malicioso con permiso para reescribir simultaneamente todos los
+artefactos ignorados; ese escenario requiere una raiz de confianza externa.

@@ -22,13 +22,12 @@ o de simulacion en aprobacion de robot real.
   explicitamente y el runtime no descarga modelos. Piper es el TTS local por
   defecto. Su disponibilidad se confirma en el host antes de la sesion.
 - `SemanticInterpreter` usa reglas primero. El candidato local v8 de Qwen3
-  1.7B permanece en `guarded_operational` como proponente, nunca como ejecutor.
-  La regresion guarded anterior informa 81/83, schema y seguridad al 100 % y
-  0 inestables; no es promocion estricta. Para activar evidencia del `HEAD`
-  exacto hace falta un arbol limpio y nueva evidencia completa en tres
-  repeticiones. El holdout anterior esta consumido y no se reutiliza para ello.
-  Gemini es recuperacion opcional y solo lee `GEMINI_API_KEY` de `.env` local
-  ignorado por Git.
+  1.7B esta activado en `guarded_operational` como proponente, nunca como
+  ejecutor. La regresion de cierre evalua 83 casos tres veces: 240/249 exactos,
+  99,16 % de campos, schema y seguridad al 100 %, 0 inestables y p95 de
+  1,15 s. No es promocion estricta y el loader exige evidencia del `HEAD`
+  limpio. Gemini es recuperacion opcional y solo lee `GEMINI_API_KEY` de
+  `.env` local ignorado por Git.
 - El modelo ve una instantanea `tfg.hri.semantic-context.v1` acotada: modo,
   perfil, fase `action_state`, gate scan-first, acciones cerradas y hasta 12
   objetos validados. Excluye coordenadas, distancia, poses, goals, imagenes,
