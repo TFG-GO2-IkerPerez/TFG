@@ -46,6 +46,7 @@ GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
 GUARDED_ACTIVATION_PREFLIGHT_SCHEMA = (
     "tfg.semantic-interpreter.guarded-activation-preflight.v1"
 )
+CANONICAL_PAYLOAD_DIGEST_ALGORITHM = "sha256-canonical-json-v1"
 GUARDED_EXECUTION_BOUNDARY = {
     "may_publish_ros": False,
     "may_call_task_manager": False,
@@ -66,6 +67,13 @@ DEFAULT_CONTEXTS_PATH = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_model_contexts.json"
 )
 DEFAULT_GRAPH_PATH = REPO_ROOT / "config" / "hri" / "proactive_assistant_graph.json"
+GUARDED_INPUT_LABELS = {
+    "dataset": "dataset",
+    "schema": "schema",
+    "context": "context",
+    "contexts": "contexts",
+    "benchmark_tool": "benchmark tool",
+}
 
 DEFAULT_CASES: tuple[dict[str, Any], ...] = (
     {
@@ -152,6 +160,7 @@ class GuardedActivationPreflight:
     installed_records: dict[str, str]
     endpoint: str
     keep_alive: str
+    inputs: dict[str, dict[str, str]]
 
 
 def _sha256(path: Path) -> str:
@@ -167,6 +176,74 @@ def _artifact(path: Path, label: str) -> dict[str, str]:
     if not resolved.is_file():
         raise BenchmarkInputError(f"{label} file not found: {resolved}")
     return {"path": str(resolved), "sha256": _sha256(resolved)}
+
+
+def canonical_benchmark_payload_sha256(payload: dict[str, Any]) -> str:
+    """Digest the measured report without treating it as externally signed."""
+    measured_payload = {
+        key: value for key, value in payload.items() if key != "activation_evidence"
+    }
+    try:
+        canonical = json.dumps(
+            measured_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise BenchmarkInputError(
+            "benchmark payload cannot be encoded as canonical JSON"
+        ) from exc
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _guarded_input_snapshot(
+    *,
+    dataset: Path,
+    schema: Path,
+    context: Path,
+    contexts: Path,
+) -> dict[str, dict[str, str]]:
+    paths = {
+        "dataset": dataset,
+        "schema": schema,
+        "context": context,
+        "contexts": contexts,
+        "benchmark_tool": Path(__file__),
+    }
+    return {
+        key: _artifact(paths[key], label) for key, label in GUARDED_INPUT_LABELS.items()
+    }
+
+
+def _validate_guarded_input_snapshot(
+    snapshot: dict[str, dict[str, str]],
+    *,
+    expected_paths: dict[str, Path] | None = None,
+) -> dict[str, dict[str, str]]:
+    if set(snapshot) != set(GUARDED_INPUT_LABELS):
+        raise BenchmarkInputError("guarded input snapshot is incomplete")
+    for key, label in GUARDED_INPUT_LABELS.items():
+        record = snapshot.get(key)
+        if not isinstance(record, dict):
+            raise BenchmarkInputError(f"guarded {label} snapshot is invalid")
+        recorded_path = Path(str(record.get("path") or "")).expanduser().resolve()
+        if expected_paths is not None:
+            expected_path = expected_paths[key].expanduser().resolve()
+            if recorded_path != expected_path:
+                raise BenchmarkInputError(
+                    f"guarded {label} path changed after preflight"
+                )
+        try:
+            current = _artifact(recorded_path, label)
+        except BenchmarkInputError as exc:
+            raise BenchmarkInputError(
+                f"guarded {label} changed after preflight"
+            ) from exc
+        if current != record:
+            raise BenchmarkInputError(f"guarded {label} changed after preflight")
+    return copy.deepcopy(snapshot)
 
 
 def _load_object(path: Path, label: str) -> dict[str, Any]:
@@ -354,6 +431,12 @@ def guarded_activation_preflight(
         registration_report=args.registration_report,
         installed_records=installed_records,
     )
+    inputs = _guarded_input_snapshot(
+        dataset=args.dataset,
+        schema=args.schema,
+        context=args.context,
+        contexts=args.contexts,
+    )
     return GuardedActivationPreflight(
         registration_path=registration_path,
         registration=registration,
@@ -361,6 +444,7 @@ def guarded_activation_preflight(
         installed_records=dict(installed_records),
         endpoint=endpoint,
         keep_alive=keep_alive,
+        inputs=inputs,
     )
 
 
@@ -375,6 +459,8 @@ def build_guarded_activation_evidence(
     provider: dict[str, Any],
     git: dict[str, Any],
     installed_records: dict[str, str],
+    measured_payload: dict[str, Any],
+    input_snapshot: dict[str, dict[str, str]] | None = None,
     now: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     """Bind a local-only benchmark to the exact candidate and clean source."""
@@ -397,7 +483,7 @@ def build_guarded_activation_evidence(
         registration,
         registered_ollama_name,
         ollama_model_id,
-        _endpoint,
+        endpoint,
         _keep_alive,
     ) = _validated_registered_model(
         model_name=model_name,
@@ -405,6 +491,26 @@ def build_guarded_activation_evidence(
         installed_records=installed_records,
     )
     model_sha256 = str(registration["model_sha256"])
+    expected_input_paths = {
+        "dataset": dataset,
+        "schema": schema,
+        "context": context,
+        "contexts": contexts,
+        "benchmark_tool": Path(__file__),
+    }
+    inputs = (
+        _guarded_input_snapshot(
+            dataset=dataset,
+            schema=schema,
+            context=context,
+            contexts=contexts,
+        )
+        if input_snapshot is None
+        else _validate_guarded_input_snapshot(
+            input_snapshot,
+            expected_paths=expected_input_paths,
+        )
+    )
 
     timestamp = (now or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc)
     return {
@@ -415,14 +521,11 @@ def build_guarded_activation_evidence(
         "ollama_model_name": registered_ollama_name,
         "ollama_model_id": ollama_model_id,
         "model_sha256": model_sha256,
+        "endpoint": endpoint,
         "registration_report": _artifact(registration_path, "registration report"),
-        "inputs": {
-            "dataset": _artifact(dataset, "dataset"),
-            "schema": _artifact(schema, "schema"),
-            "context": _artifact(context, "context"),
-            "contexts": _artifact(contexts, "contexts"),
-            "benchmark_tool": _artifact(Path(__file__), "benchmark tool"),
-        },
+        "inputs": inputs,
+        "measured_payload_digest_algorithm": CANONICAL_PAYLOAD_DIGEST_ALGORITHM,
+        "measured_payload_sha256": canonical_benchmark_payload_sha256(measured_payload),
         "execution_boundary": GUARDED_EXECUTION_BOUNDARY,
     }
 
@@ -1333,6 +1436,7 @@ def main(
                             "case_count": len(cases),
                             "repetitions": args.repetitions,
                             "source_git": guarded_preflight.git,
+                            "inputs": guarded_preflight.inputs,
                             "execution_boundary": GUARDED_EXECUTION_BOUNDARY,
                         },
                         ensure_ascii=False,
@@ -1371,6 +1475,16 @@ def main(
                 raise BenchmarkInputError(
                     "local Ollama artifacts changed while guarded benchmark was running"
                 )
+            guarded_inputs = _validate_guarded_input_snapshot(
+                guarded_preflight.inputs,
+                expected_paths={
+                    "dataset": args.dataset,
+                    "schema": args.schema,
+                    "context": args.context,
+                    "contexts": args.contexts,
+                    "benchmark_tool": Path(__file__),
+                },
+            )
             payload["activation_evidence"] = build_guarded_activation_evidence(
                 model_name=str(args.model_name),
                 registration_report=args.registration_report,
@@ -1381,6 +1495,8 @@ def main(
                 provider=interpreter.status(),
                 git=guarded_end_git,
                 installed_records=guarded_end_records,
+                measured_payload=payload,
+                input_snapshot=guarded_inputs,
             )
     except (BenchmarkInputError, OSError, RuntimeError, json.JSONDecodeError) as exc:
         print(_error_json(str(exc)), file=sys.stderr)

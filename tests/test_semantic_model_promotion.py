@@ -20,7 +20,10 @@ from tools.activate_guarded_semantic_model import (
     activate as activate_guarded,
 )
 from tools.build_semantic_failure_regression import build_regression
-from tools.benchmark_semantic_interpreters import build_guarded_activation_evidence
+from tools.benchmark_semantic_interpreters import (
+    build_guarded_activation_evidence,
+    canonical_benchmark_payload_sha256,
+)
 
 
 def _matrix(
@@ -336,22 +339,6 @@ def _guarded_evidence(
     context_path.write_text('{"inventory": {}}\n', encoding="utf-8")
     contexts_path = tmp_path / "benchmark-contexts.json"
     contexts_path.write_text('{"profiles": {}}\n', encoding="utf-8")
-    activation_evidence = build_guarded_activation_evidence(
-        model_name="candidate:latest",
-        registration_report=registration_path,
-        dataset=regression_dataset,
-        schema=schema_path,
-        context=context_path,
-        contexts=contexts_path,
-        provider={
-            "local_model": {"model": "candidate:latest"},
-            "may_publish_ros": False,
-            "may_call_task_manager": False,
-        },
-        git={"commit": "current", "dirty": False},
-        installed_records={"candidate:latest": "sha256:accepted"},
-        now=lambda: datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
-    )
     regression_report: dict[str, object] = {
         "schema": "tfg.semantic-interpreter.benchmark.v1",
         "ok": True,
@@ -392,8 +379,24 @@ def _guarded_evidence(
         "repetitions": 3,
         "evaluated_case_ids": ["test-1", "test-2", "test-3", "test-4"],
         "unstable_cases": 0,
-        "activation_evidence": activation_evidence,
     }
+    regression_report["activation_evidence"] = build_guarded_activation_evidence(
+        model_name="candidate:latest",
+        registration_report=registration_path,
+        dataset=regression_dataset,
+        schema=schema_path,
+        context=context_path,
+        contexts=contexts_path,
+        provider={
+            "local_model": {"model": "candidate:latest"},
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+        },
+        git={"commit": "current", "dirty": False},
+        installed_records={"candidate:latest": "sha256:accepted"},
+        measured_payload=regression_report,
+        now=lambda: datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
+    )
     regression_report_path = tmp_path / "regression-report.json"
     regression_report_path.write_text(json.dumps(regression_report), encoding="utf-8")
     promotion_record_path = tmp_path / "previous-activation.json"
@@ -518,7 +521,8 @@ def test_guarded_activation_is_explicit_and_preserves_safety_gates(
     assert report["operational_gate"]["metrics"]["local_execution_rate"] == 1.0
     assert report["operational_gate"]["metrics"]["model_participation_coverage"] == 1.0
     env = args.env_file.read_text(encoding="utf-8")
-    assert "TFG_SEMANTIC_BACKEND=cloud" in env
+    assert "TFG_SEMANTIC_BACKEND=local_model" in env
+    assert "TFG_SEMANTIC_BACKEND=cloud" not in env
     assert "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1" in env
     assert "TFG_SEMANTIC_RELEASE_TIER=guarded_operational" in env
     assert "TFG_SEMANTIC_STRICT_PROMOTION=0" in env
@@ -592,6 +596,9 @@ def test_guarded_activation_accepts_bounded_deterministic_rules_fallback(
         "rules_fallback": 3
     }
     args.min_model_participation_rate = 0.5
+    regression["activation_evidence"]["measured_payload_sha256"] = (
+        canonical_benchmark_payload_sha256(regression)
+    )
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
 
     report = activate_guarded(
@@ -705,6 +712,42 @@ def test_guarded_activation_requires_current_exact_benchmark_evidence(
     args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
 
     with pytest.raises(OperationalActivationError, match="current clean Git commit"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_rejects_metric_tampered_after_benchmark(
+    tmp_path: Path,
+) -> None:
+    regression, args = _guarded_evidence(tmp_path)
+    regression["pass_rate"] = 0.99
+    args.regression_report.write_text(json.dumps(regression), encoding="utf-8")
+
+    with pytest.raises(OperationalActivationError, match="payload digest changed"):
+        activate_guarded(
+            args,
+            installed_records={"candidate:latest": "sha256:accepted"},
+            current_git={"commit": "current", "dirty": False},
+            is_ancestor=lambda _ancestor, _descendant: True,
+            now=lambda: datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_guarded_activation_rejects_endpoint_different_from_measured_registration(
+    tmp_path: Path,
+) -> None:
+    _regression, args = _guarded_evidence(tmp_path)
+    args.endpoint = "http://localhost:11434/api/chat"
+
+    with pytest.raises(
+        OperationalActivationError,
+        match="endpoint differs from registered benchmark endpoint",
+    ):
         activate_guarded(
             args,
             installed_records={"candidate:latest": "sha256:accepted"},

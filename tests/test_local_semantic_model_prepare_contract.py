@@ -20,6 +20,33 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _isolated_clean_git_path(base: Path) -> str:
+    """Keep contract tests deterministic while the developer worktree is dirty."""
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+    ).stdout.strip()
+    bin_dir = base / "clean-git-bin"
+    bin_dir.mkdir(exist_ok=True)
+    git = bin_dir / "git"
+    git.write_text(
+        "#!/usr/bin/env bash\n"
+        'for arg in "$@"; do\n'
+        '  case "$arg" in\n'
+        f"    rev-parse) printf '%s\\n' '{commit}'; exit 0 ;;\n"
+        "    status) exit 0 ;;\n"
+        "  esac\n"
+        "done\n"
+        'exec /usr/bin/git "$@"\n',
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    return f"{bin_dir}:{os.environ.get('PATH', '')}"
+
+
 def _source_active_contract(
     env_file: Path, report: Path
 ) -> subprocess.CompletedProcess[str]:
@@ -29,6 +56,7 @@ def _source_active_contract(
             "REPO_ROOT": str(REPO),
             "TFG_PREPARED_SEMANTIC_ENV": str(env_file),
             "TFG_SEMANTIC_PROMOTION_REPORT": str(report),
+            "PATH": _isolated_clean_git_path(env_file.parent),
         }
     )
     return subprocess.run(
@@ -55,8 +83,13 @@ def _source_active_state(
     repo_root: Path = REPO,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
-    environment.pop("TFG_PREPARED_SEMANTIC_ENV", None)
-    environment.pop("TFG_SEMANTIC_PROMOTION_REPORT", None)
+    for name in (
+        "TFG_PREPARED_SEMANTIC_ENV",
+        "TFG_SEMANTIC_PROMOTION_REPORT",
+        "TFG_SEMANTIC_BACKEND",
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND",
+    ):
+        environment.pop(name, None)
     environment.update(
         {
             "REPO_ROOT": str(repo_root),
@@ -64,6 +97,10 @@ def _source_active_state(
             **(initial or {}),
         }
     )
+    if repo_root == REPO:
+        environment["PATH"] = _isolated_clean_git_path(
+            (env_file or report or repo_root).parent
+        )
     if env_file is not None:
         environment["TFG_PREPARED_SEMANTIC_ENV"] = str(env_file)
     if report is not None:
@@ -125,7 +162,10 @@ def _write_promoted_contract(tmp_path: Path) -> tuple[Path, Path, dict[str, obje
         "corpus_manifest",
     ):
         artifact = tmp_path / f"{field}.json"
-        artifact.write_text(json.dumps({"artifact": field}), encoding="utf-8")
+        artifact_payload = {"artifact": field}
+        if field == "registration_report":
+            artifact_payload["endpoint"] = report["endpoint"]
+        artifact.write_text(json.dumps(artifact_payload), encoding="utf-8")
         report[field] = str(artifact)
         report[f"{field}_sha256"] = _sha256(artifact)
     report_path = tmp_path / "model_promotion.json"
@@ -138,7 +178,11 @@ def _write_guarded_contract(
 ) -> tuple[Path, Path, dict[str, object], dict[str, object]]:
     env_file, report_path, report = _write_promoted_contract(tmp_path)
     env_file.write_text(
-        env_file.read_text(encoding="utf-8")
+        env_file.read_text(encoding="utf-8").replace(
+            "TFG_SEMANTIC_BACKEND=cloud",
+            "TFG_SEMANTIC_BACKEND=local_model",
+            1,
+        )
         + "TFG_SEMANTIC_RELEASE_TIER=guarded_operational\n"
         + "TFG_SEMANTIC_STRICT_PROMOTION=0\n",
         encoding="utf-8",
@@ -181,11 +225,14 @@ def _write_guarded_contract(
         "model": report["model"],
         "ollama_model_id": "sha256:accepted",
         "model_sha256": "a" * 64,
+        "endpoint": report["endpoint"],
         "registration_report": {
             "path": report["registration_report"],
             "sha256": report["registration_report_sha256"],
         },
         "inputs": inputs,
+        "measured_payload_digest_algorithm": "sha256-canonical-json-v1",
+        "measured_payload_sha256": hashlib.sha256(b"{}").hexdigest(),
         "execution_boundary": boundary,
     }
     regression_report = tmp_path / "regression_report.json"
@@ -212,6 +259,10 @@ def _write_guarded_contract(
                 "generated_at": generated_at,
                 "source_git": activation_evidence["source_git"],
                 "inputs": inputs,
+                "endpoint": report["endpoint"],
+                "measured_payload_sha256": activation_evidence[
+                    "measured_payload_sha256"
+                ],
             },
         }
     )
@@ -384,6 +435,54 @@ def test_active_semantic_env_accepts_explicit_guarded_operational_tier(
     assert result.stderr == ""
 
 
+def test_guarded_contract_defaults_local_and_cloud_requires_explicit_opt_in(
+    tmp_path: Path,
+) -> None:
+    env_file, report_path, _, _ = _write_guarded_contract(tmp_path)
+
+    local = _source_active_state(env_file=env_file, report=report_path)
+    cloud = _source_active_state(
+        env_file=env_file,
+        report=report_path,
+        initial={"TFG_SEMANTIC_BACKEND": "cloud"},
+    )
+
+    assert local.stdout.startswith("local_model|local_model|")
+    assert cloud.stdout.startswith("cloud|cloud|")
+
+
+def test_active_semantic_env_rejects_dirty_worktree_before_contract_import(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=repo,
+        check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "TFG Test"], cwd=repo, check=True)
+    tracked = repo / "tracked.txt"
+    tracked.write_text("clean\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "fixture"], cwd=repo, check=True)
+    tracked.write_text("dirty\n", encoding="utf-8")
+    env_file = tmp_path / "candidate.env"
+    env_file.write_text("TFG_SEMANTIC_BACKEND=local_model\n", encoding="utf-8")
+    report = tmp_path / "candidate.json"
+    report.write_text("{}\n", encoding="utf-8")
+
+    result = _source_active_state(
+        env_file=env_file,
+        report=report,
+        repo_root=repo,
+    )
+
+    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
+    assert "worktree no esta limpio" in result.stderr
+
+
 def test_active_semantic_env_rejects_stale_guarded_evidence(tmp_path: Path) -> None:
     env_file, report_path, report, regression = _write_guarded_contract(tmp_path)
     stale_time = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
@@ -452,3 +551,14 @@ def test_active_semantic_env_missing_contract_does_not_inherit_tfg_cloud(
 
     assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
     assert result.stderr == ""
+
+
+def test_guarded_benchmark_checks_clean_git_before_python_and_skips_dotenv() -> None:
+    source = (REPO / "scripts" / "benchmark_semantic_interpreters.sh").read_text(
+        encoding="utf-8"
+    )
+
+    git_preflight = source.index("git status --porcelain --untracked-files=all")
+    python_preflight = source.index("--preflight-only")
+    assert git_preflight < python_preflight
+    assert '"$guarded_activation" == "0" && -f "$repo_root/.env"' in source

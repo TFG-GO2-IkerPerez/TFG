@@ -21,12 +21,16 @@ for arg in "$@"; do
 done
 if [[ "$live_models" == "1" ]]; then
   if [[ "$guarded_activation" == "1" ]]; then
+    if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+      printf '[FAIL] El benchmark guarded exige un HEAD limpio antes de importar codigo.\n' >&2
+      exit 2
+    fi
     # This validates the complete dataset, clean HEAD and exact registered model
     # before the first inference is allowed to make Ollama load the candidate.
     "$python_bin" "$repo_root/tools/benchmark_semantic_interpreters.py" \
       "$@" --preflight-only >/dev/null
   fi
-  if [[ -f "$repo_root/.env" ]]; then
+  if [[ "$guarded_activation" == "0" && -f "$repo_root/.env" ]]; then
     set -a
     # shellcheck disable=SC1091
     source "$repo_root/.env"

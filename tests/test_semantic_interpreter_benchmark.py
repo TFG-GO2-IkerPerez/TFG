@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+import benchmark_semantic_interpreters as benchmark_module
 from benchmark_semantic_interpreters import (
     BenchmarkInputError,
     DEFAULT_CONTEXT_PATH,
@@ -29,6 +30,7 @@ from benchmark_semantic_interpreters import (
     percentile,
     guarded_activation_preflight,
     _require_guarded_activation_arguments,
+    _validate_guarded_input_snapshot,
 )
 
 
@@ -41,6 +43,16 @@ class _FixedLatencyClock:
         value = self.now
         self.now += self.step
         return value
+
+
+def _measured_payload() -> dict[str, object]:
+    return {
+        "schema": "tfg.semantic-interpreter.benchmark.v1",
+        "ok": True,
+        "cases": 1,
+        "passed_cases": 1,
+        "failures": [],
+    }
 
 
 def test_percentile_interpolates() -> None:
@@ -378,6 +390,7 @@ def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
         provider=provider,
         git={"commit": "clean-commit", "dirty": False},
         installed_records={"candidate:latest": "sha256:candidate"},
+        measured_payload=_measured_payload(),
         now=lambda: datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
     )
 
@@ -385,8 +398,10 @@ def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
     assert evidence["model"] == "candidate:latest"
     assert evidence["ollama_model_name"] == "candidate:latest"
     assert evidence["ollama_model_id"] == "sha256:candidate"
+    assert evidence["endpoint"] == "http://127.0.0.1:11434/api/chat"
     assert evidence["inputs"]["dataset"]["path"] == str(dataset.resolve())
     assert len(evidence["inputs"]["dataset"]["sha256"]) == 64
+    assert len(evidence["measured_payload_sha256"]) == 64
     assert evidence["execution_boundary"]["may_publish_ros"] is False
     assert evidence["execution_boundary"]["may_call_task_manager"] is False
 
@@ -434,6 +449,7 @@ def test_guarded_activation_evidence_rejects_wrong_model_or_dirty_git(
             provider=provider,
             git={"commit": "clean-commit", "dirty": False},
             installed_records={"candidate:latest": "sha256:candidate"},
+            measured_payload=_measured_payload(),
         )
     provider["local_model"] = {"model": "candidate:latest"}
     with pytest.raises(BenchmarkInputError, match="clean Git"):
@@ -447,6 +463,7 @@ def test_guarded_activation_evidence_rejects_wrong_model_or_dirty_git(
             provider=provider,
             git={"commit": "clean-commit", "dirty": True},
             installed_records={"candidate:latest": "sha256:candidate"},
+            measured_payload=_measured_payload(),
         )
 
 
@@ -493,6 +510,7 @@ def test_guarded_activation_evidence_resolves_registered_latest_alias(
         provider=provider,
         git={"commit": "clean-commit", "dirty": False},
         installed_records={"candidate:latest": "sha256:candidate"},
+        measured_payload=_measured_payload(),
     )
 
     assert evidence["ollama_model_name"] == "candidate:latest"
@@ -507,6 +525,7 @@ def test_guarded_activation_evidence_resolves_registered_latest_alias(
             provider=provider,
             git={"commit": "clean-commit", "dirty": False},
             installed_records={"candidate:latest": "sha256:other"},
+            measured_payload=_measured_payload(),
         )
 
 
@@ -580,6 +599,8 @@ def test_guarded_preflight_builds_registered_local_only_candidate(
         json.dumps({"id": "one", "text": "para", "expected": {}}) + "\n",
         encoding="utf-8",
     )
+    contexts = tmp_path / "contexts.json"
+    contexts.write_text('{"profiles": {}}\n', encoding="utf-8")
     args = build_parser().parse_args(
         [
             "--backend",
@@ -594,7 +615,7 @@ def test_guarded_preflight_builds_registered_local_only_candidate(
             "--dataset",
             str(dataset),
             "--contexts",
-            str(tmp_path / "contexts.json"),
+            str(contexts),
             "--repetitions",
             "3",
         ]
@@ -616,6 +637,8 @@ def test_guarded_preflight_builds_registered_local_only_candidate(
     assert status["cloud"]["api_key_configured"] is False
     assert status["may_publish_ros"] is False
     assert status["may_call_task_manager"] is False
+    assert preflight.inputs["dataset"]["path"] == str(dataset.resolve())
+    assert preflight.inputs["contexts"]["path"] == str(contexts.resolve())
 
     with pytest.raises(BenchmarkInputError, match="differs from registration"):
         guarded_activation_preflight(
@@ -624,3 +647,87 @@ def test_guarded_preflight_builds_registered_local_only_candidate(
             git={"commit": "clean", "dirty": False},
             installed_records={"candidate:latest": "sha256:tampered"},
         )
+
+
+@pytest.mark.parametrize(
+    "changed_input",
+    ("dataset", "schema", "context", "contexts", "benchmark_tool"),
+)
+def test_guarded_preflight_rejects_any_input_changed_before_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changed_input: str,
+) -> None:
+    model = tmp_path / "candidate.gguf"
+    model.write_bytes(b"candidate")
+    registration = tmp_path / "registration.json"
+    registration.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic_local_model_prepare.v2",
+                "ok": True,
+                "registration_executed": True,
+                "model_name": "candidate",
+                "model_path": str(model),
+                "model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+                "ollama_model_name": "candidate:latest",
+                "ollama_model_id": "sha256:candidate",
+                "endpoint": "http://127.0.0.1:11434/api/chat",
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    inputs = {
+        "dataset": tmp_path / "regression.jsonl",
+        "schema": tmp_path / "schema.json",
+        "context": tmp_path / "context.json",
+        "contexts": tmp_path / "contexts.json",
+        "benchmark_tool": tmp_path / "benchmark_tool.py",
+    }
+    inputs["dataset"].write_text(
+        json.dumps({"id": "one", "text": "para", "expected": {}}) + "\n",
+        encoding="utf-8",
+    )
+    for key in ("schema", "context", "contexts"):
+        inputs[key].write_text("{}\n", encoding="utf-8")
+    inputs["benchmark_tool"].write_text("# benchmark\n", encoding="utf-8")
+    monkeypatch.setattr(benchmark_module, "__file__", str(inputs["benchmark_tool"]))
+    args = build_parser().parse_args(
+        [
+            "--backend",
+            "local_model",
+            "--live-models",
+            "--force-model",
+            "--guarded-activation-evidence",
+            "--model-name",
+            "candidate",
+            "--registration-report",
+            str(registration),
+            "--dataset",
+            str(inputs["dataset"]),
+            "--schema",
+            str(inputs["schema"]),
+            "--context",
+            str(inputs["context"]),
+            "--contexts",
+            str(inputs["contexts"]),
+            "--repetitions",
+            "3",
+        ]
+    )
+    preflight = guarded_activation_preflight(
+        args,
+        cases=load_cases(inputs["dataset"]),
+        git={"commit": "clean", "dirty": False},
+        installed_records={"candidate:latest": "sha256:candidate"},
+    )
+
+    inputs[changed_input].write_text("changed\n", encoding="utf-8")
+
+    with pytest.raises(BenchmarkInputError, match="changed after preflight"):
+        _validate_guarded_input_snapshot(preflight.inputs)

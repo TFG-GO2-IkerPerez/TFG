@@ -9,6 +9,7 @@ gates, and records the consumed holdout limitation explicitly.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -52,6 +53,7 @@ ALLOWED_CONTRACT_OVERRIDE_FIELDS = frozenset({"object", "provider.active_backend
 GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
     "tfg.semantic-interpreter.guarded-activation-evidence.v1"
 )
+CANONICAL_PAYLOAD_DIGEST_ALGORITHM = "sha256-canonical-json-v1"
 DEFAULT_ENV = REPO_ROOT / "var" / "semantic" / "local_model.env"
 DEFAULT_REPORT = REPO_ROOT / "var" / "semantic" / "model_promotion.json"
 DEFAULT_MAX_BENCHMARK_AGE_SECONDS = 24 * 60 * 60
@@ -261,6 +263,25 @@ def _parse_timestamp(value: object) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _canonical_benchmark_payload_sha256(payload: dict[str, Any]) -> str:
+    measured_payload = {
+        key: value for key, value in payload.items() if key != "activation_evidence"
+    }
+    try:
+        canonical = json.dumps(
+            measured_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise OperationalActivationError(
+            "benchmark payload cannot be encoded as canonical JSON"
+        ) from exc
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def validate_current_benchmark(
     *,
     regression: dict[str, Any],
@@ -269,6 +290,8 @@ def validate_current_benchmark(
     model_name: str,
     ollama_id: str,
     gguf_sha256: str,
+    endpoint: str,
+    registered_endpoint: str,
     current_git: dict[str, Any],
     max_age_seconds: float,
     now: Callable[[], datetime] | None = None,
@@ -278,6 +301,19 @@ def validate_current_benchmark(
     evidence = evidence if isinstance(evidence, dict) else {}
     if evidence.get("schema") != GUARDED_ACTIVATION_EVIDENCE_SCHEMA:
         raise OperationalActivationError("benchmark lacks guarded activation evidence")
+    if (
+        evidence.get("measured_payload_digest_algorithm")
+        != CANONICAL_PAYLOAD_DIGEST_ALGORITHM
+    ):
+        raise OperationalActivationError(
+            "benchmark payload digest algorithm is invalid"
+        )
+    expected_payload_sha256 = str(evidence.get("measured_payload_sha256") or "")
+    if (
+        not expected_payload_sha256
+        or _canonical_benchmark_payload_sha256(regression) != expected_payload_sha256
+    ):
+        raise OperationalActivationError("benchmark measured payload digest changed")
     source_git = evidence.get("source_git")
     source_git = source_git if isinstance(source_git, dict) else {}
     if source_git.get("dirty") is not False or source_git.get(
@@ -303,6 +339,10 @@ def validate_current_benchmark(
         raise OperationalActivationError("benchmark belongs to another model artifact")
     if evidence.get("execution_boundary") != EXECUTION_BOUNDARY:
         raise OperationalActivationError("benchmark lost the non-actuating boundary")
+    if evidence.get("endpoint") != endpoint or registered_endpoint != endpoint:
+        raise OperationalActivationError(
+            "activation endpoint differs from registered benchmark endpoint"
+        )
 
     registration_evidence = evidence.get("registration_report")
     if not isinstance(registration_evidence, dict):
@@ -342,6 +382,8 @@ def validate_current_benchmark(
         "age_seconds": round(age_seconds, 6),
         "source_git": source_git,
         "inputs": inputs,
+        "endpoint": endpoint,
+        "measured_payload_sha256": expected_payload_sha256,
     }
 
 
@@ -820,7 +862,7 @@ def _env_text(args: argparse.Namespace) -> str:
         (
             "# Guarded operational activation; strict exact-match promotion did not pass.",
             "# Non-actuating parser behind rules, graph, SafetySupervisor and TaskManager.",
-            "TFG_SEMANTIC_BACKEND=cloud",
+            "TFG_SEMANTIC_BACKEND=local_model",
             "TFG_SEMANTIC_RELEASE_TIER=guarded_operational",
             "TFG_SEMANTIC_STRICT_PROMOTION=0",
             f"VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT={args.endpoint}",
@@ -866,6 +908,11 @@ def activate(
         matrix, args.model_name
     )
     _validate_loopback(args.endpoint)
+    registered_endpoint = str(registration.get("endpoint") or "")
+    if args.endpoint != registered_endpoint:
+        raise OperationalActivationError(
+            "activation endpoint differs from registered benchmark endpoint"
+        )
     ancestry_check = is_ancestor or _git_is_ancestor
     ollama_id, gguf_sha256, corpus_lineage = validate_provenance(
         matrix=matrix,
@@ -941,6 +988,8 @@ def activate(
         model_name=args.model_name,
         ollama_id=ollama_id,
         gguf_sha256=gguf_sha256,
+        endpoint=args.endpoint,
+        registered_endpoint=registered_endpoint,
         current_git=git,
         max_age_seconds=float(
             getattr(
