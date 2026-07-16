@@ -139,6 +139,8 @@ validate_source() {
     'launcher_repo_root=' \
     'env -i' \
     'TFG_DESKTOP_REPO_ROOT=$repo_root' \
+    'TFG_CONTROL_CENTER_HOST=127.0.0.1' \
+    'TFG_CONTROL_CENTER_PORT=8010' \
     'discover_gnome_session_environment' \
     'wayland_display_is_safe' \
     'gnome-terminal --wait' \
@@ -147,6 +149,9 @@ validate_source() {
       fail "launcher canonico de escritorio no contiene: $needle"
     fi
   done
+  if grep -Fq -- '--dev-reload' "$control_center_desktop_launcher"; then
+    fail "launcher canonico de escritorio no debe activar dev reload"
+  fi
   for needle in \
     'stop_existing_control_center' \
     'acquire_instance_lock' \
@@ -222,6 +227,12 @@ validate_installed() {
       if ! grep -Fxq "$exec_line" "$file"; then
         fail "desktop Exec inesperado en $file; esperado $exec_line"
       fi
+      if ! grep -Fxq 'Terminal=false' "$file"; then
+        fail "desktop debe delegar la terminal al wrapper: $file"
+      fi
+      if ! grep -Fxq 'StartupNotify=true' "$file"; then
+        fail "desktop no solicita feedback de arranque: $file"
+      fi
       if contains_stale_path "$file"; then
         fail "desktop contiene ruta obsoleta: $file"
       fi
@@ -230,6 +241,9 @@ validate_installed() {
       fi
     done
   done
+  if ! grep -Fq 'tfg_control_center_desktop.sh' "$bin_dir/00-centro-control.sh"; then
+    fail "launcher V2 00 instalado no delega al wrapper canonico: $bin_dir/00-centro-control.sh"
+  fi
   if ! grep -Fq 'Seleccion [1-6, default 5]' "$bin_dir/22-elegir-escenario-simulacion.sh"; then
     fail "selector instalado no usa lab_discovery como default: $bin_dir/22-elegir-escenario-simulacion.sh"
   fi

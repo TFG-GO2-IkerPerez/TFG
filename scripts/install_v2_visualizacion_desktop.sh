@@ -10,6 +10,7 @@ desktop_root="${desktop_root:-$HOME/Desktop}"
 old_target_dir="$desktop_root/V2 visualizacion"
 bin_dir="$HOME/.local/bin/tfg-v2"
 app_dir="$HOME/.local/share/applications"
+desktop_trust_pending="no"
 
 mkdir -p "$bin_dir" "$app_dir" "$desktop_root"
 rm -f "$old_target_dir"/*.desktop "$old_target_dir"/README_USO.txt "$old_target_dir"/.tfg-generated-launchers
@@ -98,11 +99,14 @@ EOF
   chmod +x "$app_target"
   cp "$app_target" "$desktop_target"
   chmod +x "$desktop_target"
-  gio set "$desktop_target" metadata::trusted true >/dev/null 2>&1 || true
+  if command -v gio >/dev/null 2>&1 && \
+    gio set "$desktop_target" metadata::trusted true >/dev/null 2>&1; then
+    return
+  fi
+  desktop_trust_pending="yes"
 }
 
 write_script "00-centro-control.sh" '#!/usr/bin/env bash
-'"${repo_env}"'
 '"${terminal_launcher}"'
 launcher="$TFG_DESKTOP_REPO_ROOT/scripts/tfg_control_center_desktop.sh"
 if [[ ! -x "$launcher" ]]; then
@@ -237,6 +241,10 @@ write_entry "V2 21 Go2 Static Readiness.desktop" "V2 21 Go2 Static Readiness" "A
 write_entry "V2 22 Elegir escenario simulacion.desktop" "V2 22 Elegir escenario simulacion" "Lanza la demo con lab_basic, semantic, obstacles, interaction, discovery o stress" "$bin_dir/22-elegir-escenario-simulacion.sh" applications-engineering
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
+
+if [[ "$desktop_trust_pending" == "yes" ]]; then
+  echo "[WARN] No se pudo marcar algun icono como confiable mediante gio. En GNOME: click derecho sobre el icono y selecciona Allow Launching." >&2
+fi
 
 install_manifest="$bin_dir/.install-manifest.sha256"
 sha256sum \
