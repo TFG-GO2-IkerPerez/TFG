@@ -23,6 +23,13 @@ require_pass="no"
 bridge_preflight="no"
 gate_report="${TFG_GO2_GATE_REPORT_PATH:-}"
 target_mode="${TFG_TARGET_MODE:-}"
+configure_requested="no"
+no_preflight_requested="no"
+open_ufw_requested="no"
+no_open_ufw_requested="no"
+no_ping_requested="no"
+no_probe_requested="no"
+strict_disabled_actions="no"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -79,26 +86,32 @@ while [[ $# -gt 0 ]]; do
       ;;
     --configure)
       run_preflight="yes"
+      configure_requested="yes"
       shift
       ;;
     --open-ufw)
       open_ufw="yes"
+      open_ufw_requested="yes"
       shift
       ;;
     --no-preflight)
       run_preflight="no"
+      no_preflight_requested="yes"
       shift
       ;;
     --no-open-ufw)
       open_ufw="no"
+      no_open_ufw_requested="yes"
       shift
       ;;
     --no-ping)
       run_ping="no"
+      no_ping_requested="yes"
       shift
       ;;
     --no-probe)
       run_probe="no"
+      no_probe_requested="yes"
       shift
       ;;
     --require-pass)
@@ -137,6 +150,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$configure_requested" == "yes" && "$no_preflight_requested" == "yes" ]]; then
+  echo "[FAIL] --configure y --no-preflight son incompatibles, independientemente del orden." >&2
+  exit 2
+fi
+if [[ "$open_ufw_requested" == "yes" && "$no_open_ufw_requested" == "yes" ]]; then
+  echo "[FAIL] --open-ufw y --no-open-ufw son incompatibles, independientemente del orden." >&2
+  exit 2
+fi
+if [[ "$no_preflight_requested" == "yes" && "$no_ping_requested" == "yes" && "$no_probe_requested" == "yes" ]]; then
+  strict_disabled_actions="yes"
+fi
+
 if [[ ! "$domain_id" =~ ^[0-9]{1,3}$ ]] || ((10#$domain_id > 232)); then
   echo "ROS_DOMAIN_ID debe ser un entero entre 0 y 232: $domain_id" >&2
   exit 2
@@ -146,6 +171,54 @@ domain_id="$((10#$domain_id))"
 if [[ "$open_ufw" == "yes" && "$run_preflight" != "yes" ]]; then
   echo "[FAIL] --open-ufw exige --configure." >&2
   exit 2
+fi
+
+is_explicitly_false() {
+  local value="${1,,}"
+  [[ -z "$value" || "$value" == "0" || "$value" == "false" || "$value" == "no" || "$value" == "off" ]]
+}
+
+validate_non_actuating_environment() {
+  local variable_name=""
+  local variable_value=""
+  local -a real_enable_variables=()
+
+  mapfile -t real_enable_variables < <(
+    compgen -v | LC_ALL=C sort -u | grep -E '^TFG_GO2_REAL_[A-Z0-9_]*ENABLE$' || true
+  )
+  for variable_name in "${real_enable_variables[@]}"; do
+    variable_value="${!variable_name-}"
+    if ! is_explicitly_false "$variable_value"; then
+      printf '[FAIL] Readiness no actuante exige %s=0/false/off; recibido %q.\n' \
+        "$variable_name" "$variable_value" >&2
+      return 1
+    fi
+  done
+
+  for variable_name in TFG_GO2_ALLOW_SUPERVISED_PUBLISH TFG_GO2_BRIDGE_ARMED; do
+    variable_value="${!variable_name-}"
+    if ! is_explicitly_false "$variable_value"; then
+      printf '[FAIL] Readiness no actuante exige %s=0/false/off; recibido %q.\n' \
+        "$variable_name" "$variable_value" >&2
+      return 1
+    fi
+  done
+
+  if [[ -n "${TFG_GO2_COMMAND_TRANSPORT:-}" && "${TFG_GO2_COMMAND_TRANSPORT}" != "audit_log" ]]; then
+    printf '[FAIL] Readiness no actuante solo admite TFG_GO2_COMMAND_TRANSPORT=audit_log; recibido %q.\n' \
+      "$TFG_GO2_COMMAND_TRANSPORT" >&2
+    return 1
+  fi
+  case "${target_mode^^}" in
+    HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB)
+      printf '[FAIL] Readiness no actuante no admite el perfil actuante %q.\n' "$target_mode" >&2
+      return 1
+      ;;
+  esac
+}
+
+if [[ "$bridge_preflight" != "yes" ]]; then
+  validate_non_actuating_environment || exit 2
 fi
 
 if [[ "$bridge_preflight" == "yes" ]]; then
@@ -243,6 +316,9 @@ ros_network_status="MISSING"
 interface_status="MISSING"
 ros_graph_status="MISSING"
 no_motion_status="PASS"
+real_flags_status="PASS"
+managed_action_state_status="MISSING"
+scan_first_perception_status="MISSING"
 termination_signal=""
 finalized="false"
 
@@ -298,6 +374,7 @@ warn=$warn_count
 fail=$fail_count
 require_pass=$require_pass
 configure=$run_preflight
+strict_no_preflight_ping_probe=$strict_disabled_actions
 info=$info_count
 logs=$log_dir
 
@@ -315,6 +392,13 @@ EOF
   GIT_COMMIT="$git_commit_current" \
   GIT_BRANCH="$git_branch_current" \
   LOG_DIR="$log_dir" \
+  STRICT_DISABLED_ACTIONS="$strict_disabled_actions" \
+  RUN_PREFLIGHT="$run_preflight" \
+  RUN_PING="$run_ping" \
+  RUN_PROBE="$run_probe" \
+  REAL_FLAGS_STATUS="$real_flags_status" \
+  MANAGED_ACTION_STATE_STATUS="$managed_action_state_status" \
+  SCAN_FIRST_PERCEPTION_STATUS="$scan_first_perception_status" \
   "$python_bin" - "$contract_status" "$cyclonedds_status" "$ros_network_status" \
     "$interface_status" "$ros_graph_status" "$no_motion_status" <<'PY'
 from __future__ import annotations
@@ -388,6 +472,17 @@ report = {
         "timestamps_fresh": timestamps_fresh,
     },
     "activation_effect": "none",
+    "audit_options": {
+        "preflight_enabled": os.environ["RUN_PREFLIGHT"] == "yes",
+        "ping_enabled": os.environ["RUN_PING"] == "yes",
+        "probe_enabled": os.environ["RUN_PROBE"] == "yes",
+        "strict_no_preflight_ping_probe": os.environ["STRICT_DISABLED_ACTIONS"] == "yes",
+    },
+    "local_contracts": {
+        "real_flags_fail_closed": os.environ["REAL_FLAGS_STATUS"],
+        "managed_signed_action_state_adapter": os.environ["MANAGED_ACTION_STATE_STATUS"],
+        "scan_first_perception": os.environ["SCAN_FIRST_PERCEPTION_STATUS"],
+    },
     "termination_signal": os.environ.get("TERMINATION_SIGNAL") or None,
 }
 payload = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
@@ -421,6 +516,9 @@ echo "Repo:      $repo_root"
 echo "Interfaz: $interface"
 echo "Logs:      $log_dir"
 echo "Dominio:   $domain_id"
+if [[ "$strict_disabled_actions" == "yes" ]]; then
+  info "Modo estricto: preflight, ping y probe quedan deshabilitados sin excepciones."
+fi
 
 if [[ "$run_preflight" == "yes" ]]; then
   phase "Preflight Ethernet/DDS"
@@ -443,6 +541,12 @@ source "$repo_root/scripts/source_unitree_go2_env.sh"
 export ROS_DOMAIN_ID="$domain_id"
 unset ROS_LOCALHOST_ONLY
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+if ! validate_non_actuating_environment; then
+  real_flags_status="FAIL"
+  fail_soft "El entorno ROS cargado intento habilitar capacidad real."
+  write_report "FAIL"
+  exit 1
+fi
 
 {
   echo "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-unset}"
@@ -557,13 +661,255 @@ if ! "$python_bin" - "$contract_path" "$log_dir" <<'PY'
 from __future__ import annotations
 
 import json
+import ast
+import importlib.util
+import re
 import sys
 from pathlib import Path
+
+import yaml
 
 
 contract_path = Path(sys.argv[1])
 log_dir = Path(sys.argv[2])
+repo_root = contract_path.parents[2]
 contract = json.loads(contract_path.read_text(encoding="utf-8"))
+
+
+def require(condition: object, message: str) -> None:
+    if not condition:
+        raise SystemExit(message)
+
+
+def read_python(path: Path) -> tuple[str, ast.Module]:
+    source = path.read_text(encoding="utf-8")
+    return source, ast.parse(source, filename=str(path))
+
+
+def module_constants(tree: ast.Module) -> dict[str, object]:
+    constants: dict[str, object] = {}
+    for statement in tree.body:
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+        value = statement.value
+        if value is None:
+            continue
+        try:
+            literal = ast.literal_eval(value)
+        except (TypeError, ValueError):
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                constants[target.id] = literal
+    return constants
+
+
+profiles = contract.get("profiles")
+require(isinstance(profiles, dict) and profiles, "profiles debe ser un objeto no vacio")
+safe_profile = profiles.get("HARDWARE_SAFE_LAB")
+require(
+    isinstance(safe_profile, dict) and safe_profile.get("actuating") is False,
+    "HARDWARE_SAFE_LAB debe permanecer no actuante",
+)
+actuating_enables: set[str] = set()
+for profile_name, profile in profiles.items():
+    require(isinstance(profile, dict), f"perfil invalido: {profile_name}")
+    if profile.get("actuating") is not True:
+        continue
+    enabled_by = profile.get("enabled_by")
+    require(
+        isinstance(enabled_by, str)
+        and re.fullmatch(r"TFG_GO2_REAL_[A-Z0-9_]*ENABLE=1", enabled_by),
+        f"{profile_name} no declara un flag real fail-closed valido",
+    )
+    actuating_enables.add(enabled_by)
+require(
+    {
+        "TFG_GO2_REAL_MOTION_ENABLE=1",
+        "TFG_GO2_REAL_NAV_ENABLE=1",
+        "TFG_GO2_REAL_ARM_ENABLE=1",
+        "TFG_GO2_REAL_FULL_ENABLE=1",
+    } <= actuating_enables,
+    "faltan flags reales obligatorios en el contrato",
+)
+transport = contract.get("command_transport")
+require(isinstance(transport, dict), "command_transport debe ser un objeto")
+require(transport.get("default") == "audit_log", "command_transport debe fallar a audit_log")
+transport_options = transport.get("options")
+require(isinstance(transport_options, dict), "faltan opciones de command_transport")
+ros_transport = transport_options.get("ros2_topic")
+require(isinstance(ros_transport, dict), "falta el transporte ros2_topic protegido")
+required_env = ros_transport.get("required_env")
+require(
+    isinstance(required_env, dict)
+    and required_env.get("TFG_GO2_ALLOW_SUPERVISED_PUBLISH") == "1",
+    "ros2_topic debe exigir publicacion supervisada explicita",
+)
+
+adapter_path = repo_root / "ros2_ws/src/bridges/go2_bridge/go2_bridge/action_state_adapter.py"
+adapter_node_path = repo_root / "ros2_ws/src/bridges/go2_bridge/go2_bridge/action_state_adapter_node.py"
+bridge_launcher_path = repo_root / "scripts/run_go2_command_bridge.sh"
+adapter_source, adapter_tree = read_python(adapter_path)
+adapter_constants = module_constants(adapter_tree)
+require(adapter_constants.get("ACTION_STATE_TOPIC") == "/tfg/hri/action_state", "action_state topic invalido")
+require(
+    adapter_constants.get("BRIDGE_STATUS_TOPIC") == "/tfg/go2/command_bridge/status",
+    "bridge status topic invalido",
+)
+require(
+    adapter_constants.get("ACTION_STATE_SOURCE") == "go2_bridge.authenticated_action_state",
+    "action_state source no autenticado",
+)
+require(
+    adapter_constants.get("ACTION_STATE_EVIDENCE_CONTRACT")
+    == "authenticated_correlated_go2_execution_v1",
+    "action_state evidence contract invalido",
+)
+adapter_classes = {
+    node.name for node in adapter_tree.body if isinstance(node, ast.ClassDef)
+}
+require(
+    "AuthenticatedGo2ActionStateAdapter" in adapter_classes,
+    "falta AuthenticatedGo2ActionStateAdapter",
+)
+for marker in (
+    "EnvelopeAuthorityVerifier",
+    "PhysicalCompletionAuthorityVerifier",
+    "self._command_verifier.verify(envelope)",
+    "self._completion_verifier.verify(payload)",
+):
+    require(marker in adapter_source, f"falta invariante de firma/correlacion: {marker}")
+
+adapter_node_source, adapter_node_tree = read_python(adapter_node_path)
+require(adapter_node_tree.body, "action_state_adapter_node vacio")
+for marker in (
+    "build_authenticated_adapter_from_env",
+    "self.read_only = True",
+    "self.control_capable = False",
+    '"command_topic"',
+    '"bridge_status_topic"',
+    '"action_state_topic"',
+):
+    require(marker in adapter_node_source, f"falta invariante del nodo action-state: {marker}")
+
+bridge_launcher = bridge_launcher_path.read_text(encoding="utf-8")
+for marker in (
+    'adapter_module="go2_bridge.action_state_adapter_node"',
+    "TFG_GO2_ACTION_STATE_ADAPTER_PID_FILE",
+    'if [[ "$pid_file" == "$adapter_pid_file" ]]',
+    'if [[ "$backend" == "sdk2" ]]',
+    '"$python_bin" -m "$adapter_module"',
+    'wait -n -p finished_pid "$bridge_pid" "$adapter_pid"',
+):
+    require(marker in bridge_launcher, f"launcher no gestiona action-state de forma cerrada: {marker}")
+
+perception_config_path = repo_root / "config/perception/yolo26.yaml"
+perception_config = yaml.safe_load(perception_config_path.read_text(encoding="utf-8"))
+parameters = perception_config.get("perception_bridge", {}).get("ros__parameters", {})
+require(isinstance(parameters, dict), "config de percepcion sin ros__parameters")
+topics = parameters.get("topics")
+require(isinstance(topics, dict), "config de percepcion sin topics")
+expected_perception_topics = {
+    "image": "/go2/front_camera/image_raw",
+    "depth": "/tfg/perception/unconfigured/depth",
+    "camera_info": "/tfg/perception/unconfigured/camera_info",
+    "scan": "/scan",
+}
+require(topics == expected_perception_topics, "topics stock de percepcion no son fail-closed")
+lidar = parameters.get("lidar")
+require(
+    isinstance(lidar, dict)
+    and lidar.get("enabled") is False
+    and lidar.get("calibration_validated") is False,
+    "LiDAR stock debe permanecer deshabilitado sin calibracion",
+)
+
+launch_path = repo_root / "ros2_ws/src/bridges/perception_bridge/launch/perception_bridge.launch.py"
+launch_source, launch_tree = read_python(launch_path)
+require(launch_tree.body, "launch de percepcion vacio")
+for marker in (
+    'LaunchConfiguration("scan_topic")',
+    'DeclareLaunchArgument("scan_topic", default_value="/scan")',
+    '"topics.scan": scan_topic',
+    '"lidar.enabled": ParameterValue(lidar_enabled, value_type=bool)',
+    '"lidar.calibration_validated": ParameterValue(',
+):
+    require(marker in launch_source, f"launch de percepcion pierde contrato scan: {marker}")
+
+perception_node_path = repo_root / "ros2_ws/src/bridges/perception_bridge/perception_bridge/yolo26_perception_node.py"
+perception_node_source, perception_node_tree = read_python(perception_node_path)
+perception_node_constants = module_constants(perception_node_tree)
+require(
+    perception_node_constants.get("PERCEPTION_HEALTH_TOPIC") == "/tfg/perception/health",
+    "perception health topic invalido",
+)
+for marker in (
+    "PERCEPTION_INVENTORY_TOPIC",
+    "self.inventory_publisher = self.create_publisher(",
+    "self.health_publisher = self.create_publisher(",
+    '"topics.scan": "/scan"',
+    "self.scan_subscription = (",
+    "if self.lidar_enabled",
+):
+    require(marker in perception_node_source, f"nodo de percepcion pierde contrato: {marker}")
+
+contracts_path = repo_root / "ros2_ws/src/bridges/perception_bridge/perception_bridge/contracts.py"
+_contracts_source, contracts_tree = read_python(contracts_path)
+contracts_constants = module_constants(contracts_tree)
+require(
+    contracts_constants.get("PERCEPTION_INVENTORY_TOPIC") == "/tfg/perception/detections",
+    "perception inventory topic invalido",
+)
+
+scan_gate_path = repo_root / "ros2_ws/src/bridges/perception_bridge/perception_bridge/scan_gate.py"
+spec = importlib.util.spec_from_file_location("_tfg_static_scan_gate", scan_gate_path)
+require(spec is not None and spec.loader is not None, "no se pudo cargar scan_gate")
+scan_gate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = scan_gate
+spec.loader.exec_module(scan_gate)
+empty_inputs = scan_gate.ScanGateInputs()
+require(not scan_gate.gate_action("approach_object", empty_inputs).allowed, "scan-first no bloquea sin inventario")
+require(scan_gate.gate_action("stop", empty_inputs).allowed, "scan-first bloquea parada prioritaria")
+unvalidated_hardware = scan_gate.ScanGateInputs(
+    inventory_available=True,
+    detection_count=1,
+    localized_count=1,
+    validated_count=0,
+    inventory_age_s=0.0,
+    require_localized=True,
+)
+require(
+    not scan_gate.gate_action("approach_object", unvalidated_hardware).allowed,
+    "scan-first hardware acepta observacion 3D no validada",
+)
+
+required_first_lab_topics = [
+    "/tfg/hri/action_state",
+    "/tfg/perception/detections",
+    "/tfg/perception/health",
+    "/scan",
+]
+(log_dir / "required_first_lab_topics.txt").write_text(
+    "\n".join(required_first_lab_topics) + "\n", encoding="utf-8"
+)
+(log_dir / "local_contracts.json").write_text(
+    json.dumps(
+        {
+            "schema": "tfg.go2-static-local-contracts.v1",
+            "activation_effect": "none",
+            "managed_signed_action_state_adapter": "PASS",
+            "scan_first_perception": "PASS",
+            "real_enable_contracts": sorted(actuating_enables),
+            "required_first_lab_topics": required_first_lab_topics,
+        },
+        indent=2,
+        ensure_ascii=True,
+        sort_keys=True,
+    )
+    + "\n",
+    encoding="utf-8",
+)
 
 for field, filename in (
     ("observed_read_only_topics", "observed_read_only_topics.txt"),
@@ -590,11 +936,15 @@ then
   exit 1
 fi
 contract_status="PASS"
+managed_action_state_status="PASS"
+scan_first_perception_status="PASS"
 
 mapfile -t topics_readonly <"$log_dir/observed_read_only_topics.txt"
 mapfile -t topics_control_candidates <"$log_dir/control_candidates_for_bridge.txt"
 contract_version="$(<"$log_dir/go2_real_adapter_contract_version.txt")"
 pass "Contrato Go2 protegido cargado: $contract_version"
+pass "Adaptador action-state firmado y gestionado: contrato local coherente."
+pass "Scan-first/percepcion: contratos y topics locales coherentes."
 
 for topic in "${topics_readonly[@]}"; do
   if topic_exists "$topic"; then
@@ -602,6 +952,16 @@ for topic in "${topics_readonly[@]}"; do
     ros2 topic info -v "$topic" >"$log_dir/topic_info_${topic//\//_}.txt" 2>&1 || true
   else
     warn "Lectura no visible ahora: $topic"
+  fi
+done
+
+mapfile -t required_first_lab_topics <"$log_dir/required_first_lab_topics.txt"
+for topic in "${required_first_lab_topics[@]}"; do
+  if topic_exists "$topic"; then
+    pass "Topic first-lab visible: $topic"
+    ros2 topic info -v "$topic" >"$log_dir/topic_info_${topic//\//_}.txt" 2>&1 || true
+  else
+    warn "Topic first-lab no visible ahora: $topic"
   fi
 done
 
@@ -646,6 +1006,12 @@ Permitido:
 - rosbag2 de observabilidad.
 - panel de voz en modo HARDWARE con TFG_GO2_REAL_MOTION_ENABLE=0.
 - snapshot/camara si el bridge host-only esta activo.
+
+Fail-closed en este readiness:
+- todos los TFG_GO2_REAL_*ENABLE deben ser 0/false/off o estar ausentes.
+- TFG_GO2_ALLOW_SUPERVISED_PUBLISH y TFG_GO2_BRIDGE_ARMED deben estar desactivados.
+- TFG_GO2_COMMAND_TRANSPORT solo puede ser audit_log.
+- los perfiles HARDWARE_* actuantes se rechazan fuera de --bridge-preflight.
 
 Para micro-movimiento real futuro:
 - usar TFG_GO2_REAL_MOTION_ENABLE=1 solo con supervisor presente.
