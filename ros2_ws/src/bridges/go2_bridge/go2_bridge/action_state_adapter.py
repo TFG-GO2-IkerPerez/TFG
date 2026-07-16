@@ -22,7 +22,7 @@ from .physical_completion import COMPLETION_PREDICATE
 
 ACTION_STATE_TOPIC = "/tfg/hri/action_state"
 BRIDGE_STATUS_TOPIC = "/tfg/go2/command_bridge/status"
-ACTION_STATE_SOURCE = "go2_bridge.authenticated_terminal_status"
+ACTION_STATE_SOURCE = "go2_bridge.authenticated_action_state"
 ACTION_STATE_EVIDENCE_CONTRACT = "authenticated_correlated_go2_execution_v1"
 MAX_MESSAGE_BYTES = 256 * 1024
 DEFAULT_MAX_CORRELATIONS = 256
@@ -169,7 +169,7 @@ class _CommandCorrelation:
 
 
 class AuthenticatedGo2ActionStateAdapter:
-    """Project only signed, identity-bound, exactly correlated terminal evidence."""
+    """Project authenticated command admission and correlated terminal evidence."""
 
     def __init__(
         self,
@@ -226,34 +226,86 @@ class AuthenticatedGo2ActionStateAdapter:
             },
         )
 
-    def observe_command(self, envelope: Mapping[str, object]) -> bool:
-        """Retain authenticated action metadata before its terminal status arrives."""
-
+    def _observe_command(
+        self, envelope: Mapping[str, object]
+    ) -> _CommandCorrelation | None:
         if not isinstance(envelope, Mapping):
             self._reject("command_payload_invalid")
-            return False
+            return None
         try:
             authority = self._command_verifier.verify(envelope)
             correlation = self._correlation(envelope, authority)
         except (TypeError, ValueError, RuntimeError):
             self._reject("command_signature_identity_or_contract_invalid")
-            return False
+            return None
 
         existing = self._correlations.get(correlation.command_id)
         if existing is not None:
             if existing == correlation:
                 self._correlations.move_to_end(correlation.command_id)
                 self._last_error = None
-                return True
+                return existing
             self._reject("command_correlation_conflict")
-            return False
+            return None
 
         self._correlations[correlation.command_id] = correlation
         while len(self._correlations) > self._max_correlations:
             self._correlations.popitem(last=False)
         self._accepted_commands += 1
         self._last_error = None
-        return True
+        return correlation
+
+    def observe_command(self, envelope: Mapping[str, object]) -> bool:
+        """Retain authenticated action metadata before its terminal status arrives."""
+
+        return self._observe_command(envelope) is not None
+
+    @staticmethod
+    def _accepted_action_state(
+        correlation: _CommandCorrelation,
+    ) -> dict[str, object]:
+        return {
+            "schema": "tfg.hri.action_state.v1",
+            "action_id": correlation.command_id,
+            "command_id": correlation.command_id,
+            "action": correlation.action,
+            "target": correlation.target,
+            "phase": "accepted",
+            "message": (
+                "Authenticated Go2 command accepted for execution correlation; "
+                "physical completion is still pending."
+            ),
+            "goal_label": None,
+            "nav2_status": None,
+            "started_at": correlation.started_at,
+            "updated_at": correlation.started_at,
+            "can_accept_normal_command": False,
+            "allowed_priority_commands": list(_PRIORITY_COMMANDS),
+            "suggested_next_actions": ["report_status", "stop", "cancel"],
+            "source": ACTION_STATE_SOURCE,
+            "extra": {
+                "evidence_contract": ACTION_STATE_EVIDENCE_CONTRACT,
+                "read_only": True,
+                "control_capable": False,
+                "bridge_state": "command_authenticated",
+                "completion_pending": True,
+                "command_binding": dict(correlation.binding),
+                "command_authority": dict(correlation.command_authority),
+                "robot_identity": correlation.robot_identity,
+            },
+        }
+
+    def action_state_from_command(
+        self, envelope: Mapping[str, object]
+    ) -> dict[str, object] | None:
+        """Return a truthful non-terminal state for one authenticated command."""
+
+        correlation = self._observe_command(envelope)
+        if correlation is None:
+            return None
+        state = self._accepted_action_state(correlation)
+        self._published_states += 1
+        return state
 
     def observe_command_raw(self, raw: object) -> bool:
         try:
@@ -262,6 +314,14 @@ class AuthenticatedGo2ActionStateAdapter:
             self._reject("command_payload_invalid")
             return False
         return self.observe_command(payload)
+
+    def action_state_from_raw_command(self, raw: object) -> dict[str, object] | None:
+        try:
+            payload = _strict_json_object(raw, label="Go2 command envelope")
+        except (TypeError, ValueError):
+            self._reject("command_payload_invalid")
+            return None
+        return self.action_state_from_command(payload)
 
     @staticmethod
     def _validate_physical_completion(

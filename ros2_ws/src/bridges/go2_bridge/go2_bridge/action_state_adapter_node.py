@@ -161,7 +161,13 @@ def build_node_type(
             )
 
         def _handle_command(self, message: object) -> None:
-            self._adapter.observe_command_raw(str(getattr(message, "data", "")))
+            state = self._adapter.action_state_from_raw_command(
+                str(getattr(message, "data", ""))
+            )
+            if state is not None:
+                self._action_state_publisher.publish(
+                    _json_message(resolved.string_type, state)
+                )
 
         def _handle_bridge_status(self, message: object) -> None:
             state = self._adapter.action_state_from_raw_status(

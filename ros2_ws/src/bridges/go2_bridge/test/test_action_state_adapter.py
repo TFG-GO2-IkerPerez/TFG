@@ -191,6 +191,23 @@ def test_completed_requires_all_authenticated_correlated_physical_evidence() -> 
     assert adapter.status()["pending_correlations"] == 0
 
 
+def test_authenticated_command_projects_truthful_non_terminal_state() -> None:
+    adapter = _adapter()
+    command = _signed_command(command_id="command-accepted")
+
+    state = adapter.action_state_from_command(command)
+
+    assert state is not None
+    assert state["action_id"] == "command-accepted"
+    assert state["command_id"] == "command-accepted"
+    assert state["phase"] == "accepted"
+    assert state["can_accept_normal_command"] is False
+    assert "completed" not in str(state["message"]).lower()
+    assert state["extra"]["completion_pending"] is True
+    assert adapter.status()["pending_correlations"] == 1
+    assert adapter.status()["published_states"] == 1
+
+
 @pytest.mark.parametrize(
     ("state", "reason", "expected_phase"),
     [
@@ -414,12 +431,16 @@ def test_ros_node_has_only_evidence_inputs_and_action_state_output() -> None:
 
     command = _signed_command(command_id="command-node")
     node.subscriptions[GO2_BRIDGE_TOPIC](_FakeString(json.dumps(command)))
+    messages = node.publishers[ACTION_STATE_TOPIC].messages
+    assert len(messages) == 1
+    accepted = json.loads(messages[0].data)
+    assert accepted["phase"] == "accepted"
+    assert accepted["can_accept_normal_command"] is False
     node.subscriptions[BRIDGE_STATUS_TOPIC](
         _FakeString(json.dumps(_signed_terminal(command)))
     )
-    messages = node.publishers[ACTION_STATE_TOPIC].messages
-    assert len(messages) == 1
-    assert json.loads(messages[0].data)["phase"] == "completed"
+    assert len(messages) == 2
+    assert json.loads(messages[1].data)["phase"] == "completed"
 
     node.subscriptions[BRIDGE_STATUS_TOPIC](
         _FakeString(
@@ -432,7 +453,7 @@ def test_ros_node_has_only_evidence_inputs_and_action_state_output() -> None:
             )
         )
     )
-    assert len(messages) == 1
+    assert len(messages) == 2
 
 
 def test_safe_lab_launch_is_observational_and_starts_no_command_bridge() -> None:
