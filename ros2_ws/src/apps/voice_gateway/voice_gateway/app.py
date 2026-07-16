@@ -5011,6 +5011,35 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
         raise HTTPException(status_code=409, detail=busy_rejection)
 
+    def _record_successful_command_in_ledger(
+        *,
+        command_id: str,
+        text: str,
+        source: str,
+        payload: dict[str, object],
+    ) -> None:
+        command_data = payload.get("command") or {}
+        outcome_data = payload.get("outcome") or {}
+        if not bool(outcome_data.get("executed")):
+            return
+        action_label = str(_label_value(command_data.get("action")) or "")
+        hri_ledger.record(
+            command_id=command_id,
+            text=text,
+            action=action_label,
+            target=str(_label_value(command_data.get("target")) or ""),
+            source=source,
+            state=(
+                "executing"
+                if action_label in LONG_RUNNING_RUNTIME_ACTIONS
+                else "completed"
+            ),
+            reason=str(outcome_data.get("message") or ""),
+        )
+        bridge_event = go2_bridge_store.command_snapshot(command_id)
+        if bridge_event is not None:
+            hri_ledger.settle_from_bridge(bridge_event)
+
     @app.post("/api/text-command")
     async def text_command(
         request: TextCommandRequest,
@@ -5222,29 +5251,6 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             allow_preempt=request.allow_preempt,
         )
 
-        def _record_in_ledger(payload_dict: dict[str, object]) -> None:
-            command_data = payload_dict.get("command") or {}
-            outcome_data = payload_dict.get("outcome") or {}
-            if not bool(outcome_data.get("executed")):
-                return
-            action_label = str(_label_value(command_data.get("action")) or "")
-            hri_ledger.record(
-                command_id=command_id,
-                text=request.text,
-                action=action_label,
-                target=str(_label_value(command_data.get("target")) or ""),
-                source=request.source,
-                state=(
-                    "executing"
-                    if action_label in LONG_RUNNING_RUNTIME_ACTIONS
-                    else "completed"
-                ),
-                reason=str(outcome_data.get("message") or ""),
-            )
-            bridge_event = go2_bridge_store.command_snapshot(command_id)
-            if bridge_event is not None:
-                hri_ledger.settle_from_bridge(bridge_event)
-
         if ros_client is not None:
             try:
                 execution_started_at = perf_counter()
@@ -5318,7 +5324,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 error_code=None,
                 durations=durations,
             )
-            _record_in_ledger(payload)
+            _record_successful_command_in_ledger(
+                command_id=command_id,
+                text=request.text,
+                source=request.source,
+                payload=payload,
+            )
             _attach_hardware_confirmation(
                 payload, confirmation_result, browser_capability
             )
@@ -5369,7 +5380,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             error_code=None,
             durations=durations,
         )
-        _record_in_ledger(payload)
+        _record_successful_command_in_ledger(
+            command_id=command_id,
+            text=request.text,
+            source=request.source,
+            payload=payload,
+        )
         _attach_hardware_confirmation(payload, confirmation_result, browser_capability)
         return payload
 
@@ -5899,6 +5915,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 error_code=None,
                 durations=durations,
             )
+            _record_successful_command_in_ledger(
+                command_id=command_id,
+                text=transcription.transcript,
+                source="audio",
+                payload=payload,
+            )
             _attach_hardware_confirmation(
                 payload, confirmation_result, browser_capability
             )
@@ -5954,6 +5976,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             requires_confirmation=bool(payload["outcome"].get("requires_confirmation")),
             error_code=None,
             durations=durations,
+        )
+        _record_successful_command_in_ledger(
+            command_id=command_id,
+            text=transcription.transcript,
+            source="audio",
+            payload=payload,
         )
         _attach_hardware_confirmation(payload, confirmation_result, browser_capability)
         return payload

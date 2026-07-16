@@ -882,6 +882,55 @@ def test_audio_command_ros_proxy_forwards_command_id(
     assert fake_ros.calls[-1]["command_id"]
     activity = client.get("/api/activity/recent?limit=1").json()["items"][0]
     assert fake_ros.calls[-1]["command_id"] == activity["command_id"]
+    entries = client.get("/api/hri/queue").json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["command_id"] == fake_ros.calls[-1]["command_id"]
+    assert entries[0]["source"] == "audio"
+    assert entries[0]["state"] == "completed"
+
+
+def test_audio_command_local_records_once_and_settles_from_action_state(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "robot, avanza medio metro", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["outcome"]["executed"] is True
+    activity = client.get("/api/activity/recent?limit=1").json()["items"][0]
+    command_id = activity["command_id"]
+    entries = client.get("/api/hri/queue").json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["command_id"] == command_id
+    assert entries[0]["source"] == "audio"
+    assert entries[0]["state"] == "executing"
+
+    client.app.state.runtime_action_store.update(
+        {
+            "command_id": command_id,
+            "action_id": "audio-local-action",
+            "phase": "navigating",
+            "action": "move_forward",
+        }
+    )
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "audio-local-action",
+            "phase": "completed",
+            "action": "move_forward",
+        }
+    )
+
+    settled = client.get("/api/hri/queue").json()["entries"]
+    assert len(settled) == 1
+    assert settled[0]["command_id"] == command_id
+    assert settled[0]["linked_action_id"] == "audio-local-action"
+    assert settled[0]["state"] == "completed"
 
 
 def test_text_command_ros_proxy_blocks_outside_geofence_before_ros(
