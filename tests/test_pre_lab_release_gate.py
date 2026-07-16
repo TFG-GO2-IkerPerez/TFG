@@ -14,6 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/validate_pre_lab_release_gate.sh"
 
 
+def test_gate_loads_prepared_go2_interface_before_selecting_default() -> None:
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    profile = 'go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"'
+    source = 'source "$go2_lab_env"'
+    interface = 'interface="${TFG_GO2_INTERFACE:-enp2s0}"'
+    assert profile in content
+    assert source in content
+    assert content.index(profile) < content.index(source) < content.index(interface)
+
+
 def _write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")

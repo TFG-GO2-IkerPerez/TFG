@@ -10,6 +10,13 @@ fi
 simulation_evidence="${TFG_PRE_LAB_SIMULATION_EVIDENCE:-$repo_root/var/simulation_release/latest.json}"
 output_path="${TFG_PRE_LAB_RELEASE_OUTPUT:-$repo_root/var/pre_lab_release/latest.json}"
 max_age_seconds="${TFG_PRE_LAB_MAX_AGE_SECONDS:-300}"
+
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  # shellcheck disable=SC1090
+  source "$go2_lab_env"
+fi
+
 interface="${TFG_GO2_INTERFACE:-enp2s0}"
 
 usage() {
