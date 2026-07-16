@@ -3,19 +3,59 @@
 # Source only a local semantic contract accepted by the release gate.
 prepared_semantic_env="${TFG_PREPARED_SEMANTIC_ENV:-${repo_root:?repo_root is required}/var/semantic/local_model.env}"
 semantic_promotion_report="${TFG_SEMANTIC_PROMOTION_REPORT:-${repo_root}/var/semantic/model_promotion.json}"
+
+semantic_explicit_cloud_backend="${VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND:-}"
+case "${semantic_explicit_cloud_backend,,}" in
+  cloud|gemini|cloud_gemini|api_model)
+    semantic_explicit_cloud_mode=1
+    ;;
+  *)
+    semantic_explicit_cloud_mode=0
+    ;;
+esac
+
+clear_prepared_semantic_env() {
+  unset VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT
+  unset VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL
+  unset VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT
+  unset VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE
+  unset VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD
+  export TFG_SEMANTIC_LOCAL_AUTOSTART=0
+  export TFG_SEMANTIC_RELEASE_TIER=unpromoted
+  export TFG_SEMANTIC_STRICT_PROMOTION=0
+}
+
+force_rules_semantic_backend() {
+  clear_prepared_semantic_env
+  export TFG_SEMANTIC_BACKEND=rules
+  export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=rules
+}
+
+# Clear stale .env/local-shell values before deciding whether any optional model
+# is eligible. A rejected contract must never fall through to cloud implicitly.
+force_rules_semantic_backend
+
+semantic_contract_candidate=0
+if [[ -f "$prepared_semantic_env" || -e "$semantic_promotion_report" || -n "${TFG_PREPARED_SEMANTIC_ENV+x}" || -n "${TFG_SEMANTIC_PROMOTION_REPORT+x}" ]]; then
+  semantic_contract_candidate=1
+fi
+
 if [[ -f "$prepared_semantic_env" ]]; then
   semantic_contract_python="${PYTHON:-python3}"
-  if "$semantic_contract_python" - "$prepared_semantic_env" "$semantic_promotion_report" <<'PY'
+  if "$semantic_contract_python" - "$prepared_semantic_env" "$semantic_promotion_report" "$repo_root" <<'PY'
 from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
 env_path = Path(sys.argv[1]).expanduser().resolve()
 report_path = Path(sys.argv[2]).expanduser().resolve()
+repo_root = Path(sys.argv[3]).expanduser().resolve()
 try:
     report = json.loads(report_path.read_text(encoding="utf-8"))
 except (OSError, UnicodeError, json.JSONDecodeError):
@@ -97,6 +137,70 @@ for field in artifact_fields:
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
     if digest != expected:
         raise SystemExit(1)
+
+if report_schema == operational_schema:
+    activation_git = report.get("activation_git")
+    if not isinstance(activation_git, dict) or activation_git.get("dirty") is not False:
+        raise SystemExit(1)
+    try:
+        current_commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            check=True,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit(1)
+    if not current_commit or activation_git.get("commit") != current_commit:
+        raise SystemExit(1)
+
+    regression_path = Path(str(report.get("regression_report") or "")).expanduser().resolve()
+    regression_dataset_path = Path(
+        str(report.get("regression_dataset") or "")
+    ).expanduser().resolve()
+    registration_path = Path(
+        str(report.get("registration_report") or "")
+    ).expanduser().resolve()
+    OperationalActivationError = RuntimeError
+    try:
+        regression = json.loads(regression_path.read_text(encoding="utf-8"))
+        sys.path.insert(0, str(repo_root / "tools"))
+        from activate_guarded_semantic_model import (  # pylint: disable=import-error
+            DEFAULT_MAX_BENCHMARK_AGE_SECONDS,
+            OperationalActivationError,
+            validate_current_benchmark,
+        )
+
+        current_evidence = validate_current_benchmark(
+            regression=regression,
+            regression_dataset_path=regression_dataset_path,
+            registration_path=registration_path,
+            model_name=model,
+            ollama_id=str(report.get("ollama_model_id") or ""),
+            gguf_sha256=str(report.get("gguf_sha256") or ""),
+            current_git={"commit": current_commit, "dirty": False},
+            max_age_seconds=DEFAULT_MAX_BENCHMARK_AGE_SECONDS,
+            now=lambda: datetime.now(timezone.utc),
+        )
+    except (
+        ImportError,
+        OSError,
+        UnicodeError,
+        json.JSONDecodeError,
+        OperationalActivationError,
+        ValueError,
+    ):
+        raise SystemExit(1)
+
+    recorded_evidence = report.get("benchmark_evidence")
+    if not isinstance(recorded_evidence, dict):
+        raise SystemExit(1)
+    for key in ("generated_at", "source_git", "inputs"):
+        if recorded_evidence.get(key) != current_evidence.get(key):
+            raise SystemExit(1)
 PY
   then
     set -a
@@ -104,7 +208,16 @@ PY
     source "$prepared_semantic_env"
     set +a
   else
+    force_rules_semantic_backend
     printf '[WARN] Contrato semantico local ignorado: falta promocion valida para %s.\n' \
       "$prepared_semantic_env" >&2
   fi
+elif [[ "$semantic_contract_candidate" == "1" ]]; then
+  printf '[WARN] Contrato semantico local ignorado: falta promocion valida para %s.\n' \
+    "$prepared_semantic_env" >&2
+elif [[ "$semantic_explicit_cloud_mode" == "1" ]]; then
+  # Direct backend selection is the cloud-only mode; TFG_SEMANTIC_BACKEND from
+  # .env alone is deliberately insufficient when no guarded local contract exists.
+  export TFG_SEMANTIC_BACKEND="${semantic_explicit_cloud_backend,,}"
+  export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND="$semantic_explicit_cloud_backend"
 fi

@@ -131,7 +131,7 @@ def test_default_context_uses_real_graph_and_exposes_no_geometry() -> None:
     serialized = json.dumps(context, ensure_ascii=False)
 
     assert DEFAULT_CONTEXT_PATH.is_file()
-    assert context["catalog"]["graph_version"].startswith("2026.06")
+    assert context["catalog"]["graph_version"] == "2026.07.proactive-assistant-graph-v4"
     assert context["inventory"]["available"] is True
     assert context["inventory"]["validated_object_count"] == 6
     assert context["inventory"]["objects"][0]["object_id"] == "ball_blue_1"
@@ -226,7 +226,7 @@ def test_cli_writes_json_report(tmp_path: Path) -> None:
     assert payload["active_backend"] == "rules"
     assert payload["context"] == {
         "version": "tfg.hri.semantic-context.v1",
-        "graph_version": "2026.06.proactive-assistant-graph-v3",
+        "graph_version": "2026.07.proactive-assistant-graph-v4",
         "inventory_available": True,
         "validated_object_count": 6,
         "truncated": False,

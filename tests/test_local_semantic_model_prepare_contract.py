@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -36,6 +37,50 @@ def _source_active_contract(
             "-c",
             'repo_root="$REPO_ROOT"; source "$REPO_ROOT/scripts/source_prepared_semantic_env.sh"; '
             'printf "%s" "${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL:-unset}"',
+        ],
+        cwd=REPO,
+        env=environment,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _source_active_state(
+    *,
+    env_file: Path | None = None,
+    report: Path | None = None,
+    initial: dict[str, str] | None = None,
+    repo_root: Path = REPO,
+) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    environment.pop("TFG_PREPARED_SEMANTIC_ENV", None)
+    environment.pop("TFG_SEMANTIC_PROMOTION_REPORT", None)
+    environment.update(
+        {
+            "REPO_ROOT": str(repo_root),
+            "SOURCE_ACTIVE": str(SOURCE_ACTIVE),
+            **(initial or {}),
+        }
+    )
+    if env_file is not None:
+        environment["TFG_PREPARED_SEMANTIC_ENV"] = str(env_file)
+    if report is not None:
+        environment["TFG_SEMANTIC_PROMOTION_REPORT"] = str(report)
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            'repo_root="$REPO_ROOT"; source "$SOURCE_ACTIVE"; '
+            'printf "%s|%s|%s|%s|%s|%s|%s" '
+            '"${TFG_SEMANTIC_BACKEND:-unset}" '
+            '"${VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND:-unset}" '
+            '"${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL:-unset}" '
+            '"${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT:-unset}" '
+            '"${TFG_SEMANTIC_LOCAL_AUTOSTART:-unset}" '
+            '"${TFG_SEMANTIC_RELEASE_TIER:-unset}" '
+            '"${TFG_SEMANTIC_STRICT_PROMOTION:-unset}"',
         ],
         cwd=REPO,
         env=environment,
@@ -86,6 +131,92 @@ def _write_promoted_contract(tmp_path: Path) -> tuple[Path, Path, dict[str, obje
     report_path = tmp_path / "model_promotion.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
     return env_file, report_path, report
+
+
+def _write_guarded_contract(
+    tmp_path: Path,
+) -> tuple[Path, Path, dict[str, object], dict[str, object]]:
+    env_file, report_path, report = _write_promoted_contract(tmp_path)
+    env_file.write_text(
+        env_file.read_text(encoding="utf-8")
+        + "TFG_SEMANTIC_RELEASE_TIER=guarded_operational\n"
+        + "TFG_SEMANTIC_STRICT_PROMOTION=0\n",
+        encoding="utf-8",
+    )
+    current_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+    ).stdout.strip()
+    generated_at = datetime.now(timezone.utc).isoformat()
+    regression_dataset = tmp_path / "regression_dataset.json"
+    regression_dataset.write_text("{}", encoding="utf-8")
+    inputs: dict[str, dict[str, str]] = {}
+    for key in ("schema", "context", "contexts"):
+        artifact = tmp_path / f"{key}.json"
+        artifact.write_text(json.dumps({"artifact": key}), encoding="utf-8")
+        inputs[key] = {"path": str(artifact), "sha256": _sha256(artifact)}
+    benchmark_tool = REPO / "tools" / "benchmark_semantic_interpreters.py"
+    inputs["benchmark_tool"] = {
+        "path": str(benchmark_tool),
+        "sha256": _sha256(benchmark_tool),
+    }
+    inputs["dataset"] = {
+        "path": str(regression_dataset),
+        "sha256": _sha256(regression_dataset),
+    }
+    boundary = {
+        "may_publish_ros": False,
+        "may_call_task_manager": False,
+        "may_generate_motion_command": False,
+        "must_pass_graph_validation": True,
+        "must_pass_safety_supervisor": True,
+    }
+    activation_evidence: dict[str, object] = {
+        "schema": "tfg.semantic-interpreter.guarded-activation-evidence.v1",
+        "generated_at": generated_at,
+        "source_git": {"commit": current_commit, "dirty": False},
+        "model": report["model"],
+        "ollama_model_id": "sha256:accepted",
+        "model_sha256": "a" * 64,
+        "registration_report": {
+            "path": report["registration_report"],
+            "sha256": report["registration_report_sha256"],
+        },
+        "inputs": inputs,
+        "execution_boundary": boundary,
+    }
+    regression_report = tmp_path / "regression_report.json"
+    regression: dict[str, object] = {"activation_evidence": activation_evidence}
+    regression_report.write_text(json.dumps(regression), encoding="utf-8")
+    regression_manifest = tmp_path / "regression_manifest.json"
+    regression_manifest.write_text("{}", encoding="utf-8")
+    report.update(
+        {
+            "schema": "tfg.semantic-model-operational-activation.v1",
+            "activation_tier": "guarded_operational",
+            "strict_promotion_passed": False,
+            "ollama_model_id": "sha256:accepted",
+            "gguf_sha256": "a" * 64,
+            "activation_git": {"commit": current_commit, "dirty": False},
+            "execution_boundary": boundary,
+            "regression_manifest": str(regression_manifest),
+            "regression_manifest_sha256": _sha256(regression_manifest),
+            "regression_dataset": str(regression_dataset),
+            "regression_dataset_sha256": _sha256(regression_dataset),
+            "regression_report": str(regression_report),
+            "regression_report_sha256": _sha256(regression_report),
+            "benchmark_evidence": {
+                "generated_at": generated_at,
+                "source_git": activation_evidence["source_git"],
+                "inputs": inputs,
+            },
+        }
+    )
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    return env_file, report_path, report, regression
 
 
 def test_prepare_local_semantic_model_dry_run_writes_loopback_contract(
@@ -200,9 +331,19 @@ def test_local_semantic_start_stop_are_loopback_and_non_destructive() -> None:
 def test_active_semantic_env_requires_promotion_evidence(tmp_path: Path) -> None:
     env_file, _, _ = _write_promoted_contract(tmp_path)
 
-    result = _source_active_contract(env_file, tmp_path / "missing-promotion.json")
+    result = _source_active_state(
+        env_file=env_file,
+        report=tmp_path / "missing-promotion.json",
+        initial={
+            "TFG_SEMANTIC_BACKEND": "cloud",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND": "cloud_gemini",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL": "stale-model",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT": "http://127.0.0.1:9999/api/chat",
+            "TFG_SEMANTIC_LOCAL_AUTOSTART": "1",
+        },
+    )
 
-    assert result.stdout == "unset"
+    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
     assert "falta promocion valida" in result.stderr
 
 
@@ -219,39 +360,95 @@ def test_active_semantic_env_rejects_tampered_release_artifact(tmp_path: Path) -
     env_file, report_path, report = _write_promoted_contract(tmp_path)
     Path(str(report["matrix"])).write_text("tampered", encoding="utf-8")
 
-    result = _source_active_contract(env_file, report_path)
+    result = _source_active_state(
+        env_file=env_file,
+        report=report_path,
+        initial={
+            "TFG_SEMANTIC_BACKEND": "cloud",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL": "stale-model",
+        },
+    )
 
-    assert result.stdout == "unset"
+    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
     assert "falta promocion valida" in result.stderr
 
 
 def test_active_semantic_env_accepts_explicit_guarded_operational_tier(
     tmp_path: Path,
 ) -> None:
-    env_file, report_path, report = _write_promoted_contract(tmp_path)
-    env_file.write_text(
-        env_file.read_text(encoding="utf-8")
-        + "TFG_SEMANTIC_RELEASE_TIER=guarded_operational\n"
-        + "TFG_SEMANTIC_STRICT_PROMOTION=0\n",
-        encoding="utf-8",
-    )
-    report["schema"] = "tfg.semantic-model-operational-activation.v1"
-    report["activation_tier"] = "guarded_operational"
-    report["strict_promotion_passed"] = False
-    report["execution_boundary"].update(
-        {
-            "must_pass_graph_validation": True,
-            "must_pass_safety_supervisor": True,
-        }
-    )
-    for field in ("regression_manifest", "regression_dataset", "regression_report"):
-        artifact = tmp_path / f"{field}.json"
-        artifact.write_text(json.dumps({"artifact": field}), encoding="utf-8")
-        report[field] = str(artifact)
-        report[f"{field}_sha256"] = _sha256(artifact)
-    report_path.write_text(json.dumps(report), encoding="utf-8")
+    env_file, report_path, _, _ = _write_guarded_contract(tmp_path)
 
     result = _source_active_contract(env_file, report_path)
 
     assert result.stdout == "tfg-semantic-accepted"
+    assert result.stderr == ""
+
+
+def test_active_semantic_env_rejects_stale_guarded_evidence(tmp_path: Path) -> None:
+    env_file, report_path, report, regression = _write_guarded_contract(tmp_path)
+    stale_time = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    activation_evidence = regression["activation_evidence"]
+    assert isinstance(activation_evidence, dict)
+    activation_evidence["generated_at"] = stale_time
+    regression_path = Path(str(report["regression_report"]))
+    regression_path.write_text(json.dumps(regression), encoding="utf-8")
+    report["regression_report_sha256"] = _sha256(regression_path)
+    benchmark_evidence = report["benchmark_evidence"]
+    assert isinstance(benchmark_evidence, dict)
+    benchmark_evidence["generated_at"] = stale_time
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    result = _source_active_state(env_file=env_file, report=report_path)
+
+    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
+    assert "falta promocion valida" in result.stderr
+
+
+def test_active_semantic_env_rejects_guarded_contract_from_another_commit(
+    tmp_path: Path,
+) -> None:
+    env_file, report_path, report, _ = _write_guarded_contract(tmp_path)
+    activation_git = report["activation_git"]
+    assert isinstance(activation_git, dict)
+    activation_git["commit"] = "0" * 40
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    result = _source_active_state(env_file=env_file, report=report_path)
+
+    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
+    assert "falta promocion valida" in result.stderr
+
+
+def test_active_semantic_env_preserves_direct_cloud_without_local_contract(
+    tmp_path: Path,
+) -> None:
+    result = _source_active_state(
+        initial={
+            "TFG_SEMANTIC_BACKEND": "cloud",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND": "cloud_gemini",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL": "stale-model",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT": "http://127.0.0.1:9999/api/chat",
+        },
+        repo_root=tmp_path,
+    )
+
+    assert result.stdout == "cloud_gemini|cloud_gemini|unset|unset|0|unpromoted|0"
+    assert result.stderr == ""
+
+
+def test_active_semantic_env_missing_contract_does_not_inherit_tfg_cloud(
+    tmp_path: Path,
+) -> None:
+    result = _source_active_state(
+        initial={
+            "TFG_SEMANTIC_BACKEND": "cloud",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL": "stale-model",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT": "ollama_chat",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE": "30m",
+            "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD": "1",
+        },
+        repo_root=tmp_path,
+    )
+
+    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
     assert result.stderr == ""
