@@ -159,6 +159,18 @@ def test_yolo26_config_rejects_unsupported_model() -> None:
     assert Yolo26Config().model == DEFAULT_MODEL == "yolo26n"
     with pytest.raises(PerceptionConfigError, match="max_detections"):
         Yolo26Config(max_detections=0)
+    for confidence in (-0.1, 1.1, float("nan"), float("inf")):
+        with pytest.raises(PerceptionConfigError, match="confidence"):
+            Yolo26Config(confidence=confidence)
+    for iou in (-0.1, 1.1, float("nan"), float("inf")):
+        with pytest.raises(PerceptionConfigError, match="iou"):
+            Yolo26Config(iou=iou)
+    for max_fps in (0.0, float("nan"), float("inf")):
+        with pytest.raises(PerceptionConfigError, match="max_fps"):
+            Yolo26Config(max_fps=max_fps)
+    for max_detections in (True, 1.5):
+        with pytest.raises(PerceptionConfigError, match="max_detections"):
+            Yolo26Config(max_detections=max_detections)  # type: ignore[arg-type]
 
 
 def test_ultralytics_backend_fails_clearly_without_package() -> None:

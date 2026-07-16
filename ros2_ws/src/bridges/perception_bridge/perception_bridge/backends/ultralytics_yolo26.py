@@ -56,11 +56,17 @@ class Yolo26Config:
             raise PerceptionConfigError(
                 f"Modelo no soportado: {self.model}. Usa uno de {SUPPORTED_MODELS}."
             )
-        if not (0.0 <= self.confidence <= 1.0):
+        if not math.isfinite(self.confidence) or not (0.0 <= self.confidence <= 1.0):
             raise PerceptionConfigError("confidence debe estar en [0, 1].")
-        if self.max_fps <= 0.0:
+        if not math.isfinite(self.iou) or not (0.0 <= self.iou <= 1.0):
+            raise PerceptionConfigError("iou debe estar en [0, 1].")
+        if not math.isfinite(self.max_fps) or self.max_fps <= 0.0:
             raise PerceptionConfigError("max_fps debe ser > 0.")
-        if self.max_detections <= 0:
+        if (
+            isinstance(self.max_detections, bool)
+            or not isinstance(self.max_detections, int)
+            or self.max_detections <= 0
+        ):
             raise PerceptionConfigError("max_detections debe ser > 0.")
 
 
