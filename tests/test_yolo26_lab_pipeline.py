@@ -145,6 +145,7 @@ class _FakeTrainingModel:
         save_dir = Path(str(options["project"])) / str(options["name"])
         (save_dir / "weights").mkdir(parents=True)
         (save_dir / "weights" / "best.pt").write_bytes(b"trained")
+        (save_dir / "weights" / "last.pt").write_bytes(b"final-checkpoint")
         return SimpleNamespace(save_dir=save_dir)
 
 
@@ -177,7 +178,10 @@ def test_training_plan_is_local_hashed_seeded_and_deterministic(tmp_path: Path) 
     report = execute_training(plan, model_factory=factory)
 
     assert report["ok"] is True
-    assert report["artifacts"]["best"].endswith("best.pt")
+    assert report["artifacts"]["best"]["path"].endswith("best.pt")
+    assert report["artifacts"]["last"]["path"].endswith("last.pt")
+    assert report["artifacts"]["best"]["bytes"] > 0
+    assert len(str(report["artifacts"]["last"]["sha256"])) == 64
     assert models[0].weights == str(weights.resolve())
     assert models[0].options["seed"] == 260619
 
@@ -290,6 +294,21 @@ def test_evaluation_reports_quality_confusion_and_honest_device_latency(
     assert report["latency"]["cpu"]["status"] == "measured"
     assert report["latency"]["gpu"]["status"] == "unavailable"
     assert "CUDA unavailable" in report["latency"]["gpu"]["error"]
+    assert report["hashes"]["config_sha256"]
+    assert report["hashes"]["dataset_manifest_sha256"]
+    assert report["hashes"]["dataset_sha256"]
+    assert report["hashes"]["weights_sha256"]
+
+
+def test_evaluation_rejects_inputs_changed_after_plan_creation(tmp_path: Path) -> None:
+    dataset_yaml, _ = _prepare(tmp_path)
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    plan = build_evaluation_plan(CONFIG, dataset_yaml, weights)
+    weights.write_bytes(b"changed-weights")
+
+    with pytest.raises(EvaluationError, match="weights changed"):
+        evaluate_model(plan, model_factory=lambda _path: object())
 
 
 def test_evaluation_dry_run_never_loads_a_model(tmp_path: Path) -> None:

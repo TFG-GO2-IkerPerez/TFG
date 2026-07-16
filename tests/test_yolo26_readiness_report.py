@@ -129,7 +129,14 @@ def _dataset_audit() -> dict:
     }
 
 
-def _evaluation(weights_hash: str) -> dict:
+def _evaluation(
+    *,
+    config: Path,
+    dataset_yaml: Path,
+    dataset_manifest: Path,
+    weights: Path,
+    dataset_hash: str,
+) -> dict:
     labels = [*CANONICAL_CLASSES, "background"]
     size = len(labels)
     return {
@@ -137,7 +144,19 @@ def _evaluation(weights_hash: str) -> dict:
         "mode": "completed",
         "ok": True,
         "classes": list(CANONICAL_CLASSES),
-        "hashes": {"weights_sha256": weights_hash},
+        "inputs": {
+            "config": str(config.resolve()),
+            "dataset_yaml": str(dataset_yaml.resolve()),
+            "dataset_manifest": str(dataset_manifest.resolve()),
+            "weights": str(weights.resolve()),
+        },
+        "hashes": {
+            "config_sha256": _sha256_file(config),
+            "dataset_yaml_sha256": _sha256_file(dataset_yaml),
+            "dataset_manifest_sha256": _sha256_file(dataset_manifest),
+            "dataset_sha256": dataset_hash,
+            "weights_sha256": _sha256_file(weights),
+        },
         "quality": {
             "map50_95": 0.61,
             "map50": 0.82,
@@ -149,7 +168,19 @@ def _evaluation(weights_hash: str) -> dict:
             ],
             "confusion_matrix_labels": labels,
         },
-        "latency": {"cpu": {"status": "measured", "latency_ms_p95": 40.0}},
+        "latency": {
+            "cpu": {
+                "status": "measured",
+                "device": "cpu",
+                "latency_ms_p95": 40.0,
+                "fps": 25.0,
+            },
+            "gpu": {
+                "status": "unavailable",
+                "device": "0",
+                "error": "RuntimeError: CUDA unavailable in offline fixture",
+            },
+        },
     }
 
 
@@ -188,12 +219,80 @@ def _env_lock() -> dict:
     }
 
 
-def _write_bundle(tmp_path: Path) -> dict[str, Path]:
+def _write_bundle(tmp_path: Path, *, config: Path | None = None) -> dict[str, Path]:
+    config = config or ROOT / "config" / "perception" / "yolo26_lab_dataset.yaml"
+    source = tmp_path / "reviewed-source"
+    source.mkdir()
+    source_yaml = source / "data.yaml"
+    source_yaml.write_text(
+        json.dumps({"names": list(CANONICAL_CLASSES)}), encoding="utf-8"
+    )
+    review = {
+        "schema": "tfg.yolo26.reviewed-annotation-import.v1",
+        "ok": True,
+        "classes": list(CANONICAL_CLASSES),
+        "review": {"accepted_images": 9, "explicit_decisions": 9},
+        "safety": {
+            "offline_only": True,
+            "autolabel_used": False,
+            "network_used": False,
+            "model_loaded": False,
+            "training_started": False,
+        },
+        "hashes": {"config_sha256": _sha256_file(config)},
+    }
+    review["hashes"]["manifest_core_sha256"] = _manifest_core_hash(review)
+    _write_json(source / "reviewed_import_manifest.json", review)
+
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    dataset_yaml = prepared / "dataset.yaml"
+    dataset_yaml.write_text(
+        json.dumps({"path": ".", "names": list(CANONICAL_CLASSES)}),
+        encoding="utf-8",
+    )
+    dataset_hash = _sha256_bytes(b"frozen-reviewed-dataset")
+    dataset_manifest = _write_json(
+        prepared / "dataset_manifest.json",
+        {
+            "schema": "tfg.yolo26.lab-dataset-preparation.v1",
+            "ok": True,
+            "classes": list(CANONICAL_CLASSES),
+            "source_yaml": str(source_yaml.resolve()),
+            "dataset_yaml": str(dataset_yaml.resolve()),
+            "hashes": {
+                "config_sha256": _sha256_file(config),
+                "dataset_sha256": dataset_hash,
+            },
+        },
+    )
+
+    best_weights = tmp_path / "best.pt"
+    last_weights = tmp_path / "last.pt"
+    best_weights.write_bytes(b"accepted-training-weights")
+    last_weights.write_bytes(b"final-training-checkpoint")
+    evaluation = _write_json(
+        tmp_path / "evaluation.json",
+        _evaluation(
+            config=config,
+            dataset_yaml=dataset_yaml,
+            dataset_manifest=dataset_manifest,
+            weights=best_weights,
+            dataset_hash=dataset_hash,
+        ),
+    )
+    acceptance_payload = _acceptance()
+    acceptance_payload["source"] = {
+        "evaluation_report_sha256": _sha256_file(evaluation),
+        "config_sha256": _sha256_file(config),
+        "weights_sha256": _sha256_file(best_weights),
+        "dataset_yaml_sha256": _sha256_file(dataset_yaml),
+        "dataset_manifest_sha256": _sha256_file(dataset_manifest),
+        "dataset_sha256": dataset_hash,
+    }
+    acceptance = _write_json(tmp_path / "acceptance.json", acceptance_payload)
     weights = tmp_path / "yolo26_lab.onnx"
     weights.write_bytes(b"accepted-runtime-artifact")
-    weights_hash = _sha256_file(weights)
-    evaluation = _write_json(tmp_path / "evaluation.json", _evaluation(weights_hash))
-    acceptance = _write_json(tmp_path / "acceptance.json", _acceptance())
     deployment = _write_json(
         tmp_path / "deployment_manifest.json",
         {
@@ -202,7 +301,12 @@ def _write_bundle(tmp_path: Path) -> dict[str, Path]:
             "created_at": "2026-06-20T10:00:00Z",
             "classes": list(CANONICAL_CLASSES),
             "source": {
-                "weights_sha256": weights_hash,
+                "hash_algorithm": "sha256",
+                "weights_sha256": _sha256_file(best_weights),
+                "config_sha256": _sha256_file(config),
+                "dataset_yaml_sha256": _sha256_file(dataset_yaml),
+                "dataset_manifest_sha256": _sha256_file(dataset_manifest),
+                "dataset_sha256": dataset_hash,
                 "evaluation_report_sha256": _sha256_file(evaluation),
                 "acceptance_report_sha256": _sha256_file(acceptance),
             },
@@ -216,7 +320,7 @@ def _write_bundle(tmp_path: Path) -> dict[str, Path]:
                 "onnx": {
                     "format": "onnx",
                     "filename": weights.name,
-                    "sha256": weights_hash,
+                    "sha256": _sha256_file(weights),
                     "bytes": weights.stat().st_size,
                 },
             },
@@ -229,7 +333,19 @@ def _write_bundle(tmp_path: Path) -> dict[str, Path]:
             "mode": "completed",
             "ok": True,
             "classes": list(CANONICAL_CLASSES),
-            "hashes": {"weights_sha256": weights_hash},
+            "hashes": {"weights_sha256": _sha256_file(best_weights)},
+            "artifacts": {
+                "best": {
+                    "path": str(best_weights.resolve()),
+                    "sha256": _sha256_file(best_weights),
+                    "bytes": best_weights.stat().st_size,
+                },
+                "last": {
+                    "path": str(last_weights.resolve()),
+                    "sha256": _sha256_file(last_weights),
+                    "bytes": last_weights.stat().st_size,
+                },
+            },
         },
     )
     return {
@@ -247,7 +363,7 @@ def _write_bundle(tmp_path: Path) -> dict[str, Path]:
     }
 
 
-def _report(paths: dict[str, Path]) -> dict:
+def _report(paths: dict[str, Path], **options: object) -> dict:
     return build_readiness_report(
         capture_manifests=[paths["capture_ball"], paths["capture_person"]],
         dataset_audit=paths["dataset_audit"],
@@ -257,6 +373,7 @@ def _report(paths: dict[str, Path]) -> dict:
         acceptance_report=paths["acceptance"],
         deployment_manifest=paths["deployment"],
         env_lock=paths["env_lock"],
+        **options,
     )
 
 
@@ -273,6 +390,8 @@ def test_readiness_report_accepts_coherent_offline_pipeline(tmp_path: Path) -> N
         "dataset_audit",
         "training_hash",
         "evaluation",
+        "runtime_benchmark",
+        "reviewed_dataset",
         "acceptance",
         "deployment_manifest",
         "env_lock",
@@ -313,6 +432,90 @@ def test_readiness_fails_on_hash_inconsistency(tmp_path: Path) -> None:
     assert any(
         "deployment source evaluation report hash" in item
         for item in report["failures"]
+    )
+
+
+def test_readiness_rejects_plan_only_or_incomplete_training_provenance(
+    tmp_path: Path,
+) -> None:
+    paths = _write_bundle(tmp_path)
+    training = json.loads(paths["training"].read_text(encoding="utf-8"))
+    training["mode"] = "plan"
+    training["ok"] = False
+    paths["training"].write_text(json.dumps(training), encoding="utf-8")
+
+    report = _report(paths)
+
+    assert report["ready"] is False
+    assert any("not plan-only" in item for item in report["failures"])
+
+    training["mode"] = "completed"
+    training["ok"] = True
+    del training["artifacts"]["last"]
+    paths["training"].write_text(json.dumps(training), encoding="utf-8")
+    report = _report(paths)
+
+    assert report["ready"] is False
+    assert any("artifacts.last" in item for item in report["failures"])
+
+
+def test_readiness_requires_measured_gpu_benchmark_for_gpu_deployment(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "gpu-pipeline.yaml"
+    config.write_text(
+        (ROOT / "config" / "perception" / "yolo26_lab_dataset.yaml")
+        .read_text(encoding="utf-8")
+        .replace("    device: cpu", "    device: '0'"),
+        encoding="utf-8",
+    )
+    paths = _write_bundle(tmp_path, config=config)
+
+    report = _report(paths)
+
+    assert report["ready"] is False
+    assert any(
+        "gpu runtime benchmark is unavailable" in item for item in report["failures"]
+    )
+
+
+def test_readiness_rejects_runtime_latency_over_budget(tmp_path: Path) -> None:
+    paths = _write_bundle(tmp_path)
+    evaluation = json.loads(paths["evaluation"].read_text(encoding="utf-8"))
+    evaluation["latency"]["cpu"]["latency_ms_p95"] = 251.0
+    paths["evaluation"].write_text(json.dumps(evaluation), encoding="utf-8")
+
+    report = _report(paths, max_benchmark_p95_ms=250.0)
+
+    assert report["ready"] is False
+    assert any("exceeds 250.000 ms" in item for item in report["failures"])
+
+
+def test_readiness_blocks_without_reviewed_dataset_or_accepted_export(
+    tmp_path: Path,
+) -> None:
+    paths = _write_bundle(tmp_path)
+    reviewed_manifest = tmp_path / "reviewed-source" / "reviewed_import_manifest.json"
+    reviewed_manifest.unlink()
+
+    report = _report(paths)
+
+    assert report["ready"] is False
+    assert any(
+        "reviewed import manifest does not exist" in item for item in report["failures"]
+    )
+
+    unaccepted = tmp_path / "unaccepted"
+    unaccepted.mkdir()
+    paths = _write_bundle(unaccepted)
+    deployment = json.loads(paths["deployment"].read_text(encoding="utf-8"))
+    deployment["accepted"] = False
+    paths["deployment"].write_text(json.dumps(deployment), encoding="utf-8")
+    report = _report(paths)
+
+    assert report["ready"] is False
+    assert any(
+        "deployment manifest is not accepted" in item for item in report["failures"]
     )
 
 

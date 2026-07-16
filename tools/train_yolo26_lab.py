@@ -230,12 +230,16 @@ def execute_training(
     result = model.train(**plan["options"])
     save_dir = Path(getattr(result, "save_dir", plan["run_directory"])).resolve()
     weights_directory = save_dir / "weights"
-    artifacts: dict[str, str | None] = {}
+    artifacts: dict[str, dict[str, object]] = {}
     for name in ("best.pt", "last.pt"):
         candidate = weights_directory / name
-        artifacts[name.removesuffix(".pt")] = (
-            str(candidate) if candidate.is_file() else None
-        )
+        if not candidate.is_file() or candidate.stat().st_size <= 0:
+            raise TrainingError(f"training did not produce a non-empty {name} artifact")
+        artifacts[name.removesuffix(".pt")] = {
+            "path": str(candidate),
+            "sha256": _sha256(candidate),
+            "bytes": candidate.stat().st_size,
+        }
     return {
         **plan,
         "mode": "completed",
