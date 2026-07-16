@@ -404,6 +404,7 @@ def _fake_bindings(
             self.publishers: dict[str, _FakePublisher] = {}
             self.subscriptions: dict[str, object] = {}
             self.subscription_qos: dict[str, object] = {}
+            self._subscriptions: list[object] = []
             self.timers: list[tuple[float, object]] = []
             self.logger = _FakeLogger()
 
@@ -429,7 +430,18 @@ def _fake_bindings(
         ) -> object:
             self.subscriptions[topic] = callback
             self.subscription_qos[topic] = qos
+            self._subscriptions.append(callback)
             return callback
+
+        def destroy_node(self) -> bool:
+            destroyed: set[int] = set()
+            while self._subscriptions:
+                subscription = self._subscriptions.pop(0)
+                identity = id(subscription)
+                if identity in destroyed:
+                    raise ValueError("subscription destroyed twice")
+                destroyed.add(identity)
+            return True
 
         def create_timer(self, period: float, callback: object) -> object:
             timer = (period, callback)
@@ -482,6 +494,9 @@ def test_ros_node_wiring_is_read_only_fail_closed_and_uses_realistic_qos() -> No
     assert node.publishers["/tfg/go2/odom"].qos is bindings.sensor_qos
     assert node.publishers["/tfg/go2/cloud"].qos is bindings.sensor_qos
     assert node.publishers["/tfg/go2/health"].qos is bindings.state_qos
+    assert len(node._subscriptions) == 4
+    assert len({id(subscription) for subscription in node._subscriptions}) == 4
+    assert len(node._source_subscriptions) == 4
 
     node.subscriptions["/lowstate"](SimpleNamespace())
     health_message = node.publishers["/tfg/go2/health"].messages[-1]
@@ -525,6 +540,7 @@ def test_ros_node_wiring_is_read_only_fail_closed_and_uses_realistic_qos() -> No
         "receive_freshness": "fresh",
         "source_freshness": "fresh",
     }
+    assert node.destroy_node() is True
 
 
 def test_telemetry_status_can_be_authenticated_without_granting_control() -> None:

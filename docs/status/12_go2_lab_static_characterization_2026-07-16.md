@@ -89,6 +89,14 @@ nuevo un `unitree_go/msg/LowState` desde otro proceso local, confirmando que la
 captura sirve para desarrollar consumidores ROS 2 sin el robot. El replay nunca
 equivale a presencia de hardware, calibracion ni permiso de movimiento.
 
+El adaptador canonico de telemetria tambien se ejecuto contra ese replay con
+CycloneDDS. Recibio `LowState` y `SportModeState`, publico los topics canonicos
+de salud, modo y estado, y mantuvo `authority_ready=false` y
+`motion_safety_inputs_ready=false`: la bolsa no contiene odometria ni nube y las
+muestras estaticas no satisfacen los validadores estrictos de movimiento. El
+proceso termino limpiamente por `SIGINT`, sin publicar control ni dejar nodos
+residuales.
+
 El Centro de Control permite ademas declarar objetos observados por el operador
 para ejercitar dialogo, referencias y affordances sin depender de vision. Estas
 entradas son volatiles y semanticas: no aceptan pose, no publican ROS y siempre

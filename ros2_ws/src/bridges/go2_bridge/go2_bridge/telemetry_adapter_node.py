@@ -381,7 +381,10 @@ def build_node_type(
                 resolved.state_qos,
             )
 
-            self._subscriptions: list[object] = [
+            # Keep application references separate from rclpy.Node's private
+            # _subscriptions collection. Reusing that name duplicates optional
+            # subscriptions and makes Node.destroy_node() fail during shutdown.
+            self._source_subscriptions: list[object] = [
                 self.create_subscription(
                     resolved.odometry_type,
                     topics["odom_source_topic"],
@@ -396,7 +399,7 @@ def build_node_type(
                 ),
             ]
             if resolved.low_state_type is not None:
-                self._subscriptions.append(
+                self._source_subscriptions.append(
                     self.create_subscription(
                         resolved.low_state_type,
                         topics["low_state_topic"],
@@ -409,7 +412,7 @@ def build_node_type(
                     "unitree_go/msg/LowState unavailable; health remains fail-closed"
                 )
             if resolved.sport_mode_state_type is not None:
-                self._subscriptions.append(
+                self._source_subscriptions.append(
                     self.create_subscription(
                         resolved.sport_mode_state_type,
                         topics["sport_mode_state_topic"],
@@ -720,13 +723,20 @@ def main(args: list[str] | None = None) -> None:
             "go2_telemetry_adapter requires ROS 2 nav_msgs/sensor_msgs/std_msgs"
         ) from exc
 
+    from rclpy.executors import ExternalShutdownException
+
     bindings.rclpy.init(args=args)
-    node = build_node_type(bindings)()
+    node = None
     try:
+        node = build_node_type(bindings)()
         bindings.rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
-        node.destroy_node()
-        bindings.rclpy.shutdown()
+        if node is not None:
+            node.destroy_node()
+        if bindings.rclpy.ok():
+            bindings.rclpy.shutdown()
 
 
 if __name__ == "__main__":  # pragma: no cover

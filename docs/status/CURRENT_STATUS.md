@@ -36,9 +36,10 @@ no existe todavia un PASS final de laboratorio.
   `motion_ready_count=0`.
 - La static readiness presencial termino con 27 PASS, 7 WARN y 0 FAIL. La bolsa
   decodificada read-only conserva 24,79 s y 7.030 mensajes de cinco topics
-  activos. Su replay tipado se valido en loopback y dominio aislado; no acredita
-  hardware presente. La parada fisica y el area de micro-movimiento siguen
-  pendientes, de modo que el gate no esta completo.
+  activos. Su replay tipado y el adaptador canonico se validaron en loopback y
+  dominio aislado, con salida fail-closed y cierre limpio; no acreditan hardware
+  presente. La parada fisica y el area de micro-movimiento siguen pendientes,
+  de modo que el gate no esta completo.
 - El inventario admite objetos declarados por el operador para dialogo y
   affordances sin exigir vision. Son volatiles y semanticos, no aceptan pose ni
   publican ROS y permanecen incapaces de autorizar movimiento.
