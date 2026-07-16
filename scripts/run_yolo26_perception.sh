@@ -4,12 +4,18 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 profile="${TFG_TARGET_MODE:-HARDWARE_SAFE_LAB}"
 backend="${TFG_PERCEPTION_BACKEND:-yolo26}"
-weights="${TFG_YOLO26_WEIGHTS:-$repo_root/.deps/perception/yolo26n.pt}"
-manifest="${TFG_YOLO26_DEPLOYMENT_MANIFEST:-$(dirname "$weights")/deployment_manifest.json}"
+baseline_weights="$repo_root/.deps/perception/yolo26n.pt"
+canonical_manifest="$repo_root/.deps/perception/deployment/deployment_manifest.json"
+weights="${TFG_YOLO26_WEIGHTS:-}"
+manifest="${TFG_YOLO26_DEPLOYMENT_MANIFEST:-}"
 config="$repo_root/config/perception/yolo26.yaml"
 log_dir="${TFG_PERCEPTION_LOG_DIR:-$repo_root/var/perception}"
 pid_file="${TFG_PERCEPTION_PID_FILE:-$log_dir/pids.env}"
 venv_dir="${TFG_YOLO26_VENV:-$repo_root/.deps/perception-venv}"
+env_lock="${TFG_YOLO26_ENV_LOCK:-$repo_root/.deps/perception/perception-env-lock.json}"
+preload_report="${TFG_YOLO26_PRELOAD_REPORT:-$log_dir/candidate_preload.json}"
+startup_evidence="${TFG_YOLO26_STARTUP_EVIDENCE:-$log_dir/startup_readiness.json}"
+startup_timeout_s="${TFG_YOLO26_STARTUP_TIMEOUT_S:-45}"
 image_topic="${TFG_PERCEPTION_IMAGE_TOPIC:-}"
 depth_topic="${TFG_PERCEPTION_DEPTH_TOPIC:-}"
 camera_info_topic="${TFG_PERCEPTION_CAMERA_INFO_TOPIC:-}"
@@ -18,6 +24,7 @@ device="${TFG_YOLO26_DEVICE:-auto}"
 lidar_enabled="${TFG_PERCEPTION_LIDAR_ENABLED:-false}"
 lidar_calibration_validated="${TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED:-false}"
 lidar_camera_to_scan_yaw_deg="${TFG_PERCEPTION_LIDAR_CAMERA_YAW_DEG:-0.0}"
+synthetic_release="no"
 
 usage() {
   cat <<'EOF'
@@ -40,11 +47,17 @@ Opciones:
   --lidar
   --lidar-calibration-validated
   --lidar-camera-yaw-deg GRADOS
+  --startup-timeout SEGUNDOS
+  --startup-evidence RUTA
+  --synthetic-release
 
 Regla:
   En perfiles HARDWARE_* el backend mock esta prohibido y yolo26 requiere pesos locales.
   HARDWARE_MICRO/MAPPED/FULL exige ademas un manifiesto de despliegue aceptado.
   HARDWARE_SAFE_LAB puede usar pesos sin manifiesto solo para observacion read-only.
+  Si existe el bundle canonico aceptado, se selecciona y precarga su artefacto PyTorch.
+  El arranque solo pasa tras publicar inventario y health en los topicos canonicos.
+  --synthetic-release solo valida contratos offline con SIMULATION + mock; no es evidencia hardware.
   auto usa CUDA solo si el entorno preparado la confirma; en otro caso usa CPU.
   LiDAR no aporta poses hasta activar tambien una calibracion medida y validada.
 EOF
@@ -112,6 +125,18 @@ while [[ $# -gt 0 ]]; do
       lidar_camera_to_scan_yaw_deg="${2:?Falta yaw camara-LiDAR}"
       shift 2
       ;;
+    --startup-timeout)
+      startup_timeout_s="${2:?Falta timeout de startup}"
+      shift 2
+      ;;
+    --startup-evidence)
+      startup_evidence="${2:?Falta ruta de evidencia}"
+      shift 2
+      ;;
+    --synthetic-release)
+      synthetic_release="yes"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -125,6 +150,139 @@ while [[ $# -gt 0 ]]; do
 done
 
 mkdir -p "$log_dir" "$(dirname "$pid_file")"
+
+if [[ ! "$startup_timeout_s" =~ ^[1-9][0-9]*$ ]]; then
+  echo "TFG_YOLO26_STARTUP_TIMEOUT_S debe ser un entero positivo." >&2
+  exit 2
+fi
+
+write_synthetic_evidence() {
+  local audit_report="$1"
+  local smoke_log="$2"
+  local status="$3"
+  local python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+  [[ -x "$python_bin" ]] || python_bin="python3"
+  "$python_bin" - "$startup_evidence" "$audit_report" "$smoke_log" "$status" <<'PY'
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+output = Path(sys.argv[1])
+audit_path = Path(sys.argv[2])
+smoke_path = Path(sys.argv[3])
+status = sys.argv[4]
+try:
+    audit = json.loads(audit_path.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError):
+    audit = {"ok": False, "error": "synthetic audit report missing or invalid"}
+payload = {
+    "schema": "tfg.yolo26.startup-readiness.v1",
+    "scope": "mock_synthetic_release",
+    "generated_at": datetime.now(timezone.utc).isoformat(),
+    "ok": status == "pass" and audit.get("ok") is True,
+    "profile": "SIMULATION",
+    "backend": "mock",
+    "canonical_topics": {
+        "inventory": "/tfg/perception/detections",
+        "health": "/tfg/perception/health",
+    },
+    "contracts_validated": status == "pass" and audit.get("ok") is True,
+    "canonical_publication_observed": False,
+    "hardware_readiness_evidence": False,
+    "hardware_ready": False,
+    "audit": audit,
+    "smoke_log": str(smoke_path.resolve()),
+}
+output.parent.mkdir(parents=True, exist_ok=True)
+temporary = output.with_suffix(output.suffix + ".tmp")
+temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+os.replace(temporary, output)
+raise SystemExit(0 if payload["ok"] else 1)
+PY
+}
+
+if [[ "$synthetic_release" == "yes" ]]; then
+  if [[ "$profile" != "SIMULATION" || ! "$backend" =~ ^(mock|fake)$ ]]; then
+    echo "--synthetic-release exige --profile SIMULATION --backend mock." >&2
+    exit 2
+  fi
+  synthetic_audit="$log_dir/synthetic_inventory_audit.json"
+  synthetic_log="$log_dir/synthetic_release.log"
+  synthetic_status="pass"
+  if ! TFG_TARGET_MODE=SIMULATION TFG_PERCEPTION_BACKEND=mock \
+    "$repo_root/scripts/smoke_perception_inventory.sh" >"$synthetic_log" 2>&1; then
+    synthetic_status="fail"
+  fi
+  if ! "$repo_root/scripts/audit_perception_inventory_contract.sh" \
+    --generate-lab-discovery \
+    --seed "${TFG_DISCOVERY_SEED:-42}" \
+    --min-objects "${TFG_DISCOVERY_MIN_OBJECTS:-8}" \
+    --max-objects "${TFG_DISCOVERY_MAX_OBJECTS:-8}" \
+    --mode simulation \
+    --output-json "$synthetic_audit" >>"$synthetic_log" 2>&1; then
+    synthetic_status="fail"
+  fi
+  if ! write_synthetic_evidence "$synthetic_audit" "$synthetic_log" "$synthetic_status"; then
+    echo "[FAIL] Release sintetica de percepcion; evidencia: $startup_evidence" >&2
+    exit 7
+  fi
+  echo "[PASS] Release sintetica mock validada (sin ROS, red ni hardware)."
+  echo "[TFG] evidencia: $startup_evidence"
+  exit 0
+fi
+
+select_manifest_candidate() {
+  python3 - "$1" <<'PY'
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+manifest = Path(sys.argv[1]).expanduser().resolve()
+try:
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    raise SystemExit(f"Manifiesto YOLO26 invalido: {manifest}: {exc}")
+if payload.get("schema") != "tfg.yolo26.deployment-manifest.v1":
+    raise SystemExit(f"Schema de manifiesto YOLO26 no valido: {manifest}")
+if payload.get("accepted") is not True:
+    raise SystemExit(f"El manifiesto YOLO26 no esta aceptado: {manifest}")
+artifacts = payload.get("artifacts")
+record = artifacts.get("pytorch") if isinstance(artifacts, dict) else None
+filename = record.get("filename") if isinstance(record, dict) else None
+if not isinstance(filename, str) or not filename or Path(filename).name != filename:
+    raise SystemExit("El manifiesto no declara un artefacto PyTorch local seguro")
+candidate = (manifest.parent / filename).resolve()
+if candidate.parent != manifest.parent or not candidate.is_file():
+    raise SystemExit(f"Candidato YOLO26 final no encontrado: {candidate}")
+print(candidate)
+PY
+}
+
+if [[ -z "$manifest" ]]; then
+  if [[ -z "$weights" && -s "$canonical_manifest" ]]; then
+    manifest="$canonical_manifest"
+  elif [[ -n "$weights" ]]; then
+    manifest="$(dirname "$weights")/deployment_manifest.json"
+  else
+    manifest="$canonical_manifest"
+  fi
+fi
+if [[ -z "$weights" ]]; then
+  if [[ -s "$manifest" ]]; then
+    if ! weights="$(select_manifest_candidate "$manifest")"; then
+      exit 5
+    fi
+    echo "[TFG] Candidato YOLO26 final seleccionado: $weights"
+  else
+    weights="$baseline_weights"
+  fi
+fi
 
 normalize_bool() {
   case "${1,,}" in
@@ -249,6 +407,23 @@ except Exception as exc:
         "Ejecuta ./scripts/prepare_yolo26_perception.sh"
     ) from exc
 PY
+  if [[ ! -s "$env_lock" ]]; then
+    echo "Lock del entorno YOLO26 no encontrado: $env_lock" >&2
+    exit 7
+  fi
+  mkdir -p "$(dirname "$preload_report")"
+  if ! env -u PYTHONPATH PYTHONNOUSERSITE=1 CUDA_VISIBLE_DEVICES= \
+    "$runtime_python" "$repo_root/tools/verify_yolo26_prepared_runtime.py" \
+      --venv "$venv_dir" \
+      --weights "$weights" \
+      --lock "$env_lock" \
+      --report "$preload_report" \
+      --expected-ultralytics "${TFG_YOLO26_EXPECTED_ULTRALYTICS:-8.4.92}" \
+      --expected-numpy "${TFG_YOLO26_EXPECTED_NUMPY:-1.26.4}"; then
+    echo "El candidato YOLO26 seleccionado no supero la precarga local: $weights" >&2
+    exit 7
+  fi
+  echo "[PASS] Candidato YOLO26 precargado y atestado: $preload_report"
 elif [[ "$device" == "auto" ]]; then
   device="cpu"
 fi
@@ -256,6 +431,188 @@ fi
 if [[ "$lidar_enabled" == "true" && "$lidar_calibration_validated" != "true" ]]; then
   echo "[WARN] LiDAR suscrito sin calibracion validada: el inventario seguira siendo 2D." >&2
 fi
+
+capture_canonical_topic() {
+  local topic="$1"
+  local output="$2"
+  timeout --foreground --kill-after=1s "$startup_timeout_s" \
+    ros2 topic echo --once --full-length --field data \
+      "$topic" std_msgs/msg/String >"$output" 2>"${output}.stderr"
+}
+
+write_startup_evidence() {
+  local inventory_capture="$1"
+  local health_capture="$2"
+  local movement_required="$3"
+  local python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+  [[ -x "$python_bin" ]] || python_bin="python3"
+  "$python_bin" - \
+    "$startup_evidence" "$inventory_capture" "$health_capture" \
+    "$profile" "$backend" "$weights" "$manifest" "$preload_report" \
+    "$movement_required" <<'PY'
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+(
+    output_raw,
+    inventory_raw,
+    health_raw,
+    profile,
+    backend,
+    weights_raw,
+    manifest_raw,
+    preload_raw,
+    movement_required_raw,
+) = sys.argv[1:]
+output = Path(output_raw)
+inventory_path = Path(inventory_raw)
+health_path = Path(health_raw)
+weights = Path(weights_raw)
+manifest = Path(manifest_raw)
+preload_path = Path(preload_raw)
+movement_required = movement_required_raw == "true"
+failures: list[str] = []
+
+
+def sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def parse_ros_string(path: Path, label: str) -> dict[str, Any]:
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        failures.append(f"{label} publication was not captured: {exc}")
+        return {}
+    if not raw:
+        failures.append(f"{label} publication was empty")
+        return {}
+    raw = raw.removesuffix("---").strip()
+    if raw.startswith("data:"):
+        raw = raw.partition(":")[2].strip()
+    try:
+        decoded = ast.literal_eval(raw)
+        if isinstance(decoded, str):
+            raw = decoded
+    except (SyntaxError, ValueError):
+        pass
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        failures.append(f"{label} publication is not a JSON String payload: {exc}")
+        return {}
+    if not isinstance(payload, dict):
+        failures.append(f"{label} publication root is not an object")
+        return {}
+    return payload
+
+
+inventory = parse_ros_string(inventory_path, "inventory")
+health = parse_ros_string(health_path, "health")
+if inventory.get("schema") != "tfg.perception.inventory.v1":
+    failures.append("inventory schema is not tfg.perception.inventory.v1")
+if inventory.get("topic") != "/tfg/perception/detections":
+    failures.append("inventory does not attest the canonical topic")
+if inventory.get("available") is not True:
+    failures.append("inventory is not available")
+if health.get("schema") != "tfg.perception.health.v1":
+    failures.append("health schema is not tfg.perception.health.v1")
+if health.get("profile") != profile:
+    failures.append("health profile does not match the requested startup profile")
+signals = health.get("signals")
+if not isinstance(signals, dict) or signals.get("model_loaded") is not True:
+    failures.append("health does not attest a loaded perception model")
+if not isinstance(signals, dict) or signals.get("detector_alive") is not True:
+    failures.append("health does not attest a live detector")
+summary = inventory.get("summary")
+motion_ready_count = 0
+if isinstance(summary, dict):
+    raw_motion_ready_count = summary.get("motion_ready_count", 0)
+    if isinstance(raw_motion_ready_count, int) and not isinstance(
+        raw_motion_ready_count, bool
+    ):
+        motion_ready_count = raw_motion_ready_count
+strict_hardware_ready = (
+    health.get("motion_target_ready") is True and motion_ready_count > 0
+)
+if movement_required:
+    if health.get("motion_target_ready") is not True:
+        failures.append("motion-capable hardware requires motion_target_ready health")
+    if motion_ready_count <= 0:
+        failures.append("motion-capable hardware requires a motion-ready inventory")
+
+preload: dict[str, Any] = {}
+if backend == "yolo26":
+    try:
+        loaded_preload = json.loads(preload_path.read_text(encoding="utf-8"))
+        if isinstance(loaded_preload, dict):
+            preload = loaded_preload
+        else:
+            failures.append("candidate preload evidence root is not an object")
+    except (OSError, json.JSONDecodeError) as exc:
+        failures.append(f"candidate preload evidence is missing or invalid: {exc}")
+    if preload.get("ok") is not True:
+        failures.append("candidate preload did not pass")
+    preload_weights = preload.get("weights")
+    expected_hash = sha256(weights)
+    if not isinstance(preload_weights, dict) or preload_weights.get("sha256") != expected_hash:
+        failures.append("candidate preload hash does not match selected weights")
+
+hardware_profile = profile.startswith("HARDWARE")
+candidate = {
+    "weights": str(weights.expanduser().resolve()),
+    "weights_sha256": sha256(weights),
+    "manifest": str(manifest.expanduser().resolve()) if manifest_raw else None,
+    "preload_report": str(preload_path.expanduser().resolve()),
+}
+if backend != "yolo26":
+    candidate = {
+        "weights": None,
+        "weights_sha256": None,
+        "manifest": None,
+        "preload_report": None,
+    }
+payload = {
+    "schema": "tfg.yolo26.startup-readiness.v1",
+    "scope": "live_ros_startup",
+    "generated_at": datetime.now(timezone.utc).isoformat(),
+    "ok": not failures,
+    "profile": profile,
+    "backend": backend,
+    "movement_readiness_required": movement_required,
+    "canonical_topics": {
+        "inventory": "/tfg/perception/detections",
+        "health": "/tfg/perception/health",
+    },
+    "canonical_publication_observed": bool(inventory) and bool(health),
+    "hardware_readiness_evidence": hardware_profile,
+    "hardware_ready": hardware_profile and strict_hardware_ready and not failures,
+    "candidate": candidate,
+    "inventory": inventory,
+    "health": health,
+    "failures": failures,
+}
+output.parent.mkdir(parents=True, exist_ok=True)
+temporary = output.with_suffix(output.suffix + ".tmp")
+temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+os.replace(temporary, output)
+raise SystemExit(0 if payload["ok"] else 1)
+PY
+}
 
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
@@ -288,8 +645,54 @@ args=(
 log_file="$log_dir/yolo26_perception.log"
 nohup ros2 "${args[@]}" >"$log_file" 2>&1 &
 pid="$!"
+
+cleanup_failed_startup() {
+  if kill -0 "$pid" >/dev/null 2>&1; then
+    kill "$pid" >/dev/null 2>&1 || true
+    wait "$pid" >/dev/null 2>&1 || true
+  fi
+}
+
+inventory_capture="$log_dir/startup_inventory.txt"
+health_capture="$log_dir/startup_health.txt"
+inventory_captured="yes"
+health_captured="yes"
+if ! capture_canonical_topic "/tfg/perception/detections" "$inventory_capture"; then
+  inventory_captured="no"
+fi
+if ! capture_canonical_topic "/tfg/perception/health" "$health_capture"; then
+  health_captured="no"
+fi
+
+movement_required="false"
+case "$profile" in
+  HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB)
+    movement_required="true"
+    ;;
+esac
+
+evidence_valid="yes"
+if ! write_startup_evidence \
+  "$inventory_capture" "$health_capture" "$movement_required"; then
+  evidence_valid="no"
+fi
+if [[ "$inventory_captured" != "yes" || "$health_captured" != "yes" || \
+  "$evidence_valid" != "yes" ]]; then
+  cleanup_failed_startup
+  echo "[FAIL] Percepcion sin evidencia canonica valida; proceso detenido." >&2
+  echo "[TFG] evidencia: $startup_evidence" >&2
+  echo "[TFG] log: $log_file" >&2
+  exit 8
+fi
+
+if ! kill -0 "$pid" >/dev/null 2>&1; then
+  echo "[FAIL] perception_bridge termino durante la validacion de readiness." >&2
+  echo "[TFG] log: $log_file" >&2
+  exit 8
+fi
 printf 'YOLO26_PERCEPTION_PID=%s\n' "$pid" >>"$pid_file"
 
 echo "[TFG] perception_bridge arrancado (pid=$pid, backend=$backend, profile=$profile, device=$device)"
 echo "[TFG] LiDAR: enabled=$lidar_enabled calibrated=$lidar_calibration_validated scan=$scan_topic"
+echo "[TFG] evidencia: $startup_evidence"
 echo "[TFG] log: $log_file"

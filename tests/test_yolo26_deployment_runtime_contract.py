@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -178,3 +179,151 @@ def test_invalid_device_and_incoherent_lidar_flags_fail_before_ros(
     assert invalid_lidar.returncode == 2
     assert "fusion desactivada" in invalid_lidar.stderr
     assert "source_ros_env.sh" not in invalid_lidar.stderr
+
+
+def test_runtime_selects_and_preloads_the_canonical_accepted_candidate() -> None:
+    content = RUNNER.read_text(encoding="utf-8")
+
+    assert ".deps/perception/deployment/deployment_manifest.json" in content
+    assert 'payload.get("accepted") is not True' in content
+    assert 'artifacts.get("pytorch")' in content
+    assert "verify_yolo26_prepared_runtime.py" in content
+    assert '--weights "$weights"' in content
+    assert '"weights_sha256": sha256(weights)' in content
+    assert "candidate preload hash does not match selected weights" in content
+
+
+def test_manifest_candidate_selection_happens_before_any_ros_probe(
+    tmp_path: Path,
+) -> None:
+    candidate = tmp_path / "yolo26_lab.pt"
+    candidate.write_bytes(b"local-final-candidate")
+    manifest = tmp_path / "deployment_manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.yolo26.deployment-manifest.v1",
+                "accepted": True,
+                "artifacts": {
+                    "pytorch": {
+                        "filename": candidate.name,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env.pop("TFG_YOLO26_WEIGHTS", None)
+    env.update(
+        {
+            "TFG_TARGET_MODE": "HARDWARE_SAFE_LAB",
+            "TFG_PERCEPTION_BACKEND": "yolo26",
+            "TFG_YOLO26_DEPLOYMENT_MANIFEST": str(manifest),
+            "TFG_YOLO26_DEVICE": "cpu",
+            "TFG_YOLO26_VENV": str(tmp_path / "missing-venv"),
+            "TFG_PERCEPTION_LOG_DIR": str(tmp_path / "logs"),
+        }
+    )
+
+    result = subprocess.run(
+        ["bash", str(RUNNER)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert f"Candidato YOLO26 final seleccionado: {candidate}" in result.stdout
+    assert "Perception bridge listo" not in result.stdout
+
+
+def test_startup_requires_bounded_canonical_inventory_and_health_evidence() -> None:
+    content = RUNNER.read_text(encoding="utf-8")
+
+    assert "TFG_YOLO26_STARTUP_TIMEOUT_S" in content
+    assert 'capture_canonical_topic "/tfg/perception/detections"' in content
+    assert 'capture_canonical_topic "/tfg/perception/health"' in content
+    assert '"tfg.perception.inventory.v1"' in content
+    assert '"tfg.perception.health.v1"' in content
+    assert '"hardware_readiness_evidence": hardware_profile' in content
+    assert '"hardware_ready": hardware_profile and strict_hardware_ready' in content
+    assert 'evidence_valid="yes"' in content
+    assert "if ! write_startup_evidence" in content
+    assert '"$evidence_valid" != "yes"' in content
+    assert "cleanup_failed_startup" in content
+    assert "proceso detenido" in content
+
+
+def test_synthetic_release_is_offline_and_never_claims_hardware_evidence(
+    tmp_path: Path,
+) -> None:
+    evidence = tmp_path / "readiness.json"
+    env = dict(os.environ)
+    env.update(
+        {
+            "TMPDIR": str(tmp_path),
+            "TFG_PERCEPTION_LOG_DIR": str(tmp_path / "logs"),
+            "TFG_YOLO26_STARTUP_EVIDENCE": str(evidence),
+        }
+    )
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(RUNNER),
+            "--profile",
+            "SIMULATION",
+            "--backend",
+            "mock",
+            "--synthetic-release",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(evidence.read_text(encoding="utf-8"))
+    assert payload["ok"] is True
+    assert payload["scope"] == "mock_synthetic_release"
+    assert payload["contracts_validated"] is True
+    assert payload["canonical_publication_observed"] is False
+    assert payload["hardware_readiness_evidence"] is False
+    assert payload["hardware_ready"] is False
+    assert payload["canonical_topics"] == {
+        "inventory": "/tfg/perception/detections",
+        "health": "/tfg/perception/health",
+    }
+
+
+def test_synthetic_release_rejects_hardware_profiles(tmp_path: Path) -> None:
+    env = dict(os.environ)
+    env["TFG_PERCEPTION_LOG_DIR"] = str(tmp_path)
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(RUNNER),
+            "--profile",
+            "HARDWARE_SAFE_LAB",
+            "--backend",
+            "mock",
+            "--synthetic-release",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "exige --profile SIMULATION --backend mock" in result.stderr
