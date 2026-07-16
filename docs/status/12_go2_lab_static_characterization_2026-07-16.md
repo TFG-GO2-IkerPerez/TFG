@@ -16,9 +16,14 @@ resultados tecnicos saneados y reproducibles.
 - La readiness no actuante termino con **27 PASS, 7 WARN y 0 FAIL**. Los avisos
   corresponden a fuentes opcionales sin muestra durante la ventana, no a una
   autorizacion degradada.
-- Se capturo un rosbag read-only de **19,43 s**, **5.591 mensajes** y
-  aproximadamente **3,2 MiB** con estado, IMU y percepcion. La captura se cerro
-  limpiamente y no dejo recorder activo.
+- Se capturo una bolsa decodificable read-only de **24,79 s**, **7.030
+  mensajes** y aproximadamente **3,1 MiB**. Contiene `LowState`,
+  `SportModeState`, estado e IMU del LiDAR y `tf_static`; se cerro limpiamente y
+  no dejo recorder activo.
+- La bolsa paso el contrato de replay v6: 11 topics declarados, 5 con mensajes,
+  ningun topic de control y ninguna capacidad para autorizar hardware. Los seis
+  canales de pose, odometria, nube, mapas y rangos declarados con cero mensajes
+  se consideran **inactivos durante esta ventana estatica**, no averiados.
 - El gate de revision del contrato vendor, supervisor presente y rosbag activo
   dispone de evidencia. La parada fisica validada y el area de micro-movimiento
   marcada siguen `PENDING`; por ello el informe de gates esta incompleto.
@@ -66,6 +71,29 @@ var/rosbags/
 Estas rutas estan ignoradas por Git. La evidencia incluye readiness, health,
 inventario, logs de arranque, rosbag y el informe de gates. No debe copiarse a
 documentacion publica sin saneamiento.
+
+## Replica offline reutilizable
+
+La bolsa decodificada se puede validar y reproducir sin Ethernet, en loopback y
+en un dominio ROS aislado:
+
+```bash
+./scripts/replay_go2_observability_offline.sh --dry-run
+./scripts/replay_go2_observability_offline.sh --domain 231 --rate 1.0
+```
+
+El launcher elimina `CYCLONEDDS_URI`, fuerza `ROS_LOCALHOST_ONLY=1`, rechaza el
+dominio 0 y cualquier flag de actuacion, verifica los tipos oficiales Unitree y
+solo reproduce topics read-only con mensajes. En esta sesion se decodifico de
+nuevo un `unitree_go/msg/LowState` desde otro proceso local, confirmando que la
+captura sirve para desarrollar consumidores ROS 2 sin el robot. El replay nunca
+equivale a presencia de hardware, calibracion ni permiso de movimiento.
+
+El Centro de Control permite ademas declarar objetos observados por el operador
+para ejercitar dialogo, referencias y affordances sin depender de vision. Estas
+entradas son volatiles y semanticas: no aceptan pose, no publican ROS y siempre
+mantienen `localized=false`, `validated=false` y
+`motion_target_ready=false`.
 
 ## Bloqueos que permanecen
 

@@ -532,6 +532,21 @@ evidencia con tests seleccionados mas diagnostico Git/Docker/ROS. Los modos
 reales avanzados se arman desde la UI con confirmaciones explicitas; el modo por
 defecto sigue siendo `HARDWARE_SAFE_LAB`.
 
+## Replay offline de observabilidad Go2
+
+Una captura read-only decodificada se puede reutilizar sin Ethernet y sin el
+robot. El comando sin ruta usa el puntero privado a la ultima bolsa:
+
+```bash
+./scripts/replay_go2_observability_offline.sh --dry-run
+./scripts/replay_go2_observability_offline.sh --domain 231 --rate 1.0
+```
+
+El launcher valida tipos y lista blanca, rechaza topics de control, dominio 0 y
+flags de actuacion, elimina la configuracion DDS del laboratorio y fuerza
+`ROS_LOCALHOST_ONLY=1`. Sirve para probar consumidores de telemetria historica;
+no simula presencia, frescura ni autoridad de movimiento del hardware.
+
 ## Percepcion YOLO26 real
 
 La captura de dataset es read-only: suscribe camara o copia imagenes locales, no

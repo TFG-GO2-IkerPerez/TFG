@@ -589,6 +589,9 @@ def test_observability_recorder_pins_cyclonedds_to_requested_interface(
     fake_ros2 = fake_bin / "ros2"
     fake_ros2.write_text(
         "#!/usr/bin/env bash\n"
+        'if [[ "$*" == "interface show unitree_go/msg/LowState" ]]; then\n'
+        "  exit 0\n"
+        "fi\n"
         '[[ "$*" == "topic list" ]] || exit 2\n'
         'config="${CYCLONEDDS_URI#file://}"\n'
         'grep -Fq \'name="fake0"\' "$config" || exit 3\n'
@@ -600,13 +603,15 @@ def test_observability_recorder_pins_cyclonedds_to_requested_interface(
     fake_ros2.chmod(0o755)
     selected = tmp_path / "selected.txt"
     lab_env = tmp_path / "ros-lab.env"
+    unitree_setup = tmp_path / "unitree-setup.bash"
+    unitree_setup.write_text("# fixture overlay Unitree\n", encoding="utf-8")
     lab_env.write_text(f'export PATH="{fake_bin}:$PATH"\n', encoding="utf-8")
     env.update(
         {
             "TFG_GO2_SELECTED_TOPICS_FILE": str(selected),
             "TFG_TEST_DDS_LOG": str(dds_log),
             "TFG_ROS_LAB_ENV": str(lab_env),
-            "TFG_UNITREE_ROS2_SETUP": str(tmp_path / "missing-unitree-setup.bash"),
+            "TFG_UNITREE_ROS2_SETUP": str(unitree_setup),
         }
     )
 

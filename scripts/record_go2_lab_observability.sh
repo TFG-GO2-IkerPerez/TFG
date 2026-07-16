@@ -107,6 +107,9 @@ if [[ -z "$topics_file" ]]; then
   export ROS_DOMAIN_ID="$domain_id"
   unset ROS_LOCALHOST_ONLY
   export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+  if ! tfg_require_unitree_go2_low_state_type; then
+    exit 1
+  fi
   tmp_cyclonedds="$(mktemp "${TMPDIR:-/tmp}/tfg-go2-cyclonedds.XXXXXX.xml")"
   "$python_bin" "$repo_root/tools/network/render_cyclonedds_config.py" \
     --interface "$interface" \

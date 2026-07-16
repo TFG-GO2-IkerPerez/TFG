@@ -34,9 +34,14 @@ no existe todavia un PASS final de laboratorio.
   aproximadamente 7,5 FPS estables. Sin manifiesto `map -> camera`, el health
   conserva `calibration_valid=false`, `localized_count=0` y
   `motion_ready_count=0`.
-- La static readiness presencial termino con 27 PASS, 7 WARN y 0 FAIL. El
-  rosbag read-only conserva 19,43 s y 5.591 mensajes. La parada fisica y el area
-  de micro-movimiento siguen pendientes, de modo que el gate no esta completo.
+- La static readiness presencial termino con 27 PASS, 7 WARN y 0 FAIL. La bolsa
+  decodificada read-only conserva 24,79 s y 7.030 mensajes de cinco topics
+  activos. Su replay tipado se valido en loopback y dominio aislado; no acredita
+  hardware presente. La parada fisica y el area de micro-movimiento siguen
+  pendientes, de modo que el gate no esta completo.
+- El inventario admite objetos declarados por el operador para dialogo y
+  affordances sin exigir vision. Son volatiles y semanticos, no aceptan pose ni
+  publican ROS y permanecen incapaces de autorizar movimiento.
 - El release de simulacion incorpora como requisito el smoke grafico scan-first
   del Centro de Control. Su estado se toma exclusivamente de
   `var/simulation_release/latest.json` cuando coincide con el `HEAD` limpio y
@@ -56,6 +61,8 @@ no existe todavia un PASS final de laboratorio.
 | Vision primaria externa D455 | RGB-D read-only verificado | Requiere calibracion privada valida, fresca y SHA-256 coincidente; sin ello no hay objetivo 3D |
 | Camara 2D Go2 | Diagnostico opcional | No alimenta YOLO26 primario ni habilita objetivo 3D |
 | LiDAR Go2 | Autoridad local de seguridad | No se asocia con bbox de camara externa |
+| Replay de telemetria Go2 | Bolsa tipada validada en loopback | Historico read-only; no prueba frescura ni presencia del robot |
+| Objetos declarados por operador | Disponibles para HRI semantico | Sin pose, persistencia ni autoridad espacial |
 | Readiness Go2 | Reforzada y no actuante | Sin autorizacion de movimiento ni telemetria presencial validada |
 | SDK2, parada y movimiento | Bloqueados | Requieren gates y evidencia presencial |
 | Mapa, geofence, localizacion y D1 | Pendientes | Requieren medida y validacion fisica |

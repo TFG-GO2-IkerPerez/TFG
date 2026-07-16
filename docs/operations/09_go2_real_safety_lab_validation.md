@@ -20,7 +20,28 @@ navegacion.
    nuevo `webrtc_catalog.json` (catalogo coherente, control no-publicable directo).
 2. Confirmar topics de observacion vivos (sportmodestate, lowstate, utlidar) por sus
    nombres reales; comparar con `config/go2/webrtc_topics_catalog.yaml`.
+   La captura DDS viva con `record_go2_lab_observability.sh` carga el overlay
+   oficial Unitree y exige resolver `unitree_go/msg/LowState` antes de consultar
+   topics o iniciar rosbag. Si falla, compilar el workspace Unitree CycloneDDS;
+   no sustituir el tipo ni continuar con una captura parcialmente decodificada.
 3. NO publicar a ningun topic de control en esta fase.
+
+### Continuidad offline tras la captura
+
+La evidencia read-only se puede reproducir sin el Go2 para desarrollar y probar
+consumidores de estado. El launcher valida la bolsa contra el contrato del
+adaptador, carga los tipos oficiales Unitree y fuerza loopback y un dominio ROS
+aislado:
+
+```bash
+./scripts/replay_go2_observability_offline.sh --dry-run
+./scripts/replay_go2_observability_offline.sh --domain 231 --rate 1.0
+```
+
+No ejecutar el replay en dominio 0 ni con variables de habilitacion real. Una
+bolsa valida solo acredita que el consumidor puede decodificar telemetria
+historica; no acredita robot presente, frescura, identidad, parada fisica,
+localizacion ni permiso de movimiento.
 
 ## Fase 1 - Pinear el command-set real (P0, critico)
 4. Con el SDK/vendor del robot, CONFIRMAR los `api_id` reales del firmware. Verificar

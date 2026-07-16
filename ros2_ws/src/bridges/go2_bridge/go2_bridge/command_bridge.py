@@ -93,7 +93,7 @@ ACTUATING_TARGET_PROFILES = {
 }
 BRIDGE_GATE_REPORT_SCHEMA = "tfg.go2.gate-report.v2"
 TRACKED_WORKTREE_DIGEST_FORMAT = "tfg.go2.tracked-worktree.v1"
-ADAPTER_CONTRACT_VERSION = "2026.07.go2-real-adapter-contract-v5"
+ADAPTER_CONTRACT_VERSION = "2026.07.go2-real-adapter-contract-v6"
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[5]
 DEFAULT_ADAPTER_CONTRACT_PATH = (
     DEFAULT_REPO_ROOT / "config" / "lab" / "go2_real_adapter_contract.json"

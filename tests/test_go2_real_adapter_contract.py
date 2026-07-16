@@ -24,7 +24,7 @@ def load_micro_area() -> dict[str, object]:
 
 def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None:
     contract = load_contract()
-    assert contract["version"] == "2026.07.go2-real-adapter-contract-v5"
+    assert contract["version"] == "2026.07.go2-real-adapter-contract-v6"
     assert contract["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -139,9 +139,13 @@ def test_go2_real_adapter_contract_exposes_explicit_fail_closed_gate_sets() -> N
 def test_go2_real_adapter_contract_is_static_readiness_source_of_truth() -> None:
     contract = load_contract()
     readonly_topics = contract["observed_read_only_topics"]
+    readonly_types = contract["observed_read_only_topic_types"]
     control_candidates = contract["control_candidates_for_bridge"]
     assert len(readonly_topics) == len(set(readonly_topics))
     assert len(control_candidates) == len(set(control_candidates))
+    assert set(readonly_types) == set(readonly_topics)
+    assert readonly_types["/utlidar/lidar_state"] == "unitree_go/msg/LidarState"
+    assert readonly_types["/utlidar/imu"] == "sensor_msgs/msg/Imu"
     assert "/go2/front_camera/image_raw" in readonly_topics
     assert "/api/videohub/request" in control_candidates
     assert "/tfg/go2/high_level_command" in control_candidates
