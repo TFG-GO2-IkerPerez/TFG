@@ -2462,18 +2462,27 @@ function renderRealScanReview(payload, runtimePayload = null) {
   const ready = Boolean(gate.scan_ready);
   const inventoryAvailable = Boolean(payload?.inventory?.available);
   const evidence = scanAcceptanceEvidence(payload, runtimePayload);
+  const phase = String(gate.phase || "needs_scan");
+  const reviewInvalidated = review.must_rescan === true
+    && Boolean(String(review.inventory_updated_at || "").trim());
+  const rescanRequired = phase === "scan_stale" || reviewInvalidated;
   const alreadyAccepted = Boolean(review.scan_coverage_complete)
     && Boolean(review.operator_accepted)
     && String(review.inventory_updated_at || "").trim() === evidence.inventory_revision;
   realScanAcceptanceEvidence = evidence.available && !alreadyAccepted ? evidence : null;
   realScanSummary.textContent = ready
     ? "Entorno reconocido y aceptado."
-    : `Gate: ${formatToken(gate.phase || "needs_scan")}`;
+    : rescanRequired
+      ? "Barrido 360 debe repetirse antes de actuar."
+      : `Gate: ${formatToken(phase)}`;
   const acceptanceReason = alreadyAccepted
     ? "El inventario actual ya esta aceptado para la evidencia de exploracion mostrada."
     : evidence.reason;
-  realScanReason.textContent = acceptanceReason
-    || gate.reason
+  const gateReason = String(gate.reason || "").trim();
+  realScanReason.textContent = [
+    rescanRequired ? gateReason : acceptanceReason,
+    rescanRequired ? acceptanceReason : gateReason,
+  ].filter((reason, index, reasons) => reason && reasons.indexOf(reason) === index).join(" ")
     || "Completa el barrido, revisa el inventario y acepta la sesion.";
   realScanOutput.textContent = formatJson({
     scan_ready: ready,
@@ -2522,9 +2531,12 @@ function renderPerceptionEnvironment(payload) {
   perceptionSummary.textContent = [
     `${perception.detection_count || detections.length || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`,
     `${motionReadyCount} con movimiento validado.`,
-    `${staleCount} obsoletos.`,
+    staleCount
+      ? `${staleCount} obsoletos: repite el barrido 360 antes de mover.`
+      : "Sin observaciones obsoletas.",
     replacementCount ? `${replacementCount} requieren reemplazo por percepcion real.` : "Sin reemplazos pendientes.",
   ].join(" ");
+  perceptionSummary.dataset.tone = staleCount || replacementCount ? "warn" : "ok";
   perceptionList.replaceChildren();
   if (!detections.length) {
     perceptionList.textContent = "No hay objetos percibidos publicados todavia.";

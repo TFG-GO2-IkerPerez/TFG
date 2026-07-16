@@ -2707,6 +2707,13 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
+    assert "Barrido 360 debe repetirse antes de actuar." in js
+    assert "rescanRequired" in js
+    assert "repite el barrido 360 antes de mover" in js
+    assert (
+        'perceptionSummary.dataset.tone = staleCount || replacementCount ? "warn" : "ok";'
+        in js
+    )
     assert "Activo: ${formatToken(active)}" in js
     assert "renderRealOperationalTruth" in js
     assert "BLOQUEADO: sin confirmacion ROS" in js
@@ -2784,6 +2791,7 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css
     assert "perception-chip-actions" in css
+    assert '.perception-panel strong[data-tone="warn"]' in css
     assert "#emergency-button" in css
     assert "position: sticky" in css
     assert "real-operational-grid" in css

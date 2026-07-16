@@ -1978,6 +1978,10 @@ input::placeholder {
   line-height: 1.3;
 }
 
+.perception-panel strong[data-tone="warn"] {
+  color: var(--warning);
+}
+
 .perception-list {
   display: flex;
   flex-wrap: wrap;
