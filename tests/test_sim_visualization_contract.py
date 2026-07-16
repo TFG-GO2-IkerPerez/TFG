@@ -264,7 +264,29 @@ def test_lab_discovery_boundary_matches_static_map_and_keeps_discovery_dynamic(
         assert pixel_at(x_m, y_m) == 0, name
 
     assert pixel_at(0.0, 0.0) == 254
+    object_links = {
+        link.get("name")
+        for link in model.findall("link")
+        if (link.get("name") or "").startswith("interactable_")
+    }
+    assert object_links == {
+        f"interactable_{name}" for name in metadata["interactable_objects"]
+    }
     for name, item in metadata["interactable_objects"].items():
+        link = model.find(f"link[@name='interactable_{name}']")
+        assert link is not None, name
+        pose = [float(value) for value in (link.findtext("pose") or "").split()]
+        assert pose == pytest.approx(
+            [
+                float(item["x_m"]),
+                float(item["y_m"]),
+                0.0,
+                0.0,
+                0.0,
+                math.radians(float(item["yaw_deg"])),
+            ],
+            abs=1e-6,
+        ), name
         assert pixel_at(float(item["x_m"]), float(item["y_m"])) == 254, name
 
 
@@ -467,6 +489,7 @@ def test_discovery_inventory_is_published_only_after_full_rotation() -> None:
     ].split('elif action == "guided_demo_route":', 1)[0]
     assert "pending_discovery_scan = True" in explore_block
     assert "_publish_discovery_inventory()" not in explore_block
+    assert "_turn(360.0)" in explore_block
     assert "motion_accumulated_rotation" in ADAPTER_SOURCE
     assert "Reconocimiento 360 completado" in ADAPTER_SOURCE
     assert "Primero debo completar el reconocimiento 360" in ADAPTER_SOURCE

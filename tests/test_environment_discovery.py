@@ -251,3 +251,21 @@ def test_discovery_inventory_uses_lab_discovery_center_pose(monkeypatch) -> None
             legacy_detections["discovery_box_blue_1"]["distance_m"]
             != sample["distance_m"]
         )
+
+
+def test_smoke_layout_covers_all_scan_octants(monkeypatch) -> None:
+    """The fixed eight-object smoke layout exercises the entire 360-degree scan."""
+
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+
+    inventory = discovery_inventory_for_scenario("lab_discovery")
+    detections = inventory["detections"]
+
+    assert len(detections) == 8
+    octants = {
+        int(((float(item["bearing_deg"]) + 22.5) % 360.0) // 45.0)
+        for item in detections
+    }
+    assert octants == set(range(8))
