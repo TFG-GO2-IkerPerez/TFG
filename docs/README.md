@@ -8,6 +8,7 @@
 - [Guards de estado del robot real](architecture/08_real_safety_state_guards.md): salud, enlace, rate limiter y guards diferidos (P4-P5)
 - [Modelo semantico local](architecture/14_semantic_model_evaluation_and_release.md): v8 en activacion operativa protegida, siempre no actuante
 - [Estado pre-laboratorio Go2](status/11_pre_laboratory_state_2026-07-14.md): limites reales, gates y secuencia presencial read-only
+- [Caracterizacion estatica Go2](status/12_go2_lab_static_characterization_2026-07-16.md): evidencia saneada de la primera sesion read-only
 - [Validacion en laboratorio (P0-P5)](operations/09_go2_real_safety_lab_validation.md): checklist turnkey para validar la seguridad real con el robot
 - [Operaciones](operations/01_installation.md): instalacion, bring-up y validacion
 - [Inventario Ubuntu nativo](operations/08_ubuntu_native_stack_inventory.md): paquetes, imagenes, repos externos y piezas del host vacio

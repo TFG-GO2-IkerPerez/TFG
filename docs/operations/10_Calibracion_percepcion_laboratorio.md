@@ -18,7 +18,8 @@ Al finalizar una sesion aceptada deben existir:
 - dataset propio auditado con splits `train`, `val` y `test` trazables;
 - informe de `YOLO26n` con metricas por clase y benchmark del host;
 - justificacion comparativa si se propone `YOLO26s`;
-- calibracion RGB, RGB-depth y LiDAR/TF asociada al montaje;
+- calibracion RGB/RGB-depth de la camara externa primaria fija y evidencia
+  independiente de salud del LiDAR local del Go2;
 - rosbag y reporte del barrido 360;
 - inventario revisado que diferencia detecciones 2D de observaciones 3D;
 - decision firmada de mantener bloqueado o habilitar voz/grafo;
@@ -29,7 +30,10 @@ Al finalizar una sesion aceptada deben existir:
 - Go2 inmovilizado o en `HARDWARE_SAFE_LAB` durante las fases de solo lectura.
 - Supervisor junto a la parada fisica y zona de ensayo despejada y marcada.
 - Host Ubuntu con ROS 2, espacio para bags y reloj sincronizado.
-- Sensores RGB, depth y/o LiDAR montados de forma rigida.
+- Camara externa fija de vision primaria, por defecto Intel RealSense D455, con
+  RGB/depth y `CameraInfo` de la resolucion operativa.
+- LiDAR a bordo del Go2 disponible para autoridad local de obstaculos/seguridad;
+  no se usa para asociar cajas externas ni para localizar sus detecciones.
 - Patron de calibracion y referencias de distancia medidas.
 - Marcadores ArUco impresos y asociados a ids no ambiguos.
 - Pesos locales de `YOLO26n` y su hash; sin descarga implicita en arranque.
@@ -52,9 +56,11 @@ git_commit:
 host_cpu_gpu:
 version_ros:
 robot_firmware:
-sensor_rgb_serial:
-sensor_depth_serial:
-sensor_lidar_serial:
+camera_primary_role: external_fixed_orbital
+camera_primary_topics:
+camera_primary_calibration_sha256:
+camera_primary_calibration_captured_at:
+camera_primary_calibration_max_age_seconds:
 resolucion_fps:
 modelo_y_hash:
 dataset_version_y_hash:
@@ -64,8 +70,9 @@ resultado_final: PENDIENTE | RECHAZADO | ACEPTADO
 ```
 
 Guardar comandos, salidas, calibraciones, metricas, capturas y rosbag bajo ese
-`session_id`. No versionar credenciales, numeros de serie sensibles ni imagenes
-con datos personales en el repositorio publico.
+`session_id`. La identidad hardware detallada y cualquier numero de serie quedan
+solo en el expediente privado; no se copian a este repositorio ni a informes
+publicos. No versionar credenciales ni imagenes con datos personales.
 
 ## 4. Fase 0 - Bloqueo y preflight
 
@@ -74,25 +81,28 @@ con datos personales en el repositorio publico.
 3. Confirmar que el backend real es YOLO26 y que no se usa `mock` en hardware.
 4. Confirmar que el modelo configurado es `yolo26n`.
 5. Verificar que los pesos existen localmente y registrar su SHA-256.
-6. Revisar los topics reales. Los defaults del proyecto son:
+6. Revisar los topics de la camara externa primaria. Los defaults D455 son:
 
 ```text
-/frontvideostream
-/camera/depth/image_rect_raw
-/camera/color/camera_info
-/scan
+/tfg/orbital/color/image_raw
+/tfg/orbital/aligned_depth_to_color/image_raw
+/tfg/orbital/color/camera_info
 ```
 
-Si el hardware publica otros nombres, anotarlos y ajustar la configuracion antes
-de seguir. No publicar a topics de control durante este preflight.
+El relay `/frontvideostream -> /go2/front_camera/image_raw` es solo diagnostico
+opt-in. `/scan` o el LiDAR equivalente permanecen en el circuito local de
+obstaculos/seguridad y no se usan para asociar bbox externas. Si el hardware
+publica otros nombres, anotarlos en el expediente privado y ajustar las variables
+`TFG_PRIMARY_CAMERA_*` antes de seguir. No publicar a topics de control durante
+este preflight.
 
 Comprobaciones ROS 2 orientativas:
 
 ```bash
 ros2 topic list
-ros2 topic hz /frontvideostream
-ros2 topic hz /camera/depth/image_rect_raw
-ros2 topic echo --once /camera/color/camera_info
+ros2 topic hz /tfg/orbital/color/image_raw
+ros2 topic hz /tfg/orbital/aligned_depth_to_color/image_raw
+ros2 topic echo --once /tfg/orbital/color/camera_info
 ros2 topic hz /scan
 ros2 topic echo --once /scan
 ```
@@ -275,7 +285,8 @@ iguales.
 
 ## 8. Fase 4 - Calibracion RGB-depth
 
-1. Fijar el montaje; cualquier movimiento posterior invalida los extrinsecos.
+1. Fijar la D455 externa orbital; cualquier movimiento de camara, soporte o
+   escena de referencia invalida la calibracion.
 2. Calibrar intrinsecos RGB para la resolucion de operacion.
 3. Verificar que `CameraInfo` corresponde a esa resolucion y no a otra.
 4. Calibrar depth y su transformacion respecto a RGB.
@@ -288,15 +299,23 @@ iguales.
    en salida 2D.
 8. Repetir con iluminacion y superficies representativas; documentar zonas donde
    depth no sea fiable.
+9. Guardar el artefacto de calibracion fuera de Git y registrar su SHA-256,
+   instante de captura UTC y limite de frescura. El lanzador exige
+   `TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED=1`,
+   `TFG_PRIMARY_CAMERA_CALIBRATION_PATH`,
+   `TFG_PRIMARY_CAMERA_CALIBRATION_SHA256` y
+   `TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT`; cualquier dato ausente,
+   caduco o cuyo hash no coincida bloquea el arranque.
 
 **Gate 4:** intrinsecos validos, depth vigente y error dentro del umbral acordado.
 Si falla, no se publican poses navegables.
 
-## 9. Fase 5 - LiDAR, extrinsecos y TF
+## 9. Fase 5 - LiDAR local, extrinsecos y TF
 
-1. Identificar los frames reales de RGB, depth, LiDAR, `base_link`, `odom` y
+1. Identificar los frames reales de la D455, LiDAR, `base_link`, `odom` y
    `map`; no asumir nombres por defecto.
-2. Medir y registrar la transformacion rigida de cada sensor a `base_link`.
+2. Medir y registrar los extrinsecos necesarios para trazabilidad y revisar que
+   no haya TF inventados.
 3. Verificar continuidad y timestamps de `map -> odom -> base_link`.
 4. Verificar TF desde `map` o `base_link` hacia camara y LiDAR:
 
@@ -306,36 +325,16 @@ ros2 run tf2_ros tf2_echo map <camera_frame>
 ros2 run tf2_ros tf2_echo base_link <lidar_frame>
 ```
 
-5. Colocar referencias medidas en varios angulos y distancias; comparar pose RGB-
-   depth, LiDAR y medicion manual.
+5. Colocar referencias medidas y comprobar por separado que la D455 mantiene
+   profundidad coherente y que el LiDAR local informa obstaculos/frescura.
 6. Revisar que no haya ejes invertidos, saltos, extrapolaciones ni TF obsoletos.
-7. Registrar limites de error y freshness. Una fusion sin timestamp coherente se
-   considera invalida.
-8. Medir el desfase imagen-scan. El valor operativo por defecto es `<= 0.2 s`;
-   si los sensores no comparten reloj, corregir sincronizacion antes de habilitar
-   poses y no ampliar el umbral para ocultar el problema.
+7. Registrar limites de error y freshness para cada subsistema.
+8. No habilitar ni configurar fusion de bbox de la camara externa con LaserScan
+   del Go2. Esta asociacion esta prohibida aunque existan extrinsecos y clocks
+   aparentemente coherentes; el LiDAR conserva su autoridad local de seguridad.
 
-El nodo permanece con LiDAR desactivado hasta superar estas comprobaciones. Tras
-medir el yaw entre el eje optico frontal y el frame del scan, ejecutar en modo
-read-only mediante el lanzador gobernado del runtime:
-
-```bash
-./scripts/run_yolo26_perception.sh \
-  --profile HARDWARE_SAFE_LAB \
-  --device auto \
-  --scan-topic /scan \
-  --lidar \
-  --lidar-calibration-validated \
-  --lidar-camera-yaw-deg <valor_medido>
-```
-
-Comprobar `/tfg/perception/health` y confirmar que `spatial_sources.lidar`
-informa calibracion, freshness y `timestamps_synchronized=true`. La deteccion
-debe seguir siendo 2D si el scan no aporta suficientes haces coherentes; no se
-corrige elevando ventanas, dispersion o desfase temporal sin una nueva medicion.
-
-**Gate 5:** TF estable y errores espaciales/temporales dentro de los umbrales
-predefinidos. Cualquier duda mantiene `motion_target_ready=false`.
+**Gate 5:** TF estable, calibracion externa vigente y LiDAR local sano dentro de
+sus umbrales. Cualquier duda mantiene `motion_target_ready=false`.
 
 ## 10. Fase 6 - ArUco y zonas complementarias
 
@@ -358,8 +357,8 @@ Para cada clase inicial, comprobar:
 
 1. Con RGB valido y depth/TF ausente, la salida contiene clase, confianza y
    `bbox`, pero no `x_m`, `y_m` ni `approach_goal`.
-2. Con RGB-depth y TF validos, la salida 3D incluye frame, distancia, pose, fuente
-   y freshness.
+2. Con RGB-depth y TF de la camara externa validados, la salida 3D incluye frame,
+   distancia, pose, fuente y freshness.
 3. Una confianza insuficiente, frame viejo, FPS bajo, TF roto o depth invalido
    degrada readiness y bloquea el objetivo.
 4. Dos objetos de igual clase/color permanecen ambiguos y fuerzan aclaracion.
@@ -373,7 +372,8 @@ Para cada clase inicial, comprobar:
 El barrido se ejecuta antes de habilitar voz operativa o el grafo de acciones.
 Durante el mismo, parada, emergencia y supervision permanecen disponibles.
 
-1. Iniciar rosbag con RGB, depth/LiDAR, `CameraInfo`, TF, inventario y health.
+1. Iniciar rosbag con RGB/depth/`CameraInfo` de la D455, TF, inventario, health
+   y telemetria LiDAR local como evidencia separada.
 2. Confirmar zona libre y que el giro controlado no habilita traslacion.
 3. Ejecutar una vuelta completa a velocidad aprobada por el responsable de
    seguridad.

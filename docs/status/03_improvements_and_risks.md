@@ -22,8 +22,10 @@
 - El modelo local, Gemini y cualquier ASR/TTS son auxiliares del flujo HRI; no
   tienen autoridad de ejecucion ni deben recibir secretos, imagenes, audio,
   rosbags o telemetria extensa.
-- La deteccion 2D de camara no da posicion 3D. Sin calibracion, TF,
-  sincronizacion y error medido, la percepcion queda en observacion.
+- La deteccion 2D de la camara externa primaria no da posicion 3D. Sin
+  calibracion privada valida, fresca y con SHA-256 coincidente, `CameraInfo`, TF,
+  sincronizacion y error medido, la percepcion queda en observacion. La camara
+  Go2 es solo diagnostico y no se permite asociar bbox externas con su LaserScan.
 - El backend SDK2 y los guards son software offline/gated. No prueban firmware,
   topics, latencia ni parada fisica del Go2.
 - Un `api_id`, topic o command-set incorrecto puede invalidar cualquier intento

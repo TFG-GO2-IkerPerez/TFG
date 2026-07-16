@@ -116,7 +116,7 @@ Los entrypoints publicos de `scripts/` se mantienen estables por compatibilidad.
 
 - indice general: [docs/README.md](docs/README.md)
 - estado y roadmap: [docs/status/README.md](docs/status/README.md)
-- estado operativo pre-laboratorio: [docs/status/11_pre_laboratory_state_2026-07-14.md](docs/status/11_pre_laboratory_state_2026-07-14.md)
+- estado de laboratorio read-only: [docs/status/12_go2_lab_static_characterization_2026-07-16.md](docs/status/12_go2_lab_static_characterization_2026-07-16.md)
 - instalacion: [docs/operations/01_installation.md](docs/operations/01_installation.md)
 - inventario Ubuntu nativo: [docs/operations/08_ubuntu_native_stack_inventory.md](docs/operations/08_ubuntu_native_stack_inventory.md)
 - seguridad de movimiento y bridge SDK2: [docs/architecture/06_real_movement_safety.md](docs/architecture/06_real_movement_safety.md)

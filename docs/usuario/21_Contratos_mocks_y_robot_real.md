@@ -150,8 +150,8 @@ Los mocks usan tipos ROS estandar para que luego se puedan sustituir:
 
 | Mock | Topic/tipo | Futuro real |
 |---|---|---|
-| Camara frontal mock | `sensor_msgs/msg/Image` | camara Go2 o bridge a `/go2/front_camera/image_raw` |
-| Camara externa mock | `sensor_msgs/msg/Image` | RealSense/external camera si publica ROS |
+| Camara externa mock | `sensor_msgs/msg/Image` | camara externa fija D455 primaria si publica ROS |
+| Camara frontal mock | `sensor_msgs/msg/Image` | camara Go2/relay solo para diagnostico |
 | ArUco mock | marcador semantico + estado HRI | OpenCV ArUco con imagen real y TF |
 | Estado semantico | `/api/environment` | actualizacion desde analizador visual real |
 
@@ -168,9 +168,10 @@ de laboratorio es:
 
 | Operacion | Estado | Condicion |
 |---|---|---|
-| Ver camara frontal | permitido | bridge/RViz funcionando |
+| Ver camara externa primaria | permitido | D455, `CameraInfo` y calibracion privada valida/fresca/hasheada |
+| Ver camara frontal Go2 | permitido | bridge/RViz diagnostico; no alimenta YOLO26 primario |
 | Guardar snapshot | permitido | topic o SDK de video accesible |
-| Ver lidar/cloud/estado | permitido | topicos exportados por DDS/ROS |
+| Ver lidar/cloud/estado | permitido | autoridad local de obstaculos/seguridad; sin asociacion con bbox externa |
 | Grabar rosbag | permitido | solo topicos existentes |
 | Detectar ArUco | preparado | imagen `sensor_msgs/Image`, calibracion y `camera_info` suficientes |
 | Ir hacia marcador | bloqueado | falta pose visual validada, geofence y movimiento real |
@@ -310,11 +311,15 @@ ros2 topic list | tee var/go2_lab_safe/topics-confirmed.txt
 ros2 node list | tee var/go2_lab_safe/nodes-confirmed.txt
 ```
 
-Graba solo topicos que existan:
+Graba solo topicos que existan. La captura normal usa la D455 orbital primaria:
 
 ```bash
-./scripts/rosbag_record.sh --label go2-readonly /tf /tf_static /sportmodestate /lf/sportmodestate /lowstate /lf/lowstate /utlidar/robot_odom /frontvideostream /go2/front_camera/image_raw
+./scripts/rosbag_record.sh --label go2-readonly /tf /tf_static /sportmodestate /lf/sportmodestate /lowstate /lf/lowstate /utlidar/robot_odom /tfg/orbital/color/image_raw /tfg/orbital/aligned_depth_to_color/image_raw /tfg/orbital/color/camera_info /tfg/perception/detections /tfg/perception/health
 ```
+
+`/frontvideostream` y `/go2/front_camera/image_raw` se anaden solo en una sesion
+de diagnostico onboard justificada. No se mezclan sus bbox con el depth orbital
+ni con el LaserScan del Go2.
 
 ## Como explicarlo a revision tecnica
 

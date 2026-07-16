@@ -1,5 +1,9 @@
 # Estado Pre-Laboratorio Go2
 
+> Documento historico de preparacion. La primera caracterizacion estatica
+> presencial esta registrada en
+> [12_go2_lab_static_characterization_2026-07-16.md](12_go2_lab_static_characterization_2026-07-16.md).
+
 Fecha de contraste con el arbol de trabajo: **2026-07-16**. El nombre del
 archivo conserva su fecha historica, pero el contenido refleja este corte. Es
 una foto de implementacion y limites para la proxima sesion presencial, no
@@ -63,11 +67,16 @@ sincronizacion temporal y medicion de error. La ausencia, obsolescencia o
 incoherencia de cualquiera mantiene la percepcion en observacion y bloquea el
 movimiento dependiente de vision.
 
-YOLO26 local esta preparado para precarga y observacion, con pesos locales en
-el perfil permitido. Sin embargo, el dataset fisico etiquetado, la calibracion
-medida y la evidencia de sensores del laboratorio siguen pendientes. Por tanto,
-no es una capacidad fisica aprobada ni habilita objetivos de movimiento;
-LiDAR sin calibracion validada conserva el inventario en 2D.
+YOLO26 local esta preparado para precarga y observacion, con una camara externa
+fija D455 como fuente primaria y pesos locales en el perfil permitido. El
+launcher admite inventario 2D read-only cuando no se declara calibracion. Para
+localizacion o movimiento exige un artefacto privado valido, fresco y con
+SHA-256 coincidente; una declaracion parcial o invalida aborta. La camara frontal
+Go2 solo puede activarse como diagnostico y no alimenta YOLO26. El LiDAR a bordo
+conserva autoridad local de obstaculos/seguridad y no se asocia a bbox de la
+camara externa. El dataset fisico etiquetado y la evidencia presencial de
+sensores siguen pendientes; por tanto no es una capacidad fisica aprobada ni
+habilita objetivos de movimiento.
 
 ## Puente, readiness y paradas
 

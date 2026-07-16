@@ -4,7 +4,7 @@ Estado: preparacion para laboratorio real revisada el **2026-06-14**.
 
 ## Objetivo
 
-Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin depender todavia de brazo D1 real ni MoveIt/D1 homologado. La percepcion de objetos en hardware se basa en YOLO26, aunque cualquier objetivo navegable sigue bloqueado hasta completar localizacion 3D, TF y validacion presencial.
+Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin depender todavia de brazo D1 real ni MoveIt/D1 homologado. La percepcion primaria de objetos usa una camara externa fija, por defecto Intel RealSense D455; cualquier objetivo navegable sigue bloqueado hasta completar localizacion 3D, TF y validacion presencial.
 
 La regla de seguridad es estricta: sin mapa real, sin `map -> odom -> base_link` estable y sin adaptador Unitree validado, la interfaz de voz no debe mover el robot. Primero se valida red, camara, lidar, odometria, TF, rosbag y contrato HRI en modo bloqueado.
 
@@ -30,9 +30,9 @@ Depende de los topicos que exporte el Go2 en esa sesion. La ruta preparada en es
 
 | Fuente | Uso inmediato | Estado TFG |
 |---|---|---|
-| Camara frontal Go2 | ver imagen en RViz mediante bridge host-only a `/go2/front_camera/image_raw` | preparado |
-| Camara externa/RealSense si publica ROS | verla en RViz/rqt si existe `/image_raw` o topico equivalente | preparado como entrada |
-| Lidar/utlidar | observabilidad, nubes, mapas del propio Go2 si se publican | lectura, no control |
+| Camara externa fija D455 | entrada primaria YOLO26 y captura read-only por `/tfg/orbital/color/image_raw` | sin extrinsecos solo inventario 2D; movimiento exige calibracion privada valida, fresca y hasheada |
+| Camara frontal Go2 | imagen de diagnostico opcional en RViz mediante relay a `/go2/front_camera/image_raw` | no alimenta vision primaria |
+| Lidar/utlidar | autoridad local de obstaculos/seguridad, observabilidad y nubes | nunca se asocia a bbox de la camara externa |
 | Odometria/estado | confirmar movimiento y grabar bags | lectura |
 | TF reales | comprobar frames disponibles antes de RViz/Nav2 | lectura |
 | ArUco | marcador visual para calibracion y zonas fijas, complementario a YOLO26 | preparado si hay imagen ROS y calibracion suficiente |
@@ -77,6 +77,15 @@ Este modo arranca:
 - `VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=0`.
 
 Consecuencia: el panel reconoce voz y traduce intenciones, pero bloquea movimiento, brazo y navegacion real. Esto es intencionado para proteger el robot compartido.
+
+Antes de abrir la sesion, el operador configura los topics de la camara primaria
+con `TFG_PRIMARY_CAMERA_IMAGE_TOPIC`, `TFG_PRIMARY_CAMERA_DEPTH_TOPIC`,
+`TFG_PRIMARY_CAMERA_INFO_TOPIC` y `TFG_PRIMARY_CAMERA_FRAME_ID`. Tambien aporta
+un artefacto privado de calibracion mediante `TFG_PRIMARY_CAMERA_CALIBRATION_*`.
+Sin metadatos de calibracion, el lanzador permite exclusivamente inventario 2D
+read-only, sin coordenadas ni goals. Si se declara una calibracion parcial,
+invalida, caducada o con SHA-256 distinto, aborta. El relay Go2 requiere
+`TFG_GO2_FRONT_VIDEO_RELAY_ENABLE=1` y sigue siendo solo diagnostico.
 
 Para parar:
 

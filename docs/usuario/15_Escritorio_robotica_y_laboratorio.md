@@ -94,7 +94,9 @@ El icono `TFG ArUco Camera` ejecuta ese segundo comando: selecciona la primera c
 
 El icono `TFG ArUco ROS Topic` usa una imagen ROS ya publicada. Por defecto escucha `/image_raw` y `/camera_info`; puedes cambiarlo con `TFG_ARUCO_IMAGE_TOPIC` y `TFG_ARUCO_CAMERA_INFO_TOPIC`.
 
-Para descubrir automaticamente topicos de camara del Go2 real:
+La fuente visual primaria del TFG es la RealSense D455 fija del laboratorio bajo
+`/tfg/orbital/*`. Los comandos siguientes descubren la camara del Go2 solo para
+diagnostico opcional; no alimentan YOLO26 ni generan objetivos de movimiento:
 
 ```bash
 source ./scripts/source_unitree_go2_env.sh
@@ -129,10 +131,13 @@ RViz local de camara, preparado para escritorio:
 ./scripts/go2_front_camera_rviz.sh --interface $TFG_GO2_INTERFACE
 ```
 
-Ese camino usa por defecto el cliente RPC del SDK en el host, publica `/go2/front_camera/image_raw` y carga una configuracion RViz centrada en camaras:
+Ese camino diagnostico usa por defecto el cliente RPC del SDK en el host,
+publica `/go2/front_camera/image_raw` y carga una configuracion RViz centrada en
+la observabilidad onboard:
 
 - `Front Camera`: `/go2/front_camera/image_raw`
-- `External Camera`: `/image_raw` preparada en la configuracion, desactivada por defecto
+- la D455 primaria no se configura desde este launcher; la inicia
+  `run_go2_lab_safe_voice.sh` bajo `/tfg/orbital/*`
 
 RViz integrado para robot + camara:
 
@@ -140,7 +145,9 @@ RViz integrado para robot + camara:
 ./scripts/go2_rviz_observability.sh --interface $TFG_GO2_INTERFACE
 ```
 
-Ese launcher hace preflight Ethernet, levanta el bridge host-only de camara frontal y abre una configuracion RViz con TF, odom, cloud e imagen en la misma sesion.
+Ese launcher hace preflight Ethernet, levanta el bridge host-only de camara
+frontal diagnostica y abre una configuracion RViz con TF, odom, cloud e imagen
+onboard. No sustituye la D455 orbital primaria.
 
 Antes de insistir con RViz o rqt sobre el robot real, ejecuta la sonda:
 

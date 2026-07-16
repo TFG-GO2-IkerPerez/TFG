@@ -2,12 +2,12 @@
 
 ## Fecha de corte
 
-Estado reconciliado el **2026-07-16** sobre Ubuntu nativo. Este documento
-distingue software, simulacion y prelaboratorio de la validacion presencial.
-No hay robot conectado ni artefacto que acredite validacion fisica o un PASS
-final de laboratorio.
+Estado reconciliado el **2026-07-16** sobre Ubuntu nativo durante una sesion
+presencial con el Go2 conectado por Ethernet e inmovilizado. Se completo una
+caracterizacion estatica read-only; no se publico control, no hubo movimiento y
+no existe todavia un PASS final de laboratorio.
 
-## Objetivo actual: software, simulacion y prelaboratorio
+## Objetivo actual: cierre estatico de laboratorio
 
 - HRI, reglas, grafo, `SafetySupervisor`, `TaskManager`, contratos y simulacion
   estan disponibles offline. `action_state` sigue siendo la fuente de verdad
@@ -25,9 +25,18 @@ final de laboratorio.
   medicion de cierre ejecuta 83 casos tres veces: 240/249 exactos, 99,16 % de
   campos, schema y seguridad al 100 %, cero inestables y p95 de 1,15 s. El
   loader solo acepta la evidencia ligada al `HEAD` limpio vigente.
-- YOLO26 local esta preparado para precarga y observacion. Faltan dataset
-  fisico etiquetado, calibracion medida y evidencia de sensores antes de usar
-  percepcion fuera de lectura 2D read-only.
+- YOLO26 local usa como politica la camara externa fija D455 como vision primaria.
+  Faltan dataset fisico etiquetado y artefacto privado de calibracion valido,
+  fresco y hasheado antes de usar percepcion fuera de lectura 2D read-only. La
+  camara Go2 es diagnostica opcional y el LiDAR conserva seguridad local sin
+  asociacion a bbox externas.
+- La D455 y YOLO26 se validaron en vivo: RGB/depth alineado, inventario 2D y
+  aproximadamente 7,5 FPS estables. Sin manifiesto `map -> camera`, el health
+  conserva `calibration_valid=false`, `localized_count=0` y
+  `motion_ready_count=0`.
+- La static readiness presencial termino con 27 PASS, 7 WARN y 0 FAIL. El
+  rosbag read-only conserva 19,43 s y 5.591 mensajes. La parada fisica y el area
+  de micro-movimiento siguen pendientes, de modo que el gate no esta completo.
 - El release de simulacion incorpora como requisito el smoke grafico scan-first
   del Centro de Control. Su estado se toma exclusivamente de
   `var/simulation_release/latest.json` cuando coincide con el `HEAD` limpio y
@@ -37,14 +46,16 @@ final de laboratorio.
 
 | Capacidad | Estado actual | Limite vigente |
 | --- | --- | --- |
-| Ubuntu nativo, ROS2 Humble y CycloneDDS | Disponible localmente | No acredita red ni robot de laboratorio |
+| Ubuntu nativo, ROS2 Humble y CycloneDDS | Verificado en conexion estatica | No autoriza publicacion ni movimiento |
 | HRI offline y simulacion ROS | Disponible para pruebas sin robot | Resultado final solo desde `action_state=completed` |
 | Scan-first medido | Implementado en runtime/UI | Requiere evidencia actual; no habilita movimiento |
 | `action_state` firmado gestionado | Contrato local comprobable | No es telemetria fisica ni completitud del Go2 |
 | SemanticInterpreter v8 | `guarded_operational`, no actuante y medido 3x | Reglas y Safety conservan autoridad; Gemini requiere opt-in |
 | ASR/TTS local | Preparados | Confirmar recursos del host; no descargar en runtime |
-| YOLO26 local | Preparado para observacion/preload | Dataset, calibracion y validacion fisica pendientes |
-| Camara 2D Go2 | Read-only | Sin `CameraInfo`, TF y sincronizacion no hay objetivo 3D |
+| YOLO26 local | Verificado en vivo para observacion 2D | Dataset propio y promocion de pesos pendientes |
+| Vision primaria externa D455 | RGB-D read-only verificado | Requiere calibracion privada valida, fresca y SHA-256 coincidente; sin ello no hay objetivo 3D |
+| Camara 2D Go2 | Diagnostico opcional | No alimenta YOLO26 primario ni habilita objetivo 3D |
+| LiDAR Go2 | Autoridad local de seguridad | No se asocia con bbox de camara externa |
 | Readiness Go2 | Reforzada y no actuante | Sin autorizacion de movimiento ni telemetria presencial validada |
 | SDK2, parada y movimiento | Bloqueados | Requieren gates y evidencia presencial |
 | Mapa, geofence, localizacion y D1 | Pendientes | Requieren medida y validacion fisica |
@@ -63,15 +74,16 @@ final de laboratorio.
   `activation_effect=none`; sus contratos locales incluyen flags reales
   fail-closed, adaptador firmado gestionado y scan-first/percepcion. No es un
   permiso fisico.
+- [Caracterizacion estatica de laboratorio](12_go2_lab_static_characterization_2026-07-16.md):
+  resultados saneados de red, telemetria, D455, YOLO26, rosbag y gates; la
+  evidencia cruda permanece fuera de Git.
 
 ## Siguiente objetivo: sesion presencial
 
-Con el Go2, operador y parada fisica disponibles: observar DDS, topics y
-sensores sin publicar control; identificar firmware, `api_id` y command-set;
-validar parada fisica/vendor y su latencia; registrar rosbag y completar
-calibracion, TF, sincronizacion, dataset YOLO y geofence medido. Cualquier
-micro-movimiento sigue bloqueado hasta que exista la evidencia supervisada
-correspondiente.
+Con el Go2 y operador presentes: validar la parada fisica/vendor y su latencia,
+marcar el area segura y completar calibracion, TF, revision de mapa, dataset
+YOLO y geofence medido. Cualquier micro-movimiento sigue bloqueado hasta que
+exista esa evidencia supervisada y el informe de gates quede completo.
 
 El PASS de simulacion se acredita solo mediante el artefacto canonico vigente.
 No existe PASS final del laboratorio en esta fecha.

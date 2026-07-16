@@ -3,6 +3,7 @@
 ## Orden de lectura recomendado
 
 - estado pre-laboratorio Go2: [11_pre_laboratory_state_2026-07-14.md](11_pre_laboratory_state_2026-07-14.md)
+- caracterizacion estatica Go2 en laboratorio: [12_go2_lab_static_characterization_2026-07-16.md](12_go2_lab_static_characterization_2026-07-16.md)
 - estado actual: [CURRENT_STATUS.md](CURRENT_STATUS.md)
 - roadmap maestro: [04_roadmap_fases.md](04_roadmap_fases.md)
 - desarrollado frente a pendiente: [02_developed_vs_pending.md](02_developed_vs_pending.md)

@@ -9,6 +9,10 @@ Este documento separa la demo grande de simulacion del uso fisico en un laborato
 - La misma logica HRI se usa en simulacion y robot real.
 - La simulacion permite Gazebo/Nav2, rutas amplias, mocks de vision y mocks de brazo.
 - El robot real empieza en `HARDWARE_SAFE_LAB`: estado, camara, snapshot, rosbag, parada y dialogo.
+- La camara externa fija D455 es la vision primaria; la frontal Go2 es solo
+  diagnostico opt-in y su relay no alimenta YOLO26.
+- El LiDAR a bordo conserva autoridad local de obstaculos/seguridad y no se
+  asocia con bbox de la camara externa.
 - Los micro-movimientos reales se activan solo despues de validar parada real, zona fisica y adaptador Unitree.
 - El brazo D1 real sigue bloqueado hasta interfaz MoveIt/D1 validada.
 - Las etiquetas ArUco se usan como referencia visual simple antes de cualquier vision avanzada.
@@ -49,7 +53,9 @@ No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni 
 5. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
 6. Abrir `V2 18 Go2 Lab Voz Segura` o el script equivalente.
 7. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
-7. Grabar rosbag si se van a conservar evidencias.
+8. Confirmar que la calibracion privada de la D455 es valida, fresca y coincide
+   con su SHA-256 antes de arrancar YOLO26.
+9. Grabar rosbag si se van a conservar evidencias.
 
 ## Secuencia real segura inicial
 

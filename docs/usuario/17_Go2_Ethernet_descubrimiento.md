@@ -114,7 +114,11 @@ Si el bloque ROS graph si ve mensajes, abre las herramientas del host con:
 ./scripts/go2_rqt_observability.sh
 ```
 
-`go2_rviz_observability.sh` no depende de que `/frontvideostream` sea una imagen ROS nativa. Levanta un bridge host-only por RPC para publicar `/go2/front_camera/image_raw` y abre RViz con TF, odom, cloud e imagen.
+`go2_rviz_observability.sh` no depende de que `/frontvideostream` sea una imagen
+ROS nativa. Levanta un bridge host-only por RPC para publicar
+`/go2/front_camera/image_raw` y abre RViz con TF, odom, cloud e imagen. Esta ruta
+es solo diagnostica: la percepcion HRI primaria usa la D455 fija en
+`/tfg/orbital/*`.
 
 Para una sesion de escritorio centrada solo en camara, usa `go2_front_camera_rviz.sh` o el icono `RViz Bueno Camara`.
 
@@ -179,7 +183,10 @@ Despues abre RViz desde el escritorio Ubuntu local:
 ./scripts/go2_front_camera_rviz.sh --interface "$TFG_GO2_INTERFACE"
 ```
 
-Ese launcher usa por defecto el cliente RPC del SDK en el host, que es la ruta estable cuando `/frontvideostream` llega fragmentado y no como JPEG directo. La configuracion RViz deja preparada tambien `External Camera` sobre `/image_raw`.
+Ese launcher usa por defecto el cliente RPC del SDK en el host, que es la ruta
+estable cuando `/frontvideostream` llega fragmentado y no como JPEG directo.
+No debe conectarse al pipeline YOLO26 principal: la D455 orbital aporta RGB y
+depth alineado; la camara onboard queda como evidencia diagnostica opt-in.
 
 O guarda una captura unica sin GUI:
 

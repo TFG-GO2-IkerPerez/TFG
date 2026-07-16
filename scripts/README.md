@@ -599,20 +599,28 @@ El lanzador selecciona CUDA de forma automatica cuando el entorno preparado de
 PyTorch la confirma y cae a CPU con un aviso si no esta disponible. Se puede
 fijar de forma reproducible con `TFG_YOLO26_DEVICE=0` o `--device cpu`.
 
-Tras completar y registrar la calibracion camara-LiDAR, la ruta operativa es:
+La vision primaria real usa la D455 orbital externa. La profundidad debe llegar
+alineada al RGB y el manifiesto privado debe fijar `map -> camera`, CameraInfo,
+revision del mapa, limites de error y frescura. La ruta read-only sin extrinsecos
+publica inventario 2D, pero nunca coordenadas ni goals:
 
 ```bash
 ./scripts/run_yolo26_perception.sh \
   --profile HARDWARE_SAFE_LAB \
   --device auto \
-  --scan-topic /scan \
-  --lidar \
-  --lidar-calibration-validated \
-  --lidar-camera-yaw-deg <valor_medido>
+  --image-topic /tfg/orbital/color/image_raw \
+  --depth-topic /tfg/orbital/aligned_depth_to_color/image_raw \
+  --camera-info-topic /tfg/orbital/color/camera_info \
+  --camera-frame orbital_color_optical_frame \
+  --camera-source-mode external_rgbd_map \
+  --camera-alias primary_orbital_camera \
+  --depth-aligned-to-color true
 ```
 
-Sin `--lidar-calibration-validated` el scan puede observarse, pero no produce
-poses navegables. El flag declara evidencia medida; no sustituye la calibracion.
+El LiDAR del Go2 conserva autoridad local de obstaculos y seguridad. Nunca se
+asocian sus muestras `LaserScan` con bbox de la camara orbital; el runner rechaza
+esa combinacion. La camara frontal Go2 queda fuera de YOLO26 y solo se habilita
+en herramientas diagnosticas opt-in.
 
 `HARDWARE_SAFE_LAB` permite pesos no aceptados exclusivamente para observacion y
 calibracion read-only. Los perfiles `MICRO`, `MAPPED` y `FULL` fallan antes de
