@@ -67,8 +67,10 @@ from .runtime_events import (
 )
 from .scan_first import (
     ScanReviewStore,
+    SimulationInventoryRevisionStore,
     decision_payload,
     inventory_age_seconds,
+    inventory_evidence_id,
     scan_gate_decision,
 )
 from .semantic_interpreter import (
@@ -2978,6 +2980,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         else None
     )
     scan_review_store = ScanReviewStore()
+    simulation_inventory_revision_store = SimulationInventoryRevisionStore()
     environment_state = _load_environment_state()
     ros_client = (
         RosOrchestratorClient(
@@ -3042,6 +3045,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     app.state.perception_inventory_store = perception_inventory_store
     app.state.perception_health_store = perception_health_store
     app.state.scan_review_store = scan_review_store
+    app.state.simulation_inventory_revision_store = simulation_inventory_revision_store
     app.state.hri_ledger = hri_ledger
     app.state.hardware_confirmation = hardware_confirmation
     app.state.runtime_action_monitor = runtime_action_monitor
@@ -3317,11 +3321,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         target_mode = _current_target_mode()
         hardware = target_mode.startswith("HARDWARE")
         review = (
-            scan_review_store.invalidate_if_inventory_changed(
-                inventory.get("updated_at")
-            )
+            scan_review_store.invalidate_if_inventory_changed(inventory)
             if hardware
             else scan_review_store.snapshot()
+        )
+        simulation_revision = (
+            simulation_inventory_revision_store.observe(inventory)
+            if not hardware
+            else None
         )
         decision = scan_gate_decision(
             action,
@@ -3336,13 +3343,18 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 bool(review["scan_coverage_complete"]) if hardware else None
             ),
             operator_accepted=(bool(review["operator_accepted"]) if hardware else None),
-            must_rescan=bool(review["must_rescan"]) if hardware else False,
+            must_rescan=(
+                bool(review["must_rescan"])
+                if hardware
+                else bool(simulation_revision["must_rescan"])
+            ),
         )
         return {
             **decision_payload(decision),
             "review": review,
             "inventory_updated_at": inventory.get("updated_at"),
             "health": perception_health_store.snapshot(),
+            "inventory_change": simulation_revision,
         }
 
     def invalidate_simulation_discovery_inventory(reason: str) -> None:
@@ -3408,7 +3420,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
         inventory = perception_inventory_store.snapshot()
         inventory_revision = str(inventory.get("updated_at") or "").strip()
-        if inventory.get("available") is not True or not inventory_revision:
+        evidence_id = inventory_evidence_id(inventory)
+        if (
+            inventory.get("available") is not True
+            or not inventory_revision
+            or evidence_id is None
+        ):
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -3449,6 +3466,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "action_id": action_id,
             "action_updated_at": action_updated_at,
             "inventory_revision": inventory_revision,
+            "inventory_evidence_id": evidence_id,
             "health_updated_at": str(health.get("updated_at") or ""),
         }
 
@@ -3865,6 +3883,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             scan_coverage_complete=request.scan_coverage_complete,
             operator_accepted=request.operator_accepted,
             inventory_updated_at=inventory_updated_at,
+            inventory_evidence_id=(
+                str(server_evidence.get("inventory_evidence_id") or "")
+                if server_evidence is not None
+                else inventory_evidence_id(perception_inventory_store.snapshot())
+            ),
             reason=request.reason,
         )
         return {

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 from datetime import datetime, timezone
@@ -51,6 +53,47 @@ def inventory_age_seconds(
     if age_s < -MAX_INVENTORY_FUTURE_SKEW_S:
         return None
     return max(0.0, age_s)
+
+
+def inventory_evidence_id(inventory: object) -> str | None:
+    """Return a stable identity for the inventory evidence reviewed by HRI.
+
+    ``updated_at`` is a revision marker, but a producer can accidentally reuse it
+    while changing detections.  Bind scan acceptance to both the declared
+    revision and the material inventory so that this contract violation fails
+    closed instead of reusing evidence for a different environment.
+    """
+
+    if not isinstance(inventory, dict):
+        return None
+    revision = str(inventory.get("updated_at") or "").strip()
+    if not revision:
+        return None
+    detections = inventory.get("detections")
+    canonical_detections = (
+        sorted(
+            json.dumps(item, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+            for item in detections
+            if isinstance(item, dict)
+        )
+        if isinstance(detections, list)
+        else []
+    )
+    evidence = {
+        "updated_at": revision,
+        "available": inventory.get("available") is True,
+        "mode": str(inventory.get("mode") or ""),
+        "source": str(inventory.get("source") or ""),
+        "scan_state": str(inventory.get("scan_state") or ""),
+        "requires_real_perception_replacement": bool(
+            inventory.get("requires_real_perception_replacement", False)
+        ),
+        "detections": canonical_detections,
+    }
+    payload = json.dumps(
+        evidence, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def scan_gate_enabled(*, target_mode: str, scenario: str | None = None) -> bool:
@@ -167,6 +210,7 @@ class ScanReviewStore:
         self._operator_accepted = False
         self._must_rescan = True
         self._inventory_updated_at: str | None = None
+        self._inventory_evidence_id: str | None = None
         self._reason = "El barrido real aun no ha sido revisado."
 
     def snapshot(self) -> dict[str, Any]:
@@ -176,6 +220,7 @@ class ScanReviewStore:
                 "operator_accepted": self._operator_accepted,
                 "must_rescan": self._must_rescan,
                 "inventory_updated_at": self._inventory_updated_at,
+                "inventory_evidence_id": self._inventory_evidence_id,
                 "reason": self._reason,
             }
 
@@ -185,11 +230,15 @@ class ScanReviewStore:
         scan_coverage_complete: bool,
         operator_accepted: bool,
         inventory_updated_at: str,
+        inventory_evidence_id: str | None = None,
         reason: str = "",
     ) -> dict[str, Any]:
         inventory_revision = inventory_updated_at.strip()
         if not inventory_revision:
             raise ValueError("La revision debe identificar el inventario revisado.")
+        evidence_id = str(inventory_evidence_id or "").strip()
+        if not evidence_id:
+            raise ValueError("La revision debe vincular la evidencia del inventario.")
         with self._lock:
             self._coverage_complete = bool(scan_coverage_complete)
             self._operator_accepted = bool(operator_accepted)
@@ -197,6 +246,7 @@ class ScanReviewStore:
                 self._coverage_complete and self._operator_accepted
             )
             self._inventory_updated_at = inventory_revision
+            self._inventory_evidence_id = evidence_id
             self._reason = reason.strip() or (
                 "Barrido revisado y aceptado."
                 if not self._must_rescan
@@ -212,22 +262,67 @@ class ScanReviewStore:
             self._reason = reason.strip() or "El entorno debe volver a reconocerse."
             return self.snapshot()
 
-    def invalidate_if_inventory_changed(
-        self, inventory_updated_at: object
-    ) -> dict[str, Any]:
+    def invalidate_if_inventory_changed(self, inventory: object) -> dict[str, Any]:
         """Fail closed when the currently published inventory is not reviewed."""
 
-        inventory_revision = str(inventory_updated_at or "").strip()
+        evidence_id = inventory_evidence_id(inventory)
         with self._lock:
             if (
-                self._inventory_updated_at is not None
-                and self._inventory_updated_at != inventory_revision
+                self._inventory_evidence_id is not None
+                and self._inventory_evidence_id != evidence_id
             ):
                 self._coverage_complete = False
                 self._operator_accepted = False
                 self._must_rescan = True
                 self._reason = (
-                    "El inventario cambio despues de la revision; debe revisarse "
-                    "el nuevo barrido."
+                    "El contenido o la revision del inventario cambio despues de la "
+                    "revision; debe repetirse el barrido y revisar la nueva evidencia."
                 )
             return self.snapshot()
+
+
+class SimulationInventoryRevisionStore:
+    """Reject unversioned inventory changes in the scan-first simulation path."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._revision: str | None = None
+        self._evidence_id: str | None = None
+        self._must_rescan = False
+        self._reason = "Sin inventario de simulacion observado todavia."
+
+    def observe(self, inventory: object) -> dict[str, Any]:
+        data = inventory if isinstance(inventory, dict) else {}
+        revision = str(data.get("updated_at") or "").strip()
+        evidence_id = inventory_evidence_id(data)
+        available = data.get("available") is True
+        with self._lock:
+            if not revision or evidence_id is None or not available:
+                self._revision = revision or self._revision
+                self._evidence_id = evidence_id or self._evidence_id
+                self._must_rescan = True
+                self._reason = (
+                    "No hay un inventario de simulacion util para el barrido."
+                )
+            elif self._revision is None:
+                self._revision = revision
+                self._evidence_id = evidence_id
+                self._must_rescan = False
+                self._reason = "Inventario de simulacion asociado al barrido actual."
+            elif revision != self._revision:
+                self._revision = revision
+                self._evidence_id = evidence_id
+                self._must_rescan = False
+                self._reason = "Nueva revision de inventario de simulacion recibida."
+            elif evidence_id != self._evidence_id:
+                self._must_rescan = True
+                self._reason = (
+                    "El inventario de simulacion cambio sin una nueva revision; "
+                    "debe repetirse el barrido."
+                )
+            return {
+                "must_rescan": self._must_rescan,
+                "inventory_updated_at": revision or None,
+                "inventory_evidence_id": evidence_id,
+                "reason": self._reason,
+            }

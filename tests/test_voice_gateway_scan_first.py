@@ -9,7 +9,12 @@ from tests.asgi_client import ASGISyncClient as TestClient
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
 from voice_gateway.perception_events import normalize_inventory
-from voice_gateway.scan_first import inventory_age_seconds, scan_gate_decision
+from voice_gateway.scan_first import (
+    ScanReviewStore,
+    inventory_age_seconds,
+    inventory_evidence_id,
+    scan_gate_decision,
+)
 
 
 def _client(tmp_path: Path) -> TestClient:
@@ -225,6 +230,105 @@ def test_lab_discovery_inventory_opens_gateway_gate(
     assert payload["scan_gate"]["phase"] == "environment_ready"
 
 
+def test_inventory_evidence_is_order_independent_and_invalidates_material_change() -> (
+    None
+):
+    inventory = normalize_inventory(_localized_inventory())
+    inventory["updated_at"] = "2026-07-16T10:00:00+00:00"
+    second = dict(inventory["detections"][0])
+    second["object_id"] = "ball_orange_2"
+    second["x_m"] = 1.5
+    inventory["detections"].append(second)
+    reordered = {**inventory, "detections": list(reversed(inventory["detections"]))}
+
+    evidence_id = inventory_evidence_id(inventory)
+    assert evidence_id is not None
+    assert inventory_evidence_id(reordered) == evidence_id
+
+    review = ScanReviewStore()
+    review.review(
+        scan_coverage_complete=True,
+        operator_accepted=True,
+        inventory_updated_at=str(inventory["updated_at"]),
+        inventory_evidence_id=evidence_id,
+    )
+    assert review.invalidate_if_inventory_changed(reordered)["must_rescan"] is False
+
+    changed = {
+        **inventory,
+        "detections": [dict(item) for item in inventory["detections"]],
+    }
+    changed["detections"][0]["x_m"] = 0.4
+    invalidated = review.invalidate_if_inventory_changed(changed)
+    assert invalidated["must_rescan"] is True
+    assert "contenido o la revision" in invalidated["reason"]
+
+
+def test_simulation_blocks_unversioned_inventory_change_until_new_revision(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    first = _localized_inventory()
+    first["updated_at"] = datetime.now(timezone.utc).isoformat()
+    client.app.state.perception_inventory_store.update(first)
+    assert (
+        client.get("/api/perception/inventory").json()["scan_gate"]["scan_ready"]
+        is True
+    )
+
+    changed = _localized_inventory()
+    changed["updated_at"] = first["updated_at"]
+    changed["detections"][0]["x_m"] = 0.3
+    client.app.state.perception_inventory_store.update(changed)
+
+    blocked_payload = client.get("/api/perception/inventory").json()
+    assert blocked_payload["scan_gate"]["scan_ready"] is False
+    assert blocked_payload["scan_gate"]["inventory_change"]["must_rescan"] is True
+    blocked = client.post(
+        "/api/text-command",
+        json={"text": "robot, busca la pelota naranja", "auto_confirm": True},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "scan_first_blocked"
+
+    rescanned = _localized_inventory()
+    rescanned["updated_at"] = (
+        datetime.fromisoformat(str(first["updated_at"])) + timedelta(microseconds=1)
+    ).isoformat()
+    client.app.state.perception_inventory_store.update(rescanned)
+    assert (
+        client.get("/api/perception/inventory").json()["scan_gate"]["scan_ready"]
+        is True
+    )
+
+
+def test_ambiguous_simulation_target_remains_non_actuating(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    inventory = _localized_inventory()
+    inventory["updated_at"] = datetime.now(timezone.utc).isoformat()
+    duplicate = dict(inventory["detections"][0])
+    duplicate.update({"object_id": "ball_orange_2", "x_m": 1.6, "y_m": -0.2})
+    inventory["detections"].append(duplicate)
+    client.app.state.perception_inventory_store.update(inventory)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, acercate a la pelota", "session_id": "ambiguous-scan"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["graph_node"] == "clarifying_object"
+    assert payload["execution_ready"] is False
+    assert payload["command"] is None
+
+
 def test_simulation_rescan_invalidates_old_revision_until_success(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -413,6 +517,42 @@ def test_hardware_inventory_revision_invalidates_review_for_all_gateway_paths(
     )
     assert audio.status_code == 409
     assert audio.json()["detail"]["code"] == "scan_first_blocked"
+
+
+def test_hardware_inventory_content_change_with_same_revision_invalidates_review(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    monkeypatch.setenv("TFG_SCAN_FIRST_REQUIRED", "1")
+    client = _client(tmp_path)
+    inventory = _localized_inventory()
+    inventory["updated_at"] = datetime.now(timezone.utc).isoformat()
+    client.app.state.perception_inventory_store.update(inventory)
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client)
+    accepted = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+    assert accepted.status_code == 200
+    reviewed_evidence = accepted.json()["review"]["inventory_evidence_id"]
+
+    changed = _localized_inventory()
+    changed["updated_at"] = inventory["updated_at"]
+    changed["detections"][0]["x_m"] = 0.2
+    client.app.state.perception_inventory_store.update(changed)
+
+    payload = client.get("/api/perception/inventory").json()
+    assert payload["scan_gate"]["scan_ready"] is False
+    assert payload["scan_gate"]["review"]["must_rescan"] is True
+    assert payload["scan_gate"]["review"]["inventory_evidence_id"] == reviewed_evidence
+    blocked = client.post(
+        "/api/text-command",
+        json={"text": "robot, busca la pelota naranja", "auto_confirm": True},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "scan_first_blocked"
 
 
 def test_hardware_semantic_ground_truth_never_opens_scan_gate(
