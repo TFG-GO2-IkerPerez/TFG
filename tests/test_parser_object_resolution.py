@@ -22,8 +22,8 @@ def test_approach_orange_ball_goes_to_real_coords() -> None:
     c = _p("acercate a la pelota naranja")
     assert c.action == CommandAction.FIND_VISUAL_TARGET
     assert c.parameters["target_name"] == "orange_ball"
-    assert c.parameters["x_m"] == -2.05
-    assert c.parameters["y_m"] == 1.95
+    assert c.parameters["x_m"] == -1.25
+    assert c.parameters["y_m"] == 2.35
 
 
 def test_approach_synonyms_all_reach_visual_target() -> None:
@@ -77,7 +77,7 @@ def test_object_without_color_resolves_to_its_only_catalog_instance() -> None:
     assert bottle.parameters["x_m"] == -3.05 and bottle.parameters["y_m"] == 0.55
 
     ball = _p("acercate a la pelota")
-    assert ball.parameters["x_m"] == -2.05 and ball.parameters["y_m"] == 1.95
+    assert ball.parameters["x_m"] == -1.25 and ball.parameters["y_m"] == 2.35
 
     box = _p("inspecciona la caja")
     assert box.parameters["x_m"] == 1.25 and box.parameters["y_m"] == 1.05

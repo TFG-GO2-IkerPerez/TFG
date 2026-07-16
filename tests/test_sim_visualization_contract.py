@@ -13,6 +13,7 @@ from mock_hw.sim_catalog import (
     DISCOVERY_DEFAULT_MIN_OBJECTS,
     INTERACTABLE_OBJECTS,
     MARKER_GOALS,
+    SAFE_ZONE_FALLBACKS,
     SCENARIOS,
     SEMANTIC_OBSTACLES,
     STATIONS,
@@ -435,6 +436,27 @@ def _point_to_rect_clearance(
     return (dx**2 + dy**2) ** 0.5
 
 
+def _point_to_segment_clearance(
+    point: tuple[float, float],
+    start: tuple[float, float],
+    end: tuple[float, float],
+) -> float:
+    segment_x = end[0] - start[0]
+    segment_y = end[1] - start[1]
+    length_squared = segment_x**2 + segment_y**2
+    if length_squared == 0.0:
+        return math.dist(point, start)
+    projection = (
+        (point[0] - start[0]) * segment_x + (point[1] - start[1]) * segment_y
+    ) / length_squared
+    clamped = max(0.0, min(1.0, projection))
+    closest = (
+        start[0] + clamped * segment_x,
+        start[1] + clamped * segment_y,
+    )
+    return math.dist(point, closest)
+
+
 def test_interactable_approach_goals_keep_nav2_clearance() -> None:
     # Las metas de "acercarse" son puntos de observacion, no puntos de contacto.
     # Nav2 usa inflation_radius=0.55 y el collision monitor frena cerca del
@@ -465,6 +487,38 @@ def test_interactable_approach_goals_keep_nav2_clearance() -> None:
                 obstacle["short_label"],
                 clearance,
             )
+
+
+def test_interactable_return_corridors_clear_other_objects() -> None:
+    safe_goal = SAFE_ZONE_FALLBACKS[0]
+    safe_point = (float(safe_goal["x_m"]), float(safe_goal["y_m"]))
+    min_centerline_clearance_m = 0.7
+
+    for key, item in INTERACTABLE_OBJECTS.items():
+        approach = item["approach_goal"]
+        approach_point = (float(approach["x_m"]), float(approach["y_m"]))
+        for obstacle_key, obstacle in INTERACTABLE_OBJECTS.items():
+            obstacle_point = (float(obstacle["x_m"]), float(obstacle["y_m"]))
+            clearance = _point_to_segment_clearance(
+                obstacle_point,
+                approach_point,
+                safe_point,
+            )
+            assert clearance >= min_centerline_clearance_m, (
+                key,
+                obstacle_key,
+                clearance,
+            )
+
+
+def test_return_home_recovery_preserves_command_identity() -> None:
+    assert "self.recovery_action: str | None = None" in ADAPTER_SOURCE
+    assert "action=recovery_action" in ADAPTER_SOURCE
+    return_home_block = ADAPTER_SOURCE.split('elif action == "return_home":', 1)[1]
+    return_home_block = return_home_block.split('elif action == "patrol_route":', 1)[0]
+    assert (
+        "_begin_recovery_nav(SAFE_ZONE_FALLBACKS, action=action)" in return_home_block
+    )
 
 
 def test_turtlebot_adapter_has_nav_goal_timeout_guard() -> None:
