@@ -140,13 +140,52 @@ acceso ROS fue `subscribe_only`. Las imagenes capturadas no se versionan en Git.
 2. Revisar ids, cajas vacias, objetos omitidos y casos ambiguos.
 3. Hacer una segunda revision independiente de una muestra de cada clase.
 4. Mantener color como atributo o metadato, no como duplicacion de clase.
-5. Registrar toda exclusion y correccion en el manifiesto del dataset.
+5. Registrar toda exclusion y correccion en el manifiesto de revision.
+
+El importador solo admite etiquetas explicitamente revisadas; no abre interfaz,
+no autogenera cajas, no carga YOLO, no usa red y no inicia entrenamiento. Para
+cada frame de `capture_manifest.json`, crear exactamente una decision en
+`review_manifest.json`, con `reviewed: true`, `decision: include|exclude` y un
+`group_id` de sesion/secuencia/instancia. Una decision `include` debe enlazar un
+fichero YOLO local bajo `labels/`; una `exclude` declara `label: null`. La
+plantilla versionada es
+[`review_manifest.json`](../../config/perception/templates/review_manifest.json).
+
+El `capture_manifest_sha256` de esa revision debe ser el SHA-256 del manifiesto
+de captura exacto. Esto impide reutilizar etiquetas con otra captura. No incluir
+frames duplicados: el importador los rechaza antes de crear el dataset.
 
 ### 5.3 Splits
 
 Separar `train`, `val` y `test` por sesion, secuencia e instancia fisica. El test
 queda congelado antes de ajustar hiperparametros. No mover ejemplos del test para
 mejorar una metrica.
+
+El paso local que materializa los splits conserva cada `group_id` completo en un
+solo split. Ordena los grupos con la semilla congelada del pipeline, exige al
+menos tres grupos y crea los tres splits sin fuga por grupo ni por contenido de
+imagen. La salida es un dataset YOLO local intermedio con `data.yaml` y un
+`reviewed_import_manifest.json` hasheado:
+
+```bash
+# Tras etiquetar y revisar manualmente /ruta/revision/review_manifest.json.
+./scripts/import_yolo26_reviewed_annotations.sh \
+  --config config/perception/yolo26_lab_dataset.yaml \
+  --capture-dir /ruta/capturas/yolo26-lab-run01 \
+  --reviewed-labels /ruta/revision \
+  --output /ruta/datasets/yolo26-reviewed-source
+
+# La preparacion existente recibe el data.yaml local generado por el importador.
+python3 tools/prepare_yolo26_lab_dataset.py \
+  --config config/perception/yolo26_lab_dataset.yaml \
+  --source-yaml /ruta/datasets/yolo26-reviewed-source/data.yaml \
+  --output /ruta/datasets/yolo26-prepared
+```
+
+Conservar `capture_manifest.json`, `review_manifest.json` y
+`reviewed_import_manifest.json` junto a la evidencia local. Sus hashes enlazan
+captura, decision humana, asignacion de split y payload fuente. Las imagenes y
+las etiquetas revisadas siguen fuera de Git.
 
 Ejecutar la auditoria:
 
@@ -157,8 +196,9 @@ python3 tools/perception_dataset_audit.py \
   --out /ruta/a/evidencia/dataset_audit
 ```
 
-**Gate 1:** cero imagenes sin etiqueta, cero ids invalidos y cero fugas entre
-splits. Las etiquetas huerfanas se investigan y se eliminan o justifican.
+**Gate 1:** cero imagenes sin etiqueta, cero ids invalidos, decisiones revisadas
+para todos los frames y cero fugas entre splits. Las etiquetas huerfanas se
+investigan y se eliminan o justifican.
 
 ## 6. Fase 2 - Entrenamiento y metricas
 
