@@ -166,7 +166,11 @@
     "/utlidar/imu",
     "/tf",
     "/tf_static",
-    "/arm_Feedback"
+    "/arm_Feedback",
+    "/tfg/go2/command_bridge/status",
+    "/tfg/go2/command_bridge/audit",
+    "/tfg/go2/motion_safety_state",
+    "/tfg/go2/telemetry_status"
   ],
   "control_candidates_for_bridge": [
     "/api/sport/request",

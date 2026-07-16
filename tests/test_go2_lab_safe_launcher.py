@@ -417,6 +417,107 @@ def test_lab_day_session_honors_no_preflight_without_network_mutation() -> None:
     ).read_text(encoding="utf-8")
 
 
+def test_lab_day_record_readonly_validates_and_propagates_interface(
+    tmp_path: Path,
+) -> None:
+    topics_file = tmp_path / "topics.txt"
+    topics_file.write_text("/unrelated\n", encoding="utf-8")
+    ip_log = tmp_path / "ip.log"
+    env = _launcher_env(tmp_path)
+    fake_ip = Path(env["PATH"].split(":", 1)[0]) / "ip"
+    fake_ip.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "%s\\n" "$*" >>"$TFG_TEST_IP_LOG"\n'
+        '[[ "$*" == "link show dev fake0" ]]\n',
+        encoding="utf-8",
+    )
+    fake_ip.chmod(0o755)
+    env.update(
+        {
+            "ROS_DOMAIN_ID": "7",
+            "TFG_GO2_TOPICS_FILE": str(topics_file),
+            "TFG_GO2_SELECTED_TOPICS_FILE": str(tmp_path / "selected.txt"),
+            "TFG_TEST_IP_LOG": str(ip_log),
+        }
+    )
+
+    result = subprocess.run(
+        [str(LAB_DAY), "record-readonly", "--interface", "fake0", "--domain", "7"],
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "Entorno DDS read-only: interface=fake0 ROS_DOMAIN_ID=7" in result.stdout
+    assert "link show dev fake0" in ip_log.read_text(encoding="utf-8")
+    assert "No hay topics Go2 de solo lectura visibles" in result.stderr
+
+
+def test_observability_recorder_pins_cyclonedds_to_requested_interface(
+    tmp_path: Path,
+) -> None:
+    env = _launcher_env(tmp_path)
+    fake_bin = Path(env["PATH"].split(":", 1)[0])
+    fake_ip = fake_bin / "ip"
+    fake_ip.write_text(
+        "#!/usr/bin/env bash\n" '[[ "$*" == "link show dev fake0" ]]\n',
+        encoding="utf-8",
+    )
+    fake_ip.chmod(0o755)
+    dds_log = tmp_path / "dds.log"
+    fake_ros2 = fake_bin / "ros2"
+    fake_ros2.write_text(
+        "#!/usr/bin/env bash\n"
+        '[[ "$*" == "topic list" ]] || exit 2\n'
+        'config="${CYCLONEDDS_URI#file://}"\n'
+        'grep -Fq \'name="fake0"\' "$config" || exit 3\n'
+        'printf "%s|%s|%s\\n" "$TFG_GO2_INTERFACE" "$ROS_DOMAIN_ID" '
+        '"$CYCLONEDDS_URI" >"$TFG_TEST_DDS_LOG"\n'
+        'printf "/tfg/go2/telemetry_status\\n"\n',
+        encoding="utf-8",
+    )
+    fake_ros2.chmod(0o755)
+    selected = tmp_path / "selected.txt"
+    lab_env = tmp_path / "ros-lab.env"
+    lab_env.write_text(f'export PATH="{fake_bin}:$PATH"\n', encoding="utf-8")
+    env.update(
+        {
+            "TFG_GO2_SELECTED_TOPICS_FILE": str(selected),
+            "TFG_TEST_DDS_LOG": str(dds_log),
+            "TFG_ROS_LAB_ENV": str(lab_env),
+            "TFG_UNITREE_ROS2_SETUP": str(tmp_path / "missing-unitree-setup.bash"),
+        }
+    )
+
+    result = subprocess.run(
+        [
+            str(REPO_ROOT / "scripts" / "record_go2_lab_observability.sh"),
+            "--interface",
+            "fake0",
+            "--domain",
+            "7",
+            "--dry-run",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert selected.read_text(encoding="utf-8") == "/tfg/go2/telemetry_status\n"
+    interface, domain, uri = dds_log.read_text(encoding="utf-8").strip().split("|")
+    assert (interface, domain) == ("fake0", "7")
+    assert uri.startswith("file://")
+    assert not Path(uri.removeprefix("file://")).exists()
+
+
 def test_gemini_key_stays_optional_and_out_of_versioned_config() -> None:
     env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()

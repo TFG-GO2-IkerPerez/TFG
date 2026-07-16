@@ -333,7 +333,14 @@ run_bridge_preflight() {
 
 run_record_readonly() {
   phase "Rosbag Go2 de observabilidad read-only"
-  "$repo_root/scripts/record_go2_lab_observability.sh"
+  if [[ -z "$interface" ]]; then
+    echo "[FAIL] record-readonly exige --interface IFACE o TFG_GO2_INTERFACE." >&2
+    return 2
+  fi
+  TFG_GO2_INTERFACE="$interface" ROS_DOMAIN_ID="$domain_id" \
+    "$repo_root/scripts/record_go2_lab_observability.sh" \
+      --interface "$interface" \
+      --domain "$domain_id"
 }
 
 run_voice() {

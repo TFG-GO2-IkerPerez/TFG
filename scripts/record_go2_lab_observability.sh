@@ -6,8 +6,11 @@ manifest_path="$repo_root/config/lab/go2_real_adapter_contract.json"
 label="go2-readonly"
 topics_file="${TFG_GO2_TOPICS_FILE:-}"
 selected_file="${TFG_GO2_SELECTED_TOPICS_FILE:-$repo_root/var/go2_lab_safe/readonly_topics_latest.txt}"
+interface="${TFG_GO2_INTERFACE:-}"
+domain_id="${ROS_DOMAIN_ID:-0}"
 dry_run="no"
 tmp_topics=""
+tmp_cyclonedds=""
 
 usage() {
   cat <<EOF
@@ -16,6 +19,8 @@ Uso:
 
 Opciones:
   --label NOMBRE       Etiqueta rosbag2. Default: $label
+  --interface IFACE    Interfaz Ethernet Go2; obligatoria si TFG_GO2_INTERFACE no existe.
+  --domain ID          ROS_DOMAIN_ID Go2. Default: $domain_id
   --topics-file RUTA   Usa snapshot de ros2 topic list en vez de consultar DDS.
   --dry-run            Muestra seleccion sin iniciar rosbag2.
   -h, --help           Muestra esta ayuda.
@@ -30,6 +35,9 @@ cleanup() {
   if [[ -n "$tmp_topics" && -f "$tmp_topics" ]]; then
     rm -f "$tmp_topics"
   fi
+  if [[ -n "$tmp_cyclonedds" && -f "$tmp_cyclonedds" ]]; then
+    rm -f "$tmp_cyclonedds"
+  fi
 }
 trap cleanup EXIT
 
@@ -37,6 +45,14 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --label)
       label="${2:?Falta etiqueta}"
+      shift 2
+      ;;
+    --interface)
+      interface="${2:?Falta interfaz}"
+      shift 2
+      ;;
+    --domain)
+      domain_id="${2:?Falta dominio}"
       shift 2
       ;;
     --topics-file)
@@ -59,18 +75,44 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -z "$interface" || "$interface" == *[[:space:]]* || "$interface" == */* ]]; then
+  echo "[FAIL] Debes indicar una interfaz Go2 valida con --interface IFACE o TFG_GO2_INTERFACE." >&2
+  exit 2
+fi
+if ! command -v ip >/dev/null 2>&1 || ! ip link show dev "$interface" >/dev/null 2>&1; then
+  echo "[FAIL] La interfaz Go2 no existe: $interface" >&2
+  exit 2
+fi
+if [[ ! "$domain_id" =~ ^[0-9]{1,3}$ ]] || ((10#$domain_id > 232)); then
+  echo "[FAIL] ROS_DOMAIN_ID debe ser un entero entre 0 y 232: $domain_id" >&2
+  exit 2
+fi
+domain_id="$((10#$domain_id))"
+export TFG_GO2_INTERFACE="$interface"
+export ROS_DOMAIN_ID="$domain_id"
+
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
   python_bin="python3"
 fi
 
 mkdir -p "$(dirname "$selected_file")"
+printf '[INFO] Entorno DDS read-only: interface=%s ROS_DOMAIN_ID=%s\n' "$interface" "$domain_id"
 
 if [[ -z "$topics_file" ]]; then
   # shellcheck disable=SC1091
   source "$repo_root/scripts/source_unitree_go2_env.sh"
+  # Preserve the explicit recorder selection after the lab profile is sourced.
+  export TFG_GO2_INTERFACE="$interface"
+  export ROS_DOMAIN_ID="$domain_id"
   unset ROS_LOCALHOST_ONLY
   export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+  tmp_cyclonedds="$(mktemp "${TMPDIR:-/tmp}/tfg-go2-cyclonedds.XXXXXX.xml")"
+  "$python_bin" "$repo_root/tools/network/render_cyclonedds_config.py" \
+    --interface "$interface" \
+    --output "$tmp_cyclonedds" \
+    --overwrite >/dev/null
+  export CYCLONEDDS_URI="file://$tmp_cyclonedds"
   tmp_topics="$(mktemp "${TMPDIR:-/tmp}/tfg-go2-topics.XXXXXX")"
   topics_file="$tmp_topics"
   if ! timeout -s INT -k 2 8 ros2 topic list >"$topics_file" 2>/dev/null; then
