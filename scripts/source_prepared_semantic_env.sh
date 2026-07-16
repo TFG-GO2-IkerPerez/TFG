@@ -35,6 +35,13 @@ force_rules_semantic_backend() {
 # is eligible. A rejected contract must never fall through to cloud implicitly.
 force_rules_semantic_backend
 
+# Guarded activation benchmarks construct an isolated local-only interpreter
+# from the validated registration report. They must not inherit either a stale
+# active contract or an explicit cloud backend from the runtime shell.
+if [[ "${TFG_SEMANTIC_ACTIVATION_BENCHMARK:-0}" =~ ^(1|true|yes)$ ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+
 semantic_contract_candidate=0
 if [[ -f "$prepared_semantic_env" || -e "$semantic_promotion_report" || -n "${TFG_PREPARED_SEMANTIC_ENV+x}" || -n "${TFG_SEMANTIC_PROMOTION_REPORT+x}" ]]; then
   semantic_contract_candidate=1

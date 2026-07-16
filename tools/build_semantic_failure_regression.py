@@ -7,14 +7,36 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+try:
+    from .promote_semantic_model import (
+        PromotionError,
+        _git_is_ancestor,
+        validate_provenance,
+    )
+except ImportError:  # pragma: no cover - direct script execution
+    from promote_semantic_model import (
+        PromotionError,
+        _git_is_ancestor,
+        validate_provenance,
+    )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_SCHEMA = "tfg.semantic-model-matrix.v1"
 MANIFEST_SCHEMA = "tfg.semantic-failure-regression.v1"
 OVERRIDES_SCHEMA = "tfg.semantic-regression-contract-overrides.v1"
+LINEAGE_SCHEMA = "tfg.semantic-failure-regression-lineage.v1"
 ALLOWED_OVERRIDE_FIELDS = frozenset({"object", "provider.active_backend"})
+EXECUTION_BOUNDARY = {
+    "may_publish_ros": False,
+    "may_call_task_manager": False,
+    "may_generate_motion_command": False,
+    "must_pass_graph_validation": True,
+    "must_pass_safety_supervisor": True,
+}
 
 
 class RegressionBuildError(ValueError):
@@ -23,6 +45,35 @@ class RegressionBuildError(ValueError):
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _artifact(path: Path) -> dict[str, str]:
+    resolved = path.expanduser().resolve()
+    return {"path": str(resolved), "sha256": _sha256(resolved)}
+
+
+def _git_snapshot() -> dict[str, Any]:
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=15,
+    )
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=REPO_ROOT,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=20,
+    )
+    if commit.returncode != 0 or status.returncode != 0:
+        raise RegressionBuildError("cannot establish current Git state")
+    return {"commit": commit.stdout.strip(), "dirty": bool(status.stdout.strip())}
 
 
 def _load_object(path: Path, label: str) -> dict[str, Any]:
@@ -40,6 +91,7 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     if not resolved.is_file():
         raise RegressionBuildError(f"frozen dataset not found: {resolved}")
     rows: list[dict[str, Any]] = []
+    seen_ids: dict[str, int] = {}
     for line_number, raw in enumerate(
         resolved.read_text(encoding="utf-8").splitlines(), start=1
     ):
@@ -50,6 +102,13 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
             raise RegressionBuildError(
                 f"invalid dataset row at {resolved}:{line_number}"
             )
+        case_id = str(row["id"])
+        if case_id in seen_ids:
+            raise RegressionBuildError(
+                "duplicate dataset case ID "
+                f"{case_id}: lines {seen_ids[case_id]} and {line_number}"
+            )
+        seen_ids[case_id] = line_number
         rows.append(row)
     return rows
 
@@ -132,19 +191,63 @@ def _apply_contract_overrides(
 def build_regression(
     *,
     matrix_path: Path,
+    training_manifest_path: Path,
+    registration_report_path: Path,
+    corpus_manifest_path: Path,
     model_name: str,
     output_path: Path,
     execute: bool,
     contract_overrides_path: Path | None = None,
+    current_git: dict[str, Any] | None = None,
+    is_ancestor: Callable[[str, str], bool] | None = None,
 ) -> dict[str, Any]:
     matrix_path = matrix_path.expanduser().resolve()
+    training_manifest_path = training_manifest_path.expanduser().resolve()
+    registration_report_path = registration_report_path.expanduser().resolve()
+    corpus_manifest_path = corpus_manifest_path.expanduser().resolve()
     matrix = _load_object(matrix_path, "holdout matrix")
+    training = _load_object(training_manifest_path, "training manifest")
+    registration = _load_object(registration_report_path, "registration report")
+    corpus = _load_object(corpus_manifest_path, "corpus manifest")
     if matrix.get("schema") != MATRIX_SCHEMA:
         raise RegressionBuildError("unexpected holdout matrix schema")
     if matrix.get("split") != "test" or matrix.get("holdout_consumed") is not True:
         raise RegressionBuildError("matrix is not a consumed test holdout")
     if int(matrix.get("repetitions", 0)) < 1:
         raise RegressionBuildError("matrix has no measured repetitions")
+
+    git = current_git or _git_snapshot()
+    current_commit = str(git.get("commit") or "")
+    if git.get("dirty") is not False or not current_commit:
+        raise RegressionBuildError(
+            "regression generation requires the current clean Git HEAD"
+        )
+    ancestry_check = is_ancestor or _git_is_ancestor
+    try:
+        ollama_id, model_sha256, corpus_lineage = validate_provenance(
+            matrix=matrix,
+            training=training,
+            registration=registration,
+            corpus=corpus,
+            model_name=model_name,
+            corpus_manifest_path=corpus_manifest_path,
+            require_measured_gate=False,
+            is_ancestor=ancestry_check,
+        )
+    except PromotionError as exc:
+        raise RegressionBuildError(
+            f"regression source lineage is invalid: {exc}"
+        ) from exc
+    evaluation_commit = str(
+        matrix.get("source_snapshot", {}).get("git", {}).get("commit") or ""
+    )
+    if not evaluation_commit or (
+        evaluation_commit != current_commit
+        and not ancestry_check(evaluation_commit, current_commit)
+    ):
+        raise RegressionBuildError(
+            "current Git HEAD must descend from the measured holdout source"
+        )
 
     model_entries = matrix.get("models")
     model_entries = model_entries if isinstance(model_entries, list) else []
@@ -209,6 +312,24 @@ def build_regression(
         "case_count": len(selected),
         "case_ids": failed_ids,
         "holdout_is_consumed_regression_evidence": True,
+        "lineage": {
+            "schema": LINEAGE_SCHEMA,
+            "source_git": {"commit": current_commit, "dirty": False},
+            "model": {
+                "name": model_name,
+                "ollama_model_id": ollama_id,
+                "model_sha256": model_sha256,
+            },
+            "artifacts": {
+                "matrix": _artifact(matrix_path),
+                "training_manifest": _artifact(training_manifest_path),
+                "registration_report": _artifact(registration_report_path),
+                "corpus_manifest": _artifact(corpus_manifest_path),
+                "source_dataset": _artifact(dataset_path),
+            },
+            "corpus_lineage": corpus_lineage,
+            "execution_boundary": EXECUTION_BOUNDARY,
+        },
     }
     if override_evidence is not None:
         manifest["contract_overrides"] = override_evidence
@@ -218,6 +339,9 @@ def build_regression(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--training-manifest", type=Path, required=True)
+    parser.add_argument("--registration-report", type=Path, required=True)
+    parser.add_argument("--corpus-manifest", type=Path, required=True)
     parser.add_argument("--model-name", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, default=None)
@@ -231,6 +355,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         manifest = build_regression(
             matrix_path=args.matrix,
+            training_manifest_path=args.training_manifest,
+            registration_report_path=args.registration_report,
+            corpus_manifest_path=args.corpus_manifest,
             model_name=args.model_name,
             output_path=args.output,
             execute=bool(args.execute),

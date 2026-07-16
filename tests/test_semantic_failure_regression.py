@@ -9,6 +9,7 @@ from tools.build_semantic_failure_regression import (
     OVERRIDES_SCHEMA,
     RegressionBuildError,
     _apply_contract_overrides,
+    _load_jsonl,
 )
 
 
@@ -101,3 +102,14 @@ def test_contract_overrides_fail_closed(
 
     with pytest.raises(RegressionBuildError, match=message):
         _apply_contract_overrides([_row("cancel-1")], path)
+
+
+def test_regression_source_rejects_duplicate_case_ids(tmp_path: Path) -> None:
+    dataset = tmp_path / "duplicate.jsonl"
+    dataset.write_text(
+        json.dumps(_row("duplicate")) + "\n" + json.dumps(_row("duplicate")) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RegressionBuildError, match="duplicate dataset case ID"):
+        _load_jsonl(dataset)

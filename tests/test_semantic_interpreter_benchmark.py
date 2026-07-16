@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,8 @@ from benchmark_semantic_interpreters import (
     DEFAULT_DATASET_PATH,
     SemanticInterpreter,
     benchmark_interpreter,
+    build_interpreter,
+    build_parser,
     build_guarded_activation_evidence,
     default_cases,
     load_cases,
@@ -24,6 +27,8 @@ from benchmark_semantic_interpreters import (
     load_semantic_context,
     main,
     percentile,
+    guarded_activation_preflight,
+    _require_guarded_activation_arguments,
 )
 
 
@@ -330,6 +335,9 @@ def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
     context = tmp_path / "context.json"
     contexts = tmp_path / "contexts.json"
     registration = tmp_path / "registration.json"
+    model = tmp_path / "candidate.gguf"
+    model.write_bytes(b"candidate-model")
+    model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest()
     for path in (dataset, schema, context, contexts):
         path.write_text('{"fixture": true}\n', encoding="utf-8")
     registration.write_text(
@@ -339,9 +347,17 @@ def test_guarded_activation_evidence_binds_local_artifact_and_inputs(
                 "ok": True,
                 "registration_executed": True,
                 "model_name": "candidate:latest",
-                "model_sha256": "gguf-hash",
+                "model_path": str(model),
+                "model_sha256": model_sha256,
                 "ollama_model_name": "candidate:latest",
                 "ollama_model_id": "sha256:candidate",
+                "endpoint": "http://127.0.0.1:11434/api/chat",
+                "keep_alive": "30m",
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                },
             }
         ),
         encoding="utf-8",
@@ -388,8 +404,15 @@ def test_guarded_activation_evidence_rejects_wrong_model_or_dirty_git(
                 "ok": True,
                 "registration_executed": True,
                 "model_name": "candidate:latest",
-                "model_sha256": "gguf-hash",
+                "model_path": str(fixture),
+                "model_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
                 "ollama_model_id": "sha256:candidate",
+                "endpoint": "http://127.0.0.1:11434/api/chat",
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                },
             }
         ),
         encoding="utf-8",
@@ -440,9 +463,16 @@ def test_guarded_activation_evidence_resolves_registered_latest_alias(
                 "ok": True,
                 "registration_executed": True,
                 "model_name": "candidate",
-                "model_sha256": "gguf-hash",
+                "model_path": str(fixture),
+                "model_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
                 "ollama_model_name": "candidate:latest",
                 "ollama_model_id": "sha256:candidate",
+                "endpoint": "http://127.0.0.1:11434/api/chat",
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                },
             }
         ),
         encoding="utf-8",
@@ -477,4 +507,120 @@ def test_guarded_activation_evidence_resolves_registered_latest_alias(
             provider=provider,
             git={"commit": "clean-commit", "dirty": False},
             installed_records={"candidate:latest": "sha256:other"},
+        )
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--repetitions", "2"], "at least three repetitions"),
+        (["--max-cases", "1"], "complete dataset without filters"),
+        (["--case-id", "one"], "complete dataset without filters"),
+        (["--split", "test"], "complete dataset with --split all"),
+    ],
+)
+def test_guarded_preflight_rejects_partial_evaluation_before_ollama(
+    extra: list[str], message: str
+) -> None:
+    args = build_parser().parse_args(
+        [
+            "--backend",
+            "local_model",
+            "--live-models",
+            "--force-model",
+            "--guarded-activation-evidence",
+            "--model-name",
+            "candidate",
+            "--registration-report",
+            "registration.json",
+            "--dataset",
+            "regression.jsonl",
+            "--contexts",
+            "contexts.json",
+            "--repetitions",
+            "3",
+            *extra,
+        ]
+    )
+
+    with pytest.raises(BenchmarkInputError, match=message):
+        _require_guarded_activation_arguments(args)
+
+
+def test_guarded_preflight_builds_registered_local_only_candidate(
+    tmp_path: Path,
+) -> None:
+    model = tmp_path / "candidate.gguf"
+    model.write_bytes(b"candidate")
+    registration = tmp_path / "registration.json"
+    registration.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic_local_model_prepare.v2",
+                "ok": True,
+                "registration_executed": True,
+                "model_name": "candidate",
+                "model_path": str(model),
+                "model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+                "ollama_model_name": "candidate:latest",
+                "ollama_model_id": "sha256:candidate",
+                "endpoint": "http://127.0.0.1:11434/api/chat",
+                "keep_alive": "30m",
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    dataset = tmp_path / "regression.jsonl"
+    dataset.write_text(
+        json.dumps({"id": "one", "text": "para", "expected": {}}) + "\n",
+        encoding="utf-8",
+    )
+    args = build_parser().parse_args(
+        [
+            "--backend",
+            "local_model",
+            "--live-models",
+            "--force-model",
+            "--guarded-activation-evidence",
+            "--model-name",
+            "candidate",
+            "--registration-report",
+            str(registration),
+            "--dataset",
+            str(dataset),
+            "--contexts",
+            str(tmp_path / "contexts.json"),
+            "--repetitions",
+            "3",
+        ]
+    )
+    preflight = guarded_activation_preflight(
+        args,
+        cases=load_cases(dataset),
+        git={"commit": "clean", "dirty": False},
+        installed_records={"candidate:latest": "sha256:candidate"},
+    )
+
+    interpreter = build_interpreter(
+        backend="local_model", live_models=True, guarded_preflight=preflight
+    )
+    status = interpreter.status()
+    assert status["configured_backend"] == "local_model"
+    assert status["local_model"]["model"] == "candidate"
+    assert status["cloud"]["configured"] is False
+    assert status["cloud"]["api_key_configured"] is False
+    assert status["may_publish_ros"] is False
+    assert status["may_call_task_manager"] is False
+
+    with pytest.raises(BenchmarkInputError, match="differs from registration"):
+        guarded_activation_preflight(
+            args,
+            cases=load_cases(dataset),
+            git={"commit": "clean", "dirty": False},
+            installed_records={"candidate:latest": "sha256:tampered"},
         )

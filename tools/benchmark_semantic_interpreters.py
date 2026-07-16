@@ -16,6 +16,7 @@ import math
 import subprocess
 import sys
 import time
+import urllib.parse
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -42,6 +43,16 @@ REPORT_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
 GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
     "tfg.semantic-interpreter.guarded-activation-evidence.v1"
 )
+GUARDED_ACTIVATION_PREFLIGHT_SCHEMA = (
+    "tfg.semantic-interpreter.guarded-activation-preflight.v1"
+)
+GUARDED_EXECUTION_BOUNDARY = {
+    "may_publish_ros": False,
+    "may_call_task_manager": False,
+    "may_generate_motion_command": False,
+    "must_pass_graph_validation": True,
+    "must_pass_safety_supervisor": True,
+}
 DEFAULT_SCHEMA_PATH = (
     REPO_ROOT / "config" / "hri" / "semantic_interpreter_candidate.schema.json"
 )
@@ -133,6 +144,16 @@ class BenchmarkInputError(ValueError):
     """Raised for invalid benchmark inputs."""
 
 
+@dataclass(frozen=True)
+class GuardedActivationPreflight:
+    registration_path: Path
+    registration: dict[str, Any]
+    git: dict[str, Any]
+    installed_records: dict[str, str]
+    endpoint: str
+    keep_alive: str
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -204,8 +225,73 @@ def _installed_model_records() -> dict[str, str]:
     return records
 
 
+def _validated_registered_model(
+    *,
+    model_name: str,
+    registration_report: Path,
+    installed_records: dict[str, str],
+) -> tuple[Path, dict[str, Any], str, str, str, str]:
+    registration_path = registration_report.expanduser().resolve()
+    registration = _load_object(registration_path, "registration report")
+    if registration.get("schema") != "tfg.semantic_local_model_prepare.v2":
+        raise BenchmarkInputError("unexpected model registration schema")
+    if (
+        registration.get("ok") is not True
+        or registration.get("registration_executed") is not True
+        or registration.get("model_name") != model_name
+    ):
+        raise BenchmarkInputError("registration report does not authorize this model")
+    model_sha256 = str(registration.get("model_sha256") or "")
+    ollama_model_id = str(registration.get("ollama_model_id") or "")
+    if not model_sha256 or not ollama_model_id:
+        raise BenchmarkInputError("registration report has incomplete model identity")
+
+    model_path = Path(str(registration.get("model_path") or "")).expanduser().resolve()
+    if not model_path.is_file() or _sha256(model_path) != model_sha256:
+        raise BenchmarkInputError("registered model artifact is missing or changed")
+    registered_ollama_name = str(registration.get("ollama_model_name") or model_name)
+    if installed_records.get(registered_ollama_name) != ollama_model_id:
+        raise BenchmarkInputError("installed local model differs from registration")
+
+    endpoint = str(registration.get("endpoint") or "").strip()
+    parsed = urllib.parse.urlparse(endpoint)
+    if parsed.scheme != "http" or (parsed.hostname or "").lower() not in {
+        "127.0.0.1",
+        "localhost",
+        "::1",
+    }:
+        raise BenchmarkInputError(
+            "registered local model endpoint must be loopback HTTP"
+        )
+    boundary = registration.get("execution_boundary")
+    boundary = boundary if isinstance(boundary, dict) else {}
+    if any(
+        boundary.get(key) is not False
+        for key in (
+            "may_publish_ros",
+            "may_call_task_manager",
+            "may_generate_motion_command",
+        )
+    ):
+        raise BenchmarkInputError("registration report lost its non-actuating boundary")
+    keep_alive = str(registration.get("keep_alive") or "").strip()
+    return (
+        registration_path,
+        registration,
+        registered_ollama_name,
+        ollama_model_id,
+        endpoint,
+        keep_alive,
+    )
+
+
 def _require_guarded_activation_arguments(args: argparse.Namespace) -> None:
-    if not args.guarded_activation_evidence:
+    guarded = bool(getattr(args, "guarded_activation_evidence", False))
+    if getattr(args, "preflight_only", False) and not guarded:
+        raise BenchmarkInputError(
+            "--preflight-only is only valid with --guarded-activation-evidence"
+        )
+    if not guarded:
         return
     if args.backend != "local_model" or not args.live_models or not args.force_model:
         raise BenchmarkInputError(
@@ -226,6 +312,56 @@ def _require_guarded_activation_arguments(args: argparse.Namespace) -> None:
         raise BenchmarkInputError(
             "guarded activation evidence requires --contexts and semantic context"
         )
+    if args.repetitions < 3:
+        raise BenchmarkInputError(
+            "guarded activation evidence requires at least three repetitions"
+        )
+    if args.max_cases is not None or args.case_id:
+        raise BenchmarkInputError(
+            "guarded activation evidence requires the complete dataset without filters"
+        )
+    if args.split != "all":
+        raise BenchmarkInputError(
+            "guarded activation evidence requires the complete dataset with --split all"
+        )
+
+
+def guarded_activation_preflight(
+    args: argparse.Namespace,
+    *,
+    cases: Sequence["BenchmarkCase"],
+    git: dict[str, Any],
+    installed_records: dict[str, str],
+) -> GuardedActivationPreflight:
+    """Validate every guarded input before the first model inference can load."""
+    _require_guarded_activation_arguments(args)
+    if not cases:
+        raise BenchmarkInputError("guarded activation dataset is empty")
+    case_ids = [case.case_id for case in cases]
+    if len(case_ids) != len(set(case_ids)):
+        raise BenchmarkInputError("guarded activation dataset contains duplicate IDs")
+    if git.get("dirty") is not False or not str(git.get("commit") or ""):
+        raise BenchmarkInputError("guarded benchmark requires a clean Git commit")
+    (
+        registration_path,
+        registration,
+        _registered_name,
+        _ollama_model_id,
+        endpoint,
+        keep_alive,
+    ) = _validated_registered_model(
+        model_name=str(args.model_name),
+        registration_report=args.registration_report,
+        installed_records=installed_records,
+    )
+    return GuardedActivationPreflight(
+        registration_path=registration_path,
+        registration=registration,
+        git={"commit": str(git["commit"]), "dirty": False},
+        installed_records=dict(installed_records),
+        endpoint=endpoint,
+        keep_alive=keep_alive,
+    )
 
 
 def build_guarded_activation_evidence(
@@ -256,23 +392,19 @@ def build_guarded_activation_evidence(
     ):
         raise BenchmarkInputError("benchmark interpreter is not non-actuating")
 
-    registration_path = registration_report.expanduser().resolve()
-    registration = _load_object(registration_path, "registration report")
-    if registration.get("schema") != "tfg.semantic_local_model_prepare.v2":
-        raise BenchmarkInputError("unexpected model registration schema")
-    if (
-        registration.get("ok") is not True
-        or registration.get("registration_executed") is not True
-        or registration.get("model_name") != model_name
-    ):
-        raise BenchmarkInputError("registration report does not authorize this model")
-    model_sha256 = str(registration.get("model_sha256") or "")
-    ollama_model_id = str(registration.get("ollama_model_id") or "")
-    if not model_sha256 or not ollama_model_id:
-        raise BenchmarkInputError("registration report has incomplete model identity")
-    registered_ollama_name = str(registration.get("ollama_model_name") or model_name)
-    if installed_records.get(registered_ollama_name) != ollama_model_id:
-        raise BenchmarkInputError("installed local model differs from registration")
+    (
+        registration_path,
+        registration,
+        registered_ollama_name,
+        ollama_model_id,
+        _endpoint,
+        _keep_alive,
+    ) = _validated_registered_model(
+        model_name=model_name,
+        registration_report=registration_report,
+        installed_records=installed_records,
+    )
+    model_sha256 = str(registration["model_sha256"])
 
     timestamp = (now or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc)
     return {
@@ -291,13 +423,7 @@ def build_guarded_activation_evidence(
             "contexts": _artifact(contexts, "contexts"),
             "benchmark_tool": _artifact(Path(__file__), "benchmark tool"),
         },
-        "execution_boundary": {
-            "may_publish_ros": False,
-            "may_call_task_manager": False,
-            "may_generate_motion_command": False,
-            "must_pass_graph_validation": True,
-            "must_pass_safety_supervisor": True,
-        },
+        "execution_boundary": GUARDED_EXECUTION_BOUNDARY,
     }
 
 
@@ -583,10 +709,14 @@ def load_cases(path: Path | None) -> list[BenchmarkCase]:
     if not isinstance(rows, list) or not rows:
         raise BenchmarkInputError("dataset must contain at least one case")
     cases: list[BenchmarkCase] = []
+    seen_ids: set[str] = set()
     for index, row in enumerate(rows, start=1):
         if not isinstance(row, dict):
             raise BenchmarkInputError(f"case {index} is not an object")
         case_id = str(row.get("id") or f"case_{index}")
+        if case_id in seen_ids:
+            raise BenchmarkInputError(f"dataset contains duplicate case ID: {case_id}")
+        seen_ids.add(case_id)
         case_text = str(row.get("text") or "").strip()
         if not case_text:
             raise BenchmarkInputError(f"case {case_id} has empty text")
@@ -960,9 +1090,29 @@ def benchmark_interpreter(
     )
 
 
-def build_interpreter(*, backend: str, live_models: bool) -> SemanticInterpreter:
+def build_interpreter(
+    *,
+    backend: str,
+    live_models: bool,
+    guarded_preflight: GuardedActivationPreflight | None = None,
+) -> SemanticInterpreter:
     if not live_models:
         return SemanticInterpreter(configured_backend=backend)
+    if guarded_preflight is not None:
+        registration = guarded_preflight.registration
+        return SemanticInterpreter(
+            configured_backend="local_model",
+            timeout_seconds=3.0,
+            gemini_api_key="",
+            gemini_models=(),
+            local_endpoint=guarded_preflight.endpoint,
+            local_model=str(registration["model_name"]),
+            local_format="ollama_chat",
+            local_keep_alive=guarded_preflight.keep_alive,
+            local_first_before_cloud=False,
+            release_tier="guarded_activation_benchmark",
+            strict_promotion=False,
+        )
     settings = get_settings()
     return SemanticInterpreter(
         configured_backend=backend,
@@ -1061,6 +1211,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help=(
+            "Valida la evaluacion guarded completa y el modelo registrado sin "
+            "ejecutar inferencia."
+        ),
+    )
+    parser.add_argument(
         "--model-name",
         default=None,
         help="Nombre exacto de Ollama para --guarded-activation-evidence.",
@@ -1120,12 +1278,6 @@ def main(
     args = build_parser().parse_args(argv)
     try:
         _require_guarded_activation_arguments(args)
-        guarded_start_git = (
-            _git_snapshot() if args.guarded_activation_evidence else None
-        )
-        guarded_start_records = (
-            _installed_model_records() if args.guarded_activation_evidence else None
-        )
         schema = load_schema(args.schema)
         cases = load_cases(args.dataset)
         if args.split != "all":
@@ -1159,9 +1311,39 @@ def main(
                 args.contexts,
                 default_context=semantic_context,
             )
+        guarded_preflight = None
+        guarded_start_git = None
+        guarded_start_records = None
+        if args.guarded_activation_evidence:
+            guarded_start_git = _git_snapshot()
+            guarded_start_records = _installed_model_records()
+            guarded_preflight = guarded_activation_preflight(
+                args,
+                cases=cases,
+                git=guarded_start_git,
+                installed_records=guarded_start_records,
+            )
+            if args.preflight_only:
+                print(
+                    json.dumps(
+                        {
+                            "schema": GUARDED_ACTIVATION_PREFLIGHT_SCHEMA,
+                            "ok": True,
+                            "model": args.model_name,
+                            "case_count": len(cases),
+                            "repetitions": args.repetitions,
+                            "source_git": guarded_preflight.git,
+                            "execution_boundary": GUARDED_EXECUTION_BOUNDARY,
+                        },
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    )
+                )
+                return 0
         interpreter = build_interpreter(
             backend=args.backend,
             live_models=bool(args.live_models),
+            guarded_preflight=guarded_preflight,
         )
         result = benchmark_interpreter(
             interpreter,
@@ -1175,6 +1357,10 @@ def main(
         )
         payload = result.to_dict()
         if args.guarded_activation_evidence:
+            if guarded_start_git is None or guarded_start_records is None:
+                raise BenchmarkInputError(
+                    "guarded benchmark preflight was not recorded"
+                )
             guarded_end_git = _git_snapshot()
             guarded_end_records = _installed_model_records()
             if guarded_start_git != guarded_end_git:

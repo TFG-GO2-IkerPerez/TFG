@@ -47,6 +47,7 @@ ACTIVATION_SCHEMA = "tfg.semantic-model-operational-activation.v1"
 REGRESSION_SCHEMA = "tfg.semantic-failure-regression.v1"
 BENCHMARK_SCHEMA = "tfg.semantic-interpreter.benchmark.v1"
 CONTRACT_OVERRIDES_SCHEMA = "tfg.semantic-regression-contract-overrides.v1"
+REGRESSION_LINEAGE_SCHEMA = "tfg.semantic-failure-regression-lineage.v1"
 ALLOWED_CONTRACT_OVERRIDE_FIELDS = frozenset({"object", "provider.active_backend"})
 GUARDED_ACTIVATION_EVIDENCE_SCHEMA = (
     "tfg.semantic-interpreter.guarded-activation-evidence.v1"
@@ -109,7 +110,7 @@ def validate_promotion_record(
     current_git: dict[str, Any],
     is_ancestor: Callable[[str, str], bool],
 ) -> None:
-    """Verify the prior guarded record before replacing it with a reactivation."""
+    """Authorize reactivation without treating stale regression hashes as lineage."""
     if (
         record.get("schema") != ACTIVATION_SCHEMA
         or record.get("ok") is not True
@@ -143,6 +144,9 @@ def validate_promotion_record(
             "current runtime is not a clean descendant of the registered activation"
         )
 
+    # Preserve the prior activation's stable provenance. Only the regenerated
+    # regression manifest and dataset are allowed to change between guarded
+    # activations; their replacement is sealed by validate_regression_lineage.
     for path_key, hash_key, label, expected_path in (
         ("matrix", "matrix_sha256", "matrix", matrix_path),
         (
@@ -157,18 +161,11 @@ def validate_promotion_record(
             "registration report",
             registration_path,
         ),
-        ("corpus_manifest", "corpus_manifest_sha256", "corpus manifest", corpus_path),
         (
-            "regression_manifest",
-            "regression_manifest_sha256",
-            "regression manifest",
-            manifest_path,
-        ),
-        (
-            "regression_dataset",
-            "regression_dataset_sha256",
-            "regression dataset",
-            regression_dataset_path,
+            "corpus_manifest",
+            "corpus_manifest_sha256",
+            "corpus manifest",
+            corpus_path,
         ),
     ):
         _validate_recorded_artifact(
@@ -178,6 +175,78 @@ def validate_promotion_record(
             label=label,
             expected_path=expected_path,
         )
+    _ = (manifest_path, regression_dataset_path)
+
+
+def validate_regression_lineage(
+    *,
+    manifest: dict[str, Any],
+    model_name: str,
+    ollama_id: str,
+    gguf_sha256: str,
+    current_git: dict[str, Any],
+    matrix_path: Path,
+    training_path: Path,
+    registration_path: Path,
+    corpus_path: Path,
+    source_dataset_path: Path,
+    corpus_lineage: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate the regenerated regression against current trusted artifacts."""
+    lineage = manifest.get("lineage")
+    if (
+        not isinstance(lineage, dict)
+        or lineage.get("schema") != REGRESSION_LINEAGE_SCHEMA
+    ):
+        raise OperationalActivationError("regression manifest lacks current lineage")
+    source_git = lineage.get("source_git")
+    if (
+        not isinstance(source_git, dict)
+        or source_git.get("dirty") is not False
+        or source_git.get("commit") != current_git.get("commit")
+    ):
+        raise OperationalActivationError(
+            "regression manifest must be generated from the current clean Git commit"
+        )
+    model = lineage.get("model")
+    if not isinstance(model, dict) or model != {
+        "name": model_name,
+        "ollama_model_id": ollama_id,
+        "model_sha256": gguf_sha256,
+    }:
+        raise OperationalActivationError("regression lineage belongs to another model")
+    if lineage.get("execution_boundary") != EXECUTION_BOUNDARY:
+        raise OperationalActivationError(
+            "regression lineage lost the non-actuating boundary"
+        )
+    if lineage.get("corpus_lineage") != corpus_lineage:
+        raise OperationalActivationError("regression corpus lineage changed")
+
+    artifacts = lineage.get("artifacts")
+    if not isinstance(artifacts, dict):
+        raise OperationalActivationError("regression lineage has no artifact map")
+    for key, label, expected_path in (
+        ("matrix", "regression lineage matrix", matrix_path),
+        ("training_manifest", "regression lineage training manifest", training_path),
+        (
+            "registration_report",
+            "regression lineage registration report",
+            registration_path,
+        ),
+        ("corpus_manifest", "regression lineage corpus manifest", corpus_path),
+        ("source_dataset", "regression lineage source dataset", source_dataset_path),
+    ):
+        artifact = artifacts.get(key)
+        if not isinstance(artifact, dict):
+            raise OperationalActivationError(f"regression lineage lacks {key}")
+        _validate_recorded_artifact(
+            record=artifact,
+            path_key="path",
+            hash_key="sha256",
+            label=label,
+            expected_path=expected_path,
+        )
+    return lineage
 
 
 def _parse_timestamp(value: object) -> datetime:
@@ -813,6 +882,16 @@ def activate(
     regression_dataset_path = _resolved_path(
         manifest.get("output"), "frozen regression dataset"
     )
+    source_dataset_path = _resolved_path(
+        manifest.get("source_dataset"), "regression source dataset"
+    )
+    matrix_dataset_path = _resolved_path(matrix.get("dataset"), "matrix dataset")
+    if source_dataset_path != matrix_dataset_path or manifest.get(
+        "source_dataset_sha256"
+    ) != _sha256(source_dataset_path):
+        raise OperationalActivationError(
+            "regression source dataset differs from the measured matrix"
+        )
     validate_promotion_record(
         record=promotion_record,
         model_name=args.model_name,
@@ -826,6 +905,19 @@ def activate(
         regression_dataset_path=regression_dataset_path,
         current_git=git,
         is_ancestor=ancestry_check,
+    )
+    regression_lineage = validate_regression_lineage(
+        manifest=manifest,
+        model_name=args.model_name,
+        ollama_id=ollama_id,
+        gguf_sha256=gguf_sha256,
+        current_git=git,
+        matrix_path=matrix_path,
+        training_path=training_path,
+        registration_path=registration_path,
+        corpus_path=corpus_path,
+        source_dataset_path=source_dataset_path,
+        corpus_lineage=corpus_lineage,
     )
     regression_gate = validate_regression(
         manifest=manifest,
@@ -911,6 +1003,7 @@ def activate(
         "promotion_record": str(promotion_path),
         "promotion_record_sha256": _sha256(promotion_path),
         "benchmark_evidence": benchmark_evidence,
+        "regression_lineage": regression_lineage,
         "corpus_lineage": corpus_lineage,
         "baseline_limitation": limitation,
         "operational_gate": regression_gate,

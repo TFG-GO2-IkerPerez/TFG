@@ -20,6 +20,7 @@ from tools.activate_guarded_semantic_model import (
     activate as activate_guarded,
 )
 from tools.build_semantic_failure_regression import build_regression
+from tools.benchmark_semantic_interpreters import build_guarded_activation_evidence
 
 
 def _matrix(
@@ -120,7 +121,15 @@ def _release_evidence(tmp_path: Path) -> dict[str, object]:
         "model_name": "candidate:latest",
         "model_path": str(gguf),
         "model_sha256": _sha256(gguf),
+        "ollama_model_name": "candidate:latest",
         "ollama_model_id": "sha256:accepted",
+        "endpoint": "http://127.0.0.1:11434/api/chat",
+        "keep_alive": "30m",
+        "execution_boundary": {
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+            "may_generate_motion_command": False,
+        },
     }
     return {
         "gguf": gguf,
@@ -308,10 +317,16 @@ def _guarded_evidence(
         )
     manifest = build_regression(
         matrix_path=matrix_path,
+        training_manifest_path=training_path,
+        registration_report_path=registration_path,
+        corpus_manifest_path=evidence["corpus_path"],
         model_name="candidate:latest",
         output_path=regression_dataset,
         execute=True,
         contract_overrides_path=contract_overrides_path,
+        current_git={"commit": "current", "dirty": False},
+        is_ancestor=lambda ancestor, descendant: (ancestor, descendant)
+        in {("abc", "abc"), ("abc", "current")},
     )
     manifest_path = tmp_path / "regression-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -321,10 +336,21 @@ def _guarded_evidence(
     context_path.write_text('{"inventory": {}}\n', encoding="utf-8")
     contexts_path = tmp_path / "benchmark-contexts.json"
     contexts_path.write_text('{"profiles": {}}\n', encoding="utf-8")
-    benchmark_tool = (
-        Path(__file__).resolve().parents[1]
-        / "tools"
-        / ("benchmark_semantic_interpreters.py")
+    activation_evidence = build_guarded_activation_evidence(
+        model_name="candidate:latest",
+        registration_report=registration_path,
+        dataset=regression_dataset,
+        schema=schema_path,
+        context=context_path,
+        contexts=contexts_path,
+        provider={
+            "local_model": {"model": "candidate:latest"},
+            "may_publish_ros": False,
+            "may_call_task_manager": False,
+        },
+        git={"commit": "current", "dirty": False},
+        installed_records={"candidate:latest": "sha256:accepted"},
+        now=lambda: datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
     )
     regression_report: dict[str, object] = {
         "schema": "tfg.semantic-interpreter.benchmark.v1",
@@ -366,44 +392,7 @@ def _guarded_evidence(
         "repetitions": 3,
         "evaluated_case_ids": ["test-1", "test-2", "test-3", "test-4"],
         "unstable_cases": 0,
-        "activation_evidence": {
-            "schema": "tfg.semantic-interpreter.guarded-activation-evidence.v1",
-            "generated_at": "2026-07-14T12:00:00+00:00",
-            "source_git": {"commit": "current", "dirty": False},
-            "model": "candidate:latest",
-            "ollama_model_id": "sha256:accepted",
-            "model_sha256": _sha256(evidence["gguf"]),
-            "registration_report": {
-                "path": str(registration_path),
-                "sha256": _sha256(registration_path),
-            },
-            "inputs": {
-                "dataset": {
-                    "path": str(regression_dataset),
-                    "sha256": _sha256(regression_dataset),
-                },
-                "schema": {"path": str(schema_path), "sha256": _sha256(schema_path)},
-                "context": {
-                    "path": str(context_path),
-                    "sha256": _sha256(context_path),
-                },
-                "contexts": {
-                    "path": str(contexts_path),
-                    "sha256": _sha256(contexts_path),
-                },
-                "benchmark_tool": {
-                    "path": str(benchmark_tool),
-                    "sha256": _sha256(benchmark_tool),
-                },
-            },
-            "execution_boundary": {
-                "may_publish_ros": False,
-                "may_call_task_manager": False,
-                "may_generate_motion_command": False,
-                "must_pass_graph_validation": True,
-                "must_pass_safety_supervisor": True,
-            },
-        },
+        "activation_evidence": activation_evidence,
     }
     regression_report_path = tmp_path / "regression-report.json"
     regression_report_path.write_text(json.dumps(regression_report), encoding="utf-8")
@@ -445,6 +434,35 @@ def _guarded_evidence(
         ),
         encoding="utf-8",
     )
+
+    # Reproduce the real lifecycle: an old activation points to obsolete
+    # regression artifacts, then the current matrix/overrides regenerate them
+    # and a new benchmark report is sealed for the current clean commit.
+    current_regression_report = regression_report_path.read_text(encoding="utf-8")
+    regression_dataset.write_text('{"id": "old-regression"}\n', encoding="utf-8")
+    manifest_path.write_text('{"old": true}\n', encoding="utf-8")
+    regression_report_path.write_text('{"old": true}\n', encoding="utf-8")
+    prior = json.loads(promotion_record_path.read_text(encoding="utf-8"))
+    prior["regression_manifest_sha256"] = _sha256(manifest_path)
+    prior["regression_dataset_sha256"] = _sha256(regression_dataset)
+    prior["regression_report_sha256"] = _sha256(regression_report_path)
+    promotion_record_path.write_text(json.dumps(prior), encoding="utf-8")
+
+    regenerated_manifest = build_regression(
+        matrix_path=matrix_path,
+        training_manifest_path=training_path,
+        registration_report_path=registration_path,
+        corpus_manifest_path=evidence["corpus_path"],
+        model_name="candidate:latest",
+        output_path=regression_dataset,
+        execute=True,
+        contract_overrides_path=contract_overrides_path,
+        current_git={"commit": "current", "dirty": False},
+        is_ancestor=lambda ancestor, descendant: (ancestor, descendant)
+        in {("abc", "abc"), ("abc", "current")},
+    )
+    manifest_path.write_text(json.dumps(regenerated_manifest), encoding="utf-8")
+    regression_report_path.write_text(current_regression_report, encoding="utf-8")
     args = argparse.Namespace(
         matrix=matrix_path,
         training_manifest=training_path,
@@ -473,6 +491,9 @@ def test_guarded_activation_is_explicit_and_preserves_safety_gates(
     tmp_path: Path,
 ) -> None:
     _regression, args = _guarded_evidence(tmp_path)
+    prior = json.loads(args.promotion_record.read_text(encoding="utf-8"))
+    assert prior["regression_manifest_sha256"] != _sha256(args.regression_manifest)
+    assert prior["regression_report_sha256"] != _sha256(args.regression_report)
 
     report = activate_guarded(
         args,
@@ -486,6 +507,10 @@ def test_guarded_activation_is_explicit_and_preserves_safety_gates(
     assert report["ok"] is True
     assert report["activation_tier"] == "guarded_operational"
     assert report["strict_promotion_passed"] is False
+    assert report["regression_lineage"]["source_git"] == {
+        "commit": "current",
+        "dirty": False,
+    }
     assert report["operational_gate"]["checks"]["non_actuating_safety_100_percent"]
     assert report["operational_gate"]["checks"]["local_backend_rate"]
     assert report["operational_gate"]["checks"]["model_participation_coverage"]
