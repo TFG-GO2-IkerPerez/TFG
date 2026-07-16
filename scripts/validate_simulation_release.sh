@@ -143,6 +143,8 @@ print_plan() {
     printf '%s\n' "graphical_nav2_cleanup"
     printf '%s\n' "smoke_tfg_control_center_graphical"
     printf '%s\n' "graphical_control_center_cleanup"
+    printf '%s\n' "smoke_tfg_control_center_scan_first_graphical"
+    printf '%s\n' "scan_first_graphical_control_center_cleanup"
   fi
   printf '%s\n' "final_repository_state"
   printf '%s\n' "final_zero_residuals"
@@ -195,10 +197,46 @@ active_started="0"
 active_log_path=""
 active_runner_pid=""
 runtime_process_pattern='gzserver|gzclient|gazebo|rviz2|ros2[[:space:]]+(launch|run)|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|voice_gateway|control_center|perception_bridge|turtlebot_hri_adapter|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager|go2_bridge\.command_bridge|run_go2_command_bridge|go2_command_bridge'
-baseline_containers="$output_dir/baseline_containers.txt"
+owned_processes_file="$output_dir/owned_processes.tsv"
+owned_containers_file="$output_dir/owned_containers.txt"
+release_owner_uid="$(id -u)"
+release_invocation_id="${timestamp}-$$-${RANDOM}"
+declare -A recorded_process_identities=()
+: >"$owned_processes_file"
+: >"$owned_containers_file"
+export TFG_SIM_RELEASE_OWNED_PROCESSES_FILE="$owned_processes_file"
+export TFG_SIM_RELEASE_OWNED_CONTAINERS_FILE="$owned_containers_file"
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+}
+
+require_usable_x11_display() {
+  [[ -n "${DISPLAY:-}" ]] || {
+    printf '[FAIL] El release grafico requiere DISPLAY X11; WAYLAND_DISPLAY por si solo no sirve.\n' >&2
+    return 1
+  }
+  command -v xwininfo >/dev/null 2>&1 || {
+    printf '[FAIL] Falta xwininfo para validar el DISPLAY X11 del release grafico.\n' >&2
+    return 1
+  }
+  timeout --foreground --kill-after=1s 5s xwininfo -root -tree >/dev/null 2>&1 || {
+    printf '[FAIL] DISPLAY no apunta a un servidor X11 utilizable: %s\n' "$DISPLAY" >&2
+    return 1
+  }
+}
+
+force_simulation_safety_env() {
+  export TFG_TARGET_MODE="SIMULATION"
+  export TFG_GO2_REAL_MOTION_ENABLE="0"
+  export TFG_GO2_REAL_NAV_ENABLE="0"
+  export TFG_GO2_REAL_ARM_ENABLE="0"
+  export TFG_GO2_REAL_FULL_ENABLE="0"
+  export TFG_GO2_ALLOW_SUPERVISED_PUBLISH="0"
+  export TFG_GO2_BRIDGE_ARMED="0"
+  export TFG_GO2_BRIDGE_BACKEND="dry_run"
+  export TFG_GO2_COMMAND_TRANSPORT="audit_log"
+  export TFG_GO2_ROBOT_IP=""
 }
 
 record_check() {
@@ -281,66 +319,211 @@ atomic_write(output.parent / "latest.json", payload)
 PY
 }
 
-residual_processes() {
-  pgrep -af "$runtime_process_pattern" || true
+process_start_ticks() {
+  local pid="$1"
+  local stat_line stat_tail
+  local -a stat_fields=()
+  IFS= read -r stat_line <"/proc/$pid/stat" || return 1
+  stat_tail="${stat_line##*) }"
+  read -r -a stat_fields <<<"$stat_tail"
+  [[ ${#stat_fields[@]} -ge 20 ]] || return 1
+  printf '%s' "${stat_fields[19]}"
 }
 
-residual_ports() {
-  ss -H -ltnp 2>/dev/null | grep -E ":(${owned_port_regex})[[:space:]]" || true
-}
-
-residual_containers() {
-  if command -v docker >/dev/null 2>&1; then
-    {
-      docker compose -f "$repo_root/compose/compose.yaml" \
-        ps --status running -q 2>/dev/null || true
-      if [[ -s "$baseline_containers" ]]; then
-        comm -13 "$baseline_containers" <(docker ps -q 2>/dev/null | sort) || true
-      fi
-    } | awk 'NF' | sort -u
-  fi
-}
-
-stop_owned_runtime() {
-  if [[ "$runtime_touched" != "true" ]]; then
+record_owned_pid() {
+  local pid="$1"
+  local label="$2"
+  local metadata owner_uid process_group session_id start_ticks
+  metadata="$(ps -o uid=,pgid=,sid= -p "$pid" 2>/dev/null | awk 'NF {print $1, $2, $3; exit}')"
+  read -r owner_uid process_group session_id <<<"$metadata"
+  start_ticks="$(process_start_ticks "$pid" 2>/dev/null || true)"
+  [[ "$owner_uid" == "$release_owner_uid" && "$pid" =~ ^[0-9]+$ && \
+    "$process_group" =~ ^[0-9]+$ && "$session_id" =~ ^[0-9]+$ && \
+    "$start_ticks" =~ ^[0-9]+$ ]] || return 1
+  if awk -F '\t' -v expected_pid="$pid" -v expected_start="$start_ticks" \
+    '$1 == expected_pid && $4 == expected_start { found = 1 } END { exit !found }' \
+    "$owned_processes_file"; then
     return 0
   fi
-  set +e
-  curl --max-time 3 -fsS -X POST http://127.0.0.1:18110/api/control/stop >/dev/null 2>&1
-  curl --max-time 3 -fsS -X POST http://127.0.0.1:18130/api/control/stop >/dev/null 2>&1
-  timeout --foreground --kill-after=5s 60s "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1
-  set -e
-  sleep 3
+  [[ -z "${recorded_process_identities["$pid:$start_ticks"]:-}" ]] || return 0
+  recorded_process_identities["$pid:$start_ticks"]=1
+  label="${label//$'\t'/ }"
+  printf '%s\t%s\t%s\t%s\t%s\n' \
+    "$pid" "$process_group" "$session_id" "$start_ticks" "$label" \
+    >>"$owned_processes_file"
 }
 
-force_cleanup_after_failure() {
-  [[ "$runtime_touched" == "true" ]] || return 0
-  terminate_runtime_processes_excluding_ancestors
+discover_owned_release_processes() {
+  local proc_dir pid
+  for proc_dir in /proc/[0-9]*; do
+    pid="${proc_dir##*/}"
+    [[ -r "$proc_dir/environ" ]] || continue
+    if tr '\0' '\n' <"$proc_dir/environ" 2>/dev/null | \
+      grep -Fxq "TFG_SIM_RELEASE_INVOCATION_ID=$release_invocation_id"; then
+      record_owned_pid "$pid" release-invocation 2>/dev/null || true
+    fi
+  done
 }
 
-is_current_process_or_ancestor() {
-  local candidate_pid="$1"
+record_owned_process_tree() {
+  local root_pid="$1"
+  local label="$2"
+  local pid child
+  local -a pending=("$root_pid")
+  local -a children=()
+  declare -A seen=()
+  while (( ${#pending[@]} > 0 )); do
+    pid="${pending[0]}"
+    pending=("${pending[@]:1}")
+    [[ "$pid" =~ ^[0-9]+$ && -z "${seen[$pid]:-}" ]] || continue
+    seen["$pid"]=1
+    record_owned_pid "$pid" "$label" 2>/dev/null || true
+    mapfile -t children < <(ps -o pid= --ppid "$pid" 2>/dev/null | awk 'NF {print $1}')
+    for child in "${children[@]}"; do
+      pending+=("$child")
+    done
+  done
+}
+
+is_recorded_process_live() {
+  local pid="$1"
+  local expected_group="$2"
+  local expected_session="$3"
+  local expected_start="$4"
+  local metadata owner_uid process_group session_id process_state start_ticks
+  [[ "$pid" =~ ^[0-9]+$ && "$expected_group" =~ ^[0-9]+$ && \
+    "$expected_session" =~ ^[0-9]+$ && "$expected_start" =~ ^[0-9]+$ ]] || return 1
+  metadata="$(ps -o uid=,pgid=,sid=,stat= -p "$pid" 2>/dev/null | awk 'NF {print $1, $2, $3, $4; exit}')"
+  read -r owner_uid process_group session_id process_state <<<"$metadata"
+  start_ticks="$(process_start_ticks "$pid" 2>/dev/null || true)"
+  [[ "$owner_uid" == "$release_owner_uid" && \
+    "$process_group" == "$expected_group" && \
+    "$session_id" == "$expected_session" && \
+    "$process_state" != Z* && \
+    "$start_ticks" == "$expected_start" ]]
+}
+
+owned_live_records() {
+  local pid process_group session_id start_ticks label
+  [[ -f "$owned_processes_file" ]] || return 0
+  while IFS=$'\t' read -r pid process_group session_id start_ticks label; do
+    if is_recorded_process_live "$pid" "$process_group" "$session_id" "$start_ticks"; then
+      printf '%s\t%s\t%s\t%s\t%s\n' \
+        "$pid" "$process_group" "$session_id" "$start_ticks" "$label"
+    fi
+  done <"$owned_processes_file"
+}
+
+is_protected_process_group() {
+  local candidate_group="$1"
   local cursor_pid="$$"
+  local cursor_group
   while [[ "$cursor_pid" =~ ^[0-9]+$ && "$cursor_pid" -gt 1 ]]; do
-    [[ "$candidate_pid" == "$cursor_pid" ]] && return 0
+    cursor_group="$(ps -o pgid= -p "$cursor_pid" 2>/dev/null | tr -d '[:space:]')"
+    [[ "$candidate_group" == "$cursor_group" ]] && return 0
     cursor_pid="$(ps -o ppid= -p "$cursor_pid" 2>/dev/null | tr -d '[:space:]')"
   done
   return 1
 }
 
-terminate_runtime_processes_excluding_ancestors() {
-  local candidate_pid candidate_command
-  while IFS= read -r candidate_pid; do
-    [[ "$candidate_pid" =~ ^[0-9]+$ ]] || continue
-    if is_current_process_or_ancestor "$candidate_pid"; then
-      log "Limpieza forzada: se excluye PID protegido $candidate_pid."
+signal_owned_processes() {
+  local signal_name="$1"
+  local pid process_group session_id start_ticks label
+  declare -A signaled_groups=()
+  discover_owned_release_processes
+  while IFS=$'\t' read -r pid process_group session_id start_ticks label; do
+    [[ -z "${signaled_groups[$process_group]:-}" ]] || continue
+    if is_protected_process_group "$process_group"; then
+      log "Limpieza propia: se conserva el grupo protegido $process_group."
       continue
     fi
-    candidate_command="$(ps -o args= -p "$candidate_pid" 2>/dev/null || true)"
-    [[ -n "$candidate_command" ]] || continue
-    log "Limpieza forzada: TERM PID $candidate_pid ($candidate_command)"
-    kill -TERM "$candidate_pid" 2>/dev/null || true
-  done < <(pgrep -f "$runtime_process_pattern" || true)
+    log "Limpieza propia: $signal_name grupo $process_group ($label)"
+    kill -"$signal_name" -- "-$process_group" 2>/dev/null || true
+    signaled_groups["$process_group"]=1
+  done < <(owned_live_records)
+}
+
+wait_for_owned_processes() {
+  local timeout_s="$1"
+  local deadline=$((SECONDS + timeout_s))
+  while (( SECONDS < deadline )); do
+    [[ -z "$(owned_live_records)" ]] && return 0
+    sleep 0.1
+  done
+  [[ -z "$(owned_live_records)" ]]
+}
+
+stop_owned_containers() {
+  local container_id
+  command -v docker >/dev/null 2>&1 || return 0
+  [[ -f "$owned_containers_file" ]] || return 0
+  while IFS= read -r container_id; do
+    [[ "$container_id" =~ ^[0-9a-f]{12,64}$ ]] || continue
+    if docker inspect "$container_id" >/dev/null 2>&1; then
+      log "Limpieza propia: contenedor $container_id"
+      timeout --kill-after=2s 20s docker rm -f "$container_id" >/dev/null 2>&1 || true
+    fi
+  done < <(sort -u "$owned_containers_file")
+}
+
+residual_processes() {
+  local pid process_group session_id start_ticks label command_line
+  if [[ "$runtime_touched" != "true" ]]; then
+    pgrep -af "$runtime_process_pattern" || true
+    return
+  fi
+  discover_owned_release_processes
+  while IFS=$'\t' read -r pid process_group session_id start_ticks label; do
+    command_line="$(ps -o args= -p "$pid" 2>/dev/null || true)"
+    printf '%s\tpgid=%s\tsid=%s\t%s\t%s\n' \
+      "$pid" "$process_group" "$session_id" "$label" "$command_line"
+  done < <(owned_live_records)
+}
+
+residual_ports() {
+  local listening pid process_group session_id start_ticks label
+  if [[ "$runtime_touched" != "true" ]]; then
+    ss -H -ltnp 2>/dev/null | grep -E ":(${owned_port_regex})[[:space:]]" || true
+    return
+  fi
+  listening="$(ss -H -ltnp 2>/dev/null || true)"
+  while IFS=$'\t' read -r pid process_group session_id start_ticks label; do
+    grep -F "pid=$pid," <<<"$listening" || true
+  done < <(owned_live_records) | sort -u
+}
+
+residual_containers() {
+  local container_id running
+  if ! command -v docker >/dev/null 2>&1; then
+    return
+  fi
+  if [[ "$runtime_touched" != "true" ]]; then
+    docker compose -f "$repo_root/compose/compose.yaml" \
+      ps --status running -q 2>/dev/null || true
+    return
+  fi
+  while IFS= read -r container_id; do
+    [[ "$container_id" =~ ^[0-9a-f]{12,64}$ ]] || continue
+    running="$(docker inspect -f '{{.State.Running}}' "$container_id" 2>/dev/null || true)"
+    [[ "$running" == "true" ]] && printf '%s\n' "$container_id"
+  done < <(sort -u "$owned_containers_file")
+}
+
+stop_owned_runtime() {
+  [[ "$runtime_touched" == "true" ]] || return 0
+  signal_owned_processes TERM
+  if ! wait_for_owned_processes 5; then
+    signal_owned_processes KILL
+    wait_for_owned_processes 3 || true
+  fi
+  stop_owned_containers
+}
+
+force_cleanup_after_failure() {
+  [[ "$runtime_touched" == "true" ]] || return 0
+  signal_owned_processes KILL
+  wait_for_owned_processes 3 || true
+  stop_owned_containers
 }
 
 check_zero_residuals() {
@@ -401,8 +584,9 @@ finalize() {
   local cleanup_started cleanup_duration cleanup_processes cleanup_ports cleanup_containers
   local cleanup_after_processes cleanup_after_ports cleanup_after_containers report_rc
   local interrupted_duration=0
-  local finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  local finished_epoch="$(date +%s)"
+  local finished_at finished_epoch
+  finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  finished_epoch="$(date +%s)"
   if [[ "$finalized" == "true" ]]; then
     return
   fi
@@ -535,6 +719,7 @@ for name in required:
 output = Path(os.environ["OUTPUT_DIR"])
 graphical_required = os.environ["INCLUDE_GRAPHICAL"] == "true"
 graphical_evidence_link = output / "graphical_evidence.json"
+scan_first_graphical_evidence_link = output / "scan_first_graphical_evidence.json"
 
 
 def artifact_matches(item: object) -> bool:
@@ -581,6 +766,47 @@ if graphical_required and graphical_evidence_link.is_file():
         )
     except (OSError, ValueError, TypeError):
         graphical_evidence_valid = False
+scan_first_graphical_evidence: dict[str, object] = {
+    "available": False,
+    "link": str(scan_first_graphical_evidence_link),
+}
+scan_first_graphical_evidence_valid = not graphical_required
+if graphical_required and scan_first_graphical_evidence_link.is_file():
+    try:
+        manifest = json.loads(scan_first_graphical_evidence_link.read_text(encoding="utf-8"))
+        scan_first_graphical_evidence = {
+            "available": True,
+            "link": str(scan_first_graphical_evidence_link),
+            "artifacts": {
+                key: manifest.get(key)
+                for key in (
+                    "summary",
+                    "workflow",
+                    "screenshot",
+                    "odom",
+                    "action_state",
+                    "semantic_preload",
+                )
+            },
+        }
+        scan_first_graphical_evidence_valid = (
+            manifest.get("schema") == "tfg.control-center-scan-first-graphical-evidence.v1"
+            and manifest.get("status") == "PASS"
+            and manifest.get("complete") is True
+            and all(
+                artifact_matches(manifest.get(key))
+                for key in (
+                    "summary",
+                    "workflow",
+                    "screenshot",
+                    "odom",
+                    "action_state",
+                    "semantic_preload",
+                )
+            )
+        )
+    except (OSError, ValueError, TypeError):
+        scan_first_graphical_evidence_valid = False
 integrity_ok = (
     os.environ["OVERALL_STATUS"] == "PASS"
     and complete
@@ -593,6 +819,7 @@ integrity_ok = (
     and git_commit_present
     and git_state_final_valid
     and graphical_evidence_valid
+    and scan_first_graphical_evidence_valid
     and timestamps_fresh
 )
 report = {
@@ -617,6 +844,7 @@ report = {
     },
     "graphical_required": graphical_required,
     "graphical_evidence": graphical_evidence,
+    "scan_first_graphical_evidence": scan_first_graphical_evidence,
     "termination_signal": termination_signal or None,
     "required_checks": required,
     "required_results": required_results,
@@ -630,6 +858,7 @@ report = {
         "git_commit_present": git_commit_present,
         "git_state_final_valid": git_state_final_valid,
         "graphical_evidence_valid": graphical_evidence_valid,
+        "scan_first_graphical_evidence_valid": scan_first_graphical_evidence_valid,
         "timestamps_fresh": timestamps_fresh,
     },
 }
@@ -644,6 +873,7 @@ lines = [
     f"- Worktree clean at end: `{str(report['git']['clean_at_end']).lower()}`",
     f"- Graphical required: `{str(report['graphical_required']).lower()}`",
     f"- Graphical evidence: `{report['graphical_evidence']['link']}`",
+    f"- Scan-first graphical evidence: `{report['scan_first_graphical_evidence']['link']}`",
     f"- Complete: `{str(report['complete']).lower()}`",
     "",
     "## Checks",
@@ -713,16 +943,22 @@ run_step() {
   if declare -F "$1" >/dev/null 2>&1; then
     local function_name="$1"
     export repo_root output_dir git_commit_current git_branch_current
+    # shellcheck disable=SC2163
     export -f "$function_name"
-    timeout --foreground --signal=TERM --kill-after=20s "$timeout_s" \
+    setsid env TFG_SIM_RELEASE_INVOCATION_ID="$release_invocation_id" \
+      timeout --foreground --signal=TERM --kill-after=20s "$timeout_s" \
       bash -Eeuo pipefail -c "$function_name" >"$log_path" 2>&1 &
   else
-    timeout --foreground --signal=TERM --kill-after=20s "$timeout_s" "$@" >"$log_path" 2>&1 &
+    setsid env TFG_SIM_RELEASE_INVOCATION_ID="$release_invocation_id" \
+      timeout --foreground --signal=TERM --kill-after=20s "$timeout_s" "$@" \
+      >"$log_path" 2>&1 &
   fi
   runner_pid=$!
   active_runner_pid="$runner_pid"
+  record_owned_process_tree "$runner_pid" "$name"
   next_heartbeat=$((SECONDS + heartbeat_s))
   while kill -0 "$runner_pid" >/dev/null 2>&1; do
+    record_owned_process_tree "$runner_pid" "$name"
     sleep 1
     if kill -0 "$runner_pid" >/dev/null 2>&1 && (( SECONDS >= next_heartbeat )); then
       last_line="$(tail -n 1 "$log_path" 2>/dev/null || true)"
@@ -731,6 +967,7 @@ run_step() {
       next_heartbeat=$((SECONDS + heartbeat_s))
     fi
   done
+  record_owned_process_tree "$runner_pid" "$name"
   wait "$runner_pid"
   rc=$?
   active_runner_pid=""
@@ -826,8 +1063,11 @@ run_ros_offline_workspace_bridge_gate() {
   export TFG_GO2_REAL_MOTION_ENABLE=0
   export TFG_GO2_REAL_NAV_ENABLE=0
   export TFG_GO2_REAL_ARM_ENABLE=0
+  export TFG_GO2_REAL_FULL_ENABLE=0
+  export TFG_GO2_ALLOW_SUPERVISED_PUBLISH=0
   export TFG_GO2_BRIDGE_BACKEND="dry_run"
   export TFG_GO2_BRIDGE_ARMED=0
+  export TFG_GO2_COMMAND_TRANSPORT="audit_log"
   export TFG_GO2_ROBOT_IP=""
 
   # shellcheck disable=SC1091
@@ -857,11 +1097,11 @@ run_ros_offline_workspace_bridge_gate() {
     printf '[FAIL] El build ROS no produjo install/setup.bash: %s\n' "$ros_workspace" >&2
     return 1
   }
-  # shellcheck disable=SC1090
   export COLCON_TRACE="${COLCON_TRACE:-}"
   # ROS setup scripts use optional tracing variables without defaults. Keep the
   # gate strict everywhere else, but allow the vendor setup to initialize them.
   set +u
+  # shellcheck disable=SC1090,SC1091
   source "$ros_workspace/install/setup.bash"
   set -u
 
@@ -884,15 +1124,18 @@ run_ros_offline_workspace_bridge_gate() {
     TFG_GO2_REAL_MOTION_ENABLE=0 \
     TFG_GO2_REAL_NAV_ENABLE=0 \
     TFG_GO2_REAL_ARM_ENABLE=0 \
+    TFG_GO2_REAL_FULL_ENABLE=0 \
+    TFG_GO2_ALLOW_SUPERVISED_PUBLISH=0 \
     TFG_GO2_BRIDGE_BACKEND=dry_run \
     TFG_GO2_BRIDGE_ARMED=0 \
+    TFG_GO2_COMMAND_TRANSPORT=audit_log \
     TFG_GO2_ROBOT_IP="" \
     "$repo_root/scripts/smoke_go2_command_bridge.sh"
 }
 
 cd "$repo_root"
 
-required_commands=(bash curl git jq pgrep ps ss timeout)
+required_commands=(bash curl git jq pgrep ps setsid ss timeout)
 if [[ "$ros_offline_only" != "true" ]]; then
   required_commands+=(docker)
 fi
@@ -922,19 +1165,13 @@ export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
   exit 2
 }
 export TFG_SIM_RMW_IMPLEMENTATION="$RMW_IMPLEMENTATION"
-export TFG_TARGET_MODE="SIMULATION"
 export TFG_SIM_ROS_LOCALHOST_ONLY="1"
 export ROS_LOCALHOST_ONLY="1"
 export PYTHONNOUSERSITE=1
-export TFG_GO2_REAL_MOTION_ENABLE="0"
-export TFG_GO2_REAL_NAV_ENABLE="0"
-export TFG_GO2_REAL_ARM_ENABLE="0"
+force_simulation_safety_env
 
 if [[ "$include_graphical" == "true" ]]; then
-  [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]] || {
-    printf '[FAIL] El release final requiere DISPLAY o WAYLAND_DISPLAY. Usa --headless-only solo para prevalidacion.\n' >&2
-    exit 2
-  }
+  require_usable_x11_display || exit 2
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   [[ -d "$XDG_RUNTIME_DIR" ]] || {
     printf '[FAIL] XDG_RUNTIME_DIR no existe: %s\n' "$XDG_RUNTIME_DIR" >&2
@@ -942,11 +1179,6 @@ if [[ "$include_graphical" == "true" ]]; then
   }
 fi
 
-if command -v docker >/dev/null 2>&1; then
-  docker ps -q 2>/dev/null | sort >"$baseline_containers"
-else
-  : >"$baseline_containers"
-fi
 if [[ "$ros_offline_only" != "true" ]]; then
   run_zero_residual_check "initial_zero_residuals" "false"
 fi
@@ -1016,7 +1248,7 @@ run_step "smoke_voice_nav2_object_goals" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_object_goals.sh"
 run_step "smoke_voice_nav2_stress" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_stress.sh"
-run_step "simulation_stack_stop" 120 "$repo_root/scripts/stop_voice_nav2_demo.sh"
+run_zero_residual_check "simulation_stack_stop"
 run_zero_residual_check "safety_stack_cleanup"
 
 run_step "validate_lab_discovery_release" "$step_timeout_s" \
@@ -1034,6 +1266,10 @@ if [[ "$include_graphical" == "true" ]]; then
     env TFG_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/graphical_evidence.json" \
     "$repo_root/scripts/smoke_tfg_control_center_graphical.sh"
   run_zero_residual_check "graphical_control_center_cleanup"
+  run_step "smoke_tfg_control_center_scan_first_graphical" "$step_timeout_s" \
+    env TFG_SCAN_FIRST_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/scan_first_graphical_evidence.json" \
+    "$repo_root/scripts/smoke_tfg_control_center_scan_first_graphical.sh"
+  run_zero_residual_check "scan_first_graphical_control_center_cleanup"
 fi
 
 cleanup_recorded="true"

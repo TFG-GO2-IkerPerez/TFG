@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "validate_simulation_release.sh"
+LAUNCHER = REPO_ROOT / "scripts" / "run_voice_nav2_demo.sh"
+
+
+def _shell_function(script: Path, name: str) -> str:
+    content = script.read_text(encoding="utf-8")
+    start = content.index(f"{name}() {{")
+    end = content.index("\n}\n", start) + 3
+    return content[start:end]
 
 
 def _plan(*args: str) -> list[str]:
@@ -82,6 +91,15 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     assert steps.index("smoke_nav2_sim_graphical") < steps.index(
         "smoke_tfg_control_center_graphical"
     )
+    assert steps.index("smoke_tfg_control_center_graphical") < steps.index(
+        "graphical_control_center_cleanup"
+    )
+    assert steps.index("graphical_control_center_cleanup") < steps.index(
+        "smoke_tfg_control_center_scan_first_graphical"
+    )
+    assert steps.index("smoke_tfg_control_center_scan_first_graphical") < steps.index(
+        "scan_first_graphical_control_center_cleanup"
+    )
     assert steps.index("final_repository_state") < steps.index("final_zero_residuals")
     assert steps[-1] == "final_zero_residuals"
 
@@ -90,6 +108,7 @@ def test_headless_plan_only_omits_graphical_smoke() -> None:
     steps = _plan("--headless-only")
 
     assert "smoke_tfg_control_center_graphical" not in steps
+    assert "smoke_tfg_control_center_scan_first_graphical" not in steps
     assert "smoke_nav2_sim_graphical" not in steps
     assert steps[-2] == "final_repository_state"
     assert steps[-1] == "final_zero_residuals"
@@ -189,14 +208,13 @@ timeout 5s bash -Eeuo pipefail -c run_final_repository_state_check
 def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     content = SCRIPT.read_text(encoding="utf-8")
 
-    assert "stop_voice_nav2_demo.sh" in content
+    assert "stop_voice_nav2_demo.sh" not in content
     assert "final_residual_processes.log" in content
     assert "final_residual_ports.log" in content
     assert "final_residual_containers.log" in content
     assert "TFG_SIM_RELEASE_OWNED_PORTS" in content
     assert 'owned_port_regex="${owned_ports//,/|}"' in content
     assert 'docker compose -f "$repo_root/compose/compose.yaml"' in content
-    assert 'comm -13 "$baseline_containers"' in content
     assert "gpu-reset" not in content
     assert 'run_zero_residual_check "initial_zero_residuals" "false"' in content
     assert content.index('runtime_touched="true"') > content.index(
@@ -249,13 +267,38 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
         'TFG_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/graphical_evidence.json"'
         in content
     )
+    assert (
+        'TFG_SCAN_FIRST_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/scan_first_graphical_evidence.json"'
+        in content
+    )
     assert '"graphical_evidence_valid": graphical_evidence_valid' in content
+    assert (
+        '"scan_first_graphical_evidence_valid": scan_first_graphical_evidence_valid'
+        in content
+    )
+    assert "tfg.control-center-scan-first-graphical-evidence.v1" in content
+    assert '"semantic_preload"' in content
+    assert 'run_step "smoke_tfg_control_center_scan_first_graphical"' in content
+    assert (
+        'run_zero_residual_check "scan_first_graphical_control_center_cleanup"'
+        in content
+    )
     assert 'record_check "$name" "TIMEOUT"' in content
     assert 'record_check "$name" "TERMINATED"' in content
-    assert 'pgrep -af "$runtime_process_pattern"' in content
-    assert "terminate_runtime_processes_excluding_ancestors" in content
-    assert "is_current_process_or_ancestor" in content
-    assert 'kill -TERM "$candidate_pid"' in content
+    assert (
+        'setsid env TFG_SIM_RELEASE_INVOCATION_ID="$release_invocation_id"' in content
+    )
+    assert "TFG_SIM_RELEASE_OWNED_PROCESSES_FILE" in content
+    assert "TFG_SIM_RELEASE_OWNED_CONTAINERS_FILE" in content
+    assert "record_owned_process_tree" in content
+    assert "discover_owned_release_processes" in content
+    assert "is_recorded_process_live" in content
+    assert "process_start_ticks" in content
+    assert "signal_owned_processes TERM" in content
+    assert "signal_owned_processes KILL" in content
+    assert 'kill -"$signal_name" -- "-$process_group"' in content
+    assert "terminate_runtime_processes_excluding_ancestors" not in content
+    assert 'pgrep -f "$runtime_process_pattern"' not in content
     assert 'pkill -TERM -f "$runtime_process_pattern"' not in content
     assert "bt_navigator" in content
     assert "controller_server" in content
@@ -280,6 +323,157 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert '"visual_render_captured"' in graphical
     assert "ImageGrab.grab(all_screens=True)" in graphical
     assert "xwininfo -root -tree" in graphical
+
+
+def test_graphical_entrypoints_require_a_usable_x11_display(tmp_path: Path) -> None:
+    for script in (SCRIPT, LAUNCHER):
+        function = _shell_function(script, "require_usable_x11_display")
+        wayland_only = subprocess.run(
+            [
+                "bash",
+                "-Eeuo",
+                "pipefail",
+                "-c",
+                f"{function}\nrequire_usable_x11_display",
+            ],
+            env={**os.environ, "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert wayland_only.returncode != 0, script
+        assert "DISPLAY" in wayland_only.stderr
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_xwininfo = fake_bin / "xwininfo"
+    fake_xwininfo.write_text(
+        '#!/usr/bin/env bash\n[[ "$1" == "-root" ]]\n',
+        encoding="utf-8",
+    )
+    fake_xwininfo.chmod(0o755)
+    env = {
+        **os.environ,
+        "DISPLAY": ":77",
+        "WAYLAND_DISPLAY": "wayland-0",
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+    }
+    for script in (SCRIPT, LAUNCHER):
+        function = _shell_function(script, "require_usable_x11_display")
+        usable = subprocess.run(
+            [
+                "bash",
+                "-Eeuo",
+                "pipefail",
+                "-c",
+                f"{function}\nrequire_usable_x11_display",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert usable.returncode == 0, usable.stderr
+
+
+def test_simulation_entrypoints_force_every_go2_real_enable_path_closed() -> None:
+    expected = {
+        "TFG_TARGET_MODE": "SIMULATION",
+        "TFG_GO2_REAL_MOTION_ENABLE": "0",
+        "TFG_GO2_REAL_NAV_ENABLE": "0",
+        "TFG_GO2_REAL_ARM_ENABLE": "0",
+        "TFG_GO2_REAL_FULL_ENABLE": "0",
+        "TFG_GO2_ALLOW_SUPERVISED_PUBLISH": "0",
+        "TFG_GO2_BRIDGE_ARMED": "0",
+        "TFG_GO2_BRIDGE_BACKEND": "dry_run",
+        "TFG_GO2_COMMAND_TRANSPORT": "audit_log",
+        "TFG_GO2_ROBOT_IP": "",
+    }
+    names = list(expected)
+    initial_env = {**os.environ, **dict.fromkeys(names, "1")}
+
+    for script in (SCRIPT, LAUNCHER):
+        function = _shell_function(script, "force_simulation_safety_env")
+        printer = "printf '%s\\0' " + " ".join(f'"${{{name}}}"' for name in names)
+        result = subprocess.run(
+            [
+                "bash",
+                "-Eeuo",
+                "pipefail",
+                "-c",
+                f"{function}\nforce_simulation_safety_env\n{printer}",
+            ],
+            env=initial_env,
+            capture_output=True,
+            check=True,
+        )
+        assert result.stdout.split(b"\0")[:-1] == [
+            expected[name].encode() for name in names
+        ]
+
+
+def test_release_cleanup_terminates_only_recorded_process_groups(
+    tmp_path: Path,
+) -> None:
+    content = SCRIPT.read_text(encoding="utf-8")
+    cleanup_functions = (
+        "process_start_ticks() {"
+        + content.split("process_start_ticks() {", 1)[1].split(
+            "\ncheck_zero_residuals() {", 1
+        )[0]
+    )
+    harness = f"""
+{cleanup_functions}
+log() {{ :; }}
+owned_processes_file="$1"
+owned_containers_file="$2"
+: >"$owned_processes_file"
+: >"$owned_containers_file"
+release_owner_uid="$(id -u)"
+release_invocation_id="focused-test-$$"
+runtime_touched="true"
+runtime_process_pattern="gzserver"
+owned_port_regex="8000"
+repo_root="$PWD"
+declare -A recorded_process_identities=()
+setsid bash -c 'exec -a gzserver-release-owned sleep 60' &
+owned_pid=$!
+setsid env TFG_SIM_RELEASE_INVOCATION_ID="$release_invocation_id" \
+  bash -c 'exec -a gzserver-release-discovered sleep 60' &
+discovered_pid=$!
+setsid bash -c 'exec -a gzserver-unrelated sleep 60' &
+unrelated_pid=$!
+cleanup_test_processes() {{
+  kill -KILL "$owned_pid" "$discovered_pid" "$unrelated_pid" 2>/dev/null || true
+  wait "$owned_pid" "$discovered_pid" "$unrelated_pid" 2>/dev/null || true
+}}
+trap cleanup_test_processes EXIT
+sleep 0.1
+record_owned_pid "$owned_pid" focused-test
+signal_owned_processes TERM
+wait_for_owned_processes 2
+wait "$owned_pid" "$discovered_pid" 2>/dev/null || true
+kill -0 "$unrelated_pid"
+! kill -0 "$owned_pid" 2>/dev/null
+! kill -0 "$discovered_pid" 2>/dev/null
+"""
+    result = subprocess.run(
+        [
+            "bash",
+            "-Eeuo",
+            "pipefail",
+            "-c",
+            harness,
+            "bash",
+            str(tmp_path / "owned.tsv"),
+            str(tmp_path / "containers.txt"),
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_ros_offline_workspace_bridge_gate_is_local_non_actuating_and_complete() -> (
