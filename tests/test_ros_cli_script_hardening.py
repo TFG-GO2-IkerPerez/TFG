@@ -508,7 +508,7 @@ def test_perception_inventory_smoke_validates_endpoint_and_motion_gate() -> None
     assert "motion_target_ready" in content
     assert "spatial_validation" in content
     assert "scan_ready" in content
-    assert "perception inventory endpoint: lidar ready, visual-only blocked" in content
+    assert "canonical inventory+health: lidar ready, visual-only blocked" in content
 
 
 def test_action_catalog_seeds_public_perception_contract_before_object_action() -> None:
