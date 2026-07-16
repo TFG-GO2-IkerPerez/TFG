@@ -53,8 +53,11 @@ def run_script(
         {
             "TFG_CONTROL_CENTER_URL": control_url,
             "TFG_VOICE_GATEWAY_URL": gateway_url,
+            "TFG_CONTROL_CENTER_STATE_PATH": "/dev/null",
             "TFG_GO2_SAFE_STOP_SCRIPT": "/bin/true",
+            "TFG_SIM_EMERGENCY_STOP_SCRIPT": "/bin/true",
             "TFG_VOICE_NAV2_STOP_SCRIPT": "/bin/true",
+            "TFG_EMERGENCY_LOCAL_STOP_TIMEOUT": "2",
         }
     )
     env.update(env_overrides or {})
