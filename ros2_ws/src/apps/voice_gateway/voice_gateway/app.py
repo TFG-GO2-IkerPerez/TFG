@@ -66,8 +66,10 @@ from .runtime_events import (
     TERMINAL_PHASES,
 )
 from .scan_first import (
+    ScanEvidenceError,
     ScanReviewStore,
     SimulationInventoryRevisionStore,
+    correlate_hardware_scan_evidence,
     decision_payload,
     inventory_age_seconds,
     inventory_evidence_id,
@@ -3381,58 +3383,29 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         """Build acceptance evidence from server-owned, live runtime stores."""
 
         runtime = runtime_action_store.snapshot()
-        if (
-            runtime.get("available") is not True
-            or str(runtime.get("action") or "") != "explore_environment"
-            or str(runtime.get("phase") or "") != "completed"
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "scan_review_runtime_not_completed",
-                    "reason": (
-                        "El servidor no confirma un explore_environment completado "
-                        "para el inventario que se intenta aceptar."
-                    ),
-                },
-            )
-        action_id = str(runtime.get("action_id") or "").strip()
-        action_updated_at = str(runtime.get("updated_at") or "").strip()
-        if action_id.lower() in {"", "none", "null", "unknown", "n/a"}:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "scan_review_uncorrelated_action",
-                    "reason": (
-                        "El explore_environment completado no tiene un action_id "
-                        "correlacionado."
-                    ),
-                },
-            )
-        if not action_updated_at:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "scan_review_uncorrelated_action",
-                    "reason": "El action_state correlacionado no tiene revision temporal.",
-                },
-            )
-
+        command_id = str(runtime.get("command_id") or "").strip()
+        command_event = next(
+            (
+                event
+                for event in activity_store.recent(100)
+                if str(event.get("command_id") or "") == command_id
+            ),
+            None,
+        )
         inventory = perception_inventory_store.snapshot()
-        inventory_revision = str(inventory.get("updated_at") or "").strip()
-        evidence_id = inventory_evidence_id(inventory)
-        if (
-            inventory.get("available") is not True
-            or not inventory_revision
-            or evidence_id is None
-        ):
+        try:
+            evidence = correlate_hardware_scan_evidence(
+                runtime=runtime,
+                runtime_events=runtime_action_store.events_after(0),
+                command_event=command_event,
+                ledger_entries=hri_ledger.snapshot(),
+                inventory=inventory,
+            )
+        except ScanEvidenceError as exc:
             raise HTTPException(
                 status_code=409,
-                detail={
-                    "code": "scan_review_inventory_unavailable",
-                    "reason": "No hay un inventario actual disponible para revisar.",
-                },
-            )
+                detail={"code": exc.code, "reason": exc.reason},
+            ) from exc
         inventory_age_s = inventory_age_seconds(inventory)
         if inventory_age_s is None or inventory_age_s > 5.0:
             raise HTTPException(
@@ -3463,10 +3436,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 },
             )
         return {
-            "action_id": action_id,
-            "action_updated_at": action_updated_at,
-            "inventory_revision": inventory_revision,
-            "inventory_evidence_id": evidence_id,
+            **evidence,
             "health_updated_at": str(health.get("updated_at") or ""),
         }
 
@@ -3888,6 +3858,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 if server_evidence is not None
                 else inventory_evidence_id(perception_inventory_store.snapshot())
             ),
+            scan_evidence=server_evidence,
             reason=request.reason,
         )
         return {
@@ -5023,19 +4994,28 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if not bool(outcome_data.get("executed")):
             return
         action_label = str(_label_value(command_data.get("action")) or "")
+        ledger_state = (
+            "executing" if action_label in LONG_RUNNING_RUNTIME_ACTIONS else "completed"
+        )
         hri_ledger.record(
             command_id=command_id,
             text=text,
             action=action_label,
             target=str(_label_value(command_data.get("target")) or ""),
             source=source,
-            state=(
-                "executing"
-                if action_label in LONG_RUNNING_RUNTIME_ACTIONS
-                else "completed"
-            ),
+            state=ledger_state,
             reason=str(outcome_data.get("message") or ""),
         )
+        if ledger_state == "executing":
+            # The hardware service can return only after its terminal state was
+            # already observed. Reconcile that exact state after recording so the
+            # ledger retains the command_id <-> action_id binding.
+            runtime_state = runtime_action_store.snapshot()
+            if (
+                str(runtime_state.get("command_id") or "") == command_id
+                and str(runtime_state.get("action") or "") == action_label
+            ):
+                hri_ledger.settle_from_runtime(runtime_state)
         bridge_event = go2_bridge_store.command_snapshot(command_id)
         if bridge_event is not None:
             hri_ledger.settle_from_bridge(bridge_event)

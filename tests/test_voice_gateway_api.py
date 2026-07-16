@@ -2044,7 +2044,7 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
             "object_id": "bottle_green_1",
             "class": "bottle",
             "color": "green",
-            "affordances": ["grasp", "inspect", "take_snapshot"],
+            "affordances": ["approach", "grasp", "inspect", "take_snapshot"],
             "ambiguous": False,
             "motion_target_ready": True,
         },
@@ -3064,7 +3064,7 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.proactive-assistant-graph-v3"
+    assert payload["version"] == "2026.07.proactive-assistant-graph-v4"
     assert "idle" in payload["contexts"]
     assert "bottle" in payload["object_classes"]
     assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
@@ -3099,10 +3099,11 @@ def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:
         "recovering",
         "emergency_stopped",
     ]
-    assert model["version"] == "2026.05.formal-hri-state-model-v1"
+    assert model["version"] == "2026.07.formal-hri-state-model-v2"
     assert model["initial"] == "asking_goal"
     assert model["states"] == formal_states
-    assert set(model["terminal_states"]) == {"task_completed", "emergency_stopped"}
+    terminal_states = set(model["terminal_states"])
+    assert terminal_states == {"emergency_stopped"}
     assert set(model["safety_states"]) == {
         "blocked_by_safety",
         "recovering",
@@ -3116,7 +3117,10 @@ def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:
         node = contexts[state]
         assert node["prompt"]
         assert node["suggestions"]
-        assert node["next"]
+        if state in terminal_states:
+            assert node["next"] == []
+        else:
+            assert node["next"]
 
 
 def test_assistant_graph_transitions_and_aliases_resolve(tmp_path: Path) -> None:

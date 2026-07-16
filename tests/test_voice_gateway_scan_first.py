@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
 
 from tests.asgi_client import ASGISyncClient as TestClient
 
@@ -27,6 +30,39 @@ def _client(tmp_path: Path) -> TestClient:
         diagnostics_root=tmp_path / "diagnostics",
     )
     return TestClient(create_app(settings))
+
+
+class _TerminalBeforeResponseRosClient:
+    on_submit = None
+
+    def __init__(self, *_args, **_kwargs) -> None:
+        pass
+
+    def submit_text_command(self, **kwargs):
+        command_id = str(kwargs["command_id"])
+        callback = type(self).on_submit
+        assert callback is not None
+        callback(command_id)
+        return {
+            "transcription": {
+                "backend": "fake_ros",
+                "transcript": str(kwargs["text"]),
+                "language": "es",
+            },
+            "command": {
+                "command_id": command_id,
+                "action": "explore_environment",
+                "target": "environment",
+                "parameters": {},
+            },
+            "outcome": {
+                "accepted": True,
+                "executed": True,
+                "requires_confirmation": False,
+                "message": "Reconocimiento completado por el runtime.",
+                "execution": {"command_id": command_id},
+            },
+        }
 
 
 def _localized_inventory() -> dict[str, object]:
@@ -90,7 +126,126 @@ def _complete_hardware_scan(
     *,
     action_id: str = "hardware-scan-1",
     command_id: str = "hardware-scan-command-1",
-) -> None:
+    segment_count: int = 24,
+    executed_steps: int | None = None,
+    observed_yaw_rad: float = math.tau,
+    publish_runtime_start: bool = True,
+    publish_inventory_after_scan: bool = True,
+    record_ledger: bool = True,
+    activity_action: str = "explore_environment",
+    bridge_generated_at_ns: int | None = None,
+) -> dict[str, datetime]:
+    terminal_at = datetime.now(timezone.utc) - timedelta(milliseconds=300)
+    bridge_terminal_at = terminal_at - timedelta(milliseconds=100)
+    started_at = terminal_at - timedelta(seconds=2)
+    inventory_at = terminal_at + timedelta(milliseconds=200)
+    generated_at_ns = (
+        int(bridge_terminal_at.timestamp() * 1_000_000_000)
+        if bridge_generated_at_ns is None
+        else bridge_generated_at_ns
+    )
+    planned_yaw_rad = math.tau
+    completed_steps = segment_count * 2 if executed_steps is None else executed_steps
+
+    if record_ledger:
+        client.app.state.hri_ledger.record(
+            command_id=command_id,
+            text="robot, explora el laboratorio",
+            action="explore_environment",
+            target="environment",
+            source="test",
+            state="executing",
+        )
+    if publish_runtime_start:
+        start_event = client.app.state.runtime_action_store.update(
+            {
+                "action_id": action_id,
+                "command_id": command_id,
+                "action": "explore_environment",
+                "target": "environment",
+                "phase": "dispatching",
+                "message": "Reconocimiento 360 en curso.",
+                "started_at": started_at.isoformat(),
+                "updated_at": started_at.isoformat(),
+            }
+        )
+        assert start_event is not None
+
+    client.app.state.activity_store.record_event(
+        run_id=client.app.state.run_id,
+        command_id=command_id,
+        mode="ros_service_proxy",
+        input_type="text",
+        source="test",
+        auto_confirm=False,
+        command={
+            "command_id": command_id,
+            "action": activity_action,
+            "target": "environment",
+            "parameters": {},
+        },
+        outcome={
+            "accepted": True,
+            "executed": True,
+            "execution": {
+                "command_id": command_id,
+                "action": activity_action,
+                "target": "base",
+                "parameters": {
+                    "scan_pattern": "in_place_360",
+                    "total_yaw_rad": planned_yaw_rad,
+                    "absolute_total_yaw_rad": planned_yaw_rad,
+                    "segment_count": segment_count,
+                    "segment_yaw_rad": planned_yaw_rad / segment_count,
+                    "bounded": True,
+                    "stop_after": True,
+                    "stop_after_each_segment": True,
+                    "perception_expected": True,
+                },
+                "hardware_command_state": "completed",
+                "hardware_completion_evidence": {
+                    "schema": "tfg.go2.command_bridge.status.v1",
+                    "command_id": command_id,
+                    "generated_at_ns": generated_at_ns,
+                    "state": "completed",
+                    "api_name": "Move",
+                    "is_stop": False,
+                    "evidence": {
+                        "command_binding": {
+                            "command_id": command_id,
+                            "api_name": "Move",
+                            "api_id": 1008,
+                            "is_stop": False,
+                            "target_profile": "micro_lab",
+                            "command_set": "go2_sport_mode_2026_06",
+                            "envelope_sha256": "a" * 64,
+                        },
+                        "executed_steps": completed_steps,
+                        "physical_completion": {
+                            "predicate": ("signed_odometry_relative_completion_v1"),
+                            "command_id": command_id,
+                            "command_kind": "scan_360",
+                            "source_stamp_start_ns": 1_000_000_000,
+                            "source_stamp_end_ns": 2_000_000_000,
+                            "observed_accumulated_yaw_rad": observed_yaw_rad,
+                        },
+                    },
+                    "authority": {
+                        "schema": ("tfg.go2.physical-completion-authority.v1"),
+                        "algorithm": "HMAC-SHA256",
+                        "producer_id": "go2-command-bridge",
+                        "key_id": "test-key",
+                        "key_version": "v1",
+                        "nonce": "test-scan-terminal",
+                        "command_id": command_id,
+                        "generated_at_ns": generated_at_ns,
+                        "sequence": 1,
+                        "signature": "b" * 64,
+                    },
+                },
+            },
+        },
+    )
     event = client.app.state.runtime_action_store.update(
         {
             "action_id": action_id,
@@ -99,14 +254,135 @@ def _complete_hardware_scan(
             "target": "environment",
             "phase": "completed",
             "message": "Reconocimiento 360 completado.",
+            "started_at": started_at.isoformat(),
+            "updated_at": terminal_at.isoformat(),
         }
     )
     assert event is not None
+
+    inventory = client.app.state.perception_inventory_store.snapshot()
+    if publish_inventory_after_scan and inventory.get("available") is True:
+        client.app.state.perception_inventory_store.update(
+            {**inventory, "updated_at": inventory_at.isoformat()}
+        )
+    return {
+        "started_at": started_at,
+        "bridge_terminal_at": bridge_terminal_at,
+        "terminal_at": terminal_at,
+        "inventory_at": inventory_at,
+    }
 
 
 def test_inventory_age_is_fail_closed_for_invalid_timestamp() -> None:
     assert inventory_age_seconds({}) is None
     assert inventory_age_seconds({"updated_at": "not-a-date"}) is None
+
+
+def test_gateway_reconciles_scan_terminal_observed_before_ledger_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_semantic")
+    monkeypatch.setattr(
+        "voice_gateway.app.RosOrchestratorClient", _TerminalBeforeResponseRosClient
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=True,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "activity",
+        diagnostics_root=tmp_path / "diagnostics",
+    )
+    client = TestClient(create_app(settings))
+
+    def publish_terminal(command_id: str) -> None:
+        started_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        terminal_at = started_at + timedelta(milliseconds=500)
+        client.app.state.runtime_action_store.update(
+            {
+                "command_id": command_id,
+                "action_id": "scan-action-before-response",
+                "action": "explore_environment",
+                "phase": "dispatching",
+                "started_at": started_at.isoformat(),
+                "updated_at": started_at.isoformat(),
+            }
+        )
+        client.app.state.runtime_action_store.update(
+            {
+                "command_id": command_id,
+                "action_id": "scan-action-before-response",
+                "action": "explore_environment",
+                "phase": "completed",
+                "started_at": started_at.isoformat(),
+                "updated_at": terminal_at.isoformat(),
+            }
+        )
+
+    _TerminalBeforeResponseRosClient.on_submit = publish_terminal
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, explora el laboratorio",
+            "auto_confirm": True,
+            "source": "test_terminal_before_response",
+        },
+    )
+
+    assert response.status_code == 200
+    entries = client.get("/api/hri/queue").json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["state"] == "completed"
+    assert entries[0]["linked_action_id"] == "scan-action-before-response"
+
+
+def test_gateway_does_not_reconcile_different_action_before_ledger_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_semantic")
+    monkeypatch.setattr(
+        "voice_gateway.app.RosOrchestratorClient", _TerminalBeforeResponseRosClient
+    )
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=True,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "activity",
+        diagnostics_root=tmp_path / "diagnostics",
+    )
+    client = TestClient(create_app(settings))
+
+    def publish_unrelated_terminal(command_id: str) -> None:
+        now = datetime.now(timezone.utc)
+        client.app.state.runtime_action_store.update(
+            {
+                "command_id": command_id,
+                "action_id": "different-action-before-response",
+                "action": "go_to_pose",
+                "phase": "completed",
+                "started_at": (now - timedelta(seconds=1)).isoformat(),
+                "updated_at": now.isoformat(),
+            }
+        )
+
+    _TerminalBeforeResponseRosClient.on_submit = publish_unrelated_terminal
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, explora el laboratorio",
+            "auto_confirm": True,
+            "source": "test_unrelated_terminal_before_response",
+        },
+    )
+
+    assert response.status_code == 200
+    entries = client.get("/api/hri/queue").json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["state"] == "executing"
+    assert entries[0]["linked_action_id"] is None
 
 
 def test_inventory_age_is_fail_closed_for_timestamp_far_in_future() -> None:
@@ -436,12 +712,23 @@ def test_hardware_requires_health_and_explicit_scan_review(
         },
     )
     assert accepted.status_code == 200
-    assert accepted.json()["scan_gate"]["scan_ready"] is True
-    assert accepted.json()["server_evidence"]["action_id"] == "hardware-scan-1"
-    assert (
-        accepted.json()["server_evidence"]["inventory_revision"]
-        == accepted.json()["review"]["inventory_updated_at"]
-    )
+    payload = accepted.json()
+    assert payload["scan_gate"]["scan_ready"] is True
+    evidence = payload["server_evidence"]
+    assert evidence["command_id"] == "hardware-scan-command-1"
+    assert evidence["action_id"] == "hardware-scan-1"
+    assert evidence["action_started_at"] < evidence["action_terminal_at"]
+    assert evidence["action_terminal_at"] < evidence["inventory_revision"]
+    assert evidence["segment_coverage"] == {
+        "planned_segments": 24,
+        "completed_segments": 24,
+        "executed_steps": 48,
+        "complete": True,
+    }
+    assert evidence["yaw_coverage"]["observed_accumulated_yaw_rad"] == math.tau
+    assert evidence["yaw_coverage"]["complete"] is True
+    assert evidence["inventory_revision"] == payload["review"]["inventory_updated_at"]
+    assert payload["review"]["scan_evidence"] == evidence
     inventory = client.get("/api/perception/inventory").json()["inventory"]
     assert inventory["detections"][0]["motion_target_ready"] is True
     assert inventory["summary"]["motion_ready_count"] == 1
@@ -636,6 +923,155 @@ def test_hardware_scan_review_requires_correlated_action_id(
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "scan_review_uncorrelated_action"
+
+
+def test_hardware_scan_review_requires_correlated_command_id(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_inventory())
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, command_id="none")
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_review_uncorrelated_action"
+
+
+def test_hardware_scan_review_requires_correlated_start_and_terminal_events(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_inventory())
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, publish_runtime_start=False)
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_review_timeline_unverified"
+
+
+def test_hardware_scan_review_requires_gateway_ledger_binding(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_inventory())
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, record_ledger=False)
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_review_command_not_bound"
+
+
+def test_hardware_scan_review_binds_activity_to_explore_action(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_inventory())
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, activity_action="report_status")
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_review_command_not_bound"
+
+
+def test_hardware_scan_review_rejects_unrepresentable_terminal_timestamp(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_inventory())
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, bridge_generated_at_ns=10**100)
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_review_coverage_unverified"
+
+
+def test_hardware_scan_review_requires_inventory_published_after_terminal(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    inventory = _localized_inventory()
+    inventory["updated_at"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=10)
+    ).isoformat()
+    client.app.state.perception_inventory_store.update(inventory)
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, publish_inventory_after_scan=False)
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_review_inventory_not_after_scan"
+
+
+@pytest.mark.parametrize(
+    ("scan_kwargs", "expected_reason"),
+    [
+        ({"executed_steps": 46}, "segmentos"),
+        ({"observed_yaw_rad": math.tau - 0.5}, "angular"),
+    ],
+)
+def test_hardware_scan_review_requires_measured_full_coverage(
+    tmp_path: Path,
+    monkeypatch,
+    scan_kwargs: dict[str, object],
+    expected_reason: str,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    client = _client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_inventory())
+    client.app.state.perception_health_store.update(_ready_health())
+    _complete_hardware_scan(client, **scan_kwargs)
+
+    response = client.post(
+        "/api/perception/scan-review",
+        json={"scan_coverage_complete": True, "operator_accepted": True},
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "scan_review_coverage_unverified"
+    assert expected_reason in detail["reason"]
 
 
 def test_hardware_scan_review_requires_available_inventory(
