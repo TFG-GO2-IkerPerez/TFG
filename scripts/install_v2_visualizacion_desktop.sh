@@ -234,9 +234,9 @@ write_entry "V2 14 Regenerar mundo y mapa.desktop" "V2 14 Regenerar mundo y mapa
 write_entry "V2 15 Abrir mapas generados.desktop" "V2 15 Abrir mapas generados" "Abre config/maps con yaml, pgm y metadata" "$bin_dir/15-abrir-mapas.sh" folder
 write_entry "V2 16 Abrir mundo Gazebo.desktop" "V2 16 Abrir mundo Gazebo" "Abre config/gazebo con el SDF del escenario" "$bin_dir/16-abrir-mundo-gazebo.sh" folder
 write_entry "V2 17 Lanzar demo tecnica sin micro.desktop" "V2 17 Lanzar demo tecnica sin micro" "Modo mock reproducible para texto y smokes; no transcribe el microfono" "$bin_dir/17-lanzar-demo-tecnica-mock.sh" utilities-terminal
-write_entry "V2 18 Go2 Lab Voz Segura.desktop" "V2 18 Go2 Lab Voz Segura" "Sesion local-first con gates, telemetria y movimiento bloqueado" "$bin_dir/18-go2-lab-voz-segura.sh" audio-input-microphone
+write_entry "V2 18 Go2 Lab Voz Segura.desktop" "V2 18 Go2 Lab Voz Segura" "Sesion read-only con D455 orbital, gates, telemetria y movimiento bloqueado" "$bin_dir/18-go2-lab-voz-segura.sh" audio-input-microphone
 write_entry "V2 19 Go2 Assets laboratorio.desktop" "V2 19 Go2 Assets laboratorio" "Genera ArUco fisicos y checklist de laboratorio seguro" "$bin_dir/19-go2-lab-marcadores.sh" image-x-generic
-write_entry "V2 20 Go2 Lab STOP.desktop" "V2 20 Go2 Lab STOP" "Para gateway seguro y bridges de camara Go2" "$bin_dir/20-go2-lab-stop.sh" process-stop
+write_entry "V2 20 Go2 Lab STOP.desktop" "V2 20 Go2 Lab STOP" "Para gateway seguro, D455 orbital y diagnostico de camara Go2" "$bin_dir/20-go2-lab-stop.sh" process-stop
 write_entry "V2 21 Go2 Static Readiness.desktop" "V2 21 Go2 Static Readiness" "Audita red, DDS, topicos, TF y camaras sin mandar movimiento" "$bin_dir/21-go2-static-readiness.sh" utilities-system-monitor
 write_entry "V2 22 Elegir escenario simulacion.desktop" "V2 22 Elegir escenario simulacion" "Lanza la demo con lab_basic, semantic, obstacles, interaction, discovery o stress" "$bin_dir/22-elegir-escenario-simulacion.sh" applications-engineering
 

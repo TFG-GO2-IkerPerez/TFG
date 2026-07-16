@@ -21,12 +21,20 @@ dry_run="no"
 port="8000"
 relay_source_topic="/frontvideostream"
 relay_image_topic="/go2/front_camera/image_raw"
-unconfigured_depth_topic="/tfg/perception/unconfigured/depth"
-unconfigured_camera_info_topic="/tfg/perception/unconfigured/camera_info"
 perception_config="$repo_root/config/perception/yolo26.yaml"
-perception_depth_topic="$unconfigured_depth_topic"
-perception_camera_info_topic="$unconfigured_camera_info_topic"
-perception_camera_frame=""
+primary_camera_image_topic="/tfg/orbital/color/image_raw"
+primary_camera_depth_topic="/tfg/orbital/aligned_depth_to_color/image_raw"
+primary_camera_info_topic="/tfg/orbital/color/camera_info"
+primary_camera_frame="orbital_color_optical_frame"
+primary_camera_calibration_path=""
+primary_camera_calibration_sha256=""
+primary_camera_calibration_captured_at=""
+primary_camera_calibration_max_age_seconds="86400"
+primary_camera_driver_package="realsense2_camera"
+primary_camera_host_package="ros-humble-realsense2-camera"
+primary_camera_autostart="yes"
+primary_camera_calibration_state="2d_only"
+go2_relay_enabled="no"
 
 usage() {
   cat <<'EOF'
@@ -57,8 +65,13 @@ Modo:
   La frescura maxima del informe se configura con TFG_GO2_GATE_MAX_AGE_SECONDS
   (default: 900). Un informe caducado bloquea el arranque.
 
-  La percepcion real YOLO26 se arranca siempre en HARDWARE_SAFE_LAB. Si faltan
-  ultralytics o los pesos locales, el arranque falla antes de abrir el panel.
+  La vision primaria es una camara externa fija de laboratorio (default Intel
+  RealSense D455). En esta sesion no actuante puede trabajar en inventario 2D
+  sin extrinsecos; no crea coordenadas ni goals. Todo perfil con movimiento
+  exige calibracion privada valida, fresca y con SHA-256 coincidente. El relay de la camara
+  frontal Go2 es diagnostico opcional (TFG_GO2_FRONT_VIDEO_RELAY_ENABLE=1) y
+  nunca alimenta YOLO26 ni se asocia a LaserScan. El LiDAR del Go2 conserva su
+  autoridad local de obstaculos/seguridad fuera de la asociacion visual.
 EOF
 }
 
@@ -162,51 +175,124 @@ is_true() {
 
 configure_perception_inputs() {
   relay_source_topic="${TFG_GO2_FRONT_VIDEO_SOURCE_TOPIC:-/frontvideostream}"
-  local measured_calibration="${TFG_PERCEPTION_MEASURED_CALIBRATION_VALIDATED:-0}"
-  local requested_config="${TFG_PERCEPTION_CONFIG:-}"
-  local requested_depth="${TFG_PERCEPTION_DEPTH_TOPIC:-}"
-  local requested_camera_info="${TFG_PERCEPTION_CAMERA_INFO_TOPIC:-}"
-  local requested_camera_frame="${TFG_GO2_FRONT_CAMERA_FRAME_ID:-}"
+  relay_image_topic="${TFG_GO2_FRONT_VIDEO_DIAGNOSTIC_IMAGE_TOPIC:-/go2/front_camera/image_raw}"
+  primary_camera_image_topic="${TFG_PRIMARY_CAMERA_IMAGE_TOPIC:-/tfg/orbital/color/image_raw}"
+  primary_camera_depth_topic="${TFG_PRIMARY_CAMERA_DEPTH_TOPIC:-/tfg/orbital/aligned_depth_to_color/image_raw}"
+  primary_camera_info_topic="${TFG_PRIMARY_CAMERA_INFO_TOPIC:-/tfg/orbital/color/camera_info}"
+  primary_camera_frame="${TFG_PRIMARY_CAMERA_FRAME_ID:-orbital_color_optical_frame}"
+  primary_camera_calibration_path="${TFG_PRIMARY_CAMERA_CALIBRATION_PATH:-}"
+  primary_camera_calibration_sha256="${TFG_PRIMARY_CAMERA_CALIBRATION_SHA256:-}"
+  primary_camera_calibration_captured_at="${TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT:-}"
+  primary_camera_calibration_max_age_seconds="${TFG_PRIMARY_CAMERA_CALIBRATION_MAX_AGE_SECONDS:-86400}"
+  primary_camera_driver_package="${TFG_PRIMARY_CAMERA_DRIVER_PACKAGE:-realsense2_camera}"
+  primary_camera_host_package="${TFG_PRIMARY_CAMERA_HOST_PACKAGE:-ros-humble-realsense2-camera}"
+  primary_camera_autostart="yes"
+  if ! is_true "${TFG_ORBITAL_CAMERA_AUTOSTART:-1}"; then
+    primary_camera_autostart="no"
+  fi
+  perception_config="${TFG_PRIMARY_CAMERA_PERCEPTION_CONFIG:-$repo_root/config/perception/yolo26.yaml}"
+  local primary_camera_alias="${TFG_PRIMARY_CAMERA_ALIAS:-primary_orbital_camera}"
+  local primary_camera_alias_lower="${primary_camera_alias,,}"
+  go2_relay_enabled="no"
 
-  perception_config="$repo_root/config/perception/yolo26.yaml"
-  perception_depth_topic="$unconfigured_depth_topic"
-  perception_camera_info_topic="$unconfigured_camera_info_topic"
-  perception_camera_frame=""
-
-  if is_true "$measured_calibration"; then
-    if [[ -z "$requested_config" || ! -f "$requested_config" ]]; then
-      echo "[FAIL] Calibracion medida declarada sin TFG_PERCEPTION_CONFIG existente." >&2
-      return 1
-    fi
-    if [[ -z "$requested_camera_info" || -z "$requested_camera_frame" ]]; then
-      echo "[FAIL] La calibracion medida exige CameraInfo y frame de camara explicitos." >&2
-      return 1
-    fi
-    perception_config="$requested_config"
-    perception_camera_info_topic="$requested_camera_info"
-    perception_camera_frame="$requested_camera_frame"
-    if [[ -n "$requested_depth" ]]; then
-      perception_depth_topic="$requested_depth"
-    fi
-  elif [[ -n "$requested_config" || -n "$requested_depth" || -n "$requested_camera_info" || -n "$requested_camera_frame" ]]; then
-    echo "[FAIL] Depth/CameraInfo/TF requieren TFG_PERCEPTION_MEASURED_CALIBRATION_VALIDATED=1." >&2
+  if is_true "${TFG_GO2_FRONT_VIDEO_RELAY_ENABLE:-0}"; then
+    go2_relay_enabled="yes"
+  fi
+  if is_true "${TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED:-0}"; then
+    primary_camera_calibration_state="validated_pending_integrity_check"
+  else
+    primary_camera_calibration_state="2d_only"
+  fi
+  if [[ -z "$primary_camera_image_topic" || -z "$primary_camera_depth_topic" || -z "$primary_camera_info_topic" || -z "$primary_camera_frame" ]]; then
+    echo "[FAIL] La camara primaria exige image, depth, CameraInfo y frame explicitos." >&2
+    return 1
+  fi
+  if [[ "$primary_camera_image_topic" == "/frontvideostream" ]] || \
+    [[ "$primary_camera_image_topic" == /go2/front_camera/* ]] || \
+    [[ "$primary_camera_depth_topic" == /go2/front_camera/* ]] || \
+    [[ "$primary_camera_info_topic" == /go2/front_camera/* ]] || \
+    [[ "$primary_camera_alias_lower" == *go2* ]] || \
+    [[ "$primary_camera_alias_lower" == *front_camera* ]]; then
+    echo "[FAIL] La camara frontal Go2 es solo diagnostica y no puede ser la vision primaria." >&2
+    return 1
+  fi
+  if [[ ! -f "$perception_config" ]]; then
+    echo "[FAIL] Falta TFG_PRIMARY_CAMERA_PERCEPTION_CONFIG: $perception_config" >&2
+    return 1
+  fi
+  if is_true "${TFG_PERCEPTION_LIDAR_ENABLED:-false}"; then
+    echo "[FAIL] Se prohibe asociar bbox de camara externa con LaserScan Go2; LiDAR solo conserva autoridad local de obstaculos/seguridad." >&2
     return 1
   fi
 
-  if is_true "${TFG_PERCEPTION_LIDAR_ENABLED:-false}"; then
-    if ! is_true "${TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED:-false}"; then
-      echo "[FAIL] LaserScan solicitado sin calibracion LiDAR validada." >&2
-      return 1
-    fi
-    if ! is_true "$measured_calibration"; then
-      echo "[FAIL] Fusion LaserScan requiere intrinsecos y TF de calibracion medida." >&2
-      return 1
-    fi
-  fi
+  export TFG_PERCEPTION_IMAGE_TOPIC="$primary_camera_image_topic"
+  export TFG_PERCEPTION_DEPTH_TOPIC="$primary_camera_depth_topic"
+  export TFG_PERCEPTION_CAMERA_INFO_TOPIC="$primary_camera_info_topic"
+  export TFG_PRIMARY_CAMERA_FRAME_ID="$primary_camera_frame"
+  export TFG_PERCEPTION_CAMERA_SOURCE_MODE="external_rgbd_map"
+  export TFG_PERCEPTION_DEPTH_ALIGNED_TO_COLOR="true"
+  export TFG_PRIMARY_CAMERA_ALIAS="$primary_camera_alias"
+  export TFG_PRIMARY_CAMERA_MAP_REVISION="${TFG_PRIMARY_CAMERA_MAP_REVISION:-UNSET}"
+}
 
-  export TFG_PERCEPTION_IMAGE_TOPIC="$relay_image_topic"
-  export TFG_PERCEPTION_DEPTH_TOPIC="$perception_depth_topic"
-  export TFG_PERCEPTION_CAMERA_INFO_TOPIC="$perception_camera_info_topic"
+validate_primary_camera_calibration() {
+  "$python_bin" - "$primary_camera_calibration_path" "$primary_camera_calibration_sha256" \
+    "$primary_camera_calibration_captured_at" "$primary_camera_calibration_max_age_seconds" \
+    "${TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED:-0}" <<'PY'
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import re
+import sys
+from pathlib import Path
+
+
+path = Path(sys.argv[1]).expanduser()
+expected_sha256 = sys.argv[2].lower()
+captured_at_raw = sys.argv[3]
+try:
+    max_age_seconds = int(sys.argv[4])
+except ValueError as exc:
+    raise SystemExit("[FAIL] TFG_PRIMARY_CAMERA_CALIBRATION_MAX_AGE_SECONDS debe ser entero positivo.") from exc
+validated = sys.argv[5].strip().lower() in {"1", "true", "yes"}
+errors: list[str] = []
+metadata_present = any((str(path) not in {"", "."}, expected_sha256, captured_at_raw))
+if not validated and not metadata_present:
+    print("[WARN] Sin extrinsecos map->camera: vision orbital limitada a inventario 2D read-only; sin coordenadas ni goals.")
+    raise SystemExit(0)
+if not validated:
+    errors.append("calibracion parcial: usa TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED=1 o elimina sus metadatos")
+if not path.is_file():
+    errors.append("falta TFG_PRIMARY_CAMERA_CALIBRATION_PATH legible")
+if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+    errors.append("TFG_PRIMARY_CAMERA_CALIBRATION_SHA256 debe ser SHA-256 hexadecimal")
+if max_age_seconds <= 0:
+    errors.append("TFG_PRIMARY_CAMERA_CALIBRATION_MAX_AGE_SECONDS debe ser mayor que cero")
+try:
+    captured_at = datetime.fromisoformat(captured_at_raw.replace("Z", "+00:00"))
+    if captured_at.tzinfo is None:
+        raise ValueError("sin zona horaria")
+except ValueError:
+    errors.append("TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT debe ser ISO-8601 con zona horaria")
+    captured_at = None
+if path.is_file() and re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+    actual_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual_sha256 != expected_sha256:
+        errors.append("SHA-256 del artefacto de calibracion no coincide")
+if captured_at is not None and max_age_seconds > 0:
+    age_seconds = (datetime.now(timezone.utc) - captured_at.astimezone(timezone.utc)).total_seconds()
+    if age_seconds < 0 or age_seconds > max_age_seconds:
+        errors.append(f"calibracion caducada ({age_seconds:.0f}s; max={max_age_seconds}s)")
+if errors:
+    raise SystemExit("[FAIL] Calibracion de camara primaria no apta: " + "; ".join(errors))
+print(f"[PASS] Calibracion primaria valida, integra y fresca (max_age={max_age_seconds}s).")
+PY
+  if is_true "${TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED:-0}"; then
+    primary_camera_calibration_state="validated_map_rgbd"
+  else
+    primary_camera_calibration_state="2d_only"
+  fi
 }
 
 validate_gate_report() {
@@ -354,9 +440,14 @@ show_requirements() {
   - movimiento/nav/brazo/full: BLOQUEADOS
   - transporte de comandos: audit_log, publish supervisado=0
   - calibracion odometria/completion: no se consume; esta sesion no actuante no arma SDK2
-  - video RGB: $relay_source_topic -> $relay_image_topic
-  - CameraInfo: $perception_camera_info_topic
-  - depth: $perception_depth_topic
+  - vision primaria externa: $primary_camera_image_topic (RealSense D455 por defecto)
+  - CameraInfo/depth primarios: $primary_camera_info_topic | $primary_camera_depth_topic
+  - frame primario: $primary_camera_frame
+  - driver primario ROS: $primary_camera_driver_package (host package: $primary_camera_host_package)
+  - calibracion primaria: $primary_camera_calibration_state (obligatoria antes de cualquier movimiento)
+  - arranque automatico D455: $primary_camera_autostart
+  - relay Go2 diagnostico: $go2_relay_enabled ($relay_source_topic -> $relay_image_topic)
+  - LiDAR Go2: autoridad local de obstaculos/seguridad; sin asociacion con bbox externa
   - semantica: local-first; Gemini $cloud_state
 EOF
 }
@@ -391,6 +482,7 @@ if [[ "$interface" == "lo" ]]; then
   echo "[FAIL] La interfaz loopback no es valida para el Go2." >&2
   exit 2
 fi
+validate_primary_camera_calibration
 validate_gate_report "$gate_report"
 confirm_readonly_start
 
@@ -479,6 +571,63 @@ wait_for_relay_frame() {
   return 1
 }
 
+require_primary_camera_driver() {
+  if ros2 pkg prefix "$primary_camera_driver_package" >/dev/null 2>&1; then
+    echo "[PASS] Driver ROS de camara primaria disponible: $primary_camera_driver_package."
+    return 0
+  fi
+  cat >&2 <<EOF
+[FAIL] Falta el paquete ROS de la camara primaria: $primary_camera_driver_package.
+[INFO] En este host Ubuntu instala manualmente: sudo apt install $primary_camera_host_package
+[INFO] El lanzador no instala paquetes, no modifica el host y no contacta el robot.
+EOF
+  return 1
+}
+
+primary_camera_topic_is_live() {
+  timeout --foreground --kill-after=1s 3 \
+    ros2 topic echo --once "$primary_camera_info_topic" sensor_msgs/msg/CameraInfo \
+    >/dev/null 2>&1
+}
+
+start_primary_camera() {
+  if primary_camera_topic_is_live; then
+    echo "[PASS] Camara orbital ya publica CameraInfo; el lanzador no toma propiedad del proceso."
+  elif [[ "$primary_camera_autostart" != "yes" ]]; then
+    echo "[FAIL] La D455 no publica y TFG_ORBITAL_CAMERA_AUTOSTART=0." >&2
+    return 1
+  else
+    echo "[TFG] Arrancando D455 orbital host-only bajo /tfg/orbital..."
+    nohup setsid "$repo_root/scripts/orbital_realsense_adapter.sh" \
+      >"$log_dir/orbital_realsense.log" 2>&1 &
+    local camera_pid="$!"
+    printf 'ORBITAL_REALSENSE_PID=%s\n' "$camera_pid" >>"$log_dir/pids.env"
+    local deadline=$((SECONDS + 40))
+    while (( SECONDS < deadline )); do
+      if ! kill -0 "$camera_pid" >/dev/null 2>&1; then
+        echo "[FAIL] El driver D455 termino durante el arranque; revisa $log_dir/orbital_realsense.log" >&2
+        return 1
+      fi
+      if primary_camera_topic_is_live; then
+        break
+      fi
+      sleep 1
+    done
+    if ! primary_camera_topic_is_live; then
+      echo "[FAIL] La D455 no publico CameraInfo en 40s." >&2
+      return 1
+    fi
+  fi
+
+  if ! "$python_bin" "$repo_root/tools/orbital_realsense_probe.py" \
+    --duration 5 --max-samples 75 --min-fps 10 \
+    >"$log_dir/orbital_realsense_probe.json"; then
+    echo "[FAIL] La sonda RGB-D no supero FPS, depth, CameraInfo o timestamps." >&2
+    return 1
+  fi
+  echo "[PASS] D455 orbital: RGB, depth alineado, CameraInfo y latencia validados."
+}
+
 echo
 echo "[TFG] Go2 laboratorio seguro: voz + observabilidad"
 echo "[TFG] Repo: $repo_root"
@@ -517,6 +666,8 @@ export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export VOICE_GATEWAY_ACTIVITY_ROOT="$repo_root/var/go2_lab_safe/activity"
 export VOICE_GATEWAY_DIAGNOSTICS_ROOT="$repo_root/var/diagnostics"
 export TFG_REPO_ROOT="$repo_root"
+require_primary_camera_driver
+start_primary_camera
 if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
     export VOICE_GATEWAY_TTS_BACKEND="piper"
@@ -545,47 +696,61 @@ cleanup_failed_start() {
 }
 trap cleanup_failed_start EXIT
 
-echo "[TFG] Compilando relay de video Go2 sin CameraInfo ni TF sinteticos..."
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_ros_env.sh"
-(
-  cd "$repo_root/ros2_ws"
-  colcon build --symlink-install --packages-select go2_video_bridge
-) >"$log_dir/go2_front_video_relay_build.log" 2>&1
-# shellcheck disable=SC1091
-source "$repo_root/scripts/source_ros_env.sh"
-
-relay_args=(
-  run go2_video_bridge go2_front_video_relay
-  --ros-args
-  -p "source_topic:=$relay_source_topic"
-  -p "image_topic:=$relay_image_topic"
+echo "[TFG] Arrancando YOLO26 sobre la camara primaria externa calibrada..."
+perception_args=(
+  --profile HARDWARE_SAFE_LAB
+  --backend yolo26
+  --config "$perception_config"
+  --image-topic "$primary_camera_image_topic"
+  --depth-topic "$primary_camera_depth_topic"
+  --camera-info-topic "$primary_camera_info_topic"
+  --camera-frame "$primary_camera_frame"
+  --camera-source-mode external_rgbd_map
+  --camera-alias "${TFG_PRIMARY_CAMERA_ALIAS:-primary_orbital_camera}"
+  --camera-map-revision "${TFG_PRIMARY_CAMERA_MAP_REVISION:-UNSET}"
+  --depth-aligned-to-color true
 )
-if [[ -n "$perception_camera_frame" ]]; then
-  relay_args+=(-p "frame_id:=$perception_camera_frame")
+if [[ "$primary_camera_calibration_state" == "validated_map_rgbd" ]]; then
+  perception_args+=(--calibration-manifest "$primary_camera_calibration_path")
 fi
-nohup ros2 "${relay_args[@]}" >"$log_dir/go2_front_video_relay.log" 2>&1 &
-relay_pid="$!"
-printf 'GO2_FRONT_VIDEO_RELAY_PID=%s\n' "$relay_pid" >>"$log_dir/pids.env"
-echo "[TFG] Esperando primera imagen relay: $relay_source_topic -> $relay_image_topic"
-wait_for_relay_frame "$relay_pid" 30
-echo "[PASS] Relay Go2 publica imagenes reales en $relay_image_topic."
-
-echo "[TFG] Arrancando percepcion real YOLO26 (obligatoria en HARDWARE_SAFE_LAB)..."
 TFG_PERCEPTION_LOG_DIR="$log_dir" \
 TFG_PERCEPTION_PID_FILE="$log_dir/pids.env" \
-"$repo_root/scripts/run_yolo26_perception.sh" \
-  --profile HARDWARE_SAFE_LAB \
-  --backend yolo26 \
-  --config "$perception_config" \
-  --image-topic "$relay_image_topic" \
-  --depth-topic "$perception_depth_topic" \
-  --camera-info-topic "$perception_camera_info_topic" \
+"$repo_root/scripts/run_yolo26_perception.sh" "${perception_args[@]}" \
   >"$log_dir/yolo26_perception_start.log" 2>&1 || {
     echo "[ERROR] No se pudo arrancar YOLO26. Revisa $log_dir/yolo26_perception_start.log" >&2
     echo "[ERROR] Preparacion esperada: ./scripts/prepare_yolo26_perception.sh" >&2
     exit 4
   }
+
+if [[ "$go2_relay_enabled" == "yes" ]]; then
+  echo "[TFG] Arrancando relay Go2 solo para diagnostico, sin CameraInfo ni TF sinteticos..."
+  # shellcheck disable=SC1091
+  source "$repo_root/scripts/source_ros_env.sh"
+  (
+    cd "$repo_root/ros2_ws"
+    colcon build --symlink-install --packages-select go2_video_bridge
+  ) >"$log_dir/go2_front_video_relay_build.log" 2>&1
+  # shellcheck disable=SC1091
+  source "$repo_root/scripts/source_ros_env.sh"
+
+  relay_args=(
+    run go2_video_bridge go2_front_video_relay
+    --ros-args
+    -p "source_topic:=$relay_source_topic"
+    -p "image_topic:=$relay_image_topic"
+  )
+  nohup ros2 "${relay_args[@]}" >"$log_dir/go2_front_video_relay.log" 2>&1 &
+  relay_pid="$!"
+  printf 'GO2_FRONT_VIDEO_RELAY_PID=%s\n' "$relay_pid" >>"$log_dir/pids.env"
+  echo "[TFG] Esperando relay diagnostico: $relay_source_topic -> $relay_image_topic"
+  if wait_for_relay_frame "$relay_pid" 30; then
+    echo "[PASS] Relay Go2 diagnostico disponible en $relay_image_topic."
+  else
+    echo "[WARN] Relay Go2 diagnostico no disponible; la vision primaria externa sigue activa." >&2
+  fi
+else
+  echo "[TFG] Relay de camara Go2 omitido; activar solo diagnostico con TFG_GO2_FRONT_VIDEO_RELAY_ENABLE=1."
+fi
 
 profile="hw-release"
 service="voice-gateway-hw-release"

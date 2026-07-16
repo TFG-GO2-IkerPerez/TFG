@@ -99,6 +99,7 @@ expected_regex_for_pid_name() {
   case "$1" in
     GO2_RVIZ_PID) printf '%s' 'go2_rviz_observability\.sh|(^|[ /])rviz2([ ]|$)' ;;
     GO2_FRONT_VIDEO_RELAY_PID) printf '%s' 'go2_front_video_relay' ;;
+    ORBITAL_REALSENSE_PID) printf '%s' 'orbital_realsense_adapter\.sh|rs_launch\.py|realsense2_camera_node' ;;
     YOLO26_PERCEPTION_PID) printf '%s' 'perception_bridge\.launch\.py|yolo26_perception_node' ;;
     *) return 1 ;;
   esac
@@ -225,6 +226,7 @@ fi
 # coincide con un componente del laboratorio y conserva el marcador HARDWARE.
 hardware_process_patterns=(
   'go2_front_video_relay'
+  'orbital_realsense_adapter\.sh|rs_launch\.py|realsense2_camera_node'
   'perception_bridge\.launch\.py'
   'yolo26_perception_node'
   'go2_rviz_observability\.sh'
@@ -256,6 +258,12 @@ for pid in "${!tracked_pids[@]}"; do
   if kill -0 "$pid" >/dev/null 2>&1 && is_safe_owned_pid "$pid" "${tracked_pids[$pid]}"; then
     echo "[WARN] El proceso Go2 PID $pid no respondio a SIGTERM; se fuerza su cierre." >&2
     signal_owned_group "$pid" KILL
+  fi
+done
+for process_group in "${!tracked_groups[@]}"; do
+  if owned_group_alive "$process_group"; then
+    echo "[WARN] El grupo Go2 $process_group conserva hijos tras SIGTERM; se fuerza su cierre." >&2
+    kill -KILL -- "-$process_group" >/dev/null 2>&1 || true
   fi
 done
 sleep 0.1

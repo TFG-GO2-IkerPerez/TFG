@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfg.local/schemas/orbital_camera_calibration.schema.json",
+  "title": "Orbital camera map calibration manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "camera",
+    "image",
+    "map",
+    "validation",
+    "enabled"
+  ],
+  "properties": {
+    "schema": {"const": "tfg.perception.orbital_camera_calibration.v1"},
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alias", "frame_id"],
+      "properties": {
+        "alias": {"type": "string", "minLength": 1, "maxLength": 128},
+        "frame_id": {"type": "string", "minLength": 1, "maxLength": 128}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "intrinsics_sha256"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "intrinsics_sha256": {
+          "description": "Lowercase SHA256 hex digest of canonical width,height,distortion_model,K,D emitted by the camera node.",
+          "anyOf": [
+            {"const": "UNSET"},
+            {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          ]
+        }
+      }
+    },
+    "map": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame_id", "revision", "map_T_camera"],
+      "properties": {
+        "frame_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256},
+        "map_T_camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["translation_m", "rotation_xyzw"],
+          "properties": {
+            "translation_m": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {"anyOf": [{"type": "number"}, {"const": "UNSET"}]}
+            },
+            "rotation_xyzw": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {"anyOf": [{"type": "number"}, {"const": "UNSET"}]}
+            }
+          }
+        }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["calibrated_at", "reprojection_rmse_px", "position_rmse_m", "valid_polygon_px", "depth_range_m"],
+      "properties": {
+        "calibrated_at": {"anyOf": [{"const": "UNSET"}, {"type": "string", "format": "date-time"}]},
+        "reprojection_rmse_px": {"anyOf": [{"type": "number", "minimum": 0}, {"const": "UNSET"}]},
+        "position_rmse_m": {"anyOf": [{"type": "number", "minimum": 0}, {"const": "UNSET"}]},
+        "valid_polygon_px": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {"anyOf": [{"type": "number"}, {"const": "UNSET"}]}
+          }
+        },
+        "depth_range_m": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": {"anyOf": [{"type": "number", "minimum": 0}, {"const": "UNSET"}]},
+            "max": {"anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"const": "UNSET"}]}
+          }
+        }
+      }
+    },
+    "enabled": {"type": "boolean", "default": false}
+  }
+}

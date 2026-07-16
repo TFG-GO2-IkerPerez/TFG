@@ -168,6 +168,10 @@ def test_perception_readiness_exposes_bounded_sensor_evidence_and_stale_state() 
     assert "renderPerceptionReadiness(" in js
     assert "state.gateway?.body?.perception_health" in js
     assert "renderPerceptionReadiness(perception?.health, perception)" in js
+    assert '"spatial_sources.depth.source_mode"' in js
+    assert '"spatial_sources.depth.external_calibration_valid"' in js
+    assert '"Camara primaria"' in js
+    assert 'externalRgbd ? "RGB / depth" : "Imagen / scan"' in js
 
     assert ".perception-evidence-grid" in css
     assert '.perception-evidence[data-tone="degraded"]' in css

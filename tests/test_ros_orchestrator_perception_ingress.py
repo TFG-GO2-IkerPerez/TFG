@@ -347,6 +347,20 @@ def test_inventory_subscription_qos_matches_perception_publisher() -> None:
     assert subscriber.depth == publisher.depth == 1
 
 
+def test_external_rgbd_qos_matches_official_realsense_publisher() -> None:
+    pytest.importorskip("rclpy")
+    from perception_bridge.yolo26_perception_node import camera_input_qos
+    from rclpy.qos import DurabilityPolicy, ReliabilityPolicy, qos_profile_sensor_data
+
+    external = camera_input_qos(external_rgbd=True)
+    co_located = camera_input_qos(external_rgbd=False)
+
+    assert external.reliability == ReliabilityPolicy.RELIABLE
+    assert external.durability == DurabilityPolicy.VOLATILE
+    assert external.depth == 1
+    assert co_located is qos_profile_sensor_data
+
+
 def test_schema_less_lab_inventory_preserves_selected_object_id_at_ingress() -> None:
     from mock_hw.environment_discovery import discovery_inventory_for_scenario
 

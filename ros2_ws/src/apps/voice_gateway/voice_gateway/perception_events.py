@@ -21,6 +21,7 @@ REAL_SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
     "depth_camera_info_tf": "depth_tf",
     "depth_tf": "depth_tf",
     "yolo26_depth_camera_info_tf": "depth_tf",
+    "yolo26_external_rgbd_map": "external_rgbd_map",
     "lidar_fusion": "lidar",
     "pointcloud_fusion": "lidar",
     "scan_fusion": "lidar",

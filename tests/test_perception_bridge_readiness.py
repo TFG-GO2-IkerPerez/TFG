@@ -140,7 +140,7 @@ def test_frame_rate_limiter_enforces_period() -> None:
     assert limiter.should_process(100.21) is True
 
 
-def test_repo_and_package_yolo26_configs_do_not_drift() -> None:
+def test_package_yolo26_config_defaults_to_external_orbital_rgbd_fail_closed() -> None:
     repo_config = yaml.safe_load(
         (REPO_ROOT / "config/perception/yolo26.yaml").read_text(encoding="utf-8")
     )
@@ -149,5 +149,23 @@ def test_repo_and_package_yolo26_configs_do_not_drift() -> None:
             REPO_ROOT / "ros2_ws/src/bridges/perception_bridge/config/yolo26.yaml"
         ).read_text(encoding="utf-8")
     )
+    params = package_config["perception_bridge"]["ros__parameters"]
 
     assert package_config == repo_config
+
+    assert params["topics"] == {
+        "image": "/tfg/orbital/color/image_raw",
+        "depth": "/tfg/orbital/aligned_depth_to_color/image_raw",
+        "camera_info": "/tfg/orbital/color/camera_info",
+        "scan": "/scan",
+    }
+    assert params["frames"] == {
+        "camera": "",
+        "lidar": "",
+        "target": "map",
+        "base": "base_link",
+    }
+    assert params["camera"]["source_mode"] == "external_rgbd_map"
+    assert params["camera"]["calibration_manifest"] == ""
+    assert params["depth_aligned_to_color"] is True
+    assert params["lidar"]["enabled"] is False

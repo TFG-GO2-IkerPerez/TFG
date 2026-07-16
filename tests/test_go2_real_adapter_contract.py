@@ -24,7 +24,7 @@ def load_micro_area() -> dict[str, object]:
 
 def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None:
     contract = load_contract()
-    assert contract["version"] == "2026.06.go2-real-adapter-contract-v4"
+    assert contract["version"] == "2026.07.go2-real-adapter-contract-v5"
     assert contract["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -45,6 +45,24 @@ def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None
     assert (
         contract["profiles"]["HARDWARE_ARM_LAB"]["enabled_by"]
         == "TFG_GO2_REAL_ARM_ENABLE=1"
+    )
+
+
+def test_go2_real_adapter_contract_separates_primary_vision_and_lidar_authority() -> (
+    None
+):
+    contract = load_contract()
+    policy = contract["perception_policy"]
+
+    assert policy["primary_vision"]["role"] == "fixed_external_orbital_lab_camera"
+    assert policy["primary_vision"]["default_family"] == "intel_realsense_d455"
+    assert policy["primary_vision"]["fail_closed"] is True
+    assert policy["go2_front_camera"]["role"] == "optional_diagnostics_only"
+    assert policy["go2_front_camera"]["may_drive_yolo26_primary_vision"] is False
+    assert policy["go2_onboard_lidar"]["role"] == "local_obstacle_and_safety_authority"
+    assert (
+        policy["go2_onboard_lidar"]["external_camera_bbox_laserscan_association"]
+        == "prohibited"
     )
 
 

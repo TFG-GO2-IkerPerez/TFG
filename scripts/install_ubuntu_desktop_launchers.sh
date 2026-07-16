@@ -190,11 +190,11 @@ make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y D
 make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
 make_desktop tfg-go2-probe.desktop "TFG Go2 Probe" "Sonda de observabilidad ROS y DDS para el Go2" "$bin_dir/tfg-go2-probe" utilities-system-monitor
 make_desktop tfg-go2-static-readiness.desktop "TFG Go2 Static Readiness" "Auditoria estatica Go2 sin movimiento real" "$bin_dir/tfg-go2-static-readiness" utilities-system-monitor
-make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz preparado para TF, odom, cloud e imagen del Go2" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
+make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz diagnostico para TF, odom, cloud e imagen onboard" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
 make_desktop tfg-go2-rqt-observability.desktop "TFG Go2 rqt" "rqt preparado para la grafica ROS del Go2" "$bin_dir/tfg-go2-rqt-observability" applications-system
-make_desktop rviz-bueno-camara.desktop "RViz Bueno Camara" "Abre RViz de camara del Go2 con la sesion correcta" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
-make_desktop tfg-go2-lab-safe-voice.desktop "TFG Go2 Lab Voz Segura" "Sesion local-first con gates, telemetria y movimiento bloqueado" "$bin_dir/tfg-go2-lab-safe-voice" audio-input-microphone
-make_desktop tfg-go2-lab-safe-stop.desktop "TFG Go2 Lab STOP" "Para gateway seguro y bridges de camara Go2" "$bin_dir/tfg-go2-lab-safe-stop" process-stop
+make_desktop rviz-bueno-camara.desktop "RViz Camara Go2 Diagnostico" "Abre solo la camara onboard diagnostica; la D455 orbital es la fuente primaria" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
+make_desktop tfg-go2-lab-safe-voice.desktop "TFG Go2 Lab Voz Segura" "Sesion read-only con D455 orbital, gates, telemetria y movimiento bloqueado" "$bin_dir/tfg-go2-lab-safe-voice" audio-input-microphone
+make_desktop tfg-go2-lab-safe-stop.desktop "TFG Go2 Lab STOP" "Para gateway seguro, D455 orbital y diagnostico de camara Go2" "$bin_dir/tfg-go2-lab-safe-stop" process-stop
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 

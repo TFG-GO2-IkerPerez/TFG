@@ -33,6 +33,14 @@ from .localization import (
     quaternion_yaw_deg,
     rotate_and_translate_point,
 )
+from .orbital_calibration import (
+    OrbitalCalibration,
+    OrbitalCalibrationError,
+    calibration_reasons,
+    camera_info_fingerprint,
+    load_orbital_calibration,
+    transform_matches_calibration,
+)
 from .readiness import PerceptionInputs
 from .tracking import LocalizedObjectRegistry
 
@@ -79,6 +87,19 @@ def inventory_qos() -> Any:  # pragma: no cover - requiere rclpy
     qos = QoSProfile(depth=1)
     qos.reliability = ReliabilityPolicy.RELIABLE
     qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+    return qos
+
+
+def camera_input_qos(
+    *, external_rgbd: bool
+) -> Any:  # pragma: no cover - requiere rclpy
+    """Use the QoS actually offered by the selected camera transport."""
+
+    if not external_rgbd:
+        return qos_profile_sensor_data
+    qos = QoSProfile(depth=1)
+    qos.reliability = ReliabilityPolicy.RELIABLE
+    qos.durability = DurabilityPolicy.VOLATILE
     return qos
 
 
@@ -195,6 +216,34 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self.target_frame = str(self.get_parameter("frames.target").value)
         self.camera_frame_override = str(self.get_parameter("frames.camera").value)
         self.base_frame = str(self.get_parameter("frames.base").value)
+        self.camera_source_mode = (
+            str(self.get_parameter("camera.source_mode").value).strip().lower()
+        )
+        if self.camera_source_mode not in {"co_located", "external_rgbd_map"}:
+            raise ValueError(
+                "camera.source_mode debe ser co_located o external_rgbd_map."
+            )
+        self.external_rgbd_mode = self.camera_source_mode == "external_rgbd_map"
+        self.camera_alias = str(self.get_parameter("camera.alias").value).strip()
+        self.map_revision = str(self.get_parameter("camera.map_revision").value).strip()
+        self.calibration_manifest_path = str(
+            self.get_parameter("camera.calibration_manifest").value
+        ).strip()
+        self.calibration_max_age_days = float(
+            self.get_parameter("camera.calibration_max_age_days").value
+        )
+        self.calibration_max_reprojection_rmse_px = float(
+            self.get_parameter("camera.max_reprojection_rmse_px").value
+        )
+        self.calibration_max_position_rmse_m = float(
+            self.get_parameter("camera.max_position_rmse_m").value
+        )
+        self.calibration_max_tf_translation_error_m = float(
+            self.get_parameter("camera.max_tf_translation_error_m").value
+        )
+        self.calibration_max_tf_rotation_error_deg = float(
+            self.get_parameter("camera.max_tf_rotation_error_deg").value
+        )
         self.depth_aligned = bool(self.get_parameter("depth_aligned_to_color").value)
         self.max_image_depth_delta_s = float(
             self.get_parameter("depth.max_image_depth_delta_s").value
@@ -241,6 +290,24 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         )
         self.lidar_min_samples = int(self.get_parameter("lidar.min_samples").value)
         self.lidar_max_mad_m = float(self.get_parameter("lidar.max_mad_m").value)
+        if self.external_rgbd_mode and self.lidar_enabled:
+            raise ValueError(
+                "La camara externa no puede asociarse al LaserScan del Go2; "
+                "usa su depth alineado y deja lidar.enabled=false."
+            )
+
+        self.orbital_calibration: OrbitalCalibration | None = None
+        self.orbital_calibration_valid = False
+        self.orbital_calibration_reasons: tuple[str, ...] = (
+            "calibracion externa aun no evaluada",
+        )
+        if self.external_rgbd_mode:
+            try:
+                self.orbital_calibration = load_orbital_calibration(
+                    self.calibration_manifest_path
+                )
+            except OrbitalCalibrationError as exc:
+                self.orbital_calibration_reasons = (str(exc),)
 
         self.backend = self._build_backend()
         max_fps = float(self.get_parameter("yolo26.max_fps").value)
@@ -279,23 +346,24 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self.health_publisher = self.create_publisher(
             String, PERCEPTION_HEALTH_TOPIC, inventory_qos()
         )
+        camera_qos = camera_input_qos(external_rgbd=self.external_rgbd_mode)
         self.image_subscription = self.create_subscription(
             Image,
             str(self.get_parameter("topics.image").value),
             self._on_image,
-            qos_profile_sensor_data,
+            camera_qos,
         )
         self.depth_subscription = self.create_subscription(
             Image,
             str(self.get_parameter("topics.depth").value),
             self._on_depth,
-            qos_profile_sensor_data,
+            camera_qos,
         )
         self.info_subscription = self.create_subscription(
             CameraInfo,
             str(self.get_parameter("topics.camera_info").value),
             self._on_camera_info,
-            qos_profile_sensor_data,
+            camera_qos,
         )
         self.scan_subscription = (
             self.create_subscription(
@@ -316,15 +384,24 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         defaults = {
             "backend": "yolo26",
             "deployment_profile": "HARDWARE_SAFE_LAB",
-            "topics.image": "/frontvideostream",
-            "topics.depth": "/camera/depth/image_rect_raw",
-            "topics.camera_info": "/camera/color/camera_info",
+            "topics.image": "/tfg/orbital/color/image_raw",
+            "topics.depth": "/tfg/orbital/aligned_depth_to_color/image_raw",
+            "topics.camera_info": "/tfg/orbital/color/camera_info",
             "topics.scan": "/scan",
             "frames.camera": "",
             "frames.lidar": "",
             "frames.target": "map",
             "frames.base": "base_link",
-            "depth_aligned_to_color": False,
+            "camera.source_mode": "external_rgbd_map",
+            "camera.alias": "primary_orbital_camera",
+            "camera.map_revision": "UNSET",
+            "camera.calibration_manifest": "",
+            "camera.calibration_max_age_days": 30.0,
+            "camera.max_reprojection_rmse_px": 2.0,
+            "camera.max_position_rmse_m": 0.10,
+            "camera.max_tf_translation_error_m": 0.03,
+            "camera.max_tf_rotation_error_deg": 2.0,
+            "depth_aligned_to_color": True,
             "depth.max_image_depth_delta_s": 0.2,
             "stand_off_m": 0.55,
             "yolo26.model": "yolo26n",
@@ -386,6 +463,11 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
     def _iso_now() -> str:
         return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
+    def _uses_external_rgbd(self) -> bool:
+        """Remain compatible with focused tests that construct the node via __new__."""
+
+        return bool(getattr(self, "external_rgbd_mode", False))
+
     def _on_depth(self, msg: Any) -> None:
         try:
             depth_stamp = Time.from_msg(msg.header.stamp)
@@ -415,8 +497,45 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             )
             if not self.intrinsics.is_valid():
                 self.intrinsics = None
+            if self._uses_external_rgbd():
+                self._validate_orbital_camera_info(msg)
         except (AttributeError, IndexError, TypeError, ValueError):
             self.intrinsics = None
+            if self._uses_external_rgbd():
+                self.orbital_calibration_valid = False
+                self.orbital_calibration_reasons = ("CameraInfo invalido",)
+
+    def _validate_orbital_camera_info(self, msg: Any) -> None:
+        calibration = self.orbital_calibration
+        if calibration is None or self.intrinsics is None:
+            self.orbital_calibration_valid = False
+            return
+        camera_frame = self.camera_frame_override or str(msg.header.frame_id)
+        try:
+            fingerprint = camera_info_fingerprint(
+                width=int(msg.width),
+                height=int(msg.height),
+                distortion_model=str(msg.distortion_model),
+                k=tuple(float(value) for value in msg.k),
+                d=tuple(float(value) for value in msg.d),
+            )
+            reasons = calibration_reasons(
+                calibration,
+                camera_alias=self.camera_alias,
+                camera_frame=camera_frame,
+                target_frame=self.target_frame,
+                map_revision=self.map_revision,
+                image_width=int(msg.width),
+                image_height=int(msg.height),
+                intrinsics_sha256=fingerprint,
+                max_age_days=self.calibration_max_age_days,
+                max_reprojection_rmse_px=self.calibration_max_reprojection_rmse_px,
+                max_position_rmse_m=self.calibration_max_position_rmse_m,
+            )
+        except (AttributeError, TypeError, ValueError, OrbitalCalibrationError) as exc:
+            reasons = (f"CameraInfo no coincide con calibracion: {exc}",)
+        self.orbital_calibration_reasons = reasons
+        self.orbital_calibration_valid = not reasons
 
     def _on_scan(self, msg: Any) -> None:
         frame_id = self.lidar_frame_override or str(msg.header.frame_id)
@@ -559,6 +678,16 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         if depth_m is None:
             return None
         u, v = detection.bbox.center
+        if self._uses_external_rgbd():
+            calibration = self.orbital_calibration
+            if (
+                calibration is None
+                or not self.orbital_calibration_valid
+                or camera_frame != calibration.camera_frame
+                or not calibration.contains_pixel(u, v)
+                or not (calibration.min_depth_m <= depth_m <= calibration.max_depth_m)
+            ):
+                return None
         point_camera = project_pixel_to_camera(u, v, depth_m, self.intrinsics)
         try:
             camera_tf = self._lookup_transform(
@@ -572,6 +701,21 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             return None
         camera_translation, camera_rotation = _transform_values(camera_tf)
         base_translation, base_rotation = _transform_values(base_tf)
+        if self._uses_external_rgbd():
+            calibration = self.orbital_calibration
+            if calibration is None or not transform_matches_calibration(
+                calibration,
+                translation_m=camera_translation,
+                rotation_xyzw=camera_rotation,
+                max_translation_error_m=self.calibration_max_tf_translation_error_m,
+                max_rotation_error_deg=self.calibration_max_tf_rotation_error_deg,
+            ):
+                self.tf_valid = False
+                self.orbital_calibration_valid = False
+                self.orbital_calibration_reasons = (
+                    "TF map->camera no coincide con el manifiesto calibrado",
+                )
+                return None
         try:
             object_x, object_y, _object_z = rotate_and_translate_point(
                 point_camera, camera_translation, camera_rotation
@@ -582,7 +726,11 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 object_y=object_y,
                 base_translation=base_translation,
                 base_rotation=base_rotation,
-                source="yolo26_depth_camera_info_tf",
+                source=(
+                    "yolo26_external_rgbd_map"
+                    if self._uses_external_rgbd()
+                    else "yolo26_depth_camera_info_tf"
+                ),
             )
         except ValueError:
             self.tf_valid = False
@@ -657,9 +805,12 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         image_stamp: Time | None,
         image_stamp_s: float | None,
     ) -> LocalizedObservation | None:
-        return self._localize_depth(
+        depth_observation = self._localize_depth(
             detection, camera_frame, image_stamp, image_stamp_s
-        ) or self._localize_lidar(detection, image_stamp_s)
+        )
+        if self._uses_external_rgbd():
+            return depth_observation
+        return depth_observation or self._localize_lidar(detection, image_stamp_s)
 
     def _on_image(self, msg: Any) -> None:
         now_s = self._now_s()
@@ -796,7 +947,15 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             max_confidence=self.last_max_confidence,
             min_confidence=self.min_confidence,
             calibration_valid=self.intrinsics is not None
-            and (self.depth_aligned or self.lidar_calibration_validated),
+            and (
+                (
+                    self.depth_aligned
+                    and (
+                        not self._uses_external_rgbd() or self.orbital_calibration_valid
+                    )
+                )
+                or self.lidar_calibration_validated
+            ),
             tf_valid=self.tf_valid,
             depth_valid=depth_valid or lidar_valid,
             nearest_distance_m=self.last_nearest_distance_m,
@@ -812,11 +971,26 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             snapshot["last_error"] = self.last_error
         snapshot["spatial_sources"] = {
             "depth": {
+                "source_mode": self.camera_source_mode,
                 "aligned": self.depth_aligned,
                 "fresh": depth_fresh,
                 "age_seconds": depth_age,
                 "image_depth_delta_seconds": self._depth_pair_delta_s(),
                 "timestamps_synchronized": self._depth_timestamps_synchronized(),
+                "external_calibration_valid": self.orbital_calibration_valid,
+                "external_calibration_reasons": list(self.orbital_calibration_reasons),
+                "camera_alias": (
+                    self.camera_alias if self._uses_external_rgbd() else None
+                ),
+                "frame_id": (
+                    self.orbital_calibration.camera_frame
+                    if self._uses_external_rgbd()
+                    and self.orbital_calibration is not None
+                    else self.camera_frame_override or None
+                ),
+                "map_revision": (
+                    self.map_revision if self._uses_external_rgbd() else None
+                ),
             },
             "lidar": {
                 "enabled": self.lidar_enabled,

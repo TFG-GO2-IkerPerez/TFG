@@ -15,7 +15,15 @@ def generate_launch_description() -> LaunchDescription:
     image_topic = LaunchConfiguration("image_topic")
     depth_topic = LaunchConfiguration("depth_topic")
     camera_info_topic = LaunchConfiguration("camera_info_topic")
+    camera_frame = LaunchConfiguration("camera_frame")
     scan_topic = LaunchConfiguration("scan_topic")
+    target_frame = LaunchConfiguration("target_frame")
+    base_frame = LaunchConfiguration("base_frame")
+    camera_source_mode = LaunchConfiguration("camera_source_mode")
+    camera_alias = LaunchConfiguration("camera_alias")
+    camera_map_revision = LaunchConfiguration("camera_map_revision")
+    calibration_manifest = LaunchConfiguration("calibration_manifest")
+    depth_aligned_to_color = LaunchConfiguration("depth_aligned_to_color")
     lidar_enabled = LaunchConfiguration("lidar_enabled")
     lidar_calibration_validated = LaunchConfiguration("lidar_calibration_validated")
     lidar_camera_to_scan_yaw_deg = LaunchConfiguration("lidar_camera_to_scan_yaw_deg")
@@ -34,17 +42,38 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("weights_path", default_value=""),
             DeclareLaunchArgument("device", default_value="cpu"),
             DeclareLaunchArgument(
-                "image_topic", default_value="/go2/front_camera/image_raw"
+                "image_topic", default_value="/tfg/orbital/color/image_raw"
             ),
             DeclareLaunchArgument(
                 "depth_topic",
-                default_value="/tfg/perception/unconfigured/depth",
+                default_value="/tfg/orbital/aligned_depth_to_color/image_raw",
             ),
             DeclareLaunchArgument(
                 "camera_info_topic",
-                default_value="/tfg/perception/unconfigured/camera_info",
+                default_value="/tfg/orbital/color/camera_info",
+            ),
+            DeclareLaunchArgument(
+                "camera_frame", default_value="orbital_color_optical_frame"
             ),
             DeclareLaunchArgument("scan_topic", default_value="/scan"),
+            DeclareLaunchArgument("target_frame", default_value="map"),
+            DeclareLaunchArgument("base_frame", default_value="base_link"),
+            DeclareLaunchArgument(
+                "camera_source_mode", default_value="external_rgbd_map"
+            ),
+            DeclareLaunchArgument(
+                "camera_alias", default_value="primary_orbital_camera"
+            ),
+            DeclareLaunchArgument("camera_map_revision", default_value="UNSET"),
+            DeclareLaunchArgument(
+                "calibration_manifest",
+                default_value="",
+                description=(
+                    "Manifiesto privado de calibracion orbital. Vacio mantiene "
+                    "la percepcion en 2D sin goals."
+                ),
+            ),
+            DeclareLaunchArgument("depth_aligned_to_color", default_value="true"),
             DeclareLaunchArgument("lidar_enabled", default_value="false"),
             DeclareLaunchArgument("lidar_calibration_validated", default_value="false"),
             DeclareLaunchArgument("lidar_camera_to_scan_yaw_deg", default_value="0.0"),
@@ -59,11 +88,21 @@ def generate_launch_description() -> LaunchDescription:
                         "deployment_profile": profile,
                         "backend": backend,
                         "yolo26.weights_path": weights_path,
-                        "yolo26.device": device,
+                        "yolo26.device": ParameterValue(device, value_type=str),
                         "topics.image": image_topic,
                         "topics.depth": depth_topic,
                         "topics.camera_info": camera_info_topic,
+                        "frames.camera": camera_frame,
                         "topics.scan": scan_topic,
+                        "frames.target": target_frame,
+                        "frames.base": base_frame,
+                        "camera.source_mode": camera_source_mode,
+                        "camera.alias": camera_alias,
+                        "camera.map_revision": camera_map_revision,
+                        "camera.calibration_manifest": calibration_manifest,
+                        "depth_aligned_to_color": ParameterValue(
+                            depth_aligned_to_color, value_type=bool
+                        ),
                         "lidar.enabled": ParameterValue(lidar_enabled, value_type=bool),
                         "lidar.calibration_validated": ParameterValue(
                             lidar_calibration_validated, value_type=bool

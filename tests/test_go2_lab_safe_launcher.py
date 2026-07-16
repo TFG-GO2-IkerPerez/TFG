@@ -28,6 +28,23 @@ def _launcher_env(tmp_path: Path) -> dict[str, str]:
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["PYTHON"] = sys.executable
     env["TFG_ROS_LAB_ENV"] = str(tmp_path / "missing-ros-lab.env")
+    calibration = tmp_path / "external-primary-camera-calibration.json"
+    calibration.write_text('{"camera":"external-primary"}\n', encoding="utf-8")
+    env["TFG_PRIMARY_CAMERA_IMAGE_TOPIC"] = "/tfg/orbital/color/image_raw"
+    env["TFG_PRIMARY_CAMERA_DEPTH_TOPIC"] = (
+        "/tfg/orbital/aligned_depth_to_color/image_raw"
+    )
+    env["TFG_PRIMARY_CAMERA_INFO_TOPIC"] = "/tfg/orbital/color/camera_info"
+    env["TFG_PRIMARY_CAMERA_FRAME_ID"] = "camera_color_optical_frame"
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED"] = "1"
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_PATH"] = str(calibration)
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_SHA256"] = hashlib.sha256(
+        calibration.read_bytes()
+    ).hexdigest()
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT"] = datetime.now(
+        timezone.utc
+    ).isoformat()
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_MAX_AGE_SECONDS"] = "3600"
     env.pop("TFG_GO2_INTERFACE", None)
     return env
 
@@ -195,6 +212,30 @@ def test_safe_voice_rejects_stale_gate_report(tmp_path: Path) -> None:
     assert "informe caducado" in result.stderr
 
 
+def test_safe_voice_rejects_stale_primary_camera_calibration(tmp_path: Path) -> None:
+    report = tmp_path / "safe-report.json"
+    _safe_gate_report(report)
+    env = _launcher_env(tmp_path)
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=61)
+    ).isoformat()
+    env["TFG_PRIMARY_CAMERA_CALIBRATION_MAX_AGE_SECONDS"] = "60"
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+        env=env,
+    )
+
+    assert result.returncode != 0
+    assert "Calibracion de camara primaria no apta" in result.stderr
+    assert "calibracion caducada" in result.stderr
+
+
 def test_safe_voice_rejects_gate_report_with_broken_integrity(tmp_path: Path) -> None:
     report = tmp_path / "tampered-report.json"
     _safe_gate_report(report)
@@ -293,8 +334,10 @@ def test_safe_voice_configures_readonly_perception_outside_gate_python() -> None
     ) < source.index('validate_gate_report "$gate_report"')
     validation_program = source.split("<<'PY'", 1)[1].split("\nPY\n", 1)[0]
     assert "configure_perception_inputs" not in validation_program
-    assert "TFG_GO2_FRONT_VIDEO_SOURCE_TOPIC:-/frontvideostream" in source
-    assert 'export TFG_PERCEPTION_IMAGE_TOPIC="$relay_image_topic"' in source
+    assert "TFG_PRIMARY_CAMERA_IMAGE_TOPIC:-/tfg/orbital/color/image_raw" in source
+    assert "TFG_PRIMARY_CAMERA_CALIBRATION_SHA256" in source
+    assert 'export TFG_PERCEPTION_IMAGE_TOPIC="$primary_camera_image_topic"' in source
+    assert "asociar bbox de camara externa con LaserScan Go2" in source
 
 
 def test_safe_voice_dry_run_stops_before_ros_or_control(tmp_path: Path) -> None:
@@ -330,18 +373,19 @@ def test_safe_voice_gate_contract_exposes_v2_integrity_and_freshness() -> None:
     assert "informe caducado" in source
 
 
-def test_safe_voice_starts_canonical_video_relay_before_yolo() -> None:
+def test_safe_voice_uses_external_primary_vision_and_opt_in_go2_diagnostics() -> None:
     source = LAUNCHER.read_text(encoding="utf-8")
 
     relay_start = source.index('nohup ros2 "${relay_args[@]}"')
     relay_ready = source.index('wait_for_relay_frame "$relay_pid" 30')
     yolo_start = source.index('"$repo_root/scripts/run_yolo26_perception.sh"')
 
-    assert relay_start < relay_ready < yolo_start
+    assert yolo_start < relay_start < relay_ready
     assert 'relay_source_topic="/frontvideostream"' in source
     assert 'relay_image_topic="/go2/front_camera/image_raw"' in source
-    assert '--image-topic "$relay_image_topic"' in source
-    assert 'TFG_PERCEPTION_IMAGE_TOPIC="$relay_image_topic"' in source
+    assert 'if [[ "$go2_relay_enabled" == "yes" ]]; then' in source
+    assert '--image-topic "$primary_camera_image_topic"' in source
+    assert 'TFG_PERCEPTION_IMAGE_TOPIC="$primary_camera_image_topic"' in source
 
 
 def test_safe_voice_gateway_uses_host_network_without_command_dependencies() -> None:
@@ -362,17 +406,90 @@ def test_safe_voice_gateway_binds_host_network_http_to_loopback() -> None:
     assert "voice_gateway.app:app --host 0.0.0.0 --port 8000" not in source
 
 
-def test_safe_voice_rejects_unmeasured_spatial_inputs() -> None:
+def test_safe_voice_allows_readonly_2d_but_requires_calibration_for_spatial_use() -> (
+    None
+):
     source = LAUNCHER.read_text(encoding="utf-8")
 
-    assert "TFG_PERCEPTION_MEASURED_CALIBRATION_VALIDATED=1" in source
-    assert 'unconfigured_depth_topic="/tfg/perception/unconfigured/depth"' in source
+    assert "vision orbital limitada a inventario 2D read-only" in source
+    assert "obligatoria antes de cualquier movimiento" in source
+    assert "TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT" in source
+    assert "SHA-256 del artefacto de calibracion no coincide" in source
+    assert "calibracion caducada" in source
+    assert "Se prohibe asociar bbox de camara externa con LaserScan Go2" in source
+
+
+def test_safe_voice_dry_run_accepts_missing_extrinsics_as_2d_only(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "safe-report.json"
+    _safe_gate_report(report)
+    env = _launcher_env(tmp_path)
+    for name in (
+        "TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED",
+        "TFG_PRIMARY_CAMERA_CALIBRATION_PATH",
+        "TFG_PRIMARY_CAMERA_CALIBRATION_SHA256",
+        "TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT",
+    ):
+        env.pop(name, None)
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+        "--dry-run",
+        env=env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "inventario 2D read-only" in result.stdout
+
+
+def test_safe_voice_rejects_go2_front_camera_as_primary_vision(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / "safe-report.json"
+    _safe_gate_report(report)
+    env = _launcher_env(tmp_path)
+    env["TFG_PRIMARY_CAMERA_IMAGE_TOPIC"] = "/go2/front_camera/image_raw"
+
+    result = _run_launcher(
+        tmp_path,
+        "--interface",
+        "fake0",
+        "--gate-report",
+        str(report),
+        "--confirm-readonly",
+        "--dry-run",
+        env=env,
+    )
+
+    assert result.returncode != 0
+    assert "camara frontal Go2 es solo diagnostica" in result.stderr
+
+
+def test_safe_voice_checks_realsense_driver_without_installing_or_touching_robot() -> (
+    None
+):
+    source = LAUNCHER.read_text(encoding="utf-8")
+
     assert (
-        'unconfigured_camera_info_topic="/tfg/perception/unconfigured/camera_info"'
+        'primary_camera_driver_package="${TFG_PRIMARY_CAMERA_DRIVER_PACKAGE:-realsense2_camera}"'
         in source
     )
-    assert "Depth/CameraInfo/TF requieren" in source
-    assert "LaserScan solicitado sin calibracion LiDAR validada" in source
+    assert 'ros2 pkg prefix "$primary_camera_driver_package"' in source
+    assert "sudo apt install $primary_camera_host_package" in source
+    assert (
+        "El lanzador no instala paquetes, no modifica el host y no contacta el robot."
+        in source
+    )
+    assert "apt-get" not in source
+    assert '"$repo_root/scripts/orbital_realsense_adapter.sh"' in source
+    assert "ORBITAL_REALSENSE_PID=%s" in source
+    assert "orbital_realsense_probe.py" in source
 
 
 def test_telemetry_gate_rejects_video_without_robot_state(tmp_path: Path) -> None:

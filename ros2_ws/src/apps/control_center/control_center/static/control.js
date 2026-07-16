@@ -2264,6 +2264,7 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     "depth.alignment",
     "depth.aligned",
     "depth.tf_valid",
+    "spatial_sources.depth.aligned",
   ]));
   const depthFresh = perceptionBoolean(perceptionFirstValue(health, [
     "depth_fresh",
@@ -2271,6 +2272,7 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     "depth_freshness",
     "depth.fresh",
     "depth.freshness_ok",
+    "spatial_sources.depth.fresh",
   ]));
   const lidarFresh = perceptionBoolean(perceptionFirstValue(health, [
     "lidar_fresh",
@@ -2278,6 +2280,7 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     "lidar_freshness",
     "lidar.fresh",
     "lidar.freshness_ok",
+    "spatial_sources.lidar.fresh",
   ]));
   const calibration = perceptionBoolean(perceptionFirstValue(health, [
     "calibration_valid",
@@ -2287,13 +2290,38 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     "calibration.valid",
     "calibration.validated",
     "calibration.ok",
+    "signals.calibration_valid",
+    "spatial_sources.depth.external_calibration_valid",
   ]));
+  const tfValid = perceptionBoolean(perceptionFirstValue(health, [
+    "tf_valid",
+    "signals.tf_valid",
+    "depth.tf_valid",
+  ]));
+  const sourceMode = String(perceptionFirstValue(health, [
+    "camera_source_mode",
+    "spatial_sources.depth.source_mode",
+  ]) || "").toLowerCase();
+  const externalRgbd = sourceMode === "external_rgbd_map";
+  const cameraAlias = String(perceptionFirstValue(health, [
+    "camera_alias",
+    "spatial_sources.depth.camera_alias",
+  ]) || "");
+  const calibrationReasonsRaw = perceptionFirstValue(health, [
+    "calibration_reasons",
+    "spatial_sources.depth.external_calibration_reasons",
+  ]);
+  const calibrationReasons = Array.isArray(calibrationReasonsRaw)
+    ? calibrationReasonsRaw.filter(Boolean).map(String)
+    : [];
   const syncValid = perceptionBoolean(perceptionFirstValue(health, [
     "image_scan_sync_valid",
     "image_scan_synchronized",
     "image_scan_sync.valid",
     "image_scan_sync.ok",
     "sync.valid",
+    "spatial_sources.depth.timestamps_synchronized",
+    "spatial_sources.lidar.timestamps_synchronized",
   ]));
   const syncDelta = perceptionNumber(perceptionFirstValue(health, [
     "image_scan_sync_delta_s",
@@ -2306,6 +2334,8 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     "image_scan_sync.delta_s",
     "image_scan_sync.delta_seconds",
     "sync.delta_s",
+    "spatial_sources.depth.image_depth_delta_seconds",
+    "spatial_sources.lidar.image_scan_delta_seconds",
   ]));
   const syncLimit = perceptionNumber(perceptionFirstValue(health, [
     "image_scan_sync_max_delta_s",
@@ -2321,6 +2351,7 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     "camera.frame_id",
     "image_frame",
     "sync.image_frame_id",
+    "spatial_sources.depth.frame_id",
   ]);
   const scanFrame = perceptionFirstValue(health, [
     "scan_frame_id",
@@ -2335,9 +2366,9 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     : syncDelta !== null
       ? syncDelta <= syncLimit ? "ready" : "degraded"
       : "unavailable";
-  const depthStatus = depthAlignment === false || depthFresh === false
+  const depthStatus = depthAlignment === false || depthFresh === false || tfValid === false
     ? "degraded"
-    : depthAlignment === true && depthFresh === true
+    : depthAlignment === true && depthFresh === true && tfValid === true
       ? "ready"
       : "unavailable";
   const timestamp = perceptionTimestampMs(perceptionFirstValue(health, [
@@ -2366,26 +2397,38 @@ function renderPerceptionReadiness(healthPayload, context = {}) {
     perceptionEvidenceItem(
       "Depth / TF",
       depthStatus,
-      `alineacion ${perceptionBooleanLabel(depthAlignment, "ok", "fallida")} · frescura ${perceptionBooleanLabel(depthFresh, "ok", "antigua")}`,
-    ),
-    perceptionEvidenceItem(
-      "LiDAR",
-      perceptionEvidenceStatus(lidarFresh),
-      perceptionBooleanLabel(lidarFresh, "fresco", "antiguo"),
+      `alineacion ${perceptionBooleanLabel(depthAlignment, "ok", "fallida")} · frescura ${perceptionBooleanLabel(depthFresh, "ok", "antigua")} · TF ${perceptionBooleanLabel(tfValid, "ok", "invalida")}`,
     ),
     perceptionEvidenceItem(
       "Calibracion",
       perceptionEvidenceStatus(calibration),
-      perceptionBooleanLabel(calibration, "validada", "no validada"),
+      calibration === true
+        ? "validada"
+        : calibrationReasons.length
+          ? calibrationReasons.join(" · ")
+          : "no validada",
     ),
     perceptionEvidenceItem(
-      "Imagen / scan",
+      externalRgbd ? "RGB / depth" : "Imagen / scan",
       syncStatus,
       syncDelta !== null
-        ? `delta ${syncDelta.toFixed(3)} s / limite ${syncLimit.toFixed(3)} s · ${imageFrame || "frame imagen n/d"} -> ${scanFrame || "frame scan n/d"}`
-        : `delta n/d · ${imageFrame || "frame imagen n/d"} -> ${scanFrame || "frame scan n/d"}`,
+        ? `delta ${syncDelta.toFixed(3)} s / limite ${syncLimit.toFixed(3)} s · ${imageFrame || "frame imagen n/d"}${externalRgbd ? "" : ` -> ${scanFrame || "frame scan n/d"}`}`
+        : `delta n/d · ${imageFrame || "frame imagen n/d"}${externalRgbd ? "" : ` -> ${scanFrame || "frame scan n/d"}`}`,
     ),
   ];
+  if (externalRgbd) {
+    evidence.splice(2, 0, perceptionEvidenceItem(
+      "Camara primaria",
+      cameraAlias ? "ready" : "degraded",
+      cameraAlias ? `${cameraAlias} · RGB-D orbital fija` : "alias de camara no disponible",
+    ));
+  } else {
+    evidence.splice(3, 0, perceptionEvidenceItem(
+      "LiDAR",
+      perceptionEvidenceStatus(lidarFresh),
+      perceptionBooleanLabel(lidarFresh, "fresco", "antiguo"),
+    ));
+  }
   const healthState = String(perceptionFirstValue(health, ["state", "status", "readiness"]) || "").toLowerCase();
   const overallStatus = !healthAvailable || healthState === "unavailable"
     ? "unavailable"

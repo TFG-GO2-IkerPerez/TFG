@@ -10,16 +10,30 @@ perception_bridge:
       iou: 0.50
       max_fps: 10.0
     topics:
-      image: /go2/front_camera/image_raw
-      depth: /tfg/perception/unconfigured/depth
-      camera_info: /tfg/perception/unconfigured/camera_info
+      # Fuente primaria: Intel RealSense D455F orbital externa. La camara Go2
+      # queda disponible solo mediante override diagnostico explicito.
+      image: /tfg/orbital/color/image_raw
+      depth: /tfg/orbital/aligned_depth_to_color/image_raw
+      camera_info: /tfg/orbital/color/camera_info
       scan: /scan
     frames:
       camera: ""
       lidar: ""
-      target: ""
-      base: ""
-    depth_aligned_to_color: false
+      target: map
+      base: base_link
+    camera:
+      # El manifiesto vacio es deliberado: sin calibracion valida solo se
+      # publica 2D y nunca se autoriza un goal.
+      source_mode: external_rgbd_map
+      alias: primary_orbital_camera
+      map_revision: UNSET
+      calibration_manifest: ""
+      calibration_max_age_days: 30.0
+      max_reprojection_rmse_px: 2.0
+      max_position_rmse_m: 0.10
+      max_tf_translation_error_m: 0.03
+      max_tf_rotation_error_deg: 2.0
+    depth_aligned_to_color: true
     depth:
       max_image_depth_delta_s: 0.2
     stand_off_m: 0.55
@@ -27,6 +41,8 @@ perception_bridge:
       merge_distance_m: 0.35
       retention_s: 300.0
     lidar:
+      # El LiDAR Go2 conserva su autoridad de obstaculos/seguridad, pero la
+      # vision orbital no puede asociar sus bbox a este LaserScan.
       enabled: false
       calibration_validated: false
       camera_to_scan_yaw_deg: 0.0

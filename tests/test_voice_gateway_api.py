@@ -3006,7 +3006,7 @@ def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.go2-real-adapter-contract-v4"
+    assert payload["version"] == "2026.07.go2-real-adapter-contract-v5"
     assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert payload["default_policy"]["publish_control"] is False
     assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False

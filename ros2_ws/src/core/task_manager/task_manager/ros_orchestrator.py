@@ -72,6 +72,7 @@ TRUSTED_SPATIAL_SOURCES = frozenset(
         "depth_camera_info_tf",
         "depth_tf",
         "yolo26_depth_camera_info_tf",
+        "yolo26_external_rgbd_map",
         "lidar_fusion",
         "pointcloud_fusion",
         "scan_fusion",

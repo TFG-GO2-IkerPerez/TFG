@@ -56,7 +56,7 @@ def test_direct_camera_bridge_is_bounded_and_does_not_compete_with_relay() -> No
     assert "ReliabilityPolicy.BEST_EFFORT" in source
 
 
-def test_stock_perception_config_is_2d_and_calibration_fail_closed() -> None:
+def test_primary_orbital_perception_is_2d_and_calibration_fail_closed() -> None:
     launch = (
         REPO_ROOT
         / "ros2_ws/src/bridges/perception_bridge/launch/perception_bridge.launch.py"
@@ -66,15 +66,18 @@ def test_stock_perception_config_is_2d_and_calibration_fail_closed() -> None:
         REPO_ROOT / "ros2_ws/src/bridges/perception_bridge/config/yolo26.yaml",
     ]
 
-    assert 'default_value="/go2/front_camera/image_raw"' in launch
-    assert 'default_value="/tfg/perception/unconfigured/depth"' in launch
-    assert 'default_value="/tfg/perception/unconfigured/camera_info"' in launch
+    assert 'default_value="/tfg/orbital/color/image_raw"' in launch
+    assert 'default_value="/tfg/orbital/aligned_depth_to_color/image_raw"' in launch
+    assert 'default_value="/tfg/orbital/color/camera_info"' in launch
+    assert '"camera_source_mode", default_value="external_rgbd_map"' in launch
     for config_path in configs:
         config = config_path.read_text(encoding="utf-8")
-        assert "image: /go2/front_camera/image_raw" in config
-        assert "depth: /tfg/perception/unconfigured/depth" in config
-        assert "camera_info: /tfg/perception/unconfigured/camera_info" in config
-        assert 'target: ""' in config
-        assert 'base: ""' in config
-        assert "depth_aligned_to_color: false" in config
+        assert "image: /tfg/orbital/color/image_raw" in config
+        assert "depth: /tfg/orbital/aligned_depth_to_color/image_raw" in config
+        assert "camera_info: /tfg/orbital/color/camera_info" in config
+        assert "target: map" in config
+        assert "base: base_link" in config
+        assert "source_mode: external_rgbd_map" in config
+        assert 'calibration_manifest: ""' in config
+        assert "depth_aligned_to_color: true" in config
         assert "calibration_validated: false" in config

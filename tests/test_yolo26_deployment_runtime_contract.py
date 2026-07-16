@@ -79,10 +79,36 @@ def test_runtime_exposes_fail_closed_lidar_controls() -> None:
     ):
         assert option in runner
     assert "La calibracion LiDAR no puede habilitarse" in runner
+    assert (
+        "Los topics /tfg/orbital no pueden declararse como camara co-localizada"
+        in runner
+    )
+    assert (
+        "La camara frontal Go2 no puede declararse como vision externa primaria"
+        in runner
+    )
     assert '"lidar_enabled:=$lidar_enabled"' in runner
     assert '"lidar_calibration_validated:=$lidar_calibration_validated"' in runner
     assert 'DeclareLaunchArgument("device", default_value="cpu")' in launch
-    assert '"yolo26.device": device' in launch
+    assert '"yolo26.device": ParameterValue(device, value_type=str)' in launch
+
+
+def test_launch_defaults_to_external_orbital_rgbd_with_calibration_gate() -> None:
+    launch = LAUNCH.read_text(encoding="utf-8")
+
+    for topic in (
+        "/tfg/orbital/color/image_raw",
+        "/tfg/orbital/aligned_depth_to_color/image_raw",
+        "/tfg/orbital/color/camera_info",
+    ):
+        assert topic in launch
+    assert '"camera_source_mode", default_value="external_rgbd_map"' in launch
+    assert '"calibration_manifest"' in launch
+    assert '"Manifiesto privado de calibracion orbital' in launch
+    assert '"camera.calibration_manifest": calibration_manifest' in launch
+    assert '"frames.camera": camera_frame' in launch
+    assert '"depth_aligned_to_color": ParameterValue(' in launch
+    assert 'DeclareLaunchArgument("lidar_enabled", default_value="false")' in launch
 
 
 def test_runtime_keeps_unlocalized_detections_in_mixed_inventory() -> None:
@@ -179,6 +205,45 @@ def test_invalid_device_and_incoherent_lidar_flags_fail_before_ros(
     assert invalid_lidar.returncode == 2
     assert "fusion desactivada" in invalid_lidar.stderr
     assert "source_ros_env.sh" not in invalid_lidar.stderr
+
+
+def test_runtime_rejects_go2_front_camera_as_external_primary(
+    tmp_path: Path,
+) -> None:
+    if os.name == "nt":
+        import pytest
+
+        pytest.skip("runtime shell contract is exercised on Ubuntu")
+
+    env = dict(os.environ)
+    env.update(
+        {
+            "TFG_PERCEPTION_BACKEND": "mock",
+            "TFG_PERCEPTION_LOG_DIR": str(tmp_path),
+            "TFG_PERCEPTION_PID_FILE": str(tmp_path / "pids.env"),
+        }
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            str(RUNNER),
+            "--camera-source-mode",
+            "external_rgbd_map",
+            "--image-topic",
+            "/go2/front_camera/image_raw",
+            "--camera-alias",
+            "primary_orbital_camera",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "camara frontal Go2 no puede declararse" in result.stderr
 
 
 def test_runtime_selects_and_preloads_the_canonical_accepted_candidate() -> None:

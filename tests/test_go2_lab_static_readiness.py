@@ -384,7 +384,8 @@ def test_scan_first_perception_topic_drift_fails_the_readiness(
 
     assert result.returncode == 1
     assert (
-        "topics stock de percepcion no son fail-closed" in result.stdout + result.stderr
+        "topics primarios de percepcion no son los orbitales"
+        in result.stdout + result.stderr
     )
     report = _latest_report(repo)
     assert report["status"] == "FAIL"

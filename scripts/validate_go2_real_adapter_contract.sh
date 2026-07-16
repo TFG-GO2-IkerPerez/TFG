@@ -37,7 +37,7 @@ runtime_source = (
 ).read_text(encoding="utf-8")
 
 expect(contract["status"] == "IMPLEMENTED_GATED_ADAPTER", "estado real no es adaptador gated implementado")
-expect(contract["version"] == "2026.06.go2-real-adapter-contract-v4", "version contrato Go2 inesperada")
+expect(contract["version"] == "2026.07.go2-real-adapter-contract-v5", "version contrato Go2 inesperada")
 expect(contract["default_policy"]["publish_control"] is False, "control real habilitado por defecto")
 expect(contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False, "safe lab publica control")
 micro = contract["profiles"]["HARDWARE_MICRO_LAB"]

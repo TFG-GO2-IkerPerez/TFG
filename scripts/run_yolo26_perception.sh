@@ -19,7 +19,13 @@ startup_timeout_s="${TFG_YOLO26_STARTUP_TIMEOUT_S:-45}"
 image_topic="${TFG_PERCEPTION_IMAGE_TOPIC:-}"
 depth_topic="${TFG_PERCEPTION_DEPTH_TOPIC:-}"
 camera_info_topic="${TFG_PERCEPTION_CAMERA_INFO_TOPIC:-}"
+camera_frame="${TFG_PRIMARY_CAMERA_FRAME_ID:-}"
 scan_topic="${TFG_PERCEPTION_SCAN_TOPIC:-/scan}"
+camera_source_mode="${TFG_PERCEPTION_CAMERA_SOURCE_MODE:-}"
+camera_alias="${TFG_PRIMARY_CAMERA_ALIAS:-}"
+camera_map_revision="${TFG_PRIMARY_CAMERA_MAP_REVISION:-}"
+calibration_manifest="${TFG_PRIMARY_CAMERA_CALIBRATION_PATH:-}"
+depth_aligned_to_color="${TFG_PERCEPTION_DEPTH_ALIGNED_TO_COLOR:-}"
 device="${TFG_YOLO26_DEVICE:-auto}"
 lidar_enabled="${TFG_PERCEPTION_LIDAR_ENABLED:-false}"
 lidar_calibration_validated="${TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED:-false}"
@@ -42,7 +48,13 @@ Opciones:
   --image-topic TOPIC
   --depth-topic TOPIC
   --camera-info-topic TOPIC
+  --camera-frame FRAME
   --scan-topic TOPIC
+  --camera-source-mode co_located|external_rgbd_map
+  --camera-alias ALIAS
+  --camera-map-revision REVISION
+  --calibration-manifest RUTA
+  --depth-aligned-to-color true|false
   --device auto|cpu|0|cuda:0
   --lidar
   --lidar-calibration-validated
@@ -105,8 +117,32 @@ while [[ $# -gt 0 ]]; do
       camera_info_topic="${2:?Falta topic CameraInfo}"
       shift 2
       ;;
+    --camera-frame)
+      camera_frame="${2:?Falta frame de camara}"
+      shift 2
+      ;;
     --scan-topic)
       scan_topic="${2:?Falta topic LaserScan}"
+      shift 2
+      ;;
+    --camera-source-mode)
+      camera_source_mode="${2:?Falta modo de fuente de camara}"
+      shift 2
+      ;;
+    --camera-alias)
+      camera_alias="${2:?Falta alias de camara}"
+      shift 2
+      ;;
+    --camera-map-revision)
+      camera_map_revision="${2:?Falta revision de mapa}"
+      shift 2
+      ;;
+    --calibration-manifest)
+      calibration_manifest="${2:?Falta manifiesto de calibracion}"
+      shift 2
+      ;;
+    --depth-aligned-to-color)
+      depth_aligned_to_color="${2:?Falta booleano de depth alineado}"
       shift 2
       ;;
     --device)
@@ -298,6 +334,42 @@ if ! lidar_enabled="$(normalize_bool "$lidar_enabled")"; then
 fi
 if ! lidar_calibration_validated="$(normalize_bool "$lidar_calibration_validated")"; then
   echo "TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED debe ser true o false." >&2
+  exit 2
+fi
+if [[ -n "$depth_aligned_to_color" ]] && \
+  ! depth_aligned_to_color="$(normalize_bool "$depth_aligned_to_color")"; then
+  echo "TFG_PERCEPTION_DEPTH_ALIGNED_TO_COLOR debe ser true o false." >&2
+  exit 2
+fi
+if [[ -n "$camera_source_mode" && ! "$camera_source_mode" =~ ^(co_located|external_rgbd_map)$ ]]; then
+  echo "Modo de fuente de camara no valido: $camera_source_mode" >&2
+  exit 2
+fi
+if [[ "$camera_source_mode" == "external_rgbd_map" && "$lidar_enabled" == "true" ]]; then
+  echo "La camara externa RGB-D no puede asociar bbox con LaserScan Go2." >&2
+  exit 2
+fi
+if [[ "$camera_source_mode" == "external_rgbd_map" ]] && \
+  { [[ "$image_topic" == "/frontvideostream" ]] || \
+    [[ "$image_topic" == /go2/front_camera/* ]] || \
+    [[ "$depth_topic" == /go2/front_camera/* ]] || \
+    [[ "$camera_info_topic" == /go2/front_camera/* ]] || \
+    [[ "${camera_alias,,}" == *go2* ]] || \
+    [[ "${camera_alias,,}" == *front_camera* ]]; }; then
+  echo "La camara frontal Go2 no puede declararse como vision externa primaria." >&2
+  exit 2
+fi
+if [[ "$profile" == HARDWARE* ]] && \
+  { [[ "$image_topic" == "/frontvideostream" ]] || \
+    [[ "$image_topic" == /go2/front_camera/* ]]; }; then
+  echo "La camara frontal Go2 es solo diagnostica y no puede alimentar YOLO26 en hardware." >&2
+  exit 2
+fi
+if [[ "$camera_source_mode" == "co_located" ]] && \
+  { [[ "$image_topic" == /tfg/orbital/* ]] || \
+    [[ "$depth_topic" == /tfg/orbital/* ]] || \
+    [[ "$camera_info_topic" == /tfg/orbital/* ]]; }; then
+  echo "Los topics /tfg/orbital no pueden declararse como camara co-localizada." >&2
   exit 2
 fi
 if [[ "$lidar_calibration_validated" == "true" && "$lidar_enabled" != "true" ]]; then
@@ -641,14 +713,35 @@ args=(
 [[ -n "$image_topic" ]] && args+=("image_topic:=$image_topic")
 [[ -n "$depth_topic" ]] && args+=("depth_topic:=$depth_topic")
 [[ -n "$camera_info_topic" ]] && args+=("camera_info_topic:=$camera_info_topic")
+[[ -n "$camera_frame" ]] && args+=("camera_frame:=$camera_frame")
+[[ -n "$camera_source_mode" ]] && args+=("camera_source_mode:=$camera_source_mode")
+[[ -n "$camera_alias" ]] && args+=("camera_alias:=$camera_alias")
+[[ -n "$camera_map_revision" ]] && args+=("camera_map_revision:=$camera_map_revision")
+[[ -n "$calibration_manifest" ]] && args+=("calibration_manifest:=$calibration_manifest")
+[[ -n "$depth_aligned_to_color" ]] && args+=("depth_aligned_to_color:=$depth_aligned_to_color")
 
 log_file="$log_dir/yolo26_perception.log"
-nohup ros2 "${args[@]}" >"$log_file" 2>&1 &
+# Un grupo de sesion propio permite cerrar launch y todos sus nodos hijos si la
+# evidencia de readiness falla; evita procesos YOLO huerfanos y VRAM retenida.
+nohup setsid ros2 "${args[@]}" >"$log_file" 2>&1 &
 pid="$!"
 
 cleanup_failed_startup() {
   if kill -0 "$pid" >/dev/null 2>&1; then
-    kill "$pid" >/dev/null 2>&1 || true
+    process_group="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+    if [[ "$process_group" == "$pid" ]]; then
+      kill -TERM -- "-$process_group" >/dev/null 2>&1 || true
+      cleanup_deadline=$((SECONDS + 5))
+      while kill -0 -- "-$process_group" >/dev/null 2>&1 && \
+        (( SECONDS < cleanup_deadline )); do
+        sleep 0.1
+      done
+      if kill -0 -- "-$process_group" >/dev/null 2>&1; then
+        kill -KILL -- "-$process_group" >/dev/null 2>&1 || true
+      fi
+    else
+      kill -TERM "$pid" >/dev/null 2>&1 || true
+    fi
     wait "$pid" >/dev/null 2>&1 || true
   fi
 }

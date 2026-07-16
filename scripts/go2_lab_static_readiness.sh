@@ -811,12 +811,24 @@ require(isinstance(parameters, dict), "config de percepcion sin ros__parameters"
 topics = parameters.get("topics")
 require(isinstance(topics, dict), "config de percepcion sin topics")
 expected_perception_topics = {
-    "image": "/go2/front_camera/image_raw",
-    "depth": "/tfg/perception/unconfigured/depth",
-    "camera_info": "/tfg/perception/unconfigured/camera_info",
+    "image": "/tfg/orbital/color/image_raw",
+    "depth": "/tfg/orbital/aligned_depth_to_color/image_raw",
+    "camera_info": "/tfg/orbital/color/camera_info",
     "scan": "/scan",
 }
-require(topics == expected_perception_topics, "topics stock de percepcion no son fail-closed")
+require(topics == expected_perception_topics, "topics primarios de percepcion no son los orbitales")
+camera = parameters.get("camera")
+require(
+    isinstance(camera, dict)
+    and camera.get("source_mode") == "external_rgbd_map"
+    and camera.get("alias") == "primary_orbital_camera"
+    and camera.get("calibration_manifest") == "",
+    "la camara orbital debe arrancar 2D y sin extrinsecos inventados",
+)
+require(
+    parameters.get("depth_aligned_to_color") is True,
+    "la D455 primaria exige depth registrado al RGB",
+)
 lidar = parameters.get("lidar")
 require(
     isinstance(lidar, dict)

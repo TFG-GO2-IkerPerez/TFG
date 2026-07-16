@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.go2-real-adapter-contract-v4",
+  "version": "2026.07.go2-real-adapter-contract-v5",
   "status": "IMPLEMENTED_GATED_ADAPTER",
   "purpose": "Activation contract for the UnitreeRealRuntime strategy. The runtime is implemented, but every physical capability is enabled only by explicit environment flags and remains auditable.",
   "default_policy": {
@@ -9,6 +9,22 @@
     "arm": "read_only_by_default",
     "read_only_observability": true,
     "reason": "A shared Go2 must remain read-only until a supervised session enables the exact physical profile needed."
+  },
+  "perception_policy": {
+    "primary_vision": {
+      "role": "fixed_external_orbital_lab_camera",
+      "default_family": "intel_realsense_d455",
+      "required_calibration": "private artifact with explicit validity flag, capture time, freshness bound and matching SHA-256",
+      "fail_closed": true
+    },
+    "go2_front_camera": {
+      "role": "optional_diagnostics_only",
+      "may_drive_yolo26_primary_vision": false
+    },
+    "go2_onboard_lidar": {
+      "role": "local_obstacle_and_safety_authority",
+      "external_camera_bbox_laserscan_association": "prohibited"
+    }
   },
   "profiles": {
     "HARDWARE_SAFE_LAB": {

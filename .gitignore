@@ -141,3 +141,5 @@ compose/.env
 *.secret
 *.secrets
 !.gitkeep
+# Private laboratory captures may contain device identifiers and network data.
+var/go2_lab_capture/
