@@ -30,6 +30,7 @@ from benchmark_semantic_interpreters import (
     percentile,
     guarded_activation_preflight,
     _require_guarded_activation_arguments,
+    _guarded_input_snapshot,
     _validate_guarded_input_snapshot,
 )
 
@@ -731,3 +732,82 @@ def test_guarded_preflight_rejects_any_input_changed_before_evidence(
 
     with pytest.raises(BenchmarkInputError, match="changed after preflight"):
         _validate_guarded_input_snapshot(preflight.inputs)
+
+
+def test_guarded_preflight_rejects_input_changed_after_initial_snapshot(
+    tmp_path: Path,
+) -> None:
+    model = tmp_path / "candidate.gguf"
+    model.write_bytes(b"candidate")
+    registration = tmp_path / "registration.json"
+    registration.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.semantic_local_model_prepare.v2",
+                "ok": True,
+                "registration_executed": True,
+                "model_name": "candidate",
+                "model_path": str(model),
+                "model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+                "ollama_model_name": "candidate:latest",
+                "ollama_model_id": "sha256:candidate",
+                "endpoint": "http://127.0.0.1:11434/api/chat",
+                "execution_boundary": {
+                    "may_publish_ros": False,
+                    "may_call_task_manager": False,
+                    "may_generate_motion_command": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    dataset = tmp_path / "regression.jsonl"
+    dataset.write_text(
+        json.dumps({"id": "one", "text": "para", "expected": {}}) + "\n",
+        encoding="utf-8",
+    )
+    schema = tmp_path / "schema.json"
+    context = tmp_path / "context.json"
+    contexts = tmp_path / "contexts.json"
+    for path in (schema, context, contexts):
+        path.write_text("{}\n", encoding="utf-8")
+    args = build_parser().parse_args(
+        [
+            "--backend",
+            "local_model",
+            "--live-models",
+            "--force-model",
+            "--guarded-activation-evidence",
+            "--model-name",
+            "candidate",
+            "--registration-report",
+            str(registration),
+            "--dataset",
+            str(dataset),
+            "--schema",
+            str(schema),
+            "--context",
+            str(context),
+            "--contexts",
+            str(contexts),
+            "--repetitions",
+            "3",
+        ]
+    )
+    snapshot = _guarded_input_snapshot(
+        dataset=dataset,
+        schema=schema,
+        context=context,
+        contexts=contexts,
+    )
+    cases = load_cases(dataset)
+    dataset.write_text("changed\n", encoding="utf-8")
+
+    with pytest.raises(BenchmarkInputError, match="changed after preflight"):
+        guarded_activation_preflight(
+            args,
+            cases=cases,
+            git={"commit": "clean", "dirty": False},
+            installed_records={"candidate:latest": "sha256:candidate"},
+            input_snapshot=snapshot,
+        )

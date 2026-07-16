@@ -409,6 +409,7 @@ def guarded_activation_preflight(
     cases: Sequence["BenchmarkCase"],
     git: dict[str, Any],
     installed_records: dict[str, str],
+    input_snapshot: dict[str, dict[str, str]] | None = None,
 ) -> GuardedActivationPreflight:
     """Validate every guarded input before the first model inference can load."""
     _require_guarded_activation_arguments(args)
@@ -431,11 +432,25 @@ def guarded_activation_preflight(
         registration_report=args.registration_report,
         installed_records=installed_records,
     )
-    inputs = _guarded_input_snapshot(
-        dataset=args.dataset,
-        schema=args.schema,
-        context=args.context,
-        contexts=args.contexts,
+    expected_input_paths = {
+        "dataset": args.dataset,
+        "schema": args.schema,
+        "context": args.context,
+        "contexts": args.contexts,
+        "benchmark_tool": Path(__file__),
+    }
+    inputs = (
+        _guarded_input_snapshot(
+            dataset=args.dataset,
+            schema=args.schema,
+            context=args.context,
+            contexts=args.contexts,
+        )
+        if input_snapshot is None
+        else _validate_guarded_input_snapshot(
+            input_snapshot,
+            expected_paths=expected_input_paths,
+        )
     )
     return GuardedActivationPreflight(
         registration_path=registration_path,
@@ -1381,6 +1396,21 @@ def main(
     args = build_parser().parse_args(argv)
     try:
         _require_guarded_activation_arguments(args)
+        guarded_start_git = None
+        guarded_start_records = None
+        guarded_input_snapshot = None
+        if args.guarded_activation_evidence:
+            # Seal bytes and runtime identity before any input is parsed. The
+            # preflight below rechecks this snapshot after parsing and before
+            # the first model request.
+            guarded_start_git = _git_snapshot()
+            guarded_start_records = _installed_model_records()
+            guarded_input_snapshot = _guarded_input_snapshot(
+                dataset=args.dataset,
+                schema=args.schema,
+                context=args.context,
+                contexts=args.contexts,
+            )
         schema = load_schema(args.schema)
         cases = load_cases(args.dataset)
         if args.split != "all":
@@ -1415,16 +1445,16 @@ def main(
                 default_context=semantic_context,
             )
         guarded_preflight = None
-        guarded_start_git = None
-        guarded_start_records = None
         if args.guarded_activation_evidence:
-            guarded_start_git = _git_snapshot()
-            guarded_start_records = _installed_model_records()
+            assert guarded_start_git is not None
+            assert guarded_start_records is not None
+            assert guarded_input_snapshot is not None
             guarded_preflight = guarded_activation_preflight(
                 args,
                 cases=cases,
                 git=guarded_start_git,
                 installed_records=guarded_start_records,
+                input_snapshot=guarded_input_snapshot,
             )
             if args.preflight_only:
                 print(

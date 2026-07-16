@@ -21,7 +21,13 @@ for arg in "$@"; do
 done
 if [[ "$live_models" == "1" ]]; then
   if [[ "$guarded_activation" == "1" ]]; then
-    if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+    if ! guarded_git_status="$(
+      git -C "$repo_root" status --porcelain --untracked-files=all
+    )"; then
+      printf '[FAIL] No se pudo comprobar el estado Git antes del benchmark guarded.\n' >&2
+      exit 2
+    fi
+    if [[ -n "$guarded_git_status" ]]; then
       printf '[FAIL] El benchmark guarded exige un HEAD limpio antes de importar codigo.\n' >&2
       exit 2
     fi

@@ -558,7 +558,49 @@ def test_guarded_benchmark_checks_clean_git_before_python_and_skips_dotenv() -> 
         encoding="utf-8"
     )
 
-    git_preflight = source.index("git status --porcelain --untracked-files=all")
+    git_preflight = source.index("status --porcelain --untracked-files=all")
     python_preflight = source.index("--preflight-only")
     assert git_preflight < python_preflight
     assert '"$guarded_activation" == "0" && -f "$repo_root/.env"' in source
+
+
+def test_guarded_benchmark_fails_closed_before_python_when_git_status_fails(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "python-invoked"
+    git = bin_dir / "git"
+    git.write_text("#!/usr/bin/env bash\nexit 9\n", encoding="utf-8")
+    git.chmod(0o755)
+    python = bin_dir / "python"
+    python.write_text(
+        f"#!/usr/bin/env bash\nprintf invoked > {marker!s}\n",
+        encoding="utf-8",
+    )
+    python.chmod(0o755)
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "PATH": f"{bin_dir}:{environment.get('PATH', '')}",
+            "PYTHON": str(python),
+        }
+    )
+
+    result = subprocess.run(
+        [
+            str(REPO / "scripts" / "benchmark_semantic_interpreters.sh"),
+            "--live-models",
+            "--guarded-activation-evidence",
+        ],
+        cwd=REPO,
+        env=environment,
+        check=False,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    assert result.returncode == 2
+    assert "No se pudo comprobar el estado Git" in result.stderr
+    assert not marker.exists()
