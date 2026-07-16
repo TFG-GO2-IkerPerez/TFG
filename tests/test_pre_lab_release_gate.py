@@ -155,6 +155,75 @@ path.write_text(json.dumps(report) + "\\n", encoding="utf-8")
 PY
 """,
     )
+    for name in (
+        "smoke_semantic_interpreter_contract.sh",
+        "smoke_hri_semantic_schema.sh",
+        "smoke_perception_inventory.sh",
+        "smoke_scan_first_contract.sh",
+    ):
+        _write(
+            scripts / name,
+            """#!/usr/bin/env bash
+set -euo pipefail
+name="$(basename "$0")"
+mkdir -p var/pre_lab_contracts
+printf '%s|%s|%s|%s|%s|%s\n' \
+  "$TFG_TARGET_MODE" "$TFG_GO2_REAL_MOTION_ENABLE" "$TFG_GO2_BRIDGE_ARMED" \
+  "$TFG_GO2_COMMAND_TRANSPORT" "$VOICE_GATEWAY_USE_ROS_ORCHESTRATOR" \
+  "$TFG_GO2_ROBOT_IP" >"var/pre_lab_contracts/$name.env"
+touch "var/pre_lab_contracts/$name.called"
+[[ "${TFG_TEST_FAIL_COMMAND:-}" != "$name" ]]
+""",
+        )
+    _write(
+        scripts / "audit_perception_inventory_contract.sh",
+        """#!/usr/bin/env bash
+set -euo pipefail
+output=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --output-json) output="$2"; shift 2 ;;
+    --generate-lab-discovery|--require-localized) shift ;;
+    --seed|--min-objects|--max-objects|--mode) shift 2 ;;
+    *) exit 2 ;;
+  esac
+done
+[[ -n "$output" ]]
+mkdir -p var/pre_lab_contracts
+printf '%s\n' "$*" >var/pre_lab_contracts/perception.args
+touch var/pre_lab_contracts/audit_perception_inventory_contract.sh.called
+OUTPUT="$output" "$PYTHON" - <<'PY'
+import json
+import os
+from pathlib import Path
+
+payload = {
+    "schema": "tfg.perception.inventory-audit.v1",
+    "ok": os.getenv("TFG_TEST_INVALID_PERCEPTION_AUDIT") != "1",
+    "mode": "hardware",
+    "requirements": {"require_localized": True, "require_scan_ready": True},
+    "scan_gate": {"ready": True},
+    "issues": [],
+}
+if not payload["ok"]:
+    payload["issues"] = [{"severity": "error", "code": "fixture_invalid"}]
+path = Path(os.environ["OUTPUT"])
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps(payload) + "\\n", encoding="utf-8")
+PY
+""",
+    )
+    _write(
+        scripts / "smoke_v2_desktop_launchers.sh",
+        """#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == "--installed" ]]
+mkdir -p var/pre_lab_contracts
+printf '%s\n' "$*" >var/pre_lab_contracts/desktop.args
+touch var/pre_lab_contracts/smoke_v2_desktop_launchers.sh.called
+[[ "${TFG_TEST_FAIL_COMMAND:-}" != "smoke_v2_desktop_launchers.sh" ]]
+""",
+    )
     for path in scripts.glob("*.sh"):
         path.chmod(0o755)
 
@@ -257,7 +326,15 @@ def test_pre_lab_gate_combines_current_evidence_without_physical_authorization(
         "physical_or_presential_gates_required_for_this_scope": False,
         "physical_or_presential_gates_status": "DEFERRED_TO_SUPERVISED_LAB",
         "authorizes_robot_session": False,
+        "forbidden_operations": [
+            "physical_motion",
+            "ROS_or_SDK2_command_publication",
+            "network_configuration",
+            "robot_connectivity_probe",
+            "broad_process_termination",
+        ],
     }
+    assert report["blockers"] == []
     static = report["evidence"]["go2_static_readiness"]
     assert static["status"] == "WARN"
     assert static["ros_graph_readonly"] == "WARN"
@@ -266,6 +343,30 @@ def test_pre_lab_gate_combines_current_evidence_without_physical_authorization(
     assert isinstance(repo, Path)
     args = (repo / "var/go2_lab_safe/static.args").read_text(encoding="utf-8")
     assert args == "--interface lo --no-preflight --no-open-ufw --no-ping --no-probe\n"
+    checks = {item["name"]: item for item in report["required_results"]}
+    for name in (
+        "semantic_guarded_activation",
+        "semantic_hardware_safe_schema",
+        "perception_inventory_audit",
+        "perception_inventory_audit_evidence",
+        "perception_inventory_contract",
+        "scan_first_contract",
+        "desktop_launcher_readiness",
+    ):
+        assert checks[name]["status"] == "PASS"
+    assert (repo / "var/pre_lab_contracts/desktop.args").read_text(
+        encoding="utf-8"
+    ) == ("--installed\n")
+    expected_profiles = {
+        "smoke_semantic_interpreter_contract.sh": "HARDWARE",
+        "smoke_hri_semantic_schema.sh": "HARDWARE",
+        "smoke_perception_inventory.sh": "SIMULATION",
+        "smoke_scan_first_contract.sh": "SIMULATION",
+    }
+    for name, profile in expected_profiles.items():
+        assert (repo / f"var/pre_lab_contracts/{name}.env").read_text(
+            encoding="utf-8"
+        ) == (f"{profile}|0|0|audit_log|0|\n")
 
 
 @pytest.mark.parametrize(
@@ -321,6 +422,32 @@ def test_pre_lab_gate_rejects_failed_static_safety_contract(
     assert check["go2_static_readiness_evidence"]["status"] == "FAIL"
 
 
+def test_pre_lab_gate_reports_invalid_perception_evidence_without_motion(
+    pre_lab_repo: dict[str, object],
+) -> None:
+    commit = pre_lab_repo["commit"]
+    repo = pre_lab_repo["repo"]
+    assert isinstance(commit, str)
+    assert isinstance(repo, Path)
+    env = os.environ.copy()
+    env["TFG_TEST_INVALID_PERCEPTION_AUDIT"] = "1"
+
+    completed, report = _execute(pre_lab_repo, _simulation(commit), env=env)
+
+    assert completed.returncode == 1
+    check = {item["name"]: item for item in report["required_results"]}
+    assert check["perception_inventory_audit_evidence"]["status"] == "FAIL"
+    assert {item["name"] for item in report["blockers"]} >= {
+        "perception_inventory_audit_evidence"
+    }
+    assert (
+        repo / "var/pre_lab_contracts/smoke_v2_desktop_launchers.sh.called"
+    ).exists()
+    assert (repo / "var/pre_lab_contracts/smoke_scan_first_contract.sh.env").read_text(
+        encoding="utf-8"
+    ) == "SIMULATION|0|0|audit_log|0|\n"
+
+
 def test_pre_lab_gate_rejects_untracked_source_before_rehearsal(
     pre_lab_repo: dict[str, object],
 ) -> None:
@@ -351,3 +478,14 @@ def test_pre_lab_gate_source_excludes_actuating_and_presential_gates() -> None:
     assert "--bridge-preflight" not in source
     assert '"--no-probe"' in source
     assert '"--no-ping"' in source
+    assert '"--no-preflight"' in source
+    assert '"TFG_GO2_REAL_MOTION_ENABLE": "0"' in source
+    assert '"TFG_GO2_BRIDGE_ARMED": "0"' in source
+    assert '"TFG_GO2_COMMAND_TRANSPORT": "audit_log"' in source
+    assert "smoke_semantic_interpreter_contract.sh" in source
+    assert "smoke_hri_semantic_schema.sh" in source
+    assert "audit_perception_inventory_contract.sh" in source
+    assert "smoke_scan_first_contract.sh" in source
+    assert '"--installed"' in source
+    assert "pkill" not in source
+    assert "killall" not in source

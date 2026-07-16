@@ -82,6 +82,7 @@ SCHEMA = "tfg.pre-lab-release-gate.v1"
 SIMULATION_SCHEMA = "tfg.simulation-release.v2"
 STATIC_SCHEMA = "tfg.go2-static-readiness.v2"
 FINAL_PACK_SCHEMA = "tfg.final-delivery-pack.v1"
+PERCEPTION_AUDIT_SCHEMA = "tfg.perception.inventory-audit.v1"
 STATIC_REQUIRED = [
     "contract_manifest",
     "cyclonedds",
@@ -206,15 +207,27 @@ def record(name: str, passed: bool, detail: str, **extra: Any) -> None:
 
 def run_command(name: str, command: list[str], *, environment: dict[str, str]) -> bool:
     log_path = logs_dir / f"{name}.log"
-    completed = subprocess.run(
-        command,
-        cwd=root,
-        env=environment,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=root,
+            env=environment,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+    except OSError as exc:
+        log_path.write_text(f"[FAIL] command could not start: {exc}\n", encoding="utf-8")
+        record(
+            name,
+            False,
+            f"command could not start: {exc}",
+            command=command,
+            returncode=None,
+            log=str(log_path),
+        )
+        return False
     log_path.write_text(completed.stdout, encoding="utf-8")
     record(
         name,
@@ -270,6 +283,11 @@ def finish() -> None:
         },
         "required_checks": [item["name"] for item in results],
         "required_results": results,
+        "blockers": [
+            {"name": item["name"], "detail": item["detail"]}
+            for item in results
+            if item["status"] != "PASS"
+        ],
         "evidence": evidence,
         "safety": {
             "activation_effect": "none",
@@ -281,6 +299,13 @@ def finish() -> None:
             "physical_or_presential_gates_required_for_this_scope": False,
             "physical_or_presential_gates_status": "DEFERRED_TO_SUPERVISED_LAB",
             "authorizes_robot_session": False,
+            "forbidden_operations": [
+                "physical_motion",
+                "ROS_or_SDK2_command_publication",
+                "network_configuration",
+                "robot_connectivity_probe",
+                "broad_process_termination",
+            ],
         },
         "run_directory": str(run_dir),
     }
@@ -369,10 +394,34 @@ safe_environment.update(
         "TFG_GO2_REAL_MOTION_ENABLE": "0",
         "TFG_GO2_REAL_NAV_ENABLE": "0",
         "TFG_GO2_REAL_ARM_ENABLE": "0",
+        "TFG_GO2_REAL_FULL_ENABLE": "0",
+        "TFG_GO2_ALLOW_SUPERVISED_PUBLISH": "0",
+        "TFG_GO2_BRIDGE_ARMED": "0",
+        "TFG_GO2_BRIDGE_BACKEND": "dry_run",
+        "TFG_GO2_ROBOT_IP": "",
         "TFG_GO2_COMMAND_TRANSPORT": "audit_log",
         "VOICE_GATEWAY_USE_ROS_ORCHESTRATOR": "0",
     }
 )
+simulation_contract_environment = safe_environment.copy()
+simulation_contract_environment["TFG_TARGET_MODE"] = "SIMULATION"
+
+semantic_interpreter_ok = run_command(
+    "semantic_guarded_activation",
+    [str(root / "scripts/smoke_semantic_interpreter_contract.sh")],
+    environment=safe_environment,
+)
+semantic_schema_ok = run_command(
+    "semantic_hardware_safe_schema",
+    [str(root / "scripts/smoke_hri_semantic_schema.sh")],
+    environment=safe_environment,
+)
+evidence["semantic_guarded_activation"] = {
+    "interpreter_contract": "PASS" if semantic_interpreter_ok else "FAIL",
+    "hardware_safe_schema": "PASS" if semantic_schema_ok else "FAIL",
+    "activation_effect": "none",
+    "physical_motion_allowed": False,
+}
 
 rehearsal_path = root / "var/go2_lab_safe/rehearsal_summary.json"
 rehearsal_started = now()
@@ -494,6 +543,90 @@ if static:
         "ros_graph_readonly": static_results.get("ros_graph_readonly"),
         "physical_connectivity_gate": "DEFERRED_TO_SUPERVISED_LAB",
     }
+
+perception_audit_path = run_dir / "perception_inventory_audit.json"
+perception_audit_started = now()
+perception_audit_command_ok = run_command(
+    "perception_inventory_audit",
+    [
+        str(root / "scripts/audit_perception_inventory_contract.sh"),
+        "--generate-lab-discovery",
+        "--seed",
+        "42",
+        "--min-objects",
+        "8",
+        "--max-objects",
+        "8",
+        "--mode",
+        "hardware",
+        "--output-json",
+        str(perception_audit_path),
+    ],
+    environment=safe_environment,
+)
+perception_audit, perception_audit_error = load_json(perception_audit_path)
+perception_audit_recent = bool(
+    perception_audit_path.is_file()
+    and perception_audit_path.stat().st_mtime >= perception_audit_started.timestamp() - 1
+)
+perception_audit_ok = bool(
+    perception_audit_command_ok
+    and perception_audit
+    and perception_audit_recent
+    and perception_audit.get("schema") == PERCEPTION_AUDIT_SCHEMA
+    and perception_audit.get("ok") is True
+    and perception_audit.get("mode") == "hardware"
+    and perception_audit.get("requirements", {}).get("require_localized") is True
+    and perception_audit.get("requirements", {}).get("require_scan_ready") is True
+    and perception_audit.get("scan_gate", {}).get("ready") is True
+    and perception_audit.get("issues") == []
+)
+record(
+    "perception_inventory_audit_evidence",
+    perception_audit_ok,
+    "generated hardware-shaped inventory is localized and opens scan-first"
+    if perception_audit_ok
+    else perception_audit_error or "perception inventory audit evidence is invalid",
+    path=str(perception_audit_path),
+    sha256=sha256(perception_audit_path),
+)
+if perception_audit:
+    evidence["perception_inventory_audit"] = {
+        "path": str(perception_audit_path),
+        "sha256": sha256(perception_audit_path),
+        "schema": perception_audit.get("schema"),
+        "mode": perception_audit.get("mode"),
+        "scan_ready": perception_audit.get("scan_gate", {}).get("ready"),
+        "activation_effect": "none",
+    }
+
+perception_smoke_ok = run_command(
+    "perception_inventory_contract",
+    [str(root / "scripts/smoke_perception_inventory.sh")],
+    environment=simulation_contract_environment,
+)
+scan_first_ok = run_command(
+    "scan_first_contract",
+    [str(root / "scripts/smoke_scan_first_contract.sh")],
+    environment=simulation_contract_environment,
+)
+evidence["perception_scan_first_contracts"] = {
+    "perception_inventory": "PASS" if perception_smoke_ok else "FAIL",
+    "scan_first": "PASS" if scan_first_ok else "FAIL",
+    "activation_effect": "none",
+    "physical_motion_allowed": False,
+}
+
+desktop_launcher_ok = run_command(
+    "desktop_launcher_readiness",
+    [str(root / "scripts/smoke_v2_desktop_launchers.sh"), "--installed"],
+    environment=safe_environment,
+)
+evidence["desktop_launcher_readiness"] = {
+    "installed_contract": "PASS" if desktop_launcher_ok else "FAIL",
+    "activation_effect": "none",
+    "physical_motion_allowed": False,
+}
 
 final_pack_path = run_dir / "final_delivery_pack.json"
 final_pack_started = now()
