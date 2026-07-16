@@ -98,3 +98,19 @@ allowlist. La aprobacion presencial del command-set/firmware sigue pendiente;
 [estado pre-laboratorio](../status/11_pre_laboratory_state_2026-07-14.md).
 
 Todas estas interfaces tienen su equivalente verificable: tests Python (`tests/test_voice_gateway_api.py`, `test_hri_command_ledger.py`, `test_hri_action_state.py`, `test_nav2_safety_config.py`) y smokes en vivo (`smoke_hri_action_lifecycle.sh`, `smoke_nav2_safety_layers.sh`).
+
+## Extension Go2 `action_state`
+
+El adaptador de solo lectura `go2_bridge.action_state_adapter` publica `tfg.hri.action_state.v1`. Un envelope Go2 firmado y validado abre `accepted` con `command_id`, binding e `completion_pending=true`; no comunica completion. Un terminal `completed`, `failed` o `canceled` exige firma del bridge, identidad API/stop, binding y correlacion exactos. `completed` requiere ademas evidencia de completion fisico segun el contrato. Sin esos datos no se publica un terminal confiable. Esto documenta una regla de aceptacion, no una validacion fisica realizada.
+
+## Extension scan-360 e inventario
+
+En hardware, `POST /api/perception/scan-review` enlaza la aceptacion del operador con evidencia servidor de un scan terminal correlacionado: segmentos planificados/completados, yaw observado dentro de tolerancia e inventario publicado despues del scan. La revision queda ligada a `inventory.updated_at` e `inventory_evidence_id`, que cubre el contenido material de las detecciones. Si cambia el inventario o su evidencia, se reinicia el gateway o falla la salud, se invalida la revision y `must_rescan` vuelve a ser verdadero. En `lab_discovery` se usa evidencia controlada por semilla; no es medicion fisica.
+
+## Extension semantica local-first
+
+`GET /api/semantic-interpreter-candidate-schema`, `POST /api/semantic-interpret` y `POST /api/dialogue-turn` exponen un candidato no actuante. El parser de reglas es determinista; un backend local loopback puede proponerse antes de la recuperacion cloud. Gemini es opcional, limitado por timeout e intervalo, con fallback `rules_fallback`. El schema mantiene `may_publish_ros=false`, `may_call_task_manager=false`, validacion de grafo y paso por `SafetySupervisor` para toda salida.
+
+## Frontera de ejecucion
+
+`SIMULATION` y `lab_discovery` cubren simulacion, contratos HRI y datos de inventario controlados. Los perfiles `HARDWARE_*` permanecen gated: no prueban movimiento, scan, calibracion ni completion fisicos. El primer laboratorio requiere supervision presencial, parada, readiness de sensores/TF, scan medido aceptado, inventario localizado fresco y adaptador validado antes de cualquier movimiento. Esta documentacion no afirma validacion fisica.
