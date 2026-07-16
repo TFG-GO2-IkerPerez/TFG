@@ -17,7 +17,7 @@ import pytest
 import yaml
 
 from intent_parser import CommandAction, CommandTarget, HighLevelCommand
-from task_manager.runtime import UnitreeRealRuntime
+from task_manager.runtime import PERCEPTION_INVENTORY_TOPIC, UnitreeRealRuntime
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST_PATH = REPO_ROOT / "config/go2/action_allowlist.yaml"
@@ -280,7 +280,8 @@ def test_environment_scan_builds_bounded_360_move_envelope(
     assert result["parameters"]["stop_after"] is True
     assert result["parameters"]["stop_after_each_segment"] is True
     assert result["parameters"]["perception_expected"] is True
-    assert result["parameters"]["inventory_topic"] == "/tfg/perception/inventory"
+    assert result["parameters"]["inventory_topic"] == PERCEPTION_INVENTORY_TOPIC
+    assert PERCEPTION_INVENTORY_TOPIC == "/tfg/perception/detections"
     # micro_lab tiene 15 grados por tramo: un giro completo requiere 24 segmentos.
     assert result["parameters"]["segment_count"] == 24
     assert result["vendor_routing"]["api_name"] == "Move"

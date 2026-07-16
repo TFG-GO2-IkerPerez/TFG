@@ -34,6 +34,7 @@ HARDWARE_PROFILE_MODES = {
 }
 GO2_BRIDGE_TOPIC = "/tfg/go2/high_level_command"
 GO2_BRIDGE_MSG_TYPE = "std_msgs/msg/String"
+PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
 ROS_CLI_ENV_KEYS = frozenset(
     {
         "AMENT_PREFIX_PATH",
@@ -702,7 +703,7 @@ class UnitreeRealRuntime:
                 "stop_after": True,
                 "stop_after_each_segment": True,
                 "perception_expected": True,
-                "inventory_topic": "/tfg/perception/inventory",
+                "inventory_topic": PERCEPTION_INVENTORY_TOPIC,
                 "requested": requested,
                 "profile": profile_key,
             },
