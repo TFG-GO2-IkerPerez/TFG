@@ -275,7 +275,7 @@
             "command": null,
             "semantic_interpreter.candidate.intent": "report_inventory",
             "semantic_interpreter.candidate.requested_action": "report",
-            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, estado"
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "dime el inventario"
           }
         },
         {
@@ -288,7 +288,7 @@
             "command": null,
             "semantic_interpreter.candidate.intent": "report_inventory",
             "semantic_interpreter.candidate.requested_action": "report",
-            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, estado"
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "dime el inventario"
           }
         }
       ]

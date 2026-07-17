@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from audit_perception_inventory_contract import (
@@ -65,6 +66,21 @@ def test_lab_discovery_generated_inventory_passes_hardware_localized_gate(
     assert report["scan_gate"]["inputs"]["require_localized"] is True
     assert report["scan_gate"]["inputs"]["localized_count"] > 0
     assert report["scan_gate"]["inputs"]["validated_count"] > 0
+
+
+def test_generated_inventory_restores_discovery_environment(monkeypatch) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "7")
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "3")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "4")
+
+    inventory = generate_lab_discovery_inventory(
+        scenario="lab_discovery", seed=42, min_objects=8, max_objects=8
+    )
+
+    assert len(inventory["detections"]) == 8
+    assert os.environ["TFG_DISCOVERY_SEED"] == "7"
+    assert os.environ["TFG_DISCOVERY_MIN_OBJECTS"] == "3"
+    assert os.environ["TFG_DISCOVERY_MAX_OBJECTS"] == "4"
 
 
 def test_hardware_audit_rejects_2d_only_inventory() -> None:

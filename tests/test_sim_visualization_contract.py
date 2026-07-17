@@ -182,7 +182,9 @@ def test_hri_launch_propagates_selected_visual_scenario() -> None:
     assert '"scenario": scenario' in content
 
 
-def test_scenario_visual_catalog_filters_visible_entities() -> None:
+def test_scenario_visual_catalog_filters_visible_entities(monkeypatch) -> None:
+    monkeypatch.delenv("TFG_DISCOVERY_MIN_OBJECTS", raising=False)
+    monkeypatch.delenv("TFG_DISCOVERY_MAX_OBJECTS", raising=False)
     assert set(SCENARIOS) == {
         "lab_basic",
         "lab_semantic",
@@ -264,6 +266,8 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
 
 def test_lab_discovery_objects_are_seeded_and_inside_geofence(monkeypatch) -> None:
     monkeypatch.setenv("TFG_DISCOVERY_SEED", "77")
+    monkeypatch.delenv("TFG_DISCOVERY_MIN_OBJECTS", raising=False)
+    monkeypatch.delenv("TFG_DISCOVERY_MAX_OBJECTS", raising=False)
     _, _, first, _ = scenario_visual_catalog("lab_discovery")
     _, _, second, _ = scenario_visual_catalog("lab_discovery")
 

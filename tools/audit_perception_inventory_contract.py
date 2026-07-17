@@ -116,14 +116,24 @@ def generate_lab_discovery_inventory(
     min_objects: int | None,
     max_objects: int | None,
 ) -> dict[str, Any]:
-    if seed is not None:
-        os.environ["TFG_DISCOVERY_SEED"] = str(seed)
-    if min_objects is not None:
-        os.environ["TFG_DISCOVERY_MIN_OBJECTS"] = str(min_objects)
-    if max_objects is not None:
-        os.environ["TFG_DISCOVERY_MAX_OBJECTS"] = str(max_objects)
-    module = _load_discovery_module()
-    return dict(module.discovery_inventory_for_scenario(scenario))
+    overrides = {
+        "TFG_DISCOVERY_SEED": seed,
+        "TFG_DISCOVERY_MIN_OBJECTS": min_objects,
+        "TFG_DISCOVERY_MAX_OBJECTS": max_objects,
+    }
+    previous = {name: os.environ.get(name) for name in overrides}
+    try:
+        for name, value in overrides.items():
+            if value is not None:
+                os.environ[name] = str(value)
+        module = _load_discovery_module()
+        return dict(module.discovery_inventory_for_scenario(scenario))
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def load_inventory(path: Path) -> dict[str, Any]:

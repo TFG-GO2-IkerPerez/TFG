@@ -1113,10 +1113,10 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
         "color": (0.20, 0.48, 0.58),
     },
     {
-        "label": "Mesa auxiliar suroeste",
+        "label": "Mesa auxiliar noroeste",
         "short_label": "OF-MESA3",
-        "x_m": -2.55,
-        "y_m": -2.48,
+        "x_m": -0.75,
+        "y_m": 3.10,
         "sx": 0.88,
         "sy": 0.48,
         "height_m": 0.72,

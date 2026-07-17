@@ -1491,7 +1491,7 @@ def test_dialogue_turn_inventory_colloquial_semantic_attachment_is_read_only(
     assert candidate["object"] is None
     assert candidate["constraints"]["read_only"] is True
     assert candidate["constraints"]["needs_motion"] is False
-    assert candidate["reparse_hint"]["canonical_text"] == "robot, estado"
+    assert candidate["reparse_hint"]["canonical_text"] == "dime el inventario"
     assert "alrededor" not in str(candidate["reparse_hint"]["canonical_text"])
     assert attached["execution_boundary"]["executed"] is False
     assert attached["execution_boundary"]["may_publish_ros"] is False
@@ -1951,7 +1951,7 @@ def test_semantic_interpret_inventory_questions_are_read_only_reports(
         assert candidate["constraints"]["read_only"] is True
         assert candidate["constraints"]["needs_motion"] is False
         assert candidate["constraints"]["needs_contact"] is False
-        assert candidate["reparse_hint"]["canonical_text"] == "robot, estado"
+        assert candidate["reparse_hint"]["canonical_text"] == "dime el inventario"
         assert candidate["safety"]["may_publish_ros"] is False
 
 
