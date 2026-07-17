@@ -264,13 +264,16 @@ timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_dir="$repo_root/var/voice_nav2_demo/$timestamp"
 latest_dir="$repo_root/var/voice_nav2_demo/latest"
 model_cache_dir="$repo_root/var/cache/huggingface"
+snapshot_dir="$repo_root/var/sim_snapshots"
 mkdir -p \
   "$log_dir" \
   "$repo_root/var/voice_nav2_demo" \
   "$repo_root/var/tts" \
   "$repo_root/.deps/asr" \
   "$repo_root/.deps/piper" \
+  "$snapshot_dir" \
   "$model_cache_dir"
+export TFG_SIM_SNAPSHOT_DIR="$snapshot_dir"
 rm -rf "$latest_dir"
 ln -s "$(basename "$log_dir")" "$latest_dir"
 pid_file="$log_dir/pids.env"
@@ -350,6 +353,7 @@ runtime_env="$log_dir/runtime.env"
   printf 'export TFG_SIM_ROS_DOMAIN_ID=%q\n' "$ROS_DOMAIN_ID"
   printf 'export TFG_SIM_CYCLONEDDS_URI=%q\n' "${CYCLONEDDS_URI:-}"
   printf 'export TFG_SIM_RUNTIME_LOG_DIR=%q\n' "$log_dir"
+  printf 'export TFG_SIM_SNAPSHOT_DIR=%q\n' "$TFG_SIM_SNAPSHOT_DIR"
 } >"$runtime_env"
 
 record_pid() {

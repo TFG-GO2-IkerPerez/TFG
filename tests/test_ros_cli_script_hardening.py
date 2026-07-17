@@ -178,6 +178,25 @@ def test_simulation_clients_reuse_the_active_runtime_dds_contract() -> None:
         assert "source_active_simulation_env.sh" in _read(script), script
 
 
+def test_simulation_launcher_uses_a_writable_host_snapshot_directory() -> None:
+    launcher = _read("scripts/run_voice_nav2_demo.sh")
+    launch_position = launcher.index("voice_nav2_sim_demo.launch.py")
+
+    assignment = 'snapshot_dir="$repo_root/var/sim_snapshots"'
+    assert assignment in launcher
+    assignment_position = launcher.index(assignment)
+    mkdir_position = launcher.index('"$snapshot_dir"', assignment_position)
+    export_position = launcher.index(
+        'export TFG_SIM_SNAPSHOT_DIR="$snapshot_dir"', mkdir_position
+    )
+    runtime_env_position = launcher.index(
+        "printf 'export TFG_SIM_SNAPSHOT_DIR=%q\\n'", export_position
+    )
+
+    assert assignment_position < mkdir_position < export_position
+    assert export_position < runtime_env_position < launch_position
+
+
 def test_voice_nav2_precreates_host_bind_mounts() -> None:
     content = _read("scripts/run_voice_nav2_demo.sh")
     compose_position = content.index("docker compose")
