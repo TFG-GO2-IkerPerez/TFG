@@ -199,11 +199,9 @@ Despues, en el portatil nuevo:
 bash "base fria/01-instalar-stack-tfg.sh"
 ```
 
-Si se quiere fijar rama distinta de `main`:
-
-```bash
-TFG_BRANCH=feature/environment-discovery-hri bash "base fria/01-instalar-stack-tfg.sh"
-```
+El bootstrap usa `main` como fuente canonica. `TFG_BRANCH` queda reservado para
+una rama temporal revisada de forma explicita; no se necesita en una migracion
+normal.
 
 ## Bootstrap caliente tras clonar
 
