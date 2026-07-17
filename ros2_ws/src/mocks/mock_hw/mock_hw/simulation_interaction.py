@@ -98,10 +98,11 @@ def select_object_approach_goal(
     *,
     fallback_goal: dict[str, float] | None,
     obstacle_footprints: tuple[tuple[float, float, float], ...] = (),
+    escape_goal: tuple[float, float] | None = None,
     stand_off_m: float = OBJECT_NAV_STAND_OFF_M,
     min_neighbor_clearance_m: float = OBJECT_NAV_MIN_NEIGHBOR_CLEARANCE_M,
 ) -> dict[str, float]:
-    """Prefer the current-side goal unless a known neighbour traps the base."""
+    """Prefer the current-side goal unless a neighbour traps it or its exit."""
 
     fallback_yaw_deg = (
         float(fallback_goal.get("yaw_deg", 0.0))
@@ -118,13 +119,46 @@ def select_object_approach_goal(
         return dynamic_goal
 
     def clearance(goal: dict[str, float]) -> float:
-        return min(
+        goal_x = float(goal["x_m"])
+        goal_y = float(goal["y_m"])
+        point_clearance = min(
             math.hypot(
-                float(goal["x_m"]) - obstacle_x,
-                float(goal["y_m"]) - obstacle_y,
+                goal_x - obstacle_x,
+                goal_y - obstacle_y,
             )
             - obstacle_radius
             for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
+        )
+        if escape_goal is None:
+            return point_clearance
+
+        escape_x, escape_y = (float(value) for value in escape_goal)
+        segment_dx = escape_x - goal_x
+        segment_dy = escape_y - goal_y
+        segment_length_sq = segment_dx * segment_dx + segment_dy * segment_dy
+
+        def corridor_clearance(
+            obstacle_x: float, obstacle_y: float, obstacle_radius: float
+        ) -> float:
+            if segment_length_sq <= 1e-9:
+                distance = math.hypot(goal_x - obstacle_x, goal_y - obstacle_y)
+            else:
+                projection = (
+                    (obstacle_x - goal_x) * segment_dx
+                    + (obstacle_y - goal_y) * segment_dy
+                ) / segment_length_sq
+                projection = min(1.0, max(0.0, projection))
+                nearest_x = goal_x + projection * segment_dx
+                nearest_y = goal_y + projection * segment_dy
+                distance = math.hypot(nearest_x - obstacle_x, nearest_y - obstacle_y)
+            return distance - obstacle_radius
+
+        return min(
+            point_clearance,
+            *(
+                corridor_clearance(obstacle_x, obstacle_y, obstacle_radius)
+                for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
+            ),
         )
 
     fallback = {

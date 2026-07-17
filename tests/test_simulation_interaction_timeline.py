@@ -134,6 +134,24 @@ def test_object_approach_keeps_current_side_when_neighbour_clearance_is_safe() -
     assert goal == pytest.approx({"x_m": -2.039, "y_m": 1.93, "yaw_deg": 90.9})
 
 
+def test_object_approach_keeps_a_clear_return_corridor_to_safe_zone() -> None:
+    ball = INTERACTABLE_OBJECTS["ball_orange"]
+    bottle = INTERACTABLE_OBJECTS["bottle_green"]
+    bottle_radius = max(float(value) for value in bottle["collision"][:2]) / 2.0
+
+    goal = select_object_approach_goal(
+        (-2.0, -0.5),
+        (float(ball["x_m"]), float(ball["y_m"])),
+        fallback_goal=ball["approach_goal"],
+        obstacle_footprints=(
+            (float(bottle["x_m"]), float(bottle["y_m"]), bottle_radius),
+        ),
+        escape_goal=(-2.0, -0.5),
+    )
+
+    assert goal == pytest.approx(ball["approach_goal"])
+
+
 def test_contact_approach_aligns_before_advancing() -> None:
     command = simulation_contact_approach(
         robot_pose=(0.0, 0.0),

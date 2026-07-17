@@ -1835,6 +1835,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 fallback if isinstance(fallback, dict) and not object_moved else None
             ),
             obstacle_footprints=tuple(obstacle_footprints),
+            escape_goal=(
+                float(SAFE_ZONE_FALLBACKS[0]["x_m"]),
+                float(SAFE_ZONE_FALLBACKS[0]["y_m"]),
+            ),
         )
         if not point_inside_geofence(float(goal["x_m"]), float(goal["y_m"])):
             if not isinstance(fallback, dict):
@@ -3118,6 +3122,21 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         except Exception as exc:  # noqa: BLE001 - DDS/action cancellation can fail.
             self.get_logger().warn(f"No se pudo cancelar Nav2 tras timeout: {exc}")
         self.active_nav_goal = None
+        if self.recovery_active:
+            # Keep the recovery transaction alive. The next fallback remains
+            # deferred until Nav2 confirms cancellation (or its own timeout).
+            self.nav_cancel_pending = True
+            self.nav_cancel_deadline = now + self.nav_cancel_timeout_s
+            self._publish_zero_twist()
+            self.status["mode"] = "recovery_retry"
+            self.status["last_message"] = (
+                "Ese acceso no ha progresado; pruebo el siguiente punto seguro."
+            )
+            self._advance_recovery(0)
+            if not self.recovery_active:
+                self.nav_cancel_pending = False
+                self.nav_cancel_deadline = 0.0
+            return
         self.nav_cancel_pending = False
         self._clear_recovery()
         self.nav_queue.clear()
