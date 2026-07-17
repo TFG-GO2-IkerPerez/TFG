@@ -24,6 +24,7 @@ from mock_hw.turtlebot_sim_adapter import (
     ORBITAL_IMAGE_HEALTH_TTL_S,
     RVIZ_LABEL_STYLES,
     _compact_label,
+    resolve_sim_snapshot_root,
     simulation_perception_health_payload,
 )
 from mock_hw.turtlebot_sim_adapter import _goal_float
@@ -61,6 +62,30 @@ def test_orbital_simulation_health_requires_a_recent_frame_without_rotation() ->
     assert stale["state"] == "unavailable"
     assert stale["motion_target_ready"] is False
     assert stale["reasons"]
+
+
+def test_sim_snapshot_root_prefers_explicit_then_repo_then_user_state(
+    tmp_path: Path,
+) -> None:
+    explicit = tmp_path / "captures"
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+
+    assert (
+        resolve_sim_snapshot_root(
+            {"TFG_SIM_SNAPSHOT_DIR": str(explicit), "TFG_REPO_ROOT": str(repo)},
+            home=home,
+        )
+        == explicit.resolve()
+    )
+    assert (
+        resolve_sim_snapshot_root({"TFG_REPO_ROOT": str(repo)}, home=home)
+        == (repo / "var" / "sim_snapshots").resolve()
+    )
+    assert (
+        resolve_sim_snapshot_root({}, home=home)
+        == (home / ".local" / "state" / "tfg" / "sim_snapshots").resolve()
+    )
 
 
 def test_semantic_lab_visual_staging_is_render_only_and_camera_framed() -> None:
@@ -817,7 +842,7 @@ def test_snapshot_action_persists_a_real_simulation_frame() -> None:
     assert "from nav_msgs.msg import Odometry, Path as NavPath" in ADAPTER_SOURCE
     assert "self.trail = NavPath()" in ADAPTER_SOURCE
     assert "self.create_publisher(NavPath" in ADAPTER_SOURCE
-    assert "self.snapshot_root = Path(" in ADAPTER_SOURCE
+    assert "self.snapshot_root = resolve_sim_snapshot_root()" in ADAPTER_SOURCE
     assert '"/tfg/sim/orbital/image_raw"' in ADAPTER_SOURCE
     assert "self.latest_orbital_image" in ADAPTER_SOURCE
     assert '"/tfg/sim_demo/snapshot_event"' in ADAPTER_SOURCE

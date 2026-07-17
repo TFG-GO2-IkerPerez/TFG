@@ -5,6 +5,7 @@ import math
 import os
 import re
 import time
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -69,6 +70,25 @@ from .simulation_interaction import (
 
 
 ORBITAL_IMAGE_HEALTH_TTL_S = 2.5
+
+
+def resolve_sim_snapshot_root(
+    environ: Mapping[str, str] | None = None,
+    *,
+    home: Path | None = None,
+) -> Path:
+    """Resolve a writable host path without assuming the Docker /workspace mount."""
+
+    values = os.environ if environ is None else environ
+    configured = str(values.get("TFG_SIM_SNAPSHOT_DIR") or "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    repo_root = str(values.get("TFG_REPO_ROOT") or "").strip()
+    if repo_root:
+        return (Path(repo_root).expanduser() / "var" / "sim_snapshots").resolve()
+    return (
+        (home or Path.home()) / ".local" / "state" / "tfg" / "sim_snapshots"
+    ).resolve()
 
 
 def simulation_perception_health_payload(
@@ -580,9 +600,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.last_snapshot_camera: str | None = None
         self.latest_orbital_image: Image | None = None
         self.latest_orbital_image_received_at = 0.0
-        self.snapshot_root = Path(
-            os.getenv("TFG_SIM_SNAPSHOT_DIR", "/workspace/var/sim_snapshots")
-        )
+        self.snapshot_root = resolve_sim_snapshot_root()
         self.frame_sequence = 0
         self.action_sequence = 0
         self.active_action_id = "none"
