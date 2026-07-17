@@ -403,9 +403,19 @@ def test_simulation_ready_message_is_contextual_for_semantic_map() -> None:
 
     assert "function simulationReadyMessage" in control_js
     assert "lab_semantic" in control_js
-    assert "ruta guiada de objetos" in control_js
-    assert "demo guiada de capacidades" in control_js
-    assert "botella, pelota, caja y boton" in control_js
+    assert "Todo esta preparado" in control_js
+    assert "recorrer las zonas" in control_js
+    assert "la botella, la pelota, la caja y el boton" in control_js
+    assert "lab_office" in control_js
+    assert "Todo esta preparado en la oficina" in control_js
+    assert "function simulationHriReady" in control_js
+    assert "health.asr?.available === true" in control_js
+    assert "health.semantic_interpreter?.offline_usable === true" in control_js
+    assert "state?.semantic_interpreter?.available === true" in control_js
+    assert '["rules", "rules_fallback", "local_model", "cloud_gemini"]' in control_js
+    assert "const readyForHri = simulationHriReady(state);" in control_js
+    assert 'state.run_id || "runtime"' in control_js
+    assert "speak: state.gateway?.body?.tts?.available === true" in control_js
 
 
 def test_control_center_defaults_to_discovery_scenario() -> None:
@@ -429,6 +439,10 @@ def test_control_center_defaults_to_discovery_scenario() -> None:
         in control_js
     )
     assert "function syncScenarioSelectorFromConfig" in control_js
+    assert "function syncScenarioOptions" in control_js
+    assert "state.commands?.scenarios" in control_js
+    assert "[scenarioSelect, configDefaultScenario]" in control_js
+    assert "select.replaceChildren(fragment)" in control_js
     assert "scenarioSelectTouched = true;" in control_js
 
 
@@ -474,8 +488,12 @@ def test_runtime_suggested_next_actions_are_resolved_safely() -> None:
         in control_js
     )
     assert ".map((item) => formatNextActionForSpeech(item))" in control_js
-    assert "suggestion.phrase" in control_js
-    assert "`opcion ${suggestion.label}`" in control_js
+    assert "suggestion.spoken" in control_js
+    assert (
+        'return suggestion?.clickable ? String(suggestion.spoken || "").trim() : "";'
+        in control_js
+    )
+    assert "`opcion ${suggestion.label}`" not in control_js
     assert "HRI_SUGGESTION_PHRASES" not in control_js
 
 

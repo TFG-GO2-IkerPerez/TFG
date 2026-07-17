@@ -3307,8 +3307,91 @@ body::before {
   margin-top: 10px;
 }
 
-.simulation-setup {
+.simulation-launcher {
+  display: grid;
+  order: 1;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+
+.simulation-launcher-main {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.simulation-launcher-main label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.simulation-launcher-main select {
+  min-height: 38px;
+}
+
+.simulation-launcher-main .button {
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.simulation-options {
+  margin: 0;
+}
+
+.simulation-options .form-grid {
+  margin: 10px 12px 12px;
+}
+
+.simulation-activity-band {
+  display: grid;
   order: 2;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.simulation-activity-band article {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  padding: 10px 12px;
+}
+
+.simulation-activity-band article + article {
+  border-left: 1px solid var(--line);
+}
+
+.simulation-activity-band span {
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.simulation-activity-band strong,
+.simulation-activity-band small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.simulation-activity-band strong {
+  color: var(--text-strong);
+  font-size: 0.86rem;
+  line-height: 1.3;
+}
+
+.simulation-activity-band small {
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.3;
 }
 
 #simulation-view.is-visible {
@@ -3317,18 +3400,14 @@ body::before {
 }
 
 .hri-console {
-  order: 1;
+  order: 3;
 }
 
 .runtime-monitor,
 .mission-guide,
 .queue-panel,
 .visualizer-details {
-  order: 3;
-}
-
-.simulation-launch-actions {
-  margin: 0 12px 12px;
+  order: 4;
 }
 
 .advanced-details {
@@ -3627,6 +3706,18 @@ details > summary:focus-visible {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .simulation-activity-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .simulation-activity-band article:nth-child(3) {
+    border-left: 0;
+  }
+
+  .simulation-activity-band article:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
   .real-operational-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -3736,6 +3827,30 @@ details > summary:focus-visible {
 
   .view {
     padding: 8px;
+  }
+
+  .simulation-launcher-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .simulation-launcher-main .button {
+    width: 100%;
+  }
+
+  .simulation-activity-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .simulation-activity-band article {
+    padding: 9px 8px;
+  }
+
+  .simulation-activity-band article:nth-child(3) {
+    border-left: 0;
+  }
+
+  .simulation-activity-band article:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
   }
 
   .section-heading p,

@@ -11,6 +11,7 @@ open_browser="yes"
 gui="yes"
 rebuild_gateway="no"
 force_clean="no"
+stop_compose_project="no"
 scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
 port="8000"
 gateway_build_heartbeat="${TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS:-15}"
@@ -57,7 +58,7 @@ force_simulation_safety_env() {
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean] [--stop-compose-project]
 
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
@@ -97,6 +98,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --force-clean)
       force_clean="yes"
+      shift
+      ;;
+    --stop-compose-project)
+      stop_compose_project="yes"
       shift
       ;;
     -h|--help)
@@ -154,11 +159,11 @@ case "$backend" in
 esac
 
 case "$scenario" in
-  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_stress)
+  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress)
     ;;
   *)
     echo "Escenario no soportado: $scenario" >&2
-    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_discovery, lab_stress" >&2
+    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_discovery, lab_office, lab_stress" >&2
     exit 2
     ;;
 esac
@@ -401,10 +406,14 @@ start_background() {
 build_gateway_image() {
   local build_log="$log_dir/docker_build.log"
   local build_status
+  local -a build_args=(--release-only)
+  if [[ "$stop_compose_project" == "yes" ]]; then
+    build_args+=(--stop-compose-project)
+  fi
   : >"$build_log"
   setsid env TFG_SOURCE_FINGERPRINT="$gateway_source_fingerprint" \
     timeout --foreground -s TERM -k 15 "${gateway_build_timeout}s" \
-    bash "$repo_root/scripts/build_docker_stack.sh" --release-only >"$build_log" 2>&1 &
+    bash "$repo_root/scripts/build_docker_stack.sh" "${build_args[@]}" >"$build_log" 2>&1 &
   gateway_build_pid="$!"
   record_release_owned_pid GATEWAY_BUILD_PID "$gateway_build_pid" || true
   while kill -0 "$gateway_build_pid" >/dev/null 2>&1; do

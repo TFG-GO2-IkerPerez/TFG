@@ -328,9 +328,10 @@ def test_v2_desktop_installer_exposes_semantic_benchmark() -> None:
 def test_desktop_scenario_picker_defaults_to_discovery() -> None:
     content = _read("scripts/install_v2_visualizacion_desktop.sh")
 
-    assert "Seleccion [1-6, default 5]" in content
+    assert "Seleccion [1-7, default 5]" in content
     assert 'case "${choice:-5}"' in content
     assert "lab_discovery   - laboratorio abierto con objetos descubiertos" in content
+    assert "lab_office      - oficina realista con mobiliario y HRI" in content
 
 
 def test_v2_desktop_launcher_smoke_tracks_main_entries() -> None:
@@ -442,6 +443,15 @@ def test_simulation_force_clean_precedes_local_semantic_model_autostart() -> Non
     autostart = content.index('if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}"')
 
     assert force_clean < cleanup < autostart
+
+
+def test_simulation_launcher_can_stop_only_its_compose_project_before_rebuild() -> None:
+    content = _read("scripts/run_voice_nav2_demo.sh")
+
+    assert "--stop-compose-project)" in content
+    assert "local -a build_args=(--release-only)" in content
+    assert "build_args+=(--stop-compose-project)" in content
+    assert '"${build_args[@]}"' in content
 
 
 def test_runtime_launchers_apply_prepared_asr_env_after_user_env() -> None:

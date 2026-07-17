@@ -33,6 +33,7 @@ SIMULATION_SCENARIOS = {
     "lab_obstacles": "Obstaculos",
     "lab_interaction": "Interaccion",
     "lab_discovery": "Descubrimiento",
+    "lab_office": "Oficina",
     "lab_stress": "Stress",
 }
 DEFAULT_PRODUCT_SCENARIO = "lab_discovery"
@@ -847,6 +848,10 @@ class ControlCenterSupervisor:
             "--scenario",
             scenario,
             "--no-browser",
+            # "Levantar todo" owns the TFG simulation runtime. Stop only
+            # containers carrying this repository's Compose project label so a
+            # stale gateway cannot block a required image rebuild.
+            "--stop-compose-project",
         ]
         if not visualizers:
             command.append("--headless")

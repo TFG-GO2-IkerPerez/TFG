@@ -18,17 +18,21 @@ function occurrenceCount(source, text) {
 }
 
 test("the simulation flow presents voice, ROS action, and object state before diagnostics", () => {
+  const launcher = html.indexOf('class="simulation-launcher"');
+  const activityBand = html.indexOf('class="simulation-activity-band"');
   const hriConsole = html.indexOf('class="panel hri-console"');
   const runtimeMonitor = html.indexOf('class="panel runtime-monitor"');
   const voiceWorkspace = html.indexOf('class="voice-workspace"', hriConsole);
-  const actionState = html.indexOf('class="action-state-grid"', voiceWorkspace);
-  const objectGlance = html.indexOf('class="perception-glance"', actionState);
+  const objectGlance = html.indexOf('class="perception-glance"', voiceWorkspace);
   const hriDetails = html.indexOf('class="advanced-details hri-advanced-details"');
   const perceptionDetails = html.indexOf('class="advanced-details perception-details"');
 
-  assert.ok(hriConsole >= 0 && hriConsole < runtimeMonitor);
-  assert.ok(voiceWorkspace < actionState && actionState < objectGlance);
+  assert.ok(launcher >= 0 && launcher < activityBand);
+  assert.ok(activityBand < hriConsole && hriConsole < runtimeMonitor);
+  assert.ok(voiceWorkspace < objectGlance);
   assert.ok(objectGlance < hriDetails && objectGlance < perceptionDetails);
+  assert.match(html, /id="transcript-value"/);
+  assert.match(html, /id="intent-value"/);
   assert.match(html, /id="runtime-action-value"/);
   assert.match(html, /id="human-state-value"/);
   assert.match(html, /id="runtime-phase-value"/);
@@ -36,13 +40,15 @@ test("the simulation flow presents voice, ROS action, and object state before di
   assert.match(html, /id="perception-summary"/);
 });
 
-test("human state and a plain-language block reason stay in the primary HRI flow", () => {
+test("human state and a plain-language block reason stay visible before diagnostics", () => {
+  const activityStart = html.indexOf('class="simulation-activity-band"');
   const hriConsoleStart = html.indexOf('class="panel hri-console"');
   const hriDetailsStart = html.indexOf('class="advanced-details hri-advanced-details"', hriConsoleStart);
+  const activityBand = html.slice(activityStart, hriConsoleStart);
   const hriPrimary = html.slice(hriConsoleStart, hriDetailsStart);
 
-  assert.match(hriPrimary, /Estado humano/);
-  assert.match(hriPrimary, /id="human-state-value"/);
+  assert.match(activityBand, /Accion actual/);
+  assert.match(activityBand, /id="human-state-value"/);
   assert.match(hriPrimary, /id="hri-block-reason"/);
   assert.match(hriPrimary, /id="hri-block-reason-value"/);
   assert.doesNotMatch(html.slice(hriDetailsStart), /id="hri-block-reason-value"/);
@@ -63,15 +69,18 @@ test("structured command responses keep JSON behind an explicit disclosure", () 
   assert.match(js, /output\.textContent = formatJson\(value\)/);
 });
 
-test("simulation launch and configuration follow the primary HRI console", () => {
+test("simulation launch leads the primary workflow without hiding configuration", () => {
+  const launcher = html.indexOf('class="simulation-launcher"');
+  const activityBand = html.indexOf('class="simulation-activity-band"');
   const hriConsole = html.indexOf('class="panel hri-console"');
-  const setupDetails = html.indexOf('class="advanced-details simulation-setup"');
 
-  assert.ok(hriConsole > setupDetails);
-  assert.match(html, /<summary>Preparar y lanzar simulacion<\/summary>/);
+  assert.ok(launcher >= 0 && launcher < activityBand && activityBand < hriConsole);
+  assert.match(html, /id="scenario-select"/);
   assert.match(html, /id="start-simulation-button"/);
-  assert.match(css, /\.hri-console\s*\{\s*order:\s*1;/);
-  assert.match(css, /\.simulation-setup\s*\{\s*order:\s*2;/);
+  assert.match(html, /<summary>Opciones de lanzamiento<\/summary>/);
+  assert.match(css, /\.simulation-launcher\s*\{[\s\S]*order:\s*1;/);
+  assert.match(css, /\.simulation-activity-band\s*\{[\s\S]*order:\s*2;/);
+  assert.match(css, /\.hri-console\s*\{\s*order:\s*3;/);
   assert.match(css, /#simulation-view\.is-visible\s*\{[\s\S]*display:\s*flex/);
 });
 
@@ -90,7 +99,9 @@ test("technical action data is progressively disclosed without duplicating live 
 });
 
 test("the public console keeps controls primary and diagnostics on demand", () => {
+  const activityStart = html.indexOf('class="simulation-activity-band"');
   const hriConsoleStart = html.indexOf('class="panel hri-console"');
+  const activityBand = html.slice(activityStart, hriConsoleStart);
   const hriDetailsStart = html.indexOf('class="advanced-details hri-advanced-details"', hriConsoleStart);
   const hriPrimary = html.slice(hriConsoleStart, hriDetailsStart);
   const hriDetailsEnd = html.indexOf("</details>", hriDetailsStart);
@@ -102,8 +113,12 @@ test("the public console keeps controls primary and diagnostics on demand", () =
   assert.match(hriPrimary, /id="text-command-form"/);
   assert.match(hriPrimary, /id="perception-rescan-button"/);
   assert.match(hriPrimary, /Camara RGB-D orbital fija: fuente primaria del inventario\./);
+  assert.match(activityBand, /id="transcript-value"/);
+  assert.match(activityBand, /id="intent-value"/);
+  assert.match(activityBand, /id="runtime-action-value"/);
+  assert.match(activityBand, /id="runtime-phase-value"/);
   assert.doesNotMatch(hriPrimary, /id="transcript-value"/);
-  assert.match(hriDetails, /id="transcript-value"/);
+  assert.doesNotMatch(hriDetails, /id="transcript-value"/);
   assert.match(hriDetails, /id="candidate-value"/);
   assert.equal(opsDetailsStart >= 0, true);
   assert.doesNotMatch(opsDetailsOpening, /\bopen\b/);

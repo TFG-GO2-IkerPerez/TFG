@@ -294,6 +294,17 @@ SCENARIO_ENTITIES: dict[str, dict[str, list[str]]] = {
         "stations": ["safe_zone", "checkpoint_32", "yellow_target"],
         "objects": _ALL_OBJECTS,
     },
+    "lab_office": {
+        "stations": [
+            "safe_zone",
+            "inspection_station",
+            "pickup_station",
+            "charging_station",
+            "checkpoint_32",
+            "yellow_target",
+        ],
+        "objects": _ALL_OBJECTS,
+    },
     "lab_stress": {"stations": _ALL_STATIONS, "objects": _ALL_OBJECTS},
 }
 DEFAULT_SCENARIO = "lab_semantic"
@@ -315,7 +326,7 @@ def _scenario_entity_commands(scenario: str) -> set[str]:
         for command, _label, _kind, object_key in _OBJECT_INTERACTIONS:
             if object_key == key:
                 commands.add(command)
-    if scenario in {"lab_semantic", "lab_stress"}:
+    if scenario in {"lab_semantic", "lab_office", "lab_stress"}:
         commands.update(GUIDED_COMMANDS)
     return commands
 

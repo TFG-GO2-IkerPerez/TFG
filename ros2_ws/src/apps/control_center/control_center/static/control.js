@@ -521,14 +521,33 @@ function runtimeSummaryLabel(state) {
 function simulationReadyMessage(scenario) {
   const key = String(scenario || "");
   const messages = {
-    lab_semantic: "Sistema preparado en laboratorio semantico. Tengo el mapa abierto para voz, Nav2 y objetos: puedo iniciar la ruta guiada de objetos, hacer la demo guiada de capacidades, ir a una zona o interactuar con botella, pelota, caja y boton. ¿Que te apetece hacer?",
-    lab_basic: "Sistema preparado en laboratorio basico. Puedo hacer una prueba corta de voz, moverme a inspeccion, volver a zona segura o informar de mi estado. ¿Empezamos con una orden sencilla?",
-    lab_interaction: "Sistema preparado en laboratorio de interaccion. Puedo fotografiar, acercarme a objetos y explicar que acciones son seguras para cada uno. ¿Quieres probar pelota, botella, caja o boton?",
-    lab_discovery: "Sistema preparado en laboratorio abierto de descubrimiento. La camara externa mantiene el inventario de objetos; despues te propondre acercarme, fotografiar, empujar la pelota, sujetar la botella o pulsar el boton segun lo descubierto. ¿Quieres revisar el inventario?",
-    lab_obstacles: "Sistema preparado en laboratorio de obstaculos. Este mapa es para ver Nav2, recuperacion y parada ante pasillos estrechos. ¿Quieres lanzar una prueba de navegacion o revisar seguridad?",
-    lab_stress: "Sistema preparado en laboratorio de stress. Este modo sirve para validar fallos limpios, geofence y recuperacion. ¿Quieres ejecutar un smoke o una orden controlada?",
+    lab_semantic: "Todo esta preparado. En este laboratorio puedo recorrer las zonas, hacer fotos e interactuar con la botella, la pelota, la caja y el boton. ¿Que te apetece hacer primero?",
+    lab_basic: "Todo esta preparado. Podemos empezar con algo sencillo: pedirme una foto, ir a inspeccion o volver a la zona de inicio. ¿Que quieres probar?",
+    lab_interaction: "Todo esta preparado. Puedo acercarme a los objetos, fotografiarlos y mostrar sus interacciones. ¿Empezamos por la pelota, la botella, la caja o el boton?",
+    lab_discovery: "Todo esta preparado. Ya puedo observar el entorno con la camara externa y contarte que objetos hay antes de acercarme a ellos. ¿Quieres que revise el inventario?",
+    lab_office: "Todo esta preparado en la oficina. Puedo moverme entre el mobiliario, visitar las zonas y trabajar con los objetos del entorno. ¿Que quieres que haga?",
+    lab_obstacles: "Todo esta preparado. Este escenario tiene pasillos y obstaculos para demostrar como busco una ruta y me detengo si no hay paso. ¿A donde quieres que vaya?",
+    lab_stress: "Todo esta preparado para una prueba exigente. Puedo intentar una ruta dificil, volver a la zona segura o contarte mi estado. ¿Que quieres comprobar?",
   };
-  return messages[key] || `Sistema preparado en ${formatToken(key || "escenario actual")}. Puedes pedirme una tarea, consultar mis capacidades o iniciar una ruta guiada. ¿Que quieres hacer?`;
+  return messages[key] || `Todo esta preparado en ${formatToken(key || "el escenario actual")}. Puedes pedirme una tarea, preguntarme que veo o consultar que puedo hacer. ¿Que quieres probar?`;
+}
+
+function simulationHriReady(state) {
+  const gateway = state?.gateway;
+  const health = gateway?.body || {};
+  const semanticBackend = String(state?.semantic_interpreter?.active_backend || "");
+  return (
+    state?.status === "ready"
+    && state?.operation === "running"
+    && state?.mode === "SIMULATION"
+    && gateway?.available === true
+    && health.status === "ok"
+    && health.asr?.available === true
+    && health.semantic_interpreter?.ready === true
+    && health.semantic_interpreter?.offline_usable === true
+    && state?.semantic_interpreter?.available === true
+    && ["rules", "rules_fallback", "local_model", "cloud_gemini"].includes(semanticBackend)
+  );
 }
 
 function runtimeStateUpdatedMs(state) {
@@ -916,26 +935,35 @@ function formatNextActions(actions) {
   if (!Array.isArray(actions) || actions.length === 0) {
     return "-";
   }
-  const spoken = actions
+  const spoken = Array.from(new Set(actions
     .filter((item) => !isAdvancedRecoveryAction(item))
     .map((item) => formatNextActionForSpeech(item))
-    .filter(Boolean);
-  return spoken.length ? spoken.join(", ") : "-";
+    .filter(Boolean)))
+    .slice(0, 3);
+  if (!spoken.length) {
+    return "-";
+  }
+  if (spoken.length === 1) {
+    return spoken[0];
+  }
+  return `${spoken.slice(0, -1).join(", ")} o ${spoken.at(-1)}`;
 }
 
 function buildRuntimeSpokenResponse(state) {
   const message = String(state?.public_message || "").trim();
   const fallback = state?.phase === "completed"
-    ? "Accion completada."
+    ? "Ya he terminado. Estoy listo para otra tarea."
     : state?.phase === "blocked"
-      ? "Accion bloqueada por seguridad."
+      ? "No puedo completar esa tarea ahora. Puedo ayudarte con otra opcion."
       : state?.phase === "failed"
-        ? "La accion ha fallado de forma controlada."
+        ? "No he podido terminar la tarea. Estoy detenido y puedes pedirme el estado."
+        : state?.phase === "canceled"
+          ? "He cancelado la tarea. Estoy disponible para otra indicacion."
         : state?.phase === "emergency_stopped"
-          ? "Parada extrema aplicada."
-          : "Estado actualizado.";
+          ? "He aplicado la parada de emergencia. Revisa el entorno antes de continuar."
+          : "He actualizado mi estado.";
   const next = formatNextActions(state?.suggested_next_actions);
-  return next && next !== "-" ? `${message || fallback} Puedes ${next}.` : (message || fallback);
+  return next && next !== "-" ? `${message || fallback} Ahora puedes ${next}.` : (message || fallback);
 }
 
 const queueList = document.getElementById("queue-list");
@@ -945,66 +973,78 @@ let lastHriPreviewText = "";
 let lastHriPreviewAt = 0;
 
 const HRI_SUGGESTION_ACTIONS = {
-  ask_goal: { label: "Nueva tarea", phrase: "robot, ve a la zona de inspeccion" },
-  new_task: { label: "Nueva tarea", phrase: "robot, recomiendame una tarea" },
-  report_status: { label: "Estado", phrase: "robot, estado" },
-  stop: { label: "Parar", phrase: "robot para" },
+  ask_goal: { label: "Nueva tarea", phrase: "robot, ve a la zona de inspeccion", spoken: "darme otra tarea" },
+  new_task: { label: "Nueva tarea", phrase: "robot, recomiendame una tarea", spoken: "pedirme una propuesta" },
+  report_status: { label: "Estado", phrase: "robot, estado", spoken: "preguntarme por mi estado" },
+  stop: { label: "Parar", phrase: "robot para", spoken: "pedirme que pare" },
   emergency_abort_to_safe_zone: {
     label: "Abortar seguro",
     phrase: "robot, aborta emergencia a zona segura",
+    spoken: "pedirme que vuelva a la zona segura",
   },
-  cancel: { label: "Cancelar", phrase: "cancela" },
-  interrupt: { label: "Interrumpir", phrase: "robot para" },
-  take_snapshot: { label: "Foto", phrase: "robot, captura camara externa" },
-  go_to_safe_zone: { label: "Zona segura", phrase: "robot, ve a la zona segura" },
-  return_home: { label: "Volver", phrase: "robot, vuelve al origen" },
+  cancel: { label: "Cancelar", phrase: "cancela", spoken: "cancelar la tarea" },
+  interrupt: { label: "Interrumpir", phrase: "robot para", spoken: "pedirme que interrumpa la tarea" },
+  take_snapshot: { label: "Foto", phrase: "robot, captura camara externa", spoken: "pedirme una foto" },
+  go_to_safe_zone: { label: "Zona segura", phrase: "robot, ve a la zona segura", spoken: "pedirme que vuelva a la zona segura" },
+  return_home: { label: "Volver", phrase: "robot, vuelve al origen", spoken: "pedirme que vuelva a la zona segura" },
   retry_safe: {
     label: "Reintentar seguro",
     phrase: "robot, vuelve a la zona segura",
+    spoken: "pedirme que vuelva a la zona segura",
   },
   safe_alternatives: {
     label: "Alternativas seguras",
     phrase: "robot, que alternativas seguras tengo",
+    spoken: "preguntarme por otra opcion",
   },
-  arm_ready: { label: "Preparar brazo", phrase: "robot, sube el brazo" },
-  arm_stow: { label: "Recoger brazo", phrase: "robot, recoge el brazo" },
-  gripper_open: { label: "Abrir pinza", phrase: "robot, abre la pinza" },
-  gripper_close: { label: "Cerrar pinza", phrase: "robot, cierra la pinza" },
+  arm_ready: { label: "Preparar brazo", phrase: "robot, sube el brazo", spoken: "pedirme que prepare el brazo" },
+  arm_stow: { label: "Recoger brazo", phrase: "robot, recoge el brazo", spoken: "pedirme que recoja el brazo" },
+  gripper_open: { label: "Abrir pinza", phrase: "robot, abre la pinza", spoken: "pedirme que abra la pinza" },
+  gripper_close: { label: "Cerrar pinza", phrase: "robot, cierra la pinza", spoken: "pedirme que cierre la pinza" },
   go_to_charging_station: {
     label: "Estacion de carga",
     phrase: "robot, ve a la estacion de carga",
+    spoken: "enviarme a la estacion de carga",
   },
   inspect_hazard_zone: {
     label: "Inspeccion",
     phrase: "robot, ve a la zona de inspeccion",
+    spoken: "pedirme otra inspeccion",
   },
   patrol_hazardous_zones: {
     label: "Patrulla",
     phrase: "robot, patrulla las zonas peligrosas",
+    spoken: "pedirme una patrulla",
   },
   guided_demo_route: {
     label: "Ruta guiada",
     phrase: "inicia la ruta guiada de objetos",
+    spoken: "iniciar el recorrido guiado",
   },
   continue_guided_route: {
     label: "Siguiente objetivo",
     phrase: "siguiente objetivo",
+    spoken: "continuar con el siguiente objetivo",
   },
   push_object: {
     label: "Empujar suave",
     phrase: "robot, empuja la pelota naranja",
+    spoken: "pedirme otro empujon suave",
   },
   grasp_object: {
     label: "Sujetar objeto",
     phrase: "robot, coge la botella verde",
+    spoken: "pedirme que sujete otro objeto",
   },
   press_button: {
     label: "Pulsar boton",
     phrase: "robot, pulsa el boton rojo",
+    spoken: "pedirme que pulse el boton",
   },
   find_visual_target: {
     label: "Buscar objeto",
     phrase: "robot, acercate a la pelota naranja",
+    spoken: "pedirme que busque otro objeto",
   },
 };
 
@@ -1059,18 +1099,7 @@ function resolveRuntimeSuggestion(raw) {
 
 function formatNextActionForSpeech(raw) {
   const suggestion = resolveRuntimeSuggestion(raw);
-  if (!suggestion) {
-    return "";
-  }
-  if (suggestion.phrase) {
-    return suggestion.phrase;
-  }
-  if (suggestion.label) {
-    return suggestion.clickable
-      ? suggestion.label
-      : `opcion ${suggestion.label}`;
-  }
-  return formatToken(suggestion.id);
+  return suggestion?.clickable ? String(suggestion.spoken || "").trim() : "";
 }
 
 function cleanPerceptionLabel(value) {
@@ -3583,6 +3612,10 @@ function renderState(state) {
   renderRealOperationalTruth(state.real_operational_truth || null);
   refreshPerceptionEnvironment();
   refreshOperationalGuide();
+  syncScenarioOptions(
+    state.commands?.scenarios,
+    state.runtime_config?.default_scenario || "lab_discovery",
+  );
   syncScenarioSelectorFromConfig(state);
   hostOutput.textContent = formatJson(state.host || {});
   resourcesOutput.textContent = formatJson({
@@ -3603,16 +3636,13 @@ function renderState(state) {
   renderTests(state.commands);
   renderUiLocks(state);
   refreshHriQueue();
-  const readyForHri = (
-    state.status === "ready"
-    && state.operation === "running"
-    && state.gateway?.available
-    && state.mode === "SIMULATION"
-  );
-  const readyKey = `${state.mode}:${state.scenario || "default"}:${state.gateway?.pid || "gateway"}`;
+  const readyForHri = simulationHriReady(state);
+  const readyKey = `${state.mode}:${state.scenario || "default"}:${state.run_id || "runtime"}`;
   if (readyForHri && readyKey !== lastReadyAnnouncementKey) {
     lastReadyAnnouncementKey = readyKey;
-    setRobotResponse(simulationReadyMessage(state.scenario), { speak: true });
+    setRobotResponse(simulationReadyMessage(state.scenario), {
+      speak: state.gateway?.body?.tts?.available === true,
+    });
   } else if (!readyForHri && state.mode === "IDLE") {
     lastReadyAnnouncementKey = "";
   }
@@ -3668,6 +3698,37 @@ function setSelectValue(select, value) {
   if (select && value !== undefined && value !== null) {
     select.value = String(value);
   }
+}
+
+function syncScenarioOptions(scenarios, preferredScenario = "") {
+  if (!scenarios || typeof scenarios !== "object") {
+    return;
+  }
+  const entries = Object.entries(scenarios).filter(([id]) => String(id).trim());
+  if (!entries.length) {
+    return;
+  }
+  const known = new Set(entries.map(([id]) => String(id)));
+  [scenarioSelect, configDefaultScenario].forEach((select) => {
+    if (!select) {
+      return;
+    }
+    const current = String(select.value || "");
+    const fragment = document.createDocumentFragment();
+    entries.forEach(([id, label]) => {
+      const option = document.createElement("option");
+      option.value = String(id);
+      option.textContent = String(label || formatToken(id));
+      fragment.appendChild(option);
+    });
+    select.replaceChildren(fragment);
+    const next = known.has(current)
+      ? current
+      : known.has(String(preferredScenario || ""))
+        ? String(preferredScenario)
+        : String(entries[0][0]);
+    setSelectValue(select, next);
+  });
 }
 
 function syncScenarioSelectorFromConfig(state) {
@@ -5877,7 +5938,6 @@ refreshMicrophoneDevices();
 showView("simulation");
 connectEvents();
 refreshState();
-refreshSimulationSnapshot();
 refreshContracts();
 refreshActionGraph();
 refreshOperationalGuide();

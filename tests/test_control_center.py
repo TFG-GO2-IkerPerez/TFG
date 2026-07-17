@@ -198,6 +198,7 @@ def test_simulation_command_is_allowlisted(tmp_path: Path) -> None:
         "--scenario",
         "lab_semantic",
         "--no-browser",
+        "--stop-compose-project",
         "--headless",
     ]
 
@@ -2715,6 +2716,30 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     html = (static_root / "control.html").read_text(encoding="utf-8")
     css = (static_root / "control.css").read_text(encoding="utf-8")
     js = (static_root / "control.js").read_text(encoding="utf-8")
+
+    launcher_start = html.index('<section class="simulation-launcher"')
+    launcher_options = html.index(
+        '<details class="advanced-details simulation-options">'
+    )
+    activity_start = html.index('<section class="simulation-activity-band"')
+    hri_console_start = html.index('<section class="panel hri-console"')
+
+    assert launcher_start < launcher_options < activity_start < hri_console_start
+    assert 'class="advanced-details simulation-setup"' not in html
+    assert "Ver diagnostico IA y JSON HRI" in html
+    assert ">Levantar todo</button>" in html
+    assert '<option value="lab_office">Oficina</option>' in html
+    for control_id in (
+        "scenario-select",
+        "start-simulation-button",
+        "transcript-value",
+        "intent-value",
+        "runtime-action-value",
+        "runtime-phase-value",
+    ):
+        assert html.count(f'id="{control_id}"') == 1
+    assert ".simulation-launcher-main" in css
+    assert ".simulation-activity-band" in css
 
     assert 'id="runtime-action-value"' in html
     assert 'id="runtime-phase-value"' in html

@@ -1226,7 +1226,7 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
                     "safety": "no_hardware",
                     "purpose": (
                         "selector de lab_basic, lab_semantic, lab_obstacles, "
-                        "lab_interaction, lab_discovery y lab_stress"
+                        "lab_interaction, lab_discovery, lab_office y lab_stress"
                     ),
                 },
                 {

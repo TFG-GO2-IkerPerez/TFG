@@ -168,7 +168,7 @@ validate_source() {
     fi
   done
   assert_source_contains 'benchmark_semantic_interpreters.sh'
-  assert_source_contains 'Seleccion [1-6, default 5]'
+  assert_source_contains 'Seleccion [1-7, default 5]'
   assert_source_contains 'case "${choice:-5}"'
   assert_source_contains 'go2_lab_static_readiness.sh --no-preflight --no-open-ufw --no-ping --no-probe'
   assert_source_contains 'go2_lab_day.sh session --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}"'
@@ -249,7 +249,7 @@ validate_installed() {
   if ! grep -Fq 'tfg_control_center_desktop.sh' "$bin_dir/00-centro-control.sh"; then
     fail "launcher V2 00 instalado no delega al wrapper canonico: $bin_dir/00-centro-control.sh"
   fi
-  if ! grep -Fq 'Seleccion [1-6, default 5]' "$bin_dir/22-elegir-escenario-simulacion.sh"; then
+  if ! grep -Fq 'Seleccion [1-7, default 5]' "$bin_dir/22-elegir-escenario-simulacion.sh"; then
     fail "selector instalado no usa lab_discovery como default: $bin_dir/22-elegir-escenario-simulacion.sh"
   fi
   if ! grep -Fq 'case "${choice:-5}"' "$bin_dir/22-elegir-escenario-simulacion.sh"; then

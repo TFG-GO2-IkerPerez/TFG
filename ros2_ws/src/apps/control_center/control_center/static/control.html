@@ -116,41 +116,65 @@
           </div>
         </div>
 
-        <details class="advanced-details simulation-setup">
-          <summary>Preparar y lanzar simulacion</summary>
-          <div class="form-grid">
-          <label>
-            Escenario
-            <select id="scenario-select">
-              <option value="lab_basic">Basico</option>
-              <option value="lab_semantic">Semantico</option>
-              <option value="lab_obstacles">Obstaculos</option>
-              <option value="lab_interaction">Interaccion</option>
-              <option value="lab_discovery" selected>Descubrimiento</option>
-              <option value="lab_stress">Stress</option>
-            </select>
-          </label>
-          <label>
-            Voz
-            <select id="backend-select">
-              <option value="whisper" selected>Whisper local</option>
-              <option value="mock">Mock texto</option>
-              <option value="openai">OpenAI API</option>
-            </select>
-          </label>
-          <label class="check-line">
-            <input id="visualizers-check" type="checkbox" checked>
-            <span>Abrir Gazebo y RViz2</span>
-          </label>
-          <label class="check-line">
-            <input id="rebuild-gateway-check" type="checkbox">
-            <span>Reconstruir gateway si hace falta</span>
-          </label>
+        <section class="simulation-launcher" aria-label="Lanzador de simulacion">
+          <div class="simulation-launcher-main">
+            <label for="scenario-select">
+              Escenario o mapa
+              <select id="scenario-select">
+                <option value="lab_basic">Basico</option>
+                <option value="lab_semantic">Semantico</option>
+                <option value="lab_obstacles">Obstaculos</option>
+                <option value="lab_interaction">Interaccion</option>
+                <option value="lab_discovery" selected>Descubrimiento</option>
+                <option value="lab_office">Oficina</option>
+                <option value="lab_stress">Stress</option>
+              </select>
+            </label>
+            <button id="start-simulation-button" class="button primary" type="button">Levantar todo</button>
           </div>
-          <div class="inline-actions simulation-launch-actions">
-            <button id="start-simulation-button" class="button primary" type="button">Lanzar simulacion</button>
-          </div>
-        </details>
+          <details class="advanced-details simulation-options">
+            <summary>Opciones de lanzamiento</summary>
+            <div class="form-grid">
+              <label for="backend-select">
+                Voz
+                <select id="backend-select">
+                  <option value="whisper" selected>Whisper local</option>
+                  <option value="mock">Mock texto</option>
+                  <option value="openai">OpenAI API</option>
+                </select>
+              </label>
+              <label class="check-line">
+                <input id="visualizers-check" type="checkbox" checked>
+                <span>Abrir Gazebo y RViz2</span>
+              </label>
+              <label class="check-line">
+                <input id="rebuild-gateway-check" type="checkbox">
+                <span>Reconstruir gateway si hace falta</span>
+              </label>
+            </div>
+          </details>
+        </section>
+
+        <section class="simulation-activity-band" aria-label="Actividad de la simulacion" aria-live="polite">
+          <article>
+            <span>Texto reconocido</span>
+            <strong id="transcript-value">Sin entrada.</strong>
+          </article>
+          <article>
+            <span>Intencion interpretada</span>
+            <strong id="intent-value">-</strong>
+          </article>
+          <article>
+            <span>Accion actual</span>
+            <strong id="runtime-action-value">Sin accion</strong>
+            <small id="human-state-value">Listo para escuchar</small>
+          </article>
+          <article>
+            <span>Fase y progreso</span>
+            <strong id="runtime-phase-value">idle</strong>
+            <small id="runtime-goal-value">-</small>
+          </article>
+        </section>
 
         <section class="panel hri-console" aria-labelledby="hri-title">
           <div class="panel-heading">
@@ -201,25 +225,6 @@
                 <button type="button" data-command="robot para">Stop</button>
               </div>
             </div>
-          </div>
-
-          <div class="action-state-grid" aria-label="Estado real de la accion ROS" aria-live="polite">
-            <article>
-              <span>Estado humano</span>
-              <strong id="human-state-value">Listo para escuchar</strong>
-            </article>
-            <article>
-              <span>Accion actual</span>
-              <strong id="runtime-action-value">Sin accion</strong>
-            </article>
-            <article>
-              <span>Progreso</span>
-              <strong id="runtime-phase-value">idle</strong>
-            </article>
-            <article>
-              <span>Destino</span>
-              <strong id="runtime-goal-value">-</strong>
-            </article>
           </div>
 
           <section id="hri-block-reason" class="hri-block-reason" aria-live="polite" hidden>
@@ -275,16 +280,8 @@
           </figure>
 
           <details class="advanced-details hri-advanced-details">
-            <summary>Ver interpretacion y diagnostico HRI</summary>
+            <summary>Ver diagnostico IA y JSON HRI</summary>
             <div class="interpretation-grid">
-              <article>
-                <span>Texto reconocido</span>
-                <strong id="transcript-value">Sin entrada.</strong>
-              </article>
-              <article>
-                <span>Intencion</span>
-                <strong id="intent-value">-</strong>
-              </article>
               <article>
                 <span>Seguridad</span>
                 <strong id="safety-value">-</strong>
@@ -797,6 +794,7 @@
                   <option value="lab_obstacles">Obstaculos</option>
                   <option value="lab_interaction">Interaccion</option>
                   <option value="lab_discovery">Descubrimiento</option>
+                  <option value="lab_office">Oficina</option>
                   <option value="lab_stress">Stress</option>
                 </select>
               </label>
