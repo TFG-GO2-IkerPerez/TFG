@@ -133,7 +133,7 @@ cases = (
     (
         "robot, escanea el entorno",
         "explore_environment",
-        "base",
+        "vision",
         (("escane",), ("entorno",)),
     ),
     ("robot, para", "stop", "system", (("para",),)),
