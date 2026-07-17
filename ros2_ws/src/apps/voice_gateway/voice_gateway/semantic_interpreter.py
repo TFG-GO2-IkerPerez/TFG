@@ -1609,6 +1609,7 @@ class SemanticInterpreter:
             candidate_status=candidate_status,
             parser_action=parser_action,
             candidate_action=action,
+            intent=intent,
         )
         return {
             "version": VERSION,
@@ -2913,6 +2914,7 @@ def normalize_cloud_candidate(
             or "unknown"
         ),
         candidate_action=f"{source}:{requested_action}",
+        intent=intent,
     )
     confidence = clamp_confidence(candidate.get("confidence"))
     if (
@@ -3675,6 +3677,12 @@ def object_phrase_from_payload(payload: dict[str, Any] | None) -> str | None:
 
 
 def canonical_text_from_candidate(candidate: dict[str, Any]) -> str | None:
+    if (
+        str(candidate.get("intent") or "") == "report_inventory"
+        and str(candidate.get("requested_action") or "") == "report"
+        and candidate.get("object") is None
+    ):
+        return "dime el inventario"
     hint = candidate.get("reparse_hint")
     if isinstance(hint, dict):
         canonical = hint.get("canonical_text")
@@ -3732,12 +3740,16 @@ def build_reparse_hint(
     candidate_status: str,
     parser_action: str,
     candidate_action: str,
+    intent: str | None = None,
 ) -> dict[str, Any]:
-    canonical_text = (
-        canonical_text_for_action(requested_action, object_payload)
-        if candidate_status == "proposed"
-        else None
-    )
+    if candidate_status == "proposed" and intent == "report_inventory":
+        canonical_text = "dime el inventario"
+    else:
+        canonical_text = (
+            canonical_text_for_action(requested_action, object_payload)
+            if candidate_status == "proposed"
+            else None
+        )
     if requested_action == "go_to_pose" and parser_action == candidate_action:
         # The closed parser has already resolved this known place. Preserve a
         # canonical command only for optional-model recovery, not for a second

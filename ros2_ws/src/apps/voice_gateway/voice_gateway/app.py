@@ -3683,7 +3683,21 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             provider=result.provider,
         )
 
-    def _dialogue_turn_needs_semantic_recovery(turn) -> bool:
+    def _read_only_inventory_candidate(candidate: object) -> bool:
+        if not isinstance(candidate, dict):
+            return False
+        constraints = candidate.get("constraints")
+        return bool(
+            candidate.get("intent") == "report_inventory"
+            and candidate.get("requested_action") == "report"
+            and candidate.get("object") is None
+            and isinstance(constraints, dict)
+            and constraints.get("read_only") is True
+            and constraints.get("needs_motion") is False
+            and constraints.get("needs_contact") is False
+        )
+
+    def _dialogue_turn_needs_semantic_recovery(turn, candidate: object = None) -> bool:
         if getattr(turn, "command", None) is not None:
             return False
         if getattr(turn, "safety_lock", None) or getattr(turn, "contingency", None):
@@ -3691,6 +3705,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         graph_node = str(getattr(turn, "graph_node", ""))
         if graph_node == "unknown_intent":
             return not bool(getattr(turn, "blocked", False))
+        if graph_node == "object_not_found":
+            return _read_only_inventory_candidate(candidate)
         return graph_node == "blocked_or_unknown" and bool(
             getattr(turn, "blocked", False)
         )
@@ -3701,11 +3717,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         turn,
         semantic_attachment: dict[str, object],
     ) -> str | None:
-        if not _dialogue_turn_needs_semantic_recovery(turn):
-            semantic_attachment["recovery"] = {"applied": False}
-            return None
         candidate = semantic_attachment.get("candidate")
         if not isinstance(candidate, dict):
+            semantic_attachment["recovery"] = {"applied": False}
+            return None
+        if not _dialogue_turn_needs_semantic_recovery(turn, candidate):
             semantic_attachment["recovery"] = {"applied": False}
             return None
         validation = semantic_attachment.get("validation")
@@ -3727,6 +3743,26 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         ):
             semantic_attachment["recovery"] = {"applied": False}
             return None
+        if _read_only_inventory_candidate(candidate):
+            canonical = _canonical_text_from_semantic_candidate(candidate)
+            if not canonical:
+                semantic_attachment["recovery"] = {"applied": False}
+                return None
+            provider = semantic_attachment.get("provider")
+            provider = provider if isinstance(provider, dict) else {}
+            semantic_attachment["recovery"] = {
+                "applied": True,
+                "method": "semantic_interpreter",
+                "canonical_text": canonical,
+                "reason": "read_only_inventory_reparsed_by_dialogue_graph",
+                "confidence": round(float(candidate.get("confidence") or 0.0), 3),
+                "min_confidence": round(
+                    resolved_settings.semantic_interpreter_recovery_min_confidence, 3
+                ),
+                "candidate_source": candidate.get("source"),
+                "active_backend": provider.get("active_backend"),
+            }
+            return canonical
         recovery = _candidate_semantic_recovery(
             candidate=candidate,
             validation=validation,

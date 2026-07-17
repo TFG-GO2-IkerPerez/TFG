@@ -284,6 +284,55 @@ def test_recovered_candidate_never_autoexecutes_in_hardware_mode(
     assert task_calls == []
 
 
+def test_inventory_semantics_recovers_false_object_miss_as_read_only_dialogue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    client = ASGISyncClient(
+        create_app(
+            _settings(
+                tmp_path,
+                backend="rules",
+                auto_execute=True,
+                local_endpoint="",
+            )
+        )
+    )
+    client.app.state.perception_inventory_store.update(_orange_ball_inventory())
+    _, _, task_calls = _observe_execution_boundaries(client, monkeypatch)
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "mira que objetos hay", "session_id": "inventory-recovery"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    semantic = payload["semantic_interpreter"]
+    assert semantic["candidate"]["intent"] == "report_inventory"
+    assert semantic["candidate"]["reparse_hint"]["canonical_text"] == (
+        "dime el inventario"
+    )
+    assert semantic["recovery"] == {
+        "applied": True,
+        "method": "semantic_interpreter",
+        "canonical_text": "dime el inventario",
+        "reason": "read_only_inventory_reparsed_by_dialogue_graph",
+        "confidence": 0.92,
+        "min_confidence": 0.8,
+        "candidate_source": "deterministic_rules",
+        "active_backend": "rules",
+    }
+    assert payload["graph_node"] == "goal_selection"
+    assert payload["candidate_action"] == "perception_inventory_report"
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert "pelota naranja" in payload["spoken_response"].lower()
+    assert payload["auto_execution"]["eligible"] is False
+    assert payload["auto_execution"]["dispatched"] is False
+    assert task_calls == []
+
+
 @pytest.mark.parametrize(
     ("text", "inventory", "assertion"),
     [
