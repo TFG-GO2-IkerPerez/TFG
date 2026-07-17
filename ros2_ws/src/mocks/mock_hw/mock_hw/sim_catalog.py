@@ -973,6 +973,50 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
         "sy": 0.92,
         "color": (0.36, 0.4, 0.44),
     },
+    {
+        "label": "Mesa de trabajo central",
+        "short_label": "OF-MESA1",
+        "x_m": 0.20,
+        "y_m": -0.70,
+        "sx": 1.05,
+        "sy": 0.55,
+        "height_m": 0.74,
+        "kind": "desk",
+        "color": (0.44, 0.27, 0.13),
+    },
+    {
+        "label": "Mesa de trabajo norte",
+        "short_label": "OF-MESA2",
+        "x_m": 1.95,
+        "y_m": 2.55,
+        "sx": 0.90,
+        "sy": 0.50,
+        "height_m": 0.74,
+        "kind": "desk",
+        "color": (0.38, 0.24, 0.14),
+    },
+    {
+        "label": "Armario de archivo",
+        "short_label": "OF-ARM",
+        "x_m": 2.75,
+        "y_m": -2.25,
+        "sx": 0.30,
+        "sy": 0.95,
+        "height_m": 1.10,
+        "kind": "cabinet",
+        "color": (0.28, 0.34, 0.40),
+    },
+    {
+        "label": "Separador de oficina",
+        "short_label": "OF-PANEL",
+        "x_m": -0.25,
+        "y_m": -1.90,
+        "sx": 1.20,
+        "sy": 0.10,
+        "height_m": 1.15,
+        "kind": "divider",
+        "color": (0.20, 0.48, 0.58),
+    },
 ]
 
 SCENARIOS: dict[str, dict[str, Any]] = {
@@ -1045,13 +1089,41 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "refresco visual bajo demanda"
         ),
     },
+    "lab_office": {
+        "label": "Oficina interactiva",
+        "description": (
+            "Oficina realista y navegable con mobiliario, zonas y objetos HRI "
+            "del catalogo estable."
+        ),
+        "station_keys": [
+            "safe_zone",
+            "inspection_station",
+            "pickup_station",
+            "charging_station",
+            "checkpoint_32",
+            "yellow_target",
+        ],
+        "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
+        "obstacle_short_labels": [
+            "OF-MESA1",
+            "OF-MESA2",
+            "OF-ARM",
+            "OF-PANEL",
+        ],
+        "recommended_use": (
+            "demostracion visual en un entorno de oficina con Nav2, voz y "
+            "acciones sobre objetos"
+        ),
+    },
     "lab_stress": {
         "label": "Laboratorio stress",
         "description": "Escenario completo con objetivo encerrado y recuperacion esperada.",
         "station_keys": list(STATIONS.keys()),
         "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
         "obstacle_short_labels": [
-            str(item["short_label"]) for item in SEMANTIC_OBSTACLES
+            str(item["short_label"])
+            for item in SEMANTIC_OBSTACLES
+            if not str(item["short_label"]).startswith("OF-")
         ],
         "recommended_use": "smokes severos, objetivo imposible y saturacion de ordenes",
     },

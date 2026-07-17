@@ -161,6 +161,7 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
         "lab_obstacles",
         "lab_interaction",
         "lab_discovery",
+        "lab_office",
         "lab_stress",
     }
 
@@ -172,6 +173,9 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
     )
     _, _, _, semantic_obstacles = scenario_visual_catalog("lab_semantic")
     _, _, _, obstacle_course = scenario_visual_catalog("lab_obstacles")
+    _, office_stations, office_interactables, office_obstacles = (
+        scenario_visual_catalog("lab_office")
+    )
     (
         discovery_definition,
         discovery_stations,
@@ -210,6 +214,21 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
         "button",
     }
     assert discovery_obstacles == []
+    assert set(office_stations) == {
+        "safe_zone",
+        "inspection_station",
+        "pickup_station",
+        "charging_station",
+        "checkpoint_32",
+        "yellow_target",
+    }
+    assert set(office_interactables) == set(INTERACTABLE_OBJECTS)
+    assert {item["short_label"] for item in office_obstacles} == {
+        "OF-MESA1",
+        "OF-MESA2",
+        "OF-ARM",
+        "OF-PANEL",
+    }
 
     with pytest.raises(ValueError, match="Escenario no soportado"):
         scenario_visual_catalog("unknown")
@@ -356,6 +375,20 @@ def test_station_models_expose_recognizable_environment_landmarks() -> None:
         assert station is not None, station_name
         visual_names = {visual.attrib["name"] for visual in station.findall("visual")}
         assert parts.issubset(visual_names), station_name
+    assert not root.findall(".//mesh")
+
+
+def test_office_scenario_renders_recognizable_furniture_without_external_assets() -> (
+    None
+):
+    root = swg.build_sdf(scenario="lab_office").getroot()
+    visual_names = {
+        visual.attrib["name"] for visual in root.findall("./model/link/visual")
+    }
+
+    assert {"desk_top", "monitor_screen", "monitor_stand"} <= visual_names
+    assert {"cabinet_body", "cabinet_handle_1", "cabinet_handle_3"} <= visual_names
+    assert {"divider_panel", "divider_cap"} <= visual_names
     assert not root.findall(".//mesh")
 
 

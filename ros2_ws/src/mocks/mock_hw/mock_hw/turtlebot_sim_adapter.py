@@ -58,7 +58,13 @@ from .environment_discovery import (
     discovery_inventory_for_scenario,
     invalidated_discovery_inventory_for_scenario,
 )
-from .simulation_interaction import simulation_interaction_frame
+from .simulation_interaction import (
+    OBJECT_NAV_STAND_OFF_M,
+    interaction_reach_m,
+    object_approach_goal,
+    simulation_contact_approach,
+    simulation_interaction_frame,
+)
 
 
 ORBITAL_IMAGE_HEALTH_TTL_S = 2.5
@@ -477,6 +483,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("scenario", "lab_semantic")
         self.declare_parameter("nav_goal_timeout_s", 150.0)
         self.declare_parameter("nav_cancel_timeout_s", 5.0)
+        self.declare_parameter("sim_contact_linear_speed", 0.09)
+        self.declare_parameter("sim_contact_angular_speed", 0.35)
+        self.declare_parameter("sim_contact_max_start_distance", 1.20)
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
@@ -490,6 +499,27 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         self.nav_cancel_timeout_s = max(
             0.5, float(self.get_parameter("nav_cancel_timeout_s").value)
+        )
+        self.sim_contact_linear_speed = min(
+            0.12,
+            max(
+                0.04,
+                abs(float(self.get_parameter("sim_contact_linear_speed").value)),
+            ),
+        )
+        self.sim_contact_angular_speed = min(
+            0.45,
+            max(
+                0.15,
+                abs(float(self.get_parameter("sim_contact_angular_speed").value)),
+            ),
+        )
+        self.sim_contact_max_start_distance = min(
+            1.50,
+            max(
+                0.80,
+                abs(float(self.get_parameter("sim_contact_max_start_distance").value)),
+            ),
         )
         if self.scenario_name not in SCENARIOS:
             raise ValueError(
@@ -617,6 +647,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             for key, item in self.visible_interactable_objects.items()
         }
         self.interaction_animation: dict[str, object] | None = None
+        self.interaction_approach: dict[str, object] | None = None
         self.button_depression_m = 0.0
         self.gazebo_entity_updates: dict[str, object] = {
             "service": "/tfg/sim/set_entity_state",
@@ -691,6 +722,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.discovery_scan_complete = True
         self._publish_orbital_perception()
         self.create_timer(0.1, self._tick_motion)
+        self.create_timer(0.1, self._tick_interaction_approach)
         self.create_timer(0.2, self._tick_workflow)
         self.create_timer(0.5, self._publish_dynamic_outputs)
         self.create_timer(1.0, self._publish_orbital_perception)
@@ -1322,8 +1354,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     ),
                 }
                 self.pending_task["target_name"] = target_name
+            resolved_key, dynamic_goal = self._object_navigation_goal(parameters)
+            if resolved_key is not None:
+                target_name = resolved_key
+                self.pending_task["target_name"] = resolved_key
             self._send_nav_goal(
-                {
+                dynamic_goal
+                if isinstance(dynamic_goal, dict)
+                else {
                     "x_m": _goal_float(parameters.get("x_m"), fallback["x_m"]),
                     "y_m": _goal_float(parameters.get("y_m"), fallback["y_m"]),
                     "yaw_deg": _goal_float(
@@ -1562,6 +1600,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.recovery_active = False
         self.recovery_fallbacks = []
         self.pending_orbital_refresh_deadline = 0.0
+        self.interaction_approach = None
         self._cancel_interaction_animation()
         self._publish_zero_twist()
         self.motion_twist = None
@@ -1715,6 +1754,71 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._publish_dynamic_outputs()
         self._publish_status()
 
+    def _interaction_target(
+        self, parameters: dict[str, object]
+    ) -> tuple[str | None, dict[str, object] | None, dict[str, object] | None]:
+        object_key = self._object_key_for_parameters(parameters)
+        if object_key is None:
+            return None, None, None
+        item = self.visible_interactable_objects.get(object_key)
+        if not isinstance(item, dict):
+            return None, None, None
+        runtime = self.object_runtime.setdefault(
+            object_key,
+            {
+                "x_m": float(item["x_m"]),
+                "y_m": float(item["y_m"]),
+                "z_offset_m": 0.0,
+                "held": False,
+                "interaction_state": "available",
+            },
+        )
+        return object_key, item, runtime
+
+    def _object_navigation_goal(
+        self,
+        parameters: dict[str, object],
+    ) -> tuple[str | None, dict[str, object] | None]:
+        object_key, item, runtime = self._interaction_target(parameters)
+        if object_key is None or item is None or runtime is None:
+            return None, None
+        fallback = item.get("approach_goal")
+        robot_pose = self.current_pose or (0.0, 0.0)
+        goal = object_approach_goal(
+            robot_pose,
+            (float(runtime["x_m"]), float(runtime["y_m"])),
+            stand_off_m=OBJECT_NAV_STAND_OFF_M,
+            fallback_yaw_deg=(
+                float(fallback.get("yaw_deg", 0.0))
+                if isinstance(fallback, dict)
+                else 0.0
+            ),
+        )
+        if not point_inside_geofence(float(goal["x_m"]), float(goal["y_m"])):
+            if not isinstance(fallback, dict):
+                return object_key, None
+            goal = {
+                "x_m": float(fallback["x_m"]),
+                "y_m": float(fallback["y_m"]),
+                "yaw_deg": float(fallback.get("yaw_deg", 0.0)),
+            }
+        goal.update(
+            {
+                "label": str(item.get("label") or object_key),
+                "short_label": _compact_label(str(item.get("label") or object_key)),
+                "target_name": object_key,
+            }
+        )
+        return object_key, goal
+
+    def _interaction_distance_m(self, runtime: dict[str, object]) -> float | None:
+        if self.current_pose is None:
+            return None
+        return math.hypot(
+            float(runtime["x_m"]) - self.current_pose[0],
+            float(runtime["y_m"]) - self.current_pose[1],
+        )
+
     def _start_object_interaction(
         self, action: str, parameters: dict[str, object]
     ) -> None:
@@ -1761,21 +1865,26 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._set_action_state("blocked", self.status["last_message"])
             return
 
-        if self.guided_route_active:
-            self._apply_object_interaction(action, parameters)
+        object_key, approach_goal = self._object_navigation_goal(parameters)
+        if object_key is None or not isinstance(approach_goal, dict):
+            self.status["last_message"] = (
+                "No localizo una instancia visible y navegable para esa accion. "
+                "Puedo actualizar el inventario y volver a buscarla."
+            )
+            self._set_action_state(
+                "blocked",
+                self.status["last_message"],
+                suggested_next_actions=["explore_environment", "report_status"],
+            )
+            self._publish_status()
             return
-
-        catalog = (
-            self.visible_interactable_objects
-            if self.scenario_name == "lab_discovery"
-            else self.interactable_objects
-        )
-        object_spec = catalog.get(target_name)
-        approach_goal = (
-            object_spec.get("approach_goal") if isinstance(object_spec, dict) else None
-        )
-        if not isinstance(approach_goal, dict):
-            self._apply_object_interaction(action, parameters)
+        parameters = {
+            **parameters,
+            "target_name": object_key,
+            "object_class": object_class,
+        }
+        if self.guided_route_active:
+            self._begin_interaction_approach(action, parameters)
             return
 
         self.pending_task = {
@@ -1792,11 +1901,227 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         self._send_nav_goal(deepcopy(approach_goal))
 
+    def _begin_interaction_approach(
+        self, action: str, parameters: dict[str, object]
+    ) -> None:
+        object_key, item, runtime = self._interaction_target(parameters)
+        if object_key is None or item is None or runtime is None:
+            self.status["last_message"] = (
+                "He llegado a la zona, pero el objeto ya no aparece en la escena. "
+                "Actualizo el inventario antes de intentarlo de nuevo."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                suggested_next_actions=["explore_environment", "report_status"],
+            )
+            return
+        distance = self._interaction_distance_m(runtime)
+        if distance is None or self.current_yaw is None:
+            self.status["last_message"] = (
+                "No tengo odometria suficiente para verificar que estoy al alcance "
+                "del objeto; no ejecuto la interaccion a distancia."
+            )
+            self._set_action_state("failed", self.status["last_message"])
+            return
+        reach_m = interaction_reach_m(action)
+        if distance > self.sim_contact_max_start_distance:
+            public_target = _public_token(object_key, "el objeto")
+            self.status["interaction_proximity"] = {
+                "target": object_key,
+                "distance_m": round(distance, 3),
+                "required_reach_m": reach_m,
+                "verified": False,
+                "reason": "nav2_stopped_outside_final_approach_envelope",
+            }
+            self.status["last_message"] = (
+                f"Nav2 me ha dejado demasiado lejos de {public_target} "
+                f"({distance:.2f} m). No simulo el contacto; puedo recalcular la "
+                "aproximacion."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                suggested_next_actions=["find_visual_target", "report_status"],
+            )
+            return
+        if distance <= reach_m + 0.025:
+            self.status["interaction_proximity"] = {
+                "target": object_key,
+                "distance_m": round(distance, 3),
+                "required_reach_m": reach_m,
+                "verified": True,
+                "source": "simulation_odom",
+            }
+            self._apply_object_interaction(action, parameters)
+            return
+
+        now = time.monotonic()
+        travel_m = max(0.0, distance - reach_m)
+        self.interaction_approach = {
+            "action": action,
+            "parameters": dict(parameters),
+            "object_key": object_key,
+            "started_at": now,
+            "deadline": now + min(20.0, max(8.0, travel_m / 0.04 * 2.5)),
+            "start_pose": tuple(self.current_pose),
+            "max_travel_m": min(1.10, travel_m + 0.25),
+            "reach_m": reach_m,
+            "last_phase": None,
+        }
+        self.status["mode"] = "interaction_final_approach"
+        public_target = _public_token(object_key, "el objeto")
+        self.status["last_message"] = (
+            f"Ya estoy cerca de {public_target}. Hago el ultimo ajuste despacio "
+            "hasta quedar a distancia de contacto."
+        )
+        self._set_action_state(
+            "navigating",
+            self.status["last_message"],
+            goal={
+                "target_name": object_key,
+                "required_reach_m": reach_m,
+                "final_approach": True,
+            },
+        )
+
+    def _fail_interaction_approach(self, message: str, reason: str) -> None:
+        approach = self.interaction_approach or {}
+        object_key = str(approach.get("object_key") or "")
+        self._publish_zero_twist()
+        self.interaction_approach = None
+        self.status["mode"] = "interaction_approach_failed"
+        self.status["interaction_proximity"] = {
+            **(
+                self.status.get("interaction_proximity")
+                if isinstance(self.status.get("interaction_proximity"), dict)
+                else {}
+            ),
+            "target": object_key or None,
+            "verified": False,
+            "reason": reason,
+        }
+        self.status["last_message"] = message
+        self._set_action_state(
+            "failed",
+            message,
+            suggested_next_actions=[
+                "explore_environment",
+                "find_visual_target",
+                "report_status",
+            ],
+        )
+        self._publish_status()
+
+    def _tick_interaction_approach(self) -> None:
+        approach = self.interaction_approach
+        if not isinstance(approach, dict):
+            return
+        object_key = str(approach.get("object_key") or "")
+        runtime = self.object_runtime.get(object_key)
+        if not isinstance(runtime, dict):
+            self._fail_interaction_approach(
+                "El objeto ha desaparecido durante la aproximacion; me detengo sin "
+                "simular el contacto.",
+                "target_lost",
+            )
+            return
+        if self.current_pose is None or self.current_yaw is None:
+            self._fail_interaction_approach(
+                "He perdido la odometria durante el ultimo tramo; me detengo antes "
+                "de interactuar.",
+                "odometry_unavailable",
+            )
+            return
+
+        now = time.monotonic()
+        start_pose = approach.get("start_pose")
+        traveled_m = (
+            math.dist(tuple(start_pose), self.current_pose)
+            if isinstance(start_pose, tuple) and len(start_pose) == 2
+            else 0.0
+        )
+        if now > float(approach.get("deadline") or 0.0):
+            self._fail_interaction_approach(
+                "No he conseguido cerrar la distancia de contacto a tiempo; me "
+                "detengo para recalcular la aproximacion.",
+                "contact_approach_timeout",
+            )
+            return
+        if traveled_m > float(approach.get("max_travel_m") or 0.0):
+            self._fail_interaction_approach(
+                "La aproximacion final ha recorrido mas de lo previsto; me detengo "
+                "sin ejecutar la interaccion.",
+                "contact_approach_travel_limit",
+            )
+            return
+
+        command = simulation_contact_approach(
+            robot_pose=self.current_pose,
+            robot_yaw_rad=self.current_yaw,
+            object_pose=(float(runtime["x_m"]), float(runtime["y_m"])),
+            reach_m=float(approach["reach_m"]),
+            max_linear_mps=self.sim_contact_linear_speed,
+            max_angular_radps=self.sim_contact_angular_speed,
+        )
+        self.status["interaction_proximity"] = {
+            "target": object_key,
+            "distance_m": round(command.distance_m, 3),
+            "required_reach_m": round(float(approach["reach_m"]), 3),
+            "heading_error_deg": round(math.degrees(command.heading_error_rad), 1),
+            "traveled_m": round(traveled_m, 3),
+            "verified": command.reached,
+            "source": "simulation_odom",
+        }
+        if command.reached:
+            action = str(approach["action"])
+            parameters = approach.get("parameters")
+            self._publish_zero_twist()
+            self.interaction_approach = None
+            self._apply_object_interaction(
+                action,
+                parameters if isinstance(parameters, dict) else {},
+            )
+            self._publish_dynamic_outputs()
+            self._publish_status()
+            return
+
+        lookahead_s = 0.35
+        predicted_x = self.current_pose[0] + (
+            math.cos(self.current_yaw) * command.linear_mps * lookahead_s
+        )
+        predicted_y = self.current_pose[1] + (
+            math.sin(self.current_yaw) * command.linear_mps * lookahead_s
+        )
+        if not point_inside_geofence(predicted_x, predicted_y):
+            self._fail_interaction_approach(
+                "El ultimo tramo alcanzaria el limite del area de trabajo; me "
+                "detengo sin tocar el objeto.",
+                "geofence_prediction",
+            )
+            return
+
+        phase = "aligning" if command.linear_mps <= 1e-6 else "closing_distance"
+        if approach.get("last_phase") != phase:
+            approach["last_phase"] = phase
+            public_target = _public_token(object_key, "el objeto")
+            self.status["last_message"] = (
+                f"Alineo la base con {public_target}."
+                if phase == "aligning"
+                else f"Avanzo despacio hacia {public_target}; faltan "
+                f"{max(0.0, command.distance_m - float(approach['reach_m'])):.2f} m."
+            )
+            self._set_action_state("navigating", self.status["last_message"])
+        twist = Twist()
+        twist.linear.x = self._clamp_linear(command.linear_mps)
+        twist.angular.z = self._clamp_angular(command.angular_radps)
+        self.cmd_vel_pub.publish(twist)
+
     def _apply_object_interaction(
         self, action: str, parameters: dict[str, object]
     ) -> None:
-        object_key = self._object_key_for_parameters(parameters)
-        if object_key is None:
+        object_key, item, runtime = self._interaction_target(parameters)
+        if object_key is None or item is None or runtime is None:
             self.status["last_message"] = (
                 "No encuentro una instancia visual única para representar la acción. "
                 "Puedo actualizar la vista orbital y volver a intentarlo."
@@ -1807,17 +2132,26 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 suggested_next_actions=["explore_environment", "report_status"],
             )
             return
-        item = self.visible_interactable_objects[object_key]
-        runtime = self.object_runtime.setdefault(
-            object_key,
-            {
-                "x_m": float(item["x_m"]),
-                "y_m": float(item["y_m"]),
-                "z_offset_m": 0.0,
-                "held": False,
-                "interaction_state": "available",
-            },
-        )
+        distance = self._interaction_distance_m(runtime)
+        reach_m = interaction_reach_m(action)
+        if distance is None or distance > reach_m + 0.06:
+            self.status["interaction_proximity"] = {
+                "target": object_key,
+                "distance_m": None if distance is None else round(distance, 3),
+                "required_reach_m": reach_m,
+                "verified": False,
+                "reason": "interaction_out_of_reach",
+            }
+            self.status["last_message"] = (
+                "No ejecuto la interaccion porque la base no esta dentro del "
+                "alcance verificado del objeto."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                suggested_next_actions=["find_visual_target", "report_status"],
+            )
+            return
         push_dx, push_dy = self._push_vector(runtime)
         self.interaction_animation = {
             "action": action,
@@ -1828,13 +2162,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "push_dx_m": push_dx,
             "push_dy_m": push_dy,
             "last_phase": "accepted",
+            "contact_distance_m": distance,
         }
         runtime["interaction_state"] = "interaction_in_progress"
         self.status["mode"] = "simulated_interaction"
         label = str(item.get("label") or object_key).split(" - ", 1)[0]
         self.status["last_message"] = (
-            f"Estoy representando la interacción con {label.lower()}; "
-            "verás el acercamiento del brazo y el efecto antes de que la dé por terminada."
+            f"Ya estoy a {distance:.2f} m de {label.lower()}. Ahora verás el "
+            "movimiento del brazo y el efecto real en la escena."
         )
         self._set_action_state("interacting", self.status["last_message"])
 
@@ -1955,6 +2290,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "target": object_key,
             "phase": frame.phase,
             "progress": round(frame.progress, 3),
+            "proximity": deepcopy(self.status.get("interaction_proximity")),
             "rviz_kinematic": True,
             "orbital_gazebo_visible": True,
             "gazebo_entity_state": dict(self.gazebo_entity_updates),
@@ -2331,6 +2667,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._clear_recovery()
             self.nav_queue.clear()
             self.pending_task = None
+            self.interaction_approach = None
             self.nav_dwell_until = 0.0
             self.nav_dwell_time_s = 0.0
             self._clear_guided_route()
@@ -2619,7 +2956,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             elif action in {"push_object", "grasp_object", "press_button"}:
                 parameters = self.pending_task.get("parameters")
                 self.pending_task = None
-                self._apply_object_interaction(
+                self._begin_interaction_approach(
                     action,
                     parameters if isinstance(parameters, dict) else {},
                 )

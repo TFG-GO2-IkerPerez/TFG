@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -8,6 +9,16 @@ INTERACTION_DURATIONS_S: dict[str, float] = {
     "grasp_object": 3.8,
     "press_button": 2.8,
     "release_object": 2.0,
+}
+
+# Nav2 stops before the inflated object footprint. The adapter then performs a
+# short, slow final approach that is exclusive to simulation. Distances are
+# measured from the mobile-base center to the object center.
+OBJECT_NAV_STAND_OFF_M = 0.72
+INTERACTION_REACH_M: dict[str, float] = {
+    "push_object": 0.38,
+    "grasp_object": 0.52,
+    "press_button": 0.50,
 }
 
 
@@ -22,6 +33,112 @@ class SimulationInteractionFrame:
     object_release_progress: float = 0.0
     button_depression_m: float = 0.0
     complete: bool = False
+
+
+@dataclass(frozen=True)
+class SimulationContactApproach:
+    distance_m: float
+    heading_error_rad: float
+    linear_mps: float
+    angular_radps: float
+    reached: bool
+
+
+def interaction_reach_m(action: str) -> float:
+    try:
+        return INTERACTION_REACH_M[action]
+    except KeyError as exc:
+        raise ValueError(f"unsupported simulation interaction: {action}") from exc
+
+
+def object_approach_goal(
+    robot_pose: tuple[float, float],
+    object_pose: tuple[float, float],
+    *,
+    stand_off_m: float = OBJECT_NAV_STAND_OFF_M,
+    fallback_yaw_deg: float = 0.0,
+) -> dict[str, float]:
+    """Build a pre-contact Nav2 goal from the robot's current side of an object."""
+
+    if not math.isfinite(stand_off_m) or stand_off_m <= 0.0:
+        raise ValueError("stand_off_m must be finite and positive")
+    robot_x, robot_y = (float(value) for value in robot_pose)
+    object_x, object_y = (float(value) for value in object_pose)
+    if not all(
+        math.isfinite(value) for value in (robot_x, robot_y, object_x, object_y)
+    ):
+        raise ValueError("robot and object poses must be finite")
+    dx = object_x - robot_x
+    dy = object_y - robot_y
+    distance = math.hypot(dx, dy)
+    if distance <= 1e-6:
+        return {
+            "x_m": round(robot_x, 3),
+            "y_m": round(robot_y, 3),
+            "yaw_deg": round(float(fallback_yaw_deg), 1),
+        }
+    travel = max(0.0, distance - stand_off_m)
+    return {
+        "x_m": round(robot_x + dx / distance * travel, 3),
+        "y_m": round(robot_y + dy / distance * travel, 3),
+        "yaw_deg": round(math.degrees(math.atan2(dy, dx)), 1),
+    }
+
+
+def simulation_contact_approach(
+    *,
+    robot_pose: tuple[float, float],
+    robot_yaw_rad: float,
+    object_pose: tuple[float, float],
+    reach_m: float,
+    max_linear_mps: float = 0.09,
+    max_angular_radps: float = 0.35,
+) -> SimulationContactApproach:
+    """Return a bounded velocity command for the final visible contact approach."""
+
+    if not all(
+        math.isfinite(float(value))
+        for value in (*robot_pose, robot_yaw_rad, *object_pose, reach_m)
+    ):
+        raise ValueError("contact approach inputs must be finite")
+    if reach_m <= 0.0 or max_linear_mps <= 0.0 or max_angular_radps <= 0.0:
+        raise ValueError("contact approach limits must be positive")
+
+    dx = float(object_pose[0]) - float(robot_pose[0])
+    dy = float(object_pose[1]) - float(robot_pose[1])
+    distance = math.hypot(dx, dy)
+    desired_yaw = math.atan2(dy, dx) if distance > 1e-6 else float(robot_yaw_rad)
+    heading_error = math.atan2(
+        math.sin(desired_yaw - float(robot_yaw_rad)),
+        math.cos(desired_yaw - float(robot_yaw_rad)),
+    )
+    reached = distance <= reach_m + 0.025
+    if reached:
+        return SimulationContactApproach(
+            distance_m=distance,
+            heading_error_rad=heading_error,
+            linear_mps=0.0,
+            angular_radps=0.0,
+            reached=True,
+        )
+
+    angular = max(
+        -max_angular_radps,
+        min(max_angular_radps, heading_error * 1.6),
+    )
+    if abs(heading_error) > math.radians(18.0):
+        linear = 0.0
+    else:
+        remaining = max(0.0, distance - reach_m)
+        linear = min(max_linear_mps, max(0.035, remaining * 0.45))
+        linear *= max(0.35, math.cos(heading_error))
+    return SimulationContactApproach(
+        distance_m=distance,
+        heading_error_rad=heading_error,
+        linear_mps=linear,
+        angular_radps=angular,
+        reached=False,
+    )
 
 
 def _clamp01(value: float) -> float:

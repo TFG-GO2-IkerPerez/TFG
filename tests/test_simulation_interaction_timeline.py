@@ -3,7 +3,10 @@ from __future__ import annotations
 import pytest
 
 from mock_hw.simulation_interaction import (
+    interaction_reach_m,
     interaction_duration_s,
+    object_approach_goal,
+    simulation_contact_approach,
     simulation_interaction_frame,
 )
 
@@ -79,3 +82,45 @@ def test_release_lowers_object_before_opening_gripper() -> None:
 def test_unknown_interaction_is_rejected() -> None:
     with pytest.raises(ValueError, match="unsupported simulation interaction"):
         simulation_interaction_frame("teleport_object", 0.0)
+
+
+def test_object_approach_goal_is_recomputed_from_the_current_robot_side() -> None:
+    goal = object_approach_goal((1.0, 1.0), (3.0, 1.0), stand_off_m=0.72)
+
+    assert goal == pytest.approx({"x_m": 2.28, "y_m": 1.0, "yaw_deg": 0.0})
+    assert object_approach_goal(
+        (4.0, 1.0), (3.0, 1.0), stand_off_m=0.72
+    ) == pytest.approx({"x_m": 3.72, "y_m": 1.0, "yaw_deg": 180.0})
+
+
+def test_contact_approach_aligns_before_advancing() -> None:
+    command = simulation_contact_approach(
+        robot_pose=(0.0, 0.0),
+        robot_yaw_rad=1.57,
+        object_pose=(0.7, 0.0),
+        reach_m=interaction_reach_m("push_object"),
+    )
+
+    assert command.reached is False
+    assert command.linear_mps == 0.0
+    assert command.angular_radps < 0.0
+
+
+def test_contact_approach_advances_slowly_and_stops_inside_reach() -> None:
+    advancing = simulation_contact_approach(
+        robot_pose=(0.0, 0.0),
+        robot_yaw_rad=0.0,
+        object_pose=(0.7, 0.0),
+        reach_m=interaction_reach_m("push_object"),
+    )
+    reached = simulation_contact_approach(
+        robot_pose=(0.34, 0.0),
+        robot_yaw_rad=0.0,
+        object_pose=(0.7, 0.0),
+        reach_m=interaction_reach_m("push_object"),
+    )
+
+    assert 0.0 < advancing.linear_mps <= 0.09
+    assert advancing.angular_radps == pytest.approx(0.0)
+    assert reached.reached is True
+    assert reached.linear_mps == reached.angular_radps == 0.0

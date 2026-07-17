@@ -528,7 +528,9 @@ class ObstacleFactory(WorldElementFactory):
         y = float(self.obstacle["y_m"])
         sx = float(self.obstacle["sx"])
         sy = float(self.obstacle["sy"])
-        sz = 0.48 if sx > 0.2 or sy > 0.2 else 0.72
+        kind = str(self.obstacle.get("kind") or "block")
+        default_height = 0.48 if sx > 0.2 or sy > 0.2 else 0.72
+        sz = float(self.obstacle.get("height_m") or default_height)
         pose = f"{x:.3f} {y:.3f} {sz / 2:.3f} 0 0 0"
         size = f"{sx:.3f} {sy:.3f} {sz:.3f}"
 
@@ -541,14 +543,17 @@ class ObstacleFactory(WorldElementFactory):
         ET.SubElement(ode, "mu").text = "1.2"
         ET.SubElement(ode, "mu2").text = "1.2"
 
-        visual = ET.SubElement(link, "visual", {"name": "visual"})
-        ET.SubElement(visual, "pose").text = pose
-        self._box_geometry(visual, size)
         color = self.obstacle.get("color", (0.5, 0.5, 0.5))
         r, g, b = (float(component) for component in color[:3])  # type: ignore[index]
-        material = ET.SubElement(visual, "material")
-        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
-        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        base_color = (r, g, b)
+        if kind == "desk":
+            self._append_desk_visuals(link, x, y, sx, sy, sz, base_color)
+        elif kind == "cabinet":
+            self._append_cabinet_visuals(link, x, y, sx, sy, sz, base_color)
+        elif kind == "divider":
+            self._append_divider_visuals(link, x, y, sx, sy, sz, base_color)
+        else:
+            self._add_visual_box(link, "visual", pose, size, base_color)
 
     def occupancy_rectangles(self) -> Iterable[OccupancyRect]:
         yield OccupancyRect(
@@ -562,6 +567,124 @@ class ObstacleFactory(WorldElementFactory):
         geometry = ET.SubElement(parent, "geometry")
         box = ET.SubElement(geometry, "box")
         ET.SubElement(box, "size").text = size
+
+    def _add_visual_box(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: str,
+        size: str,
+        color: tuple[float, float, float],
+    ) -> None:
+        visual = ET.SubElement(link, "visual", {"name": name})
+        ET.SubElement(visual, "pose").text = pose
+        self._box_geometry(visual, size)
+        r, g, b = color
+        material = ET.SubElement(visual, "material")
+        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "specular").text = "0.12 0.12 0.12 1"
+
+    def _append_desk_visuals(
+        self,
+        link: ET.Element,
+        x: float,
+        y: float,
+        sx: float,
+        sy: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        top_thickness = 0.07
+        self._add_visual_box(
+            link,
+            "desk_top",
+            f"{x:.3f} {y:.3f} {height - top_thickness / 2:.3f} 0 0 0",
+            f"{sx:.3f} {sy:.3f} {top_thickness:.3f}",
+            color,
+        )
+        leg_height = height - top_thickness
+        leg_color = tuple(max(component * 0.55, 0.08) for component in color)
+        for name, dx, dy in (
+            ("desk_leg_nw", -sx / 2 + 0.06, sy / 2 - 0.06),
+            ("desk_leg_ne", sx / 2 - 0.06, sy / 2 - 0.06),
+            ("desk_leg_sw", -sx / 2 + 0.06, -sy / 2 + 0.06),
+            ("desk_leg_se", sx / 2 - 0.06, -sy / 2 + 0.06),
+        ):
+            self._add_visual_box(
+                link,
+                name,
+                f"{x + dx:.3f} {y + dy:.3f} {leg_height / 2:.3f} 0 0 0",
+                f"0.065 0.065 {leg_height:.3f}",
+                leg_color,
+            )
+        screen_width = min(0.38, sx * 0.46)
+        self._add_visual_box(
+            link,
+            "monitor_screen",
+            f"{x:.3f} {y + sy * 0.12:.3f} {height + 0.18:.3f} 0 0 0",
+            f"{screen_width:.3f} 0.035 0.26",
+            (0.035, 0.055, 0.070),
+        )
+        self._add_visual_box(
+            link,
+            "monitor_stand",
+            f"{x:.3f} {y + sy * 0.12:.3f} {height + 0.035:.3f} 0 0 0",
+            "0.055 0.055 0.12",
+            (0.16, 0.18, 0.20),
+        )
+
+    def _append_cabinet_visuals(
+        self,
+        link: ET.Element,
+        x: float,
+        y: float,
+        sx: float,
+        sy: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        self._add_visual_box(
+            link,
+            "cabinet_body",
+            f"{x:.3f} {y:.3f} {height / 2:.3f} 0 0 0",
+            f"{sx:.3f} {sy:.3f} {height:.3f}",
+            color,
+        )
+        front_x = x - sx / 2 - 0.006
+        for index, offset in enumerate((-0.24, 0.0, 0.24), start=1):
+            self._add_visual_box(
+                link,
+                f"cabinet_handle_{index}",
+                f"{front_x:.3f} {y + offset:.3f} {height * 0.58:.3f} 0 0 0",
+                "0.025 0.13 0.025",
+                (0.78, 0.82, 0.84),
+            )
+
+    def _append_divider_visuals(
+        self,
+        link: ET.Element,
+        x: float,
+        y: float,
+        sx: float,
+        sy: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        self._add_visual_box(
+            link,
+            "divider_panel",
+            f"{x:.3f} {y:.3f} {height / 2:.3f} 0 0 0",
+            f"{sx:.3f} {sy:.3f} {height:.3f}",
+            color,
+        )
+        self._add_visual_box(
+            link,
+            "divider_cap",
+            f"{x:.3f} {y:.3f} {height + 0.025:.3f} 0 0 0",
+            f"{sx + 0.04:.3f} {sy + 0.035:.3f} 0.05",
+            (0.78, 0.82, 0.84),
+        )
 
 
 @dataclass(frozen=True)
