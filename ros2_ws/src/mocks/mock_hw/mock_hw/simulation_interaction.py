@@ -15,8 +15,12 @@ INTERACTION_DURATIONS_S: dict[str, float] = {
 # short, slow final approach that is exclusive to simulation. Distances are
 # measured from the mobile-base center to the object center.
 OBJECT_NAV_STAND_OFF_M = 0.72
+INTERACTION_REACH_TOLERANCE_M = 0.025
 INTERACTION_REACH_M: dict[str, float] = {
-    "push_object": 0.38,
+    # PolygonStop reaches 0.30 m in front of the base and the simulated ball
+    # radius is 0.10 m. This arm/contact envelope completes before that
+    # fail-closed boundary while the base is visibly next to the object.
+    "push_object": 0.42,
     "grasp_object": 0.52,
     "press_button": 0.50,
 }
@@ -112,7 +116,7 @@ def simulation_contact_approach(
         math.sin(desired_yaw - float(robot_yaw_rad)),
         math.cos(desired_yaw - float(robot_yaw_rad)),
     )
-    reached = distance <= reach_m + 0.025
+    reached = distance <= reach_m + INTERACTION_REACH_TOLERANCE_M
     if reached:
         return SimulationContactApproach(
             distance_m=distance,

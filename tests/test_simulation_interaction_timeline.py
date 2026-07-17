@@ -1,14 +1,22 @@
 from __future__ import annotations
 
-import pytest
+from pathlib import Path
 
+import pytest
+import yaml
+
+from mock_hw.sim_catalog import INTERACTABLE_OBJECTS
 from mock_hw.simulation_interaction import (
+    INTERACTION_REACH_TOLERANCE_M,
     interaction_reach_m,
     interaction_duration_s,
     object_approach_goal,
     simulation_contact_approach,
     simulation_interaction_frame,
 )
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
@@ -124,3 +132,18 @@ def test_contact_approach_advances_slowly_and_stops_inside_reach() -> None:
     assert advancing.angular_radps == pytest.approx(0.0)
     assert reached.reached is True
     assert reached.linear_mps == reached.angular_radps == 0.0
+
+
+def test_push_contact_envelope_finishes_before_collision_monitor_stop() -> None:
+    config = yaml.safe_load(
+        (ROOT / "config/nav2/collision_monitor_tfg.yaml").read_text(encoding="utf-8")
+    )
+    points = config["collision_monitor"]["ros__parameters"]["PolygonStop"]["points"]
+    stop_front_m = max(float(value) for value in points[0::2])
+    ball_diameter_m = float(INTERACTABLE_OBJECTS["ball_orange"]["collision"][0])
+    completion_distance_m = (
+        interaction_reach_m("push_object") + INTERACTION_REACH_TOLERANCE_M
+    )
+    clearance_m = completion_distance_m - stop_front_m - ball_diameter_m / 2.0
+
+    assert 0.03 <= clearance_m <= 0.08
