@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import httpx
 from tests.asgi_client import ASGISyncClient as TestClient
 
 pytest.importorskip("fastapi")
@@ -21,6 +22,7 @@ from control_center.app import (  # noqa: E402
     SimulationStartRequest,
     create_app,
 )
+import control_center.app as control_center_app  # noqa: E402
 import control_center.supervisor as supervisor_module  # noqa: E402
 from control_center.supervisor import ControlCenterSupervisor  # noqa: E402
 
@@ -2047,6 +2049,7 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/control" in paths
     assert "/demo" in paths
     assert "/api/control/state" in paths
+    assert "/api/control/audio-preview" in paths
     assert "/api/control/start-simulation" in paths
     assert "/api/control/start-real-safe" in paths
     assert "/api/control/emergency-stop" in paths
@@ -2058,6 +2061,54 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert (
         supervisor.state()["commands"]["tools"]["rviz_sim"]["requires_display"] is True
     )
+
+
+def test_control_center_audio_preview_proxies_multipart_same_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_post(body: bytes, content_type: str) -> httpx.Response:
+        captured.update(body=body, content_type=content_type)
+        return httpx.Response(
+            200,
+            json={"transcription": {"transcript": "mira que objetos hay"}},
+            headers={"content-type": "application/json"},
+        )
+
+    monkeypatch.setattr(control_center_app, "_post_audio_to_gateway", fake_post)
+    client = TestClient(create_app(build_supervisor(tmp_path)))
+
+    response = client.post(
+        "/api/control/audio-preview",
+        files={"audio": ("command.wav", b"RIFF-test-audio", "audio/wav")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["transcription"]["transcript"] == "mira que objetos hay"
+    assert b"RIFF-test-audio" in captured["body"]
+    assert str(captured["content_type"]).startswith("multipart/form-data;")
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_control_center_audio_preview_reports_gateway_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unavailable(_body: bytes, _content_type: str) -> httpx.Response:
+        request = httpx.Request("POST", control_center_app.AUDIO_PREVIEW_GATEWAY_URL)
+        raise httpx.ConnectError("connection refused", request=request)
+
+    monkeypatch.setattr(control_center_app, "_post_audio_to_gateway", unavailable)
+    client = TestClient(create_app(build_supervisor(tmp_path)))
+
+    response = client.post(
+        "/api/control/audio-preview",
+        files={"audio": ("command.webm", b"audio", "audio/webm")},
+    )
+
+    assert response.status_code == 503
+    assert "Gateway" in response.json()["detail"]
+    assert "Levantar todo" in response.json()["detail"]
 
 
 def test_control_center_resources_endpoint_is_observability_only(

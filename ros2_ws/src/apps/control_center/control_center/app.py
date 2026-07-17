@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Annotated, Any, Optional
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,6 +29,29 @@ RESOURCE_GPU_ERRORS = frozenset(
     }
 )
 SIMULATION_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024
+AUDIO_PREVIEW_MAX_BYTES = 16 * 1024 * 1024
+AUDIO_PREVIEW_RESPONSE_MAX_BYTES = 2 * 1024 * 1024
+AUDIO_PREVIEW_GATEWAY_URL = "http://127.0.0.1:8000/api/audio-preview"
+AUDIO_PREVIEW_TIMEOUT_SECONDS = 35.0
+
+
+async def _post_audio_to_gateway(body: bytes, content_type: str) -> httpx.Response:
+    """Forward one bounded browser recording to the loopback voice gateway."""
+
+    timeout = httpx.Timeout(AUDIO_PREVIEW_TIMEOUT_SECONDS, connect=1.0)
+    async with httpx.AsyncClient(
+        timeout=timeout,
+        follow_redirects=False,
+        trust_env=False,
+    ) as client:
+        return await client.post(
+            AUDIO_PREVIEW_GATEWAY_URL,
+            content=body,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": content_type,
+            },
+        )
 
 
 def _latest_simulation_snapshot(repo_root: Path) -> Path | None:
@@ -299,6 +323,78 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
             **payload,
             "resources": _sanitize_resource_snapshot(payload.get("resources")),
         }
+
+    @app.post("/api/control/audio-preview")
+    async def audio_preview(http_request: Request) -> Response:
+        """Keep browser audio same-origin while the gateway remains isolated."""
+
+        content_type = http_request.headers.get("content-type", "")
+        if not content_type.lower().startswith("multipart/form-data;"):
+            raise HTTPException(
+                status_code=415,
+                detail="El audio debe enviarse como formulario multipart.",
+            )
+
+        content_length = http_request.headers.get("content-length")
+        if content_length:
+            try:
+                declared_size = int(content_length)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tamano de audio no valido.",
+                ) from exc
+            if declared_size < 0 or declared_size > AUDIO_PREVIEW_MAX_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="La grabacion supera el limite de 16 MiB.",
+                )
+
+        body = bytearray()
+        async for chunk in http_request.stream():
+            if len(body) + len(chunk) > AUDIO_PREVIEW_MAX_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="La grabacion supera el limite de 16 MiB.",
+                )
+            body.extend(chunk)
+        if not body:
+            raise HTTPException(status_code=400, detail="La grabacion esta vacia.")
+
+        try:
+            gateway_response = await _post_audio_to_gateway(bytes(body), content_type)
+        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "El servicio de voz aun no esta listo. Pulsa Levantar todo y "
+                    "espera a que el indicador Gateway muestre activo."
+                ),
+            ) from exc
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="No se pudo comunicar con el servicio local de voz.",
+            ) from exc
+
+        response_body = gateway_response.content
+        if len(response_body) > AUDIO_PREVIEW_RESPONSE_MAX_BYTES:
+            raise HTTPException(
+                status_code=502,
+                detail="El servicio de voz devolvio una respuesta demasiado grande.",
+            )
+        response_content_type = gateway_response.headers.get("content-type", "")
+        if not response_content_type.lower().startswith("application/json"):
+            raise HTTPException(
+                status_code=502,
+                detail="El servicio de voz devolvio un formato inesperado.",
+            )
+        return Response(
+            content=response_body,
+            status_code=gateway_response.status_code,
+            media_type="application/json",
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/control/simulation-snapshot")
     async def simulation_snapshot() -> Response:

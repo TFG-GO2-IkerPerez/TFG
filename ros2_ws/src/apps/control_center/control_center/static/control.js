@@ -212,6 +212,7 @@ let simulationSnapshotObjectUrl = "";
 let simulationSnapshotRequestGeneration = 0;
 let lastSnapshotActionKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
+const audioPreviewPath = "/api/control/audio-preview";
 const microphoneStorageKey = "tfg.control-center.microphone-device-id";
 const realApprovalProfileByMode = {
   HARDWARE_MICRO_LAB: "micro_lab",
@@ -4452,7 +4453,7 @@ function requireGatewayForHri() {
   }
   resetCandidate();
   recordingStatus.textContent = "Gateway de voz parado. Lanza simulacion o modo Go2 seguro primero.";
-  commandResult.textContent = "El Centro esta activo, pero el gateway HRI de voz todavia no responde en http://127.0.0.1:8000.";
+  commandResult.textContent = "El Centro esta activo, pero la voz aun no esta lista. Pulsa Levantar todo y espera al indicador Gateway activo.";
   setRobotResponse("Primero necesito que lances una simulacion o el modo Go2 seguro para activar el gateway de voz.");
   return false;
 }
@@ -4851,8 +4852,9 @@ async function previewAudio(blob) {
   resetCandidate();
   recordingStatus.textContent = `Transcribiendo audio (${Math.round(blob.size / 1024)} KB)...`;
   try {
-    const payload = await gatewayJson("/api/audio-preview", {
+    const payload = await api(audioPreviewPath, {
       method: "POST",
+      headers: { Accept: "application/json" },
       body: formData,
     });
     const transcript = payload.transcription?.transcript || "";
@@ -4895,9 +4897,12 @@ async function previewAudio(blob) {
       : "Audio interpretado.";
   } catch (error) {
     resetCandidate();
-    recordingStatus.textContent = `Error audio: ${error.message}`;
-    commandResult.textContent = `No se pudo procesar el audio: ${error.message}`;
-    setRobotResponse("No he podido transcribir el audio. Puedes escribir la orden en el campo de texto.");
+    const detail = /failed to fetch/i.test(String(error.message || ""))
+      ? "El Centro de Control ha perdido la conexion local. Pulsa Reintentar y comprueba que siga abierto."
+      : error.message;
+    recordingStatus.textContent = `Audio no disponible: ${detail}`;
+    commandResult.textContent = `No se pudo procesar el audio: ${detail}`;
+    setRobotResponse("La voz no esta lista todavia. Puedes esperar al indicador Gateway activo o escribir la orden.");
   } finally {
     setHriBusy(false);
   }

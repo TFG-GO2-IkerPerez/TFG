@@ -66,6 +66,12 @@ def test_voice_console_uses_real_push_to_talk_and_persistent_microphone() -> Non
     assert "deviceId: { exact: deviceId }" in js
     assert 'addEventListener("touchstart"' not in js
     assert "touch-action: none" in css
+    assert 'const audioPreviewPath = "/api/control/audio-preview";' in js
+    preview_start = js.find("async function previewAudio(blob)")
+    preview_end = js.find("async function executeCandidate()", preview_start)
+    preview_body = js[preview_start:preview_end]
+    assert "await api(audioPreviewPath" in preview_body
+    assert 'gatewayJson("/api/audio-preview"' not in preview_body
 
 
 def test_ptt_release_during_microphone_setup_stops_late_stream() -> None:
