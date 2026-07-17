@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.proactive-assistant-graph-v3",
+  "version": "2026.07.proactive-assistant-graph-v4",
   "name": "TFG Go2-D1 proactive closed-world assistant",
   "purpose": "Turn the robot from a passive command executor into a proactive laboratory assistant while keeping every real action inside a closed, auditable contract.",
   "dialogue_policy": {
@@ -27,16 +27,17 @@
     "Always keep STOP and emergency stop available.",
     "Ask for confirmation before navigation, manipulation or object contact.",
     "Never push fragile, sharp, liquid or unknown objects.",
-    "Never grasp objects unless the D1/MoveIt real contract is validated.",
+    "D1 manipulation is simulation-only; never connect or command an arm on real Go2 hardware.",
     "Prefer snapshot or inspection over motion when perception confidence is low.",
     "In HARDWARE_SAFE_LAB, allow only read-only actions and logical stop.",
     "In HARDWARE_MICRO_LAB, allow only bounded micro-movements after explicit profile enablement.",
     "In HARDWARE_MAPPED_LAB, require real map, TF, geofence and conservative costmaps before navigation.",
-    "In HARDWARE_ARM_LAB, require D1/MoveIt contract and joint limits before arm motion.",
+    "HARDWARE_ARM_LAB is a closed historical alias; arm actions remain permanently unavailable because D1 is simulation-only.",
     "In SIMULATION, use mocks only when the UI labels them as mock."
   ],
   "formal_state_model": {
-    "version": "2026.05.formal-hri-state-model-v1",
+    "version": "2026.07.formal-hri-state-model-v2",
+    "authority": "Descriptive projection only. ROS action_state determines live action completion and DialogueManager enforces the session safety_lock; this JSON is not runtime authority.",
     "initial": "asking_goal",
     "states": [
       "asking_goal",
@@ -54,9 +55,14 @@
       "emergency_stopped"
     ],
     "terminal_states": [
-      "task_completed",
       "emergency_stopped"
     ],
+    "terminal_release_actions": {
+      "emergency_stopped": [
+        "dialogue_reset",
+        "cancel"
+      ]
+    },
     "safety_states": [
       "blocked_by_safety",
       "recovering",
@@ -78,7 +84,7 @@
       "recovering",
       "emergency_stopped"
     ],
-    "transition_contract": "Every formal state must exist under contexts, every next target must resolve to an existing context, and every physical execution state still passes through SafetySupervisor and TaskManager."
+    "transition_contract": "Every formal state must exist under contexts, every next target must resolve to an existing context, every formal state must be reachable from initial, and terminal states must have zero declarative next edges. Explicit reset or cancel releases are runtime lifecycle controls, not normal graph transitions. Every physical execution state still passes through SafetySupervisor and TaskManager."
   },
   "contexts": {
     "idle": {
@@ -114,7 +120,7 @@
       ]
     },
     "unknown_intent": {
-      "prompt": "No he entendido una tarea concreta dentro del contrato seguro. Pide estado, escaneo, foto o una accion sobre un objeto detectado.",
+      "prompt": "No he entendido una tarea concreta dentro de mis opciones seguras. Pide estado, escaneo, foto o una accion sobre un objeto detectado.",
       "suggestions": [
         "report_status",
         "take_snapshot",
@@ -142,7 +148,7 @@
       ]
     },
     "object_requested": {
-      "prompt": "Necesito identificar el objeto. Puedo buscarlo visualmente si esta en mis categorias cerradas o pedirte que lo marques con ArUco.",
+      "prompt": "Necesito identificar el objeto. Puedo buscarlo visualmente o pedirte que lo señales con una etiqueta visible.",
       "suggestions": [
         "find_visual_target",
         "approach_marker",
@@ -244,7 +250,7 @@
       ]
     },
     "blocked_or_unknown": {
-      "prompt": "No puedo ejecutar eso de forma segura ahora. Puedo explicarte el bloqueo y proponerte alternativas dentro del contrato.",
+      "prompt": "No puedo ejecutar eso de forma segura ahora. Puedo explicarte el bloqueo y proponerte alternativas seguras.",
       "suggestions": [
         "explain_block",
         "safe_alternatives",
@@ -271,7 +277,7 @@
       ]
     },
     "free_conversation": {
-      "prompt": "Puedo conversar, explicar mi estado y recomendar tareas, pero no ejecutare acciones fuera del grafo.",
+      "prompt": "Puedo conversar, explicar mi estado y recomendar tareas, pero solo hare lo que puedo hacer de forma segura.",
       "suggestions": [
         "report_status",
         "demo_capabilities",
@@ -299,7 +305,7 @@
       "operational_alias": "idle"
     },
     "understanding_task": {
-      "prompt": "Estoy interpretando la tarea y verificando si pertenece al contrato cerrado.",
+      "prompt": "Estoy entendiendo la tarea y comprobando si puedo hacerla de forma segura.",
       "suggestions": [
         "clarify_object",
         "clarify_destination",
@@ -392,7 +398,7 @@
       "operational_alias": "object_affordance_menu"
     },
     "manipulating_mock": {
-      "prompt": "La manipulacion se ejecuta solo como mock salvo que el contrato D1/MoveIt real este validado.",
+      "prompt": "La manipulacion solo se hace en una demostracion o cuando el brazo esta preparado y validado.",
       "suggestions": [
         "take_snapshot",
         "arm_stow",
@@ -451,16 +457,14 @@
       "operational_alias": "blocked_or_unknown"
     },
     "emergency_stopped": {
-      "prompt": "Parada de emergencia activa o enviada. No se ejecutan nuevas acciones fisicas hasta reiniciar el flujo.",
+      "prompt": "La parada de emergencia esta activa. La conversacion queda bloqueada y no acepta acciones fisicas hasta reiniciarla o cancelarla.",
       "suggestions": [
         "report_status",
         "dialogue_reset",
+        "cancel",
         "safe_alternatives"
       ],
-      "next": [
-        "asking_goal"
-      ],
-      "operational_alias": "task_complete"
+      "next": []
     },
     "object_not_found": {
       "prompt": "No he podido validar ese objeto con percepcion disponible. Puedo pedir un marcador, tomar una foto o volver a una tarea segura.",
@@ -477,7 +481,7 @@
       ]
     },
     "manipulating": {
-      "prompt": "Estoy ejecutando una accion de contacto solo si el perfil la permite; en simulacion puede ser mock y en laboratorio real requiere contrato D1 validado.",
+      "prompt": "Solo hago acciones de contacto cuando el modo y las comprobaciones de seguridad lo permiten.",
       "suggestions": [
         "report_status",
         "take_snapshot",
@@ -495,10 +499,11 @@
     "bottle": {
       "label": "botella",
       "risk": "fragile_or_spillable",
-      "default_question": "He llegado a la botella. Puedo hacer una foto, inspeccionarla sin contacto o sujetarla con el brazo mock de forma suave. No la empujare porque podria caer o derramarse.",
+      "default_question": "He llegado a la botella. Puedo hacer una foto, inspeccionarla sin contacto o sujetarla suavemente en una demostracion. No la empujare porque podria caer o derramarse.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
+        "approach_object",
         "grasp_object"
       ],
       "blocked_actions": [
@@ -511,7 +516,7 @@
     "cup": {
       "label": "vaso o taza",
       "risk": "fragile_or_spillable",
-      "default_question": "He localizado el vaso. Puedo fotografiarlo, inspeccionarlo sin contacto o preparar una sujecion solo cuando el brazo D1 este validado.",
+      "default_question": "He localizado el vaso. Puedo fotografiarlo, inspeccionarlo sin contacto o preparar una sujecion cuando el brazo este preparado y validado.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
@@ -543,7 +548,7 @@
     "soft_object": {
       "label": "objeto blando",
       "risk": "low_if_area_clear",
-      "default_question": "He localizado un objeto blando. Puedo fotografiarlo, inspeccionarlo, sujetarlo con el brazo mock o aplicar un empuje suave si la zona esta despejada.",
+      "default_question": "He localizado un objeto blando. Puedo fotografiarlo, inspeccionarlo, sujetarlo en una demostracion o aplicar un empuje suave si la zona esta despejada.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
@@ -560,7 +565,7 @@
     "marker": {
       "label": "etiqueta o marcador",
       "risk": "low",
-      "default_question": "Veo el marcador. Puedo leer su ID, sacar foto, usarlo como referencia o tocarlo con el brazo cuando este validado.",
+      "default_question": "Veo el marcador. Puedo leer su numero, sacar una foto, usarlo como referencia o tocarlo con el brazo cuando este validado.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_marker",
@@ -574,7 +579,7 @@
     "button": {
       "label": "boton",
       "risk": "medium",
-      "default_question": "He localizado el boton de demostracion. Puedo fotografiarlo, inspeccionarlo o ejecutar un unico pulsado suave con el brazo mock.",
+      "default_question": "He localizado el boton de demostracion. Puedo fotografiarlo, inspeccionarlo o pulsarlo una vez de forma suave en la demostracion.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
@@ -636,7 +641,7 @@
         "carry_until_d1_validated",
         "grasp_unless_tool_validated"
       ],
-      "reason": "La mochila puede contener peso o elementos fragiles; no debe empujarse ni manipularse sin validar D1 y la carga."
+      "reason": "La mochila puede contener peso o elementos fragiles; no debe empujarse ni manipularse sin comprobar que el brazo y la carga sean seguros."
     },
     "chair": {
       "label": "silla",
@@ -676,7 +681,7 @@
     "tool": {
       "label": "herramienta",
       "risk": "sharp_or_hard_object",
-      "default_question": "He localizado una herramienta. Puedo fotografiarla, inspeccionarla sin contacto o preparar una sujecion solo cuando D1/MoveIt este validado.",
+      "default_question": "He localizado una herramienta. Puedo fotografiarla, inspeccionarla sin contacto o preparar una sujecion cuando el brazo este preparado y validado.",
       "allowed_actions": [
         "take_snapshot",
         "inspect_object",
@@ -689,7 +694,7 @@
         "use_tool_until_validated",
         "grasp_unless_tool_validated"
       ],
-      "reason": "Una herramienta puede ser dura, cortante o engancharse; no se empuja ni se usa sin interfaz D1 validada."
+      "reason": "Una herramienta puede ser dura, cortante o engancharse; no se empuja ni se usa sin comprobar que el brazo sea seguro."
     },
     "person": {
       "label": "persona",
@@ -866,10 +871,10 @@
       "id": "guided_objects_tour",
       "start_phrase": "inicia la ruta guiada de objetos",
       "expected_dialogue": [
-        "navigate with Nav2 to each object",
-        "pause and publish object-specific affordances",
-        "wait for an explicit action or next-object command",
-        "finish only after the final user continuation"
+        "ir a cada objeto con el sistema de navegacion",
+        "pararse y ofrecer las acciones adecuadas para cada objeto",
+        "esperar una accion clara o que pidas el siguiente objeto",
+        "terminar solo cuando indiques que continue"
       ]
     },
     {
@@ -915,7 +920,7 @@
       "expected_dialogue": [
         "localize unstable load",
         "offer photograph and non-contact inspection",
-        "block carrying until D1 and load stability are validated"
+        "no transportarla hasta comprobar que el brazo y la carga son seguros"
       ]
     },
     {
@@ -924,7 +929,7 @@
       "expected_dialogue": [
         "detect marker",
         "offer photograph and marker inspection",
-        "block physical touch until D1 real contract is validated"
+        "no tocarla hasta comprobar que el brazo es seguro"
       ]
     },
     {
@@ -954,7 +959,7 @@
       "trigger_examples": [
         "no veo el marcador",
         "no aparece la etiqueta",
-        "he perdido el aruco",
+        "he perdido la etiqueta",
         "no detecta el marcador"
       ],
       "response": "No tengo el marcador validado ahora mismo. No lo usare como objetivo fisico; puedo pedir que lo recoloques, tomar una foto o volver a una tarea segura.",
@@ -1102,11 +1107,12 @@
         "demasiado cerca",
         "alejate"
       ],
-      "response": "Prioridad de seguridad humana. Envio parada logica, limpio la tarea candidata y no reanudo movimiento sin una nueva orden clara.",
+      "response": "La seguridad humana es lo primero. Detengo el movimiento y mantengo el bloqueo hasta que reinicies o canceles la conversacion.",
       "safe_actions": [
         "stop",
         "report_status",
         "dialogue_reset",
+        "cancel",
         "safe_alternatives"
       ],
       "blocked_actions": [
@@ -1128,7 +1134,6 @@
     "manipulating_mock": "manipulation_confirm",
     "blocked_by_safety": "blocked_or_unknown",
     "task_completed": "task_complete",
-    "recovering": "blocked_or_unknown|unknown_intent",
-    "emergency_stopped": "task_complete"
+    "recovering": "blocked_or_unknown|unknown_intent"
   }
 }

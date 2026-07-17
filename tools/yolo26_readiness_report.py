@@ -11,12 +11,17 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from prepare_yolo26_lab_dataset import CANONICAL_CLASSES
+from prepare_yolo26_lab_dataset import (
+    CANONICAL_CLASSES,
+    DatasetPreparationError,
+    load_pipeline_config,
+)
 
 REPORT_SCHEMA = "tfg.yolo26.readiness.v1"
 CAPTURE_SCHEMA = "tfg.yolo26.lab-capture.v1"
@@ -26,7 +31,9 @@ EVALUATION_SCHEMA = "tfg.yolo26.lab-evaluation.v1"
 ACCEPTANCE_SCHEMA = "tfg.yolo26.lab-acceptance.v1"
 DEPLOYMENT_SCHEMA = "tfg.yolo26.deployment-manifest.v1"
 ENV_LOCK_SCHEMA = "tfg.yolo26.python-env-lock.v1"
+REVIEWED_IMPORT_SCHEMA = "tfg.yolo26.reviewed-annotation-import.v1"
 HASH_ALGORITHM = "sha256"
+DEFAULT_MAX_BENCHMARK_P95_MS = 250.0
 
 
 @dataclass
@@ -322,12 +329,10 @@ def validate_dataset_audit(path: Path) -> tuple[Gate, dict[str, Any]]:
     return gate, {"payload": payload, "sha256": loaded.sha256, "path": loaded.path}
 
 
-def validate_training(
-    path: Path | None, weights: Path | None
-) -> tuple[Gate, dict[str, Any]]:
+def validate_training(path: Path | None) -> tuple[Gate, dict[str, Any]]:
     gate = Gate("training_hash")
     details: dict[str, Any] = {}
-    training_hash: str | None = None
+    best_weights_hash: str | None = None
     if path is not None:
         loaded = _load_json(path, gate, "training report")
         if loaded is not None:
@@ -338,8 +343,10 @@ def validate_training(
             }
             if payload.get("schema") != TRAINING_SCHEMA:
                 gate.fail(f"training report schema must be {TRAINING_SCHEMA}")
-            if payload.get("mode") not in {"plan", "completed"}:
-                gate.fail("training report mode must be plan or completed")
+            if payload.get("mode") != "completed" or payload.get("ok") is not True:
+                gate.fail(
+                    "training report must be completed successfully, not plan-only"
+                )
             if "classes" in payload and not _classes_are_canonical(
                 payload.get("classes")
             ):
@@ -350,24 +357,122 @@ def validate_training(
             ):
                 gate.fail("training report must declare hashes.weights_sha256")
             else:
-                training_hash = str(hashes["weights_sha256"])
-                details["weights_sha256"] = training_hash
-    elif weights is None:
-        gate.fail("training report or weights path is required")
+                details["seed_weights_sha256"] = str(hashes["weights_sha256"])
 
-    if weights is not None:
-        resolved = _resolved_local_file(weights, gate, "weights")
-        if resolved is not None:
-            actual = _sha256_file(resolved)
-            details["weights_file"] = {"path": str(resolved), "sha256": actual}
-            if training_hash is not None and actual != training_hash:
-                gate.fail("weights file hash does not match training report")
-            training_hash = training_hash or actual
-            details["weights_sha256"] = training_hash
+            artifacts = payload.get("artifacts")
+            if not isinstance(artifacts, dict):
+                gate.fail("completed training report must declare produced artifacts")
+            else:
+                verified_artifacts: dict[str, dict[str, object]] = {}
+                for artifact_name in ("best", "last"):
+                    record = artifacts.get(artifact_name)
+                    if not isinstance(record, dict):
+                        gate.fail(
+                            f"completed training report must declare artifacts.{artifact_name}"
+                        )
+                        continue
+                    raw_path = record.get("path")
+                    if not isinstance(raw_path, str) or not raw_path:
+                        gate.fail(
+                            f"training artifacts.{artifact_name}.path is required"
+                        )
+                        continue
+                    resolved = _resolved_local_file(
+                        Path(raw_path), gate, f"training {artifact_name} weights"
+                    )
+                    declared_hash = record.get("sha256")
+                    declared_bytes = record.get("bytes")
+                    if not _is_sha256(declared_hash):
+                        gate.fail(
+                            f"training artifacts.{artifact_name}.sha256 is missing or invalid"
+                        )
+                    if not isinstance(declared_bytes, int) or declared_bytes <= 0:
+                        gate.fail(
+                            f"training artifacts.{artifact_name}.bytes must be greater than zero"
+                        )
+                    if resolved is None:
+                        continue
+                    actual_hash = _sha256_file(resolved)
+                    actual_bytes = resolved.stat().st_size
+                    if declared_hash != actual_hash:
+                        gate.fail(
+                            f"training {artifact_name} weights hash does not match report"
+                        )
+                    if declared_bytes != actual_bytes:
+                        gate.fail(
+                            f"training {artifact_name} weights size does not match report"
+                        )
+                    verified_artifacts[artifact_name] = {
+                        "path": str(resolved),
+                        "sha256": actual_hash,
+                        "bytes": actual_bytes,
+                    }
+                    if artifact_name == "best":
+                        best_weights_hash = actual_hash
+                details["artifacts"] = verified_artifacts
+    else:
+        gate.fail("completed training report is required")
 
     if gate.ok:
-        gate.summary = "training/weights hash is available and coherent"
+        gate.summary = "completed training artifacts are present and hash-verified"
+    details["best_weights_sha256"] = best_weights_hash
     return gate, details
+
+
+def validate_runtime_benchmark(
+    evaluation_payload: dict[str, Any] | None,
+    *,
+    device: str,
+    max_p95_ms: float,
+) -> Gate:
+    gate = Gate("runtime_benchmark")
+    if not math.isfinite(max_p95_ms) or max_p95_ms <= 0:
+        gate.fail("runtime benchmark p95 budget must be a positive finite number")
+        return gate
+    latency = evaluation_payload.get("latency") if evaluation_payload else None
+    label = "cpu" if device == "cpu" else "gpu"
+    record = latency.get(label) if isinstance(latency, dict) else None
+    if not isinstance(record, dict):
+        gate.fail(f"{label} runtime benchmark is missing")
+        return gate
+    if record.get("status") != "measured":
+        gate.fail(f"{label} runtime benchmark is unavailable")
+        gate.details = {"device": device, "max_p95_ms": max_p95_ms, "record": record}
+        return gate
+    measured_device = str(record.get("device", ""))
+    if device != label and measured_device != device:
+        gate.fail(
+            f"runtime benchmark device {measured_device or 'missing'} does not match {device}"
+        )
+    p95_ms = record.get("latency_ms_p95")
+    fps = record.get("fps")
+    if (
+        not isinstance(p95_ms, (int, float))
+        or not math.isfinite(float(p95_ms))
+        or float(p95_ms) <= 0
+    ):
+        gate.fail(f"{label} runtime benchmark p95 latency is missing or invalid")
+    elif float(p95_ms) > max_p95_ms:
+        gate.fail(
+            f"{label} runtime benchmark p95 {float(p95_ms):.3f} ms exceeds "
+            f"{max_p95_ms:.3f} ms"
+        )
+    if (
+        not isinstance(fps, (int, float))
+        or not math.isfinite(float(fps))
+        or float(fps) <= 0
+    ):
+        gate.fail(f"{label} runtime benchmark FPS is missing or invalid")
+    if gate.ok:
+        gate.summary = (
+            f"{label} runtime benchmark is measured within {max_p95_ms:.3f} ms p95"
+        )
+    gate.details = {
+        "device": device,
+        "max_p95_ms": max_p95_ms,
+        "record": record,
+    }
+    return gate
 
 
 def validate_evaluation(
@@ -385,6 +490,85 @@ def validate_evaluation(
     if not _classes_are_canonical(payload.get("classes")):
         gate.fail("evaluation classes must be canonical")
     hashes = payload.get("hashes")
+    inputs = payload.get("inputs")
+    verified_inputs: dict[str, Path] = {}
+    if not isinstance(inputs, dict):
+        gate.fail("evaluation inputs block is required")
+    elif not isinstance(hashes, dict):
+        gate.fail("evaluation hashes block is required")
+    else:
+        for name in ("config", "dataset_yaml", "dataset_manifest", "weights"):
+            raw_path = inputs.get(name)
+            declared_hash = hashes.get(f"{name}_sha256")
+            if not isinstance(raw_path, str) or not raw_path:
+                gate.fail(f"evaluation inputs.{name} is required")
+                continue
+            if not _is_sha256(declared_hash):
+                gate.fail(f"evaluation hashes.{name}_sha256 is missing or invalid")
+                continue
+            resolved = _resolved_local_file(Path(raw_path), gate, f"evaluated {name}")
+            if resolved is None:
+                continue
+            actual_hash = _sha256_file(resolved)
+            if actual_hash != declared_hash:
+                gate.fail(f"evaluation {name} hash does not match current file")
+                continue
+            verified_inputs[name] = resolved
+
+    config: dict[str, Any] | None = None
+    deployment_device = "cpu"
+    config_path = verified_inputs.get("config")
+    if config_path is not None:
+        try:
+            config = load_pipeline_config(config_path)
+            deployment = config.get("deployment")
+            export = deployment.get("export") if isinstance(deployment, dict) else None
+            raw_device = (
+                export.get("device", "cpu") if isinstance(export, dict) else "cpu"
+            )
+            if not isinstance(raw_device, str) or not raw_device.strip():
+                raise DatasetPreparationError(
+                    "deployment export device must be non-empty"
+                )
+            deployment_device = raw_device.strip()
+        except DatasetPreparationError as exc:
+            gate.fail(f"evaluated pipeline config is invalid: {exc}")
+
+    dataset_yaml = verified_inputs.get("dataset_yaml")
+    dataset_manifest = verified_inputs.get("dataset_manifest")
+    if dataset_yaml is not None and dataset_manifest is not None:
+        if dataset_manifest != dataset_yaml.parent / "dataset_manifest.json":
+            gate.fail(
+                "evaluation dataset manifest is not next to the evaluated dataset YAML"
+            )
+        try:
+            manifest = json.loads(dataset_manifest.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            gate.fail(f"evaluated dataset manifest is invalid: {exc}")
+        else:
+            if not isinstance(manifest, dict) or manifest.get("ok") is not True:
+                gate.fail("evaluated dataset manifest is not successful")
+            elif not _classes_are_canonical(manifest.get("classes")):
+                gate.fail("evaluated dataset manifest classes are not canonical")
+            elif manifest.get("dataset_yaml") != str(dataset_yaml):
+                gate.fail(
+                    "evaluated dataset manifest references a different dataset YAML"
+                )
+            else:
+                manifest_hashes = manifest.get("hashes")
+                dataset_hash = (
+                    hashes.get("dataset_sha256") if isinstance(hashes, dict) else None
+                )
+                if not _is_sha256(dataset_hash):
+                    gate.fail("evaluation hashes.dataset_sha256 is missing or invalid")
+                elif (
+                    not isinstance(manifest_hashes, dict)
+                    or manifest_hashes.get("dataset_sha256") != dataset_hash
+                ):
+                    gate.fail(
+                        "evaluation dataset hash does not match prepared dataset manifest"
+                    )
+
     evaluation_weights = (
         hashes.get("weights_sha256") if isinstance(hashes, dict) else None
     )
@@ -415,16 +599,129 @@ def validate_evaluation(
         "path": str(loaded.path),
         "sha256": loaded.sha256,
         "weights_sha256": evaluation_weights,
+        "config_sha256": (
+            hashes.get("config_sha256") if isinstance(hashes, dict) else None
+        ),
+        "dataset_yaml_sha256": (
+            hashes.get("dataset_yaml_sha256") if isinstance(hashes, dict) else None
+        ),
+        "dataset_manifest_sha256": (
+            hashes.get("dataset_manifest_sha256") if isinstance(hashes, dict) else None
+        ),
+        "dataset_sha256": (
+            hashes.get("dataset_sha256") if isinstance(hashes, dict) else None
+        ),
+        "deployment_device": deployment_device,
         "quality": payload.get("quality"),
     }
     return gate, {
         "payload": payload,
         "sha256": loaded.sha256,
         "weights_sha256": evaluation_weights,
+        "config_sha256": (
+            hashes.get("config_sha256") if isinstance(hashes, dict) else None
+        ),
+        "dataset_yaml_sha256": (
+            hashes.get("dataset_yaml_sha256") if isinstance(hashes, dict) else None
+        ),
+        "dataset_manifest_sha256": (
+            hashes.get("dataset_manifest_sha256") if isinstance(hashes, dict) else None
+        ),
+        "dataset_sha256": (
+            hashes.get("dataset_sha256") if isinstance(hashes, dict) else None
+        ),
+        "deployment_device": deployment_device,
     }
 
 
-def validate_acceptance(path: Path) -> tuple[Gate, dict[str, Any]]:
+def validate_reviewed_dataset(evaluation_payload: dict[str, Any] | None) -> Gate:
+    gate = Gate("reviewed_dataset")
+    inputs = evaluation_payload.get("inputs") if evaluation_payload else None
+    hashes = evaluation_payload.get("hashes") if evaluation_payload else None
+    if not isinstance(inputs, dict) or not isinstance(hashes, dict):
+        gate.fail("evaluated dataset provenance is unavailable")
+        return gate
+    raw_manifest = inputs.get("dataset_manifest")
+    if not isinstance(raw_manifest, str) or not raw_manifest:
+        gate.fail("evaluated dataset manifest path is unavailable")
+        return gate
+    prepared_manifest = _resolved_local_file(
+        Path(raw_manifest), gate, "evaluated dataset manifest"
+    )
+    if prepared_manifest is None:
+        return gate
+    try:
+        prepared = json.loads(prepared_manifest.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        gate.fail(f"evaluated dataset manifest is invalid: {exc}")
+        return gate
+    source_yaml = prepared.get("source_yaml") if isinstance(prepared, dict) else None
+    if not isinstance(source_yaml, str) or not source_yaml:
+        gate.fail("prepared dataset is not linked to a reviewed source YAML")
+        return gate
+    source_path = _resolved_local_file(Path(source_yaml), gate, "reviewed source YAML")
+    if source_path is None:
+        return gate
+    review_path = source_path.parent / "reviewed_import_manifest.json"
+    review = _load_json(review_path, gate, "reviewed import manifest")
+    if review is None:
+        return gate
+    payload = review.payload
+    if payload.get("schema") != REVIEWED_IMPORT_SCHEMA or payload.get("ok") is not True:
+        gate.fail(
+            "reviewed import manifest is not a successful reviewed dataset freeze"
+        )
+    if not _classes_are_canonical(payload.get("classes")):
+        gate.fail("reviewed import manifest classes are not canonical")
+    review_details = payload.get("review")
+    if (
+        not isinstance(review_details, dict)
+        or not isinstance(review_details.get("accepted_images"), int)
+        or review_details["accepted_images"] <= 0
+        or not isinstance(review_details.get("explicit_decisions"), int)
+        or review_details["explicit_decisions"] < review_details["accepted_images"]
+    ):
+        gate.fail("reviewed import manifest has no complete accepted review")
+    safety = payload.get("safety")
+    if not isinstance(safety, dict) or any(
+        safety.get(key) is not expected
+        for key, expected in {
+            "offline_only": True,
+            "autolabel_used": False,
+            "network_used": False,
+            "model_loaded": False,
+            "training_started": False,
+        }.items()
+    ):
+        gate.fail("reviewed import manifest safety boundary is invalid")
+    review_hashes = payload.get("hashes")
+    declared_core = (
+        review_hashes.get("manifest_core_sha256")
+        if isinstance(review_hashes, dict)
+        else None
+    )
+    core_payload = copy.deepcopy(payload)
+    if isinstance(core_payload.get("hashes"), dict):
+        core_payload["hashes"].pop("manifest_core_sha256", None)
+    if not _is_sha256(declared_core) or _sha256_json(core_payload) != declared_core:
+        gate.fail("reviewed import manifest freeze hash is inconsistent")
+    if not isinstance(review_hashes, dict) or review_hashes.get(
+        "config_sha256"
+    ) != hashes.get("config_sha256"):
+        gate.fail("reviewed import manifest config hash does not match evaluation")
+    if gate.ok:
+        gate.summary = "frozen reviewed dataset is linked to the evaluated dataset"
+    gate.details = {
+        "path": str(review.path),
+        "sha256": review.sha256,
+        "source_yaml": str(source_path),
+    }
+    return gate
+
+
+def validate_acceptance(
+    path: Path, evaluation: dict[str, Any]
+) -> tuple[Gate, dict[str, Any]]:
     gate = Gate("acceptance")
     loaded = _load_json(path, gate, "acceptance report")
     if loaded is None:
@@ -438,6 +735,19 @@ def validate_acceptance(path: Path) -> tuple[Gate, dict[str, Any]]:
         gate.fail("acceptance report must require every canonical class")
     if payload.get("failing_required_classes") or payload.get("disable_classes"):
         gate.fail("acceptance report contains failing or disabled classes")
+    source = payload.get("source")
+    expected_source = {
+        "evaluation_report_sha256": evaluation.get("sha256"),
+        "config_sha256": evaluation.get("config_sha256"),
+        "weights_sha256": evaluation.get("weights_sha256"),
+        "dataset_yaml_sha256": evaluation.get("dataset_yaml_sha256"),
+        "dataset_manifest_sha256": evaluation.get("dataset_manifest_sha256"),
+        "dataset_sha256": evaluation.get("dataset_sha256"),
+    }
+    if not isinstance(source, dict) or any(
+        source.get(name) != expected for name, expected in expected_source.items()
+    ):
+        gate.fail("acceptance report source hashes do not match evaluation")
     per_class = payload.get("per_class")
     if isinstance(per_class, list):
         missing = _missing_classes(
@@ -470,8 +780,10 @@ def validate_deployment_manifest(
     evaluation_sha256: str | None,
     acceptance_sha256: str | None,
     weights_path: Path | None,
+    evaluation: dict[str, Any],
 ) -> tuple[Gate, dict[str, Any]]:
     gate = Gate("deployment_manifest")
+    deployment_weights_hash: str | None = None
     loaded = _load_json(path, gate, "deployment manifest")
     if loaded is None:
         return gate, {}
@@ -486,6 +798,8 @@ def validate_deployment_manifest(
     if not isinstance(source, dict):
         gate.fail("deployment manifest source block is required")
     else:
+        if source.get("hash_algorithm") != HASH_ALGORITHM:
+            gate.fail("deployment source hash algorithm is invalid")
         if not _is_sha256(source.get("weights_sha256")):
             gate.fail("deployment source.weights_sha256 is missing or invalid")
         elif weights_hash is not None and source["weights_sha256"] != weights_hash:
@@ -502,6 +816,16 @@ def validate_deployment_manifest(
             and source.get("acceptance_report_sha256") != acceptance_sha256
         ):
             gate.fail("deployment source acceptance report hash is inconsistent")
+        for name in (
+            "config_sha256",
+            "dataset_yaml_sha256",
+            "dataset_manifest_sha256",
+            "dataset_sha256",
+        ):
+            if not _is_sha256(source.get(name)):
+                gate.fail(f"deployment source.{name} is missing or invalid")
+            elif source.get(name) != evaluation.get(name):
+                gate.fail(f"deployment source {name} does not match evaluation")
 
     artifacts = payload.get("artifacts")
     if not isinstance(artifacts, dict):
@@ -523,6 +847,7 @@ def validate_deployment_manifest(
         if weights_path is not None:
             resolved = _resolved_local_file(weights_path, gate, "deployment weights")
             if resolved is not None:
+                deployment_weights_hash = _sha256_file(resolved)
                 artifact_format = _artifact_format_for_suffix(resolved)
                 if artifact_format is None:
                     gate.fail(
@@ -534,10 +859,21 @@ def validate_deployment_manifest(
                         gate.fail(
                             f"deployment manifest has no {artifact_format} artifact for weights path"
                         )
-                    elif record.get("sha256") != _sha256_file(resolved):
-                        gate.fail(
-                            "deployment artifact hash does not match weights path"
-                        )
+                    else:
+                        if record.get("filename") != resolved.name:
+                            gate.fail(
+                                "deployment artifact filename does not match weights path"
+                            )
+                        if record.get("sha256") != deployment_weights_hash:
+                            gate.fail(
+                                "deployment artifact hash does not match weights path"
+                            )
+                        if record.get("bytes") != resolved.stat().st_size:
+                            gate.fail(
+                                "deployment artifact size does not match weights path"
+                            )
+        else:
+            gate.fail("deployment weights path is required")
 
     if gate.ok:
         gate.summary = "deployment manifest is accepted and hash-linked"
@@ -547,7 +883,11 @@ def validate_deployment_manifest(
         "artifact_formats": sorted(artifacts) if isinstance(artifacts, dict) else [],
         "source": payload.get("source"),
     }
-    return gate, {"payload": payload, "sha256": loaded.sha256}
+    return gate, {
+        "payload": payload,
+        "sha256": loaded.sha256,
+        "weights_sha256": deployment_weights_hash,
+    }
 
 
 def validate_env_lock(path: Path) -> tuple[Gate, dict[str, Any]]:
@@ -631,19 +971,33 @@ def build_readiness_report(
     acceptance_report: Path,
     deployment_manifest: Path,
     env_lock: Path,
+    benchmark_device: str | None = None,
+    max_benchmark_p95_ms: float = DEFAULT_MAX_BENCHMARK_P95_MS,
 ) -> dict[str, Any]:
     capture_gate, capture_details = validate_capture_manifests(capture_manifests)
     dataset_gate, _dataset = validate_dataset_audit(dataset_audit)
-    training_gate, training = validate_training(training_report, weights)
-    weights_hash = training.get("weights_sha256")
-    evaluation_gate, evaluation = validate_evaluation(evaluation_report, weights_hash)
-    acceptance_gate, acceptance = validate_acceptance(acceptance_report)
+    training_gate, training = validate_training(training_report)
+    best_weights_hash = training.get("best_weights_sha256")
+    evaluation_gate, evaluation = validate_evaluation(
+        evaluation_report, best_weights_hash
+    )
+    required_benchmark_device = benchmark_device or str(
+        evaluation.get("deployment_device") or "cpu"
+    )
+    benchmark_gate = validate_runtime_benchmark(
+        evaluation.get("payload"),
+        device=required_benchmark_device,
+        max_p95_ms=max_benchmark_p95_ms,
+    )
+    reviewed_dataset_gate = validate_reviewed_dataset(evaluation.get("payload"))
+    acceptance_gate, acceptance = validate_acceptance(acceptance_report, evaluation)
     deployment_gate, deployment = validate_deployment_manifest(
         deployment_manifest,
-        weights_hash=weights_hash or evaluation.get("weights_sha256"),
+        weights_hash=best_weights_hash or evaluation.get("weights_sha256"),
         evaluation_sha256=evaluation.get("sha256"),
         acceptance_sha256=acceptance.get("sha256"),
         weights_path=weights,
+        evaluation=evaluation,
     )
     env_gate, _env = validate_env_lock(env_lock)
     person_gate = validate_person_governance(capture_details, acceptance.get("payload"))
@@ -654,6 +1008,8 @@ def build_readiness_report(
             dataset_gate,
             training_gate,
             evaluation_gate,
+            benchmark_gate,
+            reviewed_dataset_gate,
             acceptance_gate,
             deployment_gate,
             env_gate,
@@ -677,6 +1033,10 @@ def build_readiness_report(
         "generated_at_utc": _utc_now(),
         "classes": list(CANONICAL_CLASSES),
         "hash_algorithm": HASH_ALGORITHM,
+        "runtime_policy": {
+            "benchmark_device": required_benchmark_device,
+            "max_benchmark_p95_ms": max_benchmark_p95_ms,
+        },
         "inputs": {
             "capture_manifests": [
                 str(path.expanduser().resolve()) for path in capture_manifests
@@ -692,7 +1052,9 @@ def build_readiness_report(
             "env_lock": str(env_lock.expanduser().resolve()),
         },
         "hashes": {
-            "weights_sha256": weights_hash or evaluation.get("weights_sha256"),
+            "weights_sha256": deployment.get("weights_sha256"),
+            "training_best_weights_sha256": best_weights_hash,
+            "deployment_weights_sha256": deployment.get("weights_sha256"),
             "evaluation_report_sha256": evaluation.get("sha256"),
             "acceptance_report_sha256": acceptance.get("sha256"),
             "deployment_manifest_sha256": deployment.get("sha256"),
@@ -757,6 +1119,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--acceptance-report", required=True, type=Path)
     parser.add_argument("--deployment-manifest", required=True, type=Path)
     parser.add_argument("--env-lock", required=True, type=Path)
+    parser.add_argument(
+        "--max-benchmark-p95-ms",
+        type=float,
+        default=DEFAULT_MAX_BENCHMARK_P95_MS,
+    )
     parser.add_argument("--output", "--report", dest="output", type=Path, default=None)
     parser.add_argument(
         "--markdown-output",
@@ -785,6 +1152,7 @@ def main(argv: list[str] | None = None) -> int:
         acceptance_report=args.acceptance_report,
         deployment_manifest=args.deployment_manifest,
         env_lock=args.env_lock,
+        max_benchmark_p95_ms=args.max_benchmark_p95_ms,
     )
     json_output = report_to_json(report, compact=args.compact) + "\n"
     markdown_output = report_to_markdown(report)

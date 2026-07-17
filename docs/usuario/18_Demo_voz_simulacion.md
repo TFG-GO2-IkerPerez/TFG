@@ -25,7 +25,7 @@ microfono o texto
 -> trazas y reporte
 ```
 
-Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe la velocidad por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha `/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. Las camaras, el marcador visual y el brazo D1 se publican como mocks ROS visibles y reemplazables por los topics/adaptadores de Go2, ArUco y MoveIt cuando el hardware este disponible.
+Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe la velocidad por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha `/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. La camara orbital externa mock es la referencia visual primaria; la camara frontal del Go2 solo es auxiliar y diagnostica. Ambas se publican como interfaces ROS simuladas. El brazo D1 existe solo en simulacion: no se instala ni se conecta al Go2 real y permanece bloqueado en cualquier perfil de hardware.
 
 Ventanas que deben estar abiertas:
 
@@ -46,7 +46,7 @@ El panel web muestra:
 - lista viva de lanzadores, smokes, mapas, logs y modo Go2 seguro desde `GET /api/operator-launchers`;
 - matriz viva de acciones disponibles, habilitables y bloqueadas por perfil desde `GET /api/action-availability`;
 - boton explicito para confirmar y ejecutar;
-- boton rojo `PARADA EXTREMA` para cortar la accion sin iniciar una ruta nueva;
+- boton rojo `PARADA ROJA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
 
 RViz2/Gazebo muestran:
@@ -57,10 +57,10 @@ RViz2/Gazebo muestran:
 - movimiento por la cadena `/cmd_vel -> collision_monitor -> /cmd_vel_safe` o Nav2;
 - escenario semantico abierto con zona segura, inspeccion critica, muestra, carga de bateria, vertido peligroso, objetos interactuables y rutas guiadas;
 - plan Nav2, laser, coste, TF y trayectoria recorrida;
-- brazo D1 mock y estado de agarre;
-- camaras frontal y externa mock como topics ROS de imagen.
+- brazo D1 mock y estado de agarre simulado;
+- camara orbital externa mock primaria y camara frontal Go2 mock auxiliar como topics ROS de imagen.
 - geofence software, velocity clamp y estado de abort seguro.
-- parada extrema directa: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
+- parada logica/directa de simulacion: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
 
 RViz usa etiquetas cortas (`Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40`) para evitar solapes. Los nombres largos y la semantica completa quedan en el panel web, `/api/environment` y `config/maps/tfg_semantic_demo_metadata.json`.
 
@@ -102,13 +102,22 @@ Opciones:
 | `lab_semantic` | mapa conocido tecnico para zonas, rutas cerradas y regresion Nav2 |
 | `lab_obstacles` | Nav2, pasillos, geofence, costmaps y recovery |
 | `lab_interaction` | botella, pelota, caja, boton y camaras mock |
-| `lab_discovery` | flujo principal de producto: laboratorio abierto, escaneo 360, inventario y acciones sobre objetos descubiertos |
+| `lab_discovery` | flujo principal de producto: laboratorio abierto, inventario inicial y acciones sobre objetos descubiertos |
+| `lab_office` | oficina navegable con mobiliario, estaciones y objetos HRI del catalogo estable |
 | `lab_stress` | objetivo imposible y pruebas severas |
 
 Cada arranque genera su SDF y mapa Nav2 en
 `var/generated_scenarios/<scenario>/`. Gazebo, RViz y Nav2 reciben el mismo
 escenario seleccionado; los assets versionados de `config/` quedan como
 referencia estable.
+
+El selector operativo debe tratarse como dinamico: el Centro de Control
+reconstruye sus opciones con todos los escenarios que devuelve el estado
+`commands.scenarios`, por lo que la lista visible no debe copiarse a mano en
+esta guia. En el registro actual estan `lab_basic`, `lab_semantic`,
+`lab_obstacles`, `lab_interaction`, `lab_discovery`, `lab_office` y
+`lab_stress`. `lab_office` es la oficina interactiva con mobiliario y el
+catalogo completo de objetos HRI estable.
 
 Para auditar el inventario de `lab_discovery` sin abrir Gazebo:
 
@@ -117,9 +126,13 @@ python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 8 --max
 ```
 
 El modo usa objetos alrededor del robot, sin paredes centrales ni obstaculos
-inertes. El objetivo es probar el flujo final de robot real: barrido 360,
-inventario semantico, aclaracion si hay dos objetos parecidos y ejecucion de
-affordances segun clase de objeto. El inventario canonico fuerza casos utiles:
+inertes. El objetivo es probar el flujo final de robot real: inventario
+semantico inicial, aclaracion si hay dos objetos parecidos y ejecucion de
+affordances segun clase de objeto. La observacion orbital es estatica y el
+barrido 360 no se ejecuta por defecto ni forma parte del arranque normal; solo
+se ofrece un barrido LiDAR explicito y acotado como recuperacion si falta
+cobertura o validacion horizontal.
+El inventario canonico fuerza casos utiles:
 dos pelotas para desambiguacion, taza como objeto fragil y persona como entidad
 social sin aproximacion automatica.
 
@@ -138,6 +151,14 @@ Esto arranca de forma controlada:
 6. Voice Gateway en Docker host-network.
 7. Navegador en `http://127.0.0.1:8000/demo`.
 
+`Levantar todo` del Centro de Control solicita este mismo arranque mediante
+`POST /api/control/start-simulation` con el escenario seleccionado. El boton
+no equivale a readiness: solo se anuncia disponibilidad cuando el estado del
+runtime es `ready`, la operacion esta `running`, el modo es `SIMULATION`, el
+gateway responde, el ASR esta disponible y el interprete semantico esta listo
+y es utilizable offline. Antes de esos gates la UI muestra el estado de
+arranque y no debe presentar la demo como disponible.
+
 El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de declarar `[PASS] Demo lista`, verifica que:
 
 - TurtleBot3 existe dentro de Gazebo;
@@ -147,7 +168,14 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 - los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states` y camaras mock publican;
 - el gateway HTTP responde.
 
-Dentro de `/demo`, el bloque `Herramientas operativas y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada extrema y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
+Dentro de `/demo`, el bloque `Herramientas operativas y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada logica/directa y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
+
+El panel de actividad HRI muestra los eventos recientes del runtime con su fase
+real (`accepted`, `navigating`, `interacting`, `completed`, `failed`,
+`blocked`, `canceled` o `emergency_stopped`). El mensaje publico de resultado
+solo se consolida cuando `/tfg/hri/action_state` llega a una fase terminal;
+una respuesta de aceptacion o de despacho significa que la accion sigue en
+curso.
 
 El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ver que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
 
@@ -162,7 +190,7 @@ Esto evita tener que abrir el JSON durante la demostracion: si seleccionas `LAB_
 
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 
-La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; el perimetro del geofence, los objetos, los obstaculos propios de cada escenario y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. En `lab_semantic` los corredores centrales quedan abiertos para que la demo de voz, objetos y rutas guiadas no dependa de sortear paredes inertes. Los pasillos y obstaculos severos se prueban en `lab_obstacles` y `lab_stress`. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
+La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; el perimetro del geofence, los objetos, los obstaculos propios de cada escenario y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. No se importan activos externos sin licencia compatible y procedencia verificable. En `lab_semantic` los corredores centrales quedan abiertos para que la demo de voz, objetos y rutas guiadas no dependa de sortear paredes inertes. Los pasillos y obstaculos severos se prueban en `lab_obstacles` y `lab_stress`. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
 La pose inicial se publica durante la activacion de AMCL, antes de esperar comandos Nav2, para que el arbol `map -> odom -> base_link` quede disponible desde el arranque.
 Gazebo GUI y RViz se abren al final del bringup, despues de validar `/odom`, Nav2 y los topics HRI. Esta secuencia evita que equipos que renderizan por CPU retrasen el spawn y produzcan un falso fallo de arranque.
 Si `glxinfo` detecta `llvmpipe`, el launcher selecciona automaticamente `config/rviz/voice_nav2_sim_demo_software.rviz`: conserva robot, TF, laser, plan, trayectoria, estaciones, brazo y camaras, pero no carga los mapas raster que disparan el error GLSL del renderer software. En una maquina acelerada mantiene el perfil completo con mapas/costmap.
@@ -204,7 +232,7 @@ Para validar el contrato completo visible:
 ./scripts/smoke_voice_nav2_contract.sh
 ```
 
-Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, mide una navegacion nombrada, fuerza un retorno medido a `SAFE`, inicia/preempta una patrulla de forma controlada y completa la recogida mock sobre ArUco tras aproximarse con Nav2. Las secuencias agresivas quedan reservadas al smoke de stress.
+Ese smoke exige topics de escenario, brazo y camaras; solicita una captura de la camara orbital externa, coloca el brazo mock en posicion preparada, mide una navegacion nombrada, fuerza un retorno medido a `SAFE`, inicia/preempta una patrulla de forma controlada y completa la recogida mock sobre ArUco tras aproximarse con Nav2. Las secuencias agresivas quedan reservadas al smoke de stress.
 
 Para validar stress de seguridad y regresion:
 
@@ -252,11 +280,11 @@ make voice-nav2-desktop
 Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu iconos funcionales con prefijo `V2`:
 
 - `V2 23 Demo voz real avanzada`: arranca panel, Gazebo, RViz2, Nav2, adaptador HRI y `faster-whisper` para el microfono.
-- `V2 01 Abrir panel voz`: abre `http://127.0.0.1:8000/demo`.
+- `V2 24 Panel HRI avanzado`: abre `http://127.0.0.1:8000/demo`.
 - `V2 02 Abrir RViz demo`: abre RViz2 con el perfil preparado de mapa, Nav2, estaciones, camaras y D1 mock.
 - `V2 03 Abrir Gazebo cliente`: abre el cliente Gazebo contra el servidor ya arrancado.
 - `V2 04 Abrir visualizadores`: abre RViz2 y Gazebo si se cerraron las ventanas.
-- `V2 05 PARADA EXTREMA`: envia `/api/emergency-stop` y `Twist` cero en `/cmd_vel`, sin ruta posterior.
+- `V2 05 PARADA SOFTWARE`: ejecuta `scripts/tfg_emergency_stop.sh`, que selecciona la ruta activa del Centro de Control o del gateway y usa el fallback de `Twist` cero en simulacion solo cuando el ultimo modo no es `HARDWARE`. No es un E-stop fisico certificado.
 - `V2 06 Smoke movimiento`: verifica que una orden llegue hasta Gazebo y cambie `/odom`.
 - `V2 07 Smoke contrato visual`: prueba camaras, brazo mock, navegacion nombrada, patrulla y recogida mock.
 - `V2 08 Smoke stress seguridad`: prueba geofence, abort, saturacion de ordenes y `rosbag2`.
@@ -269,7 +297,7 @@ Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu 
 - `V2 15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
 - `V2 16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
 - `V2 17 Lanzar demo tecnica sin micro`: usa backend `mock` para texto y smokes deterministas; no transcribe audio capturado.
-- `V2 22 Elegir escenario simulacion`: abre un menu para lanzar `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction`, `lab_discovery` o `lab_stress`.
+- `V2 22 Elegir escenario simulacion`: abre el selector de escenarios registrados; actualmente incluye `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction`, `lab_discovery`, `lab_office` y `lab_stress`.
 
 Los accesos se colocan directamente en el escritorio porque GNOME Files puede abrir como texto un `.desktop` que se encuentre dentro de una subcarpeta incluso estando marcado como confiable.
 
@@ -280,7 +308,7 @@ Secuencia recomendada:
 3. abrir o traer al frente navegador, Gazebo y RViz2;
 4. usar el panel de voz;
 5. si una ventana se cierra, reabrirla con `02`, `03` o `04`;
-6. si quieres cortar una accion sin apagar todo, pulsar `V2 05 PARADA EXTREMA` o el boton rojo de la web;
+6. si quieres cortar una accion sin apagar todo, pulsar `V2 05 PARADA SOFTWARE` o el boton rojo de la web;
 7. si algo no se ve, ejecutar `06 Smoke movimiento` y `07 Smoke contrato visual`;
 8. si quieres evidencia fuerte de seguridad, ejecutar `08 Smoke stress seguridad`;
 9. si quieres mostrar auditoria de alcance, ejecutar `09 Smoke catalogo acciones`;
@@ -392,15 +420,21 @@ Acciones ya contempladas:
 - `patrol_hazardous_zones`: ruta compuesta por inspeccion critica, vertido peligroso, laberinto y zona segura con dwell-time acotado.
 - `explore_environment`: ruta semantica de exploracion mock; sustituible por Frontier-Based Exploration real.
 - `emergency_abort_to_safe_zone`: preempcion prioritaria, STOP y navegacion a zona segura.
-- `/api/emergency-stop`: parada extrema directa; usa `stop`, cancela flujo y no planifica ruta nueva.
+- `/api/emergency-stop`: parada logica/directa de simulacion; usa `stop`, cancela flujo y no planifica ruta nueva.
 - `inspect_hazard_zone`: navegacion a vertido peligroso e inspeccion visual mock.
 - `go_to_charging_station`: navegacion a la zona de carga de bateria.
 - `find_visual_target`: busqueda visual mock de objetivo amarillo y aproximacion por Nav2.
 - `report_status`: lectura de estado sin movimiento.
-- `take_snapshot`: captura de camara, accion de solo lectura.
+- `take_snapshot`: captura read-only del frame orbital externo vigente; la camara
+  frontal Go2 es auxiliar y no sustituye ese frame. No acredita una foto o
+  percepcion fisicas.
 - `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
 - `inspect_marker`: inspeccion asociada a marcador y estado visual D1 mock; futuro brazo/MoveIt.
-- `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador.
+- `push_object`, `press_button`, `grasp_object`: interacciones mock con una
+  aproximacion Nav2/standoff observable antes de la fase de contacto o gesto,
+  transicion visible del objeto, boton o efector y `action_state` terminal.
+- `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador;
+  demuestra cinematica, no fuerza ni contacto fisico.
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`: acciones basicas de brazo.
 - `status`: alias historico; la accion nueva expuesta es `report_status`.
 
@@ -444,7 +478,7 @@ voice_simulation_audio_demo
 Incluye:
 
 - estado inicial,
-- snapshot frontal,
+- snapshot orbital externo,
 - navegacion a `x=1, y=2` bloqueada hasta confirmar,
 - navegacion confirmada,
 - aproximacion a ArUco 23,
@@ -558,7 +592,7 @@ GGUF candidato en `.env`:
 ```bash
 ./scripts/semantic_training_campaign.sh status
 jq '{status,selected_model,runtime_activated}' \
-  var/semantic/campaigns/hri-qwen3-1.7b-v4/release-controller.json
+  var/semantic/campaigns/hri-qwen3-1.7b-v6/release-controller.json
 ```
 
 Solo una promocion aprobada escribe `var/semantic/local_model.env`, con Ollama en
@@ -647,10 +681,13 @@ Secuencia recomendada:
 5. Di "robot, busca el punto amarillo"; explica que es percepcion mock sustituible por OpenCV/ArUco/camara real y que el panel ya tiene estado de entorno vivo.
 6. Di "robot, patrulla las zonas peligrosas", confirma; Nav2 ejecuta una secuencia con inspeccion, vertido, laberinto y zona segura.
 7. Di "robot, inspecciona el vertido peligroso"; verifica que la base llega y la inspeccion sigue mock.
-8. Di "robot, captura camara externa"; revisa el topic mock que mantiene estable la interfaz de percepcion.
-9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
+8. Di "robot, captura camara externa"; revisa el frame orbital mock que mantiene estable la interfaz de percepcion.
+9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1
+   mock representa una cinematica visible de agarre. No demuestra fuerza ni
+   contacto fisico real; el D1 sigue siendo una capacidad solo simulada y esta
+   congelado en hardware.
 10. Di "robot, aborta emergencia a zona segura" durante una patrulla para mostrar preempcion.
-11. Pulsa `PARADA EXTREMA` para mostrar el canal de corte inmediato sin ruta posterior.
+11. Pulsa `PARADA ROJA` para mostrar el canal de corte inmediato sin ruta posterior.
 12. Di "robot para" para cerrar con una orden segura.
 
 ## Explicacion tecnica resumida
@@ -662,11 +699,12 @@ Secuencia recomendada:
 5. "Al confirmar, el comando entra en ROS y el adaptador lo traduce a `/cmd_vel` o a `NavigateToPose` de Nav2."
 6. "Cada orden deja trazas, metricas y reporte JSON para poder auditar lo que paso."
 7. "El movimiento que se ve no es una animacion de la web: se ejecuta en Gazebo y se mide por odometria ROS."
-8. "Las camaras y el brazo se presentan hoy como interfaces mock porque dependen del hardware/otro TFG; el siguiente paso es sustituir sus publicadores y actuadores manteniendo el contrato."
+8. "La camara orbital externa es la referencia visual primaria y la camara frontal Go2 solo es auxiliar/diagnostica; ambas se presentan hoy como interfaces mock. El brazo D1 es exclusivamente simulado y no se conectara al Go2 real."
 
 ## Limites que se mantienen claros
 
-- No decir que el brazo D1 ya se mueve.
+- No decir que el brazo D1 ya se mueve en hardware: solo existe la cinematica
+  mock de simulacion y el hardware esta congelado.
 - No decir que Nav2 ya gobierna el Go2 real.
 - No decir que ArUco real ya cierra el lazo con el brazo.
 - No decir que el modelo cloud es obligatorio.

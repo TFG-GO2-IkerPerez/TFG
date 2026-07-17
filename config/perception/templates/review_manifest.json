@@ -1,0 +1,21 @@
+{
+  "schema": "tfg.yolo26.reviewed-annotations.v1",
+  "capture_manifest_sha256": "SHA256_DEL_CAPTURE_MANIFEST",
+  "review_status": "accepted",
+  "decisions": [
+    {
+      "image": "images/frame_000001_example.jpg",
+      "reviewed": true,
+      "decision": "include",
+      "label": "labels/frame_000001_example.txt",
+      "group_id": "session-run01-sequence-a"
+    },
+    {
+      "image": "images/frame_000002_example.jpg",
+      "reviewed": true,
+      "decision": "exclude",
+      "label": null,
+      "group_id": "session-run01-sequence-a"
+    }
+  ]
+}

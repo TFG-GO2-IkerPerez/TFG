@@ -83,14 +83,15 @@ def test_execution_confirmation_preserves_style() -> None:
         )
         assert msg in {canonical_long, *phrasebook.LONG_RUNNING_CONFIRMATIONS}
         assert not any(term in msg.lower() for term in _COMPLETION_TERMS)
-    # Accion inmediata: variantes de finalizacion.
-    canonical_imm = "Pinza abierta. Puedo coger un objeto cuando quieras."
+    # Accion breve: tambien confirma despacho; action_state anuncia el final.
+    canonical_imm = "Orden recibida: voy a abrir la pinza."
     seen = set()
     for i in range(12):
         msg = phrasebook.execution_confirmation(
             "gripper_open", key=f"abre-{i}", canonical=canonical_imm
         )
         assert msg in {canonical_imm, *phrasebook.IMMEDIATE_CONFIRMATIONS}
+        assert not any(term in msg.lower() for term in _COMPLETION_TERMS)
         seen.add(msg)
     assert len(seen) >= 2  # varia
 
@@ -98,6 +99,7 @@ def test_execution_confirmation_preserves_style() -> None:
 def test_execution_confirmation_without_canonical_uses_generics() -> None:
     msg = phrasebook.execution_confirmation("take_snapshot", key="foto")
     assert msg in phrasebook.IMMEDIATE_CONFIRMATIONS
+    assert not any(term in msg.lower() for term in _COMPLETION_TERMS)
 
 
 def test_long_running_actions_are_real_command_actions() -> None:
@@ -105,6 +107,9 @@ def test_long_running_actions_are_real_command_actions() -> None:
     # reflejar LONG_RUNNING_RUNTIME_ACTIONS del gateway; ver nota de coordinacion.)
     real = {action.value for action in CommandAction}
     assert phrasebook.LONG_RUNNING_CONFIRMATION_ACTIONS <= real
+    assert {"push_object", "grasp_object", "press_button"} <= (
+        phrasebook.LONG_RUNNING_CONFIRMATION_ACTIONS
+    )
 
 
 def test_templates_fill_placeholders() -> None:

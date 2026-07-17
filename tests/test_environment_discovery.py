@@ -5,7 +5,9 @@ import math
 from mock_hw.environment_discovery import (
     affordances_for_object,
     build_detection_inventory,
+    catalog_allows_interaction,
     discovery_inventory_for_scenario,
+    invalidated_discovery_inventory_for_scenario,
 )
 from mock_hw.sim_catalog import DISCOVERY_BASES, scenario_visual_catalog
 
@@ -18,15 +20,60 @@ def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> Non
 
     assert inventory["mode"] == "semantic_discovery_ground_truth"
     assert inventory["requires_real_perception_replacement"] is True
-    assert 7 <= len(detections) <= 8
+    assert len(detections) == 8
     assert {item["object_class"] for item in detections} >= {
         "ball",
         "bottle",
         "box",
         "button",
+        "chair",
         "cup",
         "person",
     }
+
+
+def test_lab_semantic_inventory_preserves_object_color_selectors() -> None:
+    inventory = discovery_inventory_for_scenario("lab_semantic", max_range_m=10.0)
+    observed = {
+        item["object_id"]: (item["object_class"], item["color"])
+        for item in inventory["detections"]
+    }
+
+    assert observed == {
+        "ball_orange": ("ball", "orange"),
+        "bottle_green": ("bottle", "green"),
+        "box_blue": ("box", "blue"),
+        "button_red": ("button", "red"),
+    }
+
+
+def test_discovery_invalidation_publishes_empty_unusable_revision() -> None:
+    inventory = invalidated_discovery_inventory_for_scenario(
+        "lab_discovery",
+        updated_at="2026-07-15T10:00:00.000001+00:00",
+        scan_state="scanning",
+        reason="Nuevo reconocimiento en curso.",
+    )
+
+    assert inventory["available"] is False
+    assert inventory["detections"] == []
+    assert inventory["scan_state"] == "scanning"
+    assert inventory["updated_at"] == "2026-07-15T10:00:00.000001+00:00"
+    assert inventory["invalid_reason"] == "Nuevo reconocimiento en curso."
+
+
+def test_discovery_failure_states_stay_unusable() -> None:
+    for scan_state in ("failed", "canceled"):
+        inventory = invalidated_discovery_inventory_for_scenario(
+            "lab_discovery",
+            updated_at=f"2026-07-15T10:00:0{len(scan_state)}.000001+00:00",
+            scan_state=scan_state,
+            reason=f"Reconocimiento {scan_state}.",
+        )
+
+        assert inventory["available"] is False
+        assert inventory["detections"] == []
+        assert inventory["scan_state"] == scan_state
 
 
 def test_discovery_affordances_follow_object_class(monkeypatch) -> None:
@@ -53,6 +100,15 @@ def test_discovery_affordances_follow_object_class(monkeypatch) -> None:
     assert all("approach" in item.affordances for item in by_class["person"])
     assert all("push_object" not in item.affordances for item in by_class["person"])
     assert all("grasp_object" not in item.affordances for item in by_class["person"])
+
+
+def test_mock_interactions_use_catalog_semantics_not_claimed_parameters() -> None:
+    assert catalog_allows_interaction("push_object", {"object_class": "ball"})
+    assert catalog_allows_interaction("grasp_object", {"object_class": "bottle"})
+    assert catalog_allows_interaction("press_button", {"object_class": "button"})
+    assert not catalog_allows_interaction("push_object", {"object_class": "bottle"})
+    assert not catalog_allows_interaction("grasp_object", {"object_class": "person"})
+    assert not catalog_allows_interaction("press_button", None)
 
 
 def test_extended_discovery_classes_have_conservative_affordances() -> None:
@@ -156,13 +212,13 @@ def test_discovery_count_is_seeded_and_configurable(monkeypatch) -> None:
     first = discovery_inventory_for_scenario("lab_discovery")
     second = discovery_inventory_for_scenario("lab_discovery")
 
-    assert len(first["detections"]) == 7
+    assert len(first["detections"]) == 8
     assert first == second
 
     monkeypatch.setenv("TFG_DISCOVERY_SEED", "12")
     third = discovery_inventory_for_scenario("lab_discovery")
 
-    assert len(third["detections"]) == 7
+    assert len(third["detections"]) == 8
     assert [item["object_id"] for item in first["detections"]] != [
         item["object_id"] for item in third["detections"]
     ] or [item["x_m"] for item in first["detections"]] != [
@@ -196,3 +252,21 @@ def test_discovery_inventory_uses_lab_discovery_center_pose(monkeypatch) -> None
             legacy_detections["discovery_box_blue_1"]["distance_m"]
             != sample["distance_m"]
         )
+
+
+def test_smoke_layout_covers_all_scan_octants(monkeypatch) -> None:
+    """The fixed eight-object smoke layout exercises the entire 360-degree scan."""
+
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+
+    inventory = discovery_inventory_for_scenario("lab_discovery")
+    detections = inventory["detections"]
+
+    assert len(detections) == 8
+    octants = {
+        int(((float(item["bearing_deg"]) + 22.5) % 360.0) // 45.0)
+        for item in detections
+    }
+    assert octants == set(range(8))

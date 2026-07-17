@@ -1,5 +1,5 @@
 {
-  "version": "2026.05.hri-project-phase-matrix-v1",
+  "version": "2026.07.hri-project-phase-matrix-v2",
   "scope": "assistant_general_laboratorio_hri",
   "policy": {
     "closed_runtime": true,
@@ -121,28 +121,31 @@
     },
     {
       "id": "F8_real_vision_aruco",
-      "title": "Vision real ArUco/camara Go2",
+      "title": "Vision real ArUco/camara externa orbital",
       "status": "BLOCKED_PHYSICAL",
-      "blocking_condition": "requires visible camera topic, calibration/camera_info and TF from camera to robot/map",
+      "blocking_condition": "requires fixed external primary camera calibration artifact that is valid, fresh and SHA-256 verified; matching CameraInfo, measured TF to robot/map and timestamp coherence. Go2 front camera is diagnostics only; Go2 LiDAR remains local obstacle/safety authority and is never associated with external camera bbox.",
       "evidence": [
+        "config/perception/yolo26.yaml",
+        "docs/operations/10_Calibracion_percepcion_laboratorio.md",
         "./scripts/doctor_go2_camera_host.sh",
         "./scripts/go2_lab_day.sh record-readonly"
       ],
       "validation": [
-        "rosbag2 review with /go2/front_camera/image_raw or /frontvideostream"
+        "rosbag2 review of external D455 topics and Go2 local safety telemetry after private calibration artifact hash/freshness review"
       ]
     },
-    {
-      "id": "F9_real_d1_moveit",
-      "title": "Brazo D1 real y MoveIt",
-      "status": "BLOCKED_PHYSICAL",
-      "blocking_condition": "requires external D1 interface contract and supervised no-load tests",
-      "evidence": [
-        "docs/usuario/21_Contratos_mocks_y_robot_real.md"
-      ],
-      "validation": [
-        "future D1 adapter smoke"
-      ]
+  {
+    "id": "F9_real_d1_moveit",
+    "title": "D1 solo simulado",
+    "status": "CLOSED_SIMULATION_ONLY",
+    "blocking_condition": "D1 is simulation-only and has no connected hardware command path.",
+    "evidence": [
+      "config/lab/go2_real_adapter_contract.json"
+    ],
+    "validation": [
+      "tests/test_go2_real_adapter_contract.py",
+      "tests/test_hardware_arm_capability_freeze.py"
+    ]
     },
     {
       "id": "F10_real_mapped_navigation",

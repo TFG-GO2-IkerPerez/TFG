@@ -98,7 +98,7 @@
             "blocked": false,
             "command_action": null,
             "suggested_contains": "inicia la ruta guiada de objetos",
-            "spoken_contains": "ruta guiada"
+            "spoken_contains": "mirar los objetos"
           }
         },
         {
@@ -109,7 +109,7 @@
             "blocked": false,
             "command_action": null,
             "suggested_contains": "haz la demo guiada de capacidades",
-            "spoken_contains": "no ejecutare movimiento"
+            "spoken_contains": "hacer una foto"
           }
         },
         {
@@ -120,7 +120,7 @@
             "blocked": false,
             "command_action": null,
             "suggested_contains": "robot para",
-            "spoken_contains": "elige una orden concreta"
+            "spoken_contains": "la parada sigue disponible"
           }
         }
       ]
@@ -699,7 +699,7 @@
         {
           "text": "robot para",
           "expect": {
-            "formal_state": "task_completed",
+            "formal_state": "navigating",
             "blocked": false,
             "candidate_action": "stop",
             "command_action": "stop",

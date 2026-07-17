@@ -32,18 +32,17 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || fail "Comando requerido no disponible: $1"
 }
 
-cleanup_residuals() {
-  pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' 2>/dev/null || true
-}
-
 cleanup() {
   log "Limpieza final del smoke"
   curl -fsS -X POST "$api_base/stop" >"$log_dir/final_stop.json" 2>"$log_dir/final_stop.err" || true
+  # Ctrl-C can terminate the Control Center before the HTTP stop reaches it.
+  # The canonical stop is idempotent and owns the complete detached ROS tree.
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" \
+    >"$log_dir/fallback_stop.log" 2>&1 || true
   if [[ -n "$center_pid" ]] && kill -0 "$center_pid" >/dev/null 2>&1; then
     kill "$center_pid" >/dev/null 2>&1 || true
     wait "$center_pid" >/dev/null 2>&1 || true
   fi
-  cleanup_residuals
   if [[ "$runtime_config_had_file" == "yes" ]]; then
     cp "$runtime_config_backup" "$runtime_config_file" || true
   else
@@ -103,8 +102,11 @@ log "Health OK"
 
 curl -fsS "$base_url/control" >"$log_dir/control.html"
 grep -q 'Centro de Control' "$log_dir/control.html" || fail "La UI no contiene titulo esperado."
-grep -q 'Consola de voz HRI' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
-grep -q 'Progreso del runtime' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
+grep -q 'class="panel hri-console"' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
+grep -q 'id="scenario-select"' "$log_dir/control.html" || fail "La UI no contiene selector de escenarios."
+grep -q 'id="start-simulation-button"' "$log_dir/control.html" || fail "La UI no contiene el arranque completo."
+grep -q 'class="panel runtime-monitor"' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
+grep -q 'id="runtime-event-list"' "$log_dir/control.html" || fail "La UI no contiene actividad de runtime."
 grep -q 'id="release-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen del gate release."
 grep -q 'id="go2-readiness-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen de readiness Go2."
 log "HTML /control OK"
@@ -115,7 +117,7 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d["mode"] in {"IDLE", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB", "HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB", "SIMULATION"}
 assert "real_mode_policies" in d["commands"]
-assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v1"
+assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v2"
 assert "status" in d["release_gate"]
 assert "summary_path" in d["release_gate"]
 assert d["go2_readiness"]["schema"] == "tfg.control_center.go2_static_readiness.v1"
@@ -187,10 +189,14 @@ micro_status="$(curl -s -o "$log_dir/real_micro_rejected.json" -w '%{http_code}'
   -d '{"mode":"HARDWARE_MICRO_LAB"}' "$api_base/real-mode")"
 [[ "$micro_status" == "409" ]] || fail "Micro sin confirmacion debia rechazar 409 y devolvio $micro_status"
 
-post_json "real-mode" '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$log_dir/real_micro_armed.json"
-micro_mode="$(json_get 'd.get("mode")' <"$log_dir/real_micro_armed.json")"
-[[ "$micro_mode" == "HARDWARE_MICRO_LAB" ]] || fail "Micro armado inesperado: $micro_mode"
-log "Modos reales OK"
+micro_armed_status="$(curl -s -o "$log_dir/real_micro_armed.json" -w '%{http_code}' \
+  -X POST -H 'Content-Type: application/json' \
+  -d '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$api_base/real-mode")"
+[[ "$micro_armed_status" == "409" ]] || \
+  fail "Micro sin gates v2 debia permanecer bloqueado y devolvio $micro_armed_status"
+grep -Eiq 'release evidence|aprobacion|bloqueado' "$log_dir/real_micro_armed.json" || \
+  fail "El rechazo del micro no explica el bloqueo fail-closed."
+log "Modos reales: perfil seguro aceptado y micro bloqueado por gates OK"
 
 post_json "evidence/export" '{"tests":[],"include_diagnostics":true}' "$log_dir/evidence.json"
 python3 - "$log_dir/evidence.json" <<'PY'

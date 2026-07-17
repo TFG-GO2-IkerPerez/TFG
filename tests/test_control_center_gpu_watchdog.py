@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -37,9 +38,7 @@ def test_gpu_watchdog_reports_vram_without_reset_policy(monkeypatch: Any) -> Non
     assert device["memory_used_mib"] == 2048
     assert device["memory_free_mib"] == 6140
     assert device["temperature_c"] == 61
-    assert snapshot["gpu"]["processes"] == [
-        {"pid": 1234, "name": "python", "memory_used_mib": 512}
-    ]
+    assert snapshot["gpu"]["processes"] == [{"pid": 1234, "memory_used_mib": 512}]
 
 
 def test_gpu_watchdog_handles_missing_nvidia_smi(monkeypatch: Any) -> None:
@@ -56,7 +55,27 @@ def test_gpu_watchdog_handles_missing_nvidia_smi(monkeypatch: Any) -> None:
     assert snapshot["gpu"]["source"] == "nvidia-smi"
     assert snapshot["gpu"]["devices"] == []
     assert snapshot["policy"]["cloud_required"] is False
-    assert "error" in snapshot["gpu"]
+    assert snapshot["gpu"]["error"] == "nvidia_smi_not_found"
+
+
+def test_gpu_watchdog_does_not_expose_failed_probe_output(monkeypatch: Any) -> None:
+    def failing_runner(
+        command: list[str], **_: Any
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            command,
+            1,
+            "API_KEY=private-api-key /home/operator/.keys/authority.pem",
+            "subprocess diagnostic",
+        )
+
+    monkeypatch.setattr(gpu_watchdog, "_gpu_from_nvml", lambda: None)
+
+    snapshot = gpu_watchdog.collect_resource_snapshot(runner=failing_runner)
+
+    assert snapshot["gpu"]["error"] == "nvidia_smi_failed"
+    assert "private-api-key" not in json.dumps(snapshot)
+    assert "/home/operator" not in json.dumps(snapshot)
 
 
 def test_control_center_ui_exposes_resource_widgets() -> None:

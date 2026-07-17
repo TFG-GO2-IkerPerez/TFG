@@ -294,6 +294,17 @@ SCENARIO_ENTITIES: dict[str, dict[str, list[str]]] = {
         "stations": ["safe_zone", "checkpoint_32", "yellow_target"],
         "objects": _ALL_OBJECTS,
     },
+    "lab_office": {
+        "stations": [
+            "safe_zone",
+            "inspection_station",
+            "pickup_station",
+            "charging_station",
+            "checkpoint_32",
+            "yellow_target",
+        ],
+        "objects": _ALL_OBJECTS,
+    },
     "lab_stress": {"stations": _ALL_STATIONS, "objects": _ALL_OBJECTS},
 }
 DEFAULT_SCENARIO = "lab_semantic"
@@ -315,7 +326,7 @@ def _scenario_entity_commands(scenario: str) -> set[str]:
         for command, _label, _kind, object_key in _OBJECT_INTERACTIONS:
             if object_key == key:
                 commands.add(command)
-    if scenario in {"lab_semantic", "lab_stress"}:
+    if scenario in {"lab_semantic", "lab_office", "lab_stress"}:
         commands.update(GUIDED_COMMANDS)
     return commands
 
@@ -933,7 +944,7 @@ def _dynamic_object_options(
         if not nav_allowed:
             reason = nav_reason
         elif ambiguous:
-            reason = "Objeto ambiguo: pide aclaracion o repite el barrido."
+            reason = "Hay varios objetos parecidos: indica color, lado u orden."
         elif not motion_ready:
             reason = (
                 spatial_reason
@@ -969,7 +980,7 @@ def _apply_discovery_inventory(
     policy: dict[str, Any] | None,
     inventory: dict[str, Any],
 ) -> None:
-    """Convierte el grafo de discovery en scan-first y despues data-driven."""
+    """Convierte discovery en una experiencia orbital-first y data-driven."""
 
     if graph.get("scenario") != "lab_discovery":
         return
@@ -991,16 +1002,16 @@ def _apply_discovery_inventory(
     graph["continuations"]["explore_environment"] = "inicio"
     if not scan_ready:
         explore_allowed, explore_confirm, explore_reason = availability(
-            "nav", mode, policy=policy
+            "perception", mode, policy=policy
         )
         graph["nodes"]["reconocimiento"] = {
             "id": "reconocimiento",
-            "label": "Reconocer el entorno",
+            "label": "Actualizar el entorno",
             "hint": (
                 scan_reason
                 or (
-                    "Primero debo girar 360 grados y construir un inventario "
-                    "localizado. Hasta entonces no se habilitan acciones sobre objetos."
+                    "Necesito una imagen reciente de la camara orbital para actualizar "
+                    "los objetos. Este paso no mueve el robot."
                 )
             ),
             "parent": None,
@@ -1008,8 +1019,8 @@ def _apply_discovery_inventory(
                 {
                     "type": "action",
                     "command": "robot, explora el laboratorio",
-                    "label": "Iniciar reconocimiento 360",
-                    "kind": "nav",
+                    "label": "Actualizar vista orbital",
+                    "kind": "query",
                     "allowed": explore_allowed,
                     "requires_confirm": explore_confirm,
                     "reason": explore_reason,

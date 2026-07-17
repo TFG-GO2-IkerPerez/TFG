@@ -186,10 +186,11 @@
           </div>
 
           <div class="run-state">
-            <div><strong>SIMULATION</strong><span>Movimiento real en Gazebo/Nav2, vision y D1 como mocks ROS sustituibles.</span></div>
+            <div><strong>SIMULATION</strong><span>Movimiento en Gazebo/Nav2, vision y D1 exclusivamente simulados.</span></div>
             <div><strong>HARDWARE_SAFE_LAB</strong><span>Go2 real sin mapa: voz, estado, camara, rosbag y parada logica; movimiento desactivado por defecto.</span></div>
             <div><strong>HARDWARE_MICRO_LAB</strong><span>20 cm, 10 cm atras y 15 grados si arrancas con <code>TFG_GO2_REAL_MOTION_ENABLE=1</code>.</span></div>
-            <div><strong>HARDWARE_MAPPED/ARM/FULL</strong><span>Navegacion y D1 reales quedan implementados por perfil explicito, con confirmacion y auditoria.</span></div>
+            <div><strong>HARDWARE_MAPPED/FULL</strong><span>La navegacion real requiere un perfil explicito, confirmacion y auditoria.</span></div>
+            <div><strong>HARDWARE_ARM_LAB</strong><span>Alias historico: D1 exclusivamente simulado, sin conexion ni movimiento real.</span></div>
             <div><strong>Regla base</strong><span>No se mezclan rutas grandes de simulacion con pruebas reales del laboratorio.</span></div>
           </div>
 

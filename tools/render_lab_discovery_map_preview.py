@@ -578,7 +578,7 @@ def build_svg(model: dict[str, Any], validation: dict[str, Any]) -> ET.ElementTr
         "circle",
         {"cx": f"{sx:.1f}", "cy": f"{sy:.1f}", "r": "14", "class": "start"},
     )
-    _add_text(root, sx + 18, sy - 10, "inicio / giro 360", "object-label")
+    _add_text(root, sx + 18, sy - 10, "inicio / observacion orbital", "object-label")
     _add_text(
         root, sx + 18, sy + 10, "radio rojo: zona prohibida inicial", "object-detail"
     )
@@ -592,7 +592,9 @@ def build_svg(model: dict[str, Any], validation: dict[str, Any]) -> ET.ElementTr
         root, LEGEND_X, 158, f"Validacion: {validation.get('status')}", status_class
     )
     _add_text(root, LEGEND_X, 188, "Linea amarilla: objetivo de aproximacion", "legend")
-    _add_text(root, LEGEND_X, 210, "Circulo azul: alcance mock 360", "legend")
+    _add_text(
+        root, LEGEND_X, 210, "Circulo azul: cobertura perceptiva simulada", "legend"
+    )
     _add_text(root, LEGEND_X, 232, "Persona: solo aproximacion social", "legend")
     _add_text(
         root, LEGEND_X, 254, "Duplicados: se resuelven por dialogo ordinal", "legend"

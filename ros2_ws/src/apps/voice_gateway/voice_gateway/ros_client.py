@@ -7,6 +7,7 @@ try:
     from geometry_msgs.msg import Twist
     import rclpy
     from go2_d1_interfaces.srv import SubmitHighLevelCommand
+    from std_msgs.msg import String
 except ImportError as exc:  # pragma: no cover - exercised only in ROS-capable envs
     rclpy = None
     _ROS_IMPORT_ERROR = exc
@@ -28,6 +29,7 @@ class RosOrchestratorClient:
         confirmation_count: int | None = None,
         command_id: str = "",
         parameter_overrides: dict[str, object] | None = None,
+        operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
         if rclpy is None:
             raise RuntimeError(
@@ -60,6 +62,13 @@ class RosOrchestratorClient:
                     parameter_overrides or {},
                     ensure_ascii=False,
                     sort_keys=True,
+                )
+            if hasattr(request, "operator_authorization_json"):
+                request.operator_authorization_json = json.dumps(
+                    operator_authorization or {},
+                    ensure_ascii=True,
+                    sort_keys=True,
+                    separators=(",", ":"),
                 )
             request.confirmation_count = (
                 max(0, int(confirmation_count))
@@ -135,6 +144,38 @@ class RosOrchestratorClient:
             time.sleep(0.15)
             for _ in range(max(1, pulses)):
                 publisher.publish(Twist())
+                time.sleep(0.05)
+            return True
+        finally:
+            try:
+                node.destroy_node()
+            except Exception:
+                pass
+            if context.ok():
+                rclpy.shutdown(context=context)
+
+    def publish_scan_review(
+        self,
+        payload: dict[str, object],
+        *,
+        topic: str = "/tfg/hri/scan_review",
+    ) -> bool:
+        if rclpy is None:
+            raise RuntimeError(
+                "ROS mode requested but rclpy/std_msgs are not available in this environment."
+            ) from _ROS_IMPORT_ERROR
+
+        context = rclpy.Context()
+        rclpy.init(context=context)
+        node = rclpy.create_node("voice_gateway_scan_review_publisher", context=context)
+        try:
+            publisher = node.create_publisher(String, topic, 10)
+            message = String(
+                data=json.dumps(payload, ensure_ascii=False, sort_keys=True)
+            )
+            time.sleep(0.15)
+            for _ in range(3):
+                publisher.publish(message)
                 time.sleep(0.05)
             return True
         finally:

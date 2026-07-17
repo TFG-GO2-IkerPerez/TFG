@@ -8,11 +8,16 @@ scan_timeout="${TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S:-90}"
 action_timeout="${TFG_DISCOVERY_SMOKE_ACTION_TIMEOUT_S:-120}"
 workflow_timeout="${TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S:-240}"
 cleanup_timeout="${TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S:-45}"
-discovery_seed="${TFG_DISCOVERY_SMOKE_SEED:-42}"
-discovery_count="${TFG_DISCOVERY_SMOKE_OBJECT_COUNT:-8}"
-ros_domain_id="${TFG_DISCOVERY_SMOKE_ROS_DOMAIN_ID:-42}"
+graceful_stop_timeout="${TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S:-10}"
+discovery_seed="${TFG_DISCOVERY_SEED:-42}"
+discovery_min_objects="${TFG_DISCOVERY_MIN_OBJECTS:-8}"
+discovery_max_objects="${TFG_DISCOVERY_MAX_OBJECTS:-8}"
+ros_domain_id="${TFG_SIM_ROS_DOMAIN_ID:-42}"
+rmw_implementation="${TFG_SIM_RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 owned_demo=0
 work_dir=""
+run_completed=0
+termination_signal=""
 
 log() {
   printf '[TFG] %s\n' "$*"
@@ -48,10 +53,20 @@ require_positive_integer TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S "$scan_timeout"
 require_positive_integer TFG_DISCOVERY_SMOKE_ACTION_TIMEOUT_S "$action_timeout"
 require_positive_integer TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S "$workflow_timeout"
 require_positive_integer TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S "$cleanup_timeout"
-require_positive_integer TFG_DISCOVERY_SMOKE_OBJECT_COUNT "$discovery_count"
-require_non_negative_integer TFG_DISCOVERY_SMOKE_ROS_DOMAIN_ID "$ros_domain_id"
+require_positive_integer TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S "$graceful_stop_timeout"
+require_positive_integer TFG_DISCOVERY_MIN_OBJECTS "$discovery_min_objects"
+require_positive_integer TFG_DISCOVERY_MAX_OBJECTS "$discovery_max_objects"
+require_non_negative_integer TFG_SIM_ROS_DOMAIN_ID "$ros_domain_id"
+[[ "$rmw_implementation" == "rmw_cyclonedds_cpp" ]] || \
+  fail "TFG_SIM_RMW_IMPLEMENTATION debe ser rmw_cyclonedds_cpp para usar el mismo DDS local del runtime."
 if [[ ! "$discovery_seed" =~ ^-?[0-9]+$ ]]; then
-  fail "TFG_DISCOVERY_SMOKE_SEED debe ser un entero; recibido: $discovery_seed"
+  fail "TFG_DISCOVERY_SEED debe ser un entero; recibido: $discovery_seed"
+fi
+if (( discovery_min_objects > discovery_max_objects )); then
+  fail "TFG_DISCOVERY_MIN_OBJECTS no puede superar TFG_DISCOVERY_MAX_OBJECTS."
+fi
+if (( graceful_stop_timeout > cleanup_timeout )); then
+  fail "TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S no puede superar TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S."
 fi
 
 guard_safe_simulation_env() {
@@ -206,42 +221,180 @@ verify_demo_stopped() {
   return 1
 }
 
-stop_owned_demo() {
-  (( owned_demo == 1 )) || return 0
-  log "Parando la demo y verificando cierre de gateway y procesos registrados..."
-  if ! timeout --foreground --kill-after=5s "${cleanup_timeout}s" \
-    bash "$repo_root/scripts/stop_voice_nav2_demo.sh"; then
-    printf '[FAIL] stop_voice_nav2_demo.sh no termino limpiamente.\n' >&2
+expected_owned_runtime_regex() {
+  case "$1" in
+    GAZEBO_SERVER_PID) printf '%s' '(^|[ /])gzserver([ ]|$).*tfg_semantic_lab' ;;
+    ROBOT_STATE_PUBLISHER_PID) printf '%s' 'robot_state_publisher|turtlebot3_state_publisher_plain' ;;
+    NAV2_PID) printf '%s' 'ros2 launch nav2_bringup bringup_launch.py|nav2_bringup.*bringup_launch.py' ;;
+    KEEPOUT_MASK_PID) printf '%s' 'nav2_map_server map_server.*keepout_mask_server' ;;
+    FILTER_INFO_PID) printf '%s' 'nav2_map_server costmap_filter_info_server' ;;
+    COLLISION_MONITOR_PID) printf '%s' 'nav2_collision_monitor collision_monitor' ;;
+    FILTER_LIFECYCLE_PID) printf '%s' 'nav2_lifecycle_manager lifecycle_manager.*lifecycle_manager_filters' ;;
+    HRI_PID) printf '%s' 'ros2 launch bringup voice_nav2_sim_demo.launch.py' ;;
+    *) return 1 ;;
+  esac
+}
+
+graceful_runtime_processes_stopped() {
+  local pid_file="$repo_root/var/voice_nav2_demo/latest/pids.env"
+  local _name pid
+
+  if pgrep -x gzserver >/dev/null 2>&1; then
     return 1
   fi
-  verify_demo_stopped || return 1
+  [[ -f "$pid_file" ]] || return 0
+  while IFS='=' read -r _name pid; do
+    [[ -n "${pid:-}" ]] || continue
+    if kill -0 "$pid" >/dev/null 2>&1; then
+      return 1
+    fi
+  done <"$pid_file"
+}
+
+request_graceful_owned_shutdown() {
+  local pid_file="$repo_root/var/voice_nav2_demo/latest/pids.env"
+  local name pid expected_regex owner process_group cmdline
+  local deadline=$((SECONDS + graceful_stop_timeout))
+  local signaled=0
+
+  [[ -f "$pid_file" ]] || return 0
+  while IFS='=' read -r name pid; do
+    [[ -n "${name:-}" && -n "${pid:-}" ]] || continue
+    expected_regex="$(expected_owned_runtime_regex "$name" 2>/dev/null || true)"
+    [[ -n "$expected_regex" ]] || continue
+    [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 1 )) || continue
+    kill -0 "$pid" >/dev/null 2>&1 || continue
+    owner="$(stat -c '%u' "/proc/$pid" 2>/dev/null || true)"
+    [[ "$owner" == "$(id -u)" ]] || continue
+    process_group="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+    [[ "$process_group" == "$pid" ]] || continue
+    cmdline="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
+    [[ -n "$cmdline" && "$cmdline" =~ $expected_regex ]] || continue
+    kill -TERM -- "-$pid" >/dev/null 2>&1 || continue
+    signaled=1
+  done <"$pid_file"
+
+  (( signaled == 1 )) || return 0
+  log "Esperando hasta ${graceful_stop_timeout}s el cierre SIGTERM de los grupos propios Gazebo/Nav2..."
+  while (( SECONDS < deadline )); do
+    if graceful_runtime_processes_stopped; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 0
+}
+
+stop_owned_demo() {
+  local stop_rc=0
+  (( owned_demo == 1 )) || return 0
+  log "Parando la demo y verificando cierre de gateway y procesos registrados..."
+  request_graceful_owned_shutdown
+  if timeout --foreground --kill-after=5s "${cleanup_timeout}s" \
+    bash "$repo_root/scripts/stop_voice_nav2_demo.sh"; then
+    :
+  else
+    stop_rc=$?
+    printf '[WARN] stop_voice_nav2_demo.sh termino con codigo %s; se exige la verificacion final propia.\n' "$stop_rc" >&2
+  fi
+  if ! verify_demo_stopped; then
+    printf '[FAIL] La verificacion final encontro procesos o gateway de la demo tras la parada.\n' >&2
+    return 1
+  fi
   owned_demo=0
+  if (( stop_rc != 0 )); then
+    log "La verificacion final confirma que la demo propia quedo detenida pese al estado transitorio del stopper."
+  fi
   log "Parada limpia verificada."
+}
+
+verify_runtime_transport() {
+  local runtime_env="$repo_root/var/voice_nav2_demo/latest/runtime.env"
+  local pid_file="$repo_root/var/voice_nav2_demo/latest/pids.env"
+  local runtime_domain runtime_localhost runtime_dds hri_pid hri_env
+
+  [[ -f "$runtime_env" ]] || fail "El runtime no publico runtime.env para verificar DDS."
+  [[ -f "$pid_file" ]] || fail "El runtime no publico pids.env para verificar DDS."
+  read -r runtime_domain runtime_localhost runtime_dds < <(
+    bash -c 'source "$1"; printf "%s %s %s\\n" "$TFG_SIM_ROS_DOMAIN_ID" "$TFG_SIM_ROS_LOCALHOST_ONLY" "$TFG_SIM_CYCLONEDDS_URI"' \
+      bash "$runtime_env"
+  )
+  [[ "$runtime_domain" == "$ros_domain_id" ]] || \
+    fail "runtime.env uso ROS_DOMAIN_ID=$runtime_domain; se esperaba $ros_domain_id."
+  [[ "$runtime_localhost" == "1" ]] || \
+    fail "runtime.env no mantiene ROS local a localhost."
+  [[ "$runtime_dds" == "file://$repo_root/var/voice_nav2_demo/"* ]] || \
+    fail "runtime.env no uso el perfil CycloneDDS local generado por el runtime."
+  [[ -f "${runtime_dds#file://}" ]] || fail "El perfil DDS declarado por runtime.env no existe."
+
+  hri_pid="$(awk -F= '$1 == "HRI_PID" { print $2; exit }' "$pid_file")"
+  if [[ -z "$hri_pid" ]] || ! kill -0 "$hri_pid" >/dev/null 2>&1; then
+    fail "No hay HRI_PID vivo para verificar el entorno DDS del runtime."
+  fi
+  hri_env="$(tr '\0' '\n' <"/proc/$hri_pid/environ")"
+  grep -Fx "ROS_DOMAIN_ID=$ros_domain_id" <<<"$hri_env" >/dev/null || \
+    fail "El proceso HRI no usa ROS_DOMAIN_ID=$ros_domain_id."
+  grep -Fx 'ROS_LOCALHOST_ONLY=1' <<<"$hri_env" >/dev/null || \
+    fail "El proceso HRI no esta limitado a ROS_LOCALHOST_ONLY=1."
+  grep -Fx "RMW_IMPLEMENTATION=$rmw_implementation" <<<"$hri_env" >/dev/null || \
+    fail "El proceso HRI no usa $rmw_implementation."
+  grep -Fx "CYCLONEDDS_URI=$runtime_dds" <<<"$hri_env" >/dev/null || \
+    fail "El proceso HRI no usa el CYCLONEDDS_URI publicado por runtime.env."
+  log "PASS: transporte runtime verificado: domain=$runtime_domain rmw=$rmw_implementation dds=$runtime_dds"
+}
+
+verify_clean_discovery_navigation() {
+  local runtime_log_dir collision_log nav2_log
+  runtime_log_dir="$(readlink -f "$repo_root/var/voice_nav2_demo/latest")"
+  collision_log="$runtime_log_dir/collision_monitor.log"
+  nav2_log="$runtime_log_dir/nav2.log"
+
+  [[ -s "$collision_log" ]] || fail "Falta el log vivo de collision_monitor."
+  [[ -s "$nav2_log" ]] || fail "Falta el log vivo de Nav2."
+
+  if grep -Fq "Robot to stop due to PolygonStop" "$collision_log"; then
+    tail -n 60 "$collision_log" >&2 || true
+    fail "La aproximacion discovery entro en el poligono de parada."
+  fi
+  if grep -Eq "Failed to make progress|No valid trajectories|Goal failed" "$nav2_log"; then
+    tail -n 80 "$nav2_log" >&2 || true
+    fail "Nav2 necesito recuperacion o perdio una trayectoria en el laboratorio abierto."
+  fi
+  grep -Fq "Goal succeeded" "$nav2_log" || \
+    fail "Nav2 no dejo evidencia de llegada al objeto descubierto."
+  log "PASS: aproximacion discovery limpia, sin stop ni recuperacion Nav2."
 }
 
 cleanup() {
   local rc=$?
-  trap - EXIT INT TERM
+  local cleanup_rc=0
+  trap - EXIT HUP INT TERM
   if (( owned_demo == 1 )); then
     log "Limpieza de emergencia por salida anticipada..."
-    if ! stop_owned_demo && (( rc == 0 )); then
-      rc=1
+    if ! stop_owned_demo; then
+      cleanup_rc=1
     fi
   fi
   if [[ -n "$work_dir" ]]; then
     rm -f -- "$launcher_log"
     rmdir -- "$work_dir" 2>/dev/null || true
   fi
+  if (( rc == 0 && cleanup_rc == 0 && run_completed == 1 )) && [[ -z "$termination_signal" ]]; then
+    log "[PASS] Smoke lab_discovery HRI completo."
+  else
+    (( rc != 0 )) || rc=1
+  fi
   exit "$rc"
 }
 
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'termination_signal=HUP; exit 129' HUP
+trap 'termination_signal=INT; exit 130' INT
+trap 'termination_signal=TERM; exit 143' TERM
 
 export TFG_DISCOVERY_SEED="$discovery_seed"
-export TFG_DISCOVERY_MIN_OBJECTS="$discovery_count"
-export TFG_DISCOVERY_MAX_OBJECTS="$discovery_count"
+export TFG_DISCOVERY_MIN_OBJECTS="$discovery_min_objects"
+export TFG_DISCOVERY_MAX_OBJECTS="$discovery_max_objects"
 export TFG_TARGET_MODE="SIMULATION"
 export TFG_GO2_REAL_MOTION_ENABLE="0"
 export TFG_GO2_REAL_NAV_ENABLE="0"
@@ -249,14 +402,17 @@ export TFG_GO2_REAL_ARM_ENABLE="0"
 export TFG_GO2_REAL_FULL_ENABLE="0"
 export TFG_SIM_ROS_DOMAIN_ID="$ros_domain_id"
 export TFG_SIM_ROS_LOCALHOST_ONLY="1"
+export ROS_DOMAIN_ID="$ros_domain_id"
+export ROS_LOCALHOST_ONLY="1"
+export RMW_IMPLEMENTATION="$rmw_implementation"
 export TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI=""
 export VOICE_GATEWAY_CYCLONEDDS_URI=""
 unset TFG_SIM_CYCLONEDDS_URI
 unset CYCLONEDDS_URI
 
 log "Smoke lab_discovery HRI"
-log "Semilla=$TFG_DISCOVERY_SEED objetos=$TFG_DISCOVERY_MIN_OBJECTS timeout_arranque=${startup_timeout}s ROS_DOMAIN_ID=$TFG_SIM_ROS_DOMAIN_ID ROS_LOCALHOST_ONLY=$TFG_SIM_ROS_LOCALHOST_ONLY"
-log "[1/7] Lanzando lab_discovery con voz mock, headless, sin navegador y ROS local..."
+log "Semilla=$TFG_DISCOVERY_SEED objetos=${TFG_DISCOVERY_MIN_OBJECTS}-${TFG_DISCOVERY_MAX_OBJECTS} timeout_arranque=${startup_timeout}s ROS_DOMAIN_ID=$TFG_SIM_ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY=$TFG_SIM_ROS_LOCALHOST_ONLY"
+log "[1/8] Lanzando lab_discovery con voz mock, headless, sin navegador y ROS local..."
 # El preflight garantiza que no habia una sesion ajena. Desde aqui, cualquier
 # proceso parcial creado por el launcher pertenece al smoke y debe limpiarse
 # aunque SSH o el launcher terminen antes de quedar listos.
@@ -272,9 +428,11 @@ if ! timeout --foreground --kill-after=20s "${startup_timeout}s" \
   exit 1
 fi
 
-log "[2/7] Gateway listo; se verifica que siga en SIMULATION antes de enviar ordenes."
-log "[3/7] Se exige inventario vacio antes del reconocimiento inicial."
-log "[4/7] Ejecutando el unico comando permitido antes del inventario: reconocimiento 360."
+log "[2/8] Verificando que DDS, RMW y loopback coinciden con el runtime lanzado."
+verify_runtime_transport
+log "[3/8] Gateway listo; se verifica que siga en SIMULATION antes de enviar ordenes."
+log "[4/8] Verificando inventario orbital inicial sin giro de la base."
+log "[5/8] Consultando el inventario y probando el dialogo antes de un re-scan explicito."
 if ! timeout --foreground --kill-after=5s "${workflow_timeout}s" env \
   VOICE_GATEWAY_PORT="$port" \
   SCAN_TIMEOUT_SECONDS="$scan_timeout" \
@@ -439,28 +597,42 @@ inventory_payload = request_json("/api/perception/inventory", timeout=5)
 inventory_before = inventory_payload.get("inventory") or {}
 if not isinstance(inventory_before, dict):
     fail("Inventario inicial no estructurado", inventory_payload)
-if inventory_before.get("available") or inventory_before.get("detections"):
-    fail(
-        "El inventario debe estar vacio antes del reconocimiento inicial",
-        inventory_before,
-    )
-progress("PASS: no hay inventario utilizable antes del scan inicial.")
+initial_detections = inventory_before.get("detections") or []
+if inventory_before.get("scenario") != "lab_discovery":
+    fail("El inventario inicial no pertenece a lab_discovery", inventory_before)
+if inventory_before.get("available") is not True:
+    fail("El inventario orbital inicial no esta disponible", inventory_before)
+if not isinstance(initial_detections, list) or len(initial_detections) < 2:
+    fail("El inventario orbital inicial no contiene suficientes detecciones", inventory_before)
+perception_health = inventory_payload.get("health") or {}
+camera = perception_health.get("camera") if isinstance(perception_health, dict) else {}
+if not isinstance(camera, dict):
+    fail("La evidencia de camara inicial no es estructurada", inventory_before)
+if camera.get("primary") != "external_orbital":
+    fail("La camara orbital no figura como fuente primaria", camera)
+if camera.get("base_rotation_required") is not False:
+    fail("El inventario inicial exige una rotacion de base inesperada", camera)
+if (inventory_payload.get("scan_gate") or {}).get("scan_ready") is not True:
+    fail("La puerta de percepcion no esta lista con inventario orbital fresco", inventory_payload)
+progress(
+    "PASS: inventario orbital inicial listo sin giro de la base; "
+    f"detecciones={len(initial_detections)}."
+)
 
-blocked_response = expect_http_error(
-    "/api/text-command",
-    status=409,
+inventory_dialogue = request_json(
+    "/api/dialogue-turn",
+    method="POST",
     payload={
-        "text": "robot, ve a la pelota azul",
-        "auto_confirm": True,
-        "source": "smoke_lab_discovery_hri_prescan_guard",
+        "text": "mira que hay",
+        "session_id": f"smoke-inventory-{int(time.time())}",
+        "source": "smoke_lab_discovery_hri_orbital_inventory",
     },
 )
-blocked_detail = blocked_response.get("detail") or {}
-if not isinstance(blocked_detail, dict):
-    fail("El bloqueo scan-first no devolvio detalle estructurado", blocked_response)
-if blocked_detail.get("code") != "scan_first_blocked":
-    fail("La orden previa al scan no fue bloqueada por scan-first", blocked_response)
-progress("PASS: una orden hacia objeto queda bloqueada antes del scan inicial.")
+if inventory_dialogue.get("blocked") is True:
+    fail("El dialogo de inventario orbital fue bloqueado sin motivo", inventory_dialogue)
+if inventory_dialogue.get("candidate_action") != "perception_inventory_report":
+    fail("La consulta natural de inventario no resolvio su accion", inventory_dialogue)
+progress("PASS: 'mira que hay' devuelve un resumen natural del inventario orbital.")
 
 scan_baseline = last_event_id()
 scan_response = request_json(
@@ -490,6 +662,91 @@ if inventory.get("scenario") != "lab_discovery" or not inventory.get("available"
     fail("El inventario activo no pertenece a lab_discovery", inventory)
 if not isinstance(detections, list) or len(detections) < 2:
     fail("El scan no publico suficientes detecciones", inventory)
+first_revision = str(inventory.get("updated_at") or "")
+if not first_revision:
+    fail("El scan inicial no publico una revision de inventario", inventory)
+
+rescan_baseline = last_event_id()
+rescan_response = request_json(
+    "/api/text-command",
+    method="POST",
+    payload={
+        "text": "robot, explora el laboratorio",
+        "auto_confirm": True,
+        "allow_preempt": False,
+        "source": "smoke_lab_discovery_hri_rescan",
+    },
+    timeout=30,
+)
+if rescan_response.get("command", {}).get("action") != "explore_environment":
+    fail("La orden de re-scan no resolvio explore_environment", rescan_response)
+if not rescan_response.get("outcome", {}).get("executed"):
+    fail("El gateway no ejecuto el re-scan", rescan_response)
+
+transition_payload = request_json("/api/perception/inventory", timeout=5)
+transition_inventory = transition_payload.get("inventory") or {}
+if not isinstance(transition_inventory, dict):
+    fail("La transicion del re-scan no publico inventario estructurado", transition_payload)
+transition_revision = str(transition_inventory.get("updated_at") or "")
+if not transition_revision or transition_revision == first_revision:
+    fail(
+        "El re-scan no publico una revision nueva",
+        {
+            "first_revision": first_revision,
+            "transition_revision": transition_revision,
+        },
+    )
+transition_gate = transition_payload.get("scan_gate") or {}
+transition_complete = (
+    transition_inventory.get("available") is True
+    and bool(transition_inventory.get("detections"))
+    and isinstance(transition_gate, dict)
+    and transition_gate.get("scan_ready") is True
+)
+if not transition_complete:
+    if not isinstance(transition_gate, dict) or transition_gate.get("scan_ready") is not False:
+        fail("La puerta scan-first se abrio con un re-scan en curso", transition_payload)
+    transition_has_evidence = (
+        transition_inventory.get("available") is True
+        and bool(transition_inventory.get("detections"))
+    )
+    transition_is_empty = (
+        not transition_inventory.get("available")
+        and not transition_inventory.get("detections")
+    )
+    if not transition_has_evidence and not transition_is_empty:
+        fail("La revision en curso publico evidencia incoherente", transition_inventory)
+    if transition_has_evidence:
+        progress("PASS: revision nueva publicada con la puerta cerrada hasta completar el re-scan.")
+    else:
+        progress("PASS: revision transitoria vacia y cerrada observada durante el re-scan.")
+else:
+    progress("PASS: re-scan rapido publicado de forma atomica sin exponer evidencia intermedia.")
+
+wait_for_action("explore_environment", rescan_baseline, SCAN_TIMEOUT)
+rescanned_payload = request_json("/api/perception/inventory", timeout=5)
+rescanned_inventory = rescanned_payload.get("inventory") or {}
+if not isinstance(rescanned_inventory, dict):
+    fail("El inventario posterior al re-scan no es estructurado", rescanned_payload)
+rescanned_revision = str(rescanned_inventory.get("updated_at") or "")
+if not rescanned_revision or rescanned_revision == first_revision:
+    fail(
+        "El re-scan exitoso no publico una revision nueva",
+        {
+            "first_revision": first_revision,
+            "transition_revision": transition_revision,
+            "rescanned_revision": rescanned_revision,
+        },
+    )
+if rescanned_inventory.get("available") is not True:
+    fail("El re-scan exitoso no publico inventario utilizable", rescanned_inventory)
+if (rescanned_payload.get("scan_gate") or {}).get("scan_ready") is not True:
+    fail("La revision nueva no reabrio la puerta scan-first", rescanned_payload)
+inventory = rescanned_inventory
+detections = inventory.get("detections") or []
+if not isinstance(detections, list) or len(detections) < 2:
+    fail("La revision nueva no contiene suficientes detecciones", inventory)
+progress("PASS: re-scan completo con revision nueva; las acciones vuelven a estar permitidas.")
 
 groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
 for item in detections:
@@ -539,6 +796,7 @@ if candidate_ids != expected_ids:
     )
 progress("PASS: el dialogo exige aclaracion ordinal para objetos repetidos.")
 
+action_baseline = last_event_id()
 selected = request_json(
     "/api/dialogue-turn",
     method="POST",
@@ -553,38 +811,42 @@ if selected.get("object_id") != expected_object_id:
     fail("La aclaracion ordinal eligio otro object_id", selected)
 if selected_parameters.get("object_id") != expected_object_id:
     fail("El comando candidato perdio el object_id exacto", selected)
-if selected.get("execution_ready") is not True:
-    fail("La seleccion ordinal no dejo una accion ejecutable", selected)
-progress(f"PASS: 'la segunda' resolvio object_id={expected_object_id}.")
-
-candidate_text = str(selected.get("candidate_command_text") or "")
-if not candidate_text:
-    fail("La seleccion ordinal no genero candidate_command_text", selected)
-action_baseline = last_event_id()
-executed = request_json(
-    "/api/dialogue-execute",
-    method="POST",
-    payload={
-        "session_id": session_id,
-        "expected_command_text": candidate_text,
-        "explicit_confirm": True,
-        "source": "smoke_lab_discovery_hri",
-    },
-    timeout=30,
+if selected.get("execution_ready") is not False:
+    fail("La respuesta ordinal no reflejo que la accion ya fue despachada", selected)
+if selected.get("formal_state") != "navigating":
+    fail("La respuesta ordinal no reflejo el estado navegando", selected)
+if (selected.get("active_task") or {}).get("status") != "executing":
+    fail("La respuesta ordinal no reflejo la tarea activa", selected)
+progress(
+    f"PASS: 'la segunda' resolvio object_id={expected_object_id} y se despacho automaticamente."
 )
-execution = executed.get("execution") or {}
+
+automatic = selected.get("auto_execution") or {}
+if not isinstance(automatic, dict):
+    fail("La aclaracion no publico el estado de autoejecucion", selected)
+if automatic.get("enabled") is not True or automatic.get("eligible") is not True:
+    fail("La accion segura aclarada no quedo autorizada automaticamente", selected)
+if automatic.get("dispatched") is not True:
+    fail("La accion segura aclarada no se despacho automaticamente", selected)
+automatic_response = automatic.get("execution") or {}
+if not isinstance(automatic_response, dict):
+    fail("La autoejecucion no publico una respuesta estructurada", automatic)
+execution = automatic_response.get("execution") or {}
+if not isinstance(execution, dict):
+    fail("La autoejecucion no publico el resultado del runtime", automatic_response)
 command = execution.get("command") or {}
 parameters = command.get("parameters") or {}
 if command.get("action") != "find_visual_target":
-    fail("La seleccion perceptiva no produjo una accion navegable", executed)
+    fail("La seleccion perceptiva no produjo una accion navegable", automatic_response)
 if parameters.get("object_id") != expected_object_id:
-    fail("La ejecucion no conserva el object_id exacto", executed)
+    fail("La ejecucion no conserva el object_id exacto", automatic_response)
 if parameters.get("target_name") != expected_object_id:
-    fail("El runtime no usa el object_id como target_name", executed)
+    fail("El runtime no usa el object_id como target_name", automatic_response)
 if parameters.get("perception_validated") is not True:
-    fail("El objetivo ejecutado no quedo validado por percepcion", executed)
+    fail("El objetivo ejecutado no quedo validado por percepcion", automatic_response)
 if not execution.get("outcome", {}).get("executed"):
-    fail("El runtime rechazo la accion navegable", executed)
+    fail("El runtime rechazo la accion navegable", automatic_response)
+progress("PASS: la aclaracion despacho la accion segura sin confirmacion manual.")
 
 _, navigation_phases = wait_for_action(
     "find_visual_target", action_baseline, ACTION_TIMEOUT
@@ -603,8 +865,9 @@ then
   fail "El flujo scan -> inventario -> aclaracion -> navegacion no cumplio el contrato."
 fi
 
-log "[5/7] Inventario repetido y bloqueo previo al scan verificados."
-log "[6/7] Aclaracion ordinal, object_id exacto y accion navegable verificados."
-log "[7/7] Solicitando parada limpia..."
+verify_clean_discovery_navigation
+log "[6/8] Inventario orbital inicial y re-scan atomico/fail-closed verificados."
+log "[7/8] Revision nueva, aclaracion ordinal y accion navegable verificadas."
+log "[8/8] Solicitando parada limpia..."
 stop_owned_demo || fail "No se pudo verificar la parada limpia de lab_discovery."
-log "[PASS] Smoke lab_discovery HRI completo."
+run_completed=1

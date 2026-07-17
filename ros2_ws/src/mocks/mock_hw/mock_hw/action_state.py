@@ -9,6 +9,7 @@ ACTION_STATE_TOPIC = "/tfg/hri/action_state"
 ACTION_PHASES = {
     "accepted",
     "dispatching",
+    "observing",
     "navigating",
     "dwell",
     "awaiting_choice",
@@ -19,9 +20,41 @@ ACTION_PHASES = {
     "canceled",
     "emergency_stopped",
     "idle",
+    # Visible simulation affordances publish their physical timeline so the
+    # Control Center can show reaching, contact and release instead of turning
+    # an unknown intermediate phase into a misleading failure.
+    "interacting",
+    "reaching",
+    "pushing",
+    "pressing",
+    "releasing_button",
+    "closing_gripper",
+    "lifting",
+    "holding",
+    "lowering",
+    "opening_gripper",
+    "retracting",
 }
 
-BUSY_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
+BUSY_PHASES = {
+    "accepted",
+    "dispatching",
+    "observing",
+    "navigating",
+    "dwell",
+    "preempting",
+    "interacting",
+    "reaching",
+    "pushing",
+    "pressing",
+    "releasing_button",
+    "closing_gripper",
+    "lifting",
+    "holding",
+    "lowering",
+    "opening_gripper",
+    "retracting",
+}
 
 PRIORITY_COMMANDS = [
     "report_status",
@@ -41,14 +74,53 @@ DEFAULT_NEXT_ACTIONS = {
     "idle": ["ask_goal", "report_status"],
 }
 
+_PUBLIC_PHASE_FALLBACKS = {
+    "completed": "He terminado la tarea. Ya puedes indicarme que hacemos despues.",
+    "failed": "No he podido terminar la tarea. Estoy detenido y puedes pedirme el estado.",
+    "blocked": "No puedo completar esa tarea ahora. Puedes indicarme otra opcion.",
+    "canceled": "He cancelado la tarea y estoy disponible para otra indicacion.",
+    "emergency_stopped": (
+        "He aplicado la parada de emergencia. Revisa el entorno antes de continuar."
+    ),
+    "idle": "No tengo ninguna tarea activa. Dime que quieres hacer.",
+}
+_PUBLIC_TECHNICAL_MARKERS = (
+    "action_id",
+    "command_id",
+    "operator_",
+    "runtime hri",
+    "nav2",
+    "goal de navegacion",
+    "bridge",
+    "x=",
+    "y=",
+    "status=",
+    "(conocidos:",
+)
+
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def normalize_action_phase(phase: str) -> str:
     normalized = str(phase or "idle").strip().lower()
     return normalized if normalized in ACTION_PHASES else "failed"
+
+
+def public_action_message(message: object, phase: str) -> str:
+    """Return speech-safe text while preserving raw diagnostics in ``message``."""
+
+    normalized_phase = normalize_action_phase(phase)
+    text = " ".join(str(message or "").split())
+    lowered = text.lower()
+    if (
+        not text
+        or len(text) > 480
+        or any(marker in lowered for marker in _PUBLIC_TECHNICAL_MARKERS)
+    ):
+        return _PUBLIC_PHASE_FALLBACKS.get(normalized_phase, "Estado actualizado.")
+    return text
 
 
 def action_state_payload(
@@ -59,6 +131,7 @@ def action_state_payload(
     phase: str,
     command_id: str | None = None,
     message: str,
+    public_message: str | None = None,
     goal_label: str | None = None,
     nav2_status: int | str | None = None,
     started_at: str | None = None,
@@ -78,6 +151,10 @@ def action_state_payload(
         "target": str(target or "system"),
         "phase": normalized_phase,
         "message": str(message or ""),
+        "public_message": public_action_message(
+            public_message if public_message is not None else message,
+            normalized_phase,
+        ),
         "goal_label": str(goal_label) if goal_label else None,
         "nav2_status": nav2_status,
         "started_at": started_at or utc_now_iso(),

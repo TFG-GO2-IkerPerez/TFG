@@ -214,8 +214,8 @@ def test_session_template_can_supply_source_limits_and_classes(tmp_path: Path) -
 
 
 def test_ros_topic_contract_and_portable_image_encoding() -> None:
-    assert validate_ros_topic("/go2/front_camera/image_raw") == (
-        "/go2/front_camera/image_raw"
+    assert validate_ros_topic("/tfg/orbital/color/image_raw") == (
+        "/tfg/orbital/color/image_raw"
     )
     with pytest.raises(CaptureError, match="control topic"):
         validate_ros_topic("/cmd_vel")

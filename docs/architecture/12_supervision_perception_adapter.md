@@ -2,6 +2,13 @@
 
 Fecha: 2026-07-09
 
+> Estado pre-laboratorio: Supervision es candidato, no dependencia del camino
+> de control ni capacidad perceptiva aprobada. Zenoh y D-FINE tambien quedan
+> fuera del runtime operativo hasta una evaluacion separada de calidad,
+> latencia, memoria, compatibilidad ROS y fallos. Ninguno sustituye
+> `CameraInfo`, calibracion, TF/frescura ni los gates de movimiento. Ver
+> [estado pre-laboratorio](../status/11_pre_laboratory_state_2026-07-14.md).
+
 ## Decision
 
 Roboflow Supervision se considera una libreria candidata para la capa de

@@ -1,4 +1,4 @@
-"""Contrato scan-first: barrido 360 antes de actuar sobre el entorno. Offline.
+"""Contrato orbital-first y recuperacion de cobertura. Offline.
 
 La regla: hasta scan-ready, solo seguridad/observacion/barrido; el resto
 bloqueado. Vale para sim (lab_discovery) y robot real. Endurecido tras revision
@@ -7,6 +7,10 @@ exige detecciones validadas, salud/cobertura/operador son precondiciones.
 """
 
 from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
 
 from intent_parser import CommandAction
 from perception_bridge.contracts import (
@@ -20,6 +24,7 @@ from perception_bridge.scan_gate import (
     DIALOGUE_META_ACTIONS,
     ScanGateInputs,
     ScanPhase,
+    evaluate_orbital_target_evidence,
     evaluate_scan_phase,
     gate_action,
     is_scan_ready,
@@ -35,6 +40,154 @@ READY = ScanGateInputs(
     validated_count=3,
     inventory_age_s=2.0,
 )
+
+
+def _orbital_target() -> dict[str, object]:
+    return {
+        "object_id": "ball_blue_1",
+        "source": "yolo26_external_rgbd_map",
+        "localized": True,
+        "validated": True,
+        "motion_target_ready": True,
+        "stale": False,
+        "observed_in_current_frame": True,
+        "ambiguous": False,
+        "last_seen_age_s": 0.1,
+        "frame_id": "map",
+        "x_m": 1.2,
+        "y_m": -0.4,
+        "spatial_validation": {
+            "source": "yolo26_external_rgbd_map",
+            "modality": "external_rgbd_map",
+            "status": "validated",
+            "motion_target_ready": True,
+        },
+    }
+
+
+def _orbital_health() -> dict[str, object]:
+    return {
+        "schema": "tfg.perception.health.v1",
+        "profile": "HARDWARE_FULL_LAB",
+        "state": "READY",
+        "motion_target_ready": True,
+        "perception_not_ready": False,
+        "blocks_motion_preparation": False,
+        "signals": {
+            "last_frame_age_s": 0.1,
+            "calibration_valid": True,
+            "tf_valid": True,
+            "depth_valid": True,
+        },
+        "spatial_sources": {
+            "depth": {
+                "source_mode": "external_rgbd_map",
+                "aligned": True,
+                "fresh": True,
+                "age_seconds": 0.1,
+                "timestamps_synchronized": True,
+                "external_calibration_valid": True,
+            }
+        },
+    }
+
+
+def test_current_authoritative_orbital_rgbd_target_opens_coverage_exception() -> None:
+    evidence = evaluate_orbital_target_evidence(
+        _orbital_target(),
+        _orbital_health(),
+        inventory_age_s=0.1,
+        health_age_s=0.1,
+        max_age_s=5.0,
+        target_mode="HARDWARE_FULL_LAB",
+    )
+
+    assert evidence.authoritative is True
+    assert evidence.missing == ()
+
+
+@pytest.mark.parametrize(
+    ("field", "unsafe_value", "missing"),
+    [
+        ("source", "go2_front_camera_2d", "orbital_spatial_source"),
+        ("localized", False, "localized"),
+        ("validated", False, "validated"),
+        ("motion_target_ready", False, "target_motion_ready"),
+        ("stale", True, "target_not_stale"),
+        ("observed_in_current_frame", False, "observed_in_current_frame"),
+        ("ambiguous", True, "unambiguous"),
+        ("frame_id", "", "localization_frame"),
+        ("last_seen_age_s", 5.1, "target_freshness"),
+    ],
+)
+def test_orbital_exception_fails_closed_for_each_target_evidence(
+    field: str, unsafe_value: object, missing: str
+) -> None:
+    target = _orbital_target()
+    target[field] = unsafe_value
+
+    evidence = evaluate_orbital_target_evidence(
+        target,
+        _orbital_health(),
+        inventory_age_s=0.1,
+        health_age_s=0.1,
+        max_age_s=5.0,
+        target_mode="HARDWARE_FULL_LAB",
+    )
+
+    assert evidence.authoritative is False
+    assert missing in evidence.missing
+
+
+@pytest.mark.parametrize(
+    ("field", "missing"),
+    [
+        ("calibration_valid", "calibration_valid"),
+        ("tf_valid", "tf_valid"),
+        ("depth_valid", "depth_valid"),
+    ],
+)
+def test_orbital_exception_requires_explicit_healthy_spatial_signals(
+    field: str, missing: str
+) -> None:
+    health = deepcopy(_orbital_health())
+    health["signals"][field] = False
+
+    evidence = evaluate_orbital_target_evidence(
+        _orbital_target(),
+        health,
+        inventory_age_s=0.1,
+        health_age_s=0.1,
+        max_age_s=5.0,
+        target_mode="HARDWARE_FULL_LAB",
+    )
+
+    assert evidence.authoritative is False
+    assert missing in evidence.missing
+
+
+def test_go2_2d_camera_never_opens_orbital_gate_even_with_spoofed_flags() -> None:
+    target = _orbital_target()
+    target.update(
+        {
+            "source": "go2_front_camera_2d",
+            "localized": True,
+            "validated": True,
+            "motion_target_ready": True,
+        }
+    )
+
+    evidence = evaluate_orbital_target_evidence(
+        target,
+        _orbital_health(),
+        inventory_age_s=0.1,
+        health_age_s=0.1,
+        max_age_s=5.0,
+        target_mode="HARDWARE_FULL_LAB",
+    )
+
+    assert evidence.authoritative is False
+    assert "orbital_spatial_source" in evidence.missing
 
 
 def test_always_allowed_actions_never_require_scan() -> None:
@@ -138,7 +291,7 @@ def test_scan_in_progress_takes_priority() -> None:
     assert evaluate_scan_phase(inputs) is ScanPhase.SCANNING
     decision = gate_action("go_to_pose", inputs)
     assert decision.allowed is False
-    assert "barrido" in decision.reason.lower()
+    assert "recuperacion" in decision.reason.lower()
 
 
 def test_require_localized_demands_validated_detections() -> None:
@@ -172,6 +325,38 @@ def test_require_localized_demands_validated_detections() -> None:
         require_localized=True,
     )
     assert is_scan_ready(hw_validated) is True
+
+
+def test_hardware_orbital_target_is_ready_without_global_coverage_review() -> None:
+    payload = {
+        "available": True,
+        "detections": [_orbital_target()],
+    }
+
+    inputs = scan_inputs_from_inventory(
+        payload,
+        inventory_age_s=0.1,
+        require_localized=True,
+        perception_healthy=True,
+        scan_coverage_complete=False,
+        operator_accepted=False,
+        must_rescan=True,
+        max_inventory_age_s=5.0,
+    )
+
+    assert inputs.orbital_ready_count == 1
+    assert evaluate_scan_phase(inputs) is ScanPhase.ENVIRONMENT_READY
+    assert gate_action("find_visual_target", inputs).allowed is True
+
+
+def test_hardware_without_orbital_evidence_suggests_snapshot_not_default_turn() -> None:
+    inputs = ScanGateInputs(require_localized=True)
+
+    decision = gate_action("find_visual_target", inputs)
+
+    assert decision.allowed is False
+    assert decision.suggested_action == "take_snapshot"
+    assert "360" not in decision.reason
 
 
 def test_perception_health_and_coverage_and_operator_are_preconditions() -> None:
@@ -253,6 +438,36 @@ def test_scan_inputs_from_untrusted_localized_payload_blocks_hardware() -> None:
     assert inputs.validated_count == 0
     assert is_scan_ready(inputs) is False
     assert gate_action("approach_marker", inputs).allowed is False
+
+
+def test_scan_inputs_recompute_stale_motion_readiness_from_detections() -> None:
+    payload = {
+        "available": True,
+        "detections": [
+            {
+                "object_id": "ball_orange_1",
+                "localized": True,
+                "validated": True,
+                "motion_target_ready": True,
+                "observed_in_current_frame": False,
+                "stale": True,
+            }
+        ],
+        # A producer summary must not override per-object freshness evidence.
+        "summary": {
+            "localized_count": 1,
+            "validated_count": 1,
+            "motion_ready_count": 1,
+        },
+    }
+
+    inputs = scan_inputs_from_inventory(
+        payload, inventory_age_s=1.0, require_localized=True
+    )
+
+    assert inputs.localized_count == 1
+    assert inputs.validated_count == 0
+    assert is_scan_ready(inputs) is False
 
 
 def test_scan_inputs_without_age_is_not_ready() -> None:

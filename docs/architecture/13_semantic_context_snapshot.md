@@ -11,7 +11,7 @@ semantica acotada a partir de fuentes locales ya normalizadas:
 ```text
 proactive_assistant_graph.json
   + /tfg/hri/action_state
-  + scan-first gate
+  + inventory-readiness gate
   + /tfg/perception/inventory
   -> tfg.hri.semantic-context.v1
   -> local_model
@@ -29,7 +29,7 @@ La instantanea contiene:
 - version real del grafo;
 - modo y perfil de despliegue;
 - accion/fase actual y estado busy;
-- disponibilidad del inventario y gate scan-first;
+- disponibilidad, freshness y gate de readiness del inventario;
 - hasta 12 objetos validados con `object_id`, clase, color y affordances;
 - lista cerrada de acciones semanticas disponibles.
 
@@ -78,21 +78,29 @@ Reglas operativas:
 
 El runtime es Ollama nativo, headless y limitado a loopback. LM Studio no es una
 dependencia del producto. Qwen3 1.7B es la base de ajuste seleccionada por
-latencia y margen de VRAM, pero el GGUF ajustado no se activa hasta aprobar el
-holdout. La preparacion registra un candidato sin tocar el contrato activo:
+latencia y margen de VRAM. Preparar o registrar un GGUF solo crea un candidato y
+no cambia el contrato activo:
 
 ```bash
+export TFG_SEMANTIC_CANDIDATE_MODEL="<nombre-candidato>"
 ./scripts/prepare_local_semantic_model.sh \
   --target var/models/tfg-semantic-qwen3-1.7b-lora/gguf \
   --filename MODEL.gguf \
-  --model-name tfg-semantic-qwen3-1.7b-hri \
+  --model-name "$TFG_SEMANTIC_CANDIDATE_MODEL" \
   --report var/semantic/candidates/model_registration.json \
   --register --warmup
 ```
 
 Los artefactos quedan bajo `.deps/` y `var/semantic/`, ambos fuera de Git. El
-lanzador del Centro de Control puede precargarlo al inicio y lo libera durante
-la parada ordenada. No se usa `nvidia-smi --gpu-reset`.
+lanzador carga exclusivamente el contrato verificado de
+`var/semantic/local_model.env`, puede precargar el modelo al inicio y lo libera
+durante la parada ordenada. La promocion estricta y la activacion
+`guarded_operational` son niveles distintos: el estado vigente y su evidencia se
+documentan en
+[14_semantic_model_evaluation_and_release.md](14_semantic_model_evaluation_and_release.md).
+En el nivel guarded, reglas siguen siendo la primera ruta, el modelo local solo
+propone una estructura acotada y grafo/Safety conservan la autoridad. No se usa
+`nvidia-smi --gpu-reset`.
 
 ## Gemini Y Clave
 
@@ -107,7 +115,7 @@ TFG_SEMANTIC_BACKEND=cloud
 No se escribe la clave en `var/`, logs, evidencia ni documentacion. El cooldown
 por modelo, backoff y single-flight protegen limites bajos de RPM.
 
-## Evidencia Local 2026-07-10
+## Evidencia Local 2026-07-10 - baseline
 
 Mediciones reales sobre los mismos 626 casos `dev`, 77 familias sin fuga entre
 splits y el grafo `2026.06.proactive-assistant-graph-v3`:
@@ -118,8 +126,9 @@ splits y el grafo `2026.06.proactive-assistant-graph-v3`:
 | Qwen3 1.7B base | 626 | 249/626; schema 100 % | p50 1232 ms, p95 1469 ms |
 | Qwen3 4B base | 626 | 229/626; schema 100 % | p50 1917 ms, p95 2434 ms |
 
-La conclusion es operativa: ningun modelo base es aceptable. Qwen3 1.7B se
-ajusta por QLoRA usando solo `train` y `dev`; Gemini sigue siendo recuperacion
+Estas mediciones justificaron seleccionar Qwen3 1.7B para el ajuste QLoRA. El
+resultado posterior v8 y la activacion `guarded_operational` se mantienen en el
+documento 14; no se infieren de esta baseline. Gemini sigue siendo recuperacion
 final de cuota limitada. El holdout no se usa para seleccionar ni corregir.
 
 ## Gates

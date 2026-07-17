@@ -1,0 +1,43 @@
+[Unit]
+Description=TFG pinned YOLO26 environment preparation
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+User=__TFG_SERVICE_USER__
+Group=__TFG_SERVICE_GROUP__
+WorkingDirectory=__TFG_REPO_ROOT__
+Environment="HOME=__TFG_SERVICE_HOME__"
+Environment="TFG_REPO_ROOT=__TFG_REPO_ROOT__"
+Environment=CUDA_VISIBLE_DEVICES=
+Environment=PIP_DISABLE_PIP_VERSION_CHECK=1
+Environment=TFG_ULTRALYTICS_SPEC=ultralytics==8.4.92
+Environment=TFG_YOLO26_NUMPY_SPEC=numpy==1.26.4
+Environment="TFG_YOLO26_VENV=__TFG_REPO_ROOT__/.deps/perception-venv"
+Environment="TFG_YOLO26_WEIGHTS_DIR=__TFG_REPO_ROOT__/.deps/perception"
+ExecCondition=/bin/bash -lc 'test ! -x .deps/perception-venv/bin/python || test ! -s .deps/perception/yolo26n.pt || test ! -s .deps/perception/perception-env-lock.json || test ! -s .deps/perception/prepared-runtime.json || ! jq -e '\''(.requested_numpy_spec == "numpy==1.26.4") and (.resolved.numpy == "1.26.4")'\'' .deps/perception/perception-env-lock.json >/dev/null'
+ExecStart=/bin/bash -lc 'exec ./scripts/prepare_yolo26_perception.sh'
+ExecStartPost=/usr/bin/env -u PYTHONPATH PYTHONNOUSERSITE=1 CUDA_VISIBLE_DEVICES= ./.deps/perception-venv/bin/python ./tools/verify_yolo26_prepared_runtime.py --venv ./.deps/perception-venv --weights ./.deps/perception/yolo26n.pt --lock ./.deps/perception/perception-env-lock.json --report ./.deps/perception/prepared-runtime.json --expected-ultralytics 8.4.92 --expected-numpy 1.26.4
+Restart=on-failure
+RestartSec=30s
+RestartPreventExitStatus=2 5 6
+TimeoutStartSec=infinity
+KillSignal=SIGINT
+TimeoutStopSec=120s
+Nice=10
+CPUWeight=25
+IOWeight=25
+OOMScoreAdjust=500
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

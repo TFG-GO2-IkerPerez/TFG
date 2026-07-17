@@ -177,7 +177,11 @@ robot, aborta emergencia a zona segura
 robot, vuelve al origen
 ```
 
-La camara y el brazo son mocks ROS declarados como tales. El objetivo es validar ahora el contrato HRI y la integracion con navegacion, para sustituir luego esos publishers/actuadores por Go2, ArUco y MoveIt/D1.
+La camara orbital externa y la camara frontal Go2 son mocks ROS declarados como
+tales; la orbital es primaria y la frontal solo auxiliar/diagnostica. El brazo D1
+es exclusivamente simulado y no se sustituira por un actuador del Go2 en este
+proyecto. El objetivo es validar ahora el contrato HRI y la integracion con
+navegacion.
 
 El mapa semantico generado se versiona para auditar etiquetas, objetos y limites y es el mapa oficial de la demo. `run_voice_nav2_demo.sh` carga `tfg_semantic_lab.world` y `tfg_semantic_demo.yaml` por defecto: el SDF, el mapa, el `SafetySupervisor` y el adaptador usan un unico catalogo de coordenadas/geofence. En `lab_semantic` se dejan libres los corredores centrales para que voz, objetos y recorridos guiados validen HRI y Nav2 sin paredes inertes. Los pasillos estrechos, columnas y recovery quedan en `lab_obstacles` y `lab_stress`.
 
@@ -190,7 +194,8 @@ el editor grafico de Gazebo:
 | `lab_semantic` | demo principal abierta con estaciones, objetos y rutas guiadas |
 | `lab_obstacles` | pasillos, columnas, esquina ciega y costmaps |
 | `lab_interaction` | botella, pelota, caja, boton y ArUco mock |
-| `lab_discovery` | laboratorio abierto sin paredes fisicas; al menos 7 objetos cercanos generados por semilla y descubiertos por escaneo 360 |
+| `lab_discovery` | laboratorio de interior abierto con perimetro fisico para AMCL; al menos 7 objetos cercanos generados por semilla e inventario inicial controlado |
+| `lab_office` | oficina navegable con mobiliario, estaciones y todos los objetos HRI del catalogo estable |
 | `lab_stress` | escenario completo para recovery, geofence y saturacion |
 
 Ejemplo:
@@ -203,14 +208,15 @@ scripts/render_lab_discovery_map_preview.sh --seed 42 --min-objects 8 --max-obje
 ```
 
 `lab_discovery` es el perfil que replica el uso previsto en laboratorio real:
-zona libre, sin paredes internas, objetos colocados alrededor del robot y
-descubrimiento inicial mediante giro 360. A diferencia de los escenarios con
-estaciones fijas, el robot se spawnea en el centro del laboratorio simulado
-(`x=0.0`, `y=0.0`, `yaw=0.0`) para que el barrido cubra el conjunto aleatorio de
-objetos. En simulacion el inventario procede de
+zona libre, sin paredes internas, objetos colocados alrededor del robot e
+inventario inicial inmediato controlado por escenario/semilla. A diferencia de
+los escenarios con estaciones fijas, el robot se spawnea en el centro del
+laboratorio simulado (`x=0.0`, `y=0.0`, `yaw=0.0`). La observacion orbital es
+estatica; solo se solicita un barrido LiDAR explicito y acotado si se pierde
+cobertura o validacion horizontal. En simulacion el inventario procede de
 verdad controlada por semilla (`TFG_DISCOVERY_SEED`,
 `TFG_DISCOVERY_MIN_OBJECTS`, `TFG_DISCOVERY_MAX_OBJECTS`); en robot real esa
-misma salida debe sustituirse por fiduciales, YOLO26 y
+misma salida debe sustituirse por observacion orbital externa, fiduciales, YOLO26 y
 distancia validada por lidar/depth, manteniendo el mismo contrato HRI.
 
 El catalogo de objetos identificables de `lab_discovery` incluye pelota,
@@ -218,7 +224,7 @@ botella, caja, boton, cono de baliza, mochila portable, silla, taza y persona.
 Estas clases adicionales viven solo en `lab_discovery` (no se inyectan en los
 escenarios con rutas Nav2 afinadas). Sus affordances son conservadoras:
 aproximarse, fotografiar e inspeccionar cuando existe objetivo seguro; mochila y
-taza solo admiten sujecion con D1 validado; persona es una entidad social y de
+taza solo admiten sujecion con D1 simulado validado; persona es una entidad social y de
 seguridad: admite aproximacion a distancia social, no habilita contacto y exige
 permiso antes de cualquier captura dirigida. Empujar queda limitado a objetos
 robustos como la pelota y sigue pasando por el supervisor.
@@ -329,8 +335,19 @@ Si aparece una ventana de Ubuntu informando de un crash anterior, revisa la **fe
 
 ## Nota lab_discovery
 
-El escenario `lab_discovery` representa el uso final previsto: zona abierta sin paredes internas, robot centrado en el origen, objetos cotidianos alrededor y reconocimiento inicial obligatorio antes de permitir acciones sobre objetos. Los slots aleatorios mantienen una distancia minima respecto a la pose inicial del robot para no arrancar dentro del radio de parada del `collision_monitor`; los goals de aproximacion se mantienen como puntos de standoff, no como contacto directo con el objeto.
+El escenario `lab_discovery` representa el uso final previsto: zona abierta sin paredes internas, robot centrado en el origen, objetos cotidianos alrededor e inventario inicial inmediato. La exploracion solo se ofrece como recuperacion explicita si falta cobertura o validacion espacial. Los slots aleatorios mantienen una distancia minima respecto a la pose inicial del robot para no arrancar dentro del radio de parada del `collision_monitor`; los goals de aproximacion se mantienen como puntos de standoff, no como contacto directo con el objeto.
 
-El smoke `scripts/smoke_lab_discovery_hri.sh` valida el ciclo completo: inventario vacio, bloqueo scan-first, barrido 360, inventario con objetos repetidos, aclaracion ordinal y navegacion Nav2 a un objeto concreto.
+El smoke `scripts/smoke_lab_discovery_hri.sh` valida el ciclo completo: inventario inicial controlado, aclaracion ordinal, navegacion Nav2 a un objeto concreto y recuperacion de cobertura solo cuando la evidencia espacial se invalida. El inventario simulado no acredita coordenadas Z, contacto ni calibracion fisica.
 
 Para revisar el escenario sin lanzar Gazebo se usa `scripts/render_lab_discovery_map_preview.sh`. El script genera un SVG y un resumen JSON con objetos, slots, distancias a la pose inicial, goals de aproximacion y validaciones de clearance/standoff en `var/control_center/evidence/lab_discovery_map/`.
+
+`lab_office` es un escenario de demostracion visual para Nav2, voz y acciones
+sobre objetos. Incluye las estaciones del catalogo estable y mobiliario
+generado localmente (`OF-MESA1`, `OF-MESA2`, `OF-ARM` y `OF-PANEL`). No es un
+entorno fisico ni acredita que un objeto real pueda tocarse o manipularse.
+
+Los escenarios y sus etiquetas se obtienen del registro versionado del
+generador (`python3 tools/sim_world_generator.py --list-scenarios`). No se
+importan meshes, texturas ni otros activos externos si no existe una licencia
+compatible y una procedencia documentada; la demo usa geometria/SDF local
+generada por el proyecto.

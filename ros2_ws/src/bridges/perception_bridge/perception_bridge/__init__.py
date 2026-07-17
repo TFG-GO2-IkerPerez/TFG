@@ -20,7 +20,17 @@ from .contracts import (
     is_spatially_validated_source,
     spatial_validation_modality,
 )
-from .inventory import build_2d_inventory, build_localized_inventory
+from .inventory import (
+    build_2d_inventory,
+    build_localized_inventory,
+    build_mixed_inventory,
+)
+from .lidar_fusion import (
+    LidarAssociation,
+    LaserScanView,
+    associate_bbox_with_scan,
+    camera_bearing_rad,
+)
 from .readiness import (
     PerceptionInputs,
     PerceptionState,
@@ -43,6 +53,11 @@ __all__ = [
     "spatial_validation_modality",
     "build_2d_inventory",
     "build_localized_inventory",
+    "build_mixed_inventory",
+    "LidarAssociation",
+    "LaserScanView",
+    "associate_bbox_with_scan",
+    "camera_bearing_rad",
     "PerceptionInputs",
     "PerceptionState",
     "ReadinessResult",

@@ -2,6 +2,13 @@
 
 Estado: **2026-05-31**. Objetivo: cerrar el TFG como asistente generalista de laboratorio, con simulacion completa y ruta real Go2/D1 preparada sin mezclar perfiles.
 
+> **Actualizacion de vigencia (2026-07-17).** La ruta real Go2/D1 descrita en
+> partes de este plan historico queda superada. D1 se demuestra solo en Gazebo,
+> sin conexion ni publicacion hacia Go2. La camara orbital externa es primaria
+> cuando existe y la camara Go2 es auxiliar. Un 360 solo es fallback acotado y
+> justificado por cobertura LiDAR o percepcion. `SafetySupervisor` y
+> `action_state` son la verdad de autorizacion y resultado.
+
 ## Principio de producto
 
 El robot no se presenta como una lista de comandos. Se presenta como un asistente que pregunta, entiende una peticion no experta, propone opciones posibles y ejecuta solo lo que su perfil actual permite.
@@ -23,12 +30,12 @@ No hay un LLM controlando ROS. Si se usa un modelo externo en el futuro, queda l
 | `HARDWARE_SAFE_LAB` | Go2 real en lectura, camara, rosbag y dialogo | operativo | `TFG_TARGET_MODE=HARDWARE` |
 | `HARDWARE_MICRO_LAB` | avances cortos, retrocesos cortos y giros pequenos | implementado gated | `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_MOTION_ENABLE=1` |
 | `HARDWARE_MAPPED_LAB` | navegacion real con mapa pequeno | contrato implementado | `TFG_TARGET_MODE=HARDWARE_MAPPED_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_NAV_ENABLE=1` |
-| `HARDWARE_ARM_LAB` | brazo D1 real | contrato implementado | `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_ARM_ENABLE=1` |
+| `HARDWARE_ARM_LAB` | entrada historica D1 | superado; D1 solo Gazebo | no activa D1 en Go2 |
 | `HARDWARE_FULL_LAB` | perfil final supervisado | contrato implementado | `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_TARGET_MODE=HARDWARE` + `TFG_GO2_REAL_FULL_ENABLE=1` |
 
 El transporte real por defecto es `audit_log`: acepta la accion, genera evidencia JSONL y no envia hardware. La publicacion ROS real exige simultaneamente `TFG_GO2_COMMAND_TRANSPORT=ros2_topic`, `TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1`, `TFG_GO2_GATE_REPORT_PATH` con todos los gates presenciales en `PASS`, el bridge fijo `/tfg/go2/high_level_command` y una capa puente revisada con revision tecnica. El runtime rechaza topics vendor directos.
 
-Los perfiles finales pueden activarse directamente con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` o `HARDWARE_FULL_LAB`. Internamente siguen apareciendo como modo base `HARDWARE`, pero el `deployment_profile` documenta que capacidades quedan armadas. Esto evita depender de varias variables sueltas en una sesion de laboratorio avanzada.
+Los perfiles finales de base pueden activarse directamente con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` o `HARDWARE_FULL_LAB`. `HARDWARE_ARM_LAB` queda fuera de esta lista: es un alias historico cerrado y nunca arma D1. Internamente los perfiles de base siguen apareciendo como modo `HARDWARE`, pero el `deployment_profile` documenta que capacidades quedan armadas. Esto evita depender de varias variables sueltas en una sesion de laboratorio avanzada.
 
 La matriz publica de acciones mantiene seis columnas obligatorias:
 `simulation`, `lab_safe`, `lab_micro`, `lab_mapped`, `lab_arm` y `lab_full`.
@@ -121,8 +128,8 @@ No permitido por defecto:
 Gate:
 
 ```bash
-./scripts/go2_lab_day.sh session --interface enp2s0
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
+./scripts/go2_lab_day.sh session --interface "$TFG_GO2_INTERFACE"
+./scripts/go2_lab_static_readiness.sh --interface "$TFG_GO2_INTERFACE"
 ./scripts/smoke_go2_lab_safe_rehearsal.sh
 ./scripts/smoke_runtime_contract.sh
 ./scripts/validate_go2_real_adapter_contract.sh
@@ -177,7 +184,7 @@ Objetivo: usar sensores disponibles sin depender de YOLO.
 
 Primero:
 
-- camara frontal Go2 o camara externa;
+- camara orbital externa primaria cuando exista; camara Go2 solo auxiliar;
 - snapshot;
 - visualizacion RViz/rqt;
 - ArUco;
@@ -190,7 +197,7 @@ Distincion clave:
 - "busca la pelota naranja": percepcion primero, movimiento despues;
 - "acercate al marcador 23": requiere deteccion, TF y geofence.
 
-## Fase G. Brazo D1 real
+## Fase G. Brazo D1 real (historica, superada)
 
 Objetivo: conectar manipulacion cuando exista contrato estable.
 
@@ -202,7 +209,8 @@ Ruta:
 - poses nombradas: `ready`, `stow`;
 - gripper open/close;
 - agarre basico sin carga;
-- `TFG_GO2_REAL_ARM_ENABLE=1` solo tras prueba presencial.
+- antigua activacion `TFG_GO2_REAL_ARM_ENABLE=1` (superada; no activa D1 en
+  Go2).
 
 ## Fase H. Perfil full-lab
 
@@ -248,7 +256,7 @@ Antes de robot real:
 
 ```bash
 ./scripts/go2_lab_day.sh review
-./scripts/go2_lab_day.sh session --interface enp2s0
+./scripts/go2_lab_day.sh session --interface "$TFG_GO2_INTERFACE"
 ```
 
 ## Criterio de 100%
@@ -259,6 +267,6 @@ El sistema se considera completo cuando:
 - la UI permite conversar, previsualizar, confirmar, abortar y ver estado;
 - cada accion tiene perfil, ejemplos, test y razon de bloqueo;
 - `HARDWARE_SAFE_LAB` es usable sin riesgo;
-- `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB` y `HARDWARE_FULL_LAB` estan implementados, auditados y activables solo por flags;
+- `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` y `HARDWARE_FULL_LAB` describen rutas de base auditadas y activables solo por flags; `HARDWARE_ARM_LAB` permanece cerrado y solo documenta compatibilidad historica;
 - no hay movimiento fisico por defecto;
 - la transicion sim-to-real no requiere cambiar el parser ni el grafo HRI.

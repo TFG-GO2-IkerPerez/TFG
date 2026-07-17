@@ -1,0 +1,48 @@
+{
+  "schema": "tfg.simulation.object-manifest.v1",
+  "scenario": "lab_interaction",
+  "runtime": "gazebo-classic-local-sdf",
+  "offline": true,
+  "assets": [
+    {
+      "key": "ball_orange",
+      "entity": "tfg_object_ball_orange",
+      "object_class": "ball",
+      "sdf": "tfg_object_ball_orange.sdf",
+      "visual_source": "tools/sim_world_generator.py",
+      "mesh": false,
+      "kinematic": true,
+      "button_plunger_sdf": null
+    },
+    {
+      "key": "bottle_green",
+      "entity": "tfg_object_bottle_green",
+      "object_class": "bottle",
+      "sdf": "tfg_object_bottle_green.sdf",
+      "visual_source": "tools/sim_world_generator.py",
+      "mesh": false,
+      "kinematic": true,
+      "button_plunger_sdf": null
+    },
+    {
+      "key": "box_blue",
+      "entity": "tfg_object_box_blue",
+      "object_class": "box",
+      "sdf": "tfg_object_box_blue.sdf",
+      "visual_source": "tools/sim_world_generator.py",
+      "mesh": false,
+      "kinematic": true,
+      "button_plunger_sdf": null
+    },
+    {
+      "key": "button_red",
+      "entity": "tfg_object_button_red",
+      "object_class": "button",
+      "sdf": "tfg_object_button_red.sdf",
+      "visual_source": "tools/sim_world_generator.py",
+      "mesh": false,
+      "kinematic": true,
+      "button_plunger_sdf": "tfg_object_button_red_plunger.sdf"
+    }
+  ]
+}

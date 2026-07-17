@@ -17,6 +17,7 @@ No descarga nada, no usa red, no importa Ultralytics.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from dataclasses import dataclass
@@ -25,9 +26,16 @@ from typing import Any
 
 import yaml
 
-from prepare_yolo26_lab_dataset import CANONICAL_CLASSES
+from prepare_yolo26_lab_dataset import (
+    CANONICAL_CLASSES,
+    DatasetPreparationError,
+    compute_prepared_dataset_hash,
+    load_pipeline_config,
+)
 
 REPORT_SCHEMA = "tfg.yolo26.lab-acceptance.v1"
+EVALUATION_SCHEMA = "tfg.yolo26.lab-evaluation.v1"
+DATASET_MANIFEST_SCHEMA = "tfg.yolo26.lab-dataset-preparation.v1"
 # Umbrales minimos por defecto si el config no define evaluation.acceptance.
 # Solo precision/recall: son derivables de la matriz de confusion sin re-evaluar.
 DEFAULT_ACCEPTANCE = {"precision": 0.5, "recall": 0.5}
@@ -35,6 +43,214 @@ DEFAULT_ACCEPTANCE = {"precision": 0.5, "recall": 0.5}
 
 class AcceptanceError(ValueError):
     """Raised when acceptance inputs are missing or malformed."""
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _is_remote(value: str) -> bool:
+    lowered = value.strip().lower()
+    return "://" in lowered or lowered.startswith(("http:", "https:", "s3:", "gs:"))
+
+
+def _local_file(path: Path, label: str) -> Path:
+    if _is_remote(str(path)):
+        raise AcceptanceError(f"{label} must be a local file")
+    resolved = path.expanduser().resolve()
+    if not resolved.is_file():
+        raise AcceptanceError(f"{label} does not exist: {resolved}")
+    return resolved
+
+
+def _load_json_object(path: Path, label: str) -> tuple[dict[str, Any], str]:
+    try:
+        content = path.read_bytes()
+        payload = json.loads(content.decode("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise AcceptanceError(f"cannot parse {label}: {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise AcceptanceError(f"{label} must contain a JSON object")
+    return payload, hashlib.sha256(content).hexdigest()
+
+
+def _required_sha256(hashes: object, name: str, label: str) -> str:
+    value = hashes.get(name) if isinstance(hashes, dict) else None
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise AcceptanceError(f"{label} must declare hashes.{name} as SHA-256")
+    return value
+
+
+def _reported_local_file(report: dict[str, Any], name: str, label: str) -> Path:
+    inputs = report.get("inputs")
+    value = inputs.get(name) if isinstance(inputs, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        raise AcceptanceError(f"evaluation report must declare inputs.{name}")
+    return _local_file(Path(value), label)
+
+
+def _validate_dataset_yaml(path: Path) -> None:
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        raise AcceptanceError(f"cannot parse evaluated dataset YAML: {exc}") from exc
+    names = payload.get("names") if isinstance(payload, dict) else None
+    if isinstance(names, dict):
+        try:
+            indexed = sorted((int(key), value) for key, value in names.items())
+        except (TypeError, ValueError) as exc:
+            raise AcceptanceError("evaluated dataset class ids are invalid") from exc
+        if [index for index, _value in indexed] != list(range(len(indexed))):
+            raise AcceptanceError(
+                "evaluated dataset class ids must be contiguous from zero"
+            )
+        ordered = [value for _index, value in indexed]
+    elif isinstance(names, list):
+        ordered = names
+    else:
+        raise AcceptanceError("evaluated dataset YAML must declare class names")
+    if tuple(str(name) for name in ordered) != CANONICAL_CLASSES:
+        raise AcceptanceError("evaluated dataset class order is not canonical")
+
+
+@dataclass(frozen=True)
+class VerifiedEvaluation:
+    config_path: Path
+    config: dict[str, Any]
+    evaluation_path: Path
+    evaluation: dict[str, Any]
+    weights_path: Path
+    dataset_yaml: Path
+    dataset_manifest: Path
+    hashes: dict[str, str]
+
+    def source_binding(self, *, predicted_axis: str) -> dict[str, str]:
+        if predicted_axis not in {"rows", "cols"}:
+            raise AcceptanceError("predicted_axis must be 'rows' or 'cols'")
+        return {
+            "hash_algorithm": "sha256",
+            "predicted_axis": predicted_axis,
+            **self.hashes,
+        }
+
+
+def load_verified_evaluation(
+    config_path: Path, evaluation_report: Path
+) -> VerifiedEvaluation:
+    """Load evaluation evidence and verify every local cryptographic binding."""
+
+    config_path = _local_file(config_path, "pipeline config")
+    evaluation_path = _local_file(evaluation_report, "evaluation report")
+    try:
+        config = load_pipeline_config(config_path)
+    except DatasetPreparationError as exc:
+        raise AcceptanceError(str(exc)) from exc
+    evaluation, evaluation_hash = _load_json_object(
+        evaluation_path, "evaluation report"
+    )
+    if evaluation.get("schema") != EVALUATION_SCHEMA:
+        raise AcceptanceError("unexpected evaluation report schema")
+    if evaluation.get("mode") != "completed" or evaluation.get("ok") is not True:
+        raise AcceptanceError("evaluation report is not completed successfully")
+    if tuple(evaluation.get("classes") or ()) != CANONICAL_CLASSES:
+        raise AcceptanceError("evaluation class order is not canonical")
+
+    reported_config = _reported_local_file(evaluation, "config", "evaluation config")
+    if reported_config != config_path:
+        raise AcceptanceError("evaluation report references a different config file")
+    weights_path = _reported_local_file(evaluation, "weights", "evaluated weights")
+    dataset_yaml = _reported_local_file(
+        evaluation, "dataset_yaml", "evaluated dataset YAML"
+    )
+    _validate_dataset_yaml(dataset_yaml)
+    hashes = evaluation.get("hashes")
+    config_hash = _required_sha256(hashes, "config_sha256", "evaluation report")
+    weights_hash = _required_sha256(hashes, "weights_sha256", "evaluation report")
+    dataset_yaml_hash = _required_sha256(
+        hashes, "dataset_yaml_sha256", "evaluation report"
+    )
+    for label, path, expected in (
+        ("config", config_path, config_hash),
+        ("weights", weights_path, weights_hash),
+        ("dataset YAML", dataset_yaml, dataset_yaml_hash),
+    ):
+        if _sha256(path) != expected:
+            raise AcceptanceError(
+                f"evaluation {label} hash does not match current file"
+            )
+
+    dataset_manifest = _local_file(
+        dataset_yaml.parent / "dataset_manifest.json", "prepared dataset manifest"
+    )
+    manifest, dataset_manifest_hash = _load_json_object(
+        dataset_manifest, "prepared dataset manifest"
+    )
+    if (
+        manifest.get("schema") != DATASET_MANIFEST_SCHEMA
+        or manifest.get("ok") is not True
+        or tuple(manifest.get("classes") or ()) != CANONICAL_CLASSES
+    ):
+        raise AcceptanceError("prepared dataset manifest is not valid and canonical")
+    manifest_dataset_yaml = manifest.get("dataset_yaml")
+    if not isinstance(manifest_dataset_yaml, str) or (
+        Path(manifest_dataset_yaml).expanduser().resolve() != dataset_yaml
+    ):
+        raise AcceptanceError(
+            "prepared dataset manifest references a different dataset YAML"
+        )
+    manifest_hashes = manifest.get("hashes")
+    manifest_config_hash = _required_sha256(
+        manifest_hashes, "config_sha256", "prepared dataset manifest"
+    )
+    dataset_hash = _required_sha256(
+        manifest_hashes, "dataset_sha256", "prepared dataset manifest"
+    )
+    if manifest_config_hash != config_hash:
+        raise AcceptanceError(
+            "prepared dataset manifest does not match evaluation config"
+        )
+    try:
+        current_dataset_hash = compute_prepared_dataset_hash(dataset_yaml.parent)
+    except DatasetPreparationError as exc:
+        raise AcceptanceError(str(exc)) from exc
+    if current_dataset_hash != dataset_hash:
+        raise AcceptanceError(
+            "prepared dataset content is stale or does not match manifest"
+        )
+    if isinstance(hashes, dict) and "dataset_sha256" in hashes:
+        evaluation_dataset_hash = _required_sha256(
+            hashes, "dataset_sha256", "evaluation report"
+        )
+        if evaluation_dataset_hash != dataset_hash:
+            raise AcceptanceError(
+                "evaluation report does not match the prepared dataset"
+            )
+
+    return VerifiedEvaluation(
+        config_path=config_path,
+        config=config,
+        evaluation_path=evaluation_path,
+        evaluation=evaluation,
+        weights_path=weights_path,
+        dataset_yaml=dataset_yaml,
+        dataset_manifest=dataset_manifest,
+        hashes={
+            "evaluation_report_sha256": evaluation_hash,
+            "config_sha256": config_hash,
+            "weights_sha256": weights_hash,
+            "dataset_yaml_sha256": dataset_yaml_hash,
+            "dataset_manifest_sha256": dataset_manifest_hash,
+            "dataset_sha256": dataset_hash,
+        },
+    )
 
 
 def _f1(precision: float, recall: float) -> float:
@@ -238,16 +454,6 @@ def compute_acceptance(
     }
 
 
-def _load_yaml(path: Path) -> dict[str, Any]:
-    try:
-        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, yaml.YAMLError) as exc:
-        raise AcceptanceError(f"cannot parse YAML: {path}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise AcceptanceError(f"YAML root must be a mapping: {path}")
-    return payload
-
-
 def acceptance_from_evaluation_report(
     report: dict[str, Any],
     config: dict[str, Any],
@@ -270,6 +476,20 @@ def acceptance_from_evaluation_report(
     return compute_acceptance(per_class, thresholds)
 
 
+def build_acceptance_report(
+    config_path: Path,
+    evaluation_report: Path,
+    *,
+    predicted_axis: str = "rows",
+) -> dict[str, Any]:
+    evidence = load_verified_evaluation(config_path, evaluation_report)
+    acceptance = acceptance_from_evaluation_report(
+        evidence.evaluation, evidence.config, predicted_axis=predicted_axis
+    )
+    acceptance["source"] = evidence.source_binding(predicted_axis=predicted_axis)
+    return acceptance
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
@@ -287,12 +507,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        config = _load_yaml(args.config)
-        report_payload = json.loads(args.evaluation_report.read_text(encoding="utf-8"))
-        if not isinstance(report_payload, dict):
-            raise AcceptanceError("evaluation report must be a JSON object")
-        acceptance = acceptance_from_evaluation_report(
-            report_payload, config, predicted_axis=args.predicted_axis
+        acceptance = build_acceptance_report(
+            args.config,
+            args.evaluation_report,
+            predicted_axis=args.predicted_axis,
         )
     except (AcceptanceError, OSError, json.JSONDecodeError) as exc:
         print(

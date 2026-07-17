@@ -9,12 +9,13 @@ echo "[TFG] Smoke generador de mundo semantico"
 python3 "$repo_root/tools/sim_world_generator.py" --list-scenarios \
   >"$tmp_dir/scenarios.json"
 
-for scenario in lab_basic lab_semantic lab_obstacles lab_interaction lab_discovery lab_stress; do
+for scenario in lab_basic lab_semantic lab_obstacles lab_interaction lab_discovery lab_office lab_stress; do
   scenario_dir="$tmp_dir/$scenario"
   mkdir -p "$scenario_dir"
   python3 "$repo_root/tools/sim_world_generator.py" \
     --scenario "$scenario" \
     --sdf "$scenario_dir/tfg_demo_stations.sdf" \
+    --objects-dir "$scenario_dir/objects" \
     --map-dir "$scenario_dir/maps" >>"$tmp_dir/tfg_world_generator.log"
   xmllint --noout "$scenario_dir/tfg_demo_stations.sdf"
   test -s "$scenario_dir/maps/tfg_semantic_demo.pgm"
@@ -29,7 +30,7 @@ python3 "$repo_root/tools/render_semantic_map_preview.py" \
   >>"$tmp_dir/tfg_world_generator.log"
 test -s "$tmp_dir/lab_interaction/tfg_semantic_map_preview.svg"
 
-METADATA="$tmp_dir/lab_semantic/maps/tfg_semantic_demo_metadata.json" SDF="$tmp_dir/lab_semantic/tfg_demo_stations.sdf" python3 - <<'PY'
+METADATA="$tmp_dir/lab_semantic/maps/tfg_semantic_demo_metadata.json" SDF="$tmp_dir/lab_semantic/tfg_demo_stations.sdf" OBJECTS_DIR="$tmp_dir/lab_semantic/objects" python3 - <<'PY'
 import json
 import os
 from pathlib import Path
@@ -42,6 +43,7 @@ stations = metadata.get("stations", {})
 obstacles = metadata.get("obstacles", [])
 interactables = metadata.get("interactable_objects", {})
 tree = ET.parse(os.environ["SDF"])
+objects_dir = Path(os.environ["OBJECTS_DIR"])
 links = {
     link.attrib["name"]
     for link in tree.findall("./model/link")
@@ -70,9 +72,13 @@ required_interactables = {"bottle_green", "ball_orange", "box_blue", "button_red
 missing_interactables = sorted(required_interactables - set(interactables))
 if missing_interactables:
     raise SystemExit(f"[FAIL] Faltan objetos interactuables: {missing_interactables}")
-required_links = {f"interactable_{name}" for name in required_interactables}
-if required_links - links:
-    raise SystemExit("[FAIL] Faltan links fisicos para objetos interactuables.")
+for name in required_interactables:
+    object_sdf = objects_dir / f"tfg_object_{name}.sdf"
+    if not object_sdf.is_file():
+        raise SystemExit(f"[FAIL] Falta SDF movil para {name}.")
+    object_tree = ET.parse(object_sdf)
+    if object_tree.find(f"./model/link[@name='interactable_{name}']") is None:
+        raise SystemExit(f"[FAIL] Falta link fisico independiente para {name}.")
 if tree.findall(".//mesh"):
     raise SystemExit("[FAIL] El mundo introduce meshes externas no portables.")
 print(
@@ -93,6 +99,7 @@ required = {
     "lab_obstacles",
     "lab_interaction",
     "lab_discovery",
+    "lab_office",
     "lab_stress",
 }
 missing = sorted(required - set(scenarios))
@@ -122,6 +129,7 @@ semantic = metadata("lab_semantic")
 obstacles = metadata("lab_obstacles")
 interaction = metadata("lab_interaction")
 discovery = metadata("lab_discovery")
+office = metadata("lab_office")
 stress = metadata("lab_stress")
 
 if len(basic["stations"]) >= len(semantic["stations"]):
@@ -135,8 +143,10 @@ if set(interaction["interactable_objects"]) != {
     "button_red",
 }:
     raise SystemExit("[FAIL] lab_interaction no expone todos los objetos portables.")
-if discovery["scenario_definition"].get("physical_boundary") is not False:
-    raise SystemExit("[FAIL] lab_discovery debe ejecutarse sin perimetro fisico.")
+if discovery["scenario_definition"].get("physical_boundary") is not True:
+    raise SystemExit(
+        "[FAIL] lab_discovery necesita perimetro fisico alineado con el mapa AMCL."
+    )
 if discovery["obstacles"]:
     raise SystemExit("[FAIL] lab_discovery debe empezar sin obstaculos estaticos.")
 if len(discovery["interactable_objects"]) < 4:
@@ -151,12 +161,22 @@ if not all(
     for item in discovery["interactable_objects"].values()
 ):
     raise SystemExit("[FAIL] lab_discovery debe marcar objetos como descubribles.")
+office_obstacles = {item.get("short_label") for item in office["obstacles"]}
+if office_obstacles != {"OF-MESA1", "OF-MESA2", "OF-ARM", "OF-PANEL"}:
+    raise SystemExit("[FAIL] lab_office no conserva el mobiliario canonico.")
+if set(office["interactable_objects"]) != {
+    "bottle_green",
+    "ball_orange",
+    "box_blue",
+    "button_red",
+}:
+    raise SystemExit("[FAIL] lab_office no expone los objetos HRI estables.")
 if len(stress["obstacles"]) < len(semantic["obstacles"]):
     raise SystemExit("[FAIL] lab_stress pierde obstaculos del escenario completo.")
-print("[PASS] Composicion diferenciada de los seis escenarios validada.")
+print("[PASS] Composicion diferenciada de los siete escenarios validada.")
 PY
 
-grep -q -- '--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_stress' \
+grep -q -- '--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress' \
   "$repo_root/scripts/run_voice_nav2_demo.sh"
 grep -q 'scenario:="\$scenario"' "$repo_root/scripts/run_voice_nav2_demo.sh"
 grep -q '"scenario"' \

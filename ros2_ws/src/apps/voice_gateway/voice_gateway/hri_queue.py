@@ -76,6 +76,14 @@ RUNTIME_PHASE_TO_QUEUE_STATE = {
     "canceled": "canceled",
     "emergency_stopped": "emergency_cleared",
 }
+ACTIVE_RUNTIME_PHASES = {
+    "accepted",
+    "dispatching",
+    "navigating",
+    "dwell",
+    "preempting",
+    "awaiting_choice",
+}
 
 
 def _utc_now() -> str:
@@ -155,15 +163,20 @@ class HriCommandLedger:
     ) -> dict[str, Any] | None:
         """Correlaciona el action_state runtime con la entrada en ejecucion.
 
-        Primero intenta correlacionar por `command_id` si el runtime lo publica.
-        Si no llega ese identificador, usa la entrada mas reciente en estado
-        `executing` como fallback temporal para compatibilidad.
+        En fases activas enlaza `command_id` con `action_id`. En una fase terminal
+        exige cualquiera de esos identificadores si viene publicado; el fallback
+        temporal por recencia queda limitado a productores legacy sin ningun ID.
         """
-        phase = str(state_payload.get("phase") or "")
+        phase = str(state_payload.get("phase") or "").strip().lower()
         queue_state = RUNTIME_PHASE_TO_QUEUE_STATE.get(phase)
-        if queue_state is None:
+        if queue_state is None and phase not in ACTIVE_RUNTIME_PHASES:
             return None
-        incoming_command_id = str(state_payload.get("command_id") or "")
+        incoming_command_id = str(state_payload.get("command_id") or "").strip()
+        incoming_action_id = str(state_payload.get("action_id") or "").strip()
+        if incoming_command_id == "none":
+            incoming_command_id = ""
+        if incoming_action_id == "none":
+            incoming_action_id = ""
         with self._lock:
             candidates = [e for e in self._entries if e["state"] == "executing"]
             match = None
@@ -172,18 +185,83 @@ class HriCommandLedger:
                     (e for e in candidates if e["command_id"] == incoming_command_id),
                     None,
                 )
-            if match is None and candidates:
-                # Fallback temporal: entrada en ejecucion mas reciente.
+                if match is None:
+                    # Un ID explicito ajeno nunca puede liquidar la orden mas
+                    # reciente. El fallback temporal solo existe para productores
+                    # legacy que no publican ningun command_id.
+                    return None
+            elif incoming_action_id:
+                match = next(
+                    (
+                        entry
+                        for entry in candidates
+                        if entry.get("linked_action_id") == incoming_action_id
+                    ),
+                    None,
+                )
+                if match is None:
+                    # Un action_id explicito solo es autoritativo tras enlazarse con
+                    # su command_id durante una fase activa.
+                    return None
+            elif queue_state is not None and candidates:
+                # Fallback legacy solo si el productor no publica ningun ID.
                 match = candidates[0]
-            if match is not None:
-                match["linked_action_id"] = state_payload.get("action_id")
+
+            if match is None:
+                return None
+            if incoming_action_id:
+                linked_action_id = str(match.get("linked_action_id") or "")
+                if linked_action_id and linked_action_id != incoming_action_id:
+                    return None
+                if any(
+                    entry is not match
+                    and entry.get("linked_action_id") == incoming_action_id
+                    for entry in candidates
+                ):
+                    return None
+                match["linked_action_id"] = incoming_action_id
+            if queue_state is not None:
                 self._transition(
                     match,
                     queue_state,
                     str(state_payload.get("message") or ""),
                 )
-                return dict(match)
-        return None
+            return dict(match)
+
+    def settle_from_bridge(
+        self, state_payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Settle only exact physical-bridge failures; dispatch is not completion."""
+        bridge_state = str(state_payload.get("state") or "")
+        queue_state = {
+            "rejected": "failed",
+            "execution_error": "failed",
+            "priority_stop_failed": "failed",
+            "interrupted_by_stop": "failed",
+            "canceled_by_stop": "failed",
+            "canceled_by_shutdown": "failed",
+        }.get(bridge_state)
+        command_id = str(state_payload.get("command_id") or "")
+        if queue_state is None or not command_id:
+            return None
+        with self._lock:
+            match = next(
+                (
+                    entry
+                    for entry in self._entries
+                    if entry["state"] == "executing"
+                    and entry["command_id"] == command_id
+                ),
+                None,
+            )
+            if match is None:
+                return None
+            self._transition(
+                match,
+                queue_state,
+                str(state_payload.get("error") or bridge_state),
+            )
+            return dict(match)
 
     def reoffer_after_busy(self) -> list[dict[str, Any]]:
         """Marca como reofertables las entradas rechazadas por runtime ocupado."""

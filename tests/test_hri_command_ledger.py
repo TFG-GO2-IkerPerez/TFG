@@ -23,6 +23,14 @@ def _ledger_with_executing() -> tuple[HriCommandLedger, int]:
 
 def test_runtime_settles_executing_entry_with_linked_action() -> None:
     ledger, entry_id = _ledger_with_executing()
+    linked = ledger.settle_from_runtime(
+        {
+            "phase": "navigating",
+            "command_id": "cmd-1",
+            "action_id": "sim-000007",
+            "message": "Objetivo en curso.",
+        }
+    )
 
     settled = ledger.settle_from_runtime(
         {
@@ -32,6 +40,7 @@ def test_runtime_settles_executing_entry_with_linked_action() -> None:
         }
     )
 
+    assert linked is not None and linked["state"] == "executing"
     assert settled is not None and settled["entry_id"] == entry_id
     assert settled["state"] == "completed"
     assert settled["linked_action_id"] == "sim-000007"
@@ -122,14 +131,28 @@ def test_queue_endpoints_track_reject_reoffer_and_cancel(tmp_path: Path) -> None
     )
     assert ok.status_code == 200
 
-    store.update({"phase": "navigating", "action": "go_to_pose"})
+    store.update(
+        {
+            "action_id": "queue-runtime-action",
+            "command_id": "queue-runtime-command",
+            "phase": "navigating",
+            "action": "go_to_pose",
+        }
+    )
     rejected = client.post(
         "/api/text-command",
         json={"text": "robot, avanza medio metro", "auto_confirm": True},
     )
     assert rejected.status_code == 409
 
-    store.update({"phase": "completed", "action": "go_to_pose"})
+    store.update(
+        {
+            "action_id": "queue-runtime-action",
+            "command_id": "queue-runtime-command",
+            "phase": "completed",
+            "action": "go_to_pose",
+        }
+    )
 
     payload = client.get("/api/hri/queue").json()
     states = {entry["text"]: entry["state"] for entry in payload["entries"]}
@@ -173,3 +196,85 @@ def test_runtime_settles_by_exact_command_id_over_recency() -> None:
     states = {e["command_id"]: e["state"] for e in ledger.snapshot()}
     assert states["cmd-old"] == "completed"
     assert states["cmd-new"] == "executing"
+
+
+def test_foreign_explicit_command_id_never_uses_recency_fallback() -> None:
+    ledger = HriCommandLedger()
+    ledger.record(command_id="cmd-local", text="robot, avanza", action="move_forward")
+
+    settled = ledger.settle_from_runtime(
+        {
+            "phase": "completed",
+            "command_id": "foreign-stop",
+            "action_id": "foreign-1",
+            "message": "Evento ajeno.",
+        }
+    )
+
+    assert settled is None
+    assert ledger.snapshot()[0]["state"] == "executing"
+
+
+def test_foreign_explicit_action_id_never_uses_recency_fallback() -> None:
+    ledger = HriCommandLedger()
+    ledger.record(command_id="cmd-local", text="robot, avanza", action="move_forward")
+
+    settled = ledger.settle_from_runtime(
+        {
+            "phase": "completed",
+            "action_id": "foreign-action",
+            "message": "Evento ajeno.",
+        }
+    )
+
+    assert settled is None
+    assert ledger.snapshot()[0]["state"] == "executing"
+
+
+def test_action_id_settles_the_command_linked_during_active_phase() -> None:
+    ledger = HriCommandLedger()
+    older = ledger.record(
+        command_id="cmd-old", text="robot, patrulla", action="patrol_route"
+    )
+    ledger.record(command_id="cmd-new", text="robot, vuelve", action="return_home")
+    ledger.settle_from_runtime(
+        {
+            "phase": "navigating",
+            "command_id": "cmd-old",
+            "action_id": "action-old",
+        }
+    )
+
+    settled = ledger.settle_from_runtime(
+        {
+            "phase": "completed",
+            "action_id": "action-old",
+            "message": "Patrulla cerrada.",
+        }
+    )
+
+    assert settled is not None and settled["entry_id"] == older["entry_id"]
+    states = {entry["command_id"]: entry["state"] for entry in ledger.snapshot()}
+    assert states == {"cmd-old": "completed", "cmd-new": "executing"}
+
+
+def test_bridge_failure_settles_only_matching_executing_command() -> None:
+    ledger = HriCommandLedger()
+    ledger.record(command_id="cmd-a", text="avanza", action="move_forward")
+    ledger.record(command_id="cmd-b", text="gira", action="turn_left")
+
+    settled = ledger.settle_from_bridge(
+        {
+            "command_id": "cmd-a",
+            "state": "execution_error",
+            "error": "SDK rejected",
+        }
+    )
+
+    assert settled is not None and settled["state"] == "failed"
+    states = {entry["command_id"]: entry["state"] for entry in ledger.snapshot()}
+    assert states == {"cmd-a": "failed", "cmd-b": "executing"}
+    assert (
+        ledger.settle_from_bridge({"command_id": "foreign", "state": "execution_error"})
+        is None
+    )

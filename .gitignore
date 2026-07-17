@@ -94,6 +94,7 @@ var/hri_user_study/*
 var/control_center/*
 !var/control_center/.gitkeep
 var/asr/*
+var/perception/*
 var/models/*
 var/semantic/*
 var/reports/*
@@ -112,8 +113,23 @@ var/sync/*
 var/validation/*
 !var/validation/.gitkeep
 var/final_sim_evidence/
+var/final_delivery_pack/
+var/sim_snapshots/
+var/simulation_release/
+var/pre_lab_release/
+var/ui_audit*/
+var/evidence/
 var/wheels/*
 !var/wheels/.gitkeep
+
+# Ubicaciones genericas de artefactos pesados o privados. Los contratos y
+# ejemplos versionables viven bajo config/, docs/ y tests/.
+/data/
+/datasets/
+/models/
+/rosbags/
+/evidence/
+/private/
 
 # Material operativo local entre Codex y usuario; no forma parte del paquete publico.
 CLAUDE.md
@@ -126,3 +142,5 @@ compose/.env
 *.secret
 *.secrets
 !.gitkeep
+# Private laboratory captures may contain device identifiers and network data.
+var/go2_lab_capture/

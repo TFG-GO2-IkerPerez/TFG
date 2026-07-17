@@ -22,6 +22,7 @@ import yaml
 from prepare_yolo26_lab_dataset import (
     CANONICAL_CLASSES,
     DatasetPreparationError,
+    compute_prepared_dataset_hash,
     load_pipeline_config,
 )
 
@@ -138,6 +139,35 @@ def _dataset_payload(dataset_yaml: Path) -> dict[str, Any]:
     return payload
 
 
+def _prepared_dataset_manifest(dataset_yaml: Path) -> tuple[Path, dict[str, Any]]:
+    manifest_path = dataset_yaml.parent / "dataset_manifest.json"
+    if not manifest_path.is_file():
+        raise EvaluationError("prepared dataset manifest is required")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise EvaluationError(f"cannot parse prepared dataset manifest: {exc}") from exc
+    if not isinstance(manifest, dict) or manifest.get("ok") is not True:
+        raise EvaluationError("prepared dataset manifest must be successful")
+    if tuple(manifest.get("classes") or ()) != CANONICAL_CLASSES:
+        raise EvaluationError("prepared dataset manifest class order is not canonical")
+    reported_yaml = manifest.get("dataset_yaml")
+    if (
+        not isinstance(reported_yaml, str)
+        or Path(reported_yaml).expanduser().resolve() != dataset_yaml
+    ):
+        raise EvaluationError(
+            "prepared dataset manifest references a different dataset YAML"
+        )
+    hashes = manifest.get("hashes")
+    dataset_hash = hashes.get("dataset_sha256") if isinstance(hashes, dict) else None
+    if not isinstance(dataset_hash, str) or len(dataset_hash) != 64:
+        raise EvaluationError(
+            "prepared dataset manifest must declare hashes.dataset_sha256"
+        )
+    return manifest_path, manifest
+
+
 def _resolve_split_images(
     dataset_yaml: Path, payload: dict[str, Any], split: str
 ) -> list[Path]:
@@ -178,22 +208,30 @@ def build_evaluation_plan(
     weights: Path,
     *,
     devices: Iterable[str] | None = None,
+    max_p95_ms: float = 250.0,
 ) -> dict[str, Any]:
     config_path = _local_file(config_path, "pipeline config")
     dataset_yaml = _local_file(dataset_yaml, "dataset YAML")
     weights = _local_file(weights, "weights")
     config = load_pipeline_config(config_path)
     dataset = _dataset_payload(dataset_yaml)
+    dataset_manifest, manifest_payload = _prepared_dataset_manifest(dataset_yaml)
     evaluation = dict(config.get("evaluation", {}))
     split = str(evaluation.get("split", "test"))
     images = _resolve_split_images(dataset_yaml, dataset, split)
     selected_devices = [
         str(item) for item in (devices or evaluation.get("devices", []))
     ]
+    if not selected_devices or any(not device.strip() for device in selected_devices):
+        raise EvaluationError("evaluation devices must be non-empty")
+    if len(set(selected_devices)) != len(selected_devices):
+        raise EvaluationError("evaluation devices must not contain duplicates")
     if "cpu" not in selected_devices:
         raise EvaluationError("evaluation devices must include cpu")
     if not any(device != "cpu" for device in selected_devices):
         raise EvaluationError("evaluation devices must include a GPU candidate")
+    if not math.isfinite(max_p95_ms) or max_p95_ms <= 0:
+        raise EvaluationError("max p95 latency must be a positive finite number")
     return {
         "schema": REPORT_SCHEMA,
         "mode": "plan",
@@ -202,12 +240,15 @@ def build_evaluation_plan(
         "inputs": {
             "config": str(config_path),
             "dataset_yaml": str(dataset_yaml),
+            "dataset_manifest": str(dataset_manifest),
             "weights": str(weights),
             "images": [str(path) for path in images],
         },
         "hashes": {
             "config_sha256": _sha256(config_path),
             "dataset_yaml_sha256": _sha256(dataset_yaml),
+            "dataset_manifest_sha256": _sha256(dataset_manifest),
+            "dataset_sha256": str(manifest_payload["hashes"]["dataset_sha256"]),
             "weights_sha256": _sha256(weights),
         },
         "versions": {
@@ -225,6 +266,7 @@ def build_evaluation_plan(
             "devices": selected_devices,
             "runs": int(evaluation["benchmark_runs"]),
             "warmup": int(evaluation["benchmark_warmup"]),
+            "max_p95_ms": float(max_p95_ms),
         },
         "person_data_governance": config["governance"]["person"],
         "reproduce": {
@@ -239,9 +281,46 @@ def build_evaluation_plan(
                 str(weights),
                 "--devices",
                 *selected_devices,
+                "--max-p95-ms",
+                str(max_p95_ms),
             ]
         },
     }
+
+
+def _verify_plan_binding(plan: dict[str, Any]) -> None:
+    inputs = plan.get("inputs")
+    hashes = plan.get("hashes")
+    if not isinstance(inputs, dict) or not isinstance(hashes, dict):
+        raise EvaluationError("evaluation plan is missing input provenance")
+    paths: dict[str, Path] = {}
+    for name in ("config", "dataset_yaml", "dataset_manifest", "weights"):
+        raw_path = inputs.get(name)
+        expected_hash = hashes.get(f"{name}_sha256")
+        if (
+            not isinstance(raw_path, str)
+            or not raw_path
+            or not isinstance(expected_hash, str)
+        ):
+            raise EvaluationError(f"evaluation plan is missing {name} provenance")
+        paths[name] = _local_file(Path(raw_path), name.replace("_", " "))
+        if _sha256(paths[name]) != expected_hash:
+            raise EvaluationError(
+                f"evaluation {name} changed after the plan was created"
+            )
+    manifest_path, manifest = _prepared_dataset_manifest(paths["dataset_yaml"])
+    if manifest_path != paths["dataset_manifest"]:
+        raise EvaluationError("evaluation dataset manifest path is not canonical")
+    if manifest.get("hashes", {}).get("dataset_sha256") != hashes.get("dataset_sha256"):
+        raise EvaluationError(
+            "evaluation prepared dataset hash changed after the plan was created"
+        )
+    if compute_prepared_dataset_hash(paths["dataset_yaml"].parent) != hashes.get(
+        "dataset_sha256"
+    ):
+        raise EvaluationError(
+            "evaluation prepared dataset content changed after the plan was created"
+        )
 
 
 def _as_float(value: object, label: str) -> float:
@@ -285,6 +364,7 @@ def evaluate_model(
     model_factory: Callable[[str], Any] | None = None,
     benchmark_runner: Callable[..., Any] = benchmark_model,
 ) -> dict[str, Any]:
+    _verify_plan_binding(plan)
     if model_factory is None:
         try:
             from ultralytics import YOLO  # type: ignore
@@ -322,7 +402,18 @@ def evaluate_model(
                 confidence=validation["conf"],
             )
             rendered = result.to_dict() if hasattr(result, "to_dict") else dict(result)
-            latency[label] = {"status": "measured", "device": device, **rendered}
+            p95_ms = float(rendered["latency_ms_p95"])
+            if not math.isfinite(p95_ms) or p95_ms <= 0:
+                raise EvaluationError(
+                    f"{label} benchmark returned an invalid p95 latency"
+                )
+            latency[label] = {
+                "status": "measured",
+                "device": device,
+                **rendered,
+                "max_p95_ms": float(plan["benchmark"]["max_p95_ms"]),
+                "within_budget": p95_ms <= float(plan["benchmark"]["max_p95_ms"]),
+            }
         except Exception as exc:  # device/backend availability is host-dependent
             latency[label] = {
                 "status": "unavailable",
@@ -344,6 +435,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dataset-yaml", required=True, type=Path)
     parser.add_argument("--weights", required=True, type=Path)
     parser.add_argument("--devices", nargs="+", default=None)
+    parser.add_argument("--max-p95-ms", type=float, default=250.0)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--report", type=Path, default=None)
     return parser
@@ -358,7 +450,11 @@ def main(
     args = build_parser().parse_args(argv)
     try:
         plan = build_evaluation_plan(
-            args.config, args.dataset_yaml, args.weights, devices=args.devices
+            args.config,
+            args.dataset_yaml,
+            args.weights,
+            devices=args.devices,
+            max_p95_ms=args.max_p95_ms,
         )
         report = (
             plan

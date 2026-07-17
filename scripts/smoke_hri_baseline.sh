@@ -142,17 +142,68 @@ expect(capabilities["operation_model"]["closed_world"] is True, "modelo no cerra
 expect("bottle" in capabilities["objects"], "ontologia sin botella")
 
 graph = sim.get("/api/assistant-graph").json()
-formal_states = graph["formal_state_model"]["states"]
-expect(graph["formal_state_model"]["initial"] == "asking_goal", "estado inicial formal incorrecto")
-expect("emergency_stopped" in graph["formal_state_model"]["terminal_states"], "grafo sin terminal de emergencia")
-expect(set(formal_states).issubset(graph["contexts"]), "faltan estados formales en contexts")
-for context_id, node in graph["contexts"].items():
-    for target in node.get("next", []):
-        expect(target in graph["contexts"], f"transicion colgante: {context_id} -> {target}")
-for state, aliases in graph["state_aliases"].items():
-    expect(state in graph["contexts"], f"alias desde estado inexistente: {state}")
-    for alias in aliases.split("|"):
-        expect(alias in graph["contexts"], f"alias colgante: {state} -> {alias}")
+contexts = graph["contexts"]
+model = graph["formal_state_model"]
+formal_states = set(model["states"])
+terminal_states = set(model["terminal_states"])
+initial_state = model["initial"]
+expect(initial_state == "asking_goal", "estado inicial formal incorrecto")
+expect(formal_states.issubset(contexts), "faltan estados formales en contexts")
+expect(terminal_states == {"emergency_stopped"}, "terminales formales incoherentes")
+expect("this JSON is not runtime authority" in model["authority"], "grafo declarativo se presenta como autoridad runtime")
+
+for context_id, node in contexts.items():
+    targets = node.get("next", [])
+    expect(isinstance(targets, list), f"next no es lista: {context_id}")
+    expect(len(targets) == len(set(targets)), f"transicion duplicada: {context_id}")
+    for target in targets:
+        expect(target in contexts, f"transicion colgante: {context_id} -> {target}")
+
+reachable = set()
+pending = [initial_state]
+while pending:
+    state = pending.pop()
+    if state in reachable:
+        continue
+    reachable.add(state)
+    pending.extend(
+        target
+        for target in contexts[state].get("next", [])
+        if target in formal_states and target not in reachable
+    )
+expect(reachable == formal_states, f"estados formales no alcanzables: {sorted(formal_states - reachable)}")
+for state in terminal_states:
+    expect(contexts[state].get("next", []) == [], f"terminal con salida declarativa: {state}")
+
+state_aliases = graph["state_aliases"]
+for state in formal_states:
+    primary_alias = contexts[state].get("operational_alias")
+    declared = state_aliases.get(state)
+    if primary_alias is None:
+        expect(declared is None, f"alias sin metadata de contexto: {state}")
+        continue
+    expect(declared is not None, f"falta alias declarado: {state}")
+    expect(declared.split("|")[0] == primary_alias, f"alias primario incoherente: {state}")
+for state, declared in state_aliases.items():
+    expect(state in formal_states, f"alias desde estado no formal: {state}")
+    aliases = declared.split("|")
+    expect(aliases and all(aliases), f"alias vacio: {state}")
+    expect(len(aliases) == len(set(aliases)), f"alias duplicado: {state}")
+    for alias in aliases:
+        expect(alias in contexts, f"alias colgante: {state} -> {alias}")
+        expect(alias not in formal_states, f"estado formal usado como alias: {alias}")
+
+completion = contexts["task_completed"]
+expect("task_completed" not in terminal_states, "completado no debe cerrar el dialogo")
+expect("new_task" in completion["suggestions"], "completado no ofrece nueva tarea")
+expect("asking_goal" in completion["next"], "completado no vuelve a seleccion de tarea")
+emergency = contexts["emergency_stopped"]
+release_actions = set(model["terminal_release_actions"]["emergency_stopped"])
+expect(emergency["next"] == [], "emergencia no puede tener transicion normal")
+expect("operational_alias" not in emergency, "emergencia no puede usar alias de tarea completada")
+expect("emergency_stopped" not in state_aliases, "emergencia conserva alias operacional")
+expect(release_actions == {"dialogue_reset", "cancel"}, "salidas explicitas de emergencia incompletas")
+expect(release_actions.issubset(emergency["suggestions"]), "reset/cancel no expuestos en emergencia")
 
 hello = sim.post("/api/dialogue-turn", json={"text": "hola robot, quien eres", "session_id": "baseline-hello"}).json()
 expect(hello["graph_node"] == "free_conversation", "saludo no entra en conversacion")

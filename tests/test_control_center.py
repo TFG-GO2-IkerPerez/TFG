@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import subprocess
+import threading
 import time
 import json
 import os
@@ -19,6 +21,7 @@ from control_center.app import (  # noqa: E402
     SimulationStartRequest,
     create_app,
 )
+import control_center.supervisor as supervisor_module  # noqa: E402
 from control_center.supervisor import ControlCenterSupervisor  # noqa: E402
 
 
@@ -82,6 +85,90 @@ def build_supervisor(tmp_path: Path) -> ControlCenterSupervisor:
     )
 
 
+def test_health_uses_a_relative_control_path_without_host_details(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor), base_url="http://127.0.0.1:18110")
+
+    response = client.get("/api/control/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "control-center",
+        "control_path": "/control",
+    }
+    assert str(supervisor.repo_root) not in response.text
+
+
+def write_complete_hri_release(
+    repo: Path,
+    checks: tuple[str, ...] = ("asr_readiness", "semantic_interpreter_contract"),
+) -> tuple[Path, dict[str, Any]]:
+    release_dir = repo / "var" / "hri_offline_release"
+    release_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = time.strftime("%Y%m%d-%H%M%S")
+    rows = [
+        {
+            "name": name,
+            "status": "PASS",
+            "duration_s": index + 1,
+            "log": f"var/hri_offline_release/{timestamp}/{name}.log",
+        }
+        for index, name in enumerate(checks)
+    ]
+    recorded_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    payload: dict[str, Any] = {
+        "schema": "tfg.hri-offline-release.v2",
+        "version": "2026.07.hri-offline-release-v2",
+        "timestamp": timestamp,
+        "recorded_at": recorded_at,
+        "started_at": recorded_at,
+        "status": "PASS",
+        "complete": True,
+        "scope": "offline_hri_no_robot_no_ros_gui",
+        "pytest_scope": "tests/test_control_center.py",
+        "git": {
+            "branch": "feature/test-release",
+            "commit": "0" * 40,
+        },
+        "freshness": {
+            "age_seconds": 0,
+            "max_age_seconds": 300,
+            "is_fresh": True,
+        },
+        "termination_signal": None,
+        "required_checks": list(checks),
+        "required_results": [{"name": name, "status": "PASS"} for name in checks],
+        "checks": rows,
+        "integrity": {
+            "required_order_valid": True,
+            "missing_checks": [],
+            "duplicate_checks": [],
+            "unexpected_checks": [],
+            "non_pass_checks": [],
+            "git_commit_present": True,
+            "timestamps_fresh": True,
+        },
+    }
+    path = release_dir / "latest.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path, payload
+
+
+def allow_real_motion_configuration(supervisor: ControlCenterSupervisor) -> None:
+    supervisor.hri_offline_release_snapshot = lambda: {
+        "eligible": True,
+        "status": "PASS",
+    }
+    supervisor.go2_command_set_snapshot = lambda mode=None: {
+        "id": "go2_sport_mode_2026_06",
+        "verified_on_robot": True,
+        "approval": {"valid": True, "status": "valid", "mode": mode},
+    }
+
+
 def wait_for_status(supervisor: ControlCenterSupervisor, status: str) -> dict[str, Any]:
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
@@ -111,6 +198,7 @@ def test_simulation_command_is_allowlisted(tmp_path: Path) -> None:
         "--scenario",
         "lab_semantic",
         "--no-browser",
+        "--stop-compose-project",
         "--headless",
     ]
 
@@ -122,6 +210,91 @@ def test_simulation_command_rejects_unknown_scenario(tmp_path: Path) -> None:
         supervisor.build_simulation_command(
             "robot_real_total", "mock", visualizers=True
         )
+
+
+def test_real_safe_command_requires_interface_and_confirms_readonly(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    with pytest.raises(ValueError, match="interfaz Go2 es obligatoria"):
+        supervisor.build_real_safe_command("mock", "  ", visualizers=False)
+
+    with pytest.raises(ValueError, match="solo lectura"):
+        supervisor.build_real_safe_command("mock", "eno1", visualizers=False)
+
+    command = supervisor.build_real_safe_command(
+        "mock", "eno1", visualizers=False, confirm_readonly=True
+    )
+
+    assert command == [
+        "bash",
+        "scripts/run_go2_lab_safe_voice.sh",
+        "--backend",
+        "mock",
+        "--interface",
+        "eno1",
+        "--confirm-readonly",
+        "--no-browser",
+        "--headless",
+    ]
+
+
+def test_real_safe_endpoint_rejects_omitted_interface(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    response = client.post("/api/control/start-real-safe", json={})
+
+    assert response.status_code == 409
+    assert "interfaz Go2 es obligatoria" in response.json()["detail"]
+
+
+def test_real_safe_endpoint_requires_explicit_readonly_confirmation(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    rejected = client.post(
+        "/api/control/start-real-safe",
+        json={"backend": "mock", "interface": "eno1", "visualizers": False},
+    )
+    accepted = client.post(
+        "/api/control/start-real-safe",
+        json={
+            "backend": "mock",
+            "interface": "eno1",
+            "visualizers": False,
+            "confirm_readonly": True,
+        },
+    )
+
+    assert rejected.status_code == 409
+    assert "solo lectura" in rejected.json()["detail"]
+    assert accepted.status_code == 200
+    assert accepted.json()["real_mode_armed"] is False
+
+
+def test_control_api_rejects_untrusted_browser_origin(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    client = TestClient(create_app(supervisor))
+
+    rejected = client.post(
+        "/api/control/runtime-config",
+        json={},
+        headers={"origin": "https://untrusted.example"},
+    )
+    accepted = client.post(
+        "/api/control/runtime-config",
+        json={},
+        headers={"origin": "http://127.0.0.1:8000"},
+    )
+
+    assert rejected.status_code == 403
+    assert "Origen web no autorizado" in rejected.json()["detail"]
+    assert accepted.status_code == 200
+    assert "access-control-allow-origin" not in accepted.headers
 
 
 def test_start_simulation_sets_running_state(tmp_path: Path) -> None:
@@ -158,6 +331,65 @@ def test_start_simulation_emits_startup_milestones_from_start_log(
     assert "Demo lista." in messages
 
 
+def test_stop_cancels_start_wrapper_and_late_result_cannot_restore_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = threading.Event()
+    finished = threading.Event()
+    holder: dict[str, Any] = {}
+
+    class BlockingPopen:
+        pid = 54321
+
+        def __init__(self, command: list[str], **_: Any) -> None:
+            self.command = command
+            self.returncode: int | None = None
+            holder["proc"] = self
+            created.set()
+
+        def poll(self) -> int | None:
+            if self.returncode is not None:
+                finished.set()
+            return self.returncode
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=fake_runner,
+        popen_factory=BlockingPopen,
+        async_start_jobs=True,
+        network_probes_enabled=False,
+    )
+    monkeypatch.setattr(
+        supervisor_module,
+        "pid_is_alive",
+        lambda _pid: holder.get("proc") is not None
+        and holder["proc"].returncode is None,
+    )
+
+    def fake_killpg(_pid: int, requested_signal: int) -> None:
+        holder["proc"].returncode = -requested_signal
+
+    monkeypatch.setattr(supervisor_module.os, "killpg", fake_killpg)
+
+    starting = supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+    assert starting["operation"] == "starting"
+    assert created.wait(1.0)
+    run_id = str(starting["run_id"])
+    deadline = time.monotonic() + 1.0
+    while not (supervisor.runs_dir / run_id / "wrapper_pid.txt").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+    stopped = supervisor.stop_runtime()
+
+    assert stopped["mode"] == "IDLE"
+    assert stopped["operation"] == "idle"
+    assert finished.wait(2.0)
+    time.sleep(0.05)
+    assert supervisor.state()["mode"] == "IDLE"
+    assert not (supervisor.runs_dir / run_id / "wrapper_pid.txt").exists()
+
+
 def test_operational_guide_idle_recommends_discovery_start(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
@@ -187,21 +419,9 @@ def test_operational_guide_includes_release_and_go2_readiness_checks(
     tmp_path: Path,
 ) -> None:
     repo = build_repo(tmp_path)
-    release_dir = repo / "var" / "hri_offline_release"
-    release_dir.mkdir(parents=True)
-    (release_dir / "latest.json").write_text(
-        json.dumps(
-            {
-                "status": "PASS",
-                "timestamp": "20260709-145957",
-                "scope": "offline_hri_no_robot_no_ros_gui",
-                "checks": [
-                    {"name": "asr_readiness", "status": "PASS"},
-                    {"name": "gpu_watchdog", "status": "PASS"},
-                ],
-            }
-        ),
-        encoding="utf-8",
+    write_complete_hri_release(
+        repo,
+        checks=("asr_readiness", "gpu_watchdog"),
     )
     readiness_dir = repo / "var" / "go2_lab_safe" / "static_readiness_unit"
     readiness_dir.mkdir(parents=True)
@@ -584,7 +804,9 @@ def test_real_safe_transition_stops_simulation_first(tmp_path: Path) -> None:
     supervisor.start_simulation("lab_basic", "mock", visualizers=False)
     wait_for_status(supervisor, "ready")
 
-    state = supervisor.start_real_safe("mock", "enp2s0", visualizers=False)
+    state = supervisor.start_real_safe(
+        "mock", "enp2s0", visualizers=False, confirm_readonly=True
+    )
 
     assert state["mode"] == "HARDWARE_SAFE_LAB"
     assert ["bash", "scripts/stop_voice_nav2_demo.sh"] in calls
@@ -611,6 +833,7 @@ def test_stop_runtime_recovers_when_stop_script_fails_but_host_is_clean(
     supervisor = build_supervisor(tmp_path)
     supervisor._runner = runner
     monkeypatch.setattr(supervisor, "gateway_health", lambda: {"available": False})
+    monkeypatch.setattr(supervisor, "_simulation_residuals_alive", lambda: False)
     supervisor._set_state(mode="SIMULATION", operation="running", status="ready")
 
     state = supervisor.stop_runtime()
@@ -619,6 +842,21 @@ def test_stop_runtime_recovers_when_stop_script_fails_but_host_is_clean(
     assert state["operation"] == "idle"
     assert any("scripts/stop_voice_nav2_demo.sh" in call for call in calls)
     assert any("cleanup_sim_residuals" in event.message for event in supervisor._events)
+
+
+def test_simulation_cleanup_reuses_validated_stop_without_pkill(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = build_supervisor(tmp_path)
+    supervisor._runner = runner
+
+    supervisor._cleanup_simulation_residuals("test")
+
+    assert calls == [["bash", "scripts/stop_voice_nav2_demo.sh"]]
 
 
 def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(
@@ -630,7 +868,11 @@ def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(
 
     with pytest.raises(RuntimeError, match="runtime activo"):
         supervisor.start_real_safe(
-            "mock", "enp2s0", visualizers=False, force_stop_existing=False
+            "mock",
+            "enp2s0",
+            visualizers=False,
+            force_stop_existing=False,
+            confirm_readonly=True,
         )
 
 
@@ -668,13 +910,19 @@ def test_open_tool_registry_can_be_closed(
 ) -> None:
     supervisor = build_supervisor(tmp_path)
     monkeypatch.setenv("DISPLAY", ":0")
+    alive = {43210}
     monkeypatch.setattr(
-        "control_center.supervisor.pid_is_alive", lambda pid: pid == 43210
+        "control_center.supervisor.pid_is_alive", lambda pid: pid in alive
     )
-    killed: list[int] = []
+    killed: list[tuple[int, int]] = []
+
+    def killpg(pid: int, sig: int) -> None:
+        killed.append((pid, sig))
+        alive.discard(pid)
+
     monkeypatch.setattr(
         "control_center.supervisor.os.killpg",
-        lambda pid, sig: killed.append(pid),
+        killpg,
         raising=False,
     )
 
@@ -682,21 +930,28 @@ def test_open_tool_registry_can_be_closed(
     closed = supervisor.close_tools()
 
     assert opened["pid"] == 43210
-    assert killed == [43210]
+    assert killed == [(43210, supervisor_module.signal.SIGTERM)]
     assert closed["closed"][0]["tool"] == "voice_gateway"
+    assert closed["failed"] == []
 
 
 def test_rosbag_start_and_stop_are_supervised(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     supervisor = build_supervisor(tmp_path)
+    alive = {43210}
     monkeypatch.setattr(
-        "control_center.supervisor.pid_is_alive", lambda pid: pid == 43210
+        "control_center.supervisor.pid_is_alive", lambda pid: pid in alive
     )
-    killed: list[int] = []
+    killed: list[tuple[int, int]] = []
+
+    def killpg(pid: int, sig: int) -> None:
+        killed.append((pid, sig))
+        alive.discard(pid)
+
     monkeypatch.setattr(
         "control_center.supervisor.os.killpg",
-        lambda pid, sig: killed.append(pid),
+        killpg,
         raising=False,
     )
 
@@ -706,7 +961,38 @@ def test_rosbag_start_and_stop_are_supervised(
     assert started["pid"] == 43210
     assert started["label"] == "demo-label"
     assert stopped["closed"][0]["tool"] == "rosbag2_record"
-    assert killed == [43210]
+    assert killed == [(43210, supervisor_module.signal.SIGTERM)]
+
+
+def test_close_tools_escalates_and_retains_a_surviving_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._write_tool_registry(
+        [{"tool": "rosbag2_record", "pid": 43210, "run_id": "bag-1"}]
+    )
+    monkeypatch.setattr(
+        "control_center.supervisor.pid_is_alive", lambda pid: pid == 43210
+    )
+    monkeypatch.setattr("control_center.supervisor.PROCESS_TERM_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("control_center.supervisor.PROCESS_KILL_TIMEOUT_S", 0.0)
+    signals: list[int] = []
+    monkeypatch.setattr(
+        "control_center.supervisor.os.killpg",
+        lambda _pid, sig: signals.append(sig),
+        raising=False,
+    )
+
+    result = supervisor.close_tools()
+
+    assert signals == [
+        supervisor_module.signal.SIGTERM,
+        supervisor_module.signal.SIGKILL,
+    ]
+    assert result["closed"] == []
+    assert result["failed"][0]["pid"] == 43210
+    assert result["remaining"][0]["termination_error"].startswith("PID 43210")
+    assert supervisor._read_tool_registry()[0]["pid"] == 43210
 
 
 def test_rosbag_rejects_unknown_preset(tmp_path: Path) -> None:
@@ -727,6 +1013,7 @@ def test_rosbag_rejects_transition_state(tmp_path: Path) -> None:
 def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+    allow_real_motion_configuration(supervisor)
 
     with pytest.raises(RuntimeError, match="confirmacion presencial"):
         supervisor.configure_real_mode("HARDWARE_MICRO_LAB")
@@ -736,13 +1023,15 @@ def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None
     )
 
     assert state["mode"] == "HARDWARE_MICRO_LAB"
-    assert state["status"] == "armed"
-    assert state["real_mode_armed"] is True
+    assert state["status"] == "configured"
+    assert state["real_mode_configured"] is True
+    assert state["real_mode_armed"] is False
 
 
 def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+    allow_real_motion_configuration(supervisor)
 
     with pytest.raises(RuntimeError, match="mapa real validado"):
         supervisor.configure_real_mode(
@@ -756,6 +1045,63 @@ def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
     )
 
     assert state["mode"] == "HARDWARE_MAPPED_LAB"
+
+
+def test_real_full_mode_preserves_all_physical_gates(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+    allow_real_motion_configuration(supervisor)
+
+    with pytest.raises(RuntimeError, match="confirmacion presencial"):
+        supervisor.configure_real_mode("HARDWARE_FULL_LAB")
+    with pytest.raises(RuntimeError, match="mapa real validado"):
+        supervisor.configure_real_mode(
+            "HARDWARE_FULL_LAB", confirm_physical_presence=True
+        )
+    with pytest.raises(RuntimeError, match="habilitacion explicita"):
+        supervisor.configure_real_mode(
+            "HARDWARE_FULL_LAB",
+            confirm_physical_presence=True,
+            map_validated=True,
+        )
+
+    state = supervisor.configure_real_mode(
+        "HARDWARE_FULL_LAB",
+        confirm_physical_presence=True,
+        map_validated=True,
+        allow_full=True,
+    )
+
+    assert state["real_mode_configured"] is True
+    assert state["real_mode_armed"] is False
+
+
+def test_real_movement_mode_requires_release_evidence_v2(tmp_path: Path) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+
+    with pytest.raises(RuntimeError, match="release evidence HRI v2"):
+        supervisor.configure_real_mode(
+            "HARDWARE_MICRO_LAB",
+            confirm_physical_presence=True,
+        )
+
+
+def test_real_movement_mode_requires_private_command_set_approval(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+    supervisor.hri_offline_release_snapshot = lambda: {
+        "eligible": True,
+        "status": "PASS",
+    }
+
+    with pytest.raises(RuntimeError, match="aprobacion privada"):
+        supervisor.configure_real_mode(
+            "HARDWARE_MICRO_LAB",
+            confirm_physical_presence=True,
+        )
 
 
 def test_stale_running_state_is_reconciled_when_no_processes_exist(
@@ -815,6 +1161,296 @@ def test_emergency_stop_state_is_not_treated_as_transition(tmp_path: Path) -> No
 
     assert state["ui_locks"]["transitioning"] is False
     assert state["ui_locks"]["can_stop"] is True
+
+
+def test_emergency_stop_endpoint_runs_off_the_async_event_loop(tmp_path: Path) -> None:
+    app = create_app(build_supervisor(tmp_path))
+    route = next(
+        route
+        for route in app.routes
+        if getattr(route, "path", None) == "/api/control/emergency-stop"
+    )
+
+    assert inspect.iscoroutinefunction(route.endpoint) is False
+
+
+def test_emergency_stop_endpoint_runs_allowlisted_stop_and_blocks_state(
+    tmp_path: Path,
+) -> None:
+    commands: list[list[str]] = []
+
+    def recording_runner(
+        command: list[str], **_: Any
+    ) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=recording_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+    client = TestClient(create_app(supervisor))
+
+    response = client.post("/api/control/emergency-stop")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["errors"] == []
+    assert payload["stop_path"] == "local_shutdown_only"
+    assert payload["state"]["operation"] == "emergency_stop"
+    assert payload["state"]["status"] == "blocked"
+    assert payload["local_shutdown_completed"] is True
+    assert ["bash", "scripts/stop_go2_lab_safe_voice.sh"] in commands
+    assert ["bash", "scripts/stop_voice_nav2_demo.sh"] in commands
+
+
+def test_hardware_emergency_stop_uses_gateway_ros_path_not_simulation_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="HARDWARE_MICRO_LAB",
+        operation="running",
+        status="ready",
+        real_mode_armed=True,
+        real_mode_policy={
+            "label": "Go2 micro-movimientos",
+            "movement": "micro",
+        },
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "_post_gateway_emergency_stop",
+        lambda: {
+            "available": True,
+            "data": {
+                "emergency_stop": {
+                    "kind": "hard_stop",
+                    "direct_zero_twist_published": True,
+                    "sdk_stop_dispatched": True,
+                    "sdk_stop_state": "priority_stop_dispatched",
+                    "bridge_command_id": "control-emergency-test-1",
+                }
+            },
+        },
+    )
+    cleanup_commands: list[list[str]] = []
+
+    def cleanup_runner(command: list[str], *_args: Any, **_kwargs: Any) -> list[str]:
+        cleanup_commands.append(command)
+        return []
+
+    monkeypatch.setattr(supervisor, "_run_fixed_command", cleanup_runner)
+
+    result = supervisor.emergency_stop()
+
+    assert result["stop_path"] == "gateway_ros_emergency"
+    assert result["gateway_stop"]["available"] is True
+    assert result["errors"] == []
+    assert result["ros_stop_requested"] is True
+    assert result["physical_stop_confirmed"] is False
+    assert result["local_shutdown_completed"] is True
+    assert result["state"]["status"] == "blocked"
+    assert ["bash", "scripts/stop_go2_lab_safe_voice.sh"] in cleanup_commands
+    assert ["bash", "scripts/emergency_stop_sim.sh"] not in cleanup_commands
+
+
+def test_hardware_emergency_stop_reports_unconfirmed_gateway_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(mode="HARDWARE_SAFE_LAB", operation="running", status="ready")
+    monkeypatch.setattr(
+        supervisor,
+        "_post_gateway_emergency_stop",
+        lambda: {
+            "available": True,
+            "data": {"emergency_stop": {"direct_zero_twist_published": False}},
+        },
+    )
+
+    result = supervisor.emergency_stop()
+
+    assert result["physical_stop_confirmed"] is False
+    assert "no confirmo priority_stop_dispatched" in result["errors"][0]
+    assert result["local_shutdown_completed"] is True
+
+
+def test_emergency_shutdown_environment_drops_secrets_and_proxies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "must-not-leak")
+    monkeypatch.setenv("TFG_GO2_AUTHORITY_KEY", "must-not-leak")
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:password@example.invalid")
+    monkeypatch.setenv("ROS_DOMAIN_ID", "42")
+    supervisor = build_supervisor(tmp_path)
+
+    shutdown_env = supervisor._shutdown_env()
+
+    assert "OPENAI_API_KEY" not in shutdown_env
+    assert "TFG_GO2_AUTHORITY_KEY" not in shutdown_env
+    assert "HTTPS_PROXY" not in shutdown_env
+    assert shutdown_env["NO_PROXY"] == "127.0.0.1,localhost,::1"
+    assert shutdown_env["ROS_DOMAIN_ID"] == "42"
+
+
+def test_actuating_emergency_stop_does_not_hide_failed_sdk_with_zero_twist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="HARDWARE_MICRO_LAB",
+        operation="running",
+        status="ready",
+        real_mode_armed=True,
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "_post_gateway_emergency_stop",
+        lambda: {
+            "available": True,
+            "data": {
+                "outcome": {"accepted": True, "executed": True},
+                "emergency_stop": {
+                    "direct_zero_twist_published": True,
+                    "sdk_stop_dispatched": False,
+                    "sdk_stop_state": "priority_stop_failed",
+                },
+            },
+        },
+    )
+
+    result = supervisor.emergency_stop()
+
+    assert result["ros_stop_requested"] is False
+    assert result["physical_stop_confirmed"] is False
+    assert "priority_stop_dispatched" in result["errors"][0]
+
+
+def test_emergency_stop_rejects_uncorrelated_sdk_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    supervisor._set_state(
+        mode="HARDWARE_MICRO_LAB", operation="running", status="ready"
+    )
+    monkeypatch.setattr(
+        supervisor,
+        "_post_gateway_emergency_stop",
+        lambda: {
+            "available": True,
+            "data": {
+                "emergency_stop": {
+                    "sdk_stop_dispatched": True,
+                    "sdk_stop_state": "priority_stop_dispatched",
+                    "bridge_command_id": "",
+                }
+            },
+        },
+    )
+
+    result = supervisor.emergency_stop()
+
+    assert result["ros_stop_requested"] is False
+    assert result["local_shutdown_completed"] is True
+    assert "command_id correlacionado" in result["errors"][0]
+
+
+def test_real_operational_truth_never_infers_motion_permission_from_phase(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+
+    truth = supervisor.real_operational_truth(
+        {
+            **supervisor._default_state(),
+            "mode": "HARDWARE_MICRO_LAB",
+            "operation": "running",
+            "status": "ready",
+            "real_mode_configured": True,
+            "real_mode_policy": {
+                "label": "Go2 micro-movimientos",
+                "movement": "micro",
+            },
+            "runtime_action": {
+                "available": True,
+                "url": "http://127.0.0.1:8000/api/runtime/action-state",
+                "state": {"phase": "idle", "action": "none"},
+            },
+            "go2_readiness": {"status": "PASS", "fail": 0},
+        }
+    )
+
+    assert truth["configured_phase"]["configured"] is True
+    assert truth["ros_action"]["available"] is True
+    assert truth["motion_permitted"] is False
+    assert truth["motion_permission"] == "blocked"
+    assert any(
+        gate["gate"] == "telemetria_motion_gate" for gate in truth["blocking_gates"]
+    )
+
+
+def test_real_operational_truth_opens_only_with_fresh_live_gates_and_vendor_ids(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    truth = supervisor.real_operational_truth(
+        {
+            **supervisor._default_state(),
+            "mode": "HARDWARE_MICRO_LAB",
+            "real_mode_configured": True,
+            "real_mode_policy": {"label": "Go2 micro", "movement": "micro"},
+            "runtime_action": {
+                "available": True,
+                "state": {"phase": "idle", "action": "none"},
+            },
+            "go2_readiness": {"status": "PASS", "fail": 0},
+            "release_gate": {"eligible": True},
+            "go2_command_set": {
+                "verified_on_robot": True,
+                "approval": {
+                    "configured": True,
+                    "valid": True,
+                    "status": "valid",
+                    "approval_id": "pytest-approval",
+                },
+            },
+            "go2_bridge": {
+                "available": True,
+                "data": {
+                    "available": True,
+                    "fresh": True,
+                    "state": {
+                        "state": "ready",
+                        "backend": "sdk2",
+                        "armed": True,
+                    },
+                },
+            },
+            "motion_safety": {
+                "available": True,
+                "data": {
+                    "available": True,
+                    "fresh": True,
+                    "age_seconds": 0.1,
+                    "state": {
+                        "target_mode": "HARDWARE_MICRO_LAB",
+                        "movement_allowed": True,
+                        "navigation_allowed": False,
+                        "blocking_reasons": [],
+                    },
+                },
+            },
+        }
+    )
+
+    assert truth["motion_permitted"] is True
+    assert truth["motion_permission"] == "allowed"
+    assert truth["blocking_gates"] == []
+    assert truth["telemetry"]["motion_gate_available"] is True
 
 
 def test_process_snapshot_hides_dead_pid_file_entries(
@@ -1224,17 +1860,9 @@ def test_evidence_export_runs_selected_tests(tmp_path: Path) -> None:
 
 def test_evidence_export_includes_readiness_gates(tmp_path: Path) -> None:
     repo = build_repo(tmp_path)
-    release_dir = repo / "var" / "hri_offline_release"
-    release_dir.mkdir(parents=True)
-    (release_dir / "latest.json").write_text(
-        json.dumps(
-            {
-                "status": "PASS",
-                "timestamp": "20260709-153232",
-                "checks": [{"name": "pytest_fast_offline", "status": "PASS"}],
-            }
-        ),
-        encoding="utf-8",
+    write_complete_hri_release(
+        repo,
+        checks=("pytest_fast_offline",),
     )
     readiness_dir = repo / "var" / "go2_lab_safe" / "static_readiness_unit"
     readiness_dir.mkdir(parents=True)
@@ -1378,6 +2006,29 @@ def test_runtime_config_validates_and_builds_environment(tmp_path: Path) -> None
     assert env["TFG_TARGET_MODE"] == "HARDWARE_SAFE_LAB"
 
 
+def test_runtime_config_uses_prepared_host_go2_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_GO2_INTERFACE", "eno1")
+    supervisor = build_supervisor(tmp_path)
+
+    assert supervisor._read_runtime_config()["go2_interface"] == "eno1"
+
+
+def test_runtime_config_migrates_only_the_legacy_go2_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TFG_GO2_INTERFACE", raising=False)
+    supervisor = build_supervisor(tmp_path)
+    assert supervisor._read_runtime_config()["go2_interface"] == ""
+
+    monkeypatch.setenv("TFG_GO2_INTERFACE", "eno1")
+    assert supervisor._read_runtime_config()["go2_interface"] == "eno1"
+
+    supervisor.update_runtime_config({"go2_interface": "enxoperator"})
+    assert supervisor._read_runtime_config()["go2_interface"] == "enxoperator"
+
+
 def test_runtime_config_rejects_fastdds_and_bad_domain(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
 
@@ -1398,6 +2049,7 @@ def test_control_center_app_exposes_required_routes(tmp_path: Path) -> None:
     assert "/api/control/state" in paths
     assert "/api/control/start-simulation" in paths
     assert "/api/control/start-real-safe" in paths
+    assert "/api/control/emergency-stop" in paths
     assert "/api/control/runtime-config" in paths
     assert "/api/control/resources" in paths
     assert "/api/control/rosbag/start" in paths
@@ -1425,6 +2077,48 @@ def test_control_center_resources_endpoint_is_observability_only(
     assert payload["policy"]["cloud_required"] is False
 
 
+def test_control_center_resources_endpoint_removes_private_probe_details(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    monkeypatch.setattr(
+        supervisor,
+        "resources_snapshot",
+        lambda: {
+            "ram": {"available": False, "error": "/home/operator/.keys/authority.pem"},
+            "gpu": {
+                "available": False,
+                "source": "nvidia-smi",
+                "error": "subprocess failed --api-key=private-api-key /tmp/raw.log",
+                "devices": [{"name": "NVIDIA API_KEY=private-api-key"}],
+                "processes": [
+                    {
+                        "pid": 1234,
+                        "name": "python --api-key=private-api-key",
+                        "memory_used_mib": 512,
+                    }
+                ],
+                "warnings": ["gpu_vram_high", "unexpected-warning"],
+            },
+        },
+    )
+
+    response = TestClient(create_app(supervisor)).get("/api/control/resources")
+
+    assert response.status_code == 200
+    payload = response.json()
+    serialized = json.dumps(payload)
+    assert "/home/operator" not in serialized
+    assert "private-api-key" not in serialized
+    assert "subprocess failed" not in serialized
+    assert payload["ram"]["error"] == "meminfo_unavailable"
+    assert payload["gpu"]["error"] == "resource_probe_unavailable"
+    assert payload["gpu"]["devices"] == [{}]
+    assert payload["gpu"]["processes"] == [{"pid": 1234, "memory_used_mib": 512}]
+    assert payload["gpu"]["warnings"] == ["gpu_vram_high"]
+
+
 def test_control_center_serves_only_safe_evidence_files(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     evidence_file = supervisor.evidence_dir / "lab_discovery_map/unit/map_preview.json"
@@ -1443,6 +2137,53 @@ def test_control_center_serves_only_safe_evidence_files(tmp_path: Path) -> None:
     assert ok.status_code == 200
     assert ok.text == "{}"
     assert rejected.status_code == 409
+
+
+def test_control_center_serves_latest_simulation_snapshot_without_internal_path(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    snapshot_dir = supervisor.repo_root / "var" / "sim_snapshots"
+    snapshot_dir.mkdir(parents=True)
+    older = snapshot_dir / "snapshot-old.ppm"
+    latest = snapshot_dir / "snapshot-latest.ppm"
+    older.write_bytes(b"P6\n1 1\n255\n\x00\x00\x00")
+    latest_payload = b"P6\n2 1\n255\n\xff\x00\x00\x00\xff\x00"
+    latest.write_bytes(latest_payload)
+    os.utime(older, ns=(1, 1))
+    os.utime(latest, ns=(2, 2))
+
+    response = TestClient(create_app(supervisor)).get(
+        "/api/control/simulation-snapshot"
+    )
+
+    assert response.status_code == 200
+    assert response.content == latest_payload
+    assert response.headers["content-type"].startswith("image/x-portable-pixmap")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert str(supervisor.repo_root) not in str(response.headers)
+    assert str(supervisor.repo_root) not in response.text
+
+
+def test_control_center_snapshot_route_ignores_symlinks_and_has_generic_404(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    snapshot_dir = supervisor.repo_root / "var" / "sim_snapshots"
+    snapshot_dir.mkdir(parents=True)
+    outside = tmp_path / "private.ppm"
+    outside.write_bytes(b"P6\n1 1\n255\n\xff\xff\xff")
+    (snapshot_dir / "snapshot.ppm").symlink_to(outside)
+
+    response = TestClient(create_app(supervisor)).get(
+        "/api/control/simulation-snapshot"
+    )
+
+    assert response.status_code == 404
+    assert "fotografia simulada" in response.json()["detail"].lower()
+    assert str(outside) not in response.text
+    assert str(supervisor.repo_root) not in response.text
 
 
 def test_control_center_payload_models_keep_safe_defaults() -> None:
@@ -1467,6 +2208,30 @@ def test_state_exposes_ui_locks(tmp_path: Path) -> None:
     assert starting["ui_locks"]["can_start_real_safe"] is False
 
 
+def test_startup_reconciles_stale_transition_without_live_processes(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    stale = supervisor._default_state()
+    stale.update(
+        {
+            "mode": "SIMULATION",
+            "operation": "starting",
+            "status": "starting",
+            "run_id": "stale-run",
+            "updated_at": "2025-01-01T00:00:00+00:00",
+        }
+    )
+    supervisor.state_file.write_text(json.dumps(stale), encoding="utf-8")
+
+    reconciled = supervisor.reconcile_stale_state()
+
+    assert reconciled["mode"] == "IDLE"
+    assert reconciled["operation"] == "idle"
+    assert reconciled["status"] == "ready"
+    assert "no habia procesos vivos" in str(reconciled["last_error"])
+
+
 def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
     supervisor.gateway_runtime_action_state = lambda: {
@@ -1474,6 +2239,8 @@ def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
         "state": {
             "phase": "completed",
             "action": "go_to_pose",
+            "action_id": "action-123",
+            "command_id": "command-456",
             "can_accept_normal_command": True,
         },
     }
@@ -1482,6 +2249,8 @@ def test_state_exposes_runtime_action_snapshot(tmp_path: Path) -> None:
 
     assert state["runtime_action"]["available"] is True
     assert state["runtime_action"]["state"]["phase"] == "completed"
+    assert state["runtime_action"]["state"]["action_id"] == "action-123"
+    assert state["runtime_action"]["state"]["command_id"] == "command-456"
     assert (
         "/tfg/hri/action_state"
         in state["commands"]["rosbag_presets"]["simulation_core"]
@@ -1588,6 +2357,8 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                 "provider": {
                     "configured_backend": "cloud_gemini",
                     "active_backend": "rules_fallback",
+                    "release_tier": "guarded_operational",
+                    "strict_promotion": False,
                     "supported_backends": ["rules", "cloud_gemini"],
                     "default_backend": "rules",
                     "optional_model_enabled": True,
@@ -1638,6 +2409,16 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
                                 "reason": "rate_limit_guard",
                             }
                         },
+                        "per_utterance_budget": {
+                            "source": "semantic_interpreter_per_utterance",
+                            "max_requests": 2,
+                            "total_timeout_seconds": 8.0,
+                            "requests_used": 2,
+                            "remaining_requests": 0,
+                            "elapsed_seconds": 6.4,
+                            "exhausted": True,
+                            "exhausted_reason": "max_requests",
+                        },
                     },
                     "backend_contract": {"fallback_required": True},
                 },
@@ -1648,6 +2429,8 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     status = supervisor.semantic_interpreter_status()
 
     assert status["active_backend"] == "rules_fallback"
+    assert status["release_tier"] == "guarded_operational"
+    assert status["strict_promotion"] is False
     assert status["local_model"] == {
         "provider": "local_http",
         "configured": True,
@@ -1673,6 +2456,16 @@ def test_semantic_interpreter_status_preserves_cloud_backoff(
     assert status["cloud"]["cooldown_remaining_seconds"] == 7.5
     assert status["cloud"]["backoff_active"] is True
     assert status["cloud"]["backoff_reason"] == "unavailable"
+    assert status["cloud"]["per_utterance_budget"] == {
+        "source": "semantic_interpreter_per_utterance",
+        "max_requests": 2,
+        "total_timeout_seconds": 8.0,
+        "requests_used": 2,
+        "remaining_requests": 0,
+        "elapsed_seconds": 6.4,
+        "exhausted": True,
+        "exhausted_reason": "max_requests",
+    }
     assert (
         status["cloud"]["backoff_models"]["gemini-3.1-flash-lite"]["reason"]
         == "unavailable"
@@ -1689,10 +2482,11 @@ def test_state_exposes_resource_snapshot(tmp_path: Path) -> None:
     assert "ram" in state["resources"]
     assert "gpu" in state["resources"]
     assert state["release_gate"]["schema"] == (
-        "tfg.control_center.hri_offline_release.v1"
+        "tfg.control_center.hri_offline_release.v2"
     )
     assert state["release_gate"]["available"] is False
     assert state["release_gate"]["status"] == "missing"
+    assert state["release_gate"]["eligible"] is False
     assert state["go2_readiness"]["schema"] == (
         "tfg.control_center.go2_static_readiness.v1"
     )
@@ -1702,21 +2496,9 @@ def test_state_exposes_resource_snapshot(tmp_path: Path) -> None:
 
 def test_state_exposes_latest_hri_offline_release_gate(tmp_path: Path) -> None:
     repo = build_repo(tmp_path)
-    release_dir = repo / "var" / "hri_offline_release"
-    release_dir.mkdir(parents=True)
-    (release_dir / "latest.json").write_text(
-        json.dumps(
-            {
-                "status": "PASS",
-                "timestamp": "20260709-145957",
-                "scope": "offline_hri_no_robot_no_ros_gui",
-                "checks": [
-                    {"name": "asr_readiness", "status": "PASS"},
-                    {"name": "semantic_gemini_config", "status": "PASS"},
-                ],
-            }
-        ),
-        encoding="utf-8",
+    _, evidence = write_complete_hri_release(
+        repo,
+        checks=("asr_readiness", "semantic_gemini_config"),
     )
     supervisor = ControlCenterSupervisor(
         repo_root=repo,
@@ -1730,11 +2512,130 @@ def test_state_exposes_latest_hri_offline_release_gate(tmp_path: Path) -> None:
 
     assert release_gate["available"] is True
     assert release_gate["status"] == "PASS"
-    assert release_gate["timestamp"] == "20260709-145957"
+    assert release_gate["timestamp"] == evidence["timestamp"]
+    assert release_gate["complete"] is True
+    assert release_gate["integrity_valid"] is True
+    assert release_gate["fresh"] is True
+    assert release_gate["eligible"] is True
     assert release_gate["check_count"] == 2
     assert release_gate["passed_count"] == 2
     assert release_gate["failed_count"] == 0
     assert release_gate["summary_path"] == "var/hri_offline_release/latest.json"
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_error"),
+    [
+        ("version", "version_not_v2"),
+        ("complete", "execution_incomplete"),
+        ("required_results", "required_results_invalid"),
+        ("integrity", "integrity_invalid"),
+    ],
+)
+def test_hri_release_gate_fails_closed_on_invalid_v2_contract(
+    tmp_path: Path,
+    mutation: str,
+    expected_error: str,
+) -> None:
+    repo = build_repo(tmp_path)
+    path, original = write_complete_hri_release(repo)
+    payload = json.loads(json.dumps(original))
+    if mutation == "version":
+        payload["version"] = "2026.06.hri-offline-release-v1"
+    elif mutation == "complete":
+        payload["complete"] = False
+    elif mutation == "required_results":
+        payload["required_results"] = []
+    else:
+        payload["integrity"]["missing_checks"] = ["asr_readiness"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    release_gate = supervisor.hri_offline_release_snapshot()
+
+    assert release_gate["status"] == "invalid"
+    assert release_gate["eligible"] is False
+    assert expected_error in release_gate["validation_errors"]
+
+
+def test_hri_release_gate_rejects_stale_evidence(tmp_path: Path) -> None:
+    repo = build_repo(tmp_path)
+    path, _ = write_complete_hri_release(repo)
+    stale_time = time.time() - supervisor_module.HRI_OFFLINE_RELEASE_MAX_AGE_S - 1
+    os.utime(path, (stale_time, stale_time))
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    release_gate = supervisor.hri_offline_release_snapshot()
+
+    assert release_gate["status"] == "stale"
+    assert release_gate["fresh"] is False
+    assert release_gate["eligible"] is False
+    assert "evidence_stale" in release_gate["validation_errors"]
+
+
+def test_command_set_approval_snapshot_is_read_only_and_redacted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = build_repo(tmp_path)
+    source_allowlist = (
+        Path(__file__).resolve().parents[1] / "config/go2/action_allowlist.yaml"
+    )
+    allowlist = repo / "config/go2/action_allowlist.yaml"
+    allowlist.parent.mkdir(parents=True)
+    allowlist.write_text(source_allowlist.read_text(encoding="utf-8"), encoding="utf-8")
+    approval_path = repo / "var/private/command-set-approval.json"
+    monkeypatch.setenv("TFG_GO2_COMMAND_SET_APPROVAL_PATH", str(approval_path))
+
+    def validator(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {
+            "approval_id": "lab-session-20260714",
+            "approved_at": "2026-07-14T08:00:00+00:00",
+            "expires_at": "2026-07-14T12:00:00+00:00",
+            "profiles": ["micro_lab"],
+            "command_set": "go2_sport_mode_2026_06",
+            "approved_by": "private-operator",
+            "robot": {"identity": "sha256:private"},
+            "evidence": {"Move": {"path": "var/private/move.log"}},
+        }
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "_go2_command_set_approval_validator",
+        lambda: validator,
+    )
+    supervisor = ControlCenterSupervisor(
+        repo_root=repo,
+        runner=fake_runner,
+        popen_factory=InstantPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    snapshot = supervisor.go2_command_set_snapshot(mode="HARDWARE_MICRO_LAB")
+    rendered = json.dumps(snapshot)
+
+    assert snapshot["verified_on_robot"] is True
+    assert snapshot["approval"]["valid"] is True
+    assert snapshot["approval"]["read_only"] is True
+    assert snapshot["approval"]["activation_effect"] == "none"
+    assert snapshot["approval"]["approval_id"] == "lab-session-20260714"
+    assert "private-operator" not in rendered
+    assert "sha256:private" not in rendered
+    assert "move.log" not in rendered
+    assert str(approval_path) not in rendered
 
 
 def test_state_exposes_latest_go2_static_readiness(tmp_path: Path) -> None:
@@ -1816,13 +2717,49 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     css = (static_root / "control.css").read_text(encoding="utf-8")
     js = (static_root / "control.js").read_text(encoding="utf-8")
 
+    launcher_start = html.index('<section class="simulation-launcher"')
+    launcher_options = html.index(
+        '<details class="advanced-details simulation-options">'
+    )
+    activity_start = html.index('<section class="simulation-activity-band"')
+    hri_console_start = html.index('<section class="panel hri-console"')
+
+    assert launcher_start < launcher_options < activity_start < hri_console_start
+    assert 'class="advanced-details simulation-setup"' not in html
+    assert "Ver diagnostico IA y JSON HRI" in html
+    assert ">Levantar todo</button>" in html
+    assert '<option value="lab_office">Oficina</option>' in html
+    for control_id in (
+        "scenario-select",
+        "start-simulation-button",
+        "transcript-value",
+        "intent-value",
+        "runtime-action-value",
+        "runtime-phase-value",
+    ):
+        assert html.count(f'id="{control_id}"') == 1
+    assert ".simulation-launcher-main" in css
+    assert ".simulation-activity-band" in css
+
     assert 'id="runtime-action-value"' in html
     assert 'id="runtime-phase-value"' in html
+    assert 'id="emergency-button"' in html
+    assert 'id="real-phase-status"' in html
+    assert 'id="real-motion-permission"' in html
+    assert 'id="real-telemetry-status"' in html
+    assert 'id="real-bridge-status"' in html
+    assert 'id="real-command-set-status"' in html
+    assert 'id="real-release-gate-status"' in html
+    assert 'id="real-approval-status"' in html
+    assert 'id="real-ros-action-status"' in html
+    assert 'id="real-blocking-gates"' in html
+    assert 'id="real-emergency-result"' in html
     assert 'id="accept-real-scan-button"' in html
     assert 'id="repeat-real-scan-button"' in html
     assert 'id="asr-backend-value"' in html
     assert 'id="semantic-backend-value"' in html
     assert 'id="semantic-cloud-value"' in html
+    assert 'id="semantic-budget-value"' in html
     assert 'id="semantic-boundary-value"' in html
     assert 'id="semantic-contract-value"' in html
     assert 'id="semantic-canonical-value"' in html
@@ -1840,12 +2777,37 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert 'id="resources-output"' in html
     assert 'id="hri-alternatives-panel"' in html
     assert 'id="hri-alternatives-list"' in html
+    assert 'id="microphone-select"' in html
+    assert 'id="runtime-action-id-value"' in html
+    assert 'id="runtime-command-id-value"' in html
     assert "/api/control/resources" in js
+    assert 'api("/api/control/emergency-stop", { method: "POST" })' in js
+    assert "Robot fisico: SIN CONFIRMACION" in js
+    assert "indica la interfaz Ethernet real del Go2" in js
     assert "/api/runtime/events" in js
+    assert "function gatewayRuntimeAvailable()" in js
+    assert "function disconnectRuntimeEvents()" in js
+    assert "if (!gatewayRuntimeAvailable())" in js
+    assert "runtimeEventSource.close()" in js
+    assert "currentState = state;" in js
+    assert "connectRuntimeEvents();" in js
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
+    assert "Observacion obsoleta: actualiza el inventario antes de mover." in js
+    assert "rescanRequired" in js
+    assert "actualiza el inventario" in js
+    assert (
+        'perceptionSummary.dataset.tone = staleCount || replacementCount ? "warn" : "ok";'
+        in js
+    )
+    assert "Activo: ${formatToken(active)}" in js
+    assert "renderRealOperationalTruth" in js
+    assert "BLOQUEADO: sin confirmacion ROS" in js
+    assert "available: state.runtime_action?.available === true" in js
     assert "semanticCloudValue" in js
+    assert "operativo protegido" in js
+    assert "Modelo auxiliar: grafo y SafetySupervisor conservan la autoridad" in js
     assert "sin GEMINI_API_KEY" in js
     assert "api_key_configured" in js
     assert "backoff_active" in js
@@ -1854,6 +2816,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "cooldown_active" in js
     assert "cooldown_remaining_seconds" in js
     assert "cooldown RPM" in js
+    assert "per_utterance_budget" in js
+    assert "fallback disponible" in js
     assert "Modelos preparados" in js
     assert "timeout_seconds" in js
     assert "renderAsrStatus" in js
@@ -1888,13 +2852,16 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "modelo no local bloqueado" in js
     assert "modelo local OK" in js
     assert "paquete falta" in js
-    assert "dialogue.reason" in js
+    assert "dialogue.spoken_response" in js
+    assert "hriBlockReason.hidden = false" in js
     assert "hriBlockReasonValue.dataset.tone" in js
     assert "keepHriBlockReason" in js
     assert "candidate_status" in js
     assert "risk_level" in js
     assert "confidence" in js
     assert "buildPerceptionObjectModels" in js
+    assert "requires_real_perception_replacement" in js
+    assert "last_seen_age_s" in js
     assert "canUsePerceptionPrompt" in js
     assert "runPerceptionObjectCommand" in js
     assert "queueEntryCanReview" in js
@@ -1912,6 +2879,18 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "semantic-status-panel" in css
     assert "semantic-reparse-panel" in css
     assert "perception-chip-actions" in css
+    assert '.perception-panel strong[data-tone="warn"]' in css
+    assert "#emergency-button" in css
+    assert "position: sticky" in css
+    assert "real-operational-grid" in css
     assert "health.motion_target_ready" in js
+    assert 'addEventListener("pointerdown"' in js
+    assert 'addEventListener("pointerup"' in js
+    assert 'addEventListener("pointercancel"' in js
+    assert 'addEventListener("keydown"' in js
+    assert 'addEventListener("keyup"' in js
+    assert "microphoneStorageKey" in js
+    assert "new AbortController()" in js
+    assert "ttsGeneration" in js
     assert "SpeechSynthesisUtterance" not in js
     assert ".speechSynthesis.speak" not in js

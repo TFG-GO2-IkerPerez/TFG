@@ -55,7 +55,7 @@ def test_control_center_exposes_perception_inventory_panel() -> None:
     for marker in (
         'id="perception-summary"',
         'id="perception-list"',
-        "Reconocimiento 360",
+        "Ver percepcion e inventario del entorno",
     ):
         assert marker in html, marker
     assert 'gatewayJson("/api/environment")' in js
@@ -332,10 +332,9 @@ def test_hri_queue_explains_busy_reoffers_without_auto_execution() -> None:
     assert 'queued_after_busy: "Reoferta"' in control_js
     assert "Cola HRI no disponible" in control_js
     assert (
-        "pulsa Revisar para previsualizar y confirmar; nunca se ejecuta sola"
-        in control_js
+        "pulsa Revisar para volver a enviarla cuando el robot este libre" in control_js
     )
-    assert "Reoferta lista: carga la frase en la consola" in control_js
+    assert "Orden pendiente: carga la frase de nuevo en la consola" in control_js
     assert "Retenida porque ROS estaba ocupado" in control_js
     assert "Revisar reoferta sin ejecutar" in control_js
     assert "Descartar esta reoferta sin ejecutar" in control_js
@@ -366,14 +365,14 @@ def test_text_command_hint_guides_busy_and_priority_input() -> None:
         in control_js
     )
     assert (
-        "Orden normal: puedes previsualizarla, pero ejecutar exige esperar"
+        "Orden lista: la simulacion la ejecutara automaticamente y mostrara su progreso real."
         in control_js
     )
     assert (
         "Pregunta de ayuda/contexto: se consulta el dialogo y no se envia una accion ROS."
         in control_js
     )
-    assert "Gateway HRI parado" in control_js
+    assert "La comunicacion de voz aun no esta lista" in control_js
     assert "renderTextCommandHint();" in control_js
     assert 'textCommand?.addEventListener("input"' in control_js
     assert "setTextCommandValue(command)" in control_js
@@ -404,9 +403,19 @@ def test_simulation_ready_message_is_contextual_for_semantic_map() -> None:
 
     assert "function simulationReadyMessage" in control_js
     assert "lab_semantic" in control_js
-    assert "ruta guiada de objetos" in control_js
-    assert "demo guiada de capacidades" in control_js
-    assert "botella, pelota, caja y boton" in control_js
+    assert "Todo esta preparado" in control_js
+    assert "recorrer las zonas" in control_js
+    assert "la botella, la pelota, la caja y el boton" in control_js
+    assert "lab_office" in control_js
+    assert "Todo esta preparado en la oficina" in control_js
+    assert "function simulationHriReady" in control_js
+    assert "health.asr?.available === true" in control_js
+    assert "health.semantic_interpreter?.offline_usable === true" in control_js
+    assert "state?.semantic_interpreter?.available === true" in control_js
+    assert '["rules", "rules_fallback", "local_model", "cloud_gemini"]' in control_js
+    assert "const readyForHri = simulationHriReady(state);" in control_js
+    assert 'state.run_id || "runtime"' in control_js
+    assert "speak: state.gateway?.body?.tts?.available === true" in control_js
 
 
 def test_control_center_defaults_to_discovery_scenario() -> None:
@@ -430,6 +439,10 @@ def test_control_center_defaults_to_discovery_scenario() -> None:
         in control_js
     )
     assert "function syncScenarioSelectorFromConfig" in control_js
+    assert "function syncScenarioOptions" in control_js
+    assert "state.commands?.scenarios" in control_js
+    assert "[scenarioSelect, configDefaultScenario]" in control_js
+    assert "select.replaceChildren(fragment)" in control_js
     assert "scenarioSelectTouched = true;" in control_js
 
 
@@ -475,8 +488,12 @@ def test_runtime_suggested_next_actions_are_resolved_safely() -> None:
         in control_js
     )
     assert ".map((item) => formatNextActionForSpeech(item))" in control_js
-    assert "suggestion.phrase" in control_js
-    assert "`opcion ${suggestion.label}`" in control_js
+    assert "suggestion.spoken" in control_js
+    assert (
+        'return suggestion?.clickable ? String(suggestion.spoken || "").trim() : "";'
+        in control_js
+    )
+    assert "`opcion ${suggestion.label}`" not in control_js
     assert "HRI_SUGGESTION_PHRASES" not in control_js
 
 

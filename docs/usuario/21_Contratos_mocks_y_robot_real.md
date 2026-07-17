@@ -2,6 +2,14 @@
 
 Estado: contratos vigentes revisados el **2026-06-14**.
 
+> **Actualizacion de vigencia (2026-07-17).** Las propuestas de D1 real,
+> `HARDWARE_ARM_LAB` y publicacion de brazo que se conservan como historial en
+> este documento estan superadas. D1 es solo simulacion en Gazebo: no se
+> conecta ni publica hacia hardware Go2. La camara orbital externa es primaria
+> cuando existe; la camara Go2 es auxiliar de diagnostico. Un 360 solo es
+> fallback acotado y justificado por cobertura LiDAR o percepcion.
+> `SafetySupervisor` y `action_state` son la verdad de ejecucion y resultado.
+
 ## Objetivo
 
 Este documento separa las capas del proyecto para no confundir la demo de simulacion con el Go2 real. La logica de alto nivel es comun, pero cada modo tiene un runtime distinto:
@@ -17,7 +25,7 @@ Voz / texto
        HARDWARE_SAFE_LAB: UnitreeRealRuntime en lectura/auditoria
        HARDWARE_MICRO_LAB: micro-movimientos con flag explicito
        HARDWARE_MAPPED_LAB: navegacion real con mapa y flag explicito
-       HARDWARE_ARM_LAB: brazo real con flag explicito
+       HARDWARE_ARM_LAB: entrada historica retirada para D1
        HARDWARE_FULL_LAB: perfil final supervisado
 ```
 
@@ -31,8 +39,8 @@ La regla actual es simple: **el perfil por defecto no envia movimiento al robot 
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa | bloqueado | lectura real si hay topicos | bloqueado | operativo por defecto |
 | `HARDWARE_MICRO_LAB` | Go2 real en zona marcada de unos 3 x 3 m, con primera subzona central | habilitable con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_GO2_REAL_MOTION_ENABLE=1` | lectura + ArUco primero | bloqueado salvo perfil de brazo | implementado y auditado |
 | `HARDWARE_MAPPED_LAB` | Go2 real con mapa | habilitable con `TFG_TARGET_MODE=HARDWARE_MAPPED_LAB` o `TFG_GO2_REAL_NAV_ENABLE=1` | ArUco/camara real | bloqueado salvo perfil de brazo | implementado como contrato |
-| `HARDWARE_ARM_LAB` | Go2 + D1 real | base segun perfil | vision real si existe | habilitable con `TFG_TARGET_MODE=HARDWARE_ARM_LAB` o `TFG_GO2_REAL_ARM_ENABLE=1` | implementado como contrato |
-| `HARDWARE_FULL_LAB` | sesion final supervisada | habilitable con `TFG_TARGET_MODE=HARDWARE_FULL_LAB` o `TFG_GO2_REAL_FULL_ENABLE=1` | real | real | requiere supervision |
+| `HARDWARE_ARM_LAB` | entrada historica D1 | no habilita D1 | camara orbital primaria si existe | D1 bloqueado | superado; D1 solo Gazebo |
+| `HARDWARE_FULL_LAB` | sesion final supervisada | habilitable segun gates | camara orbital primaria si existe | D1 bloqueado | no habilita D1 |
 
 La separacion se expone en:
 
@@ -49,14 +57,14 @@ El endpoint `GET /api/runtime-contract` es la fuente rapida para revisar que el 
 | Campo | Significado |
 |---|---|
 | `target_mode` | `SIMULATION` o `HARDWARE`, tomado de `TFG_TARGET_MODE` |
-| `deployment_profile` | perfil operativo: simulacion, laboratorio seguro, micro-lab, mapa real, brazo real o full-lab |
+| `deployment_profile` | perfil operativo: simulacion, laboratorio seguro, micro-lab, mapa real, D1 solo simulado o full-lab |
 | `runtime_strategy` | runtime inyectado por el `TaskManager` |
 | `safety_boundary` | limites que no puede saltarse el parser ni un LLM externo |
 | `interfaces.simulation` | contratos ROS usados por Gazebo/Nav2/mocks |
 | `interfaces.hardware_safe_lab` | acciones permitidas sin movimiento y topicos candidatos observados |
 | `interfaces.hardware_micro_lab` | limites de micro-movimiento habilitables con flag explicito |
 | `interfaces.hardware_mapped_lab` | navegacion real habilitable con mapa, TF y flag explicito |
-| `interfaces.hardware_arm_lab` | brazo real habilitable con contrato D1 y flag explicito |
+| `interfaces.hardware_arm_lab` | entrada historica; D1 permanece solo en simulacion |
 
 Validacion sin robot:
 
@@ -69,10 +77,10 @@ Ese smoke comprueba cuatro cosas:
 1. `SIMULATION` permite micro-movimiento simulado.
 2. `HARDWARE_SAFE_LAB` permite estado/snapshot/parada logica y bloquea movimiento.
 3. `HARDWARE_MICRO_LAB` solo acepta micro-movimientos si `TFG_GO2_REAL_MOTION_ENABLE=1`; por defecto queda bloqueado.
-4. `HARDWARE_FULL_LAB` tambien puede activarse directamente con `TFG_TARGET_MODE=HARDWARE_FULL_LAB`; arma navegacion y brazo en modo auditado sin enviar hardware si el transporte sigue en `audit_log`.
+4. `HARDWARE_FULL_LAB` tambien puede activarse directamente con `TFG_TARGET_MODE=HARDWARE_FULL_LAB`; arma la ruta de navegacion en modo auditado sin enviar hardware si el transporte sigue en `audit_log`. Nunca arma el brazo D1.
 5. En `HARDWARE_FULL_LAB`, el movimiento base real sigue requiriendo confirmacion humana aunque la orden sea corta y este dentro de los limites de simulacion. El perfil completo no elimina la supervision: solo habilita la ruta final para sesiones controladas.
 
-Los perfiles directos (`TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB`, `HARDWARE_ARM_LAB`, `HARDWARE_FULL_LAB`) son atajos para sesiones avanzadas. Siguen pasando por confirmacion humana, `SafetySupervisor`, `TaskManager` y `UnitreeRealRuntime`.
+Los perfiles directos (`TFG_TARGET_MODE=HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` y `HARDWARE_FULL_LAB`) son atajos para sesiones avanzadas de la base. Siguen pasando por confirmacion humana, `SafetySupervisor`, `TaskManager` y `UnitreeRealRuntime`. `HARDWARE_ARM_LAB` no es un perfil activable: conserva solo un alias historico cerrado para D1.
 
 ## Contrato de voz
 
@@ -88,14 +96,14 @@ El gateway acepta una orden humana y devuelve una intencion estructurada antes d
 
 El servicio ROS `SubmitHighLevelCommand` ahora transporta `confirmation_count`
 ademas de `auto_confirm`. `auto_confirm=true` equivale a una confirmacion
-normal; las acciones de brazo real requieren `confirmation_count=2` y devuelven
+normal; las acciones de brazo simuladas requieren `confirmation_count=2` y devuelven
 `required_confirmations=2` si el cliente intenta ejecutarlas con una sola.
 
 `/api/action-contract` expone para cada accion una matriz completa de perfiles:
 `simulation`, `lab_safe`, `lab_micro`, `lab_mapped`, `lab_arm` y
 `lab_full`. Esto permite diferenciar una accion ya operativa en Gazebo, una
 accion permitida solo en lectura, una accion habilitable como micro-movimiento,
-una accion dependiente de mapa real, una accion dependiente del D1/MoveIt y una
+una accion dependiente de mapa real, una accion de D1 solo simulada y una
 accion del perfil final supervisado.
 
 En `HARDWARE_SAFE_LAB`, comandos como `avanza 20 centimetros` no deben salir como `unknown`: se reconocen, se muestran como micro-movimiento y se bloquean si no esta activo `TFG_GO2_REAL_MOTION_ENABLE=1`.
@@ -150,8 +158,8 @@ Los mocks usan tipos ROS estandar para que luego se puedan sustituir:
 
 | Mock | Topic/tipo | Futuro real |
 |---|---|---|
-| Camara frontal mock | `sensor_msgs/msg/Image` | camara Go2 o bridge a `/go2/front_camera/image_raw` |
-| Camara externa mock | `sensor_msgs/msg/Image` | RealSense/external camera si publica ROS |
+| Camara externa mock | `sensor_msgs/msg/Image` | camara externa fija D455 primaria si publica ROS |
+| Camara frontal mock | `sensor_msgs/msg/Image` | camara Go2/relay solo para diagnostico |
 | ArUco mock | marcador semantico + estado HRI | OpenCV ArUco con imagen real y TF |
 | Estado semantico | `/api/environment` | actualizacion desde analizador visual real |
 
@@ -168,9 +176,10 @@ de laboratorio es:
 
 | Operacion | Estado | Condicion |
 |---|---|---|
-| Ver camara frontal | permitido | bridge/RViz funcionando |
+| Ver camara externa primaria | permitido | D455, `CameraInfo` y calibracion privada valida/fresca/hasheada |
+| Ver camara frontal Go2 | permitido | bridge/RViz diagnostico; no alimenta YOLO26 primario |
 | Guardar snapshot | permitido | topic o SDK de video accesible |
-| Ver lidar/cloud/estado | permitido | topicos exportados por DDS/ROS |
+| Ver lidar/cloud/estado | permitido | autoridad local de obstaculos/seguridad; sin asociacion con bbox externa |
 | Grabar rosbag | permitido | solo topicos existentes |
 | Detectar ArUco | preparado | imagen `sensor_msgs/Image`, calibracion y `camera_info` suficientes |
 | Ir hacia marcador | bloqueado | falta pose visual validada, geofence y movimiento real |
@@ -196,7 +205,7 @@ El brazo D1 se representa como mock visible en RViz:
 | `gripper_open`, `gripper_close` | estado mock | contrato de pinza |
 | `pick_marker_object` | Nav2 + estado mock de agarre | flujo compuesto de navegacion/manipulacion |
 
-### Robot real
+### Robot real (historial superado para D1)
 
 El Go2 expuso canales relacionados con brazo:
 
@@ -207,7 +216,10 @@ El Go2 expuso canales relacionados con brazo:
 /api/programming_actuator/response
 ```
 
-Estos canales son candidatos. La via profesional para el D1 debe ser:
+Estos canales son candidatos observados, no una ruta de integracion. La
+decision vigente sustituye la via anterior: D1 no se conecta ni publica hacia
+Go2 y se demuestra solo en Gazebo. Los pasos siguientes se conservan como
+historial superado:
 
 1. recibir del otro TFG el contrato real del brazo;
 2. validar si se usa MoveIt, ROS2 Control, `/arm_Command` o API propia;
@@ -266,7 +278,7 @@ supervisado, informe con todos los gates en `PASS` y topic bridge fijo.
 cd ~/TFG/TFG
 ./scripts/update_host_repos.sh
 ./scripts/prepare_go2_lab_safe_assets.sh --open
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
+./scripts/go2_lab_static_readiness.sh --interface "$TFG_GO2_INTERFACE"
 ```
 
 El nuevo script genera logs en:
@@ -280,7 +292,7 @@ No publica movimiento. Comprueba red, CycloneDDS, topics, nodos, TF/camara/estad
 ### 2. Voz segura
 
 ```bash
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface "$TFG_GO2_INTERFACE"
 ```
 
 Frases para demostrar:
@@ -310,18 +322,22 @@ ros2 topic list | tee var/go2_lab_safe/topics-confirmed.txt
 ros2 node list | tee var/go2_lab_safe/nodes-confirmed.txt
 ```
 
-Graba solo topicos que existan:
+Graba solo topicos que existan. La captura normal usa la D455 orbital primaria:
 
 ```bash
-./scripts/rosbag_record.sh --label go2-readonly /tf /tf_static /sportmodestate /lf/sportmodestate /lowstate /lf/lowstate /utlidar/robot_odom /frontvideostream /go2/front_camera/image_raw
+./scripts/rosbag_record.sh --label go2-readonly /tf /tf_static /sportmodestate /lf/sportmodestate /lowstate /lf/lowstate /utlidar/robot_odom /tfg/orbital/color/image_raw /tfg/orbital/aligned_depth_to_color/image_raw /tfg/orbital/color/camera_info /tfg/perception/detections /tfg/perception/health
 ```
+
+`/frontvideostream` y `/go2/front_camera/image_raw` se anaden solo en una sesion
+de diagnostico onboard justificada. No se mezclan sus bbox con el depth orbital
+ni con el LaserScan del Go2.
 
 ## Como explicarlo a revision tecnica
 
 Frase corta:
 
 ```text
-La demo de simulacion ya ejecuta movimiento real en Gazebo/Nav2. Para el Go2 fisico he separado perfiles: lectura segura por defecto, micro-movimientos con flag explicito, navegacion real con mapa y brazo real con contrato D1. Asi no mezclo rutas grandes de Gazebo con pruebas fisicas peligrosas, pero el software ya esta preparado para la fase final.
+**Historial superado.** La demo de simulacion ejecuta movimiento en Gazebo/Nav2. El Go2 fisico conserva lectura segura por defecto y rutas de base gated; D1 se demuestra solo en Gazebo y no dispone de ruta de hardware.
 ```
 
 Puntos tecnicos:
@@ -329,7 +345,7 @@ Puntos tecnicos:
 - La logica HRI es la misma, cambia el runtime por `TFG_TARGET_MODE`.
 - Los mocks usan mensajes ROS estandar para sustitucion gradual.
 - El Go2 tiene APIs de alto nivel observables, pero publicar en ellas requiere contrato validado.
-- El brazo D1 no se mueve hasta que exista interfaz real entregada y probada.
+- El brazo D1 no se mueve en Go2; su mock se demuestra solo en Gazebo.
 - Vision avanzada queda fuera hasta disponer de detector; por ahora se usa camara, snapshot, lidar, rosbag y ArUco simple.
 - Los micro-movimientos estan implementados como contrato auditado y se activan solo con flag presencial.
 

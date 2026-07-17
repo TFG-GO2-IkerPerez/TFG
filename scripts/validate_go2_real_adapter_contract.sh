@@ -37,7 +37,7 @@ runtime_source = (
 ).read_text(encoding="utf-8")
 
 expect(contract["status"] == "IMPLEMENTED_GATED_ADAPTER", "estado real no es adaptador gated implementado")
-expect(contract["version"] == "2026.06.go2-real-adapter-contract-v4", "version contrato Go2 inesperada")
+expect(contract["version"] == "2026.07.go2-real-adapter-contract-v7", "version contrato Go2 inesperada")
 expect(contract["default_policy"]["publish_control"] is False, "control real habilitado por defecto")
 expect(contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False, "safe lab publica control")
 micro = contract["profiles"]["HARDWARE_MICRO_LAB"]
@@ -61,10 +61,13 @@ expect(gates, "faltan gates de activacion")
 expect(all(item["required"] for item in gates), "hay gate fisico no obligatorio")
 expect(not any(item["validated"] for item in gates), "un gate fisico aparece validado sin evidencia real")
 readonly_topics = contract["observed_read_only_topics"]
+readonly_types = contract["observed_read_only_topic_types"]
 control_candidates = contract["control_candidates_for_bridge"]
 expect(readonly_topics, "faltan topics de observabilidad")
 expect(control_candidates, "faltan candidatos de control pendientes")
 expect(len(readonly_topics) == len(set(readonly_topics)), "hay topics de observabilidad duplicados")
+expect(set(readonly_types) == set(readonly_topics), "tipos read-only no cubren exactamente la lista de topics")
+expect(all("/msg/" in value for value in readonly_types.values()), "hay tipo read-only invalido")
 expect(len(control_candidates) == len(set(control_candidates)), "hay candidatos de control duplicados")
 expect(all(item.startswith("/") for item in readonly_topics), "hay topic de observabilidad invalido")
 expect(all(item.startswith("/") for item in control_candidates), "hay candidato de control invalido")

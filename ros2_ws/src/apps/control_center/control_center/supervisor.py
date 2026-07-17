@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import platform
@@ -17,7 +18,9 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
+import sys
 from typing import Any, Callable
 
 from .action_catalog import build_action_context
@@ -30,14 +33,26 @@ SIMULATION_SCENARIOS = {
     "lab_obstacles": "Obstaculos",
     "lab_interaction": "Interaccion",
     "lab_discovery": "Descubrimiento",
+    "lab_office": "Oficina",
     "lab_stress": "Stress",
 }
 DEFAULT_PRODUCT_SCENARIO = "lab_discovery"
+HRI_OFFLINE_RELEASE_SCHEMA = "tfg.hri-offline-release.v2"
+HRI_OFFLINE_RELEASE_VERSION = "2026.07.hri-offline-release-v2"
+HRI_OFFLINE_RELEASE_MAX_AGE_S = 24 * 60 * 60
+HRI_OFFLINE_RELEASE_FUTURE_SKEW_S = 5 * 60
+GO2_APPROVAL_PROFILE_BY_MODE = {
+    "HARDWARE_MICRO_LAB": "micro_lab",
+    "HARDWARE_MAPPED_LAB": "mapped_lab",
+    "HARDWARE_FULL_LAB": "full_lab",
+}
 
 VOICE_BACKENDS = {"mock", "whisper", "openai"}
 RMW_IMPLEMENTATIONS = {"rmw_cyclonedds_cpp"}
 ROS_LOCALHOST_VALUES = {"0", "1", ""}
 TRANSITION_OPERATIONS = {"starting", "stopping"}
+PROCESS_TERM_TIMEOUT_S = 2.0
+PROCESS_KILL_TIMEOUT_S = 1.0
 SIMULATION_RESIDUAL_PATTERN = (
     "gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|"
     "ros2 launch nav2_bringup|robot_state_publisher.*turtlebot3|"
@@ -129,7 +144,10 @@ GATEWAY_READ_ENDPOINTS = {
     "/api/asr/status",
     "/api/lab-voice-cheatsheet",
     "/api/perception/inventory",
+    "/api/runtime/go2-bridge",
+    "/api/runtime/motion-safety",
 }
+GATEWAY_EMERGENCY_STOP_ENDPOINT = "/api/emergency-stop"
 BUSY_ACTION_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
 TERMINAL_ACTION_PHASES = {
     "completed",
@@ -438,6 +456,34 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+@lru_cache(maxsize=1)
+def _go2_command_set_approval_validator() -> Callable[..., dict[str, object]]:
+    """Load the shared bridge verifier without making it a runtime dependency."""
+
+    authority_path = (
+        Path(__file__).resolve().parents[3]
+        / "bridges"
+        / "go2_bridge"
+        / "go2_bridge"
+        / "authority.py"
+    )
+    module_name = "_tfg_control_center_go2_authority"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        return existing.validate_command_set_approval
+    spec = importlib.util.spec_from_file_location(module_name, authority_path)
+    if spec is None or spec.loader is None:
+        raise ImportError("Go2 approval verifier is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module.validate_command_set_approval
+
+
 def find_repo_root(start: Path | None = None) -> Path:
     if os.environ.get("TFG_REPO_ROOT"):
         return Path(os.environ["TFG_REPO_ROOT"]).expanduser().resolve()
@@ -543,6 +589,7 @@ class ControlCenterSupervisor:
             "updated_at": utc_now(),
             "gateway_url": "http://127.0.0.1:8000/demo",
             "real_mode_armed": False,
+            "real_mode_configured": False,
             "real_mode_policy": REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
         }
 
@@ -554,7 +601,7 @@ class ControlCenterSupervisor:
             "target_mode": "SIMULATION",
             "default_scenario": DEFAULT_PRODUCT_SCENARIO,
             "default_backend": "whisper",
-            "go2_interface": "enp2s0",
+            "go2_interface": os.environ.get("TFG_GO2_INTERFACE", "").strip(),
         }
 
     def _read_runtime_config(self) -> dict[str, Any]:
@@ -562,6 +609,14 @@ class ControlCenterSupervisor:
             raw = json.loads(self.config_file.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             raw = {}
+        prepared_interface = os.environ.get("TFG_GO2_INTERFACE", "").strip()
+        stored_interface = str(raw.get("go2_interface", "")).strip()
+        if stored_interface == "enp2s0":
+            # Remove the historical guessed interface. A prepared host value is
+            # explicit; otherwise the operator must select the real device.
+            raw["go2_interface"] = prepared_interface
+        elif not stored_interface and prepared_interface:
+            raw["go2_interface"] = prepared_interface
         config = {
             **self._default_runtime_config(),
             **{k: v for k, v in raw.items() if v is not None},
@@ -595,11 +650,9 @@ class ControlCenterSupervisor:
         backend = str(config.get("default_backend", "whisper")).strip()
         if backend not in VOICE_BACKENDS:
             raise ValueError(f"Backend por defecto no soportado: {backend}")
-        interface = str(config.get("go2_interface", "enp2s0")).strip()
-        if (
-            not interface
-            or any(char.isspace() for char in interface)
-            or "/" in interface
+        interface = str(config.get("go2_interface", "")).strip()
+        if interface and (
+            any(char.isspace() for char in interface) or "/" in interface
         ):
             raise ValueError("Interfaz Go2 no valida.")
         return {
@@ -638,6 +691,21 @@ class ControlCenterSupervisor:
             env.pop("ROS_LOCALHOST_ONLY", None)
             env.pop("TFG_SIM_ROS_LOCALHOST_ONLY", None)
         env["TFG_TARGET_MODE"] = target_mode or config["target_mode"]
+        return env
+
+    def _shutdown_env(self) -> dict[str, str]:
+        """Keep shutdown routing/runtime variables without forwarding secrets."""
+
+        env = self._runtime_env()
+        for key in list(env):
+            if SENSITIVE_KEY_RE.search(key) or key.lower() in {
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+            }:
+                env.pop(key, None)
+        env["NO_PROXY"] = "127.0.0.1,localhost,::1"
+        env["no_proxy"] = env["NO_PROXY"]
         return env
 
     def emit(
@@ -700,8 +768,6 @@ class ControlCenterSupervisor:
                     )
                     return stale
             return state
-        if operation in {"starting", "stopping"}:
-            return state
         if age_seconds < 30:
             return state
         snapshot = self.process_snapshot()
@@ -758,10 +824,9 @@ class ControlCenterSupervisor:
                 json.dumps({"pid": os.getpid(), "time": utc_now()}, indent=2),
                 encoding="utf-8",
             )
-        try:
-            yield
-        finally:
-            with self._thread_lock:
+            try:
+                yield
+            finally:
                 self.lock_file.unlink(missing_ok=True)
 
     def build_simulation_command(
@@ -783,6 +848,10 @@ class ControlCenterSupervisor:
             "--scenario",
             scenario,
             "--no-browser",
+            # "Levantar todo" owns the TFG simulation runtime. Stop only
+            # containers carrying this repository's Compose project label so a
+            # stale gateway cannot block a required image rebuild.
+            "--stop-compose-project",
         ]
         if not visualizers:
             command.append("--headless")
@@ -796,9 +865,21 @@ class ControlCenterSupervisor:
         interface: str,
         visualizers: bool,
         run_preflight: bool = True,
+        confirm_readonly: bool = False,
     ) -> list[str]:
         if backend not in VOICE_BACKENDS:
             raise ValueError(f"Backend de voz no soportado: {backend}")
+        interface = str(interface).strip()
+        if not interface:
+            raise ValueError(
+                "La interfaz Go2 es obligatoria para iniciar el modo real seguro."
+            )
+        if any(char.isspace() for char in interface) or "/" in interface:
+            raise ValueError("Interfaz Go2 no valida.")
+        if not confirm_readonly:
+            raise ValueError(
+                "Confirma expresamente que este arranque es solo lectura y no autoriza movimiento."
+            )
         command = [
             "bash",
             "scripts/run_go2_lab_safe_voice.sh",
@@ -806,6 +887,7 @@ class ControlCenterSupervisor:
             backend,
             "--interface",
             interface,
+            "--confirm-readonly",
             "--no-browser",
         ]
         if not visualizers:
@@ -861,6 +943,7 @@ class ControlCenterSupervisor:
                 last_error=None,
                 started_at=utc_now(),
                 real_mode_armed=False,
+                real_mode_configured=False,
                 real_mode_policy=None,
             )
             self.emit(
@@ -874,13 +957,18 @@ class ControlCenterSupervisor:
     def start_real_safe(
         self,
         backend: str = "whisper",
-        interface: str = "enp2s0",
+        interface: str = "",
         visualizers: bool = True,
         run_preflight: bool = True,
         force_stop_existing: bool = True,
+        confirm_readonly: bool = False,
     ) -> dict[str, Any]:
         command = self.build_real_safe_command(
-            backend, interface, visualizers, run_preflight
+            backend,
+            interface,
+            visualizers,
+            run_preflight,
+            confirm_readonly,
         )
         with self.operation_lock():
             self.reconcile_stale_state()
@@ -914,6 +1002,7 @@ class ControlCenterSupervisor:
                 last_error=None,
                 started_at=utc_now(),
                 real_mode_armed=False,
+                real_mode_configured=True,
                 real_mode_policy=REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
             )
             self.emit(
@@ -960,7 +1049,20 @@ class ControlCenterSupervisor:
                 raise RuntimeError("Este modo requiere mapa real validado.")
             if policy["requires_full_enable"] and not allow_full:
                 raise RuntimeError("HARDWARE_FULL_LAB requiere habilitacion explicita.")
-            armed = mode != "HARDWARE_SAFE_LAB"
+            if policy["movement"] != "blocked":
+                release_gate = self.hri_offline_release_snapshot()
+                if release_gate.get("eligible") is not True:
+                    raise RuntimeError(
+                        "Movimiento real bloqueado: falta release evidence HRI v2 "
+                        "completa, integra y fresca."
+                    )
+                command_set = self.go2_command_set_snapshot(mode=mode)
+                approval = command_set.get("approval")
+                if not isinstance(approval, dict) or approval.get("valid") is not True:
+                    raise RuntimeError(
+                        "Movimiento real bloqueado: falta una aprobacion privada, "
+                        "vigente y valida del command-set para esta fase."
+                    )
             new_state = self._set_state(
                 mode=mode,
                 operation=(
@@ -968,15 +1070,21 @@ class ControlCenterSupervisor:
                     if current_mode == "IDLE"
                     else state.get("operation", "running")
                 ),
-                status="ready" if mode == "HARDWARE_SAFE_LAB" else "armed",
-                real_mode_armed=armed,
+                status="ready" if mode == "HARDWARE_SAFE_LAB" else "configured",
+                real_mode_armed=False,
+                real_mode_configured=True,
                 real_mode_policy=policy,
                 last_error=None,
             )
             self.emit(
-                "warn" if armed else "info",
+                "warn" if policy["movement"] != "blocked" else "info",
                 f"Modo real configurado: {policy['label']}.",
-                {"mode": mode, "movement": policy["movement"], "armed": armed},
+                {
+                    "mode": mode,
+                    "movement": policy["movement"],
+                    "configured": True,
+                    "armed": False,
+                },
             )
             return new_state
 
@@ -1037,41 +1145,119 @@ class ControlCenterSupervisor:
         self, run_id: str, run_dir: Path, command: list[str], mode: str
     ) -> None:
         log_file = run_dir / "start.log"
+        wrapper_pid_file = run_dir / "wrapper_pid.txt"
         self.emit(
             "info", "Ejecutando arranque.", {"run_id": run_id, "command": command}
         )
-        with log_file.open("w", encoding="utf-8") as handle:
-            proc = self._popen_factory(
-                command,
-                cwd=self.repo_root,
-                env=self._runtime_env(mode),
-                stdout=handle,
-                stderr=subprocess.STDOUT,
-                text=True,
-                start_new_session=True,
-            )
-            (run_dir / "wrapper_pid.txt").write_text(str(proc.pid), encoding="utf-8")
-            return_code = self._wait_start_process_with_milestones(
-                run_id, log_file, proc
-            )
-        if return_code == 0:
-            self._set_state(operation="running", status="ready", last_error=None)
+        return_code = 1
+        launch_error: str | None = None
+        try:
+            with log_file.open("w", encoding="utf-8") as handle:
+                with self._thread_lock:
+                    current = self._read_state()
+                    if (
+                        current.get("run_id") != run_id
+                        or current.get("operation") != "starting"
+                    ):
+                        self.emit(
+                            "warn",
+                            "Arranque cancelado antes de crear su proceso wrapper.",
+                            {"run_id": run_id},
+                        )
+                        return
+                    proc = self._popen_factory(
+                        command,
+                        cwd=self.repo_root,
+                        env=self._runtime_env(mode),
+                        stdout=handle,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        start_new_session=True,
+                    )
+                    wrapper_pid_file.write_text(str(proc.pid), encoding="utf-8")
+                return_code = self._wait_start_process_with_milestones(
+                    run_id, log_file, proc
+                )
+        except Exception as exc:
+            launch_error = f"No se pudo ejecutar el arranque: {exc}"
+        finally:
+            wrapper_pid_file.unlink(missing_ok=True)
+
+        with self.operation_lock():
+            current = self._read_state()
+            if (
+                current.get("run_id") != run_id
+                or current.get("operation") != "starting"
+            ):
+                self.emit(
+                    "warn",
+                    "Resultado de arranque descartado porque el runtime cambio o fue cancelado.",
+                    {"run_id": run_id, "return_code": return_code},
+                )
+                return
+            if return_code == 0 and launch_error is None:
+                self._set_state(operation="running", status="ready", last_error=None)
+                self.emit(
+                    "pass",
+                    "Runtime listo.",
+                    {"run_id": run_id, "mode": mode, "log": str(log_file)},
+                )
+                return
+            error = launch_error or f"Arranque fallo con codigo {return_code}"
+            self._set_state(operation="error", status="error", last_error=error)
             self.emit(
-                "pass",
-                "Runtime listo.",
-                {"run_id": run_id, "mode": mode, "log": str(log_file)},
+                "error",
+                "El arranque fallo.",
+                {
+                    "run_id": run_id,
+                    "return_code": return_code,
+                    "error": launch_error,
+                    "log": str(log_file),
+                },
             )
-            return
-        self._set_state(
-            operation="error",
-            status="error",
-            last_error=f"Arranque fallo con codigo {return_code}",
-        )
+
+    def _terminate_start_wrapper(self, state: dict[str, Any], reason: str) -> list[str]:
+        if state.get("operation") != "starting":
+            return []
+        run_id = str(state.get("run_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id):
+            return ["wrapper de arranque sin run_id valido"]
+        pid_file = self.runs_dir / run_id / "wrapper_pid.txt"
+        try:
+            pid = int(pid_file.read_text(encoding="utf-8").strip())
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError):
+            return [f"wrapper PID no legible: {pid_file}"]
+        if pid <= 1 or pid == os.getpid():
+            return [f"wrapper PID inseguro: {pid}"]
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pid_file.unlink(missing_ok=True)
+            return []
+        except OSError as exc:
+            return [f"no se pudo terminar wrapper PID {pid}: {exc}"]
+
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and pid_is_alive(pid):
+            time.sleep(0.05)
+        if pid_is_alive(pid):
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError as exc:
+                return [f"no se pudo forzar wrapper PID {pid}: {exc}"]
+        if pid_is_alive(pid):
+            return [f"wrapper PID {pid} sigue vivo tras cancelar"]
+        pid_file.unlink(missing_ok=True)
         self.emit(
-            "error",
-            "El arranque fallo.",
-            {"run_id": run_id, "return_code": return_code, "log": str(log_file)},
+            "pass",
+            "Wrapper de arranque cancelado antes del teardown.",
+            {"run_id": run_id, "pid": pid, "reason": reason},
         )
+        return []
 
     def stop_runtime(self) -> dict[str, Any]:
         with self.operation_lock():
@@ -1080,7 +1266,11 @@ class ControlCenterSupervisor:
             self._set_state(operation="stopping", status="stopping")
             self.emit("warn", "Parando runtime activo.", {"mode": mode})
             errors = self._teardown_active_runtime(state, "manual_stop")
-            self.close_tools()
+            tools_result = self.close_tools()
+            errors.extend(
+                str(item.get("error") or f"PID {item.get('pid')} sigue vivo")
+                for item in tools_result.get("failed", [])
+            )
             if errors:
                 state = self._set_state(
                     operation="error", status="error", last_error="; ".join(errors)
@@ -1093,14 +1283,93 @@ class ControlCenterSupervisor:
 
     def emergency_stop(self) -> dict[str, Any]:
         self.emit("error", "PARADA EXTREMA solicitada desde Centro de Control.")
-        errors = self._run_fixed_command(
-            ["bash", "scripts/emergency_stop_sim.sh"], "emergency_stop", 30
+        previous_state = self._read_state()
+        mode = str(previous_state.get("mode") or "IDLE")
+        gateway_stop: dict[str, Any] | None = None
+        physical_stop_confirmed = False
+        ros_stop_requested = False
+        physical_errors: list[str] = []
+        if mode.startswith("HARDWARE"):
+            gateway_stop = self._post_gateway_emergency_stop()
+            stop_data = (
+                gateway_stop.get("data") if isinstance(gateway_stop, dict) else {}
+            )
+            stop_data = stop_data if isinstance(stop_data, dict) else {}
+            stop_status = stop_data.get("emergency_stop")
+            stop_status = stop_status if isinstance(stop_status, dict) else {}
+            bridge_command_id = str(stop_status.get("bridge_command_id") or "")
+            correlated_command = bool(
+                re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", bridge_command_id)
+            )
+            ros_stop_requested = bool(
+                stop_status.get("sdk_stop_dispatched") is True
+                and stop_status.get("sdk_stop_state") == "priority_stop_dispatched"
+                and correlated_command
+            )
+            if not ros_stop_requested:
+                if gateway_stop.get("available"):
+                    physical_errors.append(
+                        "El bridge SDK2 no confirmo priority_stop_dispatched para "
+                        "un command_id correlacionado; usa la parada fisica."
+                    )
+                else:
+                    physical_errors.append(
+                        "La parada ROS del gateway no pudo confirmarse: "
+                        + str(gateway_stop.get("error") or "error desconocido")
+                    )
+
+        teardown_state = previous_state
+        if mode == "IDLE":
+            # State can be stale after a crashed launcher. Both stop scripts are
+            # ownership-checked and must still sweep residual local runtime.
+            teardown_state = {**previous_state, "mode": "UNKNOWN"}
+        local_errors = self._teardown_active_runtime(
+            teardown_state,
+            "emergency_stop",
+            preserve_errors=True,
+            sanitized_environment=True,
         )
-        self.close_tools()
-        state = self._set_state(operation="emergency_stop", status="blocked")
+        tools_result = self.close_tools()
+        local_errors.extend(
+            str(item.get("error") or f"PID {item.get('pid')} sigue vivo")
+            for item in tools_result.get("failed", [])
+        )
+        local_shutdown_completed = not local_errors
+        errors = [*physical_errors, *local_errors]
+        state = self._set_state(
+            mode=mode,
+            operation="emergency_stop",
+            status="blocked",
+            last_error="; ".join(errors) if errors else None,
+        )
         if errors:
-            self.emit("warn", "Parada extrema parcial.", {"errors": errors})
-        return {"state": state, "errors": errors}
+            self.emit(
+                "warn",
+                "Parada extrema parcial.",
+                {
+                    "errors": errors,
+                    "local_shutdown_completed": local_shutdown_completed,
+                    "ros_stop_requested": ros_stop_requested,
+                },
+            )
+        return {
+            "state": state,
+            "errors": errors,
+            "gateway_stop": gateway_stop,
+            "physical_stop_confirmed": physical_stop_confirmed,
+            "ros_stop_requested": ros_stop_requested,
+            "local_shutdown_completed": local_shutdown_completed,
+            "local_shutdown_errors": local_errors,
+            "stop_path": (
+                "gateway_ros_emergency"
+                if mode.startswith("HARDWARE")
+                else (
+                    "simulation_emergency_script"
+                    if mode == "SIMULATION"
+                    else "local_shutdown_only"
+                )
+            ),
+        }
 
     def open_tool(self, tool_id: str) -> dict[str, Any]:
         if tool_id not in OPEN_TOOLS:
@@ -1168,6 +1437,7 @@ class ControlCenterSupervisor:
 
     def close_tools(self, tool_id: str | None = None) -> dict[str, Any]:
         closed: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
         remaining: list[dict[str, Any]] = []
         with self._thread_lock:
             for entry in self._read_tool_registry():
@@ -1176,8 +1446,15 @@ class ControlCenterSupervisor:
                 should_close = tool_id is None or entry_tool == tool_id
                 if should_close:
                     if pid_is_alive(pid):
-                        self._terminate_process_group(pid)
-                        closed.append({"tool": entry_tool, "pid": pid})
+                        termination = self._terminate_process_group(pid)
+                        result = {"tool": entry_tool, "pid": pid, **termination}
+                        if termination["terminated"]:
+                            closed.append(result)
+                        else:
+                            failed.append(result)
+                            retained = dict(entry)
+                            retained["termination_error"] = termination.get("error")
+                            remaining.append(retained)
                     else:
                         closed.append(
                             {"tool": entry_tool, "pid": pid, "already_dead": True}
@@ -1187,7 +1464,13 @@ class ControlCenterSupervisor:
             self._write_tool_registry(remaining)
         if closed:
             self.emit("warn", "Herramientas nativas cerradas.", {"closed": closed})
-        return {"closed": closed, "remaining": remaining}
+        if failed:
+            self.emit(
+                "error",
+                "Hay herramientas que siguen vivas tras intentar cerrarlas.",
+                {"failed": failed},
+            )
+        return {"closed": closed, "failed": failed, "remaining": remaining}
 
     def start_rosbag(
         self, preset: str = "simulation_core", label: str = "control-center"
@@ -1251,16 +1534,64 @@ class ControlCenterSupervisor:
             char if char.isalnum() or char in "_.-" else "-" for char in value.strip()
         )[:80]
 
-    def _terminate_process_group(self, pid: int) -> None:
-        try:
-            os.killpg(pid, signal.SIGTERM)
-            return
-        except (AttributeError, OSError):
-            pass
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            return
+    def _terminate_process_group(self, pid: int) -> dict[str, Any]:
+        if pid <= 1 or pid == os.getpid():
+            return {
+                "terminated": False,
+                "error": f"PID inseguro para terminar: {pid}",
+            }
+        if not pid_is_alive(pid):
+            return {"terminated": True, "already_dead": True}
+
+        def send(sig: signal.Signals) -> str | None:
+            try:
+                os.killpg(pid, sig)
+                return "process_group"
+            except ProcessLookupError:
+                return "already_dead"
+            except (AttributeError, OSError):
+                try:
+                    os.kill(pid, sig)
+                    return "process"
+                except ProcessLookupError:
+                    return "already_dead"
+                except OSError:
+                    return None
+
+        target = send(signal.SIGTERM)
+        if target is None:
+            return {
+                "terminated": False,
+                "error": f"No se pudo enviar SIGTERM al PID {pid}",
+            }
+        deadline = time.monotonic() + PROCESS_TERM_TIMEOUT_S
+        while pid_is_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not pid_is_alive(pid):
+            return {"terminated": True, "signal": "SIGTERM", "target": target}
+
+        target = send(signal.SIGKILL)
+        if target is None:
+            return {
+                "terminated": False,
+                "escalated": True,
+                "error": f"No se pudo enviar SIGKILL al PID {pid}",
+            }
+        deadline = time.monotonic() + PROCESS_KILL_TIMEOUT_S
+        while pid_is_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if pid_is_alive(pid):
+            return {
+                "terminated": False,
+                "escalated": True,
+                "error": f"PID {pid} sigue vivo tras SIGTERM y SIGKILL",
+            }
+        return {
+            "terminated": True,
+            "signal": "SIGKILL",
+            "target": target,
+            "escalated": True,
+        }
 
     def run_test(self, test_id: str) -> dict[str, Any]:
         if test_id not in TECHNICAL_TESTS:
@@ -1874,6 +2205,19 @@ class ControlCenterSupervisor:
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             return {"available": False, "url": url, "error": str(exc)}
 
+    def _post_gateway_emergency_stop(self) -> dict[str, Any]:
+        """Use the gateway's narrow, ROS-aware hard-stop route for hardware."""
+        url = f"http://127.0.0.1:8000{GATEWAY_EMERGENCY_STOP_ENDPOINT}"
+        if not self._network_probes_enabled:
+            return {"available": False, "url": url, "error": "network probes disabled"}
+        request = urllib.request.Request(url, data=b"", method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=3.0) as response:
+                body = response.read().decode("utf-8")
+            return {"available": True, "url": url, "data": json.loads(body)}
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            return {"available": False, "url": url, "error": str(exc)}
+
     def contract_snapshot(self) -> dict[str, Any]:
         contracts = {
             key: self._fetch_gateway_json(path)
@@ -1940,7 +2284,12 @@ class ControlCenterSupervisor:
             )
 
     def _run_fixed_command(
-        self, command: list[str], name: str, timeout: int
+        self,
+        command: list[str],
+        name: str,
+        timeout: int,
+        *,
+        sanitized_environment: bool = False,
     ) -> list[str]:
         run_id = f"{name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
         run_dir = self.runs_dir / run_id
@@ -1951,7 +2300,11 @@ class ControlCenterSupervisor:
                 result = self._runner(
                     command,
                     cwd=self.repo_root,
-                    env=self._runtime_env(),
+                    env=(
+                        self._shutdown_env()
+                        if sanitized_environment
+                        else self._runtime_env()
+                    ),
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -1972,39 +2325,88 @@ class ControlCenterSupervisor:
         self.emit("pass", f"{name} completado.", {"log": str(log_file)})
         return []
 
-    def _cleanup_simulation_residuals(self, reason: str) -> None:
-        # Keep this allowlist narrow: only simulator/visualizer processes from the TFG demo.
-        command = [
-            "bash",
-            "-lc",
-            f"pkill -TERM -f '{SIMULATION_RESIDUAL_PATTERN}' 2>/dev/null || true; "
-            "sleep 1; "
-            f"pkill -KILL -f '{SIMULATION_RESIDUAL_PATTERN}' 2>/dev/null || true",
-        ]
-        self._run_fixed_command(command, f"{reason}_cleanup_sim_residuals", 20)
+    def _cleanup_simulation_residuals(
+        self, reason: str, *, sanitized_environment: bool = False
+    ) -> list[str]:
+        # The canonical stop validates recorded PIDs, signals their process groups,
+        # excludes its ancestors and verifies exit. Reusing it is safer than a
+        # substring-based pkill that could terminate the Control Center itself.
+        return self._run_fixed_command(
+            ["bash", "scripts/stop_voice_nav2_demo.sh"],
+            f"{reason}_cleanup_sim_residuals",
+            45,
+            sanitized_environment=sanitized_environment,
+        )
+
+    @staticmethod
+    def _process_parent(pid: int) -> int | None:
+        try:
+            suffix = (
+                Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1]
+            )
+            fields = suffix.split()
+            return int(fields[1])
+        except (IndexError, OSError, ValueError):
+            return None
+
+    @classmethod
+    def _protected_process_ids(cls) -> set[int]:
+        protected: set[int] = set()
+        pid = os.getpid()
+        while pid > 1 and pid not in protected:
+            protected.add(pid)
+            parent = cls._process_parent(pid)
+            if parent is None:
+                break
+            pid = parent
+        return protected
+
+    @classmethod
+    def _simulation_residual_process_ids(cls) -> list[int]:
+        pattern = re.compile(SIMULATION_RESIDUAL_PATTERN)
+        protected = cls._protected_process_ids()
+        owner_uid = os.getuid()
+        matches: list[int] = []
+        for proc_dir in Path("/proc").iterdir():
+            if not proc_dir.name.isdigit():
+                continue
+            pid = int(proc_dir.name)
+            if pid <= 1 or pid in protected:
+                continue
+            try:
+                if proc_dir.stat().st_uid != owner_uid:
+                    continue
+                cmdline = (proc_dir / "cmdline").read_bytes().replace(b"\0", b" ")
+                environ = (proc_dir / "environ").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            tagged_simulation = any(
+                item == b"TFG_TARGET_MODE=SIMULATION"
+                or item.startswith(b"TFG_SIM_SCENARIO=")
+                for item in environ
+            )
+            if tagged_simulation and pattern.search(
+                cmdline.decode("utf-8", errors="replace")
+            ):
+                matches.append(pid)
+        return sorted(matches)
 
     def _simulation_residuals_alive(self) -> bool:
-        try:
-            result = self._runner(
-                ["pgrep", "-f", SIMULATION_RESIDUAL_PATTERN],
-                cwd=self.repo_root,
-                env=self._runtime_env(),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                timeout=4,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return True
-        return result.returncode == 0
+        return bool(self._simulation_residual_process_ids())
 
     def _sim_runtime_clean_after_teardown(self) -> bool:
         return not self._simulation_residuals_alive() and not self.gateway_health().get(
             "available"
         )
 
-    def _teardown_active_runtime(self, state: dict[str, Any], reason: str) -> list[str]:
+    def _teardown_active_runtime(
+        self,
+        state: dict[str, Any],
+        reason: str,
+        *,
+        preserve_errors: bool = False,
+        sanitized_environment: bool = False,
+    ) -> list[str]:
         mode = str(state.get("mode") or "IDLE")
         if mode == "IDLE":
             self.emit("info", "No habia runtime activo.", {"reason": reason})
@@ -2014,23 +2416,35 @@ class ControlCenterSupervisor:
             "Teardown transaccional iniciado.",
             {"reason": reason, "previous_mode": mode},
         )
-        errors: list[str] = []
+        errors: list[str] = self._terminate_start_wrapper(state, reason)
         if mode == "SIMULATION":
-            self._run_fixed_command(
-                ["bash", "scripts/emergency_stop_sim.sh"],
-                f"{reason}_emergency_stop",
-                30,
+            errors.extend(
+                self._run_fixed_command(
+                    ["bash", "scripts/emergency_stop_sim.sh"],
+                    f"{reason}_emergency_stop",
+                    30,
+                    sanitized_environment=sanitized_environment,
+                )
             )
             errors.extend(
                 self._run_fixed_command(
                     ["bash", "scripts/stop_voice_nav2_demo.sh"],
                     f"{reason}_stop_simulation",
                     45,
+                    sanitized_environment=sanitized_environment,
                 )
             )
-            self._cleanup_simulation_residuals(reason)
+            errors.extend(
+                self._cleanup_simulation_residuals(
+                    reason, sanitized_environment=sanitized_environment
+                )
+            )
             self.close_tools()
-            if errors and self._sim_runtime_clean_after_teardown():
+            if (
+                not preserve_errors
+                and errors
+                and self._sim_runtime_clean_after_teardown()
+            ):
                 self.emit(
                     "warn",
                     "Teardown de simulacion recuperado tras errores parciales.",
@@ -2042,7 +2456,8 @@ class ControlCenterSupervisor:
                 self._run_fixed_command(
                     ["bash", "scripts/stop_go2_lab_safe_voice.sh"],
                     f"{reason}_stop_go2_safe",
-                    120,
+                    60,
+                    sanitized_environment=sanitized_environment,
                 )
             )
             errors.extend(
@@ -2050,11 +2465,20 @@ class ControlCenterSupervisor:
                     ["bash", "scripts/stop_voice_nav2_demo.sh"],
                     f"{reason}_stop_sim_residual",
                     45,
+                    sanitized_environment=sanitized_environment,
                 )
             )
-            self._cleanup_simulation_residuals(reason)
+            errors.extend(
+                self._cleanup_simulation_residuals(
+                    reason, sanitized_environment=sanitized_environment
+                )
+            )
             self.close_tools()
-            if errors and self._sim_runtime_clean_after_teardown():
+            if (
+                not preserve_errors
+                and errors
+                and self._sim_runtime_clean_after_teardown()
+            ):
                 self.emit(
                     "warn",
                     "Residuos de simulacion limpiados tras errores parciales.",
@@ -2067,18 +2491,28 @@ class ControlCenterSupervisor:
                     ["bash", "scripts/stop_voice_nav2_demo.sh"],
                     f"{reason}_stop_unknown_sim",
                     45,
+                    sanitized_environment=sanitized_environment,
                 )
             )
             errors.extend(
                 self._run_fixed_command(
                     ["bash", "scripts/stop_go2_lab_safe_voice.sh"],
                     f"{reason}_stop_unknown_go2",
-                    90,
+                    60,
+                    sanitized_environment=sanitized_environment,
                 )
             )
-            self._cleanup_simulation_residuals(reason)
+            errors.extend(
+                self._cleanup_simulation_residuals(
+                    reason, sanitized_environment=sanitized_environment
+                )
+            )
             self.close_tools()
-            if errors and self._sim_runtime_clean_after_teardown():
+            if (
+                not preserve_errors
+                and errors
+                and self._sim_runtime_clean_after_teardown()
+            ):
                 self.emit(
                     "warn",
                     "Runtime desconocido recuperado tras limpieza de simulacion.",
@@ -2090,7 +2524,8 @@ class ControlCenterSupervisor:
                 self._run_fixed_command(
                     ["docker", "compose", "-f", "compose/compose.yaml", "down"],
                     f"{reason}_docker_down",
-                    90,
+                    45,
+                    sanitized_environment=sanitized_environment,
                 )
             )
         if command_exists("ros2"):
@@ -2104,6 +2539,7 @@ class ControlCenterSupervisor:
                 ],
                 f"{reason}_ros_daemon_stop",
                 30,
+                sanitized_environment=sanitized_environment,
             )
         if not errors:
             self._write_state(self._default_state())
@@ -2175,6 +2611,270 @@ class ControlCenterSupervisor:
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             return {"available": False, "url": url, "error": str(exc), "state": {}}
 
+    def go2_command_set_snapshot(self, mode: str | None = None) -> dict[str, Any]:
+        path = self.repo_root / "config" / "go2" / "action_allowlist.yaml"
+        approval_path_raw = os.environ.get(
+            "TFG_GO2_COMMAND_SET_APPROVAL_PATH", ""
+        ).strip()
+        approval_required = mode in GO2_APPROVAL_PROFILE_BY_MODE
+        approval: dict[str, Any] = {
+            "configured": bool(approval_path_raw),
+            "required_for_mode": approval_required,
+            "valid": False,
+            "read_only": True,
+            "activation_effect": "none",
+            "status": "missing" if not approval_path_raw else "invalid",
+        }
+        try:
+            import yaml
+
+            payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001 - malformed policy must fail closed
+            return {
+                "schema": "tfg.control_center.go2_command_set.v2",
+                "available": False,
+                "verified_on_robot": False,
+                "verify_on_robot": True,
+                "approval": approval,
+                "error": f"allowlist_invalid:{type(exc).__name__}",
+            }
+        command_set = payload.get("command_set") if isinstance(payload, dict) else None
+        command_set = command_set if isinstance(command_set, dict) else {}
+        api_ids = command_set.get("api_ids")
+        api_ids = api_ids if isinstance(api_ids, dict) else {}
+        command_set_id = str(command_set.get("id") or "")
+        expected_api_ids: dict[str, int] = {}
+        try:
+            expected_api_ids = {
+                "StopMove": int(api_ids["StopMove"]),
+                "Move": int(api_ids["Move"]),
+            }
+        except (KeyError, TypeError, ValueError):
+            approval["status"] = "allowlist_invalid"
+
+        if approval_path_raw and command_set_id and expected_api_ids:
+            try:
+                projection = _go2_command_set_approval_validator()(
+                    Path(approval_path_raw),
+                    allowlist_path=path,
+                    expected_command_set=command_set_id,
+                    expected_api_ids=expected_api_ids,
+                    expected_profile=GO2_APPROVAL_PROFILE_BY_MODE.get(str(mode or "")),
+                    repo_root=self.repo_root,
+                )
+                approval.update(
+                    {
+                        "valid": True,
+                        "status": "valid",
+                        "approval_id": projection.get("approval_id"),
+                        "approved_at": projection.get("approved_at"),
+                        "expires_at": projection.get("expires_at"),
+                        "profiles": projection.get("profiles", []),
+                        "command_set": projection.get("command_set"),
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001 - approval failures stay private
+                approval["status"] = "invalid_or_expired"
+                approval["error_code"] = type(exc).__name__
+        return {
+            "schema": "tfg.control_center.go2_command_set.v2",
+            "available": bool(command_set),
+            "id": command_set_id or None,
+            "verified_on_robot": approval.get("valid") is True,
+            "verify_on_robot": command_set.get("verify_on_robot") is True,
+            "path": str(path.relative_to(self.repo_root)),
+            "approval": approval,
+        }
+
+    @staticmethod
+    def real_operational_truth(state: dict[str, Any]) -> dict[str, Any]:
+        """Report only observed permission; a configured phase never permits motion."""
+        mode = str(state.get("mode") or "IDLE")
+        policy = state.get("real_mode_policy")
+        if not isinstance(policy, dict):
+            policy = REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"]
+        runtime_action = state.get("runtime_action")
+        runtime_action = runtime_action if isinstance(runtime_action, dict) else {}
+        action_state = runtime_action.get("state")
+        action_state = action_state if isinstance(action_state, dict) else {}
+        readiness = state.get("go2_readiness")
+        readiness = readiness if isinstance(readiness, dict) else {}
+        motion_safety = state.get("motion_safety")
+        motion_safety = motion_safety if isinstance(motion_safety, dict) else {}
+        motion_payload = motion_safety.get("data")
+        motion_payload = motion_payload if isinstance(motion_payload, dict) else {}
+        live_state = motion_payload.get("state")
+        live_state = live_state if isinstance(live_state, dict) else {}
+        command_set = state.get("go2_command_set")
+        command_set = command_set if isinstance(command_set, dict) else {}
+        approval = command_set.get("approval")
+        approval = approval if isinstance(approval, dict) else {}
+        release_gate = state.get("release_gate")
+        release_gate = release_gate if isinstance(release_gate, dict) else {}
+        bridge = state.get("go2_bridge")
+        bridge = bridge if isinstance(bridge, dict) else {}
+        bridge_payload = bridge.get("data")
+        bridge_payload = bridge_payload if isinstance(bridge_payload, dict) else {}
+        bridge_state = bridge_payload.get("state")
+        bridge_state = bridge_state if isinstance(bridge_state, dict) else {}
+        bridge_last_command = bridge_payload.get("last_command")
+        bridge_last_command = (
+            bridge_last_command if isinstance(bridge_last_command, dict) else {}
+        )
+
+        is_hardware = mode.startswith("HARDWARE")
+        configured = bool(state.get("real_mode_configured"))
+        movement_profile = str(policy.get("movement") or "blocked")
+        blocking_gates: list[dict[str, str]] = []
+        if not is_hardware:
+            blocking_gates.append(
+                {
+                    "gate": "runtime_hardware",
+                    "reason": "El robot real no esta en ejecucion.",
+                }
+            )
+        elif movement_profile == "blocked":
+            blocking_gates.append(
+                {
+                    "gate": "perfil_real",
+                    "reason": "La fase segura bloquea movimiento real.",
+                }
+            )
+        elif not configured:
+            blocking_gates.append(
+                {
+                    "gate": "configuracion_fase",
+                    "reason": "La fase de movimiento no esta configurada.",
+                }
+            )
+        if not bool(runtime_action.get("available")):
+            blocking_gates.append(
+                {
+                    "gate": "accion_ros",
+                    "reason": "No hay estado de accion ROS confirmado por el gateway.",
+                }
+            )
+        if readiness.get("status") == "FAIL" or int(readiness.get("fail") or 0) > 0:
+            blocking_gates.append(
+                {"gate": "readiness_go2", "reason": "El readiness Go2 contiene fallos."}
+            )
+        if release_gate.get("eligible") is not True:
+            blocking_gates.append(
+                {
+                    "gate": "release_evidence_hri_v2",
+                    "reason": (
+                        "Falta release evidence HRI v2 completa, integra y fresca."
+                    ),
+                }
+            )
+        if (
+            not bool(command_set.get("verified_on_robot"))
+            or approval.get("valid") is not True
+        ):
+            blocking_gates.append(
+                {
+                    "gate": "command_set_approval",
+                    "reason": (
+                        "Falta aprobacion privada vigente del command-set para la fase real."
+                    ),
+                }
+            )
+        if movement_profile != "blocked":
+            bridge_ready = bool(
+                bridge.get("available")
+                and bridge_payload.get("available")
+                and bridge_payload.get("fresh")
+                and bridge_state.get("backend") == "sdk2"
+                and bridge_state.get("armed") is True
+            )
+            if not bridge_ready:
+                blocking_gates.append(
+                    {
+                        "gate": "go2_command_bridge",
+                        "reason": (
+                            "El bridge SDK2 armado no publica estado vivo y fresco."
+                        ),
+                    }
+                )
+        motion_state_available = bool(
+            motion_safety.get("available")
+            and motion_payload.get("available")
+            and motion_payload.get("fresh")
+            and live_state.get("target_mode") == mode
+        )
+        permission_key = (
+            "navigation_allowed"
+            if movement_profile in {"mapped", "full"}
+            else "movement_allowed"
+        )
+        if not motion_state_available:
+            blocking_gates.append(
+                {
+                    "gate": "telemetria_motion_gate",
+                    "reason": "No hay una instantanea ROS fresca de todos los gates.",
+                }
+            )
+        elif live_state.get(permission_key) is not True:
+            reasons = live_state.get(
+                "navigation_blocking_reasons"
+                if permission_key == "navigation_allowed"
+                else "blocking_reasons"
+            )
+            blocking_gates.append(
+                {
+                    "gate": "motion_safety_gate",
+                    "reason": "Bloqueos vivos: " + ", ".join(map(str, reasons or [])),
+                }
+            )
+        motion_permitted = not blocking_gates
+        return {
+            "schema": "tfg.control_center.real_operational_truth.v1",
+            "configured_phase": {
+                "mode": mode,
+                "label": str(policy.get("label") or mode),
+                "movement_profile": movement_profile,
+                "configured": configured,
+            },
+            "ros_action": {
+                "available": bool(runtime_action.get("available")),
+                "source": runtime_action.get("url"),
+                "phase": str(action_state.get("phase") or "unknown"),
+                "action": str(action_state.get("action") or "none"),
+                "action_id": action_state.get("action_id"),
+                "command_id": action_state.get("command_id"),
+                "updated_at": action_state.get("updated_at"),
+            },
+            "telemetry": {
+                "motion_gate_available": motion_state_available,
+                "status": "ready" if motion_state_available else "missing_or_stale",
+                "reason": motion_payload.get("reason"),
+                "age_seconds": motion_payload.get("age_seconds"),
+                "state": live_state,
+                "bridge_available": bool(
+                    bridge.get("available")
+                    and bridge_payload.get("available")
+                    and bridge_payload.get("fresh")
+                ),
+                "bridge_age_seconds": bridge_payload.get("age_seconds"),
+                "bridge_state": bridge_state,
+                "bridge_last_command": bridge_last_command,
+                "command_set_id": command_set.get("id"),
+                "command_set_verified": bool(command_set.get("verified_on_robot")),
+                "command_set_approval": {
+                    "configured": bool(approval.get("configured")),
+                    "valid": approval.get("valid") is True,
+                    "status": approval.get("status"),
+                    "approval_id": approval.get("approval_id"),
+                    "expires_at": approval.get("expires_at"),
+                    "read_only": True,
+                },
+                "release_gate_eligible": release_gate.get("eligible") is True,
+            },
+            "motion_permitted": motion_permitted,
+            "motion_permission": "allowed" if motion_permitted else "blocked",
+            "blocking_gates": blocking_gates,
+        }
+
     def process_snapshot(self) -> dict[str, Any]:
         pids: list[dict[str, Any]] = []
         pid_files = [
@@ -2216,9 +2916,18 @@ class ControlCenterSupervisor:
     def hri_offline_release_snapshot(self) -> dict[str, Any]:
         latest_json = self.repo_root / "var" / "hri_offline_release" / "latest.json"
         base: dict[str, Any] = {
-            "schema": "tfg.control_center.hri_offline_release.v1",
+            "schema": "tfg.control_center.hri_offline_release.v2",
+            "evidence_version": HRI_OFFLINE_RELEASE_VERSION,
             "available": False,
             "status": "missing",
+            "reported_status": None,
+            "complete": False,
+            "integrity_valid": False,
+            "fresh": False,
+            "eligible": False,
+            "age_seconds": None,
+            "max_age_seconds": HRI_OFFLINE_RELEASE_MAX_AGE_S,
+            "validation_errors": ["evidence_missing"],
             "summary_path": "var/hri_offline_release/latest.json",
             "message": "Ejecuta ./scripts/validate_hri_offline_release.sh antes de la demo.",
         }
@@ -2230,36 +2939,210 @@ class ControlCenterSupervisor:
             return {
                 **base,
                 "status": "invalid",
+                "validation_errors": ["evidence_unreadable"],
                 "message": f"No se pudo leer el ultimo gate offline: {exc}",
             }
 
-        checks = payload.get("checks") if isinstance(payload, dict) else None
+        errors: list[str] = []
+        expected_fields = {
+            "schema",
+            "version",
+            "timestamp",
+            "recorded_at",
+            "started_at",
+            "status",
+            "complete",
+            "scope",
+            "pytest_scope",
+            "git",
+            "freshness",
+            "termination_signal",
+            "required_checks",
+            "required_results",
+            "checks",
+            "integrity",
+        }
+        if not isinstance(payload, dict):
+            payload = {}
+            errors.append("root_not_object")
+        elif set(payload) != expected_fields:
+            errors.append("top_level_fields_invalid")
+
+        if payload.get("schema") != HRI_OFFLINE_RELEASE_SCHEMA:
+            errors.append("schema_not_v2")
+        if payload.get("version") != HRI_OFFLINE_RELEASE_VERSION:
+            errors.append("version_not_v2")
+        if payload.get("scope") != "offline_hri_no_robot_no_ros_gui":
+            errors.append("scope_invalid")
+        if payload.get("status") != "PASS":
+            errors.append("status_not_pass")
+        if payload.get("complete") is not True:
+            errors.append("execution_incomplete")
+        if payload.get("termination_signal") is not None:
+            errors.append("termination_signal_present")
+
+        timestamp = payload.get("timestamp")
+        try:
+            datetime.strptime(str(timestamp), "%Y%m%d-%H%M%S")
+        except ValueError:
+            errors.append("timestamp_invalid")
+
+        for field_name in ("started_at", "recorded_at"):
+            try:
+                datetime.strptime(str(payload.get(field_name)), "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                errors.append(f"{field_name}_invalid")
+
+        git_evidence = payload.get("git")
+        if (
+            not isinstance(git_evidence, dict)
+            or set(git_evidence) != {"branch", "commit"}
+            or not isinstance(git_evidence.get("branch"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", str(git_evidence.get("commit") or ""))
+        ):
+            errors.append("git_evidence_invalid")
+
+        freshness_evidence = payload.get("freshness")
+        if (
+            not isinstance(freshness_evidence, dict)
+            or set(freshness_evidence) != {"age_seconds", "max_age_seconds", "is_fresh"}
+            or isinstance(freshness_evidence.get("age_seconds"), bool)
+            or not isinstance(freshness_evidence.get("age_seconds"), int)
+            or int(freshness_evidence.get("age_seconds", -1)) < 0
+            or isinstance(freshness_evidence.get("max_age_seconds"), bool)
+            or not isinstance(freshness_evidence.get("max_age_seconds"), int)
+            or int(freshness_evidence.get("max_age_seconds", 0)) <= 0
+            or freshness_evidence.get("is_fresh") is not True
+        ):
+            errors.append("freshness_evidence_invalid")
+
+        required = payload.get("required_checks")
+        required = required if isinstance(required, list) else []
+        if (
+            not required
+            or any(not isinstance(item, str) or not item for item in required)
+            or len(required) != len(set(required))
+        ):
+            errors.append("required_checks_invalid")
+
+        checks = payload.get("checks")
         check_list = checks if isinstance(checks, list) else []
+        check_names: list[str] = []
+        check_statuses: list[str] = []
+        checks_shape_valid = True
+        for item in check_list:
+            if not isinstance(item, dict) or set(item) != {
+                "name",
+                "status",
+                "duration_s",
+                "log",
+            }:
+                checks_shape_valid = False
+                continue
+            if (
+                not isinstance(item.get("name"), str)
+                or not isinstance(item.get("status"), str)
+                or isinstance(item.get("duration_s"), bool)
+                or not isinstance(item.get("duration_s"), int)
+                or int(item["duration_s"]) < 0
+                or not isinstance(item.get("log"), str)
+            ):
+                checks_shape_valid = False
+                continue
+            check_names.append(item["name"])
+            check_statuses.append(item["status"])
+        if not checks_shape_valid or check_names != required:
+            errors.append("checks_do_not_match_required_order")
+        if any(status != "PASS" for status in check_statuses):
+            errors.append("non_pass_checks")
+
+        required_results = payload.get("required_results")
+        result_list = required_results if isinstance(required_results, list) else []
+        normalized_results: list[tuple[str, str]] = []
+        results_shape_valid = True
+        for item in result_list:
+            if (
+                not isinstance(item, dict)
+                or set(item) != {"name", "status"}
+                or not isinstance(item.get("name"), str)
+                or not isinstance(item.get("status"), str)
+            ):
+                results_shape_valid = False
+                continue
+            normalized_results.append((item["name"], item["status"]))
+        expected_results = [(name, "PASS") for name in required]
+        if not results_shape_valid or normalized_results != expected_results:
+            errors.append("required_results_invalid")
+
+        integrity = payload.get("integrity")
+        integrity_valid = bool(
+            isinstance(integrity, dict)
+            and set(integrity)
+            == {
+                "required_order_valid",
+                "missing_checks",
+                "duplicate_checks",
+                "unexpected_checks",
+                "non_pass_checks",
+                "git_commit_present",
+                "timestamps_fresh",
+            }
+            and integrity.get("required_order_valid") is True
+            and integrity.get("missing_checks") == []
+            and integrity.get("duplicate_checks") == []
+            and integrity.get("unexpected_checks") == []
+            and integrity.get("non_pass_checks") == []
+            and integrity.get("git_commit_present") is True
+            and integrity.get("timestamps_fresh") is True
+        )
+        if not integrity_valid:
+            errors.append("integrity_invalid")
+
+        try:
+            age_seconds = time.time() - latest_json.stat().st_mtime
+        except OSError:
+            age_seconds = float("inf")
+        fresh = (
+            -HRI_OFFLINE_RELEASE_FUTURE_SKEW_S
+            <= age_seconds
+            <= HRI_OFFLINE_RELEASE_MAX_AGE_S
+        )
+        if not fresh:
+            errors.append(
+                "evidence_from_future"
+                if age_seconds < -HRI_OFFLINE_RELEASE_FUTURE_SKEW_S
+                else "evidence_stale"
+            )
+
+        eligible = not errors
         failed_checks = [
-            str(item.get("name"))
-            for item in check_list
-            if isinstance(item, dict) and item.get("status") != "PASS"
+            name
+            for name, status in zip(check_names, check_statuses)
+            if status != "PASS"
         ]
-        passed_checks = [
-            str(item.get("name"))
-            for item in check_list
-            if isinstance(item, dict) and item.get("status") == "PASS"
-        ]
-        status = str(payload.get("status") or "unknown")
         return {
             **base,
             "available": True,
-            "status": status,
-            "timestamp": payload.get("timestamp"),
+            "status": "PASS" if eligible else ("stale" if not fresh else "invalid"),
+            "reported_status": payload.get("status"),
+            "timestamp": timestamp,
             "scope": payload.get("scope"),
+            "complete": payload.get("complete") is True,
+            "integrity_valid": integrity_valid,
+            "fresh": fresh,
+            "eligible": eligible,
+            "age_seconds": (
+                round(max(0.0, age_seconds), 1) if age_seconds != float("inf") else None
+            ),
+            "validation_errors": errors,
             "check_count": len(check_list),
-            "passed_count": len(passed_checks),
+            "passed_count": sum(status == "PASS" for status in check_statuses),
             "failed_count": len(failed_checks),
             "failed_checks": failed_checks,
             "message": (
-                "Gate offline HRI validado."
-                if status == "PASS" and not failed_checks
-                else "Revisar gate offline HRI antes de la demo."
+                "Release evidence HRI v2 completa, integra y fresca."
+                if eligible
+                else "Release evidence HRI bloqueada: " + ", ".join(errors)
             ),
         }
 
@@ -2369,10 +3252,16 @@ class ControlCenterSupervisor:
         data["gateway"] = self.gateway_health()
         data["semantic_interpreter"] = self.semantic_interpreter_status()
         data["runtime_action"] = self.gateway_runtime_action_state()
+        data["motion_safety"] = self._fetch_gateway_json("/api/runtime/motion-safety")
+        data["go2_bridge"] = self._fetch_gateway_json("/api/runtime/go2-bridge")
         data["processes"] = self.process_snapshot()
         data["resources"] = self.resources_snapshot()
         data["release_gate"] = self.hri_offline_release_snapshot()
         data["go2_readiness"] = self.go2_static_readiness_snapshot()
+        data["go2_command_set"] = self.go2_command_set_snapshot(
+            mode=str(data.get("mode") or "IDLE")
+        )
+        data["real_operational_truth"] = self.real_operational_truth(data)
         data["commands"] = {
             "scenarios": SIMULATION_SCENARIOS,
             "voice_backends": sorted(VOICE_BACKENDS),
@@ -2678,6 +3567,8 @@ class ControlCenterSupervisor:
             "active_backend": "unavailable",
             "supported_backends": [],
             "default_backend": "unavailable",
+            "release_tier": "unpromoted",
+            "strict_promotion": False,
             "optional_model_enabled": False,
             "may_publish_ros": False,
             "may_call_task_manager": False,
@@ -2712,6 +3603,16 @@ class ControlCenterSupervisor:
                 "cooldown_active": False,
                 "cooldown_remaining_seconds": 0.0,
                 "cooldown_models": {},
+                "per_utterance_budget": {
+                    "source": "semantic_interpreter_per_utterance",
+                    "max_requests": 0,
+                    "total_timeout_seconds": 0.0,
+                    "requests_used": 0,
+                    "remaining_requests": 0,
+                    "elapsed_seconds": 0.0,
+                    "exhausted": False,
+                    "exhausted_reason": None,
+                },
             },
         }
         data = probe.get("data", {})
@@ -2744,6 +3645,8 @@ class ControlCenterSupervisor:
                     "default_backend",
                     backend_contract.get("default_backend", "unknown"),
                 ),
+                "release_tier": provider.get("release_tier", "unpromoted"),
+                "strict_promotion": bool(provider.get("strict_promotion")),
                 "optional_model_enabled": bool(provider.get("optional_model_enabled")),
                 "may_publish_ros": bool(provider.get("may_publish_ros")),
                 "may_call_task_manager": bool(provider.get("may_call_task_manager")),
@@ -2797,6 +3700,11 @@ class ControlCenterSupervisor:
                         cloud.get("cooldown_models")
                         if isinstance(cloud.get("cooldown_models"), dict)
                         else {}
+                    ),
+                    "per_utterance_budget": (
+                        cloud.get("per_utterance_budget")
+                        if isinstance(cloud.get("per_utterance_budget"), dict)
+                        else payload["cloud"]["per_utterance_budget"]
                     ),
                 },
             }
@@ -2875,7 +3783,13 @@ class ControlCenterSupervisor:
                 (
                     "ok"
                     if semantic_interpreter.get("active_backend")
-                    in {"rules", "rules_fallback"}
+                    in {
+                        "rules",
+                        "rules_fallback",
+                        "local_model",
+                        "cloud_gemini",
+                        "api_model",
+                    }
                     else "warn"
                 ),
                 str(semantic_interpreter.get("active_backend") or "unavailable"),
@@ -2931,8 +3845,13 @@ class ControlCenterSupervisor:
         title = "Runtime estable"
         message = "Puedes pedir una tarea o elegir una accion guiada."
         guardrails = [
-            "Todas las ordenes normales pasan por previsualizacion y confirmacion.",
-            "Stop, estado e interrupciones siguen disponibles durante acciones largas.",
+            (
+                "En simulacion, las acciones seguras se ejecutan directamente y muestran "
+                "su progreso."
+                if mode == "SIMULATION"
+                else "En el robot real, el movimiento conserva autorizacion y comprobaciones."
+            ),
+            "Parar, consultar estado e interrumpir siguen disponibles durante cada tarea.",
         ]
 
         if operation in TRANSITION_OPERATIONS:
@@ -2995,7 +3914,7 @@ class ControlCenterSupervisor:
             }
             prompts = [
                 self._guide_prompt(
-                    "Tras arrancar: explorar",
+                    "Tras arrancar: actualizar vista",
                     "robot, explora el laboratorio",
                     intent="explore_environment",
                     mode="load",
@@ -3033,20 +3952,20 @@ class ControlCenterSupervisor:
         elif mode == "SIMULATION" and scenario == "lab_discovery":
             if not inventory_available or detection_count <= 0:
                 stage = "scan_required"
-                title = "Primero reconocer el laboratorio"
+                title = "Actualizar la vista del laboratorio"
                 message = (
-                    "En descubrimiento no actuo sobre objetos hasta completar el "
-                    "barrido 360 y construir inventario."
+                    "Espero una imagen reciente de la camara orbital para reconocer "
+                    "objetos. El robot permanece quieto."
                 )
                 primary_action = {
                     "type": "voice_command",
-                    "label": "Reconocer entorno",
+                    "label": "Actualizar vista",
                     "command": "robot, explora el laboratorio",
                     "mode": "priority",
                 }
                 prompts = [
                     self._guide_prompt(
-                        "Reconocer",
+                        "Actualizar vista",
                         "robot, explora el laboratorio",
                         intent="explore_environment",
                         priority=True,
@@ -3060,7 +3979,7 @@ class ControlCenterSupervisor:
                     *prompts,
                 ]
                 checklist.append(
-                    self._guide_check("Inventario", "warn", "pendiente de barrido")
+                    self._guide_check("Inventario", "warn", "esperando vista orbital")
                 )
             else:
                 stage = "inventory_ready"
@@ -3280,6 +4199,15 @@ class ControlCenterSupervisor:
         runtime_action = state.get("runtime_action", {}).get("state", {})
         action_phase = str(runtime_action.get("phase") or "idle")
         action_can_accept = bool(runtime_action.get("can_accept_normal_command", True))
+        release_gate = state.get("release_gate")
+        release_gate = release_gate if isinstance(release_gate, dict) else {}
+        command_set = state.get("go2_command_set")
+        command_set = command_set if isinstance(command_set, dict) else {}
+        approval = command_set.get("approval")
+        approval = approval if isinstance(approval, dict) else {}
+        real_motion_gates_ready = bool(
+            release_gate.get("eligible") is True and approval.get("valid") is True
+        )
         active_runtime = mode != "IDLE"
         if transitioning:
             message = "Operacion en curso. Espera a que termine antes de cambiar escenario o modo."
@@ -3311,6 +4239,9 @@ class ControlCenterSupervisor:
             "can_open_tools": display_available and not transitioning,
             "can_start_rosbag": active_runtime and not transitioning,
             "can_use_hri": gateway_available and not transitioning,
+            "can_arm_real_motion": real_motion_gates_ready and not transitioning,
+            "release_gate_eligible": release_gate.get("eligible") is True,
+            "command_set_approval_valid": approval.get("valid") is True,
             "action_phase": action_phase,
             "action_can_accept_normal_command": action_can_accept,
             "message": message,

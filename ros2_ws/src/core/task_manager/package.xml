@@ -7,8 +7,12 @@
   <license>MIT</license>
   <buildtool_depend>ament_python</buildtool_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>go2_d1_interfaces</exec_depend>
+  <exec_depend>go2_bridge</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>intent_parser</exec_depend>
   <exec_depend>safety_supervisor</exec_depend>
   <exec_depend>mock_hw</exec_depend>

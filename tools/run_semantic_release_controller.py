@@ -108,10 +108,10 @@ def _git_commit() -> str:
     return result.stdout.strip()
 
 
-def require_clean_training_commit(expected_commit: str) -> None:
+def require_clean_commit(expected_commit: str) -> None:
     if _git_commit() != expected_commit:
         raise ReleaseError(
-            "canonical HEAD changed after training; holdout lineage is invalid"
+            "canonical HEAD changed after development evaluation; holdout lineage is invalid"
         )
     result = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
@@ -130,6 +130,25 @@ def require_clean_training_commit(expected_commit: str) -> None:
         raise ReleaseError("canonical worktree is dirty; holdout is blocked")
 
 
+def git_is_ancestor(ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+        cwd=REPO_ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    raise TransientReleaseError(
+        "cannot verify training/evaluation Git ancestry: " + result.stderr.strip()
+    )
+
+
 def validate_dev_matrix(
     manifest: dict[str, Any], state_root: Path
 ) -> tuple[dict[str, Any], Path, str]:
@@ -142,6 +161,7 @@ def validate_dev_matrix(
     if not expected_sha or _sha256(path) != expected_sha:
         raise ReleaseError("dev matrix hash does not match campaign evidence")
     selected = matrix.get("selected_model")
+    matrix_git = matrix.get("source_snapshot", {}).get("git", {})
     if (
         matrix.get("schema") != "tfg.semantic-model-matrix.v1"
         or matrix.get("split") != "dev"
@@ -150,6 +170,9 @@ def validate_dev_matrix(
         or matrix.get("ok") is not True
         or not isinstance(selected, str)
         or not selected
+        or not isinstance(matrix_git, dict)
+        or not str(matrix_git.get("commit") or "")
+        or matrix_git.get("dirty") is not False
     ):
         raise ReleaseError("no candidate passed every development gate")
     return matrix, path, selected
@@ -169,6 +192,62 @@ def select_profile(
     if len(matches) != 1:
         raise ReleaseError("selected model must map to exactly one trained profile")
     return matches[0]
+
+
+def _resolve_reference(raw: object, *, relative_to: Path) -> Path:
+    path = Path(str(raw or "")).expanduser()
+    if not path.is_absolute():
+        path = relative_to / path
+    return path.resolve()
+
+
+def load_evaluation_inputs(
+    *,
+    manifest: dict[str, Any],
+    state_root: Path,
+    dev_matrix_path: Path,
+    selected_model: str,
+) -> tuple[Path, Path, Path]:
+    """Load the exact corpus sealed with the clean development evaluation."""
+
+    contract_path = _resolve_reference(manifest.get("contract"), relative_to=state_root)
+    contract = _load_object(contract_path, "evaluation campaign contract")
+    expected_contract_hash = str(manifest.get("contract_sha256") or "")
+    if not expected_contract_hash or _sha256(contract_path) != expected_contract_hash:
+        raise ReleaseError("evaluation campaign contract hash changed")
+    if (
+        contract.get("schema") != "tfg.semantic-evaluation-campaign-contract.v1"
+        or contract.get("campaign") != manifest.get("campaign")
+        or contract.get("selected_model") != selected_model
+        or contract.get("holdout_consumed") is not False
+        or contract.get("dev_matrix_sha256") != _sha256(dev_matrix_path)
+    ):
+        raise ReleaseError("evaluation campaign contract is inconsistent")
+
+    corpus_manifest_path = _resolve_reference(
+        contract.get("corpus_manifest"), relative_to=contract_path.parent
+    )
+    corpus = _load_object(corpus_manifest_path, "sealed corpus manifest")
+    expected_corpus_hash = str(contract.get("corpus_manifest_sha256") or "")
+    if (
+        not expected_corpus_hash
+        or _sha256(corpus_manifest_path) != expected_corpus_hash
+    ):
+        raise ReleaseError("sealed corpus manifest hash changed")
+    artifacts = corpus.get("artifacts")
+    if not isinstance(artifacts, dict):
+        raise ReleaseError("sealed corpus has no artifact map")
+
+    resolved: dict[str, Path] = {}
+    for key in ("dataset", "contexts"):
+        path = _resolve_reference(
+            artifacts.get(key), relative_to=corpus_manifest_path.parent
+        )
+        expected = str(artifacts.get(f"{key}_sha256") or "")
+        if not path.is_file() or not expected or _sha256(path) != expected:
+            raise ReleaseError(f"sealed corpus artifact changed: {key}")
+        resolved[key] = path
+    return corpus_manifest_path, resolved["dataset"], resolved["contexts"]
 
 
 def _model_slug(model: str) -> str:
@@ -192,6 +271,8 @@ def run_holdout(
     state_root: Path,
     model: str,
     dev_matrix: dict[str, Any],
+    dataset_path: Path,
+    contexts_path: Path,
     report_path: Path,
     report: dict[str, Any],
 ) -> Path:
@@ -222,6 +303,10 @@ def run_holdout(
         "8.0",
         "--max-p95-ms",
         str(max_p95_ms),
+        "--dataset",
+        str(dataset_path),
+        "--contexts",
+        str(contexts_path),
         "--output",
         str(matrix_path),
     ]
@@ -259,6 +344,7 @@ def promote_and_smoke(
     model: str,
     profile: dict[str, Any],
     matrix_path: Path,
+    corpus_manifest_path: Path,
     report_path: Path,
     report: dict[str, Any],
 ) -> None:
@@ -274,6 +360,8 @@ def promote_and_smoke(
         str(training),
         "--registration-report",
         str(registration),
+        "--corpus-manifest",
+        str(corpus_manifest_path),
         "--model-name",
         model,
         "--execute",
@@ -344,9 +432,14 @@ def wait_for_campaign(
                     campaign_status="complete",
                 )
                 return manifest
-            if status in {"failed", "interrupted"}:
+            if status == "failed":
                 raise ReleaseError(
                     f"campaign ended as {status}: {manifest.get('error') or 'unknown'}"
+                )
+            if status == "interrupted":
+                raise TransientReleaseError(
+                    "campaign was interrupted before release evaluation: "
+                    f"{manifest.get('error') or 'unknown'}"
                 )
         if status != last_status:
             _update_report(
@@ -354,6 +447,9 @@ def wait_for_campaign(
                 report,
                 status="waiting_for_campaign",
                 campaign_status=status,
+                error=None,
+                finished_at=None,
+                retryable=True,
             )
             last_status = status
         time.sleep(poll_seconds)
@@ -384,22 +480,39 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
     )
     dev_matrix, dev_path, model = validate_dev_matrix(manifest, state_root)
     profile_name, profile = select_profile(manifest, model)
+    corpus_manifest_path, dataset_path, contexts_path = load_evaluation_inputs(
+        manifest=manifest,
+        state_root=state_root,
+        dev_matrix_path=dev_path,
+        selected_model=model,
+    )
     training = _load_object(
         Path(str(profile.get("training_manifest") or "")), "training manifest"
     )
-    expected_commit = str(
+    training_commit = str(
         training.get("preflight", {}).get("git", {}).get("commit") or ""
     )
-    if not expected_commit:
+    if not training_commit:
         raise ReleaseError("training manifest has no source commit")
-    require_clean_training_commit(expected_commit)
+    evaluation_commit = str(
+        dev_matrix.get("source_snapshot", {}).get("git", {}).get("commit") or ""
+    )
+    if not evaluation_commit:
+        raise ReleaseError("dev matrix has no clean evaluation source commit")
+    if not git_is_ancestor(training_commit, evaluation_commit):
+        raise ReleaseError(
+            "evaluation source must descend from the model training source"
+        )
+    require_clean_commit(evaluation_commit)
     _update_report(
         report_path,
         report,
         status="ready_for_holdout",
         selected_model=model,
         selected_profile=profile_name,
-        source_commit=expected_commit,
+        source_commit=evaluation_commit,
+        training_source_commit=training_commit,
+        evaluation_source_commit=evaluation_commit,
         dev_matrix=str(dev_path),
         dev_matrix_sha256=_sha256(dev_path),
     )
@@ -407,15 +520,18 @@ def execute(campaign: str, *, poll_seconds: float) -> int:
         state_root=state_root,
         model=model,
         dev_matrix=dev_matrix,
+        dataset_path=dataset_path,
+        contexts_path=contexts_path,
         report_path=report_path,
         report=report,
     )
-    require_clean_training_commit(expected_commit)
+    require_clean_commit(evaluation_commit)
     promote_and_smoke(
         state_root=state_root,
         model=model,
         profile=profile,
         matrix_path=test_path,
+        corpus_manifest_path=corpus_manifest_path,
         report_path=report_path,
         report=report,
     )
@@ -463,6 +579,7 @@ def main(argv: list[str] | None = None) -> int:
                 status="retry_pending" if retry else "blocked",
                 ok=False,
                 runtime_activated=False,
+                retryable=retry,
                 error=str(exc),
                 finished_at=None if retry else _utc_now(),
             )

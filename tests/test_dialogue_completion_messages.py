@@ -11,6 +11,17 @@ from mock_hw.turtlebot_sim_adapter import (
 )
 
 
+PUBLIC_JARGON = {
+    "mock",
+    "d1",
+    "nav2",
+    "odometria",
+    "grafo",
+    "contrato",
+    "base real",
+}
+
+
 def test_completion_messages_are_rich_and_distinct() -> None:
     messages = {action: text for action, (text, _s) in ACTION_COMPLETION.items()}
     assert messages, "debe haber mensajes de finalizacion"
@@ -36,6 +47,13 @@ def test_completion_messages_are_rich_and_distinct() -> None:
 def test_completion_messages_offer_a_next_step() -> None:
     for action, (_text, suggestions) in ACTION_COMPLETION.items():
         assert suggestions, action
+
+
+def test_completion_messages_hide_runtime_implementation_details() -> None:
+    for action, (text, _suggestions) in ACTION_COMPLETION.items():
+        lowered = text.lower()
+        assert not PUBLIC_JARGON.intersection(lowered.split()), (action, text)
+        assert "base real" not in lowered, (action, text)
 
 
 def test_acceptance_messages_are_contextual_not_internal_ids() -> None:

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tests.asgi_client import ASGISyncClient
@@ -74,6 +75,18 @@ client.app.state.perception_inventory_store.update(
         ],
     }
 )
+client.app.state.perception_health_store.update(
+    {
+        "schema": "tfg.perception.health.v1",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "profile": "SIMULATION",
+        "state": "ready",
+        "motion_target_ready": True,
+        "perception_not_ready": False,
+        "reasons": [],
+        "signals": {"model_loaded": True, "detector_alive": True},
+    }
+)
 
 inventory_response = client.get("/api/perception/inventory")
 if inventory_response.status_code != 200:
@@ -83,6 +96,13 @@ if payload.get("topic") != "/tfg/perception/detections":
     fail(f"topic inesperado: {payload.get('topic')}")
 if payload.get("health_topic") != "/tfg/perception/health":
     fail(f"health_topic inesperado: {payload.get('health_topic')}")
+health = payload.get("health") or {}
+if health.get("schema") != "tfg.perception.health.v1":
+    fail(f"schema health inesperado: {health.get('schema')}")
+if health.get("profile") != "SIMULATION" or health.get("valid") is not True:
+    fail(f"health sintetico no valido para SIMULATION: {health}")
+if health.get("motion_target_ready") is not True:
+    fail(f"health sintetico no quedo ready: {health}")
 
 inventory = payload.get("inventory") or {}
 detections = {
@@ -126,7 +146,7 @@ if zones.get("ball_orange_1", {}).get("motion_target_ready") is not True:
 if zones.get("bottle_green_1", {}).get("motion_target_ready") is not False:
     fail("la botella visual-only no debe propagarse como movible")
 
-print("[PASS] perception inventory endpoint: lidar ready, visual-only blocked")
+print("[PASS] canonical inventory+health: lidar ready, visual-only blocked")
 PY
 
 echo "[PASS] perception inventory spatial contract validated"

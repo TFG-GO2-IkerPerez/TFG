@@ -11,6 +11,8 @@ setup(
     ],
     install_requires=[
         "pydantic>=2.7,<3.0",
+        "PyYAML>=6.0,<7.0",
+        "go2_bridge",
         "intent_parser",
         "safety_supervisor",
         "mock_hw",

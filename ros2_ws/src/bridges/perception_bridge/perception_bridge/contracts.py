@@ -14,6 +14,7 @@ puede confundir una caja 2D con un objetivo navegable.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,6 +26,7 @@ SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
     "depth_camera_info_tf": "depth_tf",
     "depth_tf": "depth_tf",
     "yolo26_depth_camera_info_tf": "depth_tf",
+    "yolo26_external_rgbd_map": "external_rgbd_map",
     "lidar_fusion": "lidar",
     "pointcloud_fusion": "lidar",
     "scan_fusion": "lidar",
@@ -79,6 +81,8 @@ def clamp_confidence(value: Any) -> float:
         raw = float(value)
     except (TypeError, ValueError):
         raw = 0.0
+    if not math.isfinite(raw):
+        return 0.0
     return round(max(0.0, min(1.0, raw)), 4)
 
 
@@ -105,6 +109,11 @@ class BoundingBox2D:
     y_max: float
 
     def __post_init__(self) -> None:
+        if not all(
+            math.isfinite(value)
+            for value in (self.x_min, self.y_min, self.x_max, self.y_max)
+        ):
+            raise ValueError("BoundingBox2D requiere coordenadas finitas.")
         if self.x_max < self.x_min or self.y_max < self.y_min:
             raise ValueError("BoundingBox2D invalida: max debe ser >= min.")
 
@@ -172,7 +181,8 @@ class CameraIntrinsics:
 
     def is_valid(self) -> bool:
         return (
-            self.fx > 0.0
+            all(math.isfinite(value) for value in (self.fx, self.fy, self.cx, self.cy))
+            and self.fx > 0.0
             and self.fy > 0.0
             and self.width > 0
             and self.height > 0
@@ -200,10 +210,26 @@ class LocalizedObservation:
     approach_goal: dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not self.frame_id:
+        if not self.frame_id.strip():
             raise ValueError("LocalizedObservation requiere frame_id.")
-        if not self.source:
+        if not self.source.strip():
             raise ValueError("LocalizedObservation requiere source de localizacion.")
+        if not all(
+            math.isfinite(value)
+            for value in (self.x_m, self.y_m, self.distance_m, self.bearing_deg)
+        ):
+            raise ValueError("LocalizedObservation requiere geometria finita.")
+        if self.distance_m < 0.0:
+            raise ValueError("LocalizedObservation requiere distancia no negativa.")
+        if self.approach_goal:
+            required = ("x_m", "y_m", "yaw_deg")
+            if not all(key in self.approach_goal for key in required):
+                raise ValueError("approach_goal requiere x_m, y_m e yaw_deg.")
+            if not all(
+                isinstance(value, (int, float)) and math.isfinite(float(value))
+                for value in self.approach_goal.values()
+            ):
+                raise ValueError("approach_goal requiere valores finitos.")
 
 
 @dataclass(frozen=True)

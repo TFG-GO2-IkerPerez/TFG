@@ -30,8 +30,8 @@ class RuleIntentParser:
     # sitio REAL del objeto (no a coordenadas genericas) sin acoplar core->mock.
     # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
     _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
-        ("orange", "ball"): (-2.05, 1.95, 90.0),
-        ("green", "bottle"): (-3.05, 0.55, 55.0),
+        ("orange", "ball"): (-1.25, 2.35, 159.0),
+        ("green", "bottle"): (-2.15, 0.35, 77.0),
         ("blue", "box"): (1.25, 1.05, 323.0),
         ("red", "button"): (2.05, -0.65, 20.0),
     }
@@ -236,6 +236,11 @@ class RuleIntentParser:
             "snapshot",
             "imagen",
             "camara",
+            "camera",
+            "orbital",
+            "externa",
+            "external",
+            "realsense",
             "ensename",
             "ensena",
             "muestrame",
@@ -246,8 +251,14 @@ class RuleIntentParser:
         if not any(self._contains_phrase(normalized, word) for word in snapshot_words):
             return None
 
-        camera = "front"
-        if "externa" in normalized or "realsense" in normalized:
+        external_camera_words = ("orbital", "externa", "external", "realsense")
+        front_camera_words = ("frontal", "front", "delantera")
+        camera = "external"
+        if any(self._contains_phrase(normalized, word) for word in front_camera_words):
+            camera = "front"
+        if any(
+            self._contains_phrase(normalized, word) for word in external_camera_words
+        ):
             camera = "external"
         parameters: dict[str, str] = {"camera": camera}
         target_name = self._extract_target_name(normalized)
@@ -413,8 +424,8 @@ class RuleIntentParser:
             raw_text=raw_text,
             normalized_text=normalized,
             action=CommandAction.EXPLORE_ENVIRONMENT,
-            target=CommandTarget.BASE,
-            parameters={"route_name": "exploration", "mode": "scripted_frontier_mock"},
+            target=CommandTarget.VISION,
+            parameters={"route_name": "exploration", "mode": "orbital_refresh"},
             confidence=0.86,
             source=source,
             matched_rule="explore_environment",
@@ -585,6 +596,8 @@ class RuleIntentParser:
             "yellow": "yellow",
             "naranja": "orange",
             "orange": "orange",
+            # ASR may preserve the Portuguese cognate in noisy speech.
+            "laranja": "orange",
             "verde": "green",
             "green": "green",
             "azul": "blue",
@@ -622,12 +635,15 @@ class RuleIntentParser:
             "encuentra",
             "localiza",
             "ve a",
+            "ve al",
             "ve hacia",
             "ve junto",
             "vete a",
             "vete hacia",
             "acercate",
             "acercarte",
+            # Faster-Whisper may clip the first syllable of "acercate".
+            "recate",
             "acerca a",
             "aproximate",
             "aproxima",
@@ -645,14 +661,22 @@ class RuleIntentParser:
             "navega hacia",
             "inspecciona",
         )
-        if not any(word in normalized for word in task_words):
+        if not any(self._contains_phrase(normalized, word) for word in task_words):
             return None
         color = next(
-            (value for word, value in color_aliases.items() if word in normalized),
+            (
+                value
+                for word, value in color_aliases.items()
+                if self._contains_phrase(normalized, word)
+            ),
             None,
         )
         object_class = next(
-            (value for word, value in object_aliases.items() if word in normalized),
+            (
+                value
+                for word, value in object_aliases.items()
+                if self._contains_phrase(normalized, word)
+            ),
             None,
         )
         if color is None and object_class is None:
@@ -704,6 +728,8 @@ class RuleIntentParser:
                 "vaya a",
                 "llevame a",
                 "vamos a la",
+                "desplazate a",
+                "desplazate al",
                 "go to",
                 "go-to",
             )
@@ -978,6 +1004,9 @@ class RuleIntentParser:
         "hey",
         "ey",
     )
+    _ASR_TOKEN_CORRECTIONS = {
+        "velota": "pelota",
+    }
 
     def _strip_fillers(self, normalized: str) -> str:
         stripped = normalized
@@ -994,8 +1023,17 @@ class RuleIntentParser:
             for char in unicodedata.normalize("NFD", lowered)
             if unicodedata.category(char) != "Mn"
         )
-        collapsed = re.sub(r"\s+", " ", without_accents)
-        return self._strip_fillers(collapsed)
+        without_punctuation = re.sub(r"[¡!¿?;:]", " ", without_accents)
+        # Whisper anade comas y puntos de frase. Se convierten en separadores,
+        # pero se preservan dentro de numeros como 1,5 o 2.0.
+        without_punctuation = re.sub(
+            r"(?<!\d)[,.]|[,.](?!\d)", " ", without_punctuation
+        )
+        collapsed = re.sub(r"\s+", " ", without_punctuation).strip()
+        corrected = " ".join(
+            self._ASR_TOKEN_CORRECTIONS.get(token, token) for token in collapsed.split()
+        )
+        return self._strip_fillers(corrected)
 
     def _extract_distance(self, normalized: str) -> float:
         if "medio metro" in normalized:
@@ -1073,6 +1111,8 @@ class RuleIntentParser:
                 (
                     "zona de inspeccion",
                     "zona inspeccion",
+                    "area de inspeccion",
+                    "area inspeccion",
                     "estacion de inspeccion",
                     "inspeccion critica",
                     "estacion critica",

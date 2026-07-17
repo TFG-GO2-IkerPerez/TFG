@@ -2,6 +2,14 @@
 
 Estado: material de explicacion tecnica y revision tecnica.
 
+> **Decision vigente (2026-07-17).** D1 se demuestra exclusivamente en Gazebo:
+> no se conecta ni publica hacia hardware Go2. La camara orbital externa es la
+> fuente primaria cuando existe y la camara Go2 es auxiliar de diagnostico. Un
+> 360 no es default; solo es fallback acotado y justificado por cobertura LiDAR
+> o percepcion. `SafetySupervisor` autoriza y `action_state` es la verdad de
+> ejecucion y resultado. Las referencias a D1 real posteriores son historicas y
+> superadas.
+
 Este documento resume el cambio de perspectiva del TFG:
 
 ```text
@@ -134,7 +142,7 @@ stateDiagram-v2
   suggesting_affordances --> confirming_action: usuario elige accion
   confirming_action --> navigating: navegacion aceptada
   confirming_action --> observing: snapshot o inspeccion sin contacto
-  confirming_action --> manipulating_mock: brazo/contacto mock
+  confirming_action --> manipulating_mock: cinematica visible de brazo/objeto mock
   navigating --> task_completed: objetivo alcanzado
   navigating --> recovering: fallo o bloqueo
   observing --> task_completed
@@ -169,6 +177,7 @@ flowchart TB
   escenarios --> obstacles["lab_obstacles: pasillos, columnas y recuperacion"]
   escenarios --> interaction["lab_interaction: pelota, botella, cono, caja, marcador"]
   escenarios --> discovery["lab_discovery: escaneo 360 y objetos variables"]
+  escenarios --> office["lab_office: oficina, mobiliario y objetos HRI"]
   escenarios --> stress["lab_stress: fallos, preempcion y rutas dificiles"]
 
   control --> voice["Voz o texto"]
@@ -195,8 +204,13 @@ flowchart TB
 | `lab_semantic` | escenario principal | zonas, objetos, etiquetas, navegacion y dialogo |
 | `lab_obstacles` | probar recuperacion y seguridad | costmaps, rutas bloqueadas, geofence |
 | `lab_interaction` | foco en objetos portables | pelota, botella, cono, caja, ArUco |
-| `lab_discovery` | sim-to-real de laboratorio abierto | giro 360, inventario semantico, objetos variables |
+| `lab_discovery` | sim-to-real de laboratorio abierto | inventario inicial inmediato, recuperacion explicita, objetos variables |
+| `lab_office` | demostracion de oficina navegable | mobiliario, estaciones y catalogo estable de objetos HRI |
 | `lab_stress` | pruebas severas | preempcion, abortos, saturacion de ordenes |
+
+El selector del Centro de Control obtiene todos los escenarios registrados desde
+`commands.scenarios`; esta tabla no debe convertirse en una lista cerrada en la
+UI. En la version actual son los siete ids anteriores, incluido `lab_office`.
 
 ## Catalogo de acciones
 
@@ -209,10 +223,17 @@ El contrato actual contiene 23 acciones ejecutables. Se agrupan asi:
 | Navegacion conocida | `go_to_pose`, `return_home`, `go_to_charging_station` | destinos de mapa |
 | Rutas | `patrol_route`, `patrol_hazardous_zones`, `explore_environment` | secuencias y exploracion simulada |
 | Marcadores y vision | `approach_marker`, `inspect_marker`, `find_visual_target`, `inspect_hazard_zone`, `take_snapshot` | ArUco, color, foto, inspeccion |
-| Brazo y pinza mock | `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`, `pick_marker_object` | D1 mock ahora, D1/MoveIt real futuro |
+| Brazo y pinza mock | `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`, `pick_marker_object` | D1 mock solo en Gazebo |
 
 La accion `status` existe como alias interno del modelo, pero el contrato
 publico usa `report_status`.
+
+Las interacciones `push_object`, `press_button` y `grasp_object` no saltan
+directamente al contacto: primero calculan y ejecutan una aproximacion a un
+punto de standoff; despues muestran la fase mock de empuje, pulsacion o agarre.
+El resultado publico se considera final solo cuando el `action_state` observado
+entra en `completed` (o en otra fase terminal explicita), nunca al aceptar o
+despachar la orden.
 
 ## Objetos y affordances
 
@@ -221,7 +242,7 @@ pero el robot no hace cualquier cosa con ellos.
 
 | Objeto | Ejemplo de voz | Permitido | Bloqueado |
 |---|---|---|---|
-| Botella | `busca la botella verde` | foto, inspeccion, sujecion futura D1 | empujar, patear, arrastrar |
+| Botella | `busca la botella verde` | foto, inspeccion y sujecion D1 simulada | empujar, patear, arrastrar en Go2 |
 | Vaso/taza | `inspecciona el vaso rojo` | foto, inspeccion | empujar, transportar, contacto sin D1 |
 | Pelota | `ve a la pelota naranja` | foto, aproximacion, empuje suave si area libre | agarre sin herramienta |
 | Cubo blando | `busca el cubo blando` | foto, inspeccion, empuje suave candidato | transportar sin D1 |
@@ -264,9 +285,10 @@ Este cambio es importante para explicarlo bien:
 | `haz algo con eso` | frase ambigua | pedir aclaracion, no ejecutar |
 
 En simulacion, `lab_discovery` usa una verdad semantica controlada: se generan
-al menos siete objetos alrededor del robot por semilla, el robot ejecuta un
-barrido 360 y publica un inventario en el mismo contrato que usara la percepcion
-real. En robot real, esa ruta debe sustituirse por una combinacion defensiva:
+al menos siete objetos alrededor del robot por semilla y se publica un
+inventario inicial inmediato en el mismo contrato que usara la percepcion real.
+El barrido se reserva para recuperar cobertura o validacion perdida. En robot
+real, esa ruta debe sustituirse por una combinacion defensiva:
 
 - fiduciales ArUco o etiquetas para zonas fijas, botones y calibracion;
 - detector YOLO26 para persona, botella, taza, mochila, silla, pelota, caja,
@@ -313,7 +335,7 @@ TurtleBot3/Nav2. En robot real, se separan por perfil:
 | `HARDWARE_SAFE_LAB` | bloqueado por defecto; solo estado, camara, rosbag y parada |
 | `HARDWARE_MICRO_LAB` | micro-movimientos acotados tras gates presenciales |
 | `HARDWARE_MAPPED_LAB` | navegacion real solo con mapa, TF, costmaps y geofence |
-| `HARDWARE_ARM_LAB` | brazo real solo con contrato D1/MoveIt y limites revisados |
+| `HARDWARE_ARM_LAB` | entrada historica superada; no habilita D1 en Go2 |
 | `HARDWARE_FULL_LAB` | integracion futura completa, nunca modo por defecto |
 
 ## Flujo de una orden completa
@@ -352,9 +374,15 @@ sequenceDiagram
 | Gazebo | mundo simulado con colisiones | no aplica |
 | Camara | mock `sensor_msgs/msg/Image` | topicos Go2/camara si se detectan |
 | ArUco/vision | mock o detector opcional | futuro con camara calibrada |
-| Brazo D1 | mock `JointState`/marcadores | futuro con contrato D1/MoveIt |
+| Brazo D1 | mock `JointState`/marcadores | solo simulacion; sin conexion Go2 |
 | Dialogo HRI | real, cerrado, probado | igual que simulacion |
 | Parada roja | real en software/gateway | preparada; parada fisica se valida presencialmente |
+
+Los objetos visuales de simulacion se generan como SDF locales desde
+`tools/sim_world_generator.py`; el manifiesto registra `visual_source` y que
+no se usa mesh externo. No se importan activos externos sin licencia compatible
+y procedencia verificable. Esto describe la fuente de la simulacion, no valida
+licencias de recursos que no formen parte del catalogo local.
 
 ## Seguridad integrada
 

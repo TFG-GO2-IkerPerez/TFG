@@ -1,57 +1,66 @@
 # Concerns
 
-Checked on 2026-07-05 from status docs, migration docs and live validation.
+Checked against current source on 2026-07-14.
 
-## Real-Robot Boundaries
+## Physical-Robot Claims Are Not Yet Justified
 
-- Real Go2 movement is not validated on this host yet.
-- Physical stop is documented and partly implemented as software pathways, but real stop latency and vendor-level behavior still need supervised validation.
-- The robot must not inherit large simulation routes. Real actions require mode, checklist, confirmation and emergency-stop readiness.
+- The Go2 adapter is implemented as a gated strategy, not as proof of a safe
+  physical deployment.
+- `HARDWARE_SAFE_LAB` is intentionally non-actuating by default. A configured
+  hardware mode is not permission to move.
+- The physical-stop protocol says the vendor physical stop requires supervised
+  validation. Host logical abort is explicitly not a validated E-stop.
+- The command-set/firmware approval is a private, expiring artifact tied to the
+  allowlist and corroborating evidence. It has not been recorded for a
+  supervised physical session; command identifiers and firmware behavior remain
+  real-robot verification work.
+- HMAC authority, freshness and anti-replay protect a future non-stop SDK2
+  envelope, but do not validate the vendor transport or physical response.
+- No documentation should convert a passing static/read-only check into proof
+  of real motion, navigation or stop latency.
 
-## Perception Readiness
+## Motion And Perception Fail Closed
 
-- YOLO26 is the intended real perception path, but final trained/accepted weights are not committed.
-- Runtime must remain offline with respect to models. Any missing model should fail explicitly rather than download during robot operation.
-- Perception health unavailable should keep motion-target readiness false.
-- Localized coordinates are not enough for hardware readiness unless the source
-  is explicitly declared as depth/TF or LiDAR fusion in `perception_bridge`.
+- `LiveMotionSafetyState` requires fresh odometry, scan, health, link, motion
+  mode and a valid geofenced pose before it reports hardware movement ready.
+- Mapped modes additionally require usable localization quality for navigation.
+- `MotionSafetyGate` may block for stale odometry, obstacle interlock, health,
+  link, geofence, motion mode, rate limit or localization quality.
+- Perception target data remains informational until its motion-readiness
+  contract is satisfied; target selection alone does not authorize motion.
 
-## Environment Notes
+## HRI And Optional Models
 
-- Docker is installed and works. The current shell did not inherit the new `docker` group, so commands were validated through `sg docker`. A fresh login should make plain `docker` work.
-- The host has both wired-like `enx0000000008cb` and Wi-Fi `wlp4s0` active; DDS lab config currently follows the default route `enx0000000008cb`.
-- X11 is active through `DISPLAY=:0`; Wayland is not required for this session.
-- `codegraph` MCP is available and indexed on Linux. The active local agent
-  context index remains `tools/build_agent_context_index.py`; TurboVec is
-  optional and local-only.
+- Semantic candidates are evidence, not execution requests. The interpreter
+  cannot call `TaskManager` or publish ROS.
+- Optional local/cloud semantic backends can fall back to deterministic rules.
+  A provider status must be reported as observed at runtime; it is not safe to
+  infer an active optional model from configuration alone.
+- Semantic recovery is constrained to canonical text re-parsed by the closed
+  parser. Safety and confirmation checks still occur on the execution path.
 
-## Codebase Drift Found During Stabilization
+## Operational Boundaries
 
-- `validate_migration_readiness.sh` documented `--quick`, but the script did not accept it. The script now accepts `--quick`.
-- `tools/build_agent_context_index.py` did not include the new private migration docs and had a fragile token regex. It now indexes migrated private docs locally.
-- `prepare_agent_toolchain.sh` failed hard when `python3-venv` was absent. It now has a non-TurboVec fallback and works with a proper venv once installed.
-- NVIDIA doctors initially warned when Ubuntu recommended `nvidia-driver-595-open` but the working driver was `nvidia-driver-595` on the same 595 branch. The doctor/bootstrap now treat that as an equivalent operational state when `nvidia-smi` is healthy.
-- Embedded mock campaigns expected legacy `status`; current HRI contract uses `report_status`. The mock expectations now match the current contract.
-
-## Intent Review
-
-- [ASK USER] None at this point. No user decision is required for the current safe/offline stabilization path.
+- Simulation smokes are deliberately isolated: they require `SIMULATION`,
+  disable all Go2 real-control flags, constrain ROS to localhost and reject a
+  pre-existing demo or Gazebo session.
+- The Control Center can display a latest offline-release or static-readiness
+  artifact, but it reports `missing` or `invalid` when the local evidence is
+  absent or malformed. It must not invent a green status.
+- Generated evidence under `var/` is local runtime data. It needs review in
+  the session that produced it and is not repository proof by itself.
 
 ## Evidence
 
-- `docs/status/09_reality_checkpoint_2026-06-26.md`
-- `docs/status/KNOWN_ISSUES.md`
-- `docs/operations/13_Migracion_portatil_ubuntu_nuevo.md`
-- `config/perception/yolo26.yaml`
-- `config/lab/go2_physical_stop_protocol.json`
+- `ros2_ws/src/core/task_manager/task_manager/live_motion_safety.py`
+- `ros2_ws/src/core/task_manager/task_manager/motion_safety_gate.py`
+- `ros2_ws/src/apps/control_center/control_center/supervisor.py`
+- `scripts/smoke_lab_discovery_hri.sh`
+- `scripts/go2_lab_static_readiness.sh`
+- `config/go2/action_allowlist.yaml`
 - `config/lab/go2_real_adapter_contract.json`
-- `scripts/validate_migration_readiness.sh`
-- `scripts/prepare_agent_toolchain.sh`
-- `tools/build_agent_context_index.py`
-- `tools/run_mock_scenarios.py`
-- `scripts/doctor_ubuntu_nvidia.sh`
-- `scripts/bootstrap_ubuntu_nvidia.sh`
+- `config/lab/go2_physical_stop_protocol.json`
 
-## Unknowns
+## Pending Evidence
 
-- [TODO] Physical Go2 validation, real YOLO26 weights, real lab latency and final demo evidence remain outside this automated host setup.
+- [TODO] Perform and record the supervised physical Go2 validation campaign.

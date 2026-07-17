@@ -13,6 +13,12 @@ x-common-env: &common-env
   ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
   TFG_TARGET_MODE: ${TFG_TARGET_MODE:-SIMULATION}
   TFG_GO2_REAL_MOTION_ENABLE: ${TFG_GO2_REAL_MOTION_ENABLE:-0}
+  TFG_GO2_REAL_NAV_ENABLE: ${TFG_GO2_REAL_NAV_ENABLE:-0}
+  TFG_GO2_REAL_ARM_ENABLE: ${TFG_GO2_REAL_ARM_ENABLE:-0}
+  TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE: ${TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE:-0}
+  TFG_GO2_REAL_FULL_ENABLE: ${TFG_GO2_REAL_FULL_ENABLE:-0}
+  TFG_GO2_COMMAND_TRANSPORT: ${TFG_GO2_COMMAND_TRANSPORT:-audit_log}
+  TFG_GO2_ALLOW_SUPERVISED_PUBLISH: ${TFG_GO2_ALLOW_SUPERVISED_PUBLISH:-0}
   VOICE_GATEWAY_LANGUAGE: ${VOICE_GATEWAY_LANGUAGE:-es}
   VOICE_GATEWAY_FASTER_WHISPER_MODEL: ${VOICE_GATEWAY_FASTER_WHISPER_MODEL:-.deps/asr/faster-whisper/small}
   VOICE_GATEWAY_FASTER_WHISPER_DEVICE: ${VOICE_GATEWAY_FASTER_WHISPER_DEVICE:-cuda}
@@ -21,9 +27,9 @@ x-common-env: &common-env
   VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL: ${VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL:-gpt-4o-mini-transcribe}
   TFG_SEMANTIC_BACKEND: ${TFG_SEMANTIC_BACKEND:-rules}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS:-0.8}
-  VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL:-gemini-2.5-flash-lite}
-  VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS:-gemini-2.5-flash-lite,gemini-2.5-flash}
+  VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS:-3.0}
+  VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL:-gemini-3.1-flash-lite}
+  VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS:-gemini-3.1-flash-lite,gemini-3.5-flash,gemini-2.5-flash-lite,gemini-2.5-flash}
   VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_ENDPOINT: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_ENDPOINT:-}
   VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_CLOUD_MIN_INTERVAL_SECONDS:-12.0}
   VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT:-}
@@ -31,7 +37,9 @@ x-common-env: &common-env
   VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT:-openai_chat}
   VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE:-}
   VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD: ${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD:-1}
-  VOICE_GATEWAY_TTS_BACKEND: ${VOICE_GATEWAY_TTS_BACKEND:-browser}
+  VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE: ${VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE:-1}
+  VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE: ${VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE:-1}
+  VOICE_GATEWAY_TTS_BACKEND: ${VOICE_GATEWAY_TTS_BACKEND:-piper}
   VOICE_GATEWAY_TTS_OUTPUT_ROOT: /workspace/var/tts/audio
   VOICE_GATEWAY_TTS_MAX_CHARS: ${VOICE_GATEWAY_TTS_MAX_CHARS:-600}
   VOICE_GATEWAY_PIPER_COMMAND: ${VOICE_GATEWAY_PIPER_COMMAND:-python3 -m piper}
@@ -104,7 +112,7 @@ services:
       VOICE_GATEWAY_TRANSCRIBER: mock
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: ${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-1}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     command: >-
       bash -lc
       "source /opt/ros/humble/setup.bash &&
@@ -131,7 +139,7 @@ services:
       VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE: ${VOICE_GATEWAY_FASTER_WHISPER_COMPUTE_TYPE:-float16}
       VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD: ${VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD:-0}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     command: >-
       bash -lc
       "source /opt/ros/humble/setup.bash &&
@@ -149,7 +157,7 @@ services:
       VOICE_GATEWAY_VOSK_MODEL_PATH: ${VOICE_GATEWAY_VOSK_MODEL_PATH:-/workspace/models/vosk}
       VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ: ${VOICE_GATEWAY_VOSK_SAMPLE_RATE_HZ:-16000}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     command: >-
       bash -lc
       "source /opt/ros/humble/setup.bash &&
@@ -168,7 +176,7 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL: ${VOICE_GATEWAY_OPENAI_TRANSCRIBE_MODEL:-gpt-4o-mini-transcribe}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     command: >-
       bash -lc
       "source /opt/ros/humble/setup.bash &&
@@ -180,6 +188,11 @@ services:
     <<: *app-service
     profiles: ["hw"]
     network_mode: host
+    environment:
+      <<: *common-env
+      TFG_TARGET_MODE: HARDWARE_SAFE_LAB
+      VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE: "0"
+      TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE: "0"
     command: >-
       bash -lc
       "source /opt/ros/humble/setup.bash &&
@@ -194,6 +207,9 @@ services:
     network_mode: host
     environment:
       <<: *common-env
+      TFG_TARGET_MODE: HARDWARE_SAFE_LAB
+      VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE: "0"
+      TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE: "0"
       VOICE_GATEWAY_TRANSCRIBER: ${VOICE_GATEWAY_TRANSCRIBER:-mock}
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: 1
     command: >-
@@ -201,7 +217,7 @@ services:
       "source /opt/ros/humble/setup.bash &&
       if [ -f $${TFG_COLCON_INSTALL_BASE}/setup.bash ]; then source $${TFG_COLCON_INSTALL_BASE}/setup.bash; fi &&
       cd /workspace &&
-      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+      python3 -m uvicorn voice_gateway.app:app --host 127.0.0.1 --port 8000"
 
   voice-gateway-release:
     <<: *release-service
@@ -211,7 +227,12 @@ services:
       VOICE_GATEWAY_TRANSCRIBER: ${VOICE_GATEWAY_TRANSCRIBER:-mock}
       VOICE_GATEWAY_USE_ROS_ORCHESTRATOR: ${VOICE_GATEWAY_USE_ROS_ORCHESTRATOR:-0}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    command: >-
+      bash -lc
+      "source /opt/ros/humble/setup.bash &&
+      source /workspace/ros2_ws/install/setup.bash &&
+      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health >/dev/null"]
       interval: 15s
@@ -249,7 +270,7 @@ services:
       bash -lc
       "source /opt/ros/humble/setup.bash &&
       source /workspace/ros2_ws/install/setup.bash &&
-      python3 -m uvicorn voice_gateway.app:app --host 0.0.0.0 --port 8000"
+      python3 -m uvicorn voice_gateway.app:app --host 127.0.0.1 --port 8000"
 
 volumes:
   ros2_build:

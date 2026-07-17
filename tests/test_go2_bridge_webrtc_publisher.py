@@ -200,25 +200,31 @@ def test_robot_ip_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 # --------------------------------------------------------------------------- #
 # end-to-end: envelope real del runtime -> bridge -> publisher WebRTC         #
 # --------------------------------------------------------------------------- #
-def test_runtime_envelope_flows_to_webrtc_publisher(
+def test_bounded_runtime_envelope_flows_to_webrtc_publisher_and_stops(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_MICRO_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
     monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "cmd.jsonl"))
     runtime = UnitreeRealRuntime()
     conn = FakeConnection()
-    bridge = Go2Bridge(publisher=WebRtcBridgePublisher(connection=conn, armed=True))
+    bridge = Go2Bridge(
+        publisher=WebRtcBridgePublisher(connection=conn, armed=True),
+        sleep_fn=lambda _seconds: None,
+    )
 
-    envelope = runtime.execute_locomotion_gait("move_forward", {"vx": 0.9})
+    envelope = runtime.execute_relative_move(0.2, 0.0, 0.0)
     bridge.handle_envelope(envelope)
 
-    assert len(conn.sent) == 1
-    sent = conn.sent[0]
+    assert len(conn.sent) == 2
+    sent, stopped = conn.sent
     assert sent["topic"] == "rt/api/sport/request"
     assert sent["request"]["header"]["identity"]["api_id"] == 1008
     # velocidad ya capada en el envelope del runtime (micro_lab 0.12).
     assert '"vx": 0.12' in sent["request"]["parameter"]
+    assert stopped["request"]["header"]["identity"]["api_id"] == 1003
+    assert stopped["is_stop"] is True
 
 
 def test_dry_run_still_available_for_offline_rehearsal(

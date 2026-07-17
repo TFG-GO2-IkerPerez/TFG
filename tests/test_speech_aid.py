@@ -36,6 +36,7 @@ def test_normalize_strips_fillers_and_accents() -> None:
 def test_normalize_fixes_common_mishears() -> None:
     assert normalize_transcript("aborda a zona segura") == "aborta a zona segura"
     assert normalize_transcript("be a la zona segura") == "ve a la zona segura"
+    assert normalize_transcript("acercate a la velota") == "acercate a la pelota"
 
 
 def test_clear_commands_execute() -> None:
@@ -260,6 +261,16 @@ def test_colloquial_object_approach_maps_to_visual_target() -> None:
             result.canonical_command,
             parsed.action.value,
         )
+
+
+def test_clipped_object_approach_from_asr_maps_to_visual_target() -> None:
+    result = interpret("Cate a la pelota naranja.", rule_action="unknown")
+
+    assert result.decision == "execute"
+    assert result.action == "find_visual_target"
+    assert result.target_object == "ball"
+    assert result.target_color == "naranja"
+    assert result.canonical_command == "robot, busca la pelota naranja"
 
 
 def test_spatial_query_does_not_move_forward() -> None:

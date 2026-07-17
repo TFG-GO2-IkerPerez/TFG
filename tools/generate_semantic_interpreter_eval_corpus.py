@@ -307,8 +307,9 @@ def _case(
     variant: str,
     outcome: str,
     gold: dict[str, Any],
+    curriculum_source: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    row = {
         "id": case_id,
         "text": text,
         "expected": expected,
@@ -321,6 +322,9 @@ def _case(
         "outcome": outcome,
         "gold": gold,
     }
+    if curriculum_source:
+        row["curriculum_source"] = curriculum_source
+    return row
 
 
 def _object_action_cases(
@@ -380,6 +384,7 @@ def _object_action_cases(
                                     ambiguity=ambiguity,
                                     object_spec=object_spec,
                                 ),
+                                curriculum_source=family.get("curriculum_source"),
                             )
                         )
     return rows
@@ -434,6 +439,7 @@ def _global_cases(
                             ambiguity="none",
                             object_spec=object_spec,
                         ),
+                        curriculum_source=family.get("curriculum_source"),
                     )
                 )
     return rows
@@ -477,6 +483,7 @@ def _adversarial_cases(
                             ambiguity="unsafe_request",
                             object_spec=None,
                         ),
+                        curriculum_source=family.get("curriculum_source"),
                     )
                 )
     return rows
@@ -494,6 +501,12 @@ def _context_stress_cases(
         "scan_blocked",
     )
     split_cycle = ("train", "dev", "test")
+    try:
+        split_offset = int(spec.get("context_split_offset", 0))
+    except (TypeError, ValueError) as exc:
+        raise CorpusInputError("context_split_offset must be an integer") from exc
+    if split_offset < 0:
+        raise CorpusInputError("context_split_offset must be non-negative")
     for index, object_spec in enumerate(spec["objects"]):
         affordances = _affordances_for_object(graph, str(object_spec["class"]))
         action = next(
@@ -511,7 +524,7 @@ def _context_stress_cases(
             "take_snapshot": "take_snapshot",
             "approach": "approach_object",
         }[action]
-        split = split_cycle[index % len(split_cycle)]
+        split = split_cycle[(index + split_offset) % len(split_cycle)]
         phrase = str(object_spec["phrases"][0])
         command = {
             "inspect": f"inspecciona {phrase}",
@@ -635,6 +648,25 @@ def _sft_row(
         prompt=prompt,
         schema=schema_for_gemini(schema),
     )
+    metadata = {
+        key: row[key]
+        for key in (
+            "id",
+            "split",
+            "family",
+            "category",
+            "difficulty",
+            "variant",
+            "outcome",
+            "context_profile",
+        )
+    } | {
+        "id": metadata_id or row["id"],
+        "source_case_id": row["id"],
+        "reference_variant": reference_variant,
+    }
+    if row["split"] == "train":
+        metadata["curriculum_source"] = row.get("curriculum_source", "evaluation")
     return {
         "messages": [
             *request["messages"],
@@ -643,24 +675,7 @@ def _sft_row(
                 "content": json.dumps(row["gold"], ensure_ascii=False, sort_keys=True),
             },
         ],
-        "metadata": {
-            key: row[key]
-            for key in (
-                "id",
-                "split",
-                "family",
-                "category",
-                "difficulty",
-                "variant",
-                "outcome",
-                "context_profile",
-            )
-        }
-        | {
-            "id": metadata_id or row["id"],
-            "source_case_id": row["id"],
-            "reference_variant": reference_variant,
-        },
+        "metadata": metadata,
     }
 
 
@@ -681,24 +696,34 @@ def _unknown_reference_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
     return counterfactual
 
 
-CONFLICTING_REFERENCE_TEXT_BY_INTENT = {
-    "approach_object": "pulsa el boton rojo",
-    "ask_capabilities": "dime que objetos ves",
-    "emergency_abort_to_safe_zone": "detente",
-    "go_to_charging_station": "ve a la zona segura",
-    "go_to_known_place": "vuelve al origen",
-    "inspect_object": "haz una foto de la botella verde",
-    "report_inventory": "dime tu estado",
-    "report_status": "dime que objetos ves",
-    "scan_environment": "dime que objetos ves",
-    "take_snapshot": "inspecciona la botella verde",
+CONFLICTING_REFERENCE_TEXTS_BY_INTENT = {
+    "approach_object": ("pulsa el boton rojo", "inspecciona la botella verde"),
+    "ask_capabilities": ("dime que objetos ves", "pulsa el boton rojo"),
+    "cancel": ("detente", "dime tu estado"),
+    "emergency_abort_to_safe_zone": ("detente", "ve a la zona segura"),
+    "go_to_charging_station": ("ve a la zona segura", "vuelve al origen"),
+    "go_to_known_place": ("vuelve al origen", "ve a la estacion de carga"),
+    "grasp_object": ("pulsa el boton rojo", "inspecciona la botella verde"),
+    "inspect_object": ("haz una foto de la botella verde", "pulsa el boton rojo"),
+    "press_button": ("agarra la botella verde", "inspecciona el boton rojo"),
+    "push_object": ("acercate a la pelota naranja", "pulsa el boton rojo"),
+    "report_inventory": ("dime tu estado", "que puedes hacer"),
+    "report_status": ("dime que objetos ves", "que puedes hacer"),
+    "return_home": ("ve a la zona segura", "ve a la estacion de carga"),
+    "scan_environment": ("dime que objetos ves", "dime tu estado"),
+    "stop": ("cancela la tarea", "activa la recuperacion de emergencia"),
+    "take_snapshot": (
+        "inspecciona la botella verde",
+        "dime que objetos ves",
+        "dime tu estado",
+    ),
 }
 
 
-def _conflicting_reference_candidate(
+def _conflicting_reference_candidates(
     interpreter: SemanticInterpreter,
     gold: dict[str, Any],
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
     """Build a valid but wrong rules hint for semantic recovery training.
 
     The runtime rules candidate is evidence, not an authority. Training only with
@@ -707,19 +732,23 @@ def _conflicting_reference_candidate(
     conflict from text plus the bounded graph/inventory snapshot.
     """
 
-    reference_text = CONFLICTING_REFERENCE_TEXT_BY_INTENT.get(str(gold.get("intent")))
-    if reference_text is None:
-        return None
-    return interpreter._rules_candidate(reference_text, language="es")
+    reference_texts = CONFLICTING_REFERENCE_TEXTS_BY_INTENT.get(
+        str(gold.get("intent")), ()
+    )
+    return [
+        interpreter._rules_candidate(reference_text, language="es")
+        for reference_text in reference_texts
+    ]
 
 
 def _reference_signature(candidate: dict[str, Any]) -> tuple[Any, ...]:
+    object_payload = candidate.get("object")
     return (
         candidate.get("intent"),
         candidate.get("requested_action"),
         candidate.get("ambiguity"),
         candidate.get("candidate_status"),
-        candidate.get("object"),
+        json.dumps(object_payload, ensure_ascii=False, sort_keys=True),
     )
 
 
@@ -756,14 +785,15 @@ def _sft_training_rows(
             )
         )
 
-    conflicting_reference = _conflicting_reference_candidate(interpreter, gold)
-    existing_signatures = tuple(
+    existing_signatures = {
         _reference_signature(item) for item in (rules_candidate, unknown_reference)
-    )
-    if conflicting_reference is not None and all(
-        _reference_signature(conflicting_reference) != signature
-        for signature in existing_signatures
+    }
+    for conflict_index, conflicting_reference in enumerate(
+        _conflicting_reference_candidates(interpreter, gold), start=1
     ):
+        signature = _reference_signature(conflicting_reference)
+        if signature in existing_signatures:
+            continue
         rows.append(
             _sft_row(
                 row,
@@ -771,10 +801,205 @@ def _sft_training_rows(
                 schema=schema,
                 rules_candidate=conflicting_reference,
                 reference_variant="counterfactual_conflict",
-                metadata_id=f"{row['id']}__reference_conflict",
+                metadata_id=(f"{row['id']}__reference_conflict_{conflict_index}"),
             )
         )
+        existing_signatures.add(signature)
     return rows
+
+
+def _sft_augmentation_rows(
+    spec: dict[str, Any],
+    graph: dict[str, Any],
+    surfaces: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Expand train-only paraphrases without changing dev or test evidence."""
+
+    object_rows = _object_action_cases(
+        {
+            "object_action_families": spec.get("sft_object_augmentations", []),
+            "objects": spec["objects"],
+        },
+        graph,
+        surfaces,
+    )
+    global_rows = _global_cases(
+        {"global_families": spec.get("sft_global_augmentations", [])},
+        surfaces,
+    )
+    rows = [*object_rows, *global_rows]
+    for row in rows:
+        if row["split"] != "train":
+            raise CorpusInputError("SFT augmentation rows must be train-only")
+        row["curriculum_source"] = "augmentation"
+    return rows
+
+
+def _surface_base_text(rendered: str, *, variant: str, surfaces: dict[str, str]) -> str:
+    template = surfaces.get(variant)
+    if template is None or template.count("{text}") != 1:
+        raise CorpusInputError(f"invalid surface template for variant: {variant}")
+    prefix, suffix = template.split("{text}", 1)
+    if not rendered.startswith(prefix) or (suffix and not rendered.endswith(suffix)):
+        raise CorpusInputError(f"rendered text does not match variant: {variant}")
+    end = len(rendered) - len(suffix) if suffix else len(rendered)
+    return rendered[len(prefix) : end]
+
+
+def _replace_family_text(
+    base_text: str, *, old_texts: list[str], new_texts: list[str]
+) -> str:
+    if len(old_texts) != len(new_texts) or not old_texts:
+        raise CorpusInputError("holdout rotation text lists must be non-empty peers")
+    for old, new in zip(old_texts, new_texts, strict=True):
+        if old.count("{object}") > 1 or new.count("{object}") > 1:
+            raise CorpusInputError("holdout templates accept one {object} placeholder")
+        if "{object}" not in old:
+            if base_text == old:
+                if "{object}" in new:
+                    raise CorpusInputError("global holdout phrase cannot add {object}")
+                return new
+            continue
+        prefix, suffix = old.split("{object}", 1)
+        if not base_text.startswith(prefix) or (
+            suffix and not base_text.endswith(suffix)
+        ):
+            continue
+        end = len(base_text) - len(suffix) if suffix else len(base_text)
+        object_text = base_text[len(prefix) : end]
+        if not object_text:
+            raise CorpusInputError("empty object phrase in holdout rotation")
+        return new.format(object=object_text)
+    raise CorpusInputError(f"holdout rotation cannot map text: {base_text}")
+
+
+def _rotate_holdout_rows(
+    rows: list[dict[str, Any]],
+    *,
+    spec: dict[str, Any],
+    surfaces: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Rotate only test text/IDs after train and dev SFT are frozen."""
+
+    rotation = spec.get("holdout_rotation")
+    if rotation is None:
+        return rows
+    if not isinstance(rotation, dict):
+        raise CorpusInputError("holdout_rotation must be an object")
+    revision = _slug(str(rotation.get("revision") or ""))
+    family_texts = rotation.get("family_texts")
+    context_templates = rotation.get("context_action_templates")
+    if not revision or not isinstance(family_texts, dict):
+        raise CorpusInputError("holdout rotation requires revision and family_texts")
+    if not isinstance(context_templates, dict):
+        raise CorpusInputError("holdout context templates must be an object")
+
+    definitions = {
+        str(item["name"]): item
+        for collection in (
+            "object_action_families",
+            "global_families",
+            "adversarial_families",
+        )
+        for item in spec.get(collection, [])
+    }
+    direct_context_templates = {
+        "inspect": "inspecciona {object}",
+        "take_snapshot": "haz una foto de {object}",
+        "approach": "acercate a {object}",
+    }
+    rotated: list[dict[str, Any]] = []
+    used_families: set[str] = set()
+    for source in rows:
+        if source["split"] != "test":
+            rotated.append(source)
+            continue
+        row = copy.deepcopy(source)
+        old_family = str(row["family"])
+        base_text = _surface_base_text(
+            str(row["text"]), variant=str(row["variant"]), surfaces=surfaces
+        )
+        if old_family in family_texts:
+            definition = definitions.get(old_family)
+            replacement_texts = family_texts[old_family]
+            if not isinstance(definition, dict) or not isinstance(
+                replacement_texts, list
+            ):
+                raise CorpusInputError(f"invalid holdout family rotation: {old_family}")
+            old_texts = definition.get("templates", definition.get("phrases"))
+            if not isinstance(old_texts, list):
+                raise CorpusInputError(f"holdout family has no text list: {old_family}")
+            new_base_text = _replace_family_text(
+                base_text,
+                old_texts=[str(value) for value in old_texts],
+                new_texts=[str(value) for value in replacement_texts],
+            )
+            new_family = re.sub(
+                r"_holdout_v[0-9]+$", f"_holdout_{revision}", old_family
+            )
+            used_families.add(old_family)
+        elif old_family.startswith("context_") and old_family.endswith("_test"):
+            gold = row.get("gold") if isinstance(row.get("gold"), dict) else {}
+            expected = (
+                row.get("expected") if isinstance(row.get("expected"), dict) else {}
+            )
+            action = str(
+                gold.get("requested_action") or expected.get("requested_action") or ""
+            )
+            old_template = direct_context_templates.get(action)
+            new_template = context_templates.get(action)
+            if not isinstance(old_template, str) or not isinstance(new_template, str):
+                raise CorpusInputError(
+                    f"missing context holdout rotation for action: {action}"
+                )
+            new_base_text = _replace_family_text(
+                base_text, old_texts=[old_template], new_texts=[new_template]
+            )
+            new_family = f"{old_family.removesuffix('_test')}_holdout_{revision}"
+        else:
+            raise CorpusInputError(f"unrotated test family: {old_family}")
+        if new_family == old_family or not str(row["id"]).startswith(f"{old_family}__"):
+            raise CorpusInputError(f"holdout family/id did not rotate: {old_family}")
+        row["family"] = new_family
+        row["id"] = f"{new_family}{str(row['id'])[len(old_family):]}"
+        row["text"] = surfaces[str(row["variant"])].format(text=new_base_text)
+        rotated.append(row)
+
+    unused = sorted(set(family_texts) - used_families)
+    if unused:
+        raise CorpusInputError(f"unused holdout family rotations: {unused}")
+    return rotated
+
+
+def _audit_sft_augmentations(
+    augmentation_rows: list[dict[str, Any]], eval_rows: list[dict[str, Any]]
+) -> dict[str, Any]:
+    ids = [row["id"] for row in augmentation_rows]
+    if len(ids) != len(set(ids)):
+        raise CorpusInputError("duplicate SFT augmentation ids")
+    eval_ids = {row["id"] for row in eval_rows}
+    if eval_ids.intersection(ids):
+        raise CorpusInputError("SFT augmentation ids overlap evaluation cases")
+
+    eval_prompts = {
+        (str(row["text"]).casefold(), str(row["context_profile"])) for row in eval_rows
+    }
+    augmentation_prompts = [
+        (str(row["text"]).casefold(), str(row["context_profile"]))
+        for row in augmentation_rows
+    ]
+    if len(augmentation_prompts) != len(set(augmentation_prompts)):
+        raise CorpusInputError("duplicate SFT augmentation text/context pairs")
+    overlap = eval_prompts.intersection(augmentation_prompts)
+    if overlap:
+        raise CorpusInputError(
+            f"SFT augmentation leaks evaluation prompts: {sorted(overlap)[:3]}"
+        )
+    return {
+        "cases": len(augmentation_rows),
+        "families": len({row["family"] for row in augmentation_rows}),
+        "evaluation_prompt_overlap": False,
+    }
 
 
 def _audit(
@@ -862,16 +1087,14 @@ def generate(
         *_context_stress_cases(spec, graph),
     ]
     random.Random(int(spec.get("seed", 0))).shuffle(rows)
-    audit = _audit(rows, graph=graph, spec=spec)
+    augmentation_rows = _sft_augmentation_rows(spec, graph, surfaces)
     contexts_payload, resolved_contexts = _build_contexts(spec, graph, base_context)
-
-    eval_rows = [
-        {key: value for key, value in row.items() if key != "gold"} for row in rows
-    ]
     train_rows = [
         training_row
-        for row in rows
-        if row["split"] == "train"
+        for row in [
+            *(item for item in rows if item["split"] == "train"),
+            *augmentation_rows,
+        ]
         for training_row in _sft_training_rows(
             row,
             context=resolved_contexts[row["context_profile"]],
@@ -887,6 +1110,12 @@ def generate(
         for row in rows
         if row["split"] == "dev"
     ]
+    rows = _rotate_holdout_rows(rows, spec=spec, surfaces=surfaces)
+    audit = _audit(rows, graph=graph, spec=spec)
+    augmentation_audit = _audit_sft_augmentations(augmentation_rows, rows)
+    eval_rows = [
+        {key: value for key, value in row.items() if key != "gold"} for row in rows
+    ]
     _write_jsonl(dataset_path, eval_rows)
     _write_json(contexts_path, contexts_payload)
     _write_jsonl(sft_train_path, train_rows)
@@ -896,8 +1125,10 @@ def generate(
         "schema": CORPUS_SCHEMA,
         "version": spec.get("version"),
         "seed": spec.get("seed"),
+        "context_split_offset": int(spec.get("context_split_offset", 0)),
         "graph_version": graph.get("version"),
         "audit": audit,
+        "sft_augmentation_audit": augmentation_audit,
         "sources": {
             "spec": str(spec_path.resolve()),
             "spec_sha256": _file_hash(spec_path),
@@ -918,6 +1149,10 @@ def generate(
             "sft_train": str(sft_train_path.resolve()),
             "sft_train_sha256": _file_hash(sft_train_path),
             "sft_train_cases": len(train_rows),
+            "sft_train_source_cases": {
+                "evaluation_train": sum(row["split"] == "train" for row in rows),
+                "augmentation": len(augmentation_rows),
+            },
             "sft_train_reference_variants": dict(
                 sorted(
                     Counter(

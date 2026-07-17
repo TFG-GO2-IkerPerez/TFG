@@ -11,7 +11,10 @@ barrido con inventario util y fresco, se habilitan. Offline.
 
 from __future__ import annotations
 
-from mock_hw.environment_discovery import discovery_inventory_for_scenario
+from mock_hw.environment_discovery import (
+    discovery_inventory_for_scenario,
+    invalidated_discovery_inventory_for_scenario,
+)
 from perception_bridge.scan_gate import (
     gate_action,
     is_scan_ready,
@@ -50,6 +53,53 @@ def test_after_360_scan_inventory_opens_the_gate(monkeypatch) -> None:
     assert is_scan_ready(inputs) is True
     for action in ("find_visual_target", "approach_marker", "take_snapshot"):
         assert gate_action(action, inputs).allowed is True, action
+
+
+def test_rescan_invalidates_retained_inventory_until_new_revision(monkeypatch) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_SEED", "42")
+    first = normalize_inventory(
+        discovery_inventory_for_scenario(
+            "lab_discovery",
+            updated_at="2026-07-15T10:00:00.000001+00:00",
+        )
+    )
+    assert is_scan_ready(scan_inputs_from_inventory(first, inventory_age_s=1.0)) is True
+
+    invalidated = normalize_inventory(
+        invalidated_discovery_inventory_for_scenario(
+            "lab_discovery",
+            updated_at="2026-07-15T10:00:01.000001+00:00",
+            scan_state="scanning",
+            reason="Nuevo reconocimiento en curso.",
+        )
+    )
+    assert invalidated["updated_at"] != first["updated_at"]
+    assert invalidated["available"] is False
+    assert invalidated["detections"] == []
+    retained_ttl_inputs = scan_inputs_from_inventory(
+        invalidated,
+        inventory_age_s=299.0,
+    )
+    assert is_scan_ready(retained_ttl_inputs) is False
+    assert gate_action("find_visual_target", retained_ttl_inputs).allowed is False
+
+    rescanned = normalize_inventory(
+        discovery_inventory_for_scenario(
+            "lab_discovery",
+            updated_at="2026-07-15T10:00:02.000001+00:00",
+        )
+    )
+    assert rescanned["updated_at"] not in {
+        first["updated_at"],
+        invalidated["updated_at"],
+    }
+    assert (
+        gate_action(
+            "find_visual_target",
+            scan_inputs_from_inventory(rescanned, inventory_age_s=1.0),
+        ).allowed
+        is True
+    )
 
 
 def test_scanned_inventory_without_age_is_fail_closed(monkeypatch) -> None:

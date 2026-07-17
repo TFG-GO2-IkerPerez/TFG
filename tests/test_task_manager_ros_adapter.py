@@ -10,6 +10,21 @@ from task_manager import phrasebook
 from task_manager.ros_adapter import EXECUTED_ACTION_MESSAGES
 
 
+_TECHNICAL_PUBLIC_TERMS = (
+    "mock",
+    "contrato",
+    "grafo",
+    "base real",
+    "action id",
+    "action_id",
+    "nav2",
+    "bridge",
+    "telemetria ros",
+    "odometria",
+    "d1",
+)
+
+
 def test_dump_parameters_returns_stable_json() -> None:
     command = HighLevelCommand(
         raw_text="robot avanza",
@@ -85,8 +100,45 @@ def test_build_outcome_message_covers_confirmation_and_execution() -> None:
     assert executed_message in allowed
     assert "sobre arm" not in executed_message
     assert len(executed_message) >= 20
+    assert "complet" not in executed_message.lower()
+    assert "ya termine" not in executed_message.lower()
     # La frase canonica de la pinza sigue siendo especifica.
     assert "pinza" in EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN].lower()
+
+
+def test_build_outcome_message_never_claims_physical_completion_on_dispatch() -> None:
+    command = HighLevelCommand(
+        raw_text="avanza diez centimetros",
+        normalized_text="avanza diez centimetros",
+        action=CommandAction.MOVE_FORWARD,
+        target=CommandTarget.BASE,
+        parameters={"distance_m": 0.1},
+        confidence=0.95,
+        source="test",
+    )
+    outcome = CommandOutcome(
+        accepted=True,
+        executed=True,
+        requires_confirmation=False,
+        state_before="executing",
+        state_after="idle",
+        safety=SafetyDecision(allowed=True),
+        execution={
+            "mode": "hardware",
+            "transport": "ros2_topic",
+            "command_id": "dispatch-message-1",
+            "hardware_command_sent": False,
+            "ros_command_published": True,
+            "hardware_command_state": "ros_published_unconfirmed",
+            "hardware_command_reason": "ros_published_unconfirmed",
+        },
+    )
+
+    message = build_outcome_message(command, outcome)
+
+    lowered = message.lower()
+    assert "orden validada" in lowered
+    assert "aun no ha terminado" in lowered
 
 
 def test_build_outcome_message_varies_confirmation_across_utterances() -> None:
@@ -140,6 +192,41 @@ def test_executed_messages_cover_every_action_and_are_rich() -> None:
     assert len(distinct) >= len(EXECUTED_ACTION_MESSAGES) - 1
 
 
+def test_executed_messages_do_not_expose_internal_terms() -> None:
+    for action, text in EXECUTED_ACTION_MESSAGES.items():
+        lowered = text.lower()
+        assert not any(term in lowered for term in _TECHNICAL_PUBLIC_TERMS), (
+            action,
+            text,
+        )
+
+
+def test_dispatch_message_does_not_expose_transport_details() -> None:
+    command = HighLevelCommand(
+        raw_text="avanza",
+        normalized_text="avanza",
+        action=CommandAction.MOVE_FORWARD,
+        target=CommandTarget.BASE,
+        parameters={},
+        confidence=1.0,
+        source="test",
+    )
+    outcome = CommandOutcome(
+        accepted=True,
+        executed=True,
+        requires_confirmation=False,
+        state_before="idle",
+        state_after="idle",
+        safety=SafetyDecision(allowed=True),
+        execution={"mode": "hardware", "transport": "ros2_topic"},
+    )
+
+    message = build_outcome_message(command, outcome).lower()
+
+    assert "orden validada" in message
+    assert not any(term in message for term in _TECHNICAL_PUBLIC_TERMS)
+
+
 def test_long_running_messages_do_not_claim_completion() -> None:
     long_running_actions = {
         CommandAction.MOVE_FORWARD,
@@ -174,7 +261,7 @@ def test_long_running_messages_do_not_claim_completion() -> None:
         assert not any(term in text for term in premature_terms), (action, text)
 
 
-def test_unknown_action_falls_back_to_rich_generic_message() -> None:
+def test_unknown_action_falls_back_to_non_terminal_generic_message() -> None:
     command = HighLevelCommand(
         raw_text="???",
         normalized_text="???",
@@ -194,5 +281,8 @@ def test_unknown_action_falls_back_to_rich_generic_message() -> None:
         execution={"ok": True},
     )
     message = build_outcome_message(command, executed_outcome)
-    assert "Hecho" in message
-    assert "siguiente tarea" in message
+    assert "voy a realizarla" in message
+    assert "avisare cuando termine" in message
+    assert "hecho" not in message.lower()
+    assert "complet" not in message.lower()
+    assert "unknown" not in message.lower()

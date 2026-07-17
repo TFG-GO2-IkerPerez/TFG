@@ -3,6 +3,7 @@ import json
 import urllib.error
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,11 +20,19 @@ from voice_gateway.semantic_interpreter import (
 )
 
 
-def build_test_client(tmp_path: Path) -> TestClient:
+def build_test_client(
+    tmp_path: Path, *, simulation_auto_execute_dialogue: bool = False
+) -> TestClient:
     settings = replace(
         get_settings(),
         transcriber_backend="mock",
         use_ros_orchestrator=False,
+        semantic_interpreter_backend="rules",
+        semantic_interpreter_gemini_api_key="",
+        semantic_interpreter_local_endpoint="",
+        semantic_interpreter_release_tier="unpromoted",
+        semantic_interpreter_strict_promotion=False,
+        simulation_auto_execute_dialogue=simulation_auto_execute_dialogue,
         command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
         activity_root=tmp_path / "voice_gateway_activity",
         diagnostics_root=tmp_path / "diagnostics",
@@ -41,6 +50,62 @@ def test_semantic_interpreter_default_timeout_matches_operator_profile(
 
     assert get_settings().semantic_interpreter_timeout_seconds == 3.0
     assert SemanticInterpreter().timeout_seconds == 3.0
+
+
+def test_semantic_release_tier_is_reported_without_granting_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TFG_SEMANTIC_RELEASE_TIER", "guarded_operational")
+    monkeypatch.setenv("TFG_SEMANTIC_STRICT_PROMOTION", "0")
+    settings = get_settings()
+    interpreter = SemanticInterpreter(
+        release_tier=settings.semantic_interpreter_release_tier,
+        strict_promotion=settings.semantic_interpreter_strict_promotion,
+    )
+
+    status = interpreter.status()
+
+    assert status["release_tier"] == "guarded_operational"
+    assert status["strict_promotion"] is False
+    assert status["may_publish_ros"] is False
+    assert status["may_call_task_manager"] is False
+
+
+def test_compose_voice_defaults_match_native_operator_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS",
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL",
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS",
+        "VOICE_GATEWAY_TTS_BACKEND",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = get_settings()
+    compose = (
+        Path(__file__).resolve().parents[1] / "compose" / "compose.yaml"
+    ).read_text(encoding="utf-8")
+    models = ",".join(settings.semantic_interpreter_gemini_models)
+
+    assert (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS: "
+        f"${{VOICE_GATEWAY_SEMANTIC_INTERPRETER_TIMEOUT_SECONDS:-{settings.semantic_interpreter_timeout_seconds}}}"
+        in compose
+    )
+    assert (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL: "
+        f"${{VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODEL:-{settings.semantic_interpreter_gemini_model}}}"
+        in compose
+    )
+    assert (
+        "VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS: "
+        f"${{VOICE_GATEWAY_SEMANTIC_INTERPRETER_GEMINI_MODELS:-{models}}}" in compose
+    )
+    assert (
+        "VOICE_GATEWAY_TTS_BACKEND: "
+        f"${{VOICE_GATEWAY_TTS_BACKEND:-{settings.tts_backend}}}" in compose
+    )
 
 
 def _localized_dialogue_inventory() -> dict[str, object]:
@@ -540,7 +605,7 @@ def test_text_command_recovers_unknown_via_semantic_interpreter_candidate(
     assert recovery["candidate_source"] == "deterministic_rules"
 
 
-def test_text_command_cloud_semantic_recovery_uses_configurable_threshold(
+def test_text_command_cloud_semantic_recovery_requires_action_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = 0
@@ -611,20 +676,11 @@ def test_text_command_cloud_semantic_recovery_uses_configurable_threshold(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["command"]["action"] == "take_snapshot"
-    assert payload["command"]["source"] == "test+semantic_interpreter"
-    assert payload["outcome"]["executed"] is True
-    recovery = payload["semantic_recovery"]
-    assert recovery == {
-        "applied": True,
-        "method": "semantic_interpreter",
-        "canonical_text": "robot, ensename la pelota naranja",
-        "reason": "unknown_intent_reparsed_by_closed_parser",
-        "confidence": 0.82,
-        "min_confidence": 0.8,
-        "candidate_source": "api_model",
-        "active_backend": "cloud_gemini",
-    }
+    assert payload["command"]["action"] == "unknown"
+    assert payload["command"]["source"] == "test"
+    assert payload["outcome"]["accepted"] is False
+    assert payload["outcome"]["executed"] is False
+    assert payload["semantic_recovery"] == {"applied": False}
     assert calls == 1
 
 
@@ -829,6 +885,55 @@ def test_audio_command_ros_proxy_forwards_command_id(
     assert fake_ros.calls[-1]["command_id"]
     activity = client.get("/api/activity/recent?limit=1").json()["items"][0]
     assert fake_ros.calls[-1]["command_id"] == activity["command_id"]
+    entries = client.get("/api/hri/queue").json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["command_id"] == fake_ros.calls[-1]["command_id"]
+    assert entries[0]["source"] == "audio"
+    assert entries[0]["state"] == "completed"
+
+
+def test_audio_command_local_records_once_and_settles_from_action_state(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "robot, avanza medio metro", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["outcome"]["executed"] is True
+    activity = client.get("/api/activity/recent?limit=1").json()["items"][0]
+    command_id = activity["command_id"]
+    entries = client.get("/api/hri/queue").json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["command_id"] == command_id
+    assert entries[0]["source"] == "audio"
+    assert entries[0]["state"] == "executing"
+
+    client.app.state.runtime_action_store.update(
+        {
+            "command_id": command_id,
+            "action_id": "audio-local-action",
+            "phase": "navigating",
+            "action": "move_forward",
+        }
+    )
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "audio-local-action",
+            "phase": "completed",
+            "action": "move_forward",
+        }
+    )
+
+    settled = client.get("/api/hri/queue").json()["entries"]
+    assert len(settled) == 1
+    assert settled[0]["command_id"] == command_id
+    assert settled[0]["linked_action_id"] == "audio-local-action"
+    assert settled[0]["state"] == "completed"
 
 
 def test_text_command_ros_proxy_blocks_outside_geofence_before_ros(
@@ -844,6 +949,30 @@ def test_text_command_ros_proxy_blocks_outside_geofence_before_ros(
             "source": "test_geofence",
             "allow_preempt": True,
         },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["command"]["action"] == "go_to_pose"
+    assert payload["outcome"]["accepted"] is False
+    assert payload["outcome"]["executed"] is False
+    assert payload["outcome"]["safety"]["allowed"] is False
+    assert "geofence" in payload["outcome"]["safety"]["reason"]
+    assert fake_ros.calls == []
+
+
+def test_audio_command_ros_proxy_blocks_outside_geofence_before_ros(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, fake_ros = _build_ros_proxy_test_client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/audio-command",
+        data={
+            "mock_transcript": "robot, navega a x 4.2 y 0",
+            "auto_confirm": "true",
+        },
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
     )
 
     assert response.status_code == 200
@@ -926,6 +1055,60 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     assert all(
         required_profiles <= set(item["profiles"]) for item in payload["actions"]
     )
+
+
+def test_arm_action_profiles_are_permanently_simulation_only(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/action-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    arm_actions = {
+        "pick_marker_object",
+        "arm_ready",
+        "arm_stow",
+        "gripper_open",
+        "gripper_close",
+        "grasp_object",
+        "press_button",
+    }
+    hardware_profiles = {
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    }
+    expected_block = (
+        "bloqueado permanentemente: D1 es exclusivamente de simulacion; "
+        "no se conecta ni actua en Go2 real"
+    )
+
+    for item in payload["actions"]:
+        if item["action"] not in arm_actions:
+            continue
+        profiles = item["profiles"]
+        assert "mock" in profiles["simulation"].lower()
+        assert {profiles[profile] for profile in hardware_profiles} == {expected_block}
+        assert all(
+            "habilitable" not in profiles[profile].lower()
+            for profile in hardware_profiles
+        )
+
+
+def test_assistant_graph_closes_historical_hardware_arm_alias(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    rules = response.json()["global_safety_rules"]
+    assert (
+        "HARDWARE_ARM_LAB is a closed historical alias; arm actions remain "
+        "permanently unavailable because D1 is simulation-only."
+    ) in rules
+    assert not any("D1/MoveIt real contract" in rule for rule in rules)
 
 
 def test_semantic_frame_schema_endpoint_exposes_strict_closed_router_contract(
@@ -1121,7 +1304,7 @@ def test_dialogue_turn_recovers_unknown_status_question_via_semantic_reparse(
     assert attached["execution_boundary"]["may_call_task_manager"] is False
 
 
-def test_dialogue_turn_cloud_recovery_reuses_attached_candidate_once(
+def test_dialogue_turn_cloud_candidate_without_action_evidence_stays_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = 0
@@ -1190,15 +1373,17 @@ def test_dialogue_turn_cloud_recovery_reuses_attached_candidate_once(
     assert response.status_code == 200
     payload = response.json()
     attached = payload["semantic_interpreter"]
-    assert payload["command"]["action"] == "take_snapshot"
-    assert payload["semantic_frame"]["command_action"] == "take_snapshot"
-    assert attached["provider"]["active_backend"] == "cloud_gemini"
-    assert attached["candidate"]["source"] == "api_model"
+    assert payload["command"] is None
+    assert payload["semantic_frame"]["command_action"] is None
+    assert payload["graph_node"] == "unknown_intent"
+    assert attached["provider"]["active_backend"] == "rules_fallback"
+    assert (
+        "action_requires_deterministic_text_evidence"
+        in attached["provider"]["fallback"]
+    )
+    assert attached["candidate"]["source"] == "deterministic_rules"
     recovery = attached["recovery"]
-    assert recovery["applied"] is True
-    assert recovery["canonical_text"] == "robot, ensename la pelota naranja"
-    assert recovery["candidate_source"] == "api_model"
-    assert recovery["active_backend"] == "cloud_gemini"
+    assert recovery["applied"] is False
     assert calls == 1
 
 
@@ -1262,12 +1447,12 @@ def test_dialogue_turn_help_uses_validated_inventory_context(
     assert payload["blocked"] is False
     assert payload["command"] is None
     assert payload["graph_node"] == "free_conversation"
-    assert "inventario validado" in payload["spoken_response"].lower()
-    assert "la pelota azul" in payload["spoken_response"].lower()
-    assert "la botella verde" in payload["spoken_response"].lower()
+    assert "objetos" in payload["spoken_response"].lower()
+    assert "pelota azul" in payload["spoken_response"].lower()
+    assert "botella verde" in payload["spoken_response"].lower()
     assert "robot, busca la pelota azul" in payload["suggested_replies"]
     assert "robot, ensename la pelota azul" in payload["suggested_replies"]
-    assert "robot, busca la botella verde" in payload["suggested_replies"]
+    assert len(payload["suggested_replies"]) == 3
     options = {item["id"]: item for item in payload["next_step_options"]}
     assert options["robot, busca la pelota azul"]["enabled"] is True
     assert options["robot, busca la pelota azul"]["command_text"] == (
@@ -1310,6 +1495,29 @@ def test_dialogue_turn_inventory_colloquial_semantic_attachment_is_read_only(
     assert "alrededor" not in str(candidate["reparse_hint"]["canonical_text"])
     assert attached["execution_boundary"]["executed"] is False
     assert attached["execution_boundary"]["may_publish_ros"] is False
+
+
+def test_dialogue_turn_mira_que_hay_returns_public_inventory_summary(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "mira qué hay", "session_id": "public-inventory-request"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["candidate_action"] == "perception_inventory_report"
+    assert payload["graph_node"] == "goal_selection"
+    spoken = payload["spoken_response"].lower()
+    assert "pelota azul" in spoken
+    assert "botella verde" in spoken
+    assert "object_not_found" not in spoken
 
 
 def test_dialogue_turn_can_disable_semantic_interpreter_attachment(
@@ -1723,6 +1931,7 @@ def test_semantic_interpret_inventory_questions_are_read_only_reports(
     for text in (
         "que ves ahora mismo",
         "mira alrededor",
+        "mira que hay",
         "dime que ves",
         "dime que objetos hay",
         "que objetos tienes localizados",
@@ -1907,6 +2116,8 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
         {
             "object_id": "ball_blue_1",
             "class": "ball",
+            "label": "ball_blue_1",
+            "aliases": [],
             "color": "blue",
             "affordances": ["approach", "inspect", "push", "take_snapshot"],
             "ambiguous": False,
@@ -1915,6 +2126,8 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
         {
             "object_id": "bottle_green_1",
             "class": "bottle",
+            "label": "bottle_green_1",
+            "aliases": [],
             "color": "green",
             "affordances": ["approach", "grasp", "inspect", "take_snapshot"],
             "ambiguous": False,
@@ -1938,7 +2151,7 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
     assert "distance_m" not in prompt
 
 
-def test_semantic_interpret_falls_through_local_conflict_to_cloud_with_context(
+def test_semantic_interpret_falls_through_local_failure_to_cloud_with_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[tuple[str, dict[str, object]]] = []
@@ -1974,10 +2187,7 @@ def test_semantic_interpret_falls_through_local_conflict_to_cloud_with_context(
         calls.append((url, body))
         assert timeout == 2.0
         if url.startswith("http://127.0.0.1"):
-            local_payload = {
-                "choices": [{"message": {"content": json.dumps(_candidate("inspect"))}}]
-            }
-            return _FakeResponse(local_payload)
+            raise OSError("local semantic service unavailable")
         return _FakeResponse({"output_text": json.dumps(_candidate("take_snapshot"))})
 
     monkeypatch.setattr(
@@ -2342,7 +2552,7 @@ def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
     assert request_body["response_format"]["mime_type"] == "application/json"
 
 
-def test_semantic_interpret_cloud_gemini_generate_content_fallback(
+def test_semantic_interpret_cloud_gemini_does_not_retry_endpoint_during_cooldown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[dict[str, object]] = []
@@ -2422,22 +2632,18 @@ def test_semantic_interpret_cloud_gemini_generate_content_fallback(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "rules_fallback"
     assert payload["provider"]["cloud"]["attempted"] is True
     assert payload["validation"]["schema_status"] == "ok"
-    assert payload["candidate"]["source"] == "api_model"
-    assert payload["candidate"]["intent"] == "approach_object"
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert payload["candidate"]["intent"] == "unknown"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert calls[0]["timeout"] == 2.5
     assert "interactions" in calls[0]["url"]
     first_body = calls[0]["body"]
     assert first_body["response_format"]["mime_type"] == "application/json"
     assert "schema" in first_body["response_format"]
-    assert calls[1]["url"].endswith("/models/gemini-test:generateContent")
-    fallback_body = calls[1]["body"]
-    assert fallback_body["generationConfig"]["responseMimeType"] == "application/json"
-    assert "responseSchema" in fallback_body["generationConfig"]
 
 
 def test_semantic_interpret_cloud_accepts_structured_generate_content_payload() -> None:
@@ -2633,7 +2839,7 @@ def test_semantic_interpret_cloud_single_flight_avoids_concurrent_request(
         interpreter._cloud_request_lock.release()
 
 
-def test_semantic_interpret_cloud_tries_next_configured_model(
+def test_semantic_interpret_cloud_does_not_rotate_inside_global_cooldown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[str] = []
@@ -2709,16 +2915,16 @@ def test_semantic_interpret_cloud_tries_next_configured_model(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "rules_fallback"
     assert payload["provider"]["cloud"]["models"] == ["gemini-a", "gemini-b"]
     assert payload["provider"]["cloud"]["backoff_models"]["gemini-a"]["reason"] == (
         "unavailable"
     )
-    assert payload["candidate"]["source"] == "api_model"
-    assert payload["candidate"]["intent"] == "approach_object"
-    assert len(calls) == 2
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert payload["candidate"]["intent"] == "unknown"
+    assert len(calls) == 1
     assert "gemini-a" in calls[0]
-    assert "gemini-b" in calls[1]
+    assert all("gemini-b" not in call for call in calls)
 
 
 def test_semantic_interpret_cloud_cannot_turn_unknown_text_into_emergency(
@@ -2801,6 +3007,14 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
         payload["interfaces"]["hardware_micro_lab"]["status"]
         == "available_when_TFG_GO2_REAL_MOTION_ENABLE_is_1"
     )
+    assert (
+        payload["interfaces"]["hardware_arm_lab"]["status"]
+        == "simulation_only_not_connected"
+    )
+    assert payload["interfaces"]["hardware_arm_lab"]["enabled"] is False
+    assert "D1 es exclusivamente de simulacion" in (
+        payload["interfaces"]["hardware_arm_lab"]["message"]
+    )
     assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
     assert payload["linked_endpoints"]["dialogue_execute"] == "/api/dialogue-execute"
     assert (
@@ -2837,10 +3051,14 @@ def test_runtime_contract_accepts_direct_hardware_profile_alias(
     assert payload["selection"]["env"]["TFG_TARGET_MODE"] == "HARDWARE"
     assert payload["selection"]["env"]["TFG_GO2_REAL_FULL_ENABLE"] == "1"
     assert payload["interfaces"]["hardware_mapped_lab"]["status"] == "implemented_gated"
-    assert payload["interfaces"]["hardware_arm_lab"]["status"] == "implemented_gated"
+    assert (
+        payload["interfaces"]["hardware_arm_lab"]["status"]
+        == "simulation_only_not_connected"
+    )
+    assert payload["interfaces"]["hardware_arm_lab"]["enabled"] is False
 
 
-def test_hardware_arm_requires_double_confirmation(
+def test_hardware_arm_is_explained_but_never_executed_when_not_installed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -2859,11 +3077,12 @@ def test_hardware_arm_requires_double_confirmation(
     )
     assert single.status_code == 200
     single_payload = single.json()
-    assert single_payload["command"]["action"] == "gripper_open"
+    assert single_payload["outcome"]["accepted"] is False
     assert single_payload["outcome"]["executed"] is False
-    assert single_payload["outcome"]["requires_confirmation"] is True
-    assert single_payload["outcome"]["required_confirmations"] == 2
-    assert single_payload["outcome"]["confirmations_provided"] == 1
+    assert (
+        "d1 es exclusivamente de simulacion"
+        in single_payload["outcome"]["message"].lower()
+    )
 
     double = client.post(
         "/api/text-command",
@@ -2875,10 +3094,8 @@ def test_hardware_arm_requires_double_confirmation(
     )
     assert double.status_code == 200
     double_payload = double.json()
-    assert double_payload["outcome"]["executed"] is True
-    assert double_payload["outcome"]["confirmations_provided"] == 2
-    assert double_payload["outcome"]["execution"]["category"] == "arm"
-    assert double_payload["outcome"]["execution"]["hardware_command_sent"] is False
+    assert double_payload["outcome"]["accepted"] is False
+    assert double_payload["outcome"]["executed"] is False
 
 
 def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
@@ -2890,7 +3107,7 @@ def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.go2-real-adapter-contract-v4"
+    assert payload["version"] == "2026.07.go2-real-adapter-contract-v7"
     assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert payload["default_policy"]["publish_control"] is False
     assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -2948,7 +3165,7 @@ def test_assistant_graph_endpoint_exposes_closed_world_dialogue(tmp_path: Path) 
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.06.proactive-assistant-graph-v3"
+    assert payload["version"] == "2026.07.proactive-assistant-graph-v4"
     assert "idle" in payload["contexts"]
     assert "bottle" in payload["object_classes"]
     assert "push" in payload["object_classes"]["bottle"]["blocked_actions"]
@@ -2983,10 +3200,11 @@ def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:
         "recovering",
         "emergency_stopped",
     ]
-    assert model["version"] == "2026.05.formal-hri-state-model-v1"
+    assert model["version"] == "2026.07.formal-hri-state-model-v2"
     assert model["initial"] == "asking_goal"
     assert model["states"] == formal_states
-    assert set(model["terminal_states"]) == {"task_completed", "emergency_stopped"}
+    terminal_states = set(model["terminal_states"])
+    assert terminal_states == {"emergency_stopped"}
     assert set(model["safety_states"]) == {
         "blocked_by_safety",
         "recovering",
@@ -3000,7 +3218,10 @@ def test_assistant_graph_exposes_formal_hri_state_model(tmp_path: Path) -> None:
         node = contexts[state]
         assert node["prompt"]
         assert node["suggestions"]
-        assert node["next"]
+        if state in terminal_states:
+            assert node["next"] == []
+        else:
+            assert node["next"]
 
 
 def test_assistant_graph_transitions_and_aliases_resolve(tmp_path: Path) -> None:
@@ -3246,7 +3467,10 @@ def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) ->
     assert payload["graph_node"] == "free_conversation"
     assert payload["blocked"] is False
     assert payload["command"] is None
-    assert "cubo blando" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "empujar una pelota" in spoken
+    assert "coger una botella" in spoken
+    assert "pulsar un boton" in spoken
     assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
 
 
@@ -3373,6 +3597,69 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["execution_ready"] is True
 
 
+def test_dialogue_turn_auto_executes_safe_simulation_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    client = build_test_client(
+        tmp_path,
+        simulation_auto_execute_dialogue=True,
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "robot, empuja la pelota naranja",
+            "session_id": "ball-auto-test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    automatic = payload["auto_execution"]
+    assert automatic["enabled"] is True
+    assert automatic["eligible"] is True
+    assert automatic["dispatched"] is True
+    assert automatic["hardware_confirmation_unchanged"] is True
+    assert automatic["execution"]["execution"]["command"]["action"] == "push_object"
+    assert automatic["execution"]["execution"]["outcome"]["executed"] is True
+    assert automatic["completion_requires_action_state"] is True
+    assert payload["candidate_command_text"] is None
+    assert payload["execution_ready"] is False
+    assert payload["requires_confirmation"] is False
+    assert payload["manual_confirmation_required"] is False
+    assert payload["formal_state"] == "navigating"
+    assert payload["graph_node"] == "navigating"
+    assert payload["active_task"]["status"] == "executing"
+    assert payload["semantic_frame"]["formal_state"] == "navigating"
+    assert "empuje" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_never_auto_executes_in_hardware_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(
+        tmp_path,
+        simulation_auto_execute_dialogue=True,
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, estado", "session_id": "hardware-no-auto"},
+    )
+
+    assert response.status_code == 200
+    automatic = response.json()["auto_execution"]
+    assert automatic["enabled"] is False
+    assert automatic["eligible"] is False
+    assert automatic["dispatched"] is False
+    assert automatic["hardware_confirmation_unchanged"] is True
+
+
 def test_dialogue_turn_zone_recommendation_uses_zone_affordances(
     tmp_path: Path,
 ) -> None:
@@ -3488,7 +3775,10 @@ def test_dialogue_turn_confirms_previous_candidate_without_executing(
     assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
     assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
-    assert "boton de ejecucion" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "empuje suave" in spoken
+    assert "decir 'para'" in spoken
+    assert "boton de ejecucion" not in spoken
 
 
 @pytest.mark.parametrize("reply", ["si", "vale", "dale", "ok", "de acuerdo"])
@@ -3515,7 +3805,10 @@ def test_dialogue_turn_confirms_candidate_with_natural_short_answers(
     assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
     assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
-    assert "boton de ejecucion" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "empuje suave" in spoken
+    assert "decir 'para'" in spoken
+    assert "boton de ejecucion" not in spoken
 
 
 @pytest.mark.parametrize("reply", ["repite", "otra vez", "ultima orden"])
@@ -3542,7 +3835,9 @@ def test_dialogue_turn_repeats_pending_candidate_without_executing(
     assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
     assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
-    assert "recupero la ultima orden" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "ultima orden" in spoken
+    assert "pelota naranja" in spoken
 
 
 def test_dialogue_turn_repeat_recovers_cancelled_candidate_without_executing(
@@ -3680,6 +3975,35 @@ def test_dialogue_execute_marks_long_running_runtime_feedback(tmp_path: Path) ->
     assert feedback["final_state_source"] == "/api/runtime/events"
 
 
+def test_dialogue_emergency_abort_waits_for_action_state_completion(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "dialogue-emergency-abort"
+    expected = "robot, aborta a zona segura"
+
+    candidate = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert candidate.status_code == 200
+    payload = candidate.json()
+    automatic = payload["auto_execution"]
+    assert payload["candidate_action"] == "emergency_abort_to_safe_zone"
+    assert payload["candidate_command_text"] is None
+    assert automatic["eligible"] is True
+    assert automatic["dispatched"] is True
+    assert automatic["execution"]["execution"]["command"]["action"] == (
+        "emergency_abort_to_safe_zone"
+    )
+    feedback = automatic["execution"]["runtime_feedback"]
+    assert feedback["long_running"] is True
+    assert feedback["completion_requires_action_state"] is True
+    dialogue_state = automatic["execution"]["dialogue_state"]
+    assert dialogue_state["last_outcome"] == "executing"
+    assert dialogue_state["active_task"]["status"] == "executing"
+
+
 def test_dialogue_execute_rejects_hardware_safe_lab_motion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3734,6 +4058,68 @@ def test_dialogue_turn_cancel_clears_candidate_state(tmp_path: Path) -> None:
     assert state["recent_tasks"][-1]["status"] == "cancelled"
 
 
+def test_dialogue_cancel_dispatches_stop_for_active_runtime_and_waits_for_terminal(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "cancel-active-runtime"
+    expected = "robot, ve a la estacion de carga"
+
+    candidate = client.post(
+        "/api/dialogue-turn",
+        json={"text": expected, "session_id": session_id},
+    )
+    assert candidate.status_code == 200
+    executed = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": expected,
+            "explicit_confirm": True,
+        },
+    )
+    assert executed.status_code == 200
+
+    store = client.app.state.runtime_action_store
+    store.update(
+        {
+            "action_id": "runtime-active-1",
+            "action": "go_to_charging_station",
+            "phase": "navigating",
+            "message": "Nav2 sigue navegando.",
+        }
+    )
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": "cancela", "session_id": session_id},
+    )
+
+    assert cancel.status_code == 200
+    payload = cancel.json()
+    assert payload["runtime_cancel_requested"] is True
+    assert payload["command"]["action"] == "stop"
+    assert payload["runtime_cancel"]["dispatch"]["command"]["action"] == "stop"
+    assert payload["runtime_cancel"]["dispatched"] is True
+    assert payload["runtime_cancel"]["completion_requires_action_state"] is True
+    assert "He pedido detener" in payload["spoken_response"]
+    state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert state["last_candidate_command_text"] is None
+    assert state["last_outcome"] == "preempting"
+    assert state["active_task"]["status"] == "preempting"
+
+    store.update(
+        {
+            "action_id": "runtime-active-1",
+            "action": "go_to_charging_station",
+            "phase": "canceled",
+            "message": "Nav2 cancelado y velocidad cero.",
+        }
+    )
+    settled = client.get(f"/api/dialogue-state?session_id={session_id}").json()
+    assert settled["active_task"] is None
+    assert settled["last_outcome"] == "canceled"
+
+
 @pytest.mark.parametrize(
     "reply", ["no", "mejor no", "no gracias", "cancelalo", "dejalo estar"]
 )
@@ -3772,7 +4158,7 @@ def test_dialogue_turn_cancels_candidate_with_natural_no_answers(
 def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
     tmp_path: Path, reply: str
 ) -> None:
-    client = build_test_client(tmp_path)
+    client = build_test_client(tmp_path, simulation_auto_execute_dialogue=True)
     session_id = f"stop-priority-{reply.replace(' ', '-')}"
 
     first = client.post(
@@ -3780,6 +4166,15 @@ def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
         json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
     )
     assert first.status_code == 200
+    assert first.json()["auto_execution"]["dispatched"] is True
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": f"auto-{reply.replace(' ', '-')}",
+            "action": "push_object",
+            "phase": "navigating",
+            "message": "Aproximacion al objeto en curso.",
+        }
+    )
 
     stop = client.post(
         "/api/dialogue-turn",
@@ -3789,11 +4184,19 @@ def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
     assert stop.status_code == 200
     payload = stop.json()
     assert payload["graph_node"] == "task_complete"
+    assert payload["formal_state"] == "task_completed"
     assert payload["command"]["action"] == "stop"
-    assert payload["candidate_command_text"] == reply
+    assert payload["candidate_command_text"] is None
+    assert payload["runtime_cancel_requested"] is True
+    assert payload["runtime_cancel"]["dispatched"] is True
+    assert payload["runtime_cancel"]["completion_requires_action_state"] is True
     state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
-    assert state["last_candidate_action"] == "stop"
-    assert state["recent_tasks"][-1]["status"] != "cancelled"
+    assert state["last_candidate_action"] is None
+    assert state["last_outcome"] == "preempting"
+    assert state["graph_node"] == "task_complete"
+    assert state["active_task"]["status"] == "preempting"
+    runtime_state = client.get("/api/runtime/action-state").json()["state"]
+    assert runtime_state["phase"] == "navigating"
 
 
 def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(
@@ -4239,6 +4642,8 @@ def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
     store = client.app.state.runtime_action_store
     store.update(
         {
+            "action_id": "runtime-busy-action",
+            "command_id": "runtime-busy-command",
             "phase": "navigating",
             "action": "go_to_pose",
             "goal_label": "inspection_station",
@@ -4284,12 +4689,128 @@ def test_text_command_rejected_while_runtime_busy(tmp_path: Path) -> None:
     )
     assert preempt_ok.status_code == 200
 
-    store.update({"phase": "completed", "action": "go_to_pose"})
+    store.update(
+        {
+            "action_id": "runtime-busy-action",
+            "command_id": "runtime-busy-command",
+            "phase": "completed",
+            "action": "go_to_pose",
+        }
+    )
     released = client.post(
         "/api/text-command",
         json={"text": "robot, avanza medio metro", "auto_confirm": True},
     )
     assert released.status_code == 200
+
+
+def test_audio_command_rejects_busy_unknown_before_semantic_recovery(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "audio-busy-1",
+            "phase": "navigating",
+            "action": "go_to_pose",
+            "goal_label": "inspection_station",
+        }
+    )
+    semantic_calls: list[str] = []
+
+    def unexpected_semantic_call(text: str, **_kwargs: object) -> None:
+        semantic_calls.append(text)
+        raise AssertionError("semantic recovery must not run while runtime is busy")
+
+    client.app.state.semantic_interpreter.interpret = unexpected_semantic_call
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "xyzzy galimatias", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "runtime_busy"
+    assert semantic_calls == []
+
+
+def test_audio_command_rechecks_runtime_after_semantic_recovery(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+
+    def semantic_recovery_then_runtime_busy(
+        _text: str, **_kwargs: object
+    ) -> SimpleNamespace:
+        client.app.state.runtime_action_store.update(
+            {
+                "action_id": "became-busy-during-semantic",
+                "phase": "navigating",
+                "action": "go_to_pose",
+            }
+        )
+        return SimpleNamespace(
+            candidate={
+                "intent": "take_snapshot",
+                "requested_action": "take_snapshot",
+                "object": {
+                    "class": "ball",
+                    "color": "orange",
+                    "reference": "nearest",
+                },
+                "ambiguity": "none",
+                "candidate_status": "proposed",
+                "confidence": 0.99,
+                "source": "test_semantic",
+            },
+            validation={"schema_status": "ok", "policy_status": "ok"},
+            provider={"active_backend": "test_semantic"},
+        )
+
+    client.app.state.semantic_interpreter.interpret = (
+        semantic_recovery_then_runtime_busy
+    )
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": "haz lo de antes", "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "runtime_busy"
+
+
+@pytest.mark.parametrize(
+    ("transcript", "expected_action"),
+    [
+        ("robot, estado", "report_status"),
+        ("robot para", "stop"),
+        ("cancelalo", "stop"),
+        ("robot, aborta a zona segura", "emergency_abort_to_safe_zone"),
+    ],
+)
+def test_audio_command_allows_closed_priority_actions_while_runtime_busy(
+    tmp_path: Path,
+    transcript: str,
+    expected_action: str,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": "audio-priority-1",
+            "phase": "navigating",
+            "action": "go_to_pose",
+        }
+    )
+
+    response = client.post(
+        "/api/audio-command",
+        data={"mock_transcript": transcript, "auto_confirm": "true"},
+        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["command"]["action"] == expected_action
 
 
 def test_runtime_policy_endpoint_aligns_ui_and_server(tmp_path: Path) -> None:
@@ -4408,16 +4929,174 @@ def test_demo_ui_has_command_queue_and_duplex_indicator() -> None:
     assert "async function refreshServerQueue()" in demo_js
     assert 'fetch("/api/hri/queue")' in demo_js
     assert '.command-timeline li[data-status="ejecutando"]' in demo_css
-    # Cancelar por voz descarta SOLO el candidato; nunca limpia el guard ROS.
+    # Sin runtime activo, cancelar por voz descarta SOLO el candidato; nunca limpia el guard ROS.
     assert "function discardCandidate()" in demo_js
-    cancel_branch = demo_js.split("if (cancelWords.test(normalized))", 1)[1].split(
-        "return true;", 1
-    )[0]
+    cancel_branch = demo_js.split(
+        "if (cancelWords.test(normalized) && !runtimeActionInProgress)", 1
+    )[1].split("return true;", 1)[0]
     assert "discardCandidate();" in cancel_branch
     assert "clearPreview" not in cancel_branch
     assert "clearRuntimeAction" not in cancel_branch
     # El TTS del navegador no existe ni como funcion latente.
     assert "speakWithBrowserTts" not in demo_js
+
+
+def test_demo_ui_cancels_inflight_tts_before_microphone_recording() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    speech_body = demo_js.split("async function speakAssistantResponse", 1)[1].split(
+        "function initializeSpeechControls", 1
+    )[0]
+    recording_body = demo_js.split("async function startRecording()", 1)[1].split(
+        "function stopRecording()", 1
+    )[0]
+
+    assert "let speechGeneration = 0;" in demo_js
+    assert "let activeTtsAbortController = null;" in demo_js
+    assert "function cancelPendingAssistantSpeech()" in demo_js
+    assert "activeTtsAbortController?.abort();" in demo_js
+    assert "signal: controller.signal" in speech_body
+    assert speech_body.count("canStartAssistantSpeech(generation)") >= 3
+    assert "AbortError" in speech_body
+    assert recording_body.index(
+        "cancelPendingAssistantSpeech();"
+    ) < recording_body.index("await ensureRecorder();")
+
+
+def test_demo_ui_correlates_terminal_runtime_events_with_known_ids() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    terminal_body = demo_js.split("function handleRuntimeStateEvent(state)", 1)[
+        1
+    ].split("function connectRuntimeEvents()", 1)[0]
+
+    assert "function runtimeEventIdentifiers(...sources)" in demo_js
+    assert 'read(["action_id", "actionId"])' in demo_js
+    assert 'read(["command_id", "commandId"])' in demo_js
+    assert "function terminalEventMatchesTrackedAction(state)" in demo_js
+    assert "Legacy action_state payloads had no IDs" in demo_js
+    assert "const identityMatches = Boolean(" in demo_js
+    assert "if (!identityMatches)" in demo_js
+    assert terminal_body.index(
+        "if (!terminalEventMatchesTrackedAction(state))"
+    ) < terminal_body.index("runtimeActionInProgress = null;")
+
+
+def test_demo_ui_keeps_priority_stop_pending_until_terminal_runtime_state() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    execution_body = demo_js.split("function updateExecution(payload)", 1)[1].split(
+        "function maybeHandleShortReply", 1
+    )[0]
+    hard_stop_body = demo_js.split("async function executeHardStop()", 1)[1].split(
+        "async function refreshActivity", 1
+    )[0]
+    terminal_body = demo_js.split("function handleRuntimeStateEvent(state)", 1)[
+        1
+    ].split("function connectRuntimeEvents", 1)[0]
+    matcher_body = demo_js.split(
+        "function terminalEventMatchesTrackedAction(state)", 1
+    )[1].split("function rememberRuntimeCancellationRequest", 1)[0]
+
+    assert "let runtimeCancellationPending = null;" in demo_js
+    assert "function rememberRuntimeCancellationRequest()" in demo_js
+    assert (
+        'action === "stop" && (runtimeActionInProgress || runtimeCancellationPending)'
+        in execution_body
+    )
+    assert (
+        "Parada solicitada. La confirmacion final llegara por SSE/action_state."
+        in execution_body
+    )
+    assert 'clearRuntimeAction("stop")' not in execution_body
+    assert 'eventAction === "stop"' in matcher_body
+    assert '["canceled", "emergency_stopped"].includes(phase)' in matcher_body
+    assert "identityMatches" in matcher_body
+    assert "const cancellationSettled = runtimeStopRequested" in hard_stop_body
+    assert "if (!cancellationSettled)" in hard_stop_body
+    assert '"canceled", "emergency_stopped"' in terminal_body
+    assert terminal_body.index(
+        "if (!terminalEventMatchesTrackedAction(state))"
+    ) < terminal_body.index("runtimeCancellationPending = null;")
+    assert terminal_body.index('"canceled", "emergency_stopped"') < terminal_body.index(
+        "speakAssistantResponse(message)"
+    )
+
+
+def test_demo_ui_preserves_runtime_cancel_acknowledgment() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    dialogue_gate_body = demo_js.split(
+        "function applyDialogueExecutionGate(dialogue)", 1
+    )[1].split("function updateExecution", 1)[0]
+    preview_body = demo_js.split("async function previewText(text)", 1)[1].split(
+        "async function previewAudio", 1
+    )[0]
+
+    assert "dialogue.runtime_cancel_requested" in dialogue_gate_body
+    assert (
+        'setOperationalState(dispatched ? "executing" : "blocked", message)'
+        in dialogue_gate_body
+    )
+    assert (
+        "Solicitud de parada enviada. Espera el estado ROS final antes de continuar."
+        in dialogue_gate_body
+    )
+    assert "dialogue?.runtime_cancel_requested" in preview_body
+    assert "speakAssistantResponse(lastSpokenResponse).catch(() => {});" in preview_body
+
+
+def test_demo_ui_sends_short_cancellation_to_server_while_runtime_is_active() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    demo_js = (
+        repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
+    ).read_text(encoding="utf-8")
+    short_reply_body = demo_js.split("function maybeHandleShortReply(clean)", 1)[
+        1
+    ].split("function resolveRepeatRequest", 1)[0]
+
+    assert (
+        "if (cancelWords.test(normalized) && !runtimeActionInProgress)"
+        in short_reply_body
+    )
+    assert "discardCandidate();" in short_reply_body
+
+
+def test_browser_clients_require_explicit_hardware_confirmation_without_counts() -> (
+    None
+):
+    repo_root = Path(__file__).resolve().parents[1]
+    static_dir = repo_root / "ros2_ws/src/apps/voice_gateway/voice_gateway/static"
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    demo_js = (static_dir / "demo.js").read_text(encoding="utf-8")
+    app_send_body = app_js.split("async function sendTextCommand", 1)[1].split(
+        "async function sendAudioCommand", 1
+    )[0]
+    demo_execute_body = demo_js.split("async function executePreview()", 1)[1].split(
+        "async function executeImmediateCommand", 1
+    )[0]
+
+    for source in (app_js, demo_js):
+        assert "function renderHardwareConfirmation" in source
+        assert "La confirmacion de hardware ha caducado" in source
+        assert "hardware_confirm: true" in source
+    assert "hardware_challenge_id: hardwareConfirmation.challengeId" in app_send_body
+    assert (
+        "hardware_challenge_id: hardwareConfirmation.challengeId" in demo_execute_body
+    )
+    assert "confirmation_count:" not in app_send_body
+    assert "confirmation_count:" not in demo_execute_body
+    assert 'hardwareCancelButton.textContent = "Cancelar hardware"' in app_js
+    assert 'clearButton.textContent = "Cancelar confirmacion"' in demo_js
+    assert "La confirmacion de hardware requiere pulsar el boton" in demo_js
 
 
 def test_tts_piper_unavailable_reports_clean_fallback(tmp_path: Path) -> None:
@@ -4700,7 +5379,7 @@ def test_dialogue_explains_seen_object_without_spatial_motion_contract(
     assert payload["object_id"] == "bottle_green_visual_1"
     assert payload["candidate_action"] == "approach"
     assert "fuente espacial" in payload["reason"]
-    assert "Veo Botella verde" in payload["spoken_response"]
+    assert "veo botella verde" in payload["spoken_response"].lower()
     assert "foto" in payload["spoken_response"]
     option_ids = {item["id"] for item in payload["next_step_options"]}
     assert {"take_snapshot", "inspect", "explore_environment", "report_status"} <= (
@@ -4890,6 +5569,132 @@ def test_dialogue_disambiguates_duplicate_objects_and_executes_selected_id(
     )
 
 
+def test_dialogue_execute_recovers_selected_object_id_from_durable_session_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected_object_id = "discovery_ball_orange_1"
+
+    class _ObjectEchoRosClient(_FakeRosClient):
+        def submit_text_command(self, **kwargs: object) -> dict[str, object]:
+            self.calls.append(dict(kwargs))
+            parameters = dict(kwargs.get("parameter_overrides") or {})
+            return {
+                "transcription": {
+                    "backend": "text",
+                    "transcript": str(kwargs.get("text") or ""),
+                    "language": self.language,
+                },
+                "command": {
+                    "raw_text": str(kwargs.get("text") or ""),
+                    "normalized_text": "robot busca pelota naranja descubierta",
+                    "action": "find_visual_target",
+                    "target": "task",
+                    "parameters": parameters,
+                    "confidence": None,
+                    "requires_confirmation": False,
+                    "required_confirmations": 0,
+                    "confirmations_provided": 1,
+                    "source": str(kwargs.get("source") or "dialogue_handoff"),
+                    "matched_rule": None,
+                },
+                "outcome": {
+                    "accepted": True,
+                    "executed": True,
+                    "requires_confirmation": False,
+                    "required_confirmations": 0,
+                    "confirmations_provided": 1,
+                    "message": "objetivo perceptivo aceptado",
+                },
+            }
+
+    _ObjectEchoRosClient.instances.clear()
+    monkeypatch.setattr("voice_gateway.app.RosOrchestratorClient", _ObjectEchoRosClient)
+    settings = replace(
+        get_settings(),
+        transcriber_backend="mock",
+        use_ros_orchestrator=True,
+        monitor_ros_perception=False,
+        command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
+        activity_root=tmp_path / "voice_gateway_activity",
+        diagnostics_root=tmp_path / "diagnostics",
+        activity_recent_limit=5,
+    )
+    client = TestClient(create_app(settings))
+    fake_ros = _ObjectEchoRosClient.instances[-1]
+    client.app.state.perception_inventory_store.update(
+        {
+            "scenario": "lab_discovery",
+            "mode": "semantic_discovery_ground_truth",
+            "source": "semantic_discovery_ground_truth",
+            "available": True,
+            "detections": [
+                {
+                    "object_id": "discovery_ball_blue_1",
+                    "label": "Pelota azul descubierta",
+                    "object_class": "ball",
+                    "color": "blue",
+                    "distance_m": 1.1,
+                    "bearing_deg": -12.0,
+                    "confidence": 0.94,
+                    "validated": True,
+                    "localized": True,
+                    "approach_goal": {"x_m": 0.6, "y_m": -0.2, "yaw_deg": -8.0},
+                },
+                {
+                    "object_id": expected_object_id,
+                    "label": "Pelota naranja descubierta",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "distance_m": 2.7,
+                    "bearing_deg": 31.0,
+                    "confidence": 0.817,
+                    "validated": True,
+                    "localized": True,
+                    "approach_goal": {"x_m": -2.05, "y_m": 1.95, "yaw_deg": 90.0},
+                },
+            ],
+        }
+    )
+    session_id = "smoke-lab-discovery-ordinal"
+
+    ambiguous = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, acercate a la pelota", "session_id": session_id},
+    )
+    assert ambiguous.status_code == 200
+    assert ambiguous.json()["graph_node"] == "clarifying_object"
+
+    selected = client.post(
+        "/api/dialogue-turn",
+        json={"text": "la segunda", "session_id": session_id},
+    )
+    selected_payload = selected.json()
+    assert selected_payload["object_id"] == expected_object_id
+
+    # Reproduce the smoke failure: durable identity survives but ephemeral
+    # parameter overrides are absent when the handoff starts.
+    session = client.app.state.dialogue_manager.sessions[session_id]
+    session.pending_parameter_overrides = {}
+
+    executed = client.post(
+        "/api/dialogue-execute",
+        json={
+            "session_id": session_id,
+            "expected_command_text": selected_payload["candidate_command_text"],
+            "explicit_confirm": True,
+            "source": "smoke_lab_discovery_hri",
+        },
+    )
+
+    assert executed.status_code == 200
+    parameters = executed.json()["execution"]["command"]["parameters"]
+    assert parameters["object_id"] == expected_object_id
+    assert parameters["target_name"] == expected_object_id
+    assert parameters["perception_validated"] is True
+    assert fake_ros.calls[-1]["parameter_overrides"] == parameters
+
+
 def test_dialogue_clarification_survives_late_non_explore_completion(
     tmp_path: Path,
 ) -> None:
@@ -5068,6 +5873,48 @@ def test_runtime_action_state_endpoint_reads_store_updates(tmp_path: Path) -> No
     assert state["action_id"] == "sim-000100"
     assert state["phase"] == "navigating"
     assert state["can_accept_normal_command"] is False
+
+
+def test_runtime_motion_safety_endpoint_expires_live_permission(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.motion_safety_store.update(
+        {
+            "schema": "tfg.go2.live-motion-safety.v1",
+            "target_mode": "HARDWARE_MICRO_LAB",
+            "movement_allowed": True,
+            "blocking_reasons": [],
+        }
+    )
+
+    response = client.get("/api/runtime/motion-safety")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["topic"] == "/tfg/go2/motion_safety_state"
+    assert payload["available"] is True
+    assert payload["state"]["movement_allowed"] is True
+
+
+def test_runtime_go2_bridge_endpoint_reports_only_fresh_ros_status(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.go2_bridge_store.update(
+        {
+            "schema": "tfg.go2.command_bridge.status.v1",
+            "state": "dispatched_unconfirmed",
+            "backend": "sdk2",
+            "command_id": "bridge-1",
+        }
+    )
+
+    response = client.get("/api/runtime/go2-bridge")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["topic"] == "/tfg/go2/command_bridge/status"
+    assert payload["available"] is True
+    assert payload["state"]["state"] == "dispatched_unconfirmed"
 
 
 def test_runtime_events_route_is_registered(tmp_path: Path) -> None:

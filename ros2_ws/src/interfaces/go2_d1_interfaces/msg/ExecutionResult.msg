@@ -1,4 +1,5 @@
 builtin_interfaces/Time stamp
+string command_id
 bool accepted
 bool executed
 bool requires_confirmation

@@ -1,0 +1,28 @@
+{
+  "schema": "tfg.perception.orbital_camera_calibration.v1",
+  "camera": {
+    "alias": "UNSET",
+    "frame_id": "UNSET"
+  },
+  "image": {
+    "width": 1280,
+    "height": 720,
+    "intrinsics_sha256": "UNSET"
+  },
+  "map": {
+    "frame_id": "map",
+    "revision": "UNSET",
+    "map_T_camera": {
+      "translation_m": ["UNSET", "UNSET", "UNSET"],
+      "rotation_xyzw": ["UNSET", "UNSET", "UNSET", "UNSET"]
+    }
+  },
+  "validation": {
+    "calibrated_at": "UNSET",
+    "reprojection_rmse_px": "UNSET",
+    "position_rmse_m": "UNSET",
+    "valid_polygon_px": [["UNSET", "UNSET"], ["UNSET", "UNSET"], ["UNSET", "UNSET"]],
+    "depth_range_m": {"min": "UNSET", "max": "UNSET"}
+  },
+  "enabled": false
+}

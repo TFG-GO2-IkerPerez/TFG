@@ -6,7 +6,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/lib/bootstrap_common.sh"
 
-command_name="${1:-all}"
+command_name="${1:-validate}"
 if [[ $# -gt 0 ]]; then
   shift
 fi
@@ -16,11 +16,15 @@ gui_local="false"
 smoke_timeout="${TFG_WORKSTATION_SMOKE_TIMEOUT:-45}"
 nvidia_mode="${TFG_NVIDIA_MODE:-auto-safe}"
 tailscale_login_timeout="${TFG_TAILSCALE_LOGIN_TIMEOUT:-120}"
+apply_firewall="false"
+confirm_firewall="false"
 
 usage() {
   cat <<EOF
 Uso:
   ./scripts/tfg_ubuntu_workstation.sh setup|validate|smoke|all [opciones]
+
+Sin comando ejecuta validate (solo comprobaciones).
 
 Opciones:
   --headless                 No abre GUI. Es el modo recomendado por SSH.
@@ -28,12 +32,15 @@ Opciones:
   --smoke-timeout SEGUNDOS   Timeout base para smokes largos. Default: $smoke_timeout
   --nvidia-mode MODO         auto-safe o prepare-only. Default: $nvidia_mode
   --tailscale-timeout SEG    Timeout de login interactivo Tailscale. Default: $tailscale_login_timeout
+  --apply-firewall           Solicita reglas UFW durante setup/all.
+  --confirm-firewall         Confirma esa mutacion no interactiva; exige --apply-firewall.
 
 Contratos:
   - No edita GRUB.
   - No fuerza reinicio.
   - No exige Tailscale autenticado si no hay TAILSCALE_AUTHKEY.
   - No abre GUI por SSH salvo que se pida --gui-local desde una sesion grafica real.
+  - setup/all solo inspeccionan UFW salvo que se pasen ambos flags de firewall.
 EOF
 }
 
@@ -64,6 +71,14 @@ while [[ $# -gt 0 ]]; do
       tailscale_login_timeout="$2"
       shift 2
       ;;
+    --apply-firewall)
+      apply_firewall="true"
+      shift
+      ;;
+    --confirm-firewall)
+      confirm_firewall="true"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -88,6 +103,19 @@ case "$command_name" in
     exit 1
     ;;
 esac
+
+if [[ "$confirm_firewall" == "true" && "$apply_firewall" != "true" ]]; then
+  echo "--confirm-firewall exige --apply-firewall." >&2
+  exit 1
+fi
+if [[ "$apply_firewall" == "true" && "$confirm_firewall" != "true" ]]; then
+  echo "La aplicacion UFW desde este orquestador exige --apply-firewall --confirm-firewall." >&2
+  exit 1
+fi
+if [[ "$apply_firewall" == "true" && "$command_name" != "setup" && "$command_name" != "all" ]]; then
+  echo "Los flags de firewall solo son validos con setup o all." >&2
+  exit 1
+fi
 
 if [[ "$nvidia_mode" != "auto-safe" && "$nvidia_mode" != "prepare-only" ]]; then
   echo "Modo NVIDIA no soportado: $nvidia_mode" >&2
@@ -129,6 +157,11 @@ require_ubuntu_native() {
 }
 
 setup_workstation() {
+  local -a ros_sim_network_args=(--auto --check-only)
+  if [[ "$apply_firewall" == "true" ]]; then
+    ros_sim_network_args=(--auto --apply-firewall --confirm-firewall)
+  fi
+
   require_ubuntu_native
   run_step "update_host_repos" "$repo_root/scripts/update_host_repos.sh"
   run_step "bootstrap_native_tfg" "$repo_root/scripts/bootstrap_native_tfg.sh"
@@ -136,7 +169,7 @@ setup_workstation() {
   run_step "bootstrap_ubuntu_nvidia" "$repo_root/scripts/bootstrap_ubuntu_nvidia.sh" --mode "$nvidia_mode"
   run_step "bootstrap_ubuntu_robotics_tools" "$repo_root/scripts/bootstrap_ubuntu_robotics_tools.sh"
   run_step "bootstrap_ubuntu_tts_piper" "$repo_root/scripts/bootstrap_ubuntu_tts_piper.sh"
-  run_step "configure_ros_sim_network" "$repo_root/scripts/configure_ros_sim_network.sh" --auto
+  run_step "configure_ros_sim_network" "$repo_root/scripts/configure_ros_sim_network.sh" "${ros_sim_network_args[@]}"
   run_step "bootstrap_go2_camera_host" "$repo_root/scripts/bootstrap_go2_camera_host.sh"
   run_step "install_ubuntu_desktop_launchers" "$repo_root/scripts/install_ubuntu_desktop_launchers.sh"
   run_step "install_v2_visualizacion_desktop" "$repo_root/scripts/install_v2_visualizacion_desktop.sh"

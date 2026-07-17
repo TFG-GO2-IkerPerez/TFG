@@ -17,7 +17,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REPORT_SCHEMA = "tfg.lab-discovery-release.v1"
 REQUIRED_CHECKS = (
-    "scan_first_blocked",
+    "orbital_inventory_ready_without_turn",
     "explore_environment_completed",
     "duplicate_disambiguation",
     "visual_target_navigation",

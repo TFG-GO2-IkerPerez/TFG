@@ -18,6 +18,25 @@ el robot real, el dataset o el modelo hayan sido validados fisicamente.
 - Entorno canonico: Ubuntu nativo en `/home/tfgold/TFG/TFG`. Windows se usa solo
   como cliente remoto.
 
+### Gate automatico previo al dataset
+
+La preparacion del baseline y su prueba CUDA pueden quedar desacopladas de la
+terminal. La segunda unidad espera a que la campaña semantica V8 libere la GPU,
+reintenta fallos transitorios de host y conserva su estado en
+`var/perception/yolo26-runtime-validation/`:
+
+```bash
+./scripts/yolo26_prepare_service.sh start
+./scripts/yolo26_runtime_validation_service.sh start
+tfg-background-monitor --campaign hri-qwen3-1.7b-v8-context-r2 --watch 5
+```
+
+El resultado `baseline_ready_awaiting_real_dataset` acredita entorno aislado,
+pesos locales, inferencia CPU/CUDA y contratos de inventario/fusion. Solo
+habilita observacion en `HARDWARE_SAFE_LAB`; no acredita precision por clase ni
+autoriza movimiento. El modelo propio solo puede promocionarse tras completar
+los pasos 3 a 6 con capturas reales y test congelado.
+
 ## Invariantes de seguridad
 
 - La fase de captura y auditoria se ejecuta en `HARDWARE_SAFE_LAB` y en modo

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 bin_dir="$HOME/.local/bin"
 app_dir="$HOME/.local/share/applications"
 desktop_dir="$HOME/Desktop"
@@ -12,6 +12,10 @@ write_wrapper() {
   local name="$1"
   local body="$2"
   local path="$bin_dir/$name"
+  local repo_expr='${TFG_REPO_ROOT:-__TFG_REPO_ROOT__}'
+  repo_expr="${repo_expr/__TFG_REPO_ROOT__/$repo_root}"
+  body="${body//\$\{TFG_REPO_ROOT:-\$HOME\/TFG\/TFG\}/$repo_expr}"
+  body="${body//\$HOME\/TFG\/TFG/$repo_expr}"
   printf '%s\n' "$body" >"$path"
   chmod +x "$path"
   echo "$path"
@@ -107,11 +111,11 @@ exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_camera_view.sh; 
 
 write_wrapper tfg-go2-probe '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/probe_go2_observability.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_OBSERVABILITY_TIMEOUT:-4}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/probe_go2_observability.sh --interface "${TFG_GO2_INTERFACE:-}" --timeout "${TFG_GO2_OBSERVABILITY_TIMEOUT:-4}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-go2-static-readiness '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_lab_static_readiness.sh --interface "${TFG_GO2_INTERFACE:-}" --timeout "${TFG_GO2_STATIC_TIMEOUT:-6}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-go2-rviz-observability '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
@@ -125,15 +129,15 @@ exec ./scripts/go2_rqt_observability.sh'
 
 write_wrapper tfg-go2-front-camera-rviz '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_rviz.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_rviz.sh --interface "${TFG_GO2_INTERFACE:-}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-go2-front-camera-snapshot '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_bridge.sh --interface "${TFG_GO2_INTERFACE:-enp2s0}" --once --snapshot "$HOME/TFG/TFG/var/go2_camera/front-camera-latest.jpg"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/go2_front_camera_bridge.sh --interface "${TFG_GO2_INTERFACE:-}" --once --snapshot "$HOME/TFG/TFG/var/go2_camera/front-camera-latest.jpg"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-go2-lab-safe-voice '#!/usr/bin/env bash
 '"$terminal_cmd"'
-exec "$term" -- bash -lc '"'"'cd "$HOME/TFG/TFG"; ./scripts/run_go2_lab_safe_voice.sh --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}" --interface "${TFG_GO2_INTERFACE:-enp2s0}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
+exec "$term" -- bash -lc '"'"'cd "${TFG_REPO_ROOT:-$HOME/TFG/TFG}"; ./scripts/go2_lab_day.sh session --backend "${TFG_GO2_LAB_VOICE_BACKEND:-whisper}"; echo; read -rp "Pulsa Enter para cerrar..." _'"'"
 
 write_wrapper tfg-go2-lab-safe-stop '#!/usr/bin/env bash
 '"$terminal_cmd"'
@@ -186,11 +190,11 @@ make_desktop tfg-go2-ethernet.desktop "TFG Go2 Ethernet" "Preflight Ethernet y D
 make_desktop tfg-go2-ros-shell.desktop "TFG Go2 ROS Shell" "Terminal ROS2 preparada para Go2 real" "$bin_dir/tfg-go2-ros-shell" utilities-terminal
 make_desktop tfg-go2-probe.desktop "TFG Go2 Probe" "Sonda de observabilidad ROS y DDS para el Go2" "$bin_dir/tfg-go2-probe" utilities-system-monitor
 make_desktop tfg-go2-static-readiness.desktop "TFG Go2 Static Readiness" "Auditoria estatica Go2 sin movimiento real" "$bin_dir/tfg-go2-static-readiness" utilities-system-monitor
-make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz preparado para TF, odom, cloud e imagen del Go2" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
+make_desktop tfg-go2-rviz-observability.desktop "TFG Go2 RViz" "RViz diagnostico para TF, odom, cloud e imagen onboard" "$bin_dir/tfg-go2-rviz-observability" applications-graphics
 make_desktop tfg-go2-rqt-observability.desktop "TFG Go2 rqt" "rqt preparado para la grafica ROS del Go2" "$bin_dir/tfg-go2-rqt-observability" applications-system
-make_desktop rviz-bueno-camara.desktop "RViz Bueno Camara" "Abre RViz de camara del Go2 con la sesion correcta" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
-make_desktop tfg-go2-lab-safe-voice.desktop "TFG Go2 Lab Voz Segura" "Panel de voz contra Go2 en modo hardware bloqueado" "$bin_dir/tfg-go2-lab-safe-voice" audio-input-microphone
-make_desktop tfg-go2-lab-safe-stop.desktop "TFG Go2 Lab STOP" "Para gateway seguro y bridges de camara Go2" "$bin_dir/tfg-go2-lab-safe-stop" process-stop
+make_desktop rviz-bueno-camara.desktop "RViz Camara Go2 Diagnostico" "Abre solo la camara onboard diagnostica; la D455 orbital es la fuente primaria" "$bin_dir/tfg-go2-front-camera-rviz" camera-video
+make_desktop tfg-go2-lab-safe-voice.desktop "TFG Go2 Lab Voz Segura" "Sesion read-only con D455 orbital, gates, telemetria y movimiento bloqueado" "$bin_dir/tfg-go2-lab-safe-voice" audio-input-microphone
+make_desktop tfg-go2-lab-safe-stop.desktop "TFG Go2 Lab STOP" "Para gateway seguro, D455 orbital y diagnostico de camara Go2" "$bin_dir/tfg-go2-lab-safe-stop" process-stop
 
 update-desktop-database "$app_dir" >/dev/null 2>&1 || true
 

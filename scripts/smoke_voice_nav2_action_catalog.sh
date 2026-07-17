@@ -8,14 +8,8 @@ set +u
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 set -u
-export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
-export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
-export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
-if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
-  export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
-else
-  unset CYCLONEDDS_URI
-fi
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_active_simulation_env.sh"
 
 submit_expected() {
   local expected_action="$1"
@@ -152,6 +146,60 @@ print(f"[PASS] Contrato {payload.get('version')} contiene {len(expected)} accion
 PY
 }
 
+require_catalog_perception_object() {
+  # The running simulation adapter is the single authoritative publisher for
+  # this smoke. Do not race it with a second transient publisher: wait until the
+  # gateway exposes the motion-ready object produced by the orbital camera.
+  VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+
+endpoint = (
+    f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
+    "/api/perception/inventory"
+)
+deadline = time.monotonic() + 12.0
+while time.monotonic() < deadline:
+    try:
+        with urllib.request.urlopen(endpoint, timeout=2) as response:
+            body = json.loads(response.read().decode())
+        inventory = body.get("inventory") or {}
+        detections = inventory.get("detections") or []
+        target = next(
+            (
+                item
+                for item in detections
+                if isinstance(item, dict)
+                and item.get("object_class") == "ball"
+                and item.get("color") == "orange"
+            ),
+            None,
+        )
+        if (
+            target is not None
+            and target.get("motion_target_ready") is True
+            and target.get("validated") is True
+            and inventory.get("source")
+            == "simulated_orbital_camera_ground_truth"
+        ):
+            print(
+                "[PASS] Inventario orbital autoritativo preparado para acciones "
+                "de objeto."
+            )
+            break
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+    time.sleep(1)
+else:
+    raise SystemExit(
+        "[FAIL] El gateway no recibio la pelota naranja autoritativa desde ROS."
+    )
+PY
+}
+
 echo "[TFG] Smoke catalogo completo de acciones HRI"
 echo "[TFG] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
@@ -171,17 +219,22 @@ echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
 submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
 submit_expected "explore_environment" "robot, explora el laboratorio"
-wait_status_contains '"route_name": "exploration"' 20
-echo "[PASS] Exploracion semantica visible como ruta de exploracion mock."
+wait_status_contains '"route_name": "orbital_refresh"' 20
+wait_status_contains '"route_remaining": 0' 20
+wait_status_contains '"scan_state": "orbital_live"' 20
+wait_status_contains '"primary_camera": "external_orbital"' 20
+wait_status_contains '"base_rotation_required_for_inventory": false' 20
+echo "[PASS] Inventario actualizado desde la camara orbital sin girar la base."
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
 wait_odom_near -2.0 -0.5
 submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
 submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
 wait_odom_near -2.0 -0.5
-submit_expected "find_visual_target" "robot, busca el punto amarillo"
+require_catalog_perception_object
+submit_expected "find_visual_target" "robot, busca la pelota naranja"
 wait_status_contains "visual_target_found_mock" 60
-echo "[PASS] Punto amarillo validado como objetivo de percepcion mock."
+echo "[PASS] Pelota naranja validada como objetivo de percepcion orbital."
 submit_expected "approach_marker" "robot, acercate al marcador aruco 23"
 submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23"
 submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23"

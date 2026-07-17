@@ -8,10 +8,10 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>geometry_msgs</depend>
+  <depend>opencv</depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
-  <depend>tf2_ros</depend>
+  <depend>std_msgs</depend>
   <depend>unitree_go</depend>
 
   <export>

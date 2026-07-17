@@ -14,23 +14,56 @@ perception_bridge:
       max_fps: 10.0
 
     topics:
-      image: /frontvideostream
-      depth: /camera/depth/image_rect_raw
-      camera_info: /camera/color/camera_info
+      # Camara orbital externa primaria; defaults de Intel RealSense D455.
+      image: /tfg/orbital/color/image_raw
+      depth: /tfg/orbital/aligned_depth_to_color/image_raw
+      camera_info: /tfg/orbital/color/camera_info
+      scan: /scan
 
     frames:
       # Vacio usa msg.header.frame_id de la imagen.
       camera: ""
+      lidar: ""
       target: map
       base: base_link
 
-    # Solo true cuando depth esta registrado pixel a pixel con RGB.
+    camera:
+      # La D455 fija no comparte pose con el Go2. Sin manifiesto de extrinsecos
+      # solo publica inventario 2D; nunca genera coordenadas ni goals.
+      source_mode: external_rgbd_map
+      alias: primary_orbital_camera
+      map_revision: UNSET
+      calibration_manifest: ""
+      calibration_max_age_days: 30.0
+      max_reprojection_rmse_px: 2.0
+      max_position_rmse_m: 0.10
+      max_tf_translation_error_m: 0.03
+      max_tf_rotation_error_deg: 2.0
+
+    # El driver D455 publica profundidad registrada al RGB. Esto no equivale a
+    # calibracion map->camera y por si solo no habilita movimiento.
     depth_aligned_to_color: true
+    depth:
+      # Rechaza fusion RGB-D sin timestamps de adquisicion cercanos y medidos.
+      max_image_depth_delta_s: 0.2
     stand_off_m: 0.55
 
     tracking:
       merge_distance_m: 0.35
       retention_s: 300.0
+
+    lidar:
+      # El LiDAR a bordo del Go2 mantiene autoridad local de obstaculos/seguridad.
+      # Esta ruta de vision externa nunca asocia bbox externas con LaserScan Go2.
+      enabled: false
+      calibration_validated: false
+      camera_to_scan_yaw_deg: 0.0
+      max_scan_age_s: 0.5
+      max_image_scan_delta_s: 0.2
+      min_window_deg: 1.0
+      max_window_deg: 6.0
+      min_samples: 3
+      max_mad_m: 0.25
 
     readiness:
       max_frame_age_s: 1.5
