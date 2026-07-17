@@ -275,8 +275,12 @@ echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
 submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
 submit_expected "explore_environment" "robot, explora el laboratorio"
-wait_status_contains '"route_name": "exploration"' 20
-echo "[PASS] Exploracion semantica visible como ruta de exploracion mock."
+wait_status_contains '"route_name": "orbital_refresh"' 20
+wait_status_contains '"route_remaining": 0' 20
+wait_status_contains '"scan_state": "orbital_live"' 20
+wait_status_contains '"primary_camera": "external_orbital"' 20
+wait_status_contains '"base_rotation_required_for_inventory": false' 20
+echo "[PASS] Inventario actualizado desde la camara orbital sin girar la base."
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
 wait_odom_near -2.0 -0.5
 submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"

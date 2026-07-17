@@ -131,11 +131,11 @@ En Go2 real sin mapa, todas las acciones Nav2 quedan bloqueadas. Primero hay que
 |---|---|---|---|---|
 | `patrol_route` | `robot, patrulla la ruta de inspeccion` | secuencia Nav2 de waypoints | confirmacion y preempcion | `smoke_voice_nav2_contract.sh` |
 | `patrol_hazardous_zones` | `robot, patrulla las zonas peligrosas` | secuencia Nav2 con dwell-time | confirmacion y preempcion | `smoke_voice_nav2_stress.sh` |
-| `explore_environment` | `robot, explora el laboratorio` | ruta semantica de exploracion mock | confirmacion y preempcion | `smoke_voice_nav2_action_catalog.sh` |
+| `explore_environment` | `robot, explora el laboratorio` | refresco del inventario desde la camara orbital externa | automatico; no gira la base | `smoke_voice_nav2_action_catalog.sh` |
 | `guided_demo_route` | `inicia la ruta guiada de objetos` | Nav2 por objetivos con pausa interactiva | confirmacion y parada en cada objetivo | `smoke_hri_guided_routes.sh` |
 | `continue_guided_route` | `siguiente objetivo` | reanuda la ruta guiada activa | solo con ruta activa | `smoke_hri_guided_routes.sh` |
 
-`explore_environment` no se vende todavia como Frontier-Based Exploration real en la demo principal. Simula una exploracion semantica sobre zonas ya modeladas para demostrar el contrato HRI. El paquete ya incluye el nodo opcional `active_exploration_node`, con algoritmo de fronteras sobre `nav_msgs/msg/OccupancyGrid` y cliente Nav2 `NavigateToPose`, pero no se lanza por defecto para no interferir con la demo estable hasta activar SLAM real con mapa consistente.
+`explore_environment` actualiza el inventario mediante la camara orbital externa y no exige un giro de la base. No se presenta como Frontier-Based Exploration real. El paquete conserva el nodo opcional `active_exploration_node`, con algoritmo de fronteras sobre `nav_msgs/msg/OccupancyGrid` y cliente Nav2 `NavigateToPose`, pero no se lanza por defecto para no interferir con el flujo estable hasta activar SLAM real con mapa consistente.
 
 ### Recorridos guiados interactivos
 

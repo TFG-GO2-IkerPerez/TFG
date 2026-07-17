@@ -552,6 +552,20 @@ def test_action_catalog_seeds_public_perception_contract_before_object_action() 
     assert '"--times",\n        "3"' in content
 
 
+def test_action_catalog_validates_orbital_refresh_without_base_rotation() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+
+    assert 'wait_status_contains \'"route_name": "orbital_refresh"\'' in content
+    assert "wait_status_contains '\"route_remaining\": 0'" in content
+    assert 'wait_status_contains \'"scan_state": "orbital_live"\'' in content
+    assert 'wait_status_contains \'"primary_camera": "external_orbital"\'' in content
+    assert (
+        "wait_status_contains '\"base_rotation_required_for_inventory\": false'"
+        in content
+    )
+    assert 'wait_status_contains \'"route_name": "exploration"\'' not in content
+
+
 def test_stop_script_reads_proc_cmdline_without_redirection_race() -> None:
     content = _read("scripts/stop_voice_nav2_demo.sh")
 
