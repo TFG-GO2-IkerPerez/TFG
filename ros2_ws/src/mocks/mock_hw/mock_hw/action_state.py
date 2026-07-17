@@ -9,6 +9,7 @@ ACTION_STATE_TOPIC = "/tfg/hri/action_state"
 ACTION_PHASES = {
     "accepted",
     "dispatching",
+    "observing",
     "navigating",
     "dwell",
     "awaiting_choice",
@@ -19,9 +20,41 @@ ACTION_PHASES = {
     "canceled",
     "emergency_stopped",
     "idle",
+    # Visible simulation affordances publish their physical timeline so the
+    # Control Center can show reaching, contact and release instead of turning
+    # an unknown intermediate phase into a misleading failure.
+    "interacting",
+    "reaching",
+    "pushing",
+    "pressing",
+    "releasing_button",
+    "closing_gripper",
+    "lifting",
+    "holding",
+    "lowering",
+    "opening_gripper",
+    "retracting",
 }
 
-BUSY_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
+BUSY_PHASES = {
+    "accepted",
+    "dispatching",
+    "observing",
+    "navigating",
+    "dwell",
+    "preempting",
+    "interacting",
+    "reaching",
+    "pushing",
+    "pressing",
+    "releasing_button",
+    "closing_gripper",
+    "lifting",
+    "holding",
+    "lowering",
+    "opening_gripper",
+    "retracting",
+}
 
 PRIORITY_COMMANDS = [
     "report_status",

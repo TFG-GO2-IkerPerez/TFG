@@ -20,12 +20,13 @@ def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> Non
 
     assert inventory["mode"] == "semantic_discovery_ground_truth"
     assert inventory["requires_real_perception_replacement"] is True
-    assert 7 <= len(detections) <= 8
+    assert len(detections) == 8
     assert {item["object_class"] for item in detections} >= {
         "ball",
         "bottle",
         "box",
         "button",
+        "chair",
         "cup",
         "person",
     }
@@ -211,13 +212,13 @@ def test_discovery_count_is_seeded_and_configurable(monkeypatch) -> None:
     first = discovery_inventory_for_scenario("lab_discovery")
     second = discovery_inventory_for_scenario("lab_discovery")
 
-    assert len(first["detections"]) == 7
+    assert len(first["detections"]) == 8
     assert first == second
 
     monkeypatch.setenv("TFG_DISCOVERY_SEED", "12")
     third = discovery_inventory_for_scenario("lab_discovery")
 
-    assert len(third["detections"]) == 7
+    assert len(third["detections"]) == 8
     assert [item["object_id"] for item in first["detections"]] != [
         item["object_id"] for item in third["detections"]
     ] or [item["x_m"] for item in first["detections"]] != [

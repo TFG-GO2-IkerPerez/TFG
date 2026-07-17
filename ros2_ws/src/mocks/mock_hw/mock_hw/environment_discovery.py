@@ -97,12 +97,12 @@ def build_detection_inventory(
     robot_yaw_deg: float | None = None,
     max_range_m: float = 3.4,
 ) -> list[SemanticDetection]:
-    """Build a 360-degree semantic inventory from simulated ground truth.
+    """Build an orbital semantic inventory from simulated ground truth.
 
-    The output intentionally mirrors what a real detector should provide after a
-    spin-in-place scan: class, color, approximate map pose, range, bearing and
-    affordances. It never authorizes motion by itself; safety still validates
-    approach goals and object actions downstream.
+    The output mirrors the fixed external camera plus spatial-validation contract:
+    class, color, approximate map pose, range, bearing and affordances. It never
+    authorizes motion by itself; safety still validates approach goals and object
+    actions downstream.
     """
 
     scan_x = float(DISCOVERY_INITIAL_POSE["x_m"] if robot_x_m is None else robot_x_m)

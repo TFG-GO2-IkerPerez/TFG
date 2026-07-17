@@ -431,8 +431,8 @@ fi
 log "[2/8] Verificando que DDS, RMW y loopback coinciden con el runtime lanzado."
 verify_runtime_transport
 log "[3/8] Gateway listo; se verifica que siga en SIMULATION antes de enviar ordenes."
-log "[4/8] Se exige inventario vacio antes del reconocimiento inicial."
-log "[5/8] Ejecutando el unico comando permitido antes del inventario: reconocimiento 360."
+log "[4/8] Verificando inventario orbital inicial sin giro de la base."
+log "[5/8] Consultando el inventario y probando el dialogo antes de un re-scan explicito."
 if ! timeout --foreground --kill-after=5s "${workflow_timeout}s" env \
   VOICE_GATEWAY_PORT="$port" \
   SCAN_TIMEOUT_SECONDS="$scan_timeout" \
@@ -597,28 +597,42 @@ inventory_payload = request_json("/api/perception/inventory", timeout=5)
 inventory_before = inventory_payload.get("inventory") or {}
 if not isinstance(inventory_before, dict):
     fail("Inventario inicial no estructurado", inventory_payload)
-if inventory_before.get("available") or inventory_before.get("detections"):
-    fail(
-        "El inventario debe estar vacio antes del reconocimiento inicial",
-        inventory_before,
-    )
-progress("PASS: no hay inventario utilizable antes del scan inicial.")
+initial_detections = inventory_before.get("detections") or []
+if inventory_before.get("scenario") != "lab_discovery":
+    fail("El inventario inicial no pertenece a lab_discovery", inventory_before)
+if inventory_before.get("available") is not True:
+    fail("El inventario orbital inicial no esta disponible", inventory_before)
+if not isinstance(initial_detections, list) or len(initial_detections) < 2:
+    fail("El inventario orbital inicial no contiene suficientes detecciones", inventory_before)
+perception_health = inventory_payload.get("health") or {}
+camera = perception_health.get("camera") if isinstance(perception_health, dict) else {}
+if not isinstance(camera, dict):
+    fail("La evidencia de camara inicial no es estructurada", inventory_before)
+if camera.get("primary") != "external_orbital":
+    fail("La camara orbital no figura como fuente primaria", camera)
+if camera.get("base_rotation_required") is not False:
+    fail("El inventario inicial exige una rotacion de base inesperada", camera)
+if (inventory_payload.get("scan_gate") or {}).get("scan_ready") is not True:
+    fail("La puerta de percepcion no esta lista con inventario orbital fresco", inventory_payload)
+progress(
+    "PASS: inventario orbital inicial listo sin giro de la base; "
+    f"detecciones={len(initial_detections)}."
+)
 
-blocked_response = expect_http_error(
-    "/api/text-command",
-    status=409,
+inventory_dialogue = request_json(
+    "/api/dialogue-turn",
+    method="POST",
     payload={
-        "text": "robot, ve a la pelota azul",
-        "auto_confirm": True,
-        "source": "smoke_lab_discovery_hri_prescan_guard",
+        "text": "mira que hay",
+        "session_id": f"smoke-inventory-{int(time.time())}",
+        "source": "smoke_lab_discovery_hri_orbital_inventory",
     },
 )
-blocked_detail = blocked_response.get("detail") or {}
-if not isinstance(blocked_detail, dict):
-    fail("El bloqueo scan-first no devolvio detalle estructurado", blocked_response)
-if blocked_detail.get("code") != "scan_first_blocked":
-    fail("La orden previa al scan no fue bloqueada por scan-first", blocked_response)
-progress("PASS: una orden hacia objeto queda bloqueada antes del scan inicial.")
+if inventory_dialogue.get("blocked") is True:
+    fail("El dialogo de inventario orbital fue bloqueado sin motivo", inventory_dialogue)
+if inventory_dialogue.get("candidate_action") != "perception_inventory_report":
+    fail("La consulta natural de inventario no resolvio su accion", inventory_dialogue)
+progress("PASS: 'mira que hay' devuelve un resumen natural del inventario orbital.")
 
 scan_baseline = last_event_id()
 scan_response = request_json(
@@ -669,53 +683,45 @@ if rescan_response.get("command", {}).get("action") != "explore_environment":
 if not rescan_response.get("outcome", {}).get("executed"):
     fail("El gateway no ejecuto el re-scan", rescan_response)
 
-invalidated_payload = request_json("/api/perception/inventory", timeout=5)
-invalidated_inventory = invalidated_payload.get("inventory") or {}
-if not isinstance(invalidated_inventory, dict):
-    fail("La invalidacion del re-scan no publico inventario estructurado", invalidated_payload)
-invalidated_revision = str(invalidated_inventory.get("updated_at") or "")
-if not invalidated_revision or invalidated_revision == first_revision:
+transition_payload = request_json("/api/perception/inventory", timeout=5)
+transition_inventory = transition_payload.get("inventory") or {}
+if not isinstance(transition_inventory, dict):
+    fail("La transicion del re-scan no publico inventario estructurado", transition_payload)
+transition_revision = str(transition_inventory.get("updated_at") or "")
+if not transition_revision or transition_revision == first_revision:
     fail(
-        "El re-scan no publico una revision de invalidacion nueva",
+        "El re-scan no publico una revision nueva",
         {
             "first_revision": first_revision,
-            "invalidated_revision": invalidated_revision,
+            "transition_revision": transition_revision,
         },
     )
-if invalidated_inventory.get("available") or invalidated_inventory.get("detections"):
-    fail("El inventario anterior siguio utilizable durante el re-scan", invalidated_inventory)
-invalidated_gate = invalidated_payload.get("scan_gate") or {}
-if not isinstance(invalidated_gate, dict) or invalidated_gate.get("scan_ready") is not False:
-    fail("La puerta scan-first se reabrio durante el re-scan", invalidated_payload)
-
-blocked_during_rescan = expect_http_error(
-    "/api/text-command",
-    status=409,
-    payload={
-        "text": "robot, ve a la pelota azul",
-        "auto_confirm": True,
-        "source": "smoke_lab_discovery_hri_rescan_guard",
-    },
+transition_gate = transition_payload.get("scan_gate") or {}
+transition_complete = (
+    transition_inventory.get("available") is True
+    and bool(transition_inventory.get("detections"))
+    and isinstance(transition_gate, dict)
+    and transition_gate.get("scan_ready") is True
 )
-blocked_rescan_detail = blocked_during_rescan.get("detail") or {}
-if not isinstance(blocked_rescan_detail, dict) or blocked_rescan_detail.get("code") not in {
-    "runtime_busy",
-    "scan_first_blocked",
-}:
-    fail("Una accion sobre objetos no quedo bloqueada durante el re-scan", blocked_during_rescan)
-
-graph_during_rescan = request_json(
-    "/api/dialogue-turn",
-    method="POST",
-    payload={
-        "text": "robot, acercate a la pelota azul",
-        "session_id": f"smoke-rescan-blocked-{int(time.time())}",
-        "source": "smoke_lab_discovery_hri_rescan_guard",
-    },
-)
-if graph_during_rescan.get("execution_ready") is True:
-    fail("El grafo dejo ejecutable un objeto invalidado durante el re-scan", graph_during_rescan)
-progress("PASS: el re-scan invalida la revision previa y bloquea gateway/grafo.")
+if not transition_complete:
+    if not isinstance(transition_gate, dict) or transition_gate.get("scan_ready") is not False:
+        fail("La puerta scan-first se abrio con un re-scan en curso", transition_payload)
+    transition_has_evidence = (
+        transition_inventory.get("available") is True
+        and bool(transition_inventory.get("detections"))
+    )
+    transition_is_empty = (
+        not transition_inventory.get("available")
+        and not transition_inventory.get("detections")
+    )
+    if not transition_has_evidence and not transition_is_empty:
+        fail("La revision en curso publico evidencia incoherente", transition_inventory)
+    if transition_has_evidence:
+        progress("PASS: revision nueva publicada con la puerta cerrada hasta completar el re-scan.")
+    else:
+        progress("PASS: revision transitoria vacia y cerrada observada durante el re-scan.")
+else:
+    progress("PASS: re-scan rapido publicado de forma atomica sin exponer evidencia intermedia.")
 
 wait_for_action("explore_environment", rescan_baseline, SCAN_TIMEOUT)
 rescanned_payload = request_json("/api/perception/inventory", timeout=5)
@@ -723,12 +729,12 @@ rescanned_inventory = rescanned_payload.get("inventory") or {}
 if not isinstance(rescanned_inventory, dict):
     fail("El inventario posterior al re-scan no es estructurado", rescanned_payload)
 rescanned_revision = str(rescanned_inventory.get("updated_at") or "")
-if rescanned_revision in {"", first_revision, invalidated_revision}:
+if not rescanned_revision or rescanned_revision == first_revision:
     fail(
         "El re-scan exitoso no publico una revision nueva",
         {
             "first_revision": first_revision,
-            "invalidated_revision": invalidated_revision,
+            "transition_revision": transition_revision,
             "rescanned_revision": rescanned_revision,
         },
     )
@@ -790,6 +796,7 @@ if candidate_ids != expected_ids:
     )
 progress("PASS: el dialogo exige aclaracion ordinal para objetos repetidos.")
 
+action_baseline = last_event_id()
 selected = request_json(
     "/api/dialogue-turn",
     method="POST",
@@ -804,38 +811,42 @@ if selected.get("object_id") != expected_object_id:
     fail("La aclaracion ordinal eligio otro object_id", selected)
 if selected_parameters.get("object_id") != expected_object_id:
     fail("El comando candidato perdio el object_id exacto", selected)
-if selected.get("execution_ready") is not True:
-    fail("La seleccion ordinal no dejo una accion ejecutable", selected)
-progress(f"PASS: 'la segunda' resolvio object_id={expected_object_id}.")
-
-candidate_text = str(selected.get("candidate_command_text") or "")
-if not candidate_text:
-    fail("La seleccion ordinal no genero candidate_command_text", selected)
-action_baseline = last_event_id()
-executed = request_json(
-    "/api/dialogue-execute",
-    method="POST",
-    payload={
-        "session_id": session_id,
-        "expected_command_text": candidate_text,
-        "explicit_confirm": True,
-        "source": "smoke_lab_discovery_hri",
-    },
-    timeout=30,
+if selected.get("execution_ready") is not False:
+    fail("La respuesta ordinal no reflejo que la accion ya fue despachada", selected)
+if selected.get("formal_state") != "navigating":
+    fail("La respuesta ordinal no reflejo el estado navegando", selected)
+if (selected.get("active_task") or {}).get("status") != "executing":
+    fail("La respuesta ordinal no reflejo la tarea activa", selected)
+progress(
+    f"PASS: 'la segunda' resolvio object_id={expected_object_id} y se despacho automaticamente."
 )
-execution = executed.get("execution") or {}
+
+automatic = selected.get("auto_execution") or {}
+if not isinstance(automatic, dict):
+    fail("La aclaracion no publico el estado de autoejecucion", selected)
+if automatic.get("enabled") is not True or automatic.get("eligible") is not True:
+    fail("La accion segura aclarada no quedo autorizada automaticamente", selected)
+if automatic.get("dispatched") is not True:
+    fail("La accion segura aclarada no se despacho automaticamente", selected)
+automatic_response = automatic.get("execution") or {}
+if not isinstance(automatic_response, dict):
+    fail("La autoejecucion no publico una respuesta estructurada", automatic)
+execution = automatic_response.get("execution") or {}
+if not isinstance(execution, dict):
+    fail("La autoejecucion no publico el resultado del runtime", automatic_response)
 command = execution.get("command") or {}
 parameters = command.get("parameters") or {}
 if command.get("action") != "find_visual_target":
-    fail("La seleccion perceptiva no produjo una accion navegable", executed)
+    fail("La seleccion perceptiva no produjo una accion navegable", automatic_response)
 if parameters.get("object_id") != expected_object_id:
-    fail("La ejecucion no conserva el object_id exacto", executed)
+    fail("La ejecucion no conserva el object_id exacto", automatic_response)
 if parameters.get("target_name") != expected_object_id:
-    fail("El runtime no usa el object_id como target_name", executed)
+    fail("El runtime no usa el object_id como target_name", automatic_response)
 if parameters.get("perception_validated") is not True:
-    fail("El objetivo ejecutado no quedo validado por percepcion", executed)
+    fail("El objetivo ejecutado no quedo validado por percepcion", automatic_response)
 if not execution.get("outcome", {}).get("executed"):
-    fail("El runtime rechazo la accion navegable", executed)
+    fail("El runtime rechazo la accion navegable", automatic_response)
+progress("PASS: la aclaracion despacho la accion segura sin confirmacion manual.")
 
 _, navigation_phases = wait_for_action(
     "find_visual_target", action_baseline, ACTION_TIMEOUT
@@ -855,7 +866,7 @@ then
 fi
 
 verify_clean_discovery_navigation
-log "[6/8] Inventario inicial, invalidacion y re-scan fail-closed verificados."
+log "[6/8] Inventario orbital inicial y re-scan atomico/fail-closed verificados."
 log "[7/8] Revision nueva, aclaracion ordinal y accion navegable verificadas."
 log "[8/8] Solicitando parada limpia..."
 stop_owned_demo || fail "No se pudo verificar la parada limpia de lab_discovery."

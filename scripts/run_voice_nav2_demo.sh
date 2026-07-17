@@ -62,10 +62,10 @@ Uso:
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
   - voice_orchestrator + adaptador HRI -> TurtleBot/Nav2
-  - estaciones de tarea visibles y mocks ROS de camara/brazo para sustitucion futura
+  - camara orbital Gazebo, objetos interactivos y brazo D1 simulado visible
   - Voice Gateway en http://127.0.0.1:8000/demo
 
-La web solo previsualiza voz/intencion y pide ejecutar; el movimiento visible ocurre en RViz/Gazebo.
+La web autoejecuta las acciones seguras en simulacion; Gazebo/RViz muestran su evidencia.
 EOF
 }
 
@@ -131,12 +131,6 @@ fi
 source "$repo_root/scripts/source_prepared_semantic_env.sh"
 force_simulation_safety_env
 
-if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
-  if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then
-    echo "[WARN] Modelo semantico local no disponible; rules y Gemini opcional siguen activos." >&2
-  fi
-fi
-
 case "$backend" in
   mock)
     export VOICE_GATEWAY_TRANSCRIBER="mock"
@@ -170,14 +164,15 @@ case "$scenario" in
 esac
 export TFG_SIM_SCENARIO="$scenario"
 if [[ "$scenario" == "lab_discovery" ]]; then
-  # El modo final de laboratorio abierto parte centrado: primero gira 360 grados,
-  # reconoce objetos alrededor y solo despues habilita acciones sobre ellos.
+  # La vista orbital fija aporta el inventario inicial. El giro de la base solo
+  # queda como recuperacion explicita cuando falte evidencia espacial util.
   robot_x="${TFG_DISCOVERY_ROBOT_X:-0.0}"
   robot_y="${TFG_DISCOVERY_ROBOT_Y:-0.0}"
   robot_yaw="${TFG_DISCOVERY_ROBOT_YAW:-0.0}"
 fi
 scenario_dir="$repo_root/var/generated_scenarios/$scenario"
 semantic_props="$scenario_dir/tfg_demo_stations.sdf"
+semantic_objects_dir="$scenario_dir/objects"
 scenario_map_dir="$scenario_dir/maps"
 nav_map="${TFG_NAV_MAP:-$scenario_map_dir/tfg_semantic_demo.yaml}"
 
@@ -208,6 +203,8 @@ export VOICE_GATEWAY_ROS_SERVICE_NAME="/hri/submit_high_level_command"
 # geofence estricto (seguro pero NO bloqueante). Desactivable con TFG_SIM_PERMISSIVE=0.
 # No afecta a hardware: HARDWARE_* ignora este flag (sus puertas siguen intactas).
 export TFG_SIM_PERMISSIVE="${TFG_SIM_PERMISSIVE:-1}"
+export VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE="${VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE:-1}"
+export VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE="${VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE:-1}"
 if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
     export VOICE_GATEWAY_TTS_BACKEND="piper"
@@ -229,6 +226,7 @@ echo "[TFG] Generando escenario determinista: $scenario"
 python3 "$repo_root/tools/sim_world_generator.py" \
   --scenario "$scenario" \
   --sdf "$semantic_props" \
+  --objects-dir "$semantic_objects_dir" \
   --map-dir "$scenario_map_dir"
 
 for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world"; do
@@ -237,6 +235,18 @@ for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" 
     exit 1
   fi
 done
+if [[ ! -d "$semantic_objects_dir" ]]; then
+  echo "Falta directorio de objetos SDF requeridos: $semantic_objects_dir" >&2
+  exit 1
+fi
+mapfile -t semantic_object_sdfs < <(
+  find "$semantic_objects_dir" -maxdepth 1 -type f -name 'tfg_object_*.sdf' -printf '%f\n' \
+    | LC_ALL=C sort
+)
+if (( ${#semantic_object_sdfs[@]} == 0 )); then
+  echo "[FAIL] El escenario $scenario no genero objetos interactuables independientes." >&2
+  exit 1
+fi
 
 if [[ "$gui" == "yes" && "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software_config" ]]; then
   if command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then
@@ -525,28 +535,34 @@ spawn_turtlebot() {
 }
 
 spawn_semantic_props() {
-  echo "[TFG] Cargando estaciones visuales de inspeccion, muestra y carga en Gazebo..."
-  local deadline=$((SECONDS + 12))
-  while (( SECONDS < deadline )); do
-    if ros2 service list 2>/dev/null | grep -Fx "/spawn_entity" >/dev/null; then
-      break
-    fi
-    sleep 1
-  done
-  if ! ros2 service list 2>/dev/null | grep -Fx "/spawn_entity" >/dev/null; then
-    echo "[WARN] Gazebo no expone /spawn_entity; las estaciones quedan visibles en RViz."
-    return 0
-  fi
-  if timeout --foreground 25 ros2 run gazebo_ros spawn_entity.py \
-    -entity "tfg_demo_stations" \
-    -file "$semantic_props" \
+  local entity_name="$1"
+  local sdf_path="$2"
+  local spawn_log="$log_dir/${entity_name}_spawn.log"
+  if ! timeout --foreground 25 ros2 run gazebo_ros spawn_entity.py \
+    -entity "$entity_name" \
+    -file "$sdf_path" \
     -timeout 20 \
-    >"$log_dir/semantic_props.log" 2>&1; then
-    echo "[PASS] Escenario semantico TFG visible en Gazebo."
-    return 0
+    >"$spawn_log" 2>&1; then
+    echo "[FAIL] Gazebo no pudo insertar entidad requerida: $entity_name" >&2
+    echo "       SDF: $sdf_path" >&2
+    tail -80 "$spawn_log" >&2 || true
+    return 1
   fi
-  echo "[WARN] No se pudieron insertar props visuales en Gazebo; RViz seguira mostrando la escena."
-  tail -40 "$log_dir/semantic_props.log" >&2 || true
+}
+
+spawn_semantic_scene() {
+  local object_sdf entity_name
+  echo "[TFG] Insertando escena estatica y objetos interactuables en Gazebo..."
+  spawn_semantic_props "tfg_demo_stations" "$semantic_props"
+  for object_sdf in "${semantic_object_sdfs[@]}"; do
+    entity_name="${object_sdf%.sdf}"
+    if [[ ! "$entity_name" =~ ^tfg_object_[A-Za-z0-9_]+$ ]]; then
+      echo "[FAIL] Nombre de objeto SDF invalido: $object_sdf" >&2
+      return 1
+    fi
+    spawn_semantic_props "$entity_name" "$semantic_objects_dir/$object_sdf"
+  done
+  echo "[PASS] Escena estatica y ${#semantic_object_sdfs[@]} objetos interactuables insertados en Gazebo."
 }
 
 wait_http_ready() {
@@ -571,6 +587,7 @@ echo "[TFG] TurtleBot3: $TURTLEBOT3_MODEL"
 echo "[TFG] Robot SDF: $robot_sdf"
 echo "[TFG] RViz config: $rviz_config"
 echo "[TFG] Escenario: $semantic_props"
+echo "[TFG] Objetos cinemáticos: $semantic_objects_dir (${#semantic_object_sdfs[@]})"
 echo "[TFG] Mundo Gazebo: $gazebo_world"
 echo "[TFG] Mapa Nav2: $nav_map"
 echo "[TFG] Logs: $log_dir"
@@ -600,6 +617,15 @@ if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]; then
   "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
 fi
 
+# --force-clean stops the previous runtime, including its local semantic model.
+# Warm the promoted model only after that cleanup so the new gateway inherits a
+# reachable, loaded local fallback before the simulation services start.
+if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
+  if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then
+    echo "[WARN] Modelo semantico local no disponible; rules y Gemini opcional siguen activos." >&2
+  fi
+fi
+
 cd "$repo_root/ros2_ws"
 colcon build --symlink-install --packages-up-to voice_gateway bringup mock_hw
 set +u
@@ -615,10 +641,12 @@ sleep 1
 start_background GAZEBO_SERVER_PID "$log_dir/gazebo_server.log" \
   gzserver --verbose -s libgazebo_ros_init.so -s libgazebo_ros_factory.so "$gazebo_world"
 wait_for_ros_service "/spawn_entity" 40
+wait_for_ros_service "/tfg/sim/set_entity_state" 40
 echo "[PASS] Gazebo factory listo: /spawn_entity disponible."
+echo "[PASS] Gazebo state listo: /tfg/sim/set_entity_state disponible."
 
 spawn_turtlebot
-spawn_semantic_props
+spawn_semantic_scene
 
 echo "[TFG] Arrancando descripcion del robot y Nav2..."
 start_background ROBOT_STATE_PUBLISHER_PID "$log_dir/robot_state_publisher.log" \

@@ -25,7 +25,7 @@ microfono o texto
 -> trazas y reporte
 ```
 
-Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe la velocidad por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha `/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. Las camaras, el marcador visual y el brazo D1 se publican como mocks ROS visibles y reemplazables por los topics/adaptadores de Go2, ArUco y MoveIt cuando el hardware este disponible.
+Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe la velocidad por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha `/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. La camara orbital externa mock es la referencia visual primaria; la camara frontal del Go2 solo es auxiliar y diagnostica. Ambas se publican como interfaces ROS simuladas. El brazo D1 existe solo en simulacion: no se instala ni se conecta al Go2 real y permanece bloqueado en cualquier perfil de hardware.
 
 Ventanas que deben estar abiertas:
 
@@ -57,8 +57,8 @@ RViz2/Gazebo muestran:
 - movimiento por la cadena `/cmd_vel -> collision_monitor -> /cmd_vel_safe` o Nav2;
 - escenario semantico abierto con zona segura, inspeccion critica, muestra, carga de bateria, vertido peligroso, objetos interactuables y rutas guiadas;
 - plan Nav2, laser, coste, TF y trayectoria recorrida;
-- brazo D1 mock y estado de agarre;
-- camaras frontal y externa mock como topics ROS de imagen.
+- brazo D1 mock y estado de agarre simulado;
+- camara orbital externa mock primaria y camara frontal Go2 mock auxiliar como topics ROS de imagen.
 - geofence software, velocity clamp y estado de abort seguro.
 - parada logica/directa de simulacion: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
 
@@ -102,7 +102,7 @@ Opciones:
 | `lab_semantic` | mapa conocido tecnico para zonas, rutas cerradas y regresion Nav2 |
 | `lab_obstacles` | Nav2, pasillos, geofence, costmaps y recovery |
 | `lab_interaction` | botella, pelota, caja, boton y camaras mock |
-| `lab_discovery` | flujo principal de producto: laboratorio abierto, escaneo 360, inventario y acciones sobre objetos descubiertos |
+| `lab_discovery` | flujo principal de producto: laboratorio abierto, inventario inicial y acciones sobre objetos descubiertos |
 | `lab_stress` | objetivo imposible y pruebas severas |
 
 Cada arranque genera su SDF y mapa Nav2 en
@@ -117,9 +117,13 @@ python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 8 --max
 ```
 
 El modo usa objetos alrededor del robot, sin paredes centrales ni obstaculos
-inertes. El objetivo es probar el flujo final de robot real: barrido 360,
-inventario semantico, aclaracion si hay dos objetos parecidos y ejecucion de
-affordances segun clase de objeto. El inventario canonico fuerza casos utiles:
+inertes. El objetivo es probar el flujo final de robot real: inventario
+semantico inicial, aclaracion si hay dos objetos parecidos y ejecucion de
+affordances segun clase de objeto. La observacion orbital es estatica y el
+barrido 360 no se ejecuta por defecto ni forma parte del arranque normal; solo
+se ofrece un barrido LiDAR explicito y acotado como recuperacion si falta
+cobertura o validacion horizontal.
+El inventario canonico fuerza casos utiles:
 dos pelotas para desambiguacion, taza como objeto fragil y persona como entidad
 social sin aproximacion automatica.
 
@@ -204,7 +208,7 @@ Para validar el contrato completo visible:
 ./scripts/smoke_voice_nav2_contract.sh
 ```
 
-Ese smoke exige topics de escenario, brazo y camaras; solicita una captura externa, coloca el brazo mock en posicion preparada, mide una navegacion nombrada, fuerza un retorno medido a `SAFE`, inicia/preempta una patrulla de forma controlada y completa la recogida mock sobre ArUco tras aproximarse con Nav2. Las secuencias agresivas quedan reservadas al smoke de stress.
+Ese smoke exige topics de escenario, brazo y camaras; solicita una captura de la camara orbital externa, coloca el brazo mock en posicion preparada, mide una navegacion nombrada, fuerza un retorno medido a `SAFE`, inicia/preempta una patrulla de forma controlada y completa la recogida mock sobre ArUco tras aproximarse con Nav2. Las secuencias agresivas quedan reservadas al smoke de stress.
 
 Para validar stress de seguridad y regresion:
 
@@ -397,10 +401,15 @@ Acciones ya contempladas:
 - `go_to_charging_station`: navegacion a la zona de carga de bateria.
 - `find_visual_target`: busqueda visual mock de objetivo amarillo y aproximacion por Nav2.
 - `report_status`: lectura de estado sin movimiento.
-- `take_snapshot`: captura de camara, accion de solo lectura.
+- `take_snapshot`: captura read-only del frame orbital externo vigente; la camara
+  frontal Go2 es auxiliar y no sustituye ese frame. No acredita una foto o
+  percepcion fisicas.
 - `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
 - `inspect_marker`: inspeccion asociada a marcador y estado visual D1 mock; futuro brazo/MoveIt.
-- `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador.
+- `push_object`, `press_button`, `grasp_object`: interacciones mock con transicion
+  visible del objeto, boton o efector y `action_state` terminal.
+- `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador;
+  demuestra cinematica, no fuerza ni contacto fisico.
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`: acciones basicas de brazo.
 - `status`: alias historico; la accion nueva expuesta es `report_status`.
 
@@ -444,7 +453,7 @@ voice_simulation_audio_demo
 Incluye:
 
 - estado inicial,
-- snapshot frontal,
+- snapshot orbital externo,
 - navegacion a `x=1, y=2` bloqueada hasta confirmar,
 - navegacion confirmada,
 - aproximacion a ArUco 23,
@@ -647,8 +656,11 @@ Secuencia recomendada:
 5. Di "robot, busca el punto amarillo"; explica que es percepcion mock sustituible por OpenCV/ArUco/camara real y que el panel ya tiene estado de entorno vivo.
 6. Di "robot, patrulla las zonas peligrosas", confirma; Nav2 ejecuta una secuencia con inspeccion, vertido, laberinto y zona segura.
 7. Di "robot, inspecciona el vertido peligroso"; verifica que la base llega y la inspeccion sigue mock.
-8. Di "robot, captura camara externa"; revisa el topic mock que mantiene estable la interfaz de percepcion.
-9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1 mock representa el agarre pendiente de integrar con MoveIt/hardware.
+8. Di "robot, captura camara externa"; revisa el frame orbital mock que mantiene estable la interfaz de percepcion.
+9. Di "robot, recoge muestra ArUco 23", confirma; la base se aproxima y el D1
+   mock representa una cinematica visible de agarre. No demuestra fuerza ni
+   contacto fisico real; el D1 sigue siendo una capacidad solo simulada y esta
+   congelado en hardware.
 10. Di "robot, aborta emergencia a zona segura" durante una patrulla para mostrar preempcion.
 11. Pulsa `PARADA ROJA` para mostrar el canal de corte inmediato sin ruta posterior.
 12. Di "robot para" para cerrar con una orden segura.
@@ -662,11 +674,12 @@ Secuencia recomendada:
 5. "Al confirmar, el comando entra en ROS y el adaptador lo traduce a `/cmd_vel` o a `NavigateToPose` de Nav2."
 6. "Cada orden deja trazas, metricas y reporte JSON para poder auditar lo que paso."
 7. "El movimiento que se ve no es una animacion de la web: se ejecuta en Gazebo y se mide por odometria ROS."
-8. "Las camaras y el brazo se presentan hoy como interfaces mock porque dependen del hardware/otro TFG; el siguiente paso es sustituir sus publicadores y actuadores manteniendo el contrato."
+8. "La camara orbital externa es la referencia visual primaria y la camara frontal Go2 solo es auxiliar/diagnostica; ambas se presentan hoy como interfaces mock. El brazo D1 es exclusivamente simulado y no se conectara al Go2 real."
 
 ## Limites que se mantienen claros
 
-- No decir que el brazo D1 ya se mueve.
+- No decir que el brazo D1 ya se mueve en hardware: solo existe la cinematica
+  mock de simulacion y el hardware esta congelado.
 - No decir que Nav2 ya gobierna el Go2 real.
 - No decir que ArUco real ya cierra el lazo con el brazo.
 - No decir que el modelo cloud es obligatorio.

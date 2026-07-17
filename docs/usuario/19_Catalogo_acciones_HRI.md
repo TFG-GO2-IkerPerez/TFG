@@ -3,6 +3,14 @@
 Estado: validado offline y preparado para validacion ROS integrada en
 Ubuntu/ROS2 el **2026-06-18**.
 
+> **Decision vigente (2026-07-17).** Este catalogo solo demuestra acciones D1
+> en Gazebo: D1 no se conecta ni publica hacia hardware Go2. Cuando exista, la
+> camara orbital externa es la fuente primaria y la camara Go2 es auxiliar de
+> diagnostico. Un 360 solo puede ser fallback acotado y explicitamente
+> justificado por cobertura LiDAR o percepcion. `SafetySupervisor` autoriza y
+> `action_state` es la verdad de ejecucion y resultado. Las rutas de D1 real
+> que aparezcan mas abajo son decisiones historicas superadas.
+
 Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de este catalogo debe quedar como `unknown` y bloquearse antes de llegar al runtime.
 
 ## Principios
@@ -11,7 +19,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 - Un filtro keepout de costmap replica el geofence del SafetySupervisor dentro de Nav2: un objetivo directo fuera del area segura lo rechaza Nav2 aunque se salte la capa HRI.
 - El mundo Gazebo, el mapa Nav2 y el perimetro del geofence proceden del mismo catalogo semantico versionado.
 - La percepcion, ArUco, objetivo amarillo y brazo D1 son mocks ROS explicitos y sustituibles.
-- La navegacion autonoma requiere confirmacion humana.
+- En `SIMULATION`, las acciones seguras del catalogo se envian automaticamente y el progreso se anuncia con `action_state`; los perfiles reales conservan confirmacion humana.
 - El geofence bloquea objetivos fuera del area permitida.
 - El abort a zona segura esta permitido siempre como accion prioritaria.
 - La parada logica/directa usa `stop` y no debe iniciar navegacion posterior.
@@ -64,13 +72,13 @@ El catalogo no presupone que el laboratorio tenga objetos especiales. La fase re
 | Objeto | Permitido | Bloqueado |
 |---|---|---|
 | `bottle` | foto, inspeccion, agarre mock en simulacion | empujar, patear, arrastrar |
-| `cup` | foto, inspeccion, agarre futuro validado | empujar, patear, arrastrar, transportar sin D1 |
+| `cup` | foto, inspeccion, agarre simulado en Gazebo | empujar, patear, arrastrar o transportar en Go2 |
 | `ball` | foto, aproximacion, empuje mock suave y acotado | agarre sin herramienta validada |
-| `soft_object` | foto, inspeccion, aproximacion, empuje o agarre mock | patear o transportar sin D1 real validado |
+| `soft_object` | foto, inspeccion, aproximacion, empuje o agarre mock | patear o transportar; D1 solo se demuestra en Gazebo |
 | `box` | foto, inspeccion, aproximacion validada | empujar, patear, transportar sin D1 |
 | `cone` | foto, inspeccion, pedir marcador, referencia visual | empujar, patear, agarrar |
-| `tray` | foto, inspeccion, aproximacion, sujecion futura con D1 | empujar, patear, transportar o agarrar sin validar carga |
-| `tool` | foto, inspeccion, pedir marcador, sujecion futura con D1 | empujar, patear, usar o agarrar sin D1 |
+| `tray` | foto, inspeccion, aproximacion y sujecion simulada | empujar, patear, transportar o agarrar en Go2 |
+| `tool` | foto, inspeccion y pedir marcador | empujar, patear, usar o agarrar en Go2 |
 | `person` | conversacion, estado, permiso, foto con permiso explicito | seguimiento/foto/contacto sin consentimiento |
 | `unknown` | foto, pedir etiqueta, inspeccion sin contacto | empujar, agarrar, patear, pulsar |
 
@@ -177,10 +185,9 @@ solo se ejecuta la interaccion elegida. El `SafetySupervisor` valida clase,
 identidad y limites tambien para llamadas directas a la API, por lo que la UI
 no es la unica barrera.
 
-En el robot real estas acciones no implican que el D1 ya este validado. El
-contrato, la confirmacion y el estado estan preparados, pero la ejecucion
-fisica permanece gated hasta disponer de MoveIt/D1, calibracion, parada
-presencial y pruebas de carga/contacto.
+En hardware Go2 estas acciones de brazo estan siempre bloqueadas: no existe
+conexion ni publicacion D1. El contrato y los mocks solo se demuestran en
+Gazebo.
 
 ## Kit fisico recomendado para laboratorio
 
@@ -211,15 +218,16 @@ Este kit permite mostrar inteligencia aparente sin inventar capacidades: el robo
 
 | Accion | Ejemplo | Ejecucion actual | Seguridad | Smoke |
 |---|---|---|---|---|
-| `arm_ready` | `robot, prepara brazo` | marcador D1 mock + `JointState` | confirmacion | `smoke_voice_nav2_contract.sh` |
-| `arm_stow` | `robot, recoge brazo` | marcador D1 mock + `JointState` | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
-| `gripper_open` | `robot, abre pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
-| `gripper_close` | `robot, cierra pinza` | estado mock de pinza | confirmacion | `smoke_voice_nav2_action_catalog.sh` |
-| `pick_marker_object` | `robot, recoge la muestra del marcador aruco 23` | Nav2 + agarre mock | confirmacion | `smoke_voice_nav2_contract.sh` |
-| `grasp_object` | `robot, coge la botella verde` | aproximacion Nav2 + agarre D1 mock | clase de objeto validada y confirmacion | `smoke_hri_guided_routes.sh` |
-| `press_button` | `robot, pulsa el boton rojo` | aproximacion Nav2 + pulsado D1 mock | boton conocido y confirmacion | `smoke_hri_guided_routes.sh` |
+| `arm_ready` | `robot, prepara brazo` | marcador D1 mock + `JointState` | automatico en simulacion; bloqueado en Go2 | `smoke_voice_nav2_contract.sh` |
+| `arm_stow` | `robot, recoge brazo` | marcador D1 mock + `JointState` | automatico en simulacion; bloqueado en Go2 | `smoke_voice_nav2_action_catalog.sh` |
+| `gripper_open` | `robot, abre pinza` | estado mock de pinza | automatico en simulacion; bloqueado en Go2 | `smoke_voice_nav2_action_catalog.sh` |
+| `gripper_close` | `robot, cierra pinza` | estado mock de pinza | automatico en simulacion; bloqueado en Go2 | `smoke_voice_nav2_action_catalog.sh` |
+| `pick_marker_object` | `robot, recoge la muestra del marcador aruco 23` | Nav2 + agarre mock | automatico en simulacion; bloqueado en Go2 | `smoke_voice_nav2_contract.sh` |
+| `grasp_object` | `robot, coge la botella verde` | aproximacion Nav2 + agarre D1 mock | objeto conocido; automatico en simulacion | `smoke_hri_guided_routes.sh` |
+| `press_button` | `robot, pulsa el boton rojo` | aproximacion Nav2 + pulsado D1 mock | boton conocido; automatico en simulacion | `smoke_hri_guided_routes.sh` |
 
-En robot real, todas las acciones del brazo quedan bloqueadas hasta que el TFG del D1 entregue interfaz MoveIt/ROS estable y se valide espacio de trabajo.
+En hardware Go2, todas las acciones del brazo permanecen bloqueadas sin
+excepcion; la demostracion visible de D1 se limita a Gazebo.
 
 ## Sistema y seguridad
 
@@ -240,8 +248,8 @@ En `HARDWARE` sin mapa, `emergency_abort_to_safe_zone` se interpreta como parada
 | `HARDWARE_SAFE_LAB` | bloqueado por defecto | lectura/camara permitida | bloqueado | laboratorio sin mapa |
 | `HARDWARE_MICRO_LAB` | implementado y gated | ArUco/snapshot primero | bloqueado | 20 cm / 15 grados tras parada validada |
 | `HARDWARE_MAPPED_LAB` | implementado y gated | requiere mapa/localizacion | bloqueado | solo tras mapa real, geofence y parada fisica |
-| `HARDWARE_ARM_LAB` | sin navegacion automatica por defecto | lectura/camara | implementado como contrato auditado | solo tras interfaz D1/MoveIt real validada |
-| `HARDWARE_FULL_LAB` | implementado como perfil final gated | requiere sensores reales | requiere D1 validado | no es modo por defecto |
+| `HARDWARE_ARM_LAB` | no aplicable a D1 | lectura/camara orbital primaria | D1 bloqueado | ruta historica superada; D1 solo Gazebo |
+| `HARDWARE_FULL_LAB` | implementado como perfil final gated | requiere sensores reales | D1 bloqueado | no habilita D1 |
 
 ## Endpoints de auditoria
 

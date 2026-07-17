@@ -77,15 +77,19 @@ def test_smoke_cleanup_requires_final_verification_after_stopper_failure() -> No
     assert "La verificacion final encontro procesos o gateway" in content
 
 
-def test_smoke_enforces_scan_before_hri_orders() -> None:
+def test_smoke_accepts_orbital_inventory_before_explicit_rescan() -> None:
     content = SMOKE.read_text(encoding="utf-8")
 
     health_check = content.index('health_payload.get("target_mode") != "SIMULATION"')
-    empty_inventory = content.index(
-        "El inventario debe estar vacio antes del reconocimiento inicial"
+    orbital_camera = content.index('camera.get("primary") != "external_orbital"')
+    assert 'perception_health.get("camera")' in content
+    orbital_inventory = content.index(
+        '"PASS: inventario orbital inicial listo sin giro de la base; "'
     )
-    blocked_object_command = content.index('"text": "robot, ve a la pelota azul"')
-    blocked_code = content.index('blocked_detail.get("code") != "scan_first_blocked"')
+    natural_inventory = content.index('"text": "mira que hay"')
+    natural_action = content.index(
+        'inventory_dialogue.get("candidate_action") != "perception_inventory_report"'
+    )
     scan_command = content.index('"text": "robot, explora el laboratorio"')
     scan_complete = content.index(
         'wait_for_action("explore_environment", scan_baseline, SCAN_TIMEOUT)'
@@ -94,9 +98,10 @@ def test_smoke_enforces_scan_before_hri_orders() -> None:
 
     assert (
         health_check
-        < empty_inventory
-        < blocked_object_command
-        < blocked_code
+        < orbital_camera
+        < orbital_inventory
+        < natural_inventory
+        < natural_action
         < scan_command
         < scan_complete
         < hri_command
@@ -111,6 +116,9 @@ def test_smoke_requires_duplicate_ordinal_exact_id_and_navigation() -> None:
     assert 'parameters.get("object_id") != expected_object_id' in content
     assert 'parameters.get("target_name") != expected_object_id' in content
     assert 'command.get("action") != "find_visual_target"' in content
+    assert 'automatic.get("eligible") is not True' in content
+    assert 'automatic.get("dispatched") is not True' in content
+    assert '"/api/dialogue-execute"' not in content
     assert '"navigating" not in navigation_phases' in content
 
 
@@ -130,29 +138,45 @@ def test_smoke_requires_clean_discovery_navigation_logs() -> None:
     assert verifier < invocation
 
 
-def test_smoke_rescan_is_fail_closed_until_a_new_revision() -> None:
+def test_smoke_rescan_accepts_atomic_completion_or_fail_closed_transition() -> None:
     content = SMOKE.read_text(encoding="utf-8")
 
     initial_revision = content.index('first_revision = str(inventory.get("updated_at")')
     rescan = content.index('"source": "smoke_lab_discovery_hri_rescan"')
-    invalidated = content.index(
-        'invalidated_inventory.get("available") or invalidated_inventory.get("detections")'
+    transition = content.index(
+        'transition_revision = str(transition_inventory.get("updated_at")'
     )
-    blocked = content.index('"source": "smoke_lab_discovery_hri_rescan_guard"')
-    graph_blocked = content.index('graph_during_rescan.get("execution_ready") is True')
+    atomic_or_closed = content.index("if not transition_complete:")
+    gate_closed = content.index('transition_gate.get("scan_ready") is not False')
+    evidence_coherent = content.index(
+        "if not transition_has_evidence and not transition_is_empty:"
+    )
     new_revision = content.index(
-        'rescanned_revision in {"", first_revision, invalidated_revision}'
+        "if not rescanned_revision or rescanned_revision == first_revision:"
     )
-    executable = content.index('if selected.get("execution_ready") is not True')
+    dispatched_state = content.index('if selected.get("execution_ready") is not False')
+    automatic = content.index('automatic = selected.get("auto_execution") or {}')
+    eligible = content.index(
+        'if automatic.get("enabled") is not True or automatic.get("eligible") is not True:'
+    )
+    dispatched = content.index('if automatic.get("dispatched") is not True:')
+    runtime_completion = content.index(
+        '_, navigation_phases = wait_for_action(\n    "find_visual_target"'
+    )
 
     assert (
         initial_revision
         < rescan
-        < invalidated
-        < blocked
-        < graph_blocked
+        < transition
+        < atomic_or_closed
+        < gate_closed
+        < evidence_coherent
         < new_revision
-        < executable
+        < dispatched_state
+        < automatic
+        < eligible
+        < dispatched
+        < runtime_completion
     )
 
 

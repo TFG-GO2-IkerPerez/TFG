@@ -1,0 +1,43 @@
+<sdf version="1.6">
+  <model name="tfg_object_ball_orange">
+    <static>false</static>
+    <link name="interactable_ball_orange">
+      <pose>-2.05 2.65 0 0 0 0.000000</pose>
+      <collision name="collision">
+        <pose>0 0 0.100 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.200 0.200 0.200</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="ball">
+        <pose>0.0 0.0 0.1 0.0 0.0 0.0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.1</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>1.000 0.280 0.020 1</ambient>
+          <diffuse>1.000 0.280 0.020 1</diffuse>
+        </material>
+      </visual>
+      <visual name="equator_seam">
+        <pose>0.0 0.0 0.1 0.0 0.0 0.0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.102</radius>
+            <length>0.012</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.180 0.100 0.040 1</ambient>
+          <diffuse>0.180 0.100 0.040 1</diffuse>
+        </material>
+      </visual>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+    </link>
+  </model>
+</sdf>

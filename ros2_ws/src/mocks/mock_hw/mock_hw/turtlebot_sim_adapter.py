@@ -2,20 +2,24 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
 import time
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 try:
     import rclpy
     from geometry_msgs.msg import Point, PoseStamped, Twist
+    from gazebo_msgs.srv import SetEntityState
     from go2_d1_interfaces.msg import (
         ExecutionResult,
         HighLevelCommand as HighLevelCommandMsg,
     )
     from nav2_msgs.action import NavigateToPose
-    from nav_msgs.msg import Odometry, Path
+    from nav_msgs.msg import Odometry, Path as NavPath
     from rclpy.action import ActionClient
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -54,6 +58,53 @@ from .environment_discovery import (
     discovery_inventory_for_scenario,
     invalidated_discovery_inventory_for_scenario,
 )
+from .simulation_interaction import simulation_interaction_frame
+
+
+ORBITAL_IMAGE_HEALTH_TTL_S = 2.5
+
+
+def simulation_perception_health_payload(
+    *,
+    updated_at: str,
+    scenario: str,
+    orbital_image_age_s: float | None,
+    detection_count: int,
+) -> dict[str, object]:
+    """Build honest simulation health from the external orbital camera."""
+
+    camera_fresh = (
+        orbital_image_age_s is not None
+        and math.isfinite(orbital_image_age_s)
+        and 0.0 <= orbital_image_age_s <= ORBITAL_IMAGE_HEALTH_TTL_S
+    )
+    reasons = (
+        [] if camera_fresh else ["La camara orbital no entrega un frame reciente."]
+    )
+    return {
+        "schema": "tfg.perception.health.v1",
+        "updated_at": updated_at,
+        "profile": "SIMULATION",
+        "state": "ready" if camera_fresh else "unavailable",
+        "motion_target_ready": camera_fresh,
+        "perception_not_ready": not camera_fresh,
+        "reasons": reasons,
+        "source": "simulated_orbital_camera_ground_truth",
+        "scenario": scenario,
+        "detection_count": max(0, int(detection_count)),
+        "camera": {
+            "primary": "external_orbital",
+            "robot_camera_role": "auxiliary",
+            "base_rotation_required": False,
+            "frame_age_seconds": (
+                round(float(orbital_image_age_s), 3)
+                if orbital_image_age_s is not None
+                and math.isfinite(orbital_image_age_s)
+                else None
+            ),
+            "fresh": camera_fresh,
+        },
+    }
 
 
 def _safe_loads(payload: str) -> dict[str, object]:
@@ -136,7 +187,7 @@ def _compact_label(value: object, *, max_lines: int = 2, max_chars: int = 8) -> 
 # tests/test_dialogue_completion_messages.py exige linea para cada accion ejecutable.
 ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
     "move_forward": (
-        "Avance completado y verificado por odometria. Estoy detenido; puedo "
+        "He terminado de avanzar y estoy detenido. Puedo "
         "informar de la pose, girar o recibir otro desplazamiento.",
         ["report_status", "ask_goal"],
     ),
@@ -146,17 +197,17 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         ["report_status", "ask_goal"],
     ),
     "turn_left": (
-        "Giro a la izquierda completado por odometria. Ya estoy orientado para "
+        "He terminado el giro a la izquierda. Ya estoy orientado para "
         "la siguiente tarea.",
         ["report_status", "ask_goal"],
     ),
     "turn_right": (
-        "Giro a la derecha completado por odometria. Ya estoy orientado para "
+        "He terminado el giro a la derecha. Ya estoy orientado para "
         "la siguiente tarea.",
         ["report_status", "ask_goal"],
     ),
     "go_to_pose": (
-        "He alcanzado el destino solicitado con Nav2. Puedo hacer una foto, "
+        "He llegado al destino solicitado. Puedo hacer una foto, "
         "informar de la pose o navegar a otro punto.",
         ["take_snapshot", "report_status", "return_home"],
     ),
@@ -176,7 +227,7 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         ["take_snapshot", "report_status", "return_home"],
     ),
     "find_visual_target": (
-        "He alcanzado el punto de observacion del objetivo visual mock. Puedo "
+        "He alcanzado un buen punto para observar el objeto. Puedo "
         "registrar una imagen o continuar.",
         ["take_snapshot", "report_status", "return_home"],
     ),
@@ -191,7 +242,7 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         ["report_status", "return_home", "ask_goal"],
     ),
     "explore_environment": (
-        "Exploracion semantica completada. He actualizado el inventario del "
+        "He terminado de explorar y he actualizado los objetos conocidos del "
         "entorno y puedo informar de objetos, hacer una foto o volver a base.",
         ["report_status", "take_snapshot", "return_home", "ask_goal"],
     ),
@@ -206,12 +257,12 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         ["take_snapshot", "report_status", "continue_guided_route"],
     ),
     "arm_ready": (
-        "Brazo D1 desplegado y listo para manipular. Puedo coger la botella, pulsar "
+        "Brazo desplegado y listo para manipular. Puedo coger la botella, pulsar "
         "el boton o, al terminar, replegarlo.",
         ["report_status", "ask_goal"],
     ),
     "arm_stow": (
-        "Brazo D1 replegado y asegurado. Listo para navegar o empezar otra tarea.",
+        "Brazo replegado y asegurado. Listo para navegar o empezar otra tarea.",
         ["report_status", "ask_goal"],
     ),
     "gripper_open": (
@@ -225,18 +276,18 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         ["report_status"],
     ),
     "push_object": (
-        "Empuje suave representado por el mock de contacto. La base real no ha "
-        "recibido un avance ciego; puedo hacer una foto o seguir con otro objetivo.",
+        "He dado un empuje suave al objeto y he quedado detenido. Puedo hacer "
+        "una foto, acercarme a otro objeto o seguir con una tarea distinta.",
         ["report_status", "ask_goal"],
     ),
     "grasp_object": (
-        "Agarre representado por el brazo D1 mock. El objeto queda registrado como "
-        "sujeto; puedo abrir la pinza, inspeccionarlo o continuar.",
+        "He cogido el objeto con cuidado y lo mantengo sujeto. Puedo abrir la "
+        "pinza para soltarlo, inspeccionarlo o continuar.",
         ["report_status", "ask_goal"],
     ),
     "press_button": (
-        "Pulsado representado por el efector D1 mock sobre el boton conocido. "
-        "La accion queda registrada; puedo repetirla o continuar.",
+        "He pulsado una vez el boton indicado. Puedo comprobar el entorno, "
+        "repetir la accion o continuar con otra tarea.",
         ["report_status", "ask_goal"],
     ),
 }
@@ -251,7 +302,7 @@ GUIDED_ROUTE_PUBLIC: dict[str, dict[str, str]] = {
         ),
         "completion": (
             "Recorrido guiado de objetos completado. Hemos probado navegacion, "
-            "agarre mock, empuje suave, fotografia y pulsado. Estoy detenido; "
+            "agarre simulado, empuje suave, fotografia y pulsado. Estoy detenido; "
             "puedo resumir el estado o empezar otra tarea."
         ),
     },
@@ -263,7 +314,7 @@ GUIDED_ROUTE_PUBLIC: dict[str, dict[str, str]] = {
         ),
         "completion": (
             "Recorrido guiado de capacidades completado en zona segura. Hemos "
-            "probado Nav2, marcador, camara mock, estado y regreso controlado. "
+            "probado navegacion, observacion, fotografia y regreso controlado. "
             "Estoy listo para otra orden."
         ),
     },
@@ -271,8 +322,45 @@ GUIDED_ROUTE_PUBLIC: dict[str, dict[str, str]] = {
 
 
 def _public_token(value: object, fallback: str) -> str:
-    text = str(value or "").strip().replace("_", " ")
-    return text or fallback
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return fallback
+    raw = re.sub(r"^discovery_", "", raw)
+    raw = re.sub(r"_\d+$", "", raw)
+    fixed = {
+        "safe_zone": "la zona segura",
+        "inspection_zone": "la zona de inspeccion",
+        "charging_station": "la estacion de carga",
+    }
+    if raw in fixed:
+        return fixed[raw]
+    tokens = raw.split("_")
+    object_names = {
+        "ball": ("la pelota", "f"),
+        "bottle": ("la botella", "f"),
+        "box": ("la caja", "f"),
+        "button": ("el boton", "m"),
+        "cup": ("la taza", "f"),
+        "chair": ("la silla", "f"),
+        "person": ("la persona", "f"),
+        "cone": ("el cono", "m"),
+        "backpack": ("la mochila", "f"),
+    }
+    colors = {
+        "orange": ("naranja", "naranja"),
+        "blue": ("azul", "azul"),
+        "green": ("verde", "verde"),
+        "red": ("rojo", "roja"),
+        "gray": ("gris", "gris"),
+    }
+    for token, (object_name, gender) in object_names.items():
+        if token not in tokens:
+            continue
+        color = next((colors[item] for item in tokens if item in colors), None)
+        if color is None:
+            return object_name
+        return f"{object_name} {color[1] if gender == 'f' else color[0]}"
+    return raw.replace("_", " ")
 
 
 def _acceptance_float(value: object, fallback: float) -> float:
@@ -298,7 +386,7 @@ def action_acceptance_message(action: str, parameters: dict[str, object]) -> str
     messages = {
         "move_forward": (
             f"Entendido. Avanzo {distance:.2f} metros con velocidad limitada y "
-            "comprobacion por odometria."
+            "te aviso cuando quede detenido."
         ),
         "move_backward": (
             f"Entendido. Retrocedo {distance:.2f} metros de forma controlada y "
@@ -306,9 +394,7 @@ def action_acceptance_message(action: str, parameters: dict[str, object]) -> str
         ),
         "turn_left": f"Giro {degrees:.0f} grados a la izquierda y verifico la orientacion.",
         "turn_right": f"Giro {degrees:.0f} grados a la derecha y verifico la orientacion.",
-        "go_to_pose": (
-            f"Destino recibido: {target}. Nav2 calculara la ruta y confirmare la llegada."
-        ),
+        "go_to_pose": f"Voy hacia {target} y te aviso cuando llegue.",
         "return_home": (
             "Regreso a la zona segura. Mantengo activa la parada durante todo el trayecto."
         ),
@@ -321,9 +407,7 @@ def action_acceptance_message(action: str, parameters: dict[str, object]) -> str
         "inspect_marker": (
             f"Inspecciono el marcador {target}; registrare el resultado antes de continuar."
         ),
-        "find_visual_target": (
-            f"Busco {target} y navego hasta su punto de observacion validado."
-        ),
+        "find_visual_target": f"Busco {target} y me acerco para observarlo bien.",
         "patrol_route": (
             f"Inicio la patrulla {target}; recorrere sus puntos en orden y quedare detenido."
         ),
@@ -331,7 +415,8 @@ def action_acceptance_message(action: str, parameters: dict[str, object]) -> str
             "Inicio la ronda de zonas de riesgo con esperas controladas en cada parada."
         ),
         "explore_environment": (
-            "Inicio la exploracion semantica y notificare cada punto alcanzado."
+            "Actualizo la vista orbital del entorno sin mover la base y te cuento "
+            "que objetos distingo."
         ),
         "guided_demo_route": str(
             route.get("start")
@@ -340,25 +425,23 @@ def action_acceptance_message(action: str, parameters: dict[str, object]) -> str
         "continue_guided_route": (
             "Continuo hacia la siguiente parada del recorrido; avisare al llegar."
         ),
-        "push_object": (
-            f"He validado {target} para contacto suave. Representare un unico empuje acotado."
-        ),
+        "push_object": f"Me acerco hasta {target} y le doy un empuje suave.",
         "grasp_object": (
-            f"He validado {target} para agarre. Preparare el brazo D1 mock y la pinza suave."
+            f"Me acerco hasta {target}, abro la pinza y lo cojo con cuidado."
         ),
         "press_button": (
-            f"He validado {target}. Ejecutare un unico pulsado con el brazo D1 mock."
+            f"Me acerco hasta {target} y lo pulso una vez; te aviso al terminar."
         ),
         "take_snapshot": "Capturo la imagen solicitada sin desplazar la base.",
-        "arm_ready": "Despliego el brazo D1 mock y confirmare cuando quede preparado.",
-        "arm_stow": "Repliego el brazo D1 mock hasta su postura segura.",
+        "arm_ready": "Despliego el brazo simulado y te aviso cuando esté preparado.",
+        "arm_stow": "Repliego el brazo simulado.",
         "gripper_open": "Abro la pinza con el brazo detenido.",
         "gripper_close": "Cierro la pinza con fuerza suave simulada.",
-        "report_status": "Reviso pose, tarea activa y controles de seguridad.",
-        "status": "Reviso pose, tarea activa y controles de seguridad.",
-        "stop": "Parada recibida. Cancelo la tarea y publico velocidad cero.",
+        "report_status": "Reviso dónde estoy y qué tarea tengo activa.",
+        "status": "Reviso dónde estoy y qué tarea tengo activa.",
+        "stop": "De acuerdo, me detengo y cancelo la tarea actual.",
         "emergency_abort_to_safe_zone": (
-            "Interrumpo la tarea, publico parada y preparo el regreso a zona segura."
+            "Interrumpo la tarea y preparo el regreso a la zona segura."
         ),
     }
     return messages.get(
@@ -393,6 +476,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("geofence_margin_m", 0.08)
         self.declare_parameter("scenario", "lab_semantic")
         self.declare_parameter("nav_goal_timeout_s", 150.0)
+        self.declare_parameter("nav_cancel_timeout_s", 5.0)
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
@@ -403,6 +487,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.scenario_name = str(self.get_parameter("scenario").value)
         self.nav_goal_timeout_s = max(
             30.0, float(self.get_parameter("nav_goal_timeout_s").value)
+        )
+        self.nav_cancel_timeout_s = max(
+            0.5, float(self.get_parameter("nav_cancel_timeout_s").value)
         )
         if self.scenario_name not in SCENARIOS:
             raise ValueError(
@@ -433,7 +520,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.motion_accumulated_rotation = 0.0
         self.motion_target = 0.0
         self.motion_timeout = 0.0
-        self.trail = Path()
+        self.trail = NavPath()
         # The trail uses odom and RViz transforms it to map; this avoids mixing
         # untransformed odometry samples into a map-framed Path.
         self.trail.header.frame_id = "odom"
@@ -454,11 +541,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.guided_current_waypoint: dict[str, object] | None = None
         self.guided_transit_active = False
         self.nav_goal_deadline = 0.0
+        self.nav_cancel_deadline = 0.0
         self.recovery_active = False
         self.recovery_fallbacks: list[dict[str, object]] = []
         self.recovery_action: str | None = None
         self.geofence_stop_engaged = False
         self.last_snapshot_camera: str | None = None
+        self.latest_orbital_image: Image | None = None
+        self.latest_orbital_image_received_at = 0.0
+        self.snapshot_root = Path(
+            os.getenv("TFG_SIM_SNAPSHOT_DIR", "/workspace/var/sim_snapshots")
+        )
         self.frame_sequence = 0
         self.action_sequence = 0
         self.active_action_id = "none"
@@ -483,6 +576,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         }
         self.discovery_scan_complete = False
         self.pending_discovery_scan = False
+        self.pending_orbital_refresh_deadline = 0.0
         self.discovery_inventory_revision: str | None = None
         self.status: dict[str, Any] = {
             "mode": "ready",
@@ -512,6 +606,25 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.visible_interactable_objects,
             self.visible_semantic_obstacles,
         ) = scenario_visual_catalog(self.scenario_name)
+        self.object_runtime: dict[str, dict[str, object]] = {
+            key: {
+                "x_m": float(item["x_m"]),
+                "y_m": float(item["y_m"]),
+                "z_offset_m": 0.0,
+                "held": False,
+                "interaction_state": "available",
+            }
+            for key, item in self.visible_interactable_objects.items()
+        }
+        self.interaction_animation: dict[str, object] | None = None
+        self.button_depression_m = 0.0
+        self.gazebo_entity_updates: dict[str, object] = {
+            "service": "/tfg/sim/set_entity_state",
+            "available": False,
+            "last_target": None,
+            "last_success": None,
+            "last_message": "A la espera del servicio de estado de Gazebo.",
+        }
 
         transient = QoSProfile(depth=1)
         transient.durability = DurabilityPolicy.TRANSIENT_LOCAL
@@ -533,21 +646,30 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.discovery_pub = self.create_publisher(
             String, "/tfg/perception/detections", transient
         )
+        self.perception_health_pub = self.create_publisher(
+            String, "/tfg/perception/health", transient
+        )
         self.arm_pub = self.create_publisher(
             MarkerArray, "/tfg/sim_demo/arm_mock", transient
         )
         self.d1_joint_pub = self.create_publisher(
             JointState, "/tfg/sim_demo/d1_mock/joint_states", 10
         )
-        self.trail_pub = self.create_publisher(Path, "/tfg/sim_demo/trail", 10)
+        self.trail_pub = self.create_publisher(NavPath, "/tfg/sim_demo/trail", 10)
         self.front_image_pub = self.create_publisher(
             Image, "/tfg/sim_demo/front_camera/image_raw", 10
         )
         self.external_image_pub = self.create_publisher(
             Image, "/tfg/sim_demo/external_camera/image_raw", 10
         )
+        self.snapshot_event_pub = self.create_publisher(
+            String, "/tfg/sim_demo/snapshot_event", transient
+        )
         self.nav_client = ActionClient(
             self, NavigateToPose, str(self.get_parameter("nav_action_name").value)
+        )
+        self.gazebo_state_client = self.create_client(
+            SetEntityState, "/tfg/sim/set_entity_state"
         )
 
         self.create_subscription(
@@ -557,9 +679,21 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             ExecutionResult, "/hri/execution_result", self._handle_result, 10
         )
         self.create_subscription(Odometry, "/odom", self._handle_odom, 10)
+        self.create_subscription(
+            Image,
+            "/tfg/sim/orbital/image_raw",
+            self._handle_orbital_image,
+            10,
+        )
+        # La cámara orbital cubre el laboratorio sin mover la base. En escenarios
+        # conocidos y en lab_discovery publica el inventario visible al arrancar;
+        # una exploración posterior refresca la observación, no impone un giro 360.
+        self.discovery_scan_complete = True
+        self._publish_orbital_perception()
         self.create_timer(0.1, self._tick_motion)
         self.create_timer(0.2, self._tick_workflow)
         self.create_timer(0.5, self._publish_dynamic_outputs)
+        self.create_timer(1.0, self._publish_orbital_perception)
         self.create_timer(1.0, self._publish_status)
         self.get_logger().info(
             "Adaptador HRI sim listo: "
@@ -703,27 +837,59 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _handle_command(self, msg: HighLevelCommandMsg) -> None:
         self.last_command = msg
         self.last_command_received_at = time.monotonic()
+        incoming_command_id = str(getattr(msg, "command_id", "") or "")
         self.get_logger().info(
             f"Comando HRI recibido: action={msg.action} target={msg.target}"
         )
         if self.pending_execution_result is not None:
+            pending_command_id = str(
+                getattr(self.pending_execution_result, "command_id", "") or ""
+            )
             self.pending_execution_result = None
             self.pending_execution_deadline = 0.0
-            self.get_logger().info(
-                "Emparejando resultado HRI pendiente con comando recibido tarde."
-            )
+            if (
+                pending_command_id
+                and incoming_command_id
+                and pending_command_id != incoming_command_id
+            ):
+                self.get_logger().warn(
+                    "Descartando resultado HRI pendiente de otra orden: "
+                    f"result={pending_command_id} command={incoming_command_id}."
+                )
+            else:
+                self.get_logger().info(
+                    "Emparejando resultado HRI pendiente con comando recibido tarde."
+                )
         self._execute(msg)
         self.last_command_execution_at = time.monotonic()
         self.last_command = None
         self.last_command_received_at = 0.0
 
     def _handle_result(self, msg: ExecutionResult) -> None:
+        result_command_id = str(getattr(msg, "command_id", "") or "")
         recent_command = (
             self.last_command
             if self.last_command is not None
             and time.monotonic() - self.last_command_received_at <= 1.5
             else None
         )
+        recent_command_id = str(getattr(recent_command, "command_id", "") or "")
+        if (
+            result_command_id
+            and recent_command_id
+            and result_command_id != recent_command_id
+        ):
+            recent_command = None
+        if (
+            result_command_id
+            and self.active_command_id
+            and result_command_id not in {recent_command_id, self.active_command_id}
+        ):
+            self.get_logger().warn(
+                "Ignorando resultado HRI atrasado de otra orden: "
+                f"result={result_command_id} active={self.active_command_id}."
+            )
+            return
         if not msg.executed:
             self.status.update(
                 {
@@ -746,7 +912,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.last_command_received_at = 0.0
             self._publish_status()
             return
-        if time.monotonic() - self.last_command_execution_at <= 1.5:
+        already_dispatched = bool(
+            result_command_id
+            and self.active_command_id
+            and result_command_id == self.active_command_id
+        ) or (
+            not result_command_id
+            and time.monotonic() - self.last_command_execution_at <= 1.5
+        )
+        if already_dispatched:
             self.get_logger().info(
                 "ExecutionResult ejecutado recibido tras comando ya despachado."
             )
@@ -788,6 +962,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return None
         command = HighLevelCommandMsg()
         command.stamp = msg.stamp
+        command.command_id = str(getattr(msg, "command_id", "") or "")
         command.source = str(payload["source"])
         command.raw_text = str(payload["raw_text"])
         command.normalized_text = str(payload["normalized_text"])
@@ -832,6 +1007,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.last_command_execution_at = time.monotonic()
         self.last_command = None
         self.last_command_received_at = 0.0
+
+    def _handle_orbital_image(self, msg: Image) -> None:
+        if msg.width <= 0 or msg.height <= 0 or not msg.data:
+            return
+        self.latest_orbital_image = msg
+        self.latest_orbital_image_received_at = time.monotonic()
 
     def _handle_odom(self, msg: Odometry) -> None:
         x_m = float(msg.pose.pose.position.x)
@@ -964,7 +1145,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 )
             self.pending_discovery_scan = False
             self._stop()
-            self.status["last_message"] = "Parada publicada en /cmd_vel."
+            self.status["last_message"] = "Me he detenido y la tarea queda cancelada."
             # Parada suave: cancela la tarea activa y LIBERA el runtime.
             # 'emergency_stopped' queda reservado para una emergencia real
             # con reset explicito; si el stop dejara esa fase, ninguna orden
@@ -1007,7 +1188,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_queue = deepcopy(
                 self.routes.get(route_name, self.routes["inspection"])
             )
-            self.status["last_message"] = f"Patrulla {route_name} iniciada con Nav2."
+            self.status["last_message"] = "Empiezo el recorrido solicitado."
             self._send_next_goal()
         elif action == "patrol_hazardous_zones":
             self._clear_guided_route()
@@ -1021,47 +1202,36 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._send_next_goal()
         elif action == "explore_environment":
             self._clear_guided_route()
-            if self.scenario_name == "lab_discovery":
-                self.nav_route_name = "discovery_scan"
-                self.nav_dwell_time_s = 0.0
-                self.pending_task = None
-                self.nav_queue.clear()
-                self.vision_state["mode"] = "rotating_discovery_ground_truth"
-                self.discovery_scan_complete = False
-                self.pending_discovery_scan = True
-                message = (
-                    "Inicio el reconocimiento 360 del laboratorio abierto. "
-                    "Hasta completar el giro, las acciones sobre objetos permanecen bloqueadas."
-                )
-                self._publish_discovery_inventory(
-                    available=False,
-                    scan_state="scanning",
-                    reason=message,
-                )
-                self._turn(360.0)
-                self.status["last_message"] = message
-                self._set_action_state(
-                    "navigating",
-                    message,
-                    suggested_next_actions=[
-                        "report_status",
-                        "take_snapshot",
-                        "find_visual_target",
-                        "ask_goal",
-                    ],
-                )
-                self._publish_status()
-                return
-            self.nav_route_name = "exploration"
-            self.nav_dwell_time_s = 1.0
+            self.nav_route_name = "orbital_refresh"
+            self.nav_dwell_time_s = 0.0
             self.pending_task = None
-            self.nav_queue = deepcopy(self.routes["exploration"])
-            self.vision_state["mode"] = "scripted_exploration_mock"
-            self.status["last_message"] = (
-                "Exploracion semantica simulada iniciada; "
-                "frontier/SLAM real queda como siguiente fase."
+            self.nav_queue.clear()
+            self.vision_state["mode"] = "orbital_inventory_refresh"
+            self.discovery_scan_complete = True
+            self.pending_discovery_scan = False
+            self.pending_orbital_refresh_deadline = time.monotonic() + 1.0
+            message = (
+                "Actualizo la vista orbital del laboratorio sin moverme. "
+                "Te resumire cualquier cambio cuando termine."
             )
-            self._send_next_goal()
+            self._publish_discovery_inventory(
+                available=True,
+                scan_state="orbital_refreshing",
+                reason=message,
+            )
+            self.status["last_message"] = message
+            self._set_action_state(
+                "observing",
+                message,
+                suggested_next_actions=[
+                    "report_status",
+                    "take_snapshot",
+                    "find_visual_target",
+                    "ask_goal",
+                ],
+            )
+            self._publish_status()
+            return
         elif action == "guided_demo_route":
             self._start_guided_route(
                 str(parameters.get("route_name", "guided_objects"))
@@ -1085,7 +1255,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 return
             if self.guided_route_active:
                 self.vision_state["detected_marker"] = marker_id
-                self.vision_state["mode"] = "inspection_complete_mock"
+                self.vision_state["mode"] = "inspection_complete_simulated"
                 self.arm_state["pose"] = "inspection"
                 self._complete_action(action)
                 return
@@ -1182,12 +1352,28 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         elif action == "press_button":
             self._start_object_interaction(action, parameters)
         elif action == "take_snapshot":
-            camera = str(parameters.get("camera", "front"))
+            camera = str(parameters.get("camera", "external"))
             self.last_snapshot_camera = camera
             key = "external_snapshots" if camera == "external" else "front_snapshots"
             self.vision_state[key] = int(self.vision_state[key]) + 1
             self.vision_state["mode"] = f"snapshot_{camera}"
-            self._complete_action(action)
+            snapshot = self._save_snapshot(camera)
+            if snapshot is None:
+                self.status["last_message"] = (
+                    "No he podido registrar la imagen; la cámara sigue disponible "
+                    "y puedo volver a intentarlo."
+                )
+                self._set_action_state(
+                    "failed",
+                    self.status["last_message"],
+                    suggested_next_actions=["take_snapshot", "report_status"],
+                )
+            else:
+                self.status["last_snapshot"] = snapshot
+                self.snapshot_event_pub.publish(
+                    String(data=json.dumps(snapshot, sort_keys=True))
+                )
+                self._complete_action(action)
         elif action == "arm_ready":
             self.arm_state["pose"] = "ready"
             self._complete_action(action)
@@ -1195,9 +1381,28 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.arm_state["pose"] = "stowed"
             self._complete_action(action)
         elif action == "gripper_open":
-            self.arm_state["gripper"] = "open"
-            self.arm_state["held_object"] = None
-            self._complete_action(action)
+            held_key = str(self.arm_state.get("held_object") or "")
+            if held_key in self.object_runtime:
+                released = self.object_runtime[held_key]
+                self.interaction_animation = {
+                    "action": "release_object",
+                    "completion_action": action,
+                    "object_key": held_key,
+                    "started_at": time.monotonic(),
+                    "start_x_m": float(released["x_m"]),
+                    "start_y_m": float(released["y_m"]),
+                    "start_z_m": float(released.get("z_offset_m") or 0.48),
+                    "last_phase": "accepted",
+                }
+                released["interaction_state"] = "release_in_progress"
+                self.status["mode"] = "simulated_interaction"
+                self.status["last_message"] = (
+                    "Bajo el objeto de forma controlada y después abro la pinza."
+                )
+                self._set_action_state("interacting", self.status["last_message"])
+            else:
+                self.arm_state["gripper"] = "open"
+                self._complete_action(action)
         elif action == "gripper_close":
             self.arm_state["gripper"] = "closed"
             self._complete_action(action)
@@ -1250,9 +1455,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             abs(distance_m) / max(self.linear_speed, 0.01) * 6.0, 15.0
         )
         self.status["mode"] = "cmd_vel"
-        self.status["last_message"] = (
-            f"Publicando avance {distance_m:.2f} m en /cmd_vel."
-        )
+        self.status["last_message"] = f"Estoy avanzando {abs(distance_m):.2f} metros."
         self._set_action_state("dispatching", self.status["last_message"])
 
     def _turn(self, degrees: float) -> None:
@@ -1268,8 +1471,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             abs(math.radians(degrees)) / max(self.angular_speed, 0.01) * 6.0, 15.0
         )
         self.status["mode"] = "cmd_vel"
+        direction = "izquierda" if degrees >= 0 else "derecha"
         self.status["last_message"] = (
-            f"Publicando giro {degrees:.1f} grados en /cmd_vel."
+            f"Estoy girando {abs(degrees):.0f} grados a la {direction}."
         )
         self._set_action_state("dispatching", self.status["last_message"])
 
@@ -1310,8 +1514,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.discovery_scan_complete = True
             self.vision_state["mode"] = "discovery_inventory_ready"
             self.status["last_message"] = (
-                "Reconocimiento 360 completado. "
-                f"He localizado {count} objetos; ya puedes usar voz o el grafo para elegir uno."
+                "Reconocimiento del entorno completado. "
+                f"He localizado {count} objetos; ya puedes pedirme una accion sobre cualquiera."
             )
             self._set_action_state(
                 "completed",
@@ -1357,9 +1561,36 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._cancel_navigation()
         self.recovery_active = False
         self.recovery_fallbacks = []
+        self.pending_orbital_refresh_deadline = 0.0
+        self._cancel_interaction_animation()
         self._publish_zero_twist()
         self.motion_twist = None
         self.motion_kind = None
+
+    def _cancel_interaction_animation(self) -> None:
+        animation = self.interaction_animation
+        if not isinstance(animation, dict):
+            self.button_depression_m = 0.0
+            return
+        action = str(animation.get("action") or "")
+        object_key = str(animation.get("object_key") or "")
+        runtime = self.object_runtime.get(object_key)
+        if isinstance(runtime, dict) and action in {"grasp_object", "release_object"}:
+            runtime.update(
+                {
+                    "held": False,
+                    "interaction_state": "available",
+                    "z_offset_m": 0.0,
+                }
+            )
+            self.arm_state.update(
+                {"pose": "ready", "gripper": "open", "held_object": None}
+            )
+            self._sync_gazebo_object(object_key)
+        self.button_depression_m = 0.0
+        if action == "press_button" and object_key:
+            self._sync_gazebo_button_plunger(object_key)
+        self.interaction_animation = None
 
     def _clear_guided_route(self) -> None:
         self.guided_route_active = False
@@ -1503,9 +1734,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             target_name = discovered_key or target_name
             object_class = str(discovered_item.get("object_class") or "unknown")
             if not catalog_allows_interaction(action, discovered_item):
+                public_target = _public_token(target_name, "el objeto")
                 self.status["last_message"] = (
-                    f"Interaccion bloqueada: la semantica de {target_name} no permite "
-                    f"{action}."
+                    f"No puedo hacer eso con {public_target}. Puedo acercarme, "
+                    "describirlo o proponerte una accion compatible."
                 )
                 self._set_action_state("blocked", self.status["last_message"])
                 self._publish_status()
@@ -1521,9 +1753,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "press_button": {"button"},
         }
         if object_class not in allowed_classes[action]:
+            public_target = _public_token(target_name, "el objeto")
             self.status["last_message"] = (
-                f"Interaccion bloqueada: {target_name} no cumple el contrato "
-                f"de {action}."
+                f"Esa accion no encaja con {public_target}. Puedo acercarme, "
+                "describirlo o proponerte otra opcion."
             )
             self._set_action_state("blocked", self.status["last_message"])
             return
@@ -1552,31 +1785,279 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "object_class": object_class,
         }
         self.vision_state["mode"] = f"approaching_for_{action}:{target_name}"
+        public_target = _public_token(target_name, "el objeto")
         self.status["last_message"] = (
-            f"Nav2 aproxima la base a {target_name} antes de ejecutar {action}."
+            f"Me acerco a {public_target} y, cuando esté bien colocado, "
+            "realizo la acción."
         )
         self._send_nav_goal(deepcopy(approach_goal))
 
     def _apply_object_interaction(
         self, action: str, parameters: dict[str, object]
     ) -> None:
-        target_name = str(parameters.get("target_name", "object"))
+        object_key = self._object_key_for_parameters(parameters)
+        if object_key is None:
+            self.status["last_message"] = (
+                "No encuentro una instancia visual única para representar la acción. "
+                "Puedo actualizar la vista orbital y volver a intentarlo."
+            )
+            self._set_action_state(
+                "blocked",
+                self.status["last_message"],
+                suggested_next_actions=["explore_environment", "report_status"],
+            )
+            return
+        item = self.visible_interactable_objects[object_key]
+        runtime = self.object_runtime.setdefault(
+            object_key,
+            {
+                "x_m": float(item["x_m"]),
+                "y_m": float(item["y_m"]),
+                "z_offset_m": 0.0,
+                "held": False,
+                "interaction_state": "available",
+            },
+        )
+        push_dx, push_dy = self._push_vector(runtime)
+        self.interaction_animation = {
+            "action": action,
+            "object_key": object_key,
+            "started_at": time.monotonic(),
+            "start_x_m": float(runtime["x_m"]),
+            "start_y_m": float(runtime["y_m"]),
+            "push_dx_m": push_dx,
+            "push_dy_m": push_dy,
+            "last_phase": "accepted",
+        }
+        runtime["interaction_state"] = "interaction_in_progress"
+        self.status["mode"] = "simulated_interaction"
+        label = str(item.get("label") or object_key).split(" - ", 1)[0]
+        self.status["last_message"] = (
+            f"Estoy representando la interacción con {label.lower()}; "
+            "verás el acercamiento del brazo y el efecto antes de que la dé por terminada."
+        )
+        self._set_action_state("interacting", self.status["last_message"])
+
+    def _object_key_for_parameters(self, parameters: dict[str, object]) -> str | None:
+        target = str(parameters.get("target_name") or "").strip().lower()
+        object_class = str(parameters.get("object_class") or "").strip().lower()
+        color = str(parameters.get("color") or "").strip().lower()
+        normalized_target = "_".join(sorted(part for part in target.split("_") if part))
+        candidates: list[str] = []
+        for key, item in self.visible_interactable_objects.items():
+            normalized_key = "_".join(sorted(key.lower().split("_")))
+            if target and (
+                target == key.lower() or normalized_target == normalized_key
+            ):
+                return key
+            if object_class and str(item.get("object_class") or "") != object_class:
+                continue
+            item_color = str(item.get("color_name") or "").lower()
+            if color and item_color and item_color != color:
+                continue
+            candidates.append(key)
+        return candidates[0] if len(candidates) == 1 else None
+
+    def _push_vector(self, runtime: dict[str, object]) -> tuple[float, float]:
+        object_x = float(runtime["x_m"])
+        object_y = float(runtime["y_m"])
+        if self.current_pose is None:
+            return (0.42, 0.0)
+        dx = object_x - self.current_pose[0]
+        dy = object_y - self.current_pose[1]
+        norm = math.hypot(dx, dy)
+        if norm < 0.05:
+            yaw = self.current_yaw or 0.0
+            dx, dy, norm = math.cos(yaw), math.sin(yaw), 1.0
+        distance = 0.42
+        candidate_x = object_x + distance * dx / norm
+        candidate_y = object_y + distance * dy / norm
+        safely_inside = (
+            point_inside_geofence(candidate_x, candidate_y)
+            and candidate_x >= float(GEOFENCE_BOUNDS["min_x"]) + 0.18
+            and candidate_x <= float(GEOFENCE_BOUNDS["max_x"]) - 0.18
+            and candidate_y >= float(GEOFENCE_BOUNDS["min_y"]) + 0.18
+            and candidate_y <= float(GEOFENCE_BOUNDS["max_y"]) - 0.18
+        )
+        if not safely_inside:
+            return (-distance * dx / norm, -distance * dy / norm)
+        return (distance * dx / norm, distance * dy / norm)
+
+    def _held_world_pose(self) -> tuple[float, float, float]:
+        if self.current_pose is None:
+            return (0.32, 0.0, 0.48)
+        yaw = self.current_yaw or 0.0
+        return (
+            self.current_pose[0] + 0.34 * math.cos(yaw),
+            self.current_pose[1] + 0.34 * math.sin(yaw),
+            0.48,
+        )
+
+    def _tick_interaction_animation(self) -> None:
+        animation = self.interaction_animation
+        if not isinstance(animation, dict):
+            held_key = str(self.arm_state.get("held_object") or "")
+            if held_key in self.object_runtime:
+                x_m, y_m, z_m = self._held_world_pose()
+                runtime = self.object_runtime[held_key]
+                runtime.update({"x_m": x_m, "y_m": y_m, "z_offset_m": z_m})
+                self._sync_gazebo_object(held_key)
+            return
+        action = str(animation["action"])
+        object_key = str(animation["object_key"])
+        runtime = self.object_runtime[object_key]
+        frame = simulation_interaction_frame(
+            action,
+            time.monotonic() - float(animation["started_at"]),
+        )
+        self.arm_state.update({"pose": frame.arm_pose, "gripper": frame.gripper})
+        runtime["interaction_state"] = frame.phase
         if action == "push_object":
-            self.arm_state.update({"pose": "push", "held_object": None})
-            self.vision_state["mode"] = f"push_complete_mock:{target_name}"
-        elif action == "grasp_object":
-            self.arm_state.update(
+            runtime["x_m"] = (
+                float(animation["start_x_m"])
+                + float(animation["push_dx_m"]) * frame.object_translation_progress
+            )
+            runtime["y_m"] = (
+                float(animation["start_y_m"])
+                + float(animation["push_dy_m"]) * frame.object_translation_progress
+            )
+            runtime["z_offset_m"] = 0.0
+        elif action == "grasp_object" and frame.phase in {
+            "lifting",
+            "holding",
+            "complete",
+        }:
+            held_x, held_y, held_z = self._held_world_pose()
+            lift_ratio = min(1.0, frame.object_lift_m / 0.24)
+            runtime["x_m"] = (
+                float(animation["start_x_m"])
+                + (held_x - float(animation["start_x_m"])) * lift_ratio
+            )
+            runtime["y_m"] = (
+                float(animation["start_y_m"])
+                + (held_y - float(animation["start_y_m"])) * lift_ratio
+            )
+            runtime["z_offset_m"] = held_z * lift_ratio
+        elif action == "release_object":
+            release_progress = frame.object_release_progress
+            runtime["x_m"] = float(animation["start_x_m"])
+            runtime["y_m"] = float(animation["start_y_m"])
+            runtime["z_offset_m"] = float(animation["start_z_m"]) * (
+                1.0 - release_progress
+            )
+        elif action == "press_button":
+            self.button_depression_m = frame.button_depression_m
+
+        self.vision_state["mode"] = f"{action}:{frame.phase}"
+        animation["last_phase"] = frame.phase
+        self.status["interaction_evidence"] = {
+            "action": action,
+            "target": object_key,
+            "phase": frame.phase,
+            "progress": round(frame.progress, 3),
+            "rviz_kinematic": True,
+            "orbital_gazebo_visible": True,
+            "gazebo_entity_state": dict(self.gazebo_entity_updates),
+        }
+        self._sync_gazebo_object(object_key)
+        if action == "press_button":
+            self._sync_gazebo_button_plunger(object_key)
+        if not frame.complete:
+            return
+
+        if action == "grasp_object":
+            runtime.update({"held": True, "interaction_state": "held"})
+            self.arm_state["held_object"] = object_key
+        elif action == "release_object":
+            runtime.update(
                 {
-                    "pose": "grasp",
-                    "gripper": "closed",
-                    "held_object": target_name,
+                    "held": False,
+                    "interaction_state": "available",
+                    "z_offset_m": 0.0,
                 }
             )
-            self.vision_state["mode"] = f"grasp_complete_mock:{target_name}"
+            self.arm_state["held_object"] = None
         else:
-            self.arm_state.update({"pose": "press", "held_object": None})
-            self.vision_state["mode"] = f"press_complete_mock:{target_name}"
-        self._complete_action(action)
+            runtime.update({"held": False, "interaction_state": "available"})
+            self.arm_state["held_object"] = None
+        self.button_depression_m = 0.0
+        if action == "press_button":
+            self._sync_gazebo_button_plunger(object_key)
+        self.interaction_animation = None
+        self.status["mode"] = "ready"
+        self._publish_discovery_inventory(scan_state="orbital_ready")
+        self._complete_action(str(animation.get("completion_action") or action))
+        self._publish_dynamic_outputs()
+        self._publish_status()
+
+    def _sync_gazebo_object(self, object_key: str) -> None:
+        if not self.gazebo_state_client.service_is_ready():
+            self.gazebo_entity_updates.update(
+                {
+                    "available": False,
+                    "last_target": object_key,
+                    "last_success": None,
+                    "last_message": (
+                        "Gazebo no expone todavía el servicio cinemático; "
+                        "la evidencia sigue visible en RViz."
+                    ),
+                }
+            )
+            return
+        runtime = self.object_runtime.get(object_key)
+        item = self.visible_interactable_objects.get(object_key)
+        if not isinstance(runtime, dict) or not isinstance(item, dict):
+            return
+        request = SetEntityState.Request()
+        request.state.name = f"tfg_object_{object_key}"
+        request.state.reference_frame = "world"
+        request.state.pose.position.x = float(runtime["x_m"]) - float(item["x_m"])
+        request.state.pose.position.y = float(runtime["y_m"]) - float(item["y_m"])
+        request.state.pose.position.z = float(runtime.get("z_offset_m") or 0.0)
+        request.state.pose.orientation.w = 1.0
+        future = self.gazebo_state_client.call_async(request)
+        future.add_done_callback(
+            lambda completed, key=object_key: self._record_gazebo_update(key, completed)
+        )
+
+    def _sync_gazebo_button_plunger(self, object_key: str) -> None:
+        if not self.gazebo_state_client.service_is_ready():
+            return
+        item = self.visible_interactable_objects.get(object_key)
+        if (
+            not isinstance(item, dict)
+            or str(item.get("object_class") or "") != "button"
+        ):
+            return
+        request = SetEntityState.Request()
+        request.state.name = f"tfg_object_{object_key}_plunger"
+        request.state.reference_frame = "world"
+        request.state.pose.position.y = float(self.button_depression_m)
+        request.state.pose.orientation.w = 1.0
+        future = self.gazebo_state_client.call_async(request)
+        future.add_done_callback(
+            lambda completed, key=object_key: self._record_gazebo_update(
+                f"{key}_plunger", completed
+            )
+        )
+
+    def _record_gazebo_update(self, object_key: str, future: Any) -> None:
+        try:
+            response = future.result()
+            success = bool(response is not None and response.success)
+            message = str(response.status_message if response is not None else "")
+        except Exception as exc:  # pragma: no cover - depends on Gazebo runtime
+            success = False
+            message = str(exc)
+        self.gazebo_entity_updates.update(
+            {
+                "available": True,
+                "last_target": object_key,
+                "last_success": success,
+                "last_message": message
+                or ("Estado aplicado." if success else "Falló el cambio de estado."),
+            }
+        )
 
     def _next_discovery_inventory_revision(self) -> str:
         candidate = datetime.now(timezone.utc)
@@ -1587,6 +2068,27 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         revision = candidate.isoformat(timespec="microseconds")
         self.discovery_inventory_revision = revision
         return revision
+
+    def _publish_orbital_perception(self) -> None:
+        """Refresh inventory and health without rotating the simulated base."""
+
+        inventory = self._publish_discovery_inventory(scan_state="orbital_live")
+        detections = inventory.get("detections")
+        detection_count = len(detections) if isinstance(detections, list) else 0
+        image_age_s = (
+            None
+            if self.latest_orbital_image is None
+            else max(0.0, time.monotonic() - self.latest_orbital_image_received_at)
+        )
+        payload = simulation_perception_health_payload(
+            updated_at=utc_now_iso(),
+            scenario=self.scenario_name,
+            orbital_image_age_s=image_age_s,
+            detection_count=detection_count,
+        )
+        msg = String()
+        msg.data = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        self.perception_health_pub.publish(msg)
 
     def _publish_discovery_inventory(
         self,
@@ -1601,6 +2103,60 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.scenario_name,
                 updated_at=revision,
             )
+            inventory.update(
+                {
+                    "mode": "orbital_simulated_inventory",
+                    "source": "simulated_orbital_camera_ground_truth",
+                    "scan_state": scan_state,
+                    "reason": reason,
+                    "camera": {
+                        "primary": "external_orbital",
+                        "robot_camera_role": "auxiliary",
+                        "base_rotation_required": False,
+                    },
+                }
+            )
+            scan_origin = inventory.get("scan_origin")
+            origin_x = (
+                float(scan_origin.get("x_m", 0.0))
+                if isinstance(scan_origin, dict)
+                else 0.0
+            )
+            origin_y = (
+                float(scan_origin.get("y_m", 0.0))
+                if isinstance(scan_origin, dict)
+                else 0.0
+            )
+            detections = inventory.get("detections")
+            if isinstance(detections, list):
+                for detection in detections:
+                    if not isinstance(detection, dict):
+                        continue
+                    runtime = self.object_runtime.get(str(detection.get("object_id")))
+                    if not isinstance(runtime, dict):
+                        continue
+                    x_m = float(runtime["x_m"])
+                    y_m = float(runtime["y_m"])
+                    detection.update(
+                        {
+                            "x_m": round(x_m, 3),
+                            "y_m": round(y_m, 3),
+                            "distance_m": round(
+                                math.hypot(x_m - origin_x, y_m - origin_y), 3
+                            ),
+                            "bearing_deg": round(
+                                math.degrees(
+                                    math.atan2(y_m - origin_y, x_m - origin_x)
+                                ),
+                                1,
+                            ),
+                            "interaction_state": str(
+                                runtime.get("interaction_state") or "available"
+                            ),
+                            "held": bool(runtime.get("held", False)),
+                            "observed_in_current_frame": True,
+                        }
+                    )
         else:
             self.discovery_scan_complete = False
             inventory = invalidated_discovery_inventory_for_scenario(
@@ -1661,7 +2217,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return (
                 None,
                 None,
-                "Primero debo completar el reconocimiento 360 para construir el inventario seguro.",
+                "Necesito actualizar la vista orbital antes de seleccionar ese objeto.",
             )
         object_id = str(parameters.get("object_id") or "").strip()
         if object_id:
@@ -1764,9 +2320,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_generation += 1
         self.deferred_nav_goal = None
         self.nav_goal_deadline = 0.0
-        if self.active_nav_goal is not None:
+        if self.active_nav_goal is not None or self.nav_request_pending:
             self.nav_cancel_pending = True
-            self.active_nav_goal.cancel_goal_async()
+            self.nav_cancel_deadline = time.monotonic() + self.nav_cancel_timeout_s
+            if self.active_nav_goal is not None:
+                self.active_nav_goal.cancel_goal_async()
             self.active_nav_goal = None
             self._set_action_state("canceled", "Cancelando navegacion activa.")
         if clear_workflow:
@@ -1822,8 +2380,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         ):
             self.nav_generation += 1
             self.deferred_nav_goal = deepcopy(goal)
+            self.nav_cancel_pending = True
+            self.nav_cancel_deadline = time.monotonic() + self.nav_cancel_timeout_s
             if self.active_nav_goal is not None:
-                self.nav_cancel_pending = True
                 self.active_nav_goal.cancel_goal_async()
                 self.active_nav_goal = None
             self.status.update(
@@ -1847,6 +2406,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _dispatch_nav_goal(self, goal: dict[str, object]) -> None:
         self.nav_generation += 1
         generation = self.nav_generation
+        self.nav_cancel_pending = False
+        self.nav_cancel_deadline = 0.0
         self.nav_goal_deadline = time.monotonic() + self.nav_goal_timeout_s
         pose = PoseStamped()
         pose.header.frame_id = "map"
@@ -1899,6 +2460,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.nav_request_pending = False
             if goal_handle.accepted:
                 self.nav_cancel_pending = True
+                self.nav_cancel_deadline = time.monotonic() + self.nav_cancel_timeout_s
                 goal_handle.cancel_goal_async()
                 goal_handle.get_result_async().add_done_callback(
                     lambda result, old_generation=generation: self._goal_result_callback(
@@ -1937,14 +2499,23 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _goal_result_callback(self, future: Any, generation: int) -> None:
         if generation != self.nav_generation:
-            self.nav_cancel_pending = False
-            self.nav_goal_deadline = 0.0
-            if self.deferred_nav_goal is not None:
+            # A late result from a canceled goal must not clear the deadline of
+            # the replacement goal already in flight.
+            if self.active_nav_goal is None and not self.nav_request_pending:
+                self.nav_cancel_pending = False
+                self.nav_cancel_deadline = 0.0
+            if (
+                self.active_nav_goal is None
+                and not self.nav_request_pending
+                and self.deferred_nav_goal is not None
+            ):
                 deferred_goal = self.deferred_nav_goal
                 self.deferred_nav_goal = None
                 self._dispatch_nav_goal(deferred_goal)
             return
         self.active_nav_goal = None
+        self.nav_cancel_pending = False
+        self.nav_cancel_deadline = 0.0
         self.nav_goal_deadline = 0.0
         try:
             result = future.result()
@@ -2052,7 +2623,6 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     action,
                     parameters if isinstance(parameters, dict) else {},
                 )
-                self.status["mode"] = "ready"
                 self._publish_dynamic_outputs()
                 self._publish_status()
                 return
@@ -2096,14 +2666,71 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _tick_workflow(self) -> None:
         self._tick_pending_execution_result()
         self._tick_nav_timeout()
+        self._tick_orbital_refresh()
+        self._tick_interaction_animation()
         if self.nav_dwell_until and time.monotonic() >= self.nav_dwell_until:
             self.nav_dwell_until = 0.0
             self._send_next_goal()
 
+    def _tick_orbital_refresh(self) -> None:
+        if self.pending_orbital_refresh_deadline <= 0.0:
+            return
+        if time.monotonic() < self.pending_orbital_refresh_deadline:
+            return
+        self.pending_orbital_refresh_deadline = 0.0
+        inventory = self._publish_discovery_inventory(scan_state="orbital_ready")
+        detections = inventory.get("detections", [])
+        count = len(detections) if isinstance(detections, list) else 0
+        self.vision_state["mode"] = "orbital_inventory_ready"
+        self.status["mode"] = "ready"
+        self.status["last_message"] = (
+            f"Vista orbital actualizada. Distingo {count} objetos y ya puedo "
+            "describirlos, fotografiarlos o acercarme a uno."
+        )
+        self._set_action_state(
+            "completed",
+            self.status["last_message"],
+            action="explore_environment",
+            suggested_next_actions=[
+                "report_status",
+                "find_visual_target",
+                "take_snapshot",
+                "ask_goal",
+            ],
+        )
+        self._publish_dynamic_outputs()
+        self._publish_status()
+
     def _tick_nav_timeout(self) -> None:
+        now = time.monotonic()
+        if (
+            self.nav_cancel_pending
+            and self.nav_cancel_deadline > 0.0
+            and now > self.nav_cancel_deadline
+        ):
+            # Simulation must recover from a missing Nav2 cancellation callback.
+            # Hardware never uses this adapter and keeps explicit recovery gates.
+            self.nav_cancel_pending = False
+            self.nav_cancel_deadline = 0.0
+            self.nav_request_pending = False
+            deferred_goal = self.deferred_nav_goal
+            self.deferred_nav_goal = None
+            if deferred_goal is not None:
+                self.status["last_message"] = (
+                    "Nav2 no confirmo la cancelacion; continuo con la nueva orden "
+                    "en simulacion."
+                )
+                self._dispatch_nav_goal(deferred_goal)
+            else:
+                self.status["mode"] = "ready"
+                self.status["last_message"] = (
+                    "Cancelacion completada por tiempo limite; listo para otra orden."
+                )
+                self._publish_status()
+            return
         if self.active_nav_goal is None or self.nav_goal_deadline <= 0.0:
             return
-        if time.monotonic() <= self.nav_goal_deadline:
+        if now <= self.nav_goal_deadline:
             return
         self.nav_goal_deadline = 0.0
         self.nav_generation += 1
@@ -2246,7 +2873,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._apply_label_style(obstacle_text, obstacle, category="obstacle")
             markers.append(obstacle_text)
 
-        for index, item in enumerate(self.visible_interactable_objects.values()):
+        for index, (object_key, item) in enumerate(
+            self.visible_interactable_objects.items()
+        ):
+            runtime = self.object_runtime.get(object_key, {})
             marker_type = Marker.CUBE
             if item["object_class"] == "ball":
                 marker_type = Marker.SPHERE
@@ -2255,18 +2885,30 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             item_marker = self._make_marker(
                 400 + index * 10, "interactable_objects", marker_type
             )
-            item_marker.pose.position.x = float(item["x_m"])
-            item_marker.pose.position.y = float(item["y_m"])
+            item_marker.pose.position.x = float(runtime.get("x_m", item["x_m"]))
+            item_marker.pose.position.y = float(runtime.get("y_m", item["y_m"]))
             sx, sy, sz = (float(value) for value in item["collision"])
-            item_marker.pose.position.z = sz / 2
+            item_marker.pose.position.z = sz / 2 + float(runtime.get("z_offset_m", 0.0))
             item_marker.scale.x = sx
-            item_marker.scale.y = sy
+            item_marker.scale.y = max(
+                0.02,
+                sy
+                - (
+                    self.button_depression_m
+                    if item["object_class"] == "button"
+                    else 0.0
+                ),
+            )
             item_marker.scale.z = sz
             (
                 item_marker.color.r,
                 item_marker.color.g,
                 item_marker.color.b,
             ) = item["color"]
+            if item["object_class"] == "button" and self.button_depression_m > 0.0:
+                item_marker.color.r = 0.2
+                item_marker.color.g = 1.0
+                item_marker.color.b = 0.25
             item_marker.color.a = 0.9
             markers.append(item_marker)
 
@@ -2275,7 +2917,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "interactable_labels",
                 Marker.TEXT_VIEW_FACING,
             )
-            self._apply_label_style(text, item, category="object")
+            label_item = {
+                **item,
+                "x_m": item_marker.pose.position.x,
+                "y_m": item_marker.pose.position.y,
+                "label_z": max(
+                    float(item.get("label_z", RVIZ_LABEL_STYLES["object"]["z"])),
+                    item_marker.pose.position.z + sz / 2 + 0.28,
+                ),
+            }
+            self._apply_label_style(text, label_item, category="object")
             markers.append(text)
 
         aruco = self._make_marker(90, "aruco_mock", Marker.CUBE)
@@ -2332,7 +2983,21 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _publish_arm(self) -> None:
         markers: list[Marker] = []
-        ready = self.arm_state["pose"] != "stowed"
+        arm_pose = str(self.arm_state["pose"])
+        ready = arm_pose != "stowed"
+        tool_positions = {
+            "stowed": (-0.08, 0.46),
+            "ready": (0.26, 0.67),
+            "reaching": (0.43, 0.54),
+            "push": (0.52, 0.34),
+            "grasp": (0.48, 0.30),
+            "carry": (0.34, 0.62),
+            "lowering": (0.42, 0.34),
+            "press": (0.50, 0.48),
+            "inspection": (0.35, 0.72),
+            "pick": (0.46, 0.31),
+        }
+        tool_x, tool_z = tool_positions.get(arm_pose, tool_positions["ready"])
 
         mount = self._make_marker(0, "d1_mock", Marker.CUBE, "base_link")
         mount.pose.position.z = 0.28
@@ -2341,16 +3006,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         markers.append(mount)
 
         link = self._make_marker(1, "d1_mock", Marker.CYLINDER, "base_link")
-        link.pose.position.x = 0.13 if ready else -0.08
-        link.pose.position.z = 0.48 if ready else 0.34
+        link.pose.position.x = tool_x * 0.5
+        link.pose.position.z = max(0.34, (tool_z + 0.28) * 0.5)
         link.scale.x = link.scale.y = 0.07
         link.scale.z = 0.36 if ready else 0.22
         link.color.r, link.color.g, link.color.b = (0.12, 0.78, 0.9)
         markers.append(link)
 
         tool = self._make_marker(2, "d1_mock", Marker.SPHERE, "base_link")
-        tool.pose.position.x = 0.26 if ready else -0.08
-        tool.pose.position.z = 0.67 if ready else 0.46
+        tool.pose.position.x = tool_x
+        tool.pose.position.z = tool_z
         tool.scale.x = tool.scale.y = tool.scale.z = 0.1
         tool.color.r, tool.color.g, tool.color.b = (0.98, 0.75, 0.12)
         markers.append(tool)
@@ -2371,15 +3036,29 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         text.pose.position.z = 0.86
         text.scale.z = 0.1
         text.color.r, text.color.g, text.color.b = (1.0, 0.75, 0.12)
+        phase_labels = {
+            "stowed": "replegado",
+            "ready": "preparado",
+            "reaching": "acercando",
+            "push": "empujando",
+            "grasp": "cerrando pinza",
+            "carry": "sujetando",
+            "lowering": "bajando objeto",
+            "press": "pulsando",
+            "inspection": "observando",
+            "pick": "recogiendo",
+        }
         text.text = (
-            f"D1 MOCK | {self.arm_state['pose']} | pinza {self.arm_state['gripper']}"
+            "BRAZO SIMULADO | "
+            f"{phase_labels.get(arm_pose, arm_pose)} | pinza {self.arm_state['gripper']}"
         )
         markers.append(text)
         self.arm_pub.publish(MarkerArray(markers=markers))
         self._publish_d1_joint_state()
 
     def _publish_d1_joint_state(self) -> None:
-        ready = self.arm_state["pose"] != "stowed"
+        arm_pose = str(self.arm_state["pose"])
+        ready = arm_pose != "stowed"
         joint_state = JointState()
         joint_state.header.stamp = self.get_clock().now().to_msg()
         joint_state.name = [
@@ -2391,8 +3070,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "d1_mock_gripper_right",
         ]
         gripper = 0.04 if self.arm_state["gripper"] == "open" else 0.012
-        if self.arm_state["pose"] == "pick":
+        if arm_pose in {"pick", "grasp"}:
             positions = [0.15, 0.85, -0.7, 0.28, gripper, gripper]
+        elif arm_pose == "push":
+            positions = [0.0, 1.0, -0.9, 0.18, gripper, gripper]
+        elif arm_pose == "press":
+            positions = [-0.08, 0.88, -0.72, 0.12, gripper, gripper]
+        elif arm_pose == "carry":
+            positions = [0.0, 0.55, -0.3, 0.1, gripper, gripper]
+        elif arm_pose == "lowering":
+            positions = [0.0, 0.9, -0.78, 0.15, gripper, gripper]
+        elif arm_pose == "reaching":
+            positions = [0.0, 0.8, -0.6, 0.16, gripper, gripper]
         elif ready:
             positions = [0.0, 0.65, -0.45, 0.2, gripper, gripper]
         else:
@@ -2401,6 +3090,64 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         joint_state.velocity = [0.0] * len(positions)
         joint_state.effort = [0.0] * len(positions)
         self.d1_joint_pub.publish(joint_state)
+
+    def _save_snapshot(self, camera: str) -> dict[str, object] | None:
+        live_orbital = (
+            camera == "external"
+            and self.latest_orbital_image is not None
+            and time.monotonic() - self.latest_orbital_image_received_at <= 2.0
+        )
+        if camera == "external" and not live_orbital:
+            return None
+        image = (
+            self.latest_orbital_image
+            if live_orbital and self.latest_orbital_image is not None
+            else self._render_camera_image(camera)
+        )
+        pixels = bytes(image.data)
+        encoding = str(image.encoding or "rgb8").lower()
+        if encoding == "bgr8":
+            converted = bytearray(len(pixels))
+            for index in range(0, len(pixels), 3):
+                converted[index : index + 3] = pixels[index : index + 3][::-1]
+            pixels = bytes(converted)
+        elif encoding != "rgb8":
+            self.get_logger().warn(
+                f"Formato de captura no compatible con PPM: {image.encoding}"
+            )
+            return None
+        timestamp = datetime.now(timezone.utc)
+        filename = (
+            f"{timestamp.strftime('%Y%m%dT%H%M%S_%fZ')}_{camera}_"
+            f"{self.frame_sequence:06d}.ppm"
+        )
+        roots = (self.snapshot_root, Path("/tmp/tfg_sim_snapshots"))
+        for root in roots:
+            try:
+                root.mkdir(parents=True, exist_ok=True)
+                destination = root / filename
+                destination.write_bytes(
+                    f"P6\n{image.width} {image.height}\n255\n".encode("ascii") + pixels
+                )
+            except OSError as exc:
+                self.get_logger().warn(
+                    f"No se pudo guardar la captura en {root}: {exc}"
+                )
+                continue
+            return {
+                "camera": camera,
+                "captured_at": timestamp.isoformat(),
+                "path": str(destination),
+                "width": int(image.width),
+                "height": int(image.height),
+                "encoding": "ppm_rgb8",
+                "source": (
+                    "gazebo_orbital_camera"
+                    if live_orbital
+                    else "simulated_robot_camera"
+                ),
+            }
+        return None
 
     def _render_camera_image(self, camera: str) -> Image:
         width, height = 320, 180
@@ -2421,6 +3168,35 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         fill_rect(0, 86, width, height, ground)
         fill_rect(28, 116, 292, 120, (105, 130, 112))
         fill_rect(154, 88, 166, 180, (90, 105, 94))
+
+        if camera == "external":
+            # Vista orbital sintética: proyección cenital estable del catálogo vivo.
+            # No pretende sustituir RGB-D; hace visibles desplazamientos, agarres y
+            # cambios de escena en la demo sin obligar a mover la base.
+            fill_rect(18, 12, width - 18, height - 12, (31, 46, 49))
+            for object_key, item in self.visible_interactable_objects.items():
+                runtime = self.object_runtime.get(object_key, {})
+                x_m = float(runtime.get("x_m", item["x_m"]))
+                y_m = float(runtime.get("y_m", item["y_m"]))
+                px = int(24 + (x_m - GEOFENCE_BOUNDS["min_x"]) * 272 / 6.8)
+                py = int(158 - (y_m - GEOFENCE_BOUNDS["min_y"]) * 136 / 6.5)
+                color = tuple(int(float(value) * 255) for value in item["color"])
+                size = 6 if item["object_class"] not in {"person", "chair"} else 10
+                fill_rect(px - size, py - size, px + size, py + size, color)
+            if self.current_pose is not None:
+                robot_x = int(
+                    24 + (self.current_pose[0] - GEOFENCE_BOUNDS["min_x"]) * 272 / 6.8
+                )
+                robot_y = int(
+                    158 - (self.current_pose[1] - GEOFENCE_BOUNDS["min_y"]) * 136 / 6.5
+                )
+                fill_rect(
+                    robot_x - 7,
+                    robot_y - 5,
+                    robot_x + 7,
+                    robot_y + 5,
+                    (40, 220, 235),
+                )
 
         marker_visible = (
             camera == "external" or self.vision_state["detected_marker"] is not None
@@ -2466,12 +3242,28 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._publish_scene()
         self._publish_arm()
         self.front_image_pub.publish(self._render_camera_image("front"))
-        self.external_image_pub.publish(self._render_camera_image("external"))
+        live_orbital = (
+            self.latest_orbital_image is not None
+            and time.monotonic() - self.latest_orbital_image_received_at <= 2.0
+        )
+        self.external_image_pub.publish(
+            self.latest_orbital_image
+            if live_orbital and self.latest_orbital_image is not None
+            else self._render_camera_image("external")
+        )
 
     def _publish_status(self) -> None:
         payload = deepcopy(self.status)
         payload["arm_mock"] = deepcopy(self.arm_state)
         payload["vision_mock"] = deepcopy(self.vision_state)
+        payload["simulation_evidence"] = {
+            "objects": deepcopy(self.object_runtime),
+            "interaction": deepcopy(self.status.get("interaction_evidence")),
+            "gazebo_entity_state": deepcopy(self.gazebo_entity_updates),
+            "last_snapshot": deepcopy(self.status.get("last_snapshot")),
+            "primary_camera": "external_orbital",
+            "base_rotation_required_for_inventory": False,
+        }
         payload["route_remaining"] = len(self.nav_queue)
         payload["route_name"] = self.nav_route_name
         payload["dwell_remaining_s"] = (
