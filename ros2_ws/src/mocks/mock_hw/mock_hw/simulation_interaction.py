@@ -15,6 +15,7 @@ INTERACTION_DURATIONS_S: dict[str, float] = {
 # short, slow final approach that is exclusive to simulation. Distances are
 # measured from the mobile-base center to the object center.
 OBJECT_NAV_STAND_OFF_M = 0.72
+OBJECT_NAV_MIN_NEIGHBOR_CLEARANCE_M = 0.50
 INTERACTION_REACH_TOLERANCE_M = 0.025
 INTERACTION_REACH_M: dict[str, float] = {
     # PolygonStop reaches 0.30 m in front of the base and the simulated ball
@@ -87,6 +88,56 @@ def object_approach_goal(
         "y_m": round(robot_y + dy / distance * travel, 3),
         "yaw_deg": round(math.degrees(math.atan2(dy, dx)), 1),
     }
+
+
+def select_object_approach_goal(
+    robot_pose: tuple[float, float],
+    object_pose: tuple[float, float],
+    *,
+    fallback_goal: dict[str, float] | None,
+    obstacle_footprints: tuple[tuple[float, float, float], ...] = (),
+    stand_off_m: float = OBJECT_NAV_STAND_OFF_M,
+    min_neighbor_clearance_m: float = OBJECT_NAV_MIN_NEIGHBOR_CLEARANCE_M,
+) -> dict[str, float]:
+    """Prefer the current-side goal unless a known neighbour traps the base."""
+
+    fallback_yaw_deg = (
+        float(fallback_goal.get("yaw_deg", 0.0))
+        if isinstance(fallback_goal, dict)
+        else 0.0
+    )
+    dynamic_goal = object_approach_goal(
+        robot_pose,
+        object_pose,
+        stand_off_m=stand_off_m,
+        fallback_yaw_deg=fallback_yaw_deg,
+    )
+    if not isinstance(fallback_goal, dict) or not obstacle_footprints:
+        return dynamic_goal
+
+    def clearance(goal: dict[str, float]) -> float:
+        return min(
+            math.hypot(
+                float(goal["x_m"]) - obstacle_x,
+                float(goal["y_m"]) - obstacle_y,
+            )
+            - obstacle_radius
+            for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
+        )
+
+    fallback = {
+        "x_m": float(fallback_goal["x_m"]),
+        "y_m": float(fallback_goal["y_m"]),
+        "yaw_deg": fallback_yaw_deg,
+    }
+    dynamic_clearance = clearance(dynamic_goal)
+    fallback_clearance = clearance(fallback)
+    if (
+        dynamic_clearance < min_neighbor_clearance_m
+        and fallback_clearance > dynamic_clearance
+    ):
+        return fallback
+    return dynamic_goal
 
 
 def simulation_contact_approach(

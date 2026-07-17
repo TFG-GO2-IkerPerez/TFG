@@ -11,6 +11,7 @@ from mock_hw.simulation_interaction import (
     interaction_reach_m,
     interaction_duration_s,
     object_approach_goal,
+    select_object_approach_goal,
     simulation_contact_approach,
     simulation_interaction_frame,
 )
@@ -99,6 +100,38 @@ def test_object_approach_goal_is_recomputed_from_the_current_robot_side() -> Non
     assert object_approach_goal(
         (4.0, 1.0), (3.0, 1.0), stand_off_m=0.72
     ) == pytest.approx({"x_m": 3.72, "y_m": 1.0, "yaw_deg": 180.0})
+
+
+def test_object_approach_uses_tuned_goal_when_neighbour_traps_dynamic_side() -> None:
+    button = INTERACTABLE_OBJECTS["button_red"]
+    box = INTERACTABLE_OBJECTS["box_blue"]
+    box_radius = max(float(value) for value in box["collision"][:2]) / 2.0
+
+    goal = select_object_approach_goal(
+        (-2.04, 2.17),
+        (float(button["x_m"]), float(button["y_m"])),
+        fallback_goal=button["approach_goal"],
+        obstacle_footprints=((float(box["x_m"]), float(box["y_m"]), box_radius),),
+    )
+
+    assert goal == pytest.approx(button["approach_goal"])
+
+
+def test_object_approach_keeps_current_side_when_neighbour_clearance_is_safe() -> None:
+    ball = INTERACTABLE_OBJECTS["ball_orange"]
+    bottle = INTERACTABLE_OBJECTS["bottle_green"]
+    bottle_radius = max(float(value) for value in bottle["collision"][:2]) / 2.0
+
+    goal = select_object_approach_goal(
+        (-2.0, -0.5),
+        (float(ball["x_m"]), float(ball["y_m"])),
+        fallback_goal=ball["approach_goal"],
+        obstacle_footprints=(
+            (float(bottle["x_m"]), float(bottle["y_m"]), bottle_radius),
+        ),
+    )
+
+    assert goal == pytest.approx({"x_m": -2.039, "y_m": 1.93, "yaw_deg": 90.9})
 
 
 def test_contact_approach_aligns_before_advancing() -> None:

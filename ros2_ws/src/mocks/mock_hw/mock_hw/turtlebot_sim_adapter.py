@@ -59,9 +59,10 @@ from .environment_discovery import (
     invalidated_discovery_inventory_for_scenario,
 )
 from .simulation_interaction import (
+    INTERACTION_REACH_TOLERANCE_M,
     OBJECT_NAV_STAND_OFF_M,
     interaction_reach_m,
-    object_approach_goal,
+    select_object_approach_goal,
     simulation_contact_approach,
     simulation_interaction_frame,
 )
@@ -1784,15 +1785,38 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return None, None
         fallback = item.get("approach_goal")
         robot_pose = self.current_pose or (0.0, 0.0)
-        goal = object_approach_goal(
+        object_moved = (
+            math.hypot(
+                float(runtime["x_m"]) - float(item["x_m"]),
+                float(runtime["y_m"]) - float(item["y_m"]),
+            )
+            > 0.05
+        )
+        obstacle_footprints: list[tuple[float, float, float]] = []
+        for other_key, other_runtime in self.object_runtime.items():
+            if other_key == object_key or bool(other_runtime.get("held")):
+                continue
+            other_item = self.visible_interactable_objects.get(other_key)
+            collision = (
+                other_item.get("collision") if isinstance(other_item, dict) else None
+            )
+            if not isinstance(collision, (list, tuple)) or len(collision) < 2:
+                continue
+            obstacle_footprints.append(
+                (
+                    float(other_runtime["x_m"]),
+                    float(other_runtime["y_m"]),
+                    max(float(collision[0]), float(collision[1])) / 2.0,
+                )
+            )
+        goal = select_object_approach_goal(
             robot_pose,
             (float(runtime["x_m"]), float(runtime["y_m"])),
             stand_off_m=OBJECT_NAV_STAND_OFF_M,
-            fallback_yaw_deg=(
-                float(fallback.get("yaw_deg", 0.0))
-                if isinstance(fallback, dict)
-                else 0.0
+            fallback_goal=(
+                fallback if isinstance(fallback, dict) and not object_moved else None
             ),
+            obstacle_footprints=tuple(obstacle_footprints),
         )
         if not point_inside_geofence(float(goal["x_m"]), float(goal["y_m"])):
             if not isinstance(fallback, dict):
@@ -1945,7 +1969,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 suggested_next_actions=["find_visual_target", "report_status"],
             )
             return
-        if distance <= reach_m + 0.025:
+        if distance <= reach_m + INTERACTION_REACH_TOLERANCE_M:
             self.status["interaction_proximity"] = {
                 "target": object_key,
                 "distance_m": round(distance, 3),
