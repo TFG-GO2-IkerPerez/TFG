@@ -3,9 +3,26 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
+import sys
+from types import ModuleType
 from types import SimpleNamespace
 
 import pytest
+
+try:
+    from std_msgs.msg import String as _RosString  # noqa: F401
+except ImportError:
+    std_msgs_module = ModuleType("std_msgs")
+    std_msgs_msg_module = ModuleType("std_msgs.msg")
+
+    class _String:
+        def __init__(self, *, data: str = "") -> None:
+            self.data = data
+
+    std_msgs_msg_module.String = _String
+    std_msgs_module.msg = std_msgs_msg_module
+    sys.modules.setdefault("std_msgs", std_msgs_module)
+    sys.modules.setdefault("std_msgs.msg", std_msgs_msg_module)
 
 from go2_bridge.authority import AuthorityKey
 from go2_bridge.operator_authorization import (
