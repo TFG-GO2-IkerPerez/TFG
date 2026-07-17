@@ -166,7 +166,47 @@ test("priority layouts preserve a persistent emergency control and narrow safely
   assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.home-grid\s*\{[\s\S]*grid-template-columns:\s*repeat\(3/);
   assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.mode-card span\s*\{[\s\S]*display:\s*none/);
   assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.microphone-zone #record-button\s*\{[\s\S]*order:\s*1/);
-  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.global-communication \.command-result-details\s*\{[\s\S]*display:\s*none/);
+  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.global-communication \.command-result-details\s*\{[\s\S]*display:\s*block/);
+  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.hri-console > \.panel-heading a\s*\{[\s\S]*display:\s*inline-flex/);
+});
+
+test("mode controls expose and synchronize their selected view", () => {
+  assert.match(html, /data-view="simulation" aria-controls="simulation-view" aria-pressed="true"/);
+  assert.match(html, /data-view="real" aria-controls="real-view" aria-pressed="false"/);
+  assert.match(html, /data-view="technical" aria-controls="technical-view" aria-pressed="false"/);
+  const showViewStart = js.indexOf("function showView(name)");
+  const showViewEnd = js.indexOf("\nfunction ", showViewStart + 1);
+  const showViewSource = js.slice(showViewStart, showViewEnd);
+  assert.match(showViewSource, /button\.setAttribute\("aria-pressed", String\(selected\)\)/);
+});
+
+test("the primary launcher reports progress and the guide never replaces its choices", () => {
+  const launchStart = js.indexOf("async function startSimulation()");
+  const launchEnd = js.indexOf("\nasync function ", launchStart + 1);
+  const launchSource = js.slice(launchStart, launchEnd);
+  const guideStart = js.indexOf("async function runGuidePrimary()");
+  const guideEnd = js.indexOf("\nfunction ", guideStart + 1);
+  const guideSource = js.slice(guideStart, guideEnd);
+
+  assert.match(html, /id="start-simulation-button"[^>]*aria-busy="false"/);
+  assert.match(html, /id="simulation-launch-status"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(launchSource, /textContent = "Arrancando\.\.\."/);
+  assert.match(launchSource, /setAttribute\("aria-busy", "true"\)/);
+  assert.match(launchSource, /setAttribute\("aria-busy", "false"\)/);
+  assert.match(launchSource, /startSimulationButton\.textContent = idleLabel/);
+  assert.match(guideSource, /startSimulationButton\?\.scrollIntoView/);
+  assert.match(guideSource, /startSimulationButton\?\.focus/);
+  assert.doesNotMatch(guideSource, /scenarioSelect\.value\s*=/);
+  assert.doesNotMatch(guideSource, /backendSelect\.value\s*=/);
+  assert.doesNotMatch(guideSource, /await startSimulation\(\)/);
+});
+
+test("the action graph names the office scenario without expanding frontend policy", () => {
+  const labelsStart = js.indexOf("const ACTION_SCENARIO_LABELS = {");
+  const labelsEnd = js.indexOf("\n};", labelsStart) + 3;
+  const labelsSource = js.slice(labelsStart, labelsEnd);
+  assert.match(labelsSource, /lab_office:\s*"Oficina"/);
+  assert.equal(occurrenceCount(labelsSource, "lab_office"), 1);
 });
 
 test("simulated snapshot evidence stays hidden until bounded public bytes arrive", () => {

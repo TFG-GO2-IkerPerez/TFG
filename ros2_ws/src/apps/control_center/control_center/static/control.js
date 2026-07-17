@@ -19,6 +19,7 @@ const processSummary = document.getElementById("process-summary");
 const refreshButton = document.getElementById("refresh-button");
 const emergencyButton = document.getElementById("emergency-button");
 const startSimulationButton = document.getElementById("start-simulation-button");
+const simulationLaunchStatus = document.getElementById("simulation-launch-status");
 const startRealButton = document.getElementById("start-real-button");
 const stopButton = document.getElementById("stop-button");
 const scenarioSelect = document.getElementById("scenario-select");
@@ -309,7 +310,9 @@ const preferredMimeTypes = [
 
 function showView(name) {
   document.querySelectorAll(".mode-card").forEach((button) => {
-    button.classList.toggle("is-active", button.dataset.view === name);
+    const selected = button.dataset.view === name;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-pressed", String(selected));
   });
   document.querySelectorAll(".view").forEach((view) => {
     view.classList.toggle("is-visible", view.id === `${name}-view`);
@@ -1336,10 +1339,7 @@ function guidePrimaryDetail(primary) {
     return "Sin accion disponible.";
   }
   if (primary.type === "start_simulation") {
-    return (
-      `Arranca ${formatToken(primary.scenario || "lab_discovery")} `
-      + `con ${formatToken(primary.backend || "whisper")}.`
-    );
+    return "Conserva el escenario y la voz elegidos en el lanzador principal.";
   }
   if (primary.type === "control") {
     return primary.action === "stop_runtime"
@@ -1384,13 +1384,13 @@ async function runGuidePrimary() {
     return;
   }
   if (action.type === "start_simulation") {
-    if (scenarioSelect && action.scenario) {
-      scenarioSelect.value = action.scenario;
+    showView("simulation");
+    startSimulationButton?.scrollIntoView({ behavior: "smooth", block: "center" });
+    startSimulationButton?.focus({ preventScroll: true });
+    if (simulationLaunchStatus) {
+      simulationLaunchStatus.textContent = "Revisa el escenario y la voz seleccionados, y pulsa Levantar todo.";
+      delete simulationLaunchStatus.dataset.tone;
     }
-    if (backendSelect && action.backend) {
-      backendSelect.value = action.backend;
-    }
-    await startSimulation();
     return;
   }
   if (action.type === "control" && action.action === "stop_runtime") {
@@ -1607,7 +1607,9 @@ function renderOperationalGuide(payload) {
   ) ? null : payload.primary_action;
   missionPrimaryButton.hidden = Boolean(payload.primary_action && !primary);
   if (primary) {
-    missionPrimaryButton.textContent = primary.label || "Preparar";
+    missionPrimaryButton.textContent = primary.type === "start_simulation"
+      ? "Ir al lanzador"
+      : primary.label || "Preparar";
     missionPrimaryButton.disabled = clientBusy || Boolean(currentState?.ui_locks?.transitioning);
     missionPrimaryButton.title = primary.command || primary.action || primary.type || "";
     if (missionPrimaryDetail) {
@@ -3782,6 +3784,13 @@ async function startSimulation() {
   if (startSimulationButton.disabled) {
     return;
   }
+  const idleLabel = startSimulationButton.textContent || "Levantar todo";
+  startSimulationButton.textContent = "Arrancando...";
+  startSimulationButton.setAttribute("aria-busy", "true");
+  if (simulationLaunchStatus) {
+    simulationLaunchStatus.textContent = "Arrancando...";
+    delete simulationLaunchStatus.dataset.tone;
+  }
   setClientBusy(true, "Solicitando arranque de simulacion...");
   try {
     const result = await api("/api/control/start-simulation", {
@@ -3796,9 +3805,20 @@ async function startSimulation() {
     });
     renderCommandResult(result);
     await refreshState();
+    if (simulationLaunchStatus) {
+      const scenarioLabel = scenarioSelect.selectedOptions[0]?.textContent || formatToken(scenarioSelect.value);
+      simulationLaunchStatus.textContent = `${scenarioLabel}: arranque solicitado. Esperando estado del runtime.`;
+      simulationLaunchStatus.dataset.tone = "ok";
+    }
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+    if (simulationLaunchStatus) {
+      simulationLaunchStatus.textContent = `No se pudo iniciar: ${error.message}`;
+      simulationLaunchStatus.dataset.tone = "danger";
+    }
   } finally {
+    startSimulationButton.textContent = idleLabel;
+    startSimulationButton.setAttribute("aria-busy", "false");
     setClientBusy(false);
   }
 }
@@ -5427,6 +5447,7 @@ const ACTION_SCENARIO_LABELS = {
   lab_obstacles: "Obstaculos",
   lab_interaction: "Interaccion",
   lab_discovery: "Descubrimiento",
+  lab_office: "Oficina",
   lab_stress: "Stress",
 };
 

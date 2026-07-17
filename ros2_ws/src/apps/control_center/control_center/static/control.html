@@ -94,15 +94,15 @@
       </section>
 
       <nav class="home-grid" aria-label="Modos principales">
-        <button class="mode-card is-active" type="button" data-view="simulation">
+        <button class="mode-card is-active" type="button" data-view="simulation" aria-controls="simulation-view" aria-pressed="true">
           <strong>Usar simulador</strong>
           <span>Gazebo, RViz2, Nav2, voz y objetos mock.</span>
         </button>
-        <button class="mode-card" type="button" data-view="real">
+        <button class="mode-card" type="button" data-view="real" aria-controls="real-view" aria-pressed="false">
           <strong>Usar robot real</strong>
           <span>Conexion, camaras, topics y rosbag sin movimiento por defecto.</span>
         </button>
-        <button class="mode-card" type="button" data-view="technical">
+        <button class="mode-card" type="button" data-view="technical" aria-controls="technical-view" aria-pressed="false">
           <strong>Panel tecnico</strong>
           <span>Doctors, smokes, logs, procesos y evidencias.</span>
         </button>
@@ -130,7 +130,12 @@
                 <option value="lab_stress">Stress</option>
               </select>
             </label>
-            <button id="start-simulation-button" class="button primary" type="button">Levantar todo</button>
+            <div class="simulation-launch-action">
+              <button id="start-simulation-button" class="button primary" type="button" aria-busy="false">Levantar todo</button>
+              <span id="simulation-launch-status" class="simulation-launch-status" role="status" aria-live="polite">
+                Listo para iniciar el escenario seleccionado.
+              </span>
+            </div>
           </div>
           <details class="advanced-details simulation-options">
             <summary>Opciones de lanzamiento</summary>

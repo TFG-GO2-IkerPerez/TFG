@@ -3341,6 +3341,28 @@ body::before {
   white-space: nowrap;
 }
 
+.simulation-launch-action {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.simulation-launch-status {
+  max-width: 24rem;
+  color: var(--muted-2);
+  font-size: 0.7rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.simulation-launch-status[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.simulation-launch-status[data-tone="danger"] {
+  color: var(--danger-strong);
+}
+
 .simulation-options {
   margin: 0;
 }
@@ -3796,7 +3818,8 @@ details > summary:focus-visible {
   }
 
   .global-communication .command-result-details {
-    display: none;
+    display: block;
+    min-height: auto;
   }
 
   .command-result-details > summary {
@@ -3854,8 +3877,7 @@ details > summary:focus-visible {
   }
 
   .section-heading p,
-  .hri-console > .panel-heading span,
-  .hri-console > .panel-heading a {
+  .hri-console > .panel-heading span {
     display: none;
   }
 
@@ -3890,6 +3912,9 @@ details > summary:focus-visible {
 
   .hri-console > .panel-heading a {
     align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   .hri-console .action-state-grid {
