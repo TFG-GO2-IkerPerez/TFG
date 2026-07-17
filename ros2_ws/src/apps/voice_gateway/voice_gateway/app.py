@@ -518,6 +518,12 @@ LAB_MARKERS: tuple[dict[str, object], ...] = (
     },
 )
 
+D1_HARDWARE_BLOCKED = (
+    "bloqueado permanentemente: D1 es exclusivamente de simulacion; "
+    "no se conecta ni actua en Go2 real"
+)
+
+
 LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     "stop": {
         "simulation": "ejecutable",
@@ -619,8 +625,11 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     },
     "pick_marker_object": {
         "simulation": "Nav2 + agarre D1 mock",
-        "lab_safe": "bloqueado",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y D1/MoveIt real",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "push_object": {
         "simulation": "contacto suave mock explicito sobre pelota/objeto blando",
@@ -629,33 +638,51 @@ LAB_ACTION_PROFILES: dict[str, dict[str, str]] = {
     },
     "grasp_object": {
         "simulation": "agarre D1/MoveIt mock sobre objeto validado",
-        "lab_safe": "bloqueado",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y grasp real validado",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "press_button": {
         "simulation": "pulsado D1/MoveIt mock sobre boton de demostracion",
-        "lab_safe": "bloqueado",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 y boton autorizado",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "arm_ready": {
         "simulation": "D1 mock visible en RViz",
-        "lab_safe": "bloqueado hasta interfaz D1 validada",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 para micro elevacion supervisada",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "arm_stow": {
         "simulation": "D1 mock visible en RViz",
-        "lab_safe": "bloqueado hasta interfaz D1 validada",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1 para recoger brazo",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "gripper_open": {
         "simulation": "pinza mock",
-        "lab_safe": "bloqueado hasta D1 real",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "gripper_close": {
         "simulation": "pinza mock",
-        "lab_safe": "bloqueado hasta D1 real",
-        "lab_micro": "habilitable con TFG_GO2_REAL_ARM_ENABLE=1",
+        "lab_safe": D1_HARDWARE_BLOCKED,
+        "lab_micro": D1_HARDWARE_BLOCKED,
+        "lab_mapped": D1_HARDWARE_BLOCKED,
+        "lab_arm": D1_HARDWARE_BLOCKED,
+        "lab_full": D1_HARDWARE_BLOCKED,
     },
     "emergency_abort_to_safe_zone": {
         "simulation": "preempcion y Nav2 a zona segura",
@@ -746,15 +773,9 @@ def _complete_action_profile(action: str, profiles: dict[str, str]) -> dict[str,
             "lab_full", "habilitable con mapa real y supervision humana"
         )
     elif action in ARM_ACTIONS:
-        completed["lab_mapped"] = profiles.get(
-            "lab_mapped", "bloqueado salvo D1/MoveIt real validado"
-        )
-        completed["lab_arm"] = profiles.get(
-            "lab_arm", "habilitable con D1/MoveIt real, limites y parada validada"
-        )
-        completed["lab_full"] = profiles.get(
-            "lab_full", "habilitable con D1/MoveIt, geofence y supervision"
-        )
+        for profile_key in PROFILE_MATRIX_KEYS:
+            if profile_key != "simulation":
+                completed[profile_key] = D1_HARDWARE_BLOCKED
     return completed
 
 
@@ -816,7 +837,7 @@ CAPABILITY_GROUPS: tuple[dict[str, object], ...] = (
             "press_button",
             "push_object",
         ],
-        "profile_note": "Mock en simulacion; bloqueado en Go2 real hasta validar MoveIt/D1.",
+        "profile_note": "Mock exclusivamente en simulacion; D1 no se conecta ni actua en Go2 real.",
     },
 )
 
@@ -1448,7 +1469,7 @@ LAB_DAY_BRIEF: dict[str, object] = {
     ],
     "hard_limits": [
         "no Nav2 real sin mapa y geofence medidos",
-        "no brazo D1 real sin MoveIt/D1 validado",
+        "D1 es exclusivamente de simulacion; no se conecta ni actua en Go2 real",
         "no empujar objetos fragiles",
         "no activar TFG_GO2_REAL_MOTION_ENABLE en primera bateria",
     ],
@@ -1498,7 +1519,7 @@ LAB_VOICE_CHEATSHEET: dict[str, object] = {
         {
             "phrase": "robot, prepara brazo",
             "intent": "arm_ready",
-            "reason": "D1 real pendiente de interfaz MoveIt/D1 validada",
+            "reason": "D1 es exclusivamente de simulacion; esta accion no esta disponible en Go2 real",
         },
         {
             "phrase": "robot, busca la pelota naranja",
@@ -2556,7 +2577,7 @@ def _required_gate_flags(action: str, profile_key: str) -> list[str]:
     if profile_key == "simulation":
         return []
     if action in ARM_ACTIONS:
-        return ["TFG_GO2_REAL_ARM_ENABLE=1"]
+        return []
     if action in NAVIGATION_ACTIONS:
         return ["TFG_GO2_REAL_NAV_ENABLE=1"]
     if action in BASE_MOTION_ACTIONS:
@@ -2604,7 +2625,7 @@ def _action_next_step(action: str, bucket: str, profile_key: str) -> str:
         if action in NAVIGATION_ACTIONS:
             return "Crear mapa/geofence real antes de permitir esta navegacion."
         if action in ARM_ACTIONS:
-            return "Validar D1/MoveIt real antes de permitir esta accion."
+            return "Usar el mock en simulacion; D1 no esta disponible en Go2 real."
         return "Usar una accion read-only equivalente o pedir estado."
     return "Revisar contrato antes de usar esta accion."
 
@@ -4162,13 +4183,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     "base_motion": "enabled: Gazebo/TurtleBot3 via /cmd_vel and Nav2",
                     "navigation": "enabled on tfg_semantic_demo map",
                     "vision": "mock sensor_msgs/Image replaceable by Go2/RealSense topics",
-                    "arm": "mock JointState/markers replaceable by MoveIt/D1",
+                    "arm": "mock JointState/markers de D1 solo en simulacion",
                 },
                 "HARDWARE_SAFE_LAB": {
                     "base_motion": "blocked by default until Unitree runtime is validated",
                     "navigation": "blocked without a real lab map and stable map->odom->base_link TF",
                     "vision": "read-only through camera bridges and ROS image topics",
-                    "arm": "blocked until D1/MoveIt contract is delivered",
+                    "arm": "permanently blocked: D1 is simulation-only and never connects to real Go2 hardware",
                     "allowed_without_motion": [
                         "report_status",
                         "take_snapshot",
@@ -4183,7 +4204,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     ),
                     "navigation": "blocked until real map/geofence/TF are validated",
                     "vision": "read-only plus ArUco detection if image/camera_info are available",
-                    "arm": "blocked until TFG_GO2_REAL_ARM_ENABLE=1 and D1/MoveIt are validated",
+                    "arm": "permanently blocked: D1 is simulation-only and no arm flag enables it",
                     "note": (
                         "This profile is implemented. Commands pass through "
                         "SafetySupervisor, require confirmation and are emitted "
@@ -4194,13 +4215,13 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     "base_motion": "limited by lab geofence and velocity clamp",
                     "navigation": "enabled only with TFG_GO2_REAL_NAV_ENABLE=1 over a measured small lab map",
                     "vision": "YOLO26 obligatorio para objetos; ArUco/OpenCV complementa calibracion y zonas",
-                    "arm": "MoveIt/D1 only with TFG_GO2_REAL_ARM_ENABLE=1 and a stable interface",
+                    "arm": "permanently blocked: HARDWARE_ARM_LAB is a closed historical alias",
                 },
                 "HARDWARE_FULL_LAB": {
                     "base_motion": "enabled by explicit TFG_GO2_REAL_FULL_ENABLE=1",
                     "navigation": "enabled by explicit full lab profile; still requires confirmation",
                     "vision": "read-only plus validated perception pipelines",
-                    "arm": "enabled by explicit full lab profile; still requires confirmation",
+                    "arm": "permanently blocked: D1 is exclusively simulated",
                     "note": "For final supervised integration only, never default.",
                 },
             },

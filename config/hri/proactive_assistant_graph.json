@@ -27,12 +27,12 @@
     "Always keep STOP and emergency stop available.",
     "Ask for confirmation before navigation, manipulation or object contact.",
     "Never push fragile, sharp, liquid or unknown objects.",
-    "Never grasp objects unless the D1/MoveIt real contract is validated.",
+    "D1 manipulation is simulation-only; never connect or command an arm on real Go2 hardware.",
     "Prefer snapshot or inspection over motion when perception confidence is low.",
     "In HARDWARE_SAFE_LAB, allow only read-only actions and logical stop.",
     "In HARDWARE_MICRO_LAB, allow only bounded micro-movements after explicit profile enablement.",
     "In HARDWARE_MAPPED_LAB, require real map, TF, geofence and conservative costmaps before navigation.",
-    "In HARDWARE_ARM_LAB, require D1/MoveIt contract and joint limits before arm motion.",
+    "HARDWARE_ARM_LAB is a closed historical alias; arm actions remain permanently unavailable because D1 is simulation-only.",
     "In SIMULATION, use mocks only when the UI labels them as mock."
   ],
   "formal_state_model": {

@@ -1057,6 +1057,60 @@ def test_action_contract_endpoint_lists_demo_actions(tmp_path: Path) -> None:
     )
 
 
+def test_arm_action_profiles_are_permanently_simulation_only(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/action-contract")
+
+    assert response.status_code == 200
+    payload = response.json()
+    arm_actions = {
+        "pick_marker_object",
+        "arm_ready",
+        "arm_stow",
+        "gripper_open",
+        "gripper_close",
+        "grasp_object",
+        "press_button",
+    }
+    hardware_profiles = {
+        "lab_safe",
+        "lab_micro",
+        "lab_mapped",
+        "lab_arm",
+        "lab_full",
+    }
+    expected_block = (
+        "bloqueado permanentemente: D1 es exclusivamente de simulacion; "
+        "no se conecta ni actua en Go2 real"
+    )
+
+    for item in payload["actions"]:
+        if item["action"] not in arm_actions:
+            continue
+        profiles = item["profiles"]
+        assert "mock" in profiles["simulation"].lower()
+        assert {profiles[profile] for profile in hardware_profiles} == {expected_block}
+        assert all(
+            "habilitable" not in profiles[profile].lower()
+            for profile in hardware_profiles
+        )
+
+
+def test_assistant_graph_closes_historical_hardware_arm_alias(tmp_path: Path) -> None:
+    client = build_test_client(tmp_path)
+
+    response = client.get("/api/assistant-graph")
+
+    assert response.status_code == 200
+    rules = response.json()["global_safety_rules"]
+    assert (
+        "HARDWARE_ARM_LAB is a closed historical alias; arm actions remain "
+        "permanently unavailable because D1 is simulation-only."
+    ) in rules
+    assert not any("D1/MoveIt real contract" in rule for rule in rules)
+
+
 def test_semantic_frame_schema_endpoint_exposes_strict_closed_router_contract(
     tmp_path: Path,
 ) -> None:
