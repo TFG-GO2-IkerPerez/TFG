@@ -342,10 +342,13 @@ Desde el Centro de Control:
 1. seleccionar `lab_discovery`;
 2. lanzar simulacion;
 3. confirmar que Gazebo y RViz2 se abren como ventanas nativas;
-4. ejecutar exploracion 360;
-5. comprobar que aparece inventario de objetos;
-6. pedir una accion sobre un objeto descubierto;
-7. pulsar parada roja y confirmar limpieza del runtime.
+4. comprobar que el inventario orbital inicial aparece fresco y validado sin
+   giro de la base;
+5. pedir una actualizacion perceptiva y verificar que conserva la fuente orbital;
+6. solo si falta cobertura espacial, ejecutar la recuperacion explicita
+   `in_place_360` y comprobar que no introduce traslacion;
+7. pedir una accion sobre un objeto descubierto;
+8. pulsar parada roja y confirmar limpieza del runtime.
 
 ## Validacion de percepcion YOLO26
 

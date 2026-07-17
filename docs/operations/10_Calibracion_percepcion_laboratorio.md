@@ -20,7 +20,8 @@ Al finalizar una sesion aceptada deben existir:
 - justificacion comparativa si se propone `YOLO26s`;
 - calibracion RGB/RGB-depth de la camara externa primaria fija y evidencia
   independiente de salud del LiDAR local del Go2;
-- rosbag y reporte del barrido 360;
+- rosbag e informe del inventario orbital; si se activa una recuperacion de
+  cobertura, evidencia separada del giro supervisado;
 - inventario revisado que diferencia detecciones 2D de observaciones 3D;
 - decision firmada de mantener bloqueado o habilitar voz/grafo;
 - decision independiente sobre cualquier promocion a navegacion real.
@@ -367,17 +368,21 @@ Para cada clase inicial, comprobar:
 **Gate 7:** 2D siempre no navegable; 3D solo candidato cuando readiness es
 `READY`. Todavia no se habilita movimiento.
 
-## 12. Fase 8 - Barrido 360 obligatorio
+## 12. Fase 8 - Inventario orbital y recuperacion de cobertura
 
-El barrido se ejecuta antes de habilitar voz operativa o el grafo de acciones.
-Durante el mismo, parada, emergencia y supervision permanecen disponibles.
+La ruta normal usa primero la D455 orbital fija y no exige girar la base. Antes
+de habilitar acciones dirigidas a objetos se acepta un inventario orbital util,
+fresco y respaldado por health y calibracion vigentes. Parada, emergencia,
+estado, diagnostico y actualizacion del inventario permanecen disponibles aunque
+este gate todavia no haya pasado.
 
 1. Iniciar rosbag con RGB/depth/`CameraInfo` de la D455, TF, inventario, health
    y telemetria LiDAR local como evidencia separada.
-2. Confirmar zona libre y que el giro controlado no habilita traslacion.
-3. Ejecutar una vuelta completa a velocidad aprobada por el responsable de
-   seguridad.
-4. Revisar cobertura angular, huecos de frames, FPS, freshness y errores.
+2. Verificar calibracion orbital, continuidad de RGB-depth, TF, FPS, freshness y
+   health sin ordenar movimiento de la base.
+3. Solicitar una actualizacion del inventario orbital y confirmar que su fuente,
+   timestamp y detecciones corresponden a la sesion actual.
+4. Revisar cobertura espacial, huecos de frames y zonas no observadas.
 5. Congelar el inventario de la sesion y clasificar cada elemento como:
    - 2D no navegable;
    - 3D localizado pendiente;
@@ -391,18 +396,31 @@ Durante el mismo, parada, emergencia y supervision permanecen disponibles.
    aceptacion del operador.
 9. Firmar el resultado del gate.
 
-Repetir el barrido tras reinicio, cambio de sensor o montaje, TF invalido,
-degradacion sostenida o cambio relevante del entorno.
+Si la actualizacion orbital no aporta cobertura espacial suficiente, se puede
+activar de forma explicita la recuperacion `in_place_360`. Requiere supervisor,
+zona libre y velocidad aprobada; solo gira sobre la base y no habilita
+traslacion. Sus observaciones auxiliares y el LiDAR local pueden completar
+cobertura o diagnosticar oclusiones, pero no fusionan cajas de la camara externa
+con `LaserScan`, no inventan altura y no sustituyen la calibracion RGB-depth
+orbital. Al terminar se vuelve a evaluar el inventario antes de permitir una
+accion dirigida a objetos.
 
-**Gate 8:** sin barrido 360 aceptado, voz operativa y ejecucion del grafo siguen
-bloqueadas. Parada, emergencia, estado y diagnostico permanecen disponibles.
+Tras reinicio, cambio de sensor o montaje, TF invalido, degradacion sostenida o
+cambio relevante del entorno, actualizar y revisar primero el inventario
+orbital. Ejecutar el giro de recuperacion solo si esa revision demuestra una
+carencia de cobertura que pueda resolver el sensor a bordo.
+
+**Gate 8:** sin inventario orbital util, fresco y aceptado, las acciones dirigidas
+a objetos siguen bloqueadas. Si fue necesaria una recuperacion, su evidencia
+tambien debe estar aceptada. La voz de estado y aclaracion, parada, emergencia,
+diagnostico y actualizacion perceptiva permanecen disponibles.
 
 ## 13. Fase 9 - Habilitacion progresiva
 
 ### Voz y grafo
 
-Despues del Gate 8 puede habilitarse la seleccion por voz/grafo, primero sin
-movimiento. Verificar que:
+Despues del Gate 8 pueden habilitarse por voz/grafo las acciones dirigidas a
+objetos, primero sin movimiento. Verificar que:
 
 - el usuario ve si el objeto es 2D, 3D, ambiguo o stale;
 - una orden ambigua solicita aclaracion;
@@ -436,7 +454,8 @@ Abortar, detener y volver a modo read-only ante cualquiera de estos casos:
 - una deteccion 2D publica coordenadas o `approach_goal`;
 - readiness degradado acepta un objetivo de movimiento;
 - perdida sostenida de FPS, frames stale o throttling no previsto;
-- barrido 360 incompleto o inventario no revisado;
+- inventario orbital ausente, caduco o no revisado;
+- recuperacion de cobertura requerida pero incompleta o no aceptada;
 - una clase no cumple sus metricas minimas predefinidas;
 - ArUco desconocido crea una zona o destino automaticamente;
 - cualquier accion de percepcion evita confirmacion o `SafetySupervisor`.
@@ -484,12 +503,14 @@ Abortar, detener y volver a modo read-only ante cualquiera de estos casos:
 - [ ] Percepcion no publica comandos de movimiento.
 - [ ] Mapa, geofence, costmaps e interlocks siguen siendo autoridad.
 
-### Barrido y cierre
+### Inventario y cierre
 
-- [ ] Rosbag activo antes del giro.
-- [ ] Cobertura 360 completa y sin traslacion no autorizada.
+- [ ] Rosbag activo antes de actualizar y revisar el inventario orbital.
+- [ ] Cobertura orbital suficiente, freshness y health aceptados.
 - [ ] Inventario revisado objeto a objeto.
 - [ ] Falsos positivos y omisiones registrados por clase.
-- [ ] Gate 360 firmado antes de voz/grafo.
+- [ ] Si se requirio `in_place_360`, giro supervisado sin traslacion y evidencia
+      de recuperacion aceptada.
+- [ ] Gate de inventario firmado antes de acciones dirigidas a objetos.
 - [ ] Decision final registrada: `PENDIENTE`, `RECHAZADO` o `ACEPTADO`.
 - [ ] No se afirma validacion fisica sin evidencia adjunta de la sesion.

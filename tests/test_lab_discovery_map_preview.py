@@ -22,7 +22,8 @@ def test_lab_discovery_map_preview_renders_svg_and_summary(
 
     svg = paths["svg"].read_text(encoding="utf-8")
     summary = json.loads(paths["summary"].read_text(encoding="utf-8"))
-    assert "inicio / giro 360" in svg
+    assert "inicio / observacion orbital" in svg
+    assert "Circulo azul: cobertura perceptiva simulada" in svg
     assert "Linea amarilla: objetivo de aproximacion" in svg
     assert "discovery_" in svg
     assert summary["validation"]["status"] == "PASS"

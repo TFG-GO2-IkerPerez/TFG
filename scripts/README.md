@@ -213,16 +213,17 @@ Para preparar y validar un candidato semantico local:
 ./scripts/prepare_local_semantic_model.sh --json
 
 # Registro explicito de un GGUF candidato ya entrenado. No lo activa.
+export TFG_SEMANTIC_CANDIDATE_MODEL="<nombre-candidato>"
 ./scripts/prepare_local_semantic_model.sh \
   --target var/models/tfg-semantic-qwen3-1.7b-lora/gguf \
   --filename MODEL.gguf \
-  --model-name tfg-semantic-qwen3-1.7b-hri \
+  --model-name "$TFG_SEMANTIC_CANDIDATE_MODEL" \
   --report var/semantic/candidates/model_registration.json \
   --register --warmup
 
 # Comparacion contextual real en dev; no usa Gemini.
 .venv/bin/python tools/run_semantic_model_matrix.py \
-  --model tfg-semantic-qwen3-1.7b-hri --split dev
+  --model "$TFG_SEMANTIC_CANDIDATE_MODEL" --split dev
 ```
 
 Para ejecutar la seleccion larga de forma desacoplada:
@@ -280,24 +281,24 @@ promueve el modelo solo si todos los campos, categorias seguras, backend local,
 latencia y determinismo alcanzan sus gates. `status`, `logs`, `stop` y `verify`
 estan disponibles en `semantic_evaluation_campaign.sh`.
 
-Ningun modelo preparado queda activo por ese hecho. La matriz base de 626 casos
-selecciono Qwen3 1.7B como base QLoRA por latencia y margen de VRAM; no paso la
-compuerta de release sin ajuste. Ollama escucha solo en
-`127.0.0.1:11434`; el Centro de Control precarga el modelo al arrancar cuando
-`TFG_SEMANTIC_LOCAL_AUTOSTART=1`. El modelo vive en el host para acceso directo
-a GPU y ciclo de vida simple. Docker sigue encapsulando ROS2, Nav2 y los
+Preparar un modelo no lo activa. Ollama escucha solo en `127.0.0.1:11434`; el
+Centro de Control obtiene modelo, endpoint, formato, tier y autostart del contrato
+verificado `var/semantic/local_model.env`. El modelo vive en el host para acceso
+directo a GPU y ciclo de vida simple. Docker sigue encapsulando ROS2, Nav2 y los
 servicios reproducibles; los perfiles activos del gateway usan red host para
 alcanzar ese endpoint loopback sin exponerlo a la LAN.
 
-Solo `scripts/promote_semantic_model.sh --execute`, invocado por el controlador
-despues de un holdout completo aprobado, escribe
-`var/semantic/local_model.env`. Hasta entonces el runtime conserva el backend
-previamente aceptado o cae a reglas. Los estados quedan en
+`scripts/promote_semantic_model.sh --execute` escribe el nivel estricto tras un
+holdout aprobado. `scripts/activate_guarded_semantic_model.sh --execute` puede
+escribir el nivel `guarded_operational` solo con su regresion consumida, hashes e
+invariantes operativos verificados. En ambos casos
+`source_prepared_semantic_env.sh` valida el contrato antes de cargarlo; si falla,
+el runtime conserva el backend previamente aceptado o cae a reglas. Los estados
+de campana quedan en
 `var/semantic/campaigns/<campana>/release-controller.json`.
-Al arrancar, `source_prepared_semantic_env.sh` comprueba ademas que el informe
-de promocion coincide con el modelo, el endpoint y los hashes de matriz,
-entrenamiento, registro y corpus. Un fichero activo legado o manipulado se
-ignora y no provoca la precarga de Ollama.
+Un fichero activo legado o manipulado se ignora y no provoca la precarga de
+Ollama. El estado y las metricas v8 se detallan en
+`docs/architecture/14_semantic_model_evaluation_and_release.md`.
 
 Para preparar voz local real sin descargas durante la demo:
 
@@ -391,12 +392,17 @@ mantiene delante el modelo local prearrancado. El gateway no descarga ni levanta
 ese modelo durante la peticion; solo llama al endpoint loopback generado:
 
 ```bash
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:11434/api/chat
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-qwen3-1.7b-hri
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=ollama_chat
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE=30m
-VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1
+set -a
+source var/semantic/local_model.env
+set +a
+printf 'tier=%s model=%s endpoint=%s\n' \
+  "$TFG_SEMANTIC_RELEASE_TIER" \
+  "$VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL" \
+  "$VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT"
 ```
+
+Ese fichero tambien fija formato, keep-alive, autostart y precedencia local antes
+de cloud. No se copian nombres de modelo desde esta documentacion al runtime.
 
 Formatos soportados: `openai_chat`, `ollama_chat` y `llama_completion`. El
 endpoint debe ser `127.0.0.1`, `localhost` o `::1`; si apunta fuera del equipo se
@@ -545,7 +551,9 @@ El uso recomendado para exposicion tecnica y operacion diaria es:
 ```
 
 Ese flujo abre el Centro con `lab_discovery` como escenario diario: primero
-reconocimiento 360, luego inventario y acciones guiadas por objetos detectados.
+acepta el inventario orbital, luego permite actualizarlo y ejecutar acciones
+guiadas por objetos detectados. El giro de base queda como recuperacion explicita
+si falta cobertura espacial, no como precondicion normal.
 
 Para iterar sobre endpoints Python o la UI web sin levantar simulacion ni robot
 real, se puede arrancar Uvicorn con reload controlado:
