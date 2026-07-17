@@ -53,8 +53,10 @@ no existe todavia un PASS final de laboratorio.
 - El inventario admite objetos declarados por el operador para dialogo y
   affordances sin exigir vision. Son volatiles y semanticos, no aceptan pose ni
   publican ROS y permanecen incapaces de autorizar movimiento.
-- El release de simulacion incorpora evidencia grafica de percepcion y
-  recuperacion de cobertura del Centro de Control. Su estado se toma exclusivamente de
+- El release de simulacion incorpora evidencia grafica de percepcion,
+  recuperacion de cobertura del Centro de Control e interacciones Gazebo
+  observables. Empujar, pulsar, coger, soltar y fotografiar se comprueban sobre
+  el runtime vivo antes de desmontarlo. Su estado se toma exclusivamente de
   `var/simulation_release/latest.json` cuando coincide con el `HEAD` limpio y
   permanece fresco; este documento no sustituye esa evidencia.
 
@@ -88,8 +90,9 @@ no existe todavia un PASS final de laboratorio.
   contacto repetidos y permanecen bloqueados por affordances.
 - `var/semantic/model_promotion.json`: activacion
   `guarded_operational`; no es promocion estricta.
-- `scripts/validate_simulation_release.sh`: exige evidencia grafica general y
-  evidencia de percepcion/recuperacion, ligada al commit evaluado.
+- `scripts/validate_simulation_release.sh`: exige evidencia grafica general,
+  percepcion/recuperacion y efectos fisicos simulados, ligada al commit
+  evaluado.
 - `var/go2_lab_safe/static_readiness_latest.txt`: la static readiness conserva
   `activation_effect=none`; sus contratos locales incluyen flags reales
   fail-closed, adaptador firmado gestionado y scan-first/percepcion. No es un

@@ -31,6 +31,10 @@
   - `smoke_nav2_safety_layers.sh` (cadena fail-closed + keepout; goal fuera del geofence rechazado por Nav2)
   - `smoke_hri_safety_invariants.sh` (stop/emergencia siempre pasan; orden normal -> 409 durante navegacion)
   - `smoke_voice_nav2_stress.sh` (geofence, abort, racha contradictoria, rosbag2 MCAP)
+  - `smoke_simulation_visible_interactions_live.sh` (sobre el mismo runtime ya
+    arrancado: verifica aproximacion por odometria, desplazamiento de pelota,
+    pulsacion visible, agarre/liberacion de botella, captura orbital y que una
+    orden posterior vuelva a ser aceptada)
 - Centro de Control: `smoke_tfg_control_center.sh` y, con sesion grafica, `smoke_tfg_control_center_graphical.sh`
 - contrato del interprete semantico y sus fallbacks sin modelo/red:
   `smoke_semantic_interpreter_contract.sh`, `smoke_semantic_gemini_config.sh` y
@@ -50,8 +54,10 @@ Ubuntu con una sola orden:
 El gate es secuencial, no toca el robot fisico, conserva logs y resumen en
 `var/simulation_release/` y falla si quedan procesos ROS/Gazebo/RViz o puertos
 del stack. Tambien compara contenedores con el inventario inicial para detectar
-residuos creados por la validacion. `--headless-only` permite una prevalidacion
-por SSH, pero no acredita el cierre grafico final.
+residuos creados por la validacion. Las interacciones visibles forman parte del
+gate, por lo que un `completed` sin efecto Gazebo observable no acredita el
+release. `--headless-only` permite una prevalidacion por SSH, pero no acredita
+el cierre grafico final.
 
 ## Nivel 4. Hardware (gated, robot real)
 

@@ -84,7 +84,12 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     assert steps.index("smoke_voice_nav2_object_goals") < steps.index(
         "smoke_voice_nav2_stress"
     )
-    assert steps.index("smoke_voice_nav2_stress") < steps.index("simulation_stack_stop")
+    assert steps.index("smoke_voice_nav2_stress") < steps.index(
+        "smoke_simulation_visible_interactions_live"
+    )
+    assert steps.index("smoke_simulation_visible_interactions_live") < steps.index(
+        "simulation_stack_stop"
+    )
     assert steps.index("validate_lab_discovery_release") < steps.index(
         "smoke_nav2_sim_graphical"
     )

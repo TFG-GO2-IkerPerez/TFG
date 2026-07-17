@@ -46,6 +46,7 @@ base_required_checks=(
   smoke_voice_nav2_action_catalog
   smoke_voice_nav2_object_goals
   smoke_voice_nav2_stress
+  smoke_simulation_visible_interactions_live
   simulation_stack_stop
   safety_stack_cleanup
   validate_lab_discovery_release
@@ -1248,6 +1249,8 @@ run_step "smoke_voice_nav2_object_goals" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_object_goals.sh"
 run_step "smoke_voice_nav2_stress" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_stress.sh"
+run_step "smoke_simulation_visible_interactions_live" "$step_timeout_s" \
+  "$repo_root/scripts/smoke_simulation_visible_interactions_live.sh"
 run_zero_residual_check "simulation_stack_stop"
 run_zero_residual_check "safety_stack_cleanup"
 
