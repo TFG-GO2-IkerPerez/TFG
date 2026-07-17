@@ -172,7 +172,8 @@ def default_action_state() -> dict[str, Any]:
         "action": "none",
         "target": "system",
         "phase": "idle",
-        "message": "Runtime HRI sin accion activa.",
+        "message": "No tengo ninguna tarea activa.",
+        "public_message": "No tengo ninguna tarea activa. Dime que quieres hacer.",
         "goal_label": None,
         "nav2_status": None,
         "started_at": now,
@@ -206,6 +207,7 @@ def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
         **default_action_state(),
         **payload,
         "phase": phase,
+        "public_message": str(payload.get("public_message") or ""),
         "updated_at": str(payload.get("updated_at") or now),
         "started_at": str(
             payload.get("started_at") or payload.get("updated_at") or now

@@ -34,6 +34,9 @@ LONG_RUNNING_CONFIRMATION_ACTIONS: frozenset[str] = frozenset(
         "explore_environment",
         "guided_demo_route",
         "continue_guided_route",
+        "push_object",
+        "grasp_object",
+        "press_button",
         "emergency_abort_to_safe_zone",
         "inspect_hazard_zone",
         "go_to_charging_station",
@@ -49,13 +52,13 @@ LONG_RUNNING_CONFIRMATIONS: tuple[str, ...] = (
     "Orden aceptada: empiezo ya y te mantengo al tanto hasta el final.",
 )
 
-# Variantes genericas para acciones INMEDIATAS: confirman que la tarea quedo hecha
-# y que el robot esta libre para lo siguiente.
+# Variantes para despachos breves. Incluso cuando la operacion suele ser inmediata,
+# este mensaje solo confirma recepcion; la finalizacion la anuncia action_state.
 IMMEDIATE_CONFIRMATIONS: tuple[str, ...] = (
-    "Hecho. Quedo libre y listo para lo que necesites ahora.",
-    "Listo, ya termine. Dime el siguiente paso cuando quieras.",
-    "Perfecto, eso ya esta resuelto. Vuelvo a estar disponible.",
-    "Tarea completada sin problemas. Aqui me tienes para lo que sigue.",
+    "Recibido. Me ocupo ahora y te confirmo el resultado enseguida.",
+    "De acuerdo. Empiezo con ello y te aviso cuando este listo.",
+    "Entendido. Voy a hacerlo y te cuento el resultado al terminar.",
+    "Orden recibida. Me pongo con la tarea y te mantengo informado.",
 )
 
 # --- Familias conversacionales (para el DialogueManager) ---

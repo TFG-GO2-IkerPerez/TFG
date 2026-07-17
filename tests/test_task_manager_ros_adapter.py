@@ -100,6 +100,8 @@ def test_build_outcome_message_covers_confirmation_and_execution() -> None:
     assert executed_message in allowed
     assert "sobre arm" not in executed_message
     assert len(executed_message) >= 20
+    assert "complet" not in executed_message.lower()
+    assert "ya termine" not in executed_message.lower()
     # La frase canonica de la pinza sigue siendo especifica.
     assert "pinza" in EXECUTED_ACTION_MESSAGES[CommandAction.GRIPPER_OPEN].lower()
 
@@ -259,7 +261,7 @@ def test_long_running_messages_do_not_claim_completion() -> None:
         assert not any(term in text for term in premature_terms), (action, text)
 
 
-def test_unknown_action_falls_back_to_rich_generic_message() -> None:
+def test_unknown_action_falls_back_to_non_terminal_generic_message() -> None:
     command = HighLevelCommand(
         raw_text="???",
         normalized_text="???",
@@ -279,6 +281,8 @@ def test_unknown_action_falls_back_to_rich_generic_message() -> None:
         execution={"ok": True},
     )
     message = build_outcome_message(command, executed_outcome)
-    assert "Hecho" in message
-    assert "siguiente tarea" in message
+    assert "voy a realizarla" in message
+    assert "avisare cuando termine" in message
+    assert "hecho" not in message.lower()
+    assert "complet" not in message.lower()
     assert "unknown" not in message.lower()

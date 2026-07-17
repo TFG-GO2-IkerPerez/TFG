@@ -49,6 +49,24 @@ _NEXT_ACTIONS = {
 }
 
 
+def _public_state_message(phase: str, action: str) -> str:
+    if phase == "accepted":
+        return "He recibido la orden. Te avisare cuando el robot confirme el resultado."
+    if phase == "completed":
+        if action == "stop":
+            return "Me he detenido. Ya puedes indicarme otra tarea."
+        if action == "take_snapshot":
+            return "La foto ya esta guardada. Puedes pedirme otra tarea cuando quieras."
+        return "He terminado la tarea y el robot ha confirmado el resultado. Que hacemos ahora?"
+    if phase == "failed":
+        return (
+            "No he podido terminar la tarea. Estoy detenido y puedes pedirme el estado."
+        )
+    if phase == "canceled":
+        return "He cancelado la tarea. Estoy disponible para otra indicacion."
+    return "Estado actualizado."
+
+
 def _strict_json_object(raw: object, *, label: str) -> dict[str, object]:
     try:
         encoded = raw if isinstance(raw, bytes) else str(raw or "").encode("utf-8")
@@ -275,6 +293,7 @@ class AuthenticatedGo2ActionStateAdapter:
                 "Authenticated Go2 command accepted for execution correlation; "
                 "physical completion is still pending."
             ),
+            "public_message": _public_state_message("accepted", correlation.action),
             "goal_label": None,
             "nav2_status": None,
             "started_at": correlation.started_at,
@@ -458,6 +477,7 @@ class AuthenticatedGo2ActionStateAdapter:
             "target": correlation.target,
             "phase": phase,
             "message": message,
+            "public_message": _public_state_message(phase, correlation.action),
             "goal_label": None,
             "nav2_status": None,
             "started_at": correlation.started_at,

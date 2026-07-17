@@ -69,6 +69,36 @@ def test_action_state_payload_preserves_runtime_context() -> None:
     assert payload["extra"]["scenario"] == "lab_semantic"
 
 
+def test_action_state_payload_keeps_raw_diagnostics_out_of_public_speech() -> None:
+    technical = "Marcador M7 sin goal de navegacion (conocidos: M1, M2)."
+    payload = action_state_payload(
+        action_id="sim-public-safe",
+        action="inspect_marker",
+        target="marker_7",
+        phase="blocked",
+        message=technical,
+    )
+
+    assert payload["message"] == technical
+    assert payload["public_message"].startswith("No puedo completar esa tarea")
+    assert "M7" not in payload["public_message"]
+    assert "goal" not in payload["public_message"].lower()
+
+
+def test_action_state_payload_prefers_explicit_public_message() -> None:
+    payload = action_state_payload(
+        action_id="sim-public-explicit",
+        action="press_button",
+        target="button_red",
+        phase="completed",
+        message="action_id=sim-public-explicit status=SUCCEEDED",
+        public_message="He pulsado el boton rojo.",
+    )
+
+    assert payload["message"].startswith("action_id=")
+    assert payload["public_message"] == "He pulsado el boton rojo."
+
+
 def test_action_state_payload_emits_microsecond_timestamps() -> None:
     payload = action_state_payload(
         action_id="sim-precise",
@@ -108,6 +138,7 @@ def test_runtime_state_normalizer_keeps_priority_commands_on_bad_payload() -> No
     assert state["phase"] == "unknown"
     assert state["can_accept_normal_command"] is False
     assert "emergency_abort_to_safe_zone" in state["allowed_priority_commands"]
+    assert state["public_message"] == ""
 
 
 def test_runtime_state_normalizer_never_trusts_busy_acceptance_claim() -> None:

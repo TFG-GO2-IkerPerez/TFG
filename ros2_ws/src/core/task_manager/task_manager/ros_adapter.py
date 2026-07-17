@@ -74,35 +74,31 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "colocado en la zona de carga."
     ),
     CommandAction.STOP: (
-        "Detenido. Dejo la tarea en estado seguro; puedo retomarla, informar del "
-        "estado o esperar aqui."
+        "He recibido la orden de parada. Voy a detenerme y te confirmare cuando "
+        "la tarea haya quedado cancelada."
     ),
     CommandAction.ARM_READY: (
-        "Brazo desplegado y listo para manipular. Puedo coger la botella, "
-        "pulsar el boton o, al terminar, replegarlo."
+        "Orden recibida: voy a desplegar el brazo. Te avisare cuando "
+        "quede preparado para interactuar."
     ),
     CommandAction.ARM_STOW: (
-        "Brazo replegado y asegurado. Listo para navegar o empezar otra tarea."
+        "Orden recibida: voy a recoger el brazo. Te avisare cuando " "quede replegado."
     ),
     CommandAction.GRIPPER_OPEN: (
-        "Pinza abierta. Puedo acercarme a un objeto y cogerlo, o cerrarla cuando "
-        "quieras."
+        "Orden recibida: voy a abrir la pinza. Te confirmare cuando termine."
     ),
     CommandAction.GRIPPER_CLOSE: (
-        "Pinza cerrada con firmeza suave. Mantengo lo que sujete; la abro para "
-        "soltarlo."
+        "Orden recibida: voy a cerrar la pinza con suavidad. Te confirmare el resultado."
     ),
     CommandAction.INSPECT: (
-        "Inspeccion sin contacto realizada. Puedo sacar una foto, acercarme mas o "
-        "pasar a otra tarea."
+        "Orden recibida: voy a revisar el objetivo sin contacto. Te contare lo que encuentre."
     ),
     CommandAction.INSPECT_MARKER: (
-        "Marcador inspeccionado y leido. Puedo fotografiarlo, acercarme o seguir a "
-        "otro objetivo."
+        "Orden recibida: voy a revisar el marcador. Te avisare cuando termine."
     ),
     CommandAction.PICK_MARKER_OBJECT: (
-        "Objeto del marcador recogido con el brazo. Puedo transportarlo, soltarlo o "
-        "inspeccionarlo."
+        "Orden recibida: voy a acercarme y preparar la recogida del objeto. "
+        "Te avisare cuando termine."
     ),
     CommandAction.PUSH_OBJECT: (
         "Preparo un empuje suave y acotado sobre el objeto indicado. Despues puedo "
@@ -116,16 +112,13 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "Preparo un unico pulsado suave sobre el boton de demostracion autorizado."
     ),
     CommandAction.TAKE_SNAPSHOT: (
-        "Foto tomada y guardada sin moverme. Si quieres, inspecciono la zona, me "
-        "acerco a un objeto o repito la captura."
+        "Orden recibida: voy a tomar la foto y te avisare cuando este guardada."
     ),
     CommandAction.STATUS: (
-        "Te paso mi estado y lo que puedo hacer ahora mismo. Dime la siguiente "
-        "tarea cuando quieras."
+        "Voy a revisar mi estado y te cuento enseguida que estoy haciendo."
     ),
     CommandAction.REPORT_STATUS: (
-        "Te paso mi estado y lo que puedo hacer ahora mismo. Dime la siguiente "
-        "tarea cuando quieras."
+        "Voy a revisar mi estado y te cuento enseguida que estoy haciendo."
     ),
 }
 
@@ -162,10 +155,7 @@ def build_outcome_message(command: HighLevelCommand, outcome: CommandOutcome) ->
             )
         canonical = EXECUTED_ACTION_MESSAGES.get(command.action)
         if canonical is None:
-            return (
-                "Hecho. He completado la tarea solicitada. Dime la siguiente "
-                "tarea cuando quieras."
-            )
+            return "He recibido la tarea y voy a realizarla. Te avisare cuando termine."
         # Variacion natural: a veces la frase concreta de la accion, a veces una
         # generica del mismo estilo (clave estable = texto de la orden). Las
         # acciones largas conservan el estilo "Orden recibida" (sin anunciar fin).

@@ -175,6 +175,8 @@ def test_completed_requires_all_authenticated_correlated_physical_evidence() -> 
     assert state["action"] == "move_forward"
     assert state["target"] == "base"
     assert state["phase"] == "completed"
+    assert "terminado" in str(state["public_message"]).lower()
+    assert "go2" not in str(state["public_message"]).lower()
     assert state["source"] == ACTION_STATE_SOURCE
     assert state["started_at"] == NOW.isoformat()
     assert state["updated_at"] == NOW.isoformat(timespec="microseconds")
@@ -230,6 +232,8 @@ def test_authenticated_command_projects_truthful_non_terminal_state() -> None:
     assert state["phase"] == "accepted"
     assert state["can_accept_normal_command"] is False
     assert "completed" not in str(state["message"]).lower()
+    assert "recibido" in str(state["public_message"]).lower()
+    assert "terminado" not in str(state["public_message"]).lower()
     assert state["extra"]["completion_pending"] is True
     assert adapter.status()["pending_correlations"] == 1
     assert adapter.status()["published_states"] == 1
