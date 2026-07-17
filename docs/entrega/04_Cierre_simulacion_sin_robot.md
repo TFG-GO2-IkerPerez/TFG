@@ -29,6 +29,11 @@ grafica valida tanto general como scan-first:
 - `tfg.control-center-graphical-evidence.v1`, y
 - `tfg.control-center-orbital-graphical-evidence.v2`.
 
+El gate ejecuta ademas la misma cadena visible de inventario, Nav2, empuje,
+boton, agarre, liberacion y captura en `lab_semantic` y `lab_office`. La prueba
+comprueba el `scenario` publicado por el inventario para evitar acreditar una
+oficina que no haya sido realmente arrancada.
+
 Una evidencia de un commit anterior no demuestra el estado actual. El gate no
 debe interpretarse como autorizacion de hardware aunque llegue a PASS.
 

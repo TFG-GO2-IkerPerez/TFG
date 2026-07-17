@@ -8,6 +8,7 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 runtime_env="${TFG_ACTIVE_SIMULATION_ENV:-$repo_root/var/voice_nav2_demo/latest/runtime.env}"
 port="${VOICE_GATEWAY_PORT:-8000}"
 live_timeout_s="${TFG_VISIBLE_INTERACTIONS_TIMEOUT_S:-300}"
+expected_scenario="${TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO:-}"
 
 fail() {
   printf '[FAIL] %s\n' "$*" >&2
@@ -77,6 +78,7 @@ printf '[TFG] Smoke vivo de interacciones visibles sobre simulacion ya arrancada
 printf '[TFG] Gateway: http://127.0.0.1:%s | ROS_DOMAIN_ID=%s\n' "$port" "$ROS_DOMAIN_ID"
 
 if ! TFG_REPO_ROOT="$repo_root" VOICE_GATEWAY_PORT="$port" \
+  TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO="$expected_scenario" \
   timeout --foreground --kill-after=8s "$live_timeout_s" python3 - <<'PY'
 from __future__ import annotations
 
@@ -97,6 +99,7 @@ from std_msgs.msg import String
 
 
 BASE = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
+EXPECTED_SCENARIO = os.environ.get("TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO", "").strip()
 TERMINAL = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
 POLL_S = 0.10
 
@@ -328,6 +331,11 @@ def main() -> None:
         probe.wait_ready()
         inventory = request_json("/api/perception/inventory").get("inventory")
         require(isinstance(inventory, dict), "No hay inventario orbital disponible.")
+        require(
+            not EXPECTED_SCENARIO or inventory.get("scenario") == EXPECTED_SCENARIO,
+            f"El inventario pertenece a otro escenario: esperado={EXPECTED_SCENARIO!r} "
+            f"recibido={inventory.get('scenario')!r}.",
+        )
         perception_health = health.get("perception_health") or {}
         camera = inventory.get("camera") or perception_health.get("camera") or {}
         detections = inventory.get("detections") or []

@@ -49,6 +49,9 @@ base_required_checks=(
   smoke_simulation_visible_interactions_live
   simulation_stack_stop
   safety_stack_cleanup
+  simulation_office_stack_start
+  smoke_simulation_office_visible_interactions_live
+  office_simulation_stack_stop
   validate_lab_discovery_release
   lab_discovery_cleanup
 )
@@ -1250,9 +1253,18 @@ run_step "smoke_voice_nav2_object_goals" "$step_timeout_s" \
 run_step "smoke_voice_nav2_stress" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_stress.sh"
 run_step "smoke_simulation_visible_interactions_live" "$step_timeout_s" \
+  env TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_semantic \
   "$repo_root/scripts/smoke_simulation_visible_interactions_live.sh"
 run_zero_residual_check "simulation_stack_stop"
 run_zero_residual_check "safety_stack_cleanup"
+
+run_step "simulation_office_stack_start" "$step_timeout_s" \
+  "$repo_root/scripts/run_voice_nav2_demo.sh" \
+  --backend mock --scenario lab_office --headless --no-browser --force-clean
+run_step "smoke_simulation_office_visible_interactions_live" "$step_timeout_s" \
+  env TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_office \
+  "$repo_root/scripts/smoke_simulation_visible_interactions_live.sh"
+run_zero_residual_check "office_simulation_stack_stop"
 
 run_step "validate_lab_discovery_release" "$step_timeout_s" \
   env TFG_DISCOVERY_SEED=42 TFG_DISCOVERY_MIN_OBJECTS=8 \

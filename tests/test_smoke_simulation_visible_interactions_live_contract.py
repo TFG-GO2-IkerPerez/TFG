@@ -18,6 +18,8 @@ def test_live_visible_interactions_smoke_is_simulation_only_and_fail_closed() ->
     assert '[[ "${CYCLONEDDS_URI:-}" == file://* ]]' in source
     assert '[[ "${CYCLONEDDS_URI##*/}" == "cyclonedds-local.xml" ]]' in source
     assert "TFG_GO2_REAL_MOTION_ENABLE" in source
+    assert "TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO" in source
+    assert 'inventory.get("scenario") == EXPECTED_SCENARIO' in source
     assert 'contract.get("target_mode") == "SIMULATION"' in source
     assert 'contract.get("real_motion_enabled") is False' in source
     assert "MockHardwareRuntime/GazeboNav2Runtime" in source

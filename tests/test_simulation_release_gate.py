@@ -90,6 +90,18 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
     assert steps.index("smoke_simulation_visible_interactions_live") < steps.index(
         "simulation_stack_stop"
     )
+    assert steps.index("simulation_stack_stop") < steps.index(
+        "simulation_office_stack_start"
+    )
+    assert steps.index("simulation_office_stack_start") < steps.index(
+        "smoke_simulation_office_visible_interactions_live"
+    )
+    assert steps.index(
+        "smoke_simulation_office_visible_interactions_live"
+    ) < steps.index("office_simulation_stack_stop")
+    assert steps.index("office_simulation_stack_stop") < steps.index(
+        "validate_lab_discovery_release"
+    )
     assert steps.index("validate_lab_discovery_release") < steps.index(
         "smoke_nav2_sim_graphical"
     )
@@ -315,6 +327,12 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'run_step "smoke_nav2_sim_graphical"' in content
     assert 'run_step "smoke_perception_inventory"' in content
     assert 'run_step "pytest_perception_lidar_fusion"' in content
+    assert "TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_semantic" in content
+    assert "TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_office" in content
+    assert (
+        "--backend mock --scenario lab_office --headless --no-browser --force-clean"
+        in content
+    )
 
     graphical = (
         REPO_ROOT / "scripts" / "smoke_tfg_control_center_graphical.sh"
