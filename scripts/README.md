@@ -465,19 +465,22 @@ de readiness real: runtime `ready` y `running`, modo `SIMULATION`, gateway
 saludable, ASR disponible e interprete semantico listo y utilizable offline.
 Una ventana abierta o procesos arrancados no bastan.
 
-`lab_office` es la oficina interactiva con mobiliario (`OF-MESA1`, `OF-MESA2`,
-`OF-ARM`, `OF-PANEL`), estaciones y objetos HRI del catalogo estable.
+`lab_office` es la oficina interactiva con tres mesas, dos armarios, dos
+separadores, estaciones y objetos HRI del catalogo estable. Su corredor inicial
+y la cadena completa de objetivos se validan con margen Nav2 adicional.
 
 `lab_discovery` representa el uso final de laboratorio abierto: sin paredes
-centrales, con objetos cercanos colocados por semilla y cantidad configurable
-por encima del conjunto obligatorio de discovery.
+centrales y con doce objetos separados colocados por semilla. El perfil normal
+incluye las nueve clases soportadas y variantes de color para pelotas, botellas
+y tazas. El perfil explicito de ocho objetos solo se conserva para regresiones
+historicas scan-first.
 Para inspeccionar el inventario antes de lanzar Gazebo:
 
 ```bash
-python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 8 --max-objects 8
+python3 tools/preview_lab_discovery_inventory.py --seed 77 --min-objects 12 --max-objects 12
 ./scripts/audit_perception_inventory_contract.sh \
-  --generate-lab-discovery --seed 77 --min-objects 8 --max-objects 8
-TFG_DISCOVERY_SEED=77 TFG_DISCOVERY_MIN_OBJECTS=8 TFG_DISCOVERY_MAX_OBJECTS=8 \
+  --generate-lab-discovery --seed 77 --min-objects 12 --max-objects 12
+TFG_DISCOVERY_SEED=77 TFG_DISCOVERY_MIN_OBJECTS=12 TFG_DISCOVERY_MAX_OBJECTS=12 \
   ./scripts/run_voice_nav2_demo.sh --backend mock --scenario lab_discovery
 ```
 

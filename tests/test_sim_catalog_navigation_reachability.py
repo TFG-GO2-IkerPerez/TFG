@@ -18,6 +18,7 @@ from mock_hw.environment_discovery import (
 from mock_hw.sim_catalog import (
     DISCOVERY_INITIAL_POSE,
     DISCOVERY_SLOTS,
+    DISCOVERY_SUPPORTED_CLASSES,
     GEOFENCE_BOUNDS,
     INTERACTABLE_OBJECTS,
     MARKER_GOALS,
@@ -49,7 +50,7 @@ MOVEMENT_AFFORDANCES = {
     "press_button",
     "hold_if_d1_validated",
 }
-REQUIRED_OBJECT_CLASSES = {"ball", "bottle", "box", "button", "cup", "chair", "person"}
+REQUIRED_OBJECT_CLASSES = set(DISCOVERY_SUPPORTED_CLASSES)
 
 
 @dataclass(frozen=True)
@@ -201,8 +202,9 @@ def _add_dynamic_blockers(
     grid: OccupancyGrid,
     blocked: set[tuple[int, int]],
     blockers: list[dict[str, object]],
+    *,
+    clearance_m: float = ROBOT_RADIUS_M + GRID_RASTER_MARGIN_M,
 ) -> None:
-    clearance_m = ROBOT_RADIUS_M + GRID_RASTER_MARGIN_M
     for blocker in blockers:
         half_x = float(blocker["sx"]) / 2 + clearance_m
         half_y = float(blocker["sy"]) / 2 + clearance_m
@@ -223,6 +225,8 @@ def _build_navigation_grid(
     tmp_path: Path,
     scenario: str,
     dynamic_blockers: list[dict[str, object]],
+    *,
+    clearance_m: float = ROBOT_RADIUS_M + GRID_RASTER_MARGIN_M,
 ) -> tuple[OccupancyGrid, set[tuple[int, int]]]:
     map_dir = tmp_path / scenario
     swg.write_map(map_dir, scenario=scenario)
@@ -239,9 +243,14 @@ def _build_navigation_grid(
     blocked = _inflate_cells(
         static_grid,
         occupied,
-        ROBOT_RADIUS_M + GRID_RASTER_MARGIN_M,
+        clearance_m,
     )
-    _add_dynamic_blockers(static_grid, blocked, dynamic_blockers)
+    _add_dynamic_blockers(
+        static_grid,
+        blocked,
+        dynamic_blockers,
+        clearance_m=clearance_m,
+    )
     return static_grid, blocked
 
 
@@ -421,8 +430,8 @@ def test_discovery_motion_affordances_publish_executable_goals_for_all_slots(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
-    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "12")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "12")
 
     grid, static_blocked = _build_navigation_grid(tmp_path, "lab_discovery", [])
     seen_classes: set[str] = set()
@@ -481,6 +490,64 @@ def test_discovery_motion_affordances_publish_executable_goals_for_all_slots(
         for slot in DISCOVERY_SLOTS
     }
     assert expected_class_slots <= seen_class_slots
+
+
+def test_discovery_eight_object_profile_keeps_legacy_octants_and_reachability(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("TFG_DISCOVERY_MIN_OBJECTS", "8")
+    monkeypatch.setenv("TFG_DISCOVERY_MAX_OBJECTS", "8")
+    grid, static_blocked = _build_navigation_grid(tmp_path, "lab_discovery", [])
+
+    for seed in (0, 1, 42, 63):
+        monkeypatch.setenv("TFG_DISCOVERY_SEED", str(seed))
+        _definition, stations, interactables, _obstacles = scenario_visual_catalog(
+            "lab_discovery"
+        )
+        assert len(interactables) == 8
+        assert {
+            str(item["discovery"]["slot_id"]) for item in interactables.values()
+        } == {str(slot["slot_id"]) for slot in DISCOVERY_SLOTS[:8]}
+        assert (
+            sum(item["object_class"] == "ball" for item in interactables.values()) == 2
+        )
+
+        blocked = set(static_blocked)
+        _add_dynamic_blockers(
+            grid,
+            blocked,
+            [_object_blocker(key, item) for key, item in interactables.items()],
+        )
+        _assert_goal_chain_is_reachable(
+            grid,
+            blocked,
+            _scenario_targets(stations, interactables),
+        )
+
+
+def test_office_goal_chain_remains_reachable_with_wide_corridor_margin(
+    tmp_path: Path,
+) -> None:
+    _definition, stations, interactables, _obstacles = scenario_visual_catalog(
+        "lab_office"
+    )
+    dynamic_blockers = [
+        _object_blocker(key, item) for key, item in interactables.items()
+    ]
+    # 0.35 m para el centro de la base deja 0.13 m adicionales sobre su radio
+    # nominal. Si el mobiliario estrecha un corredor, esta cadena deja de pasar.
+    grid, blocked = _build_navigation_grid(
+        tmp_path,
+        "lab_office",
+        dynamic_blockers,
+        clearance_m=0.35,
+    )
+    _assert_goal_chain_is_reachable(
+        grid,
+        blocked,
+        _scenario_targets(stations, interactables),
+    )
 
 
 def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None:

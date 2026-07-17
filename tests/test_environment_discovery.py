@@ -9,7 +9,12 @@ from mock_hw.environment_discovery import (
     discovery_inventory_for_scenario,
     invalidated_discovery_inventory_for_scenario,
 )
-from mock_hw.sim_catalog import DISCOVERY_BASES, scenario_visual_catalog
+from mock_hw.sim_catalog import (
+    DISCOVERY_BASES,
+    DISCOVERY_DEFAULT_MAX_OBJECTS,
+    DISCOVERY_SUPPORTED_CLASSES,
+    scenario_visual_catalog,
+)
 
 
 def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> None:
@@ -20,16 +25,10 @@ def test_lab_discovery_inventory_exposes_perception_contract(monkeypatch) -> Non
 
     assert inventory["mode"] == "semantic_discovery_ground_truth"
     assert inventory["requires_real_perception_replacement"] is True
-    assert len(detections) == 8
-    assert {item["object_class"] for item in detections} >= {
-        "ball",
-        "bottle",
-        "box",
-        "button",
-        "chair",
-        "cup",
-        "person",
-    }
+    assert len(detections) == DISCOVERY_DEFAULT_MAX_OBJECTS
+    assert {item["object_class"] for item in detections} == set(
+        DISCOVERY_SUPPORTED_CLASSES
+    )
 
 
 def test_lab_semantic_inventory_preserves_object_color_selectors() -> None:

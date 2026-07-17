@@ -37,17 +37,23 @@ does not depend on remote mesh downloads:
 ball, bottle, box, and button so that navigation and visible effects remain
 fast and repeatable.
 
-`lab_discovery` is the richer open-lab profile. With the default seed and
-object-count policy it exposes eight discovered objects covering ball, bottle,
-box, button, chair, cup, and person. Their positions are seeded, published by
-the orbital inventory, and rendered as independent SDF entities. This is the
-recommended profile for demonstrating natural inventory dialogue and changing
-object layouts.
+`lab_discovery` is the richer open-lab profile. Its normal profile exposes
+twelve discovered objects across twelve separated slots. All nine supported
+classes are always represented, with two colors each for balls, bottles, and
+cups. Their positions are seeded, published by the orbital inventory, and
+rendered as independent SDF entities. Every approach goal is kept inside the
+existing geofence and is exercised by rasterized Nav2 reachability tests over
+64 layouts.
 
-Cone and backpack geometry is implemented as an optional discovery extension,
-but is not forced into the default eight-slot profile. They should only be
-enabled after a dedicated scenario and reachability smoke proves that their
-extra occupancy does not make the existing demo less reliable.
+An explicit eight-object profile remains available for historical scan and
+release smokes. It is a compatibility profile, not the normal product scene.
+Cone and backpack are part of the default twelve-object scene after passing the
+same reachability and rendering gates as the original classes.
+
+`lab_office` renders the stable HRI object catalog alongside three desks, two
+cabinets, and two dividers. The furniture remains procedural and offline. Its
+layout preserves a wider initial corridor and passes a goal-chain check with
+additional clearance beyond the nominal robot radius.
 
 ## Generation And Launch
 
@@ -96,6 +102,7 @@ then.
 
 ```bash
 .venv/bin/python -m pytest -q \
+  tests/test_sim_catalog_navigation_reachability.py \
   tests/test_gazebo_kinematic_object_spawn_contract.py \
   tests/test_environment_discovery.py \
   tests/test_simulation_product_experience.py \

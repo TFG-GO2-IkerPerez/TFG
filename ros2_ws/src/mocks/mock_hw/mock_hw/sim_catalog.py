@@ -326,8 +326,20 @@ DISCOVERY_INITIAL_POSE = {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0}
 DISCOVERY_SEED_ENV = "TFG_DISCOVERY_SEED"
 DISCOVERY_MIN_OBJECTS_ENV = "TFG_DISCOVERY_MIN_OBJECTS"
 DISCOVERY_MAX_OBJECTS_ENV = "TFG_DISCOVERY_MAX_OBJECTS"
-DISCOVERY_DEFAULT_MIN_OBJECTS = 8
-DISCOVERY_DEFAULT_MAX_OBJECTS = 8
+DISCOVERY_DEFAULT_MIN_OBJECTS = 12
+DISCOVERY_DEFAULT_MAX_OBJECTS = 12
+
+DISCOVERY_SUPPORTED_CLASSES: tuple[str, ...] = (
+    "ball",
+    "bottle",
+    "box",
+    "button",
+    "cup",
+    "chair",
+    "person",
+    "cone",
+    "backpack",
+)
 
 DISCOVERY_SLOTS: tuple[dict[str, Any], ...] = (
     {
@@ -382,6 +394,40 @@ DISCOVERY_SLOTS: tuple[dict[str, Any], ...] = (
         "y_m": -2.05,
         "yaw_deg": 180.0,
     },
+    {
+        "slot_id": "outer_west",
+        "x_m": -3.00,
+        "y_m": 0.05,
+        "yaw_deg": 180.0,
+        # Entradas hacia el interior: mantienen los goals dentro de
+        # keepout sin cortar la corona de objetos de los ocho slots historicos.
+        "approach_dx": 1.0,
+        "approach_dy": 0.0,
+    },
+    {
+        "slot_id": "outer_north",
+        "x_m": 0.50,
+        "y_m": 3.05,
+        "yaw_deg": 105.0,
+        "approach_dx": 0.259,
+        "approach_dy": -0.966,
+    },
+    {
+        "slot_id": "outer_south_west",
+        "x_m": -3.00,
+        "y_m": -1.45,
+        "yaw_deg": -150.0,
+        "approach_dx": 0.866,
+        "approach_dy": 0.5,
+    },
+    {
+        "slot_id": "outer_south_east",
+        "x_m": 2.25,
+        "y_m": -2.45,
+        "yaw_deg": -90.0,
+        "approach_dx": 0.0,
+        "approach_dy": 1.0,
+    },
 )
 
 DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
@@ -394,6 +440,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (1.0, 0.28, 0.02),
         "risk": "low_if_area_clear",
         "required": True,
+        "legacy_required": True,
     },
     {
         "slug": "ball_blue",
@@ -403,7 +450,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color_name": "blue",
         "color": (0.1, 0.45, 0.95),
         "risk": "low_if_area_clear",
-        "required": True,
+        "legacy_required": True,
     },
     {
         "slug": "bottle_green",
@@ -414,6 +461,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (0.05, 0.58, 0.22),
         "risk": "fragile_or_spillable",
         "required": True,
+        "legacy_required": True,
     },
     {
         "slug": "bottle_blue",
@@ -433,15 +481,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (0.08, 0.48, 0.95),
         "risk": "unknown_contents",
         "required": True,
-    },
-    {
-        "slug": "box_green",
-        "base": "box_blue",
-        "label": "Caja verde descubierta",
-        "short_label": "D-BOX\nVERD",
-        "color_name": "green",
-        "color": (0.05, 0.58, 0.22),
-        "risk": "unknown_weight",
+        "legacy_required": True,
     },
     {
         "slug": "button_red",
@@ -452,6 +492,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (0.95, 0.08, 0.06),
         "risk": "medium",
         "required": True,
+        "legacy_required": True,
     },
     {
         "slug": "cone_orange",
@@ -461,6 +502,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color_name": "orange",
         "color": (0.98, 0.36, 0.02),
         "risk": "low_marker",
+        "required": True,
     },
     {
         "slug": "backpack_blue",
@@ -470,6 +512,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color_name": "blue",
         "color": (0.12, 0.32, 0.7),
         "risk": "unknown_weight",
+        "required": True,
     },
     {
         "slug": "chair_gray",
@@ -480,6 +523,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (0.46, 0.48, 0.52),
         "risk": "static_furniture",
         "required": True,
+        "legacy_required": True,
     },
     {
         "slug": "cup_red",
@@ -490,6 +534,16 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (0.85, 0.08, 0.06),
         "risk": "fragile_or_spillable",
         "required": True,
+        "legacy_required": True,
+    },
+    {
+        "slug": "cup_yellow",
+        "base": "cup_red",
+        "label": "Taza amarilla descubierta",
+        "short_label": "D-TAZA\nAMAR",
+        "color_name": "yellow",
+        "color": (0.96, 0.76, 0.08),
+        "risk": "fragile_or_spillable",
     },
     {
         "slug": "person_blue",
@@ -500,6 +554,7 @@ DISCOVERY_OBJECT_TEMPLATES: tuple[dict[str, Any], ...] = (
         "color": (0.12, 0.35, 0.95),
         "risk": "human_nearby",
         "required": True,
+        "legacy_required": True,
     },
 )
 
@@ -532,6 +587,35 @@ def discovery_object_count_from_env() -> tuple[int, int]:
     return min_count, max_count
 
 
+def _discovery_approach_goal(
+    slot: dict[str, Any], object_class: str
+) -> dict[str, float]:
+    stand_off_m = (
+        PERSON_STAND_OFF_M if object_class == "person" else DISCOVERY_OBJECT_STAND_OFF_M
+    )
+    approach_dx = float(slot.get("approach_dx", 0.0))
+    approach_dy = float(slot.get("approach_dy", 0.0))
+    approach_norm = math.hypot(approach_dx, approach_dy)
+    if approach_norm > 1e-6:
+        goal_x = float(slot["x_m"]) + approach_dx / approach_norm * stand_off_m
+        goal_y = float(slot["y_m"]) + approach_dy / approach_norm * stand_off_m
+        yaw_deg = math.degrees(
+            math.atan2(float(slot["y_m"]) - goal_y, float(slot["x_m"]) - goal_x)
+        )
+        return {
+            "x_m": round(goal_x, 3),
+            "y_m": round(goal_y, 3),
+            "yaw_deg": round(yaw_deg, 1),
+        }
+    if object_class == "person":
+        return _social_approach_goal(
+            float(slot["x_m"]), float(slot["y_m"]), float(slot["yaw_deg"])
+        )
+    return _discovery_object_approach_goal(
+        float(slot["x_m"]), float(slot["y_m"]), float(slot["yaw_deg"])
+    )
+
+
 def build_discovery_interactables(seed: int | None = None) -> dict[str, dict[str, Any]]:
     """Build a deterministic open-lab inventory for perception-discovery tests.
 
@@ -543,24 +627,39 @@ def build_discovery_interactables(seed: int | None = None) -> dict[str, dict[str
     resolved_seed = discovery_seed_from_env() if seed is None else seed
     rng = random.Random(resolved_seed)
     min_count, max_count = discovery_object_count_from_env()
-    slots = [deepcopy(slot) for slot in DISCOVERY_SLOTS]
-    rng.shuffle(slots)
+    requested_count = rng.randint(min_count, max_count)
     required_templates = [
         deepcopy(template)
         for template in DISCOVERY_OBJECT_TEMPLATES
         if bool(template.get("required"))
     ]
-    optional_templates = [
+    legacy_templates = [
         deepcopy(template)
         for template in DISCOVERY_OBJECT_TEMPLATES
-        if not bool(template.get("required"))
+        if bool(template.get("legacy_required"))
     ]
-    effective_min = max(min_count, len(required_templates))
-    effective_max = max(effective_min, min(max_count, len(slots)))
-    target_count = rng.randint(effective_min, effective_max)
-    selected_templates = list(required_templates)
-    while len(selected_templates) < target_count:
-        selected_templates.append(deepcopy(rng.choice(optional_templates)))
+    if requested_count < len(required_templates):
+        # Compatibilidad con smokes/evidencias historicas de ocho objetos. El
+        # perfil normal usa las nueve clases; este perfil mantiene las dos
+        # pelotas cromaticas que consumen los contratos scan-first existentes.
+        selected_templates = list(legacy_templates)
+        target_count = len(selected_templates)
+        slots = [deepcopy(slot) for slot in DISCOVERY_SLOTS[:target_count]]
+    else:
+        selected_templates = list(required_templates)
+        target_count = requested_count
+        slots = [deepcopy(slot) for slot in DISCOVERY_SLOTS]
+        selected_slugs = {str(template["slug"]) for template in selected_templates}
+        optional_templates = [
+            deepcopy(template)
+            for template in DISCOVERY_OBJECT_TEMPLATES
+            if not bool(template.get("required"))
+            and str(template["slug"]) not in selected_slugs
+        ]
+        selected_templates.extend(
+            rng.sample(optional_templates, target_count - len(selected_templates))
+        )
+    rng.shuffle(slots)
     rng.shuffle(selected_templates)
 
     interactables: dict[str, dict[str, Any]] = {}
@@ -584,12 +683,8 @@ def build_discovery_interactables(seed: int | None = None) -> dict[str, dict[str
                 # La persona SI es aproximable, pero a distancia social (standoff
                 # mayor); el resto mantiene el standoff radial del catalogo. El
                 # contacto (empujar/agarrar) lo sigue bloqueando el SafetySupervisor.
-                "approach_goal": (
-                    _social_approach_goal(slot["x_m"], slot["y_m"], slot["yaw_deg"])
-                    if item.get("object_class") == "person"
-                    else _discovery_object_approach_goal(
-                        slot["x_m"], slot["y_m"], slot["yaw_deg"]
-                    )
+                "approach_goal": _discovery_approach_goal(
+                    slot, str(item.get("object_class"))
                 ),
                 "color": template["color"],
                 "color_name": template["color_name"],
@@ -977,7 +1072,7 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
         "label": "Mesa de trabajo central",
         "short_label": "OF-MESA1",
         "x_m": 0.20,
-        "y_m": -0.70,
+        "y_m": -0.95,
         "sx": 1.05,
         "sy": 0.55,
         "height_m": 0.74,
@@ -1016,6 +1111,39 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
         "height_m": 1.15,
         "kind": "divider",
         "color": (0.20, 0.48, 0.58),
+    },
+    {
+        "label": "Mesa auxiliar suroeste",
+        "short_label": "OF-MESA3",
+        "x_m": -2.55,
+        "y_m": -2.48,
+        "sx": 0.88,
+        "sy": 0.48,
+        "height_m": 0.72,
+        "kind": "desk",
+        "color": (0.34, 0.24, 0.16),
+    },
+    {
+        "label": "Armario bajo norte",
+        "short_label": "OF-ARM2",
+        "x_m": 0.05,
+        "y_m": 3.08,
+        "sx": 0.34,
+        "sy": 0.72,
+        "height_m": 0.92,
+        "kind": "cabinet",
+        "color": (0.32, 0.38, 0.43),
+    },
+    {
+        "label": "Separador lateral sureste",
+        "short_label": "OF-PNL2",
+        "x_m": 1.35,
+        "y_m": -2.58,
+        "sx": 1.05,
+        "sy": 0.10,
+        "height_m": 1.05,
+        "kind": "divider",
+        "color": (0.24, 0.50, 0.52),
     },
 ]
 
@@ -1109,6 +1237,9 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "OF-MESA2",
             "OF-ARM",
             "OF-PANEL",
+            "OF-MESA3",
+            "OF-ARM2",
+            "OF-PNL2",
         ],
         "recommended_use": (
             "demostracion visual en un entorno de oficina con Nav2, voz y "

@@ -11,6 +11,9 @@ from mock_hw.sim_catalog import (
     DISCOVERY_BASES,
     DISCOVERY_DEFAULT_MAX_OBJECTS,
     DISCOVERY_DEFAULT_MIN_OBJECTS,
+    DISCOVERY_OBJECT_TEMPLATES,
+    DISCOVERY_SLOTS,
+    DISCOVERY_SUPPORTED_CLASSES,
     INTERACTABLE_OBJECTS,
     MARKER_GOALS,
     SAFE_ZONE_FALLBACKS,
@@ -233,10 +236,7 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
         <= DISCOVERY_DEFAULT_MAX_OBJECTS
     )
     assert {item["object_class"] for item in discovery_interactables.values()} >= {
-        "ball",
-        "bottle",
-        "box",
-        "button",
+        *DISCOVERY_SUPPORTED_CLASSES,
     }
     assert discovery_obstacles == []
     assert set(office_stations) == {
@@ -253,6 +253,9 @@ def test_scenario_visual_catalog_filters_visible_entities() -> None:
         "OF-MESA2",
         "OF-ARM",
         "OF-PANEL",
+        "OF-MESA3",
+        "OF-ARM2",
+        "OF-PNL2",
     }
 
     with pytest.raises(ValueError, match="Escenario no soportado"):
@@ -266,24 +269,59 @@ def test_lab_discovery_objects_are_seeded_and_inside_geofence(monkeypatch) -> No
 
     assert first == second
     assert DISCOVERY_DEFAULT_MIN_OBJECTS <= len(first) <= DISCOVERY_DEFAULT_MAX_OBJECTS
-    assert {item["object_class"] for item in first.values()} >= {
-        "ball",
-        "bottle",
-        "box",
-        "button",
-        "chair",
-        "cup",
-        "person",
-    }
+    assert len(first) == len(DISCOVERY_SLOTS) == 12
+    assert {item["object_class"] for item in first.values()} == set(
+        DISCOVERY_SUPPORTED_CLASSES
+    )
+
+    colors_by_class: dict[str, set[str]] = {}
+    for item in first.values():
+        colors_by_class.setdefault(str(item["object_class"]), set()).add(
+            str(item["color_name"])
+        )
+    assert len(colors_by_class["ball"]) == 2
+    assert len(colors_by_class["bottle"]) == 2
+    assert len(colors_by_class["cup"]) == 2
 
     for key, item in first.items():
         assert item["discovery"]["requires_perception"] is True, key
         assert point_inside_geofence(float(item["x_m"]), float(item["y_m"])), key
+        assert math.hypot(float(item["x_m"]), float(item["y_m"])) <= 3.4, key
         # Las personas se aproximan solo con distancia social. Todo objetivo con
         # goal, incluido ese standoff, debe caer dentro del geofence.
         goal = item.get("approach_goal")
         if goal:
             assert point_inside_geofence(float(goal["x_m"]), float(goal["y_m"])), key
+
+
+def test_discovery_template_registry_has_one_canonical_class_and_color_variants() -> (
+    None
+):
+    canonical = [
+        template
+        for template in DISCOVERY_OBJECT_TEMPLATES
+        if template.get("required") is True
+    ]
+    variants = [
+        template
+        for template in DISCOVERY_OBJECT_TEMPLATES
+        if template.get("required") is not True
+    ]
+
+    canonical_classes = {
+        (
+            INTERACTABLE_OBJECTS.get(str(template["base"]))
+            or DISCOVERY_BASES[str(template["base"])]
+        )["object_class"]
+        for template in canonical
+    }
+    assert len(canonical) == len(DISCOVERY_SUPPORTED_CLASSES) == 9
+    assert canonical_classes == set(DISCOVERY_SUPPORTED_CLASSES)
+    assert {str(template["slug"]) for template in variants} == {
+        "ball_blue",
+        "bottle_blue",
+        "cup_yellow",
+    }
 
 
 def test_discovery_factory_renders_extended_object_classes() -> None:
@@ -415,6 +453,13 @@ def test_office_scenario_renders_recognizable_furniture_without_external_assets(
     assert {"cabinet_body", "cabinet_handle_1", "cabinet_handle_3"} <= visual_names
     assert {"divider_panel", "divider_cap"} <= visual_names
     assert not root.findall(".//mesh")
+
+    _definition, _stations, _interactables, furniture = scenario_visual_catalog(
+        "lab_office"
+    )
+    assert sum(item.get("kind") == "desk" for item in furniture) == 3
+    assert sum(item.get("kind") == "cabinet" for item in furniture) == 2
+    assert sum(item.get("kind") == "divider" for item in furniture) == 2
 
 
 def test_discovery_classes_are_isolated_from_legacy_scenarios() -> None:
