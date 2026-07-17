@@ -103,12 +103,21 @@ Opciones:
 | `lab_obstacles` | Nav2, pasillos, geofence, costmaps y recovery |
 | `lab_interaction` | botella, pelota, caja, boton y camaras mock |
 | `lab_discovery` | flujo principal de producto: laboratorio abierto, inventario inicial y acciones sobre objetos descubiertos |
+| `lab_office` | oficina navegable con mobiliario, estaciones y objetos HRI del catalogo estable |
 | `lab_stress` | objetivo imposible y pruebas severas |
 
 Cada arranque genera su SDF y mapa Nav2 en
 `var/generated_scenarios/<scenario>/`. Gazebo, RViz y Nav2 reciben el mismo
 escenario seleccionado; los assets versionados de `config/` quedan como
 referencia estable.
+
+El selector operativo debe tratarse como dinamico: el Centro de Control
+reconstruye sus opciones con todos los escenarios que devuelve el estado
+`commands.scenarios`, por lo que la lista visible no debe copiarse a mano en
+esta guia. En el registro actual estan `lab_basic`, `lab_semantic`,
+`lab_obstacles`, `lab_interaction`, `lab_discovery`, `lab_office` y
+`lab_stress`. `lab_office` es la oficina interactiva con mobiliario y el
+catalogo completo de objetos HRI estable.
 
 Para auditar el inventario de `lab_discovery` sin abrir Gazebo:
 
@@ -142,6 +151,14 @@ Esto arranca de forma controlada:
 6. Voice Gateway en Docker host-network.
 7. Navegador en `http://127.0.0.1:8000/demo`.
 
+`Levantar todo` del Centro de Control solicita este mismo arranque mediante
+`POST /api/control/start-simulation` con el escenario seleccionado. El boton
+no equivale a readiness: solo se anuncia disponibilidad cuando el estado del
+runtime es `ready`, la operacion esta `running`, el modo es `SIMULATION`, el
+gateway responde, el ASR esta disponible y el interprete semantico esta listo
+y es utilizable offline. Antes de esos gates la UI muestra el estado de
+arranque y no debe presentar la demo como disponible.
+
 El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de declarar `[PASS] Demo lista`, verifica que:
 
 - TurtleBot3 existe dentro de Gazebo;
@@ -152,6 +169,13 @@ El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de de
 - el gateway HTTP responde.
 
 Dentro de `/demo`, el bloque `Herramientas operativas y laboratorio` ya no es texto fijo: consume `/api/operator-launchers` y muestra los comandos versionados para abrir RViz, Gazebo, smokes, mapas, logs, parada logica/directa y perfil Go2 seguro. El navegador no ejecuta comandos locales; los copia o precarga frases de voz para mantener una frontera clara entre interfaz web, escritorio Ubuntu y robot real.
+
+El panel de actividad HRI muestra los eventos recientes del runtime con su fase
+real (`accepted`, `navigating`, `interacting`, `completed`, `failed`,
+`blocked`, `canceled` o `emergency_stopped`). El mensaje publico de resultado
+solo se consolida cuando `/tfg/hri/action_state` llega a una fase terminal;
+una respuesta de aceptacion o de despacho significa que la accion sigue en
+curso.
 
 El bloque `Acciones disponibles y bloqueadas ahora` consume `/api/action-availability`. El selector `SIMULATION/LAB_SAFE/LAB_MICRO/HARDWARE` actua ahi como filtro visual: permite ver que una accion existe en simulacion, pero queda bloqueada o gated en laboratorio real sin cambiar variables de entorno ni habilitar hardware.
 
@@ -166,7 +190,7 @@ Esto evita tener que abrir el JSON durante la demostracion: si seleccionas `LAB_
 
 El dominio `42` aisla la demostracion del descubrimiento de laboratorio. Para que RViz, los smokes y otras herramientas abiertas despues del arranque puedan descubrir el grafo, la ruta oficial usa CycloneDDS sobre la interfaz de red activa (`ROS_LOCALHOST_ONLY=0`). Si UFW esta habilitado, `configure_ros_sim_network.sh --auto` permite multicast DDS solo en esa interfaz; es necesario para que participantes abiertos tarde vean Gazebo/Nav2. La conexion posterior al Go2 se hace con el entorno de laboratorio; no se reutiliza este dominio como configuracion del robot real.
 
-La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; el perimetro del geofence, los objetos, los obstaculos propios de cada escenario y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. En `lab_semantic` los corredores centrales quedan abiertos para que la demo de voz, objetos y rutas guiadas no dependa de sortear paredes inertes. Los pasillos y obstaculos severos se prueban en `lab_obstacles` y `lab_stress`. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
+La carga de Gazebo se hace con modelos locales. El mundo base solo aporta suelo y luz; el perimetro del geofence, los objetos, los obstaculos propios de cada escenario y las estaciones se generan desde el mismo catalogo que produce el mapa Nav2. No se importan activos externos sin licencia compatible y procedencia verificable. En `lab_semantic` los corredores centrales quedan abiertos para que la demo de voz, objetos y rutas guiadas no dependa de sortear paredes inertes. Los pasillos y obstaculos severos se prueban en `lab_obstacles` y `lab_stress`. Esto evita que Gazebo muestre una geometria y RViz/Nav2 planifiquen sobre otra.
 La pose inicial se publica durante la activacion de AMCL, antes de esperar comandos Nav2, para que el arbol `map -> odom -> base_link` quede disponible desde el arranque.
 Gazebo GUI y RViz se abren al final del bringup, despues de validar `/odom`, Nav2 y los topics HRI. Esta secuencia evita que equipos que renderizan por CPU retrasen el spawn y produzcan un falso fallo de arranque.
 Si `glxinfo` detecta `llvmpipe`, el launcher selecciona automaticamente `config/rviz/voice_nav2_sim_demo_software.rviz`: conserva robot, TF, laser, plan, trayectoria, estaciones, brazo y camaras, pero no carga los mapas raster que disparan el error GLSL del renderer software. En una maquina acelerada mantiene el perfil completo con mapas/costmap.
@@ -273,7 +297,7 @@ Esto limpia accesos antiguos de la pila anterior y crea en el escritorio Ubuntu 
 - `V2 15 Abrir mapas generados`: abre `config/maps` con `.yaml`, `.pgm` y metadata.
 - `V2 16 Abrir mundo Gazebo`: abre `config/gazebo` con el SDF del escenario.
 - `V2 17 Lanzar demo tecnica sin micro`: usa backend `mock` para texto y smokes deterministas; no transcribe audio capturado.
-- `V2 22 Elegir escenario simulacion`: abre un menu para lanzar `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction`, `lab_discovery` o `lab_stress`.
+- `V2 22 Elegir escenario simulacion`: abre el selector de escenarios registrados; actualmente incluye `lab_basic`, `lab_semantic`, `lab_obstacles`, `lab_interaction`, `lab_discovery`, `lab_office` y `lab_stress`.
 
 Los accesos se colocan directamente en el escritorio porque GNOME Files puede abrir como texto un `.desktop` que se encuentre dentro de una subcarpeta incluso estando marcado como confiable.
 
@@ -406,8 +430,9 @@ Acciones ya contempladas:
   percepcion fisicas.
 - `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
 - `inspect_marker`: inspeccion asociada a marcador y estado visual D1 mock; futuro brazo/MoveIt.
-- `push_object`, `press_button`, `grasp_object`: interacciones mock con transicion
-  visible del objeto, boton o efector y `action_state` terminal.
+- `push_object`, `press_button`, `grasp_object`: interacciones mock con una
+  aproximacion Nav2/standoff observable antes de la fase de contacto o gesto,
+  transicion visible del objeto, boton o efector y `action_state` terminal.
 - `pick_marker_object`: ciclo de aproximacion y agarre basico mock sobre marcador;
   demuestra cinematica, no fuerza ni contacto fisico.
 - `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close`: acciones basicas de brazo.

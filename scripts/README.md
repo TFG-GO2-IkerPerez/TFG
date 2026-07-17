@@ -446,10 +446,21 @@ versionados:
 ./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_interaction
 ```
 
-Valores soportados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
-`lab_interaction`, `lab_discovery` y `lab_stress`. El default de producto del
+Valores actualmente registrados: `lab_basic`, `lab_semantic`, `lab_obstacles`,
+`lab_interaction`, `lab_discovery`, `lab_office` y `lab_stress`. El selector del
+Centro de Control se genera desde ese registro y debe mostrar todos los ids,
+no una lista mantenida aparte. El default de producto del
 Centro de Control es `lab_discovery`; `lab_semantic` queda como escenario tecnico
 estable para rutas cerradas, regresion Nav2 y comparativas.
+
+En el Centro de Control, `Levantar todo` envia el escenario seleccionado a
+`POST /api/control/start-simulation`. La UI solo anuncia disponibilidad despues
+de readiness real: runtime `ready` y `running`, modo `SIMULATION`, gateway
+saludable, ASR disponible e interprete semantico listo y utilizable offline.
+Una ventana abierta o procesos arrancados no bastan.
+
+`lab_office` es la oficina interactiva con mobiliario (`OF-MESA1`, `OF-MESA2`,
+`OF-ARM`, `OF-PANEL`), estaciones y objetos HRI del catalogo estable.
 
 `lab_discovery` representa el uso final de laboratorio abierto: sin paredes
 centrales, con objetos cercanos colocados por semilla y cantidad configurable
@@ -467,6 +478,11 @@ TFG_DISCOVERY_SEED=77 TFG_DISCOVERY_MIN_OBJECTS=8 TFG_DISCOVERY_MAX_OBJECTS=8 \
 `audit_perception_inventory_contract.sh` tambien acepta `--inventory-json` para
 validar un inventario guardado de YOLO/robot real. En `--mode hardware` exige
 observaciones validadas y localizadas antes de abrir el gate scan-first.
+
+Los escenarios visuales usan SDF, mapas y objetos generados localmente. No se
+importan meshes, texturas ni otros activos externos sin licencia compatible y
+procedencia documentada; el manifiesto de objetos conserva la fuente local del
+generador.
 
 
 

@@ -195,6 +195,7 @@ el editor grafico de Gazebo:
 | `lab_obstacles` | pasillos, columnas, esquina ciega y costmaps |
 | `lab_interaction` | botella, pelota, caja, boton y ArUco mock |
 | `lab_discovery` | laboratorio de interior abierto con perimetro fisico para AMCL; al menos 7 objetos cercanos generados por semilla e inventario inicial controlado |
+| `lab_office` | oficina navegable con mobiliario, estaciones y todos los objetos HRI del catalogo estable |
 | `lab_stress` | escenario completo para recovery, geofence y saturacion |
 
 Ejemplo:
@@ -339,3 +340,14 @@ El escenario `lab_discovery` representa el uso final previsto: zona abierta sin 
 El smoke `scripts/smoke_lab_discovery_hri.sh` valida el ciclo completo: inventario inicial controlado, aclaracion ordinal, navegacion Nav2 a un objeto concreto y recuperacion de cobertura solo cuando la evidencia espacial se invalida. El inventario simulado no acredita coordenadas Z, contacto ni calibracion fisica.
 
 Para revisar el escenario sin lanzar Gazebo se usa `scripts/render_lab_discovery_map_preview.sh`. El script genera un SVG y un resumen JSON con objetos, slots, distancias a la pose inicial, goals de aproximacion y validaciones de clearance/standoff en `var/control_center/evidence/lab_discovery_map/`.
+
+`lab_office` es un escenario de demostracion visual para Nav2, voz y acciones
+sobre objetos. Incluye las estaciones del catalogo estable y mobiliario
+generado localmente (`OF-MESA1`, `OF-MESA2`, `OF-ARM` y `OF-PANEL`). No es un
+entorno fisico ni acredita que un objeto real pueda tocarse o manipularse.
+
+Los escenarios y sus etiquetas se obtienen del registro versionado del
+generador (`python3 tools/sim_world_generator.py --list-scenarios`). No se
+importan meshes, texturas ni otros activos externos si no existe una licencia
+compatible y una procedencia documentada; la demo usa geometria/SDF local
+generada por el proyecto.

@@ -66,13 +66,16 @@ banner de desconexion y bloquea las acciones hasta reconectar.
 
 Uso normal sin robot real.
 
-Permite elegir escenario:
+Permite elegir escenario desde un selector dinamico. La UI reconstruye las
+opciones con todos los escenarios registrados en `state.commands.scenarios`;
+no depende de una lista HTML fija. Actualmente el registro contiene:
 
 - `lab_basic`
 - `lab_semantic`
 - `lab_obstacles`
 - `lab_interaction`
 - `lab_discovery`
+- `lab_office`
 - `lab_stress`
 
 `lab_discovery` es el escenario recomendado para uso diario, voz natural y
@@ -86,6 +89,8 @@ fragilidad y entidad humana: dos pelotas, botella, caja, boton, taza y persona.
 regresion Nav2 con mapa conocido. `lab_obstacles` y `lab_stress` son los
 escenarios correctos para demostrar costmaps, recovery, objetivo inalcanzable
 y geofence bajo condiciones mas duras.
+`lab_office` es la oficina interactiva: mobiliario, estaciones y objetos HRI
+del catalogo estable, generados localmente para una demostracion navegable.
 
 En `lab_discovery` el Centro consume el gate de cobertura real del gateway. El
 escenario publica un inventario inicial inmediato; el Centro muestra inventario,
@@ -112,9 +117,17 @@ deshabilitado hasta recibir inventario localizado y health de percepcion
 `READY`. La aceptacion no sustituye a `SafetySupervisor`, geofence, costmaps ni
 confirmaciones.
 
-Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
+Al pulsar `Levantar todo`, el Centro llama al flujo estable de Gazebo, TurtleBot3,
 Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
 ordenes sugeridas y acceso a la consola HRI completa.
+
+El boton inicia el escenario seleccionado mediante el endpoint
+`/api/control/start-simulation`; no declara readiness por si solo. La bienvenida
+natural solo se emite una vez que el estado observado confirma runtime `ready`,
+operacion `running`, modo `SIMULATION`, gateway saludable, ASR disponible e
+interprete semantico listo y utilizable offline. Si falta cualquiera de esas
+condiciones, el Centro mantiene el estado de arranque o bloqueo sin anunciar
+que el laboratorio esta disponible.
 
 El bloque `Siguiente mejor accion` actua como guia operativa contextual. No es
 un plan estatico: consulta modo, estado del gateway, fase real de
@@ -155,8 +168,9 @@ normales entran por previsualizacion/confirmacion, y las ordenes prioritarias
 usan el mismo camino reservado para seguridad (`estado`, `para`, `interrumpir`).
 
 En simulacion, el Centro debe hacer visibles las interacciones `push_object`,
-`press_button` y `grasp_object` mediante el cambio observable del objeto,
-boton o efector, junto con su `action_state`. `take_snapshot` conserva el frame
+`press_button` y `grasp_object` mediante una aproximacion Nav2 a un punto de
+standoff antes del gesto mock, el cambio observable del objeto, boton o efector
+y su `action_state`. `take_snapshot` conserva el frame
 de la camara orbital externa. Estas son evidencias de cinematica y estado
 simulados, no de fuerza, contacto, friccion o manipulacion fisica. En hardware
 las tres interacciones y el D1 permanecen bloqueados; el D1 es solo simulado y
@@ -219,6 +233,7 @@ La consola integrada permite:
   normal o una orden normal que debe esperar porque ROS esta ocupado;
 - ver intencion, seguridad y candidato ROS;
 - ver accion actual, fase real, destino y siguientes opciones;
+- ver la actividad HRI reciente con fases y mensajes del runtime;
 - una cola de ordenes server-side (`/api/hri/queue`): mientras hay una accion
   larga en curso, una orden normal nueva se rechaza con `409 runtime_busy` para
   no pisar la navegacion, mientras que `estado`, `para` y `emergencia` pasan
@@ -245,7 +260,8 @@ La consola integrada permite:
 Cuando el runtime termina de arrancar, el Centro pronuncia una unica
 bienvenida contextual mediante Piper, por ejemplo: `Sistema preparado. Que te
 apetece hacer hoy?`. La previsualizacion de una orden no habla. La voz se usa
-al aceptar la ejecucion, al recibir un resultado ROS terminal, al llegar a una
+al aceptar la ejecucion, solo al recibir un resultado ROS terminal desde
+`action_state.phase=completed` (o el terminal correspondiente), al llegar a una
 parada interactiva o al explicar un bloqueo.
 
 En `lab_semantic` aparecen dos recorridos guiados principales:
