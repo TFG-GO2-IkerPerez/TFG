@@ -533,23 +533,24 @@ def test_perception_inventory_smoke_validates_endpoint_and_motion_gate() -> None
     assert "canonical inventory+health: lidar ready, visual-only blocked" in content
 
 
-def test_action_catalog_seeds_public_perception_contract_before_object_action() -> None:
+def test_action_catalog_uses_authoritative_orbital_inventory_for_object_action() -> (
+    None
+):
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
 
-    fixture = content.index("publish_catalog_perception_fixture()")
-    fixture_call = content.index("publish_catalog_perception_fixture\n")
+    fixture = content.index("require_catalog_perception_object()")
+    fixture_call = content.index("require_catalog_perception_object\n")
     visual_action = content.index(
-        'submit_expected "find_visual_target" "robot, busca el punto amarillo"'
+        'submit_expected "find_visual_target" "robot, busca la pelota naranja"'
     )
 
     assert fixture < fixture_call < visual_action
-    assert '"/tfg/perception/detections"' in content
-    assert '"semantic_discovery_ground_truth"' in content
-    assert '"requires_real_perception_replacement": True' in content
-    assert '"motion_target_ready": True' in content
-    assert '"affordances": ["approach"]' in content
-    assert '"--wait-matching-subscriptions",\n        "2"' in content
-    assert '"--times",\n        "3"' in content
+    assert 'item.get("object_class") == "ball"' in content
+    assert 'item.get("color") == "orange"' in content
+    assert 'target.get("motion_target_ready") is True' in content
+    assert 'target.get("validated") is True' in content
+    assert '"simulated_orbital_camera_ground_truth"' in content
+    assert '"ros2",\n        "topic",\n        "pub"' not in content
 
 
 def test_action_catalog_validates_orbital_refresh_without_base_rotation() -> None:

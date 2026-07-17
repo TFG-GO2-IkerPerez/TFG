@@ -146,78 +146,16 @@ print(f"[PASS] Contrato {payload.get('version')} contiene {len(expected)} accion
 PY
 }
 
-publish_catalog_perception_fixture() {
-  # The catalog smoke exercises object-target actions in the lab_semantic map.
-  # Seed the public ROS inventory contract explicitly; production perception is
-  # still responsible for publishing this topic, and the gateway must keep its
-  # fail-closed behavior when the topic is absent.
+require_catalog_perception_object() {
+  # The running simulation adapter is the single authoritative publisher for
+  # this smoke. Do not race it with a second transient publisher: wait until the
+  # gateway exposes the motion-ready object produced by the orbital camera.
   VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
 import json
 import os
-import subprocess
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
-
-updated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-payload = {
-    "scenario": "lab_semantic",
-    "mode": "semantic_discovery_ground_truth",
-    "source": "semantic_discovery_ground_truth",
-    "available": True,
-    "requires_real_perception_replacement": True,
-    "updated_at": updated_at,
-    "detections": [
-        {
-            "object_id": "yellow_target",
-            "label": "Punto amarillo",
-            "object_class": "target",
-            "color": "yellow",
-            "confidence": 0.99,
-            "validated": True,
-            "motion_target_ready": True,
-            "x_m": 1.55,
-            "y_m": 0.95,
-            "distance_m": 1.82,
-            "bearing_deg": 31.5,
-            "approach_goal": {"x_m": 1.55, "y_m": 0.95, "yaw_deg": 90.0},
-            "affordances": ["approach"],
-        }
-    ],
-}
-message = f"data: {json.dumps(json.dumps(payload, ensure_ascii=False))}"
-publish = subprocess.run(
-    [
-        "ros2",
-        "topic",
-        "pub",
-        "--rate",
-        "2",
-        "--times",
-        "3",
-        "--wait-matching-subscriptions",
-        "2",
-        "--keep-alive",
-        "1.0",
-        "--qos-reliability",
-        "reliable",
-        "--qos-durability",
-        "transient_local",
-        "/tfg/perception/detections",
-        "std_msgs/msg/String",
-        message,
-    ],
-    check=False,
-    capture_output=True,
-    text=True,
-    timeout=20,
-)
-if publish.returncode != 0:
-    raise SystemExit(
-        "[FAIL] No se pudo publicar el fixture perceptivo: "
-        f"{publish.stderr.strip() or publish.stdout.strip()}"
-    )
 
 endpoint = (
     f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
@@ -235,7 +173,8 @@ while time.monotonic() < deadline:
                 item
                 for item in detections
                 if isinstance(item, dict)
-                and item.get("object_id") == "yellow_target"
+                and item.get("object_class") == "ball"
+                and item.get("color") == "orange"
             ),
             None,
         )
@@ -243,15 +182,20 @@ while time.monotonic() < deadline:
             target is not None
             and target.get("motion_target_ready") is True
             and target.get("validated") is True
+            and inventory.get("source")
+            == "simulated_orbital_camera_ground_truth"
         ):
-            print("[PASS] Fixture perceptivo local preparado para acciones de objeto.")
+            print(
+                "[PASS] Inventario orbital autoritativo preparado para acciones "
+                "de objeto."
+            )
             break
     except (OSError, ValueError, urllib.error.URLError):
         pass
     time.sleep(1)
 else:
     raise SystemExit(
-        "[FAIL] El gateway no recibio un objetivo perceptivo validado desde ROS."
+        "[FAIL] El gateway no recibio la pelota naranja autoritativa desde ROS."
     )
 PY
 }
@@ -287,10 +231,10 @@ submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
 submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
 wait_odom_near -2.0 -0.5
-publish_catalog_perception_fixture
-submit_expected "find_visual_target" "robot, busca el punto amarillo"
+require_catalog_perception_object
+submit_expected "find_visual_target" "robot, busca la pelota naranja"
 wait_status_contains "visual_target_found_mock" 60
-echo "[PASS] Punto amarillo validado como objetivo de percepcion mock."
+echo "[PASS] Pelota naranja validada como objetivo de percepcion orbital."
 submit_expected "approach_marker" "robot, acercate al marcador aruco 23"
 submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23"
 submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23"
