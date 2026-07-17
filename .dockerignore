@@ -1,5 +1,6 @@
 .git
 .venv
+.venv-*
 .env
 .env.*
 .agents
@@ -8,11 +9,13 @@
 .gemini
 .mcp
 .codegraph
+.deps
 .understand-anything
 .history
 .playwright-mcp
 .skills
 PRIVADO
+privado/
 compose/.env
 *.secret
 *.secrets

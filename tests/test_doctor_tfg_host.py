@@ -74,6 +74,7 @@ def test_collect_doctor_report_treats_native_host_as_pass_and_skips_gateway(
     monkeypatch,
 ) -> None:
     repo_root = _prepare_repo(tmp_path)
+    monkeypatch.delenv("CYCLONEDDS_URI", raising=False)
 
     monkeypatch.setattr(doctor_tfg_host, "repo_root", lambda: repo_root)
     monkeypatch.setattr(doctor_tfg_host, "command_exists", lambda name: True)
@@ -101,6 +102,7 @@ def test_collect_doctor_report_can_require_gateway_and_cyclonedds_uri(
     monkeypatch,
 ) -> None:
     repo_root = _prepare_repo(tmp_path)
+    monkeypatch.delenv("CYCLONEDDS_URI", raising=False)
 
     monkeypatch.setattr(doctor_tfg_host, "repo_root", lambda: repo_root)
     monkeypatch.setattr(doctor_tfg_host, "command_exists", lambda name: True)

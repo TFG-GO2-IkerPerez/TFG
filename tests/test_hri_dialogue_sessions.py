@@ -77,3 +77,37 @@ def test_safety_locked_sessions_never_expire_or_get_evicted() -> None:
     assert health["expired_sessions_total"] == 0
     with pytest.raises(RuntimeError, match="lock de seguridad"):
         manager.process_turn("hola robot", session_id="third")
+
+
+def test_runtime_emergency_closes_task_and_locks_dialogue_session() -> None:
+    manager = DialogueManager(load_graph())
+    session_id = "runtime-emergency"
+    manager.process_turn("robot, explora el laboratorio", session_id=session_id)
+
+    snapshot = manager.sync_runtime_state(
+        session_id,
+        {
+            "available": True,
+            "phase": "emergency_stopped",
+            "action": "explore_environment",
+            "action_id": "action-42",
+            "command_id": "command-42",
+            "message": "Parada de emergencia confirmada.",
+        },
+    )
+
+    assert snapshot["graph_node"] == "emergency_stopped"
+    assert snapshot["formal_state"] == "emergency_stopped"
+    assert snapshot["safety_lock"] == "runtime_emergency_stopped"
+    assert snapshot["last_outcome"] == "emergency_stopped"
+    assert snapshot["last_candidate_command_text"] is None
+    assert snapshot["active_task"] is None
+    closed = snapshot["recent_tasks"][-1]
+    assert closed["status"] == "emergency_stopped"
+    assert closed["runtime_action_id"] == "action-42"
+    assert closed["runtime_command_id"] == "command-42"
+
+    blocked = manager.process_turn("robot, avanza medio metro", session_id=session_id)
+    assert blocked.blocked is True
+    assert blocked.safety_lock == "runtime_emergency_stopped"
+    assert blocked.command is None

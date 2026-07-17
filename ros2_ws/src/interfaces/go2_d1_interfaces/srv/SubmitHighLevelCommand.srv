@@ -1,6 +1,8 @@
 string text
 string source
 string command_id
+string parameter_overrides_json
+string operator_authorization_json
 bool auto_confirm
 int32 confirmation_count
 ---

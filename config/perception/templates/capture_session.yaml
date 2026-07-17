@@ -1,0 +1,44 @@
+schema: tfg.yolo26.capture-session.v1
+session_id: yolo26-lab-YYYYMMDD-run01
+
+# kind: directory para imagenes locales; ros para sensor_msgs/msg/Image.
+source:
+  kind: ros
+  # Camara primaria externa fija; default ROS de Intel RealSense D455.
+  # La camara frontal Go2 solo se captura en una sesion diagnostica separada.
+  value: /tfg/orbital/color/image_raw
+
+camera_contract:
+  role: fixed_external_orbital_lab_primary
+  default_family: intel_realsense_d455
+  calibration_artifact_private: true
+  calibration_must_be_valid_fresh_and_sha256_verified: true
+  go2_front_camera: optional_diagnostics_only
+  go2_lidar: local_obstacle_safety_authority_no_external_bbox_association
+
+capture:
+  fps: 2.0
+  duration_seconds: 60.0
+
+target_classes:
+  - bottle
+  - cup
+  - backpack
+  - chair
+  - ball
+  - box
+  - button
+  - cone
+
+conditions:
+  location: laboratorio_robotica
+  illumination: normal
+  distance_bands_m: [0.5, 1.0, 2.0, 3.0]
+  viewpoints: [front, left, right, rear, elevated, low]
+  background_variation: true
+  notes: ""
+
+governance:
+  source_is_read_only: true
+  images_are_not_versioned: true
+  person_requires_separate_consent: true

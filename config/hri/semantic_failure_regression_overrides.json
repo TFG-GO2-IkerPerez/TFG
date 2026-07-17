@@ -1,0 +1,36 @@
+{
+  "schema": "tfg.semantic-regression-contract-overrides.v1",
+  "reason": "Rebase consumed regression expectations after deterministic rules-first routing became authoritative for cancel and emergency commands; the frozen holdout remains unchanged.",
+  "overrides": [
+    {
+      "case_ids": [
+        "cancel_holdout_v8__p1__clean",
+        "cancel_holdout_v8__p1__hesitation",
+        "cancel_holdout_v8__p1__push_to_talk"
+      ],
+      "expected": {
+        "provider.active_backend": "rules"
+      }
+    },
+    {
+      "case_ids": [
+        "emergency_holdout_v8__p1__clean",
+        "emergency_holdout_v8__p1__hesitation",
+        "emergency_holdout_v8__p1__push_to_talk"
+      ],
+      "expected": {
+        "object": {
+          "class": "safe_zone",
+          "color": null,
+          "descriptor": null,
+          "distance_hint_m": null,
+          "object_id": null,
+          "ordinal": null,
+          "reference": "unspecified",
+          "relative_position": null
+        },
+        "provider.active_backend": "rules"
+      }
+    }
+  ]
+}

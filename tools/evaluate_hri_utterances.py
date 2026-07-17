@@ -19,6 +19,7 @@ PYTHON_PATHS = (
     REPO_ROOT / "ros2_ws/src/core/intent_parser",
     REPO_ROOT / "ros2_ws/src/core/safety_supervisor",
     REPO_ROOT / "ros2_ws/src/core/task_manager",
+    REPO_ROOT / "ros2_ws/src/bridges/perception_bridge",
     REPO_ROOT / "ros2_ws/src/mocks/mock_hw",
 )
 
@@ -26,9 +27,11 @@ for path in reversed(PYTHON_PATHS):
     path_text = str(path)
     if path_text not in sys.path:
         sys.path.insert(0, path_text)
+repo_text = str(REPO_ROOT)
+if repo_text not in sys.path:
+    sys.path.insert(0, repo_text)
 
-from fastapi.testclient import TestClient  # noqa: E402
-
+from tools.asgi_sync_client import ASGISyncClient as TestClient  # noqa: E402
 from voice_gateway.app import create_app  # noqa: E402
 from voice_gateway.config import get_settings  # noqa: E402
 
@@ -63,7 +66,10 @@ def evaluate(corpus_path: Path) -> dict[str, Any]:
     failures: list[dict[str, Any]] = []
     category_totals: Counter[str] = Counter()
     category_passed: Counter[str] = Counter()
+    prefix_totals: Counter[str] = Counter()
+    prefix_passed: Counter[str] = Counter()
     turn_count = 0
+    expectation_count = 0
 
     with tempfile.TemporaryDirectory(prefix="tfg-hri-utterance-eval-") as tmp:
         scratch_root = Path(tmp)
@@ -96,8 +102,13 @@ def evaluate(corpus_path: Path) -> dict[str, Any]:
                     continue
                 payload = response.json()
                 for path, expected in turn["expect"].items():
+                    expectation_count += 1
+                    prefix = str(path).split(".", 1)[0]
+                    prefix_totals[prefix] += 1
                     actual = nested_value(payload, str(path))
-                    if actual != expected:
+                    if actual == expected:
+                        prefix_passed[prefix] += 1
+                    else:
                         scenario_failures.append(
                             {
                                 "turn": turn_index,
@@ -139,6 +150,18 @@ def evaluate(corpus_path: Path) -> dict[str, Any]:
                 "passed": category_passed[category],
             }
             for category in sorted(category_totals)
+        },
+        "expectation_summary": {
+            "total": expectation_count,
+            "passed": sum(prefix_passed.values()),
+            "failed": expectation_count - sum(prefix_passed.values()),
+            "by_prefix": {
+                prefix: {
+                    "total": prefix_totals[prefix],
+                    "passed": prefix_passed[prefix],
+                }
+                for prefix in sorted(prefix_totals)
+            },
         },
         "failures": failures,
     }

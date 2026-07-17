@@ -11,6 +11,13 @@ log_dir="$repo_root/var/control_center/smokes/$timestamp"
 mkdir -p "$log_dir"
 
 center_pid=""
+runtime_config_file="$repo_root/var/control_center/runtime_config.json"
+runtime_config_backup="$log_dir/runtime_config.before.json"
+runtime_config_had_file="no"
+if [[ -f "$runtime_config_file" ]]; then
+  cp "$runtime_config_file" "$runtime_config_backup"
+  runtime_config_had_file="yes"
+fi
 
 log() {
   printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"
@@ -25,18 +32,22 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || fail "Comando requerido no disponible: $1"
 }
 
-cleanup_residuals() {
-  pkill -TERM -f 'gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|run_voice_nav2_demo' 2>/dev/null || true
-}
-
 cleanup() {
   log "Limpieza final del smoke"
   curl -fsS -X POST "$api_base/stop" >"$log_dir/final_stop.json" 2>"$log_dir/final_stop.err" || true
+  # Ctrl-C can terminate the Control Center before the HTTP stop reaches it.
+  # The canonical stop is idempotent and owns the complete detached ROS tree.
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" \
+    >"$log_dir/fallback_stop.log" 2>&1 || true
   if [[ -n "$center_pid" ]] && kill -0 "$center_pid" >/dev/null 2>&1; then
     kill "$center_pid" >/dev/null 2>&1 || true
     wait "$center_pid" >/dev/null 2>&1 || true
   fi
-  cleanup_residuals
+  if [[ "$runtime_config_had_file" == "yes" ]]; then
+    cp "$runtime_config_backup" "$runtime_config_file" || true
+  else
+    rm -f "$runtime_config_file"
+  fi
 }
 trap cleanup EXIT
 
@@ -91,8 +102,13 @@ log "Health OK"
 
 curl -fsS "$base_url/control" >"$log_dir/control.html"
 grep -q 'Centro de Control' "$log_dir/control.html" || fail "La UI no contiene titulo esperado."
-grep -q 'Consola de voz HRI' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
-grep -q 'Progreso del runtime' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
+grep -q 'class="panel hri-console"' "$log_dir/control.html" || fail "La UI no contiene consola HRI."
+grep -q 'id="scenario-select"' "$log_dir/control.html" || fail "La UI no contiene selector de escenarios."
+grep -q 'id="start-simulation-button"' "$log_dir/control.html" || fail "La UI no contiene el arranque completo."
+grep -q 'class="panel runtime-monitor"' "$log_dir/control.html" || fail "La UI no contiene monitor de runtime."
+grep -q 'id="runtime-event-list"' "$log_dir/control.html" || fail "La UI no contiene actividad de runtime."
+grep -q 'id="release-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen del gate release."
+grep -q 'id="go2-readiness-summary"' "$log_dir/control.html" || fail "La UI no contiene resumen de readiness Go2."
 log "HTML /control OK"
 
 curl -fsS "$api_base/state" >"$log_dir/state_initial.json"
@@ -101,6 +117,12 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d["mode"] in {"IDLE", "HARDWARE_SAFE_LAB", "HARDWARE_MICRO_LAB", "HARDWARE_MAPPED_LAB", "HARDWARE_FULL_LAB", "SIMULATION"}
 assert "real_mode_policies" in d["commands"]
+assert d["release_gate"]["schema"] == "tfg.control_center.hri_offline_release.v2"
+assert "status" in d["release_gate"]
+assert "summary_path" in d["release_gate"]
+assert d["go2_readiness"]["schema"] == "tfg.control_center.go2_static_readiness.v1"
+assert "status" in d["go2_readiness"]
+assert "summary_path" in d["go2_readiness"]
 assert d["ui_locks"]["can_start_simulation"] is True
 assert d["ui_locks"]["can_stop"] is False
 PY
@@ -124,7 +146,32 @@ for key in ("action_contract", "runtime_contract", "go2_real_adapter_contract", 
 PY
 log "Contratos iniciales OK"
 
-post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"0","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
+curl -fsS "$api_base/resources" >"$log_dir/resources.json"
+python3 - "$log_dir/resources.json" <<'PY'
+import json
+import sys
+
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d.get("schema") == "tfg.control_center.resources.v1", d.get("schema")
+policy = d.get("policy") or {}
+assert policy.get("gpu_reset_allowed") is False, policy
+assert policy.get("shutdown_action") == "terminate_owned_processes_only", policy
+assert policy.get("cloud_required") is False, policy
+ram = d.get("ram") or {}
+gpu = d.get("gpu") or {}
+assert isinstance(ram.get("available"), bool), ram
+assert isinstance(gpu.get("available"), bool), gpu
+assert isinstance(gpu.get("warnings", []), list), gpu
+if gpu.get("available"):
+    devices = gpu.get("devices") or []
+    assert devices, gpu
+    first = devices[0]
+    assert "memory_total_mib" in first, first
+    assert "memory_used_mib" in first, first
+PY
+log "Recursos GPU/RAM OK"
+
+post_json "runtime-config" '{"ros_domain_id":"42","rmw_implementation":"rmw_cyclonedds_cpp","ros_localhost_only":"1","target_mode":"SIMULATION","default_scenario":"lab_basic","default_backend":"mock","go2_interface":"enp2s0"}' "$log_dir/runtime_config.json"
 python3 - "$log_dir/runtime_config.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -142,10 +189,14 @@ micro_status="$(curl -s -o "$log_dir/real_micro_rejected.json" -w '%{http_code}'
   -d '{"mode":"HARDWARE_MICRO_LAB"}' "$api_base/real-mode")"
 [[ "$micro_status" == "409" ]] || fail "Micro sin confirmacion debia rechazar 409 y devolvio $micro_status"
 
-post_json "real-mode" '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$log_dir/real_micro_armed.json"
-micro_mode="$(json_get 'd.get("mode")' <"$log_dir/real_micro_armed.json")"
-[[ "$micro_mode" == "HARDWARE_MICRO_LAB" ]] || fail "Micro armado inesperado: $micro_mode"
-log "Modos reales OK"
+micro_armed_status="$(curl -s -o "$log_dir/real_micro_armed.json" -w '%{http_code}' \
+  -X POST -H 'Content-Type: application/json' \
+  -d '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$api_base/real-mode")"
+[[ "$micro_armed_status" == "409" ]] || \
+  fail "Micro sin gates v2 debia permanecer bloqueado y devolvio $micro_armed_status"
+grep -Eiq 'release evidence|aprobacion|bloqueado' "$log_dir/real_micro_armed.json" || \
+  fail "El rechazo del micro no explica el bloqueo fail-closed."
+log "Modos reales: perfil seguro aceptado y micro bloqueado por gates OK"
 
 post_json "evidence/export" '{"tests":[],"include_diagnostics":true}' "$log_dir/evidence.json"
 python3 - "$log_dir/evidence.json" <<'PY'
@@ -178,6 +229,35 @@ for index in $(seq 1 150); do
 done
 [[ "$ready" == "yes" ]] || fail "La simulacion no llego a ready/running."
 log "Start simulation OK"
+
+curl --max-time 4 -fsS -N "$api_base/events?last_id=0" \
+  >"$log_dir/control_events.sse" 2>"$log_dir/control_events.err" || true
+python3 - "$log_dir/control_events.sse" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+events = []
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    if not line.startswith("data:"):
+        continue
+    try:
+        events.append(json.loads(line.split("data:", 1)[1].strip()))
+    except json.JSONDecodeError:
+        pass
+messages = {str(event.get("message", "")) for event in events}
+expected = {
+    "Paquetes ROS preparados.",
+    "Gazebo listo para insertar el robot.",
+    "Cadena de seguridad /cmd_vel_safe lista.",
+    "Nav2 operativo y pose inicial publicada.",
+    "Voice Gateway arrancando en red local.",
+    "Demo lista.",
+}
+missing = sorted(expected - messages)
+assert not missing, {"missing": missing, "messages": sorted(messages)}
+PY
+log "Eventos de arranque OK"
 
 curl -fsS "$api_base/contracts" >"$log_dir/contracts_runtime.json"
 python3 - "$log_dir/contracts_runtime.json" <<'PY'

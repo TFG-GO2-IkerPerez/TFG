@@ -34,7 +34,7 @@ else
 fi
 rm -f /tmp/tfg_public_forbidden.$$
 
-secret_regex='(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|OPENAI_API_KEY=[^[:space:]<>"'\'']+|GEMINI_API_KEY=[^[:space:]<>"'\'']+|ANTHROPIC_API_KEY=[^[:space:]<>"'\'']+|TAILSCALE_AUTHKEY=[^[:space:]<>"'\'']+)'
+secret_regex='((^|[^[:alnum:]_])(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})|OPENAI_API_KEY=[^[:space:]<>"'\'']+|GEMINI_API_KEY=[^[:space:]<>"'\'']+|ANTHROPIC_API_KEY=[^[:space:]<>"'\'']+|TAILSCALE_AUTHKEY=[^[:space:]<>"'\'']+)'
 
 if git grep -nI -E "$secret_regex" -- . ':(exclude).env.example' ':(exclude)scripts/audit_public_repo.sh' >/tmp/tfg_public_secrets.$$ 2>/dev/null; then
   fail "Posibles secretos reales en archivos versionados:"

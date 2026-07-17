@@ -1,0 +1,3 @@
+# Isolated QLoRA environment for the optional local semantic model.
+# Install in .venv-semantic-train, never in the ROS/runtime virtualenv.
+unsloth==2026.7.2

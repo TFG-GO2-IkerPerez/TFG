@@ -85,7 +85,7 @@ Ejemplo para el Go2 del laboratorio, con PCs del robot en `192.168.123.18` y `19
 
 ```bash
 ./scripts/preflight_go2_ethernet.sh \
-  --interface enp2s0 \
+  --interface "$TFG_GO2_INTERFACE" \
   --robot-ip 192.168.123.18 \
   --robot-ip 192.168.123.161
 ```

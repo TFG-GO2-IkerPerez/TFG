@@ -3,17 +3,20 @@ set -euo pipefail
 
 port="${VOICE_GATEWAY_PORT:-8000}"
 base_url="${VOICE_GATEWAY_URL:-http://127.0.0.1:${port}}"
-python_bin="${PYTHON:-python3}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
 
-if [[ "${TFG_TTS_SMOKE_OFFLINE:-0}" == "1" ]]; then
-  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+if [[ "${TFG_TTS_SMOKE_OFFLINE:-1}" == "1" ]]; then
+  export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
   "$python_bin" - <<'PY'
 from __future__ import annotations
 
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
+from tools.asgi_sync_client import ASGISyncClient as TestClient
 
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
@@ -48,7 +51,9 @@ if payload.get("backend") == "piper" and payload.get("spoken"):
         raise SystemExit(f"[FAIL] Piper no devolvio audio_url: {payload}")
     print(f"[PASS] Piper genero audio: {payload.get('audio_url')}")
 elif payload.get("backend") == "browser":
-    print("[WARN] TTS navegador legacy activo por configuracion explicita; no es el flujo canonico.")
+    if payload.get("spoken"):
+        raise SystemExit(f"[FAIL] SpeechSynthesis navegador no debe hablar automaticamente: {payload}")
+    print("[PASS] TTS navegador rechazado; no hay fallback automatico.")
 elif payload.get("backend") == "piper" and not payload.get("spoken"):
     print(f"[WARN] Piper configurado pero pendiente: {payload.get('reason')}")
 else:
@@ -101,7 +106,9 @@ if result.get("backend") == "piper" and result.get("spoken"):
         raise SystemExit(f"[FAIL] Audio Piper invalido: {content_type}")
     print(f"[PASS] Piper genero audio: {audio_url}")
 elif result.get("backend") == "browser":
-    print("[WARN] TTS navegador legacy activo por configuracion explicita; no es el flujo canonico.")
+    if result.get("spoken"):
+      raise SystemExit(f"[FAIL] SpeechSynthesis navegador no debe hablar automaticamente: {result}")
+    print("[PASS] TTS navegador rechazado; no hay fallback automatico.")
 elif result.get("backend") == "piper" and not result.get("spoken"):
     print(f"[WARN] Piper configurado pero pendiente: {result.get('reason')}")
 else:

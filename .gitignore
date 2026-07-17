@@ -1,4 +1,5 @@
 .venv/
+.venv-semantic-train/
 .deps/
 .skills/
 .agents/
@@ -19,6 +20,9 @@ graphify-out/
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+/build/
+/install/
+/log/
 .history/
 node_modules/
 dist/
@@ -89,16 +93,43 @@ var/hri_user_study/*
 !var/hri_user_study/.gitkeep
 var/control_center/*
 !var/control_center/.gitkeep
+var/asr/*
+var/perception/*
+var/models/*
+var/semantic/*
 var/reports/*
 !var/reports/.gitkeep
+var/migration/*
+var/maintenance/*
+var/agent_context/*
+!var/migration/.gitkeep
 var/cache/*
 !var/cache/.gitkeep
 var/tmp/*
 !var/tmp/.gitkeep
 var/tmp-debug-feedback/
+var/sync/*
+!var/sync/.gitkeep
+var/validation/*
+!var/validation/.gitkeep
 var/final_sim_evidence/
+var/final_delivery_pack/
+var/sim_snapshots/
+var/simulation_release/
+var/pre_lab_release/
+var/ui_audit*/
+var/evidence/
 var/wheels/*
 !var/wheels/.gitkeep
+
+# Ubicaciones genericas de artefactos pesados o privados. Los contratos y
+# ejemplos versionables viven bajo config/, docs/ y tests/.
+/data/
+/datasets/
+/models/
+/rosbags/
+/evidence/
+/private/
 
 # Material operativo local entre Codex y usuario; no forma parte del paquete publico.
 CLAUDE.md
@@ -111,3 +142,5 @@ compose/.env
 *.secret
 *.secrets
 !.gitkeep
+# Private laboratory captures may contain device identifiers and network data.
+var/go2_lab_capture/

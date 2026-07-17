@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfg.local/schemas/go2_physical_completion_calibration.schema.json",
+  "title": "Signed Go2 physical-completion odometry calibration",
+  "description": "Private, expiring evidence and runtime thresholds for authenticated relative-motion completion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "template",
+    "approved",
+    "calibration_id",
+    "approved_by",
+    "profile",
+    "robot_identity",
+    "evidence_sha256",
+    "approved_at",
+    "expires_at",
+    "odometry",
+    "stationary",
+    "tolerances",
+    "physical_completion",
+    "settle_timeout_s",
+    "collection",
+    "signature"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tfg.go2.physical-completion-odometry-calibration.v1"
+    },
+    "template": {
+      "const": false
+    },
+    "approved": {
+      "const": true
+    },
+    "calibration_id": {
+      "$ref": "#/$defs/token"
+    },
+    "approved_by": {
+      "$ref": "#/$defs/token"
+    },
+    "profile": {
+      "enum": ["micro_lab", "mapped_lab", "full_lab"]
+    },
+    "robot_identity": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "evidence_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "approved_at": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "expires_at": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "odometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic",
+        "frame_id",
+        "child_frame_id",
+        "sample_count",
+        "sample_max_age_s",
+        "translation_error_m",
+        "yaw_error_rad",
+        "timestamp_alignment_verified"
+      ],
+      "properties": {
+        "topic": {
+          "const": "/utlidar/robot_odom"
+        },
+        "frame_id": {
+          "$ref": "#/$defs/token"
+        },
+        "child_frame_id": {
+          "$ref": "#/$defs/token"
+        },
+        "sample_count": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000000
+        },
+        "sample_max_age_s": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 2.0
+        },
+        "translation_error_m": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.1
+        },
+        "yaw_error_rad": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.08726646259971647
+        },
+        "timestamp_alignment_verified": {
+          "const": true
+        }
+      }
+    },
+    "stationary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sample_count",
+        "min_span_s",
+        "linear_speed_max_m_s",
+        "angular_speed_max_rad_s",
+        "position_drift_max_m",
+        "yaw_drift_max_rad"
+      ],
+      "properties": {
+        "sample_count": {"type": "integer", "minimum": 3, "maximum": 20},
+        "min_span_s": {"type": "number", "minimum": 0.2, "maximum": 5.0},
+        "linear_speed_max_m_s": {"type": "number", "minimum": 0.001, "maximum": 0.1},
+        "angular_speed_max_rad_s": {"type": "number", "minimum": 0.001, "maximum": 0.2},
+        "position_drift_max_m": {"type": "number", "minimum": 0.001, "maximum": 0.1},
+        "yaw_drift_max_rad": {"type": "number", "minimum": 0.001, "maximum": 0.2}
+      }
+    },
+    "tolerances": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position_m", "yaw_rad", "scan_yaw_rad", "scan_translation_drift_m"],
+      "properties": {
+        "position_m": {"type": "number", "minimum": 0.005, "maximum": 0.2},
+        "yaw_rad": {"type": "number", "minimum": 0.005, "maximum": 0.25},
+        "scan_yaw_rad": {"type": "number", "minimum": 0.01, "maximum": 0.35},
+        "scan_translation_drift_m": {"type": "number", "minimum": 0.005, "maximum": 0.2}
+      }
+    },
+    "physical_completion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "telemetry_schema",
+        "status_schema",
+        "predicate",
+        "command_correlation",
+        "odometry_terminal_zero_verified",
+        "stop_evidence_verified"
+      ],
+      "properties": {
+        "telemetry_schema": {"const": "tfg.go2.telemetry-status.v1"},
+        "status_schema": {"const": "tfg.go2.command_bridge.status.v1"},
+        "predicate": {"const": "signed_odometry_relative_completion_v1"},
+        "command_correlation": {"const": "exact_command_id_and_signed_envelope_sha256"},
+        "odometry_terminal_zero_verified": {"const": true},
+        "stop_evidence_verified": {"const": true}
+      }
+    },
+    "settle_timeout_s": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 15.0
+    },
+    "collection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "operator_present",
+        "emergency_stop_verified",
+        "ros_used",
+        "movement_commanded",
+        "network_configuration_recorded"
+      ],
+      "properties": {
+        "kind": {"const": "controlled_physical_calibration"},
+        "operator_present": {"const": true},
+        "emergency_stop_verified": {"const": true},
+        "ros_used": {"const": true},
+        "movement_commanded": {"const": true},
+        "network_configuration_recorded": {"const": true}
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "key_id", "value"],
+      "properties": {
+        "algorithm": {"const": "hmac-sha256"},
+        "key_id": {"$ref": "#/$defs/token"},
+        "value": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "format": "date-time"
+    }
+  }
+}

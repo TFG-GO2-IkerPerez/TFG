@@ -13,6 +13,7 @@ compose_project_name="${TFG_COMPOSE_PROJECT:-tfg-go2}"
 vcs_ref="${VCS_REF:-$(git rev-parse --verify HEAD 2>/dev/null || echo local)}"
 version_tag="${VERSION_TAG:-local}"
 source_fingerprint="${TFG_SOURCE_FINGERPRINT:-$(tfg_gateway_source_fingerprint "$repo_root")}"
+dependency_fingerprint="$(tfg_gateway_dependency_fingerprint "$repo_root")"
 host_uid="${TFG_UID:-$(id -u 2>/dev/null || echo 1000)}"
 host_gid="${TFG_GID:-$(id -g 2>/dev/null || echo 1000)}"
 compose_file="${repo_root}/compose/compose.yaml"
@@ -76,15 +77,27 @@ if (( ${#tfg_containers[@]} > 0 )); then
   fi
 fi
 
-if (( release_only == 1 )) && ! docker image inspect tfg/robot-app-dev:local >/dev/null 2>&1; then
-  echo "[WARN] Falta tfg/robot-app-dev:local; se ejecutara el build completo."
-  release_only=0
+if (( release_only == 1 )); then
+  if ! docker image inspect tfg/robot-app-dev:local >/dev/null 2>&1; then
+    echo "[WARN] Falta tfg/robot-app-dev:local; se ejecutara el build completo."
+    release_only=0
+  else
+    installed_dependency_fingerprint="$(
+      docker image inspect \
+        --format '{{ index .Config.Labels "io.tfg.dependencies-fingerprint" }}' \
+        tfg/robot-app-dev:local 2>/dev/null || true
+    )"
+    if [[ "$installed_dependency_fingerprint" != "$dependency_fingerprint" ]]; then
+      echo "[WARN] Las dependencias del gateway cambiaron; se reconstruira la cadena Docker."
+      release_only=0
+    fi
+  fi
 fi
 
 if (( release_only == 0 )); then
   docker build --file docker/base/Dockerfile --tag tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
   docker build --file docker/unitree/Dockerfile --tag tfg/robot-unitree:local --build-arg BASE_IMAGE=tfg/robot-base:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
-  docker build --file docker/dev/Dockerfile --tag tfg/robot-app-dev:local --build-arg BASE_IMAGE=tfg/robot-unitree:local --build-arg HOST_UID="$host_uid" --build-arg HOST_GID="$host_gid" --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" .
+  docker build --file docker/dev/Dockerfile --tag tfg/robot-app-dev:local --build-arg BASE_IMAGE=tfg/robot-unitree:local --build-arg HOST_UID="$host_uid" --build-arg HOST_GID="$host_gid" --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" --build-arg TFG_DEPENDENCY_FINGERPRINT="$dependency_fingerprint" .
 fi
 
 docker build --file docker/release/Dockerfile --tag tfg/robot-release:local --build-arg BASE_IMAGE=tfg/robot-app-dev:local --build-arg SOURCE_REPO_URL="$source_repo_url" --build-arg VCS_REF="$vcs_ref" --build-arg VERSION_TAG="$version_tag" --build-arg TFG_SOURCE_FINGERPRINT="$source_fingerprint" .
@@ -96,3 +109,4 @@ else
   echo "Cadena Docker local lista: robot-base, robot-unitree, robot-app-dev y robot-release."
 fi
 echo "Huella gateway release: $source_fingerprint"
+echo "Huella dependencias gateway: $dependency_fingerprint"

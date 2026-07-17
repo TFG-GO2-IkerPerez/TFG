@@ -2,9 +2,16 @@
 
 Estado: preparacion para laboratorio real revisada el **2026-06-14**.
 
+> **Decision vigente (2026-07-17).** D1 es solo simulacion y no se conecta ni
+> publica hacia hardware Go2. Las acciones de brazo se demuestran en Gazebo.
+> La camara orbital externa es primaria cuando existe y la camara Go2 es
+> auxiliar. Un giro de 360 grados no es un paso por defecto: solo fallback
+> acotado y justificado por cobertura LiDAR o percepcion. `SafetySupervisor` y
+> `action_state` conservan la verdad de autorizacion, progreso y resultado.
+
 ## Objetivo
 
-Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin depender todavia de YOLO, brazo D1 real ni MoveIt/D1 homologado.
+Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin integrar D1. La percepcion primaria de objetos usa una camara orbital externa fija, por defecto Intel RealSense D455; cualquier objetivo navegable sigue bloqueado hasta completar localizacion 3D, TF y validacion presencial.
 
 La regla de seguridad es estricta: sin mapa real, sin `map -> odom -> base_link` estable y sin adaptador Unitree validado, la interfaz de voz no debe mover el robot. Primero se valida red, camara, lidar, odometria, TF, rosbag y contrato HRI en modo bloqueado.
 
@@ -15,8 +22,8 @@ Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta 
 | `SIMULATION` | mundo grande Gazebo/Nav2, patrullas, objetivos, ArUco/D1 mock | ejecutable |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada auditada | ejecutable por defecto |
 | `HARDWARE_MICRO_LAB` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | implementado y gated; requiere validacion presencial |
-| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | implementado como perfil gated; requiere mapa/localizacion/geofence reales |
-| `HARDWARE_ARM_LAB` | acciones D1 reales | contrato preparado; pendiente interfaz MoveIt/D1 validada |
+| `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | bloqueado hasta validar fisicamente mapa, localizacion, TF, geofence, parada y adaptador Nav2/uSLAM |
+| `HARDWARE_ARM_LAB` | no habilita D1 | decision superada: D1 solo en Gazebo |
 
 El endpoint que refleja esto en la interfaz es:
 
@@ -30,13 +37,13 @@ Depende de los topicos que exporte el Go2 en esa sesion. La ruta preparada en es
 
 | Fuente | Uso inmediato | Estado TFG |
 |---|---|---|
-| Camara frontal Go2 | ver imagen en RViz mediante bridge host-only a `/go2/front_camera/image_raw` | preparado |
-| Camara externa/RealSense si publica ROS | verla en RViz/rqt si existe `/image_raw` o topico equivalente | preparado como entrada |
-| Lidar/utlidar | observabilidad, nubes, mapas del propio Go2 si se publican | lectura, no control |
+| Camara externa fija D455 | entrada primaria YOLO26 y captura read-only por `/tfg/orbital/color/image_raw` | sin extrinsecos solo inventario 2D; movimiento exige calibracion privada valida, fresca y hasheada |
+| Camara frontal Go2 | imagen de diagnostico opcional en RViz mediante relay a `/go2/front_camera/image_raw` | no alimenta vision primaria |
+| Lidar/utlidar | autoridad local de obstaculos/seguridad, observabilidad y nubes | nunca se asocia a bbox de la camara externa |
 | Odometria/estado | confirmar movimiento y grabar bags | lectura |
 | TF reales | comprobar frames disponibles antes de RViz/Nav2 | lectura |
-| ArUco | marcador visual simple para identificar zonas sin YOLO | preparado si hay imagen ROS y calibracion suficiente |
-| Brazo D1 | comandos mock/contrato de alto nivel, no movimiento real | bloqueado |
+| ArUco | marcador visual para calibracion y zonas fijas, complementario a YOLO26 | preparado si hay imagen ROS y calibracion suficiente |
+| Brazo D1 | mock visible solo en Gazebo | sin conexion ni publicacion en Go2 |
 
 Sin vision avanzada de otro TFG, la estrategia razonable es usar marcadores visuales simples y destinos conocidos manualmente:
 
@@ -51,16 +58,13 @@ Script:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/go2_lab_day.sh session --backend whisper --interface "$TFG_GO2_INTERFACE" --no-open-ufw
 ```
 
-Icono de escritorio:
+La sesion anterior mantiene el preflight activado; `--no-open-ufw` solo evita
+modificar UFW. No uses `--no-preflight` en este flujo.
 
-```text
-TFG Go2 Lab Voz Segura
-```
-
-Iconos V2 equivalentes si reinstalas la vista de exposicion:
+Iconos V2 instalados por el launcher canonico:
 
 ```text
 V2 18 Go2 Lab Voz Segura
@@ -81,17 +85,22 @@ Este modo arranca:
 
 Consecuencia: el panel reconoce voz y traduce intenciones, pero bloquea movimiento, brazo y navegacion real. Esto es intencionado para proteger el robot compartido.
 
+Antes de abrir la sesion, el operador configura los topics de la camara primaria
+con `TFG_PRIMARY_CAMERA_IMAGE_TOPIC`, `TFG_PRIMARY_CAMERA_DEPTH_TOPIC`,
+`TFG_PRIMARY_CAMERA_INFO_TOPIC` y `TFG_PRIMARY_CAMERA_FRAME_ID`. Tambien aporta
+un artefacto privado de calibracion mediante `TFG_PRIMARY_CAMERA_CALIBRATION_*`.
+Sin metadatos de calibracion, el lanzador permite exclusivamente inventario 2D
+read-only, sin coordenadas ni goals. Si se declara una calibracion parcial,
+invalida, caducada o con SHA-256 distinto, aborta. El relay Go2 requiere
+`TFG_GO2_FRONT_VIDEO_RELAY_ENABLE=1` y sigue siendo solo diagnostico.
+
 Para parar:
 
 ```bash
 ./scripts/stop_go2_lab_safe_voice.sh
 ```
 
-Icono:
-
-```text
-TFG Go2 Lab STOP
-```
+Usa `V2 20 Go2 Lab STOP` para cerrar ese modo.
 
 ## Secuencia de laboratorio recomendada
 
@@ -100,10 +109,13 @@ TFG Go2 Lab STOP
 ```bash
 cd ~/TFG/TFG
 ./scripts/update_host_repos.sh
-./scripts/install_ubuntu_desktop_launchers.sh
+./scripts/install_v2_visualizacion_desktop.sh
 ```
 
-Tambien puedes reinstalar los iconos V2 de exposicion:
+El instalador heredado `install_ubuntu_desktop_launchers.sh` queda disponible
+solo para accesos ROS individuales. La interfaz principal y el flujo Go2 usan V2.
+
+Puedes reinstalar los iconos V2 con:
 
 ```bash
 ./scripts/install_v2_visualizacion_desktop.sh
@@ -125,13 +137,13 @@ Valores conocidos:
 Go2: 192.168.123.18
 Go2: 192.168.123.161
 PC Ubuntu recomendado: 192.168.123.51/24
-Interfaz habitual: enp2s0
+Interfaz del host: se detecta con `ip -br link` y se guarda como `TFG_GO2_INTERFACE`
 ```
 
 Preflight:
 
 ```bash
-TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface enp2s0 --open-ufw
+TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interface "$TFG_GO2_INTERFACE" --configure --open-ufw
 ```
 
 ### 3. Auditoria estatica sin mover
@@ -139,7 +151,7 @@ TFG_SUDO_PASSWORD='<password sudo>' ./scripts/preflight_go2_ethernet.sh --interf
 Antes de abrir la voz contra hardware, ejecuta el doctor de solo lectura:
 
 ```bash
-./scripts/go2_lab_static_readiness.sh --interface enp2s0
+./scripts/go2_lab_static_readiness.sh --interface "$TFG_GO2_INTERFACE" --require-pass
 ```
 
 Este script:
@@ -158,8 +170,8 @@ Si un topic no aparece, se documenta como capacidad no exportada en esa sesion. 
 ### 4. Abrir observabilidad sin mover
 
 ```bash
-./scripts/probe_go2_observability.sh --interface enp2s0 --timeout 4
-./scripts/go2_rviz_observability.sh --interface enp2s0
+./scripts/probe_go2_observability.sh --interface $TFG_GO2_INTERFACE --timeout 4
+./scripts/go2_rviz_observability.sh --interface $TFG_GO2_INTERFACE
 ```
 
 Validacion minima:
@@ -174,7 +186,7 @@ Validacion minima:
 ### 5. Arrancar voz segura
 
 ```bash
-./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface enp2s0
+./scripts/run_go2_lab_safe_voice.sh --backend whisper --interface $TFG_GO2_INTERFACE
 ```
 
 Frases seguras para probar:
@@ -211,10 +223,10 @@ Inicio: robot centrado y parado
 Movimiento permitido inicialmente: ninguno
 Movimiento futuro: avance <= 0.20 m, retroceso <= 0.10 m, giro <= 15 grados
 Navegacion Nav2: no usar hasta mapa real
-Brazo D1: no mover hasta interfaz validada
+Brazo D1: solo demostracion en Gazebo; bloqueado en Go2
 ```
 
-Si el laboratorio real ofrece mas espacio, no se improvisa: se mide el perimetro, se guarda el mapa, se actualiza `config/lab/go2_lab_micro_area.yaml` y solo entonces se pasa de micro-movimiento a `HARDWARE_MAPPED_LAB`. La simulacion grande no se copia ciegamente al robot real; sirve como gemelo de comportamiento y contrato, mientras el mapa fisico se adapta a lo que midan SLAM/odom/TF en la sala.
+Si el laboratorio real ofrece mas espacio, no se improvisa: se mide el perimetro, se guarda el mapa, se actualiza `config/lab/go2_lab_micro_area.yaml` y solo entonces se pasa de micro-movimiento a `HARDWARE_MAPPED_LAB`. Ese perfil permanece bloqueado hasta validar presencialmente el mapa, la localizacion, `map -> odom -> base_link`, el geofence, la parada fisica/vendor y el adaptador de navegacion. La simulacion grande no se copia ciegamente al robot real; sirve como gemelo de comportamiento y contrato, mientras el mapa fisico se adapta a lo que midan SLAM/odom/TF en la sala.
 
 Secuencia fisica recomendada:
 
@@ -238,13 +250,13 @@ Secuencia fisica recomendada:
 | `robot, busca el punto amarillo` | vision mock -> Nav2 | bloqueado hasta detector real o ArUco validado |
 | `robot, acercate al marcador aruco 23` | ArUco mock -> Nav2 | bloqueado hasta pose ArUco real y geofence |
 | `robot, saca una foto` | camara mock `sensor_msgs/Image` | permitido como lectura/camara |
-| `robot, prepara brazo` | D1 mock visible en RViz | bloqueado hasta D1/MoveIt real |
+| `robot, prepara brazo` | D1 mock visible en Gazebo/RViz | bloqueado en Go2 |
 | `robot para` | `Twist` cero en simulacion | permitido como flujo logico; parada hardware real pendiente de contrato |
 | `robot, estado` | snapshot runtime | permitido |
 
 ## Etiquetas fisicas recomendadas
 
-Para una primera sesion sin YOLO:
+Para una primera sesion antes de habilitar objetivos navegables de YOLO26:
 
 1. Genera e imprime 3 ArUco grandes: `23`, `32`, `40`.
 2. Coloca cada marcador en una pared o soporte vertical, no en el suelo.
@@ -292,6 +304,11 @@ Colocacion:
 
 ## Cuando se podra mover el Go2 desde voz
 
+El primer `Move` real debe ejecutarse exclusivamente mediante el procedimiento y
+la interfaz del vendor, con el supervisor presente, y queda bloqueado hasta
+conservar evidencia de que `Move` y `StopMove` corresponden al firmware real.
+No se habilita por tener un contrato, una plantilla o una prueba offline.
+
 Solo cuando se cumplan todos estos puntos:
 
 1. Hay canal de parada real validado con el supervisor.
@@ -299,11 +316,14 @@ Solo cuando se cumplan todos estos puntos:
 3. La orden `robot para` se prueba primero con el robot elevado o asegurado.
 4. Hay limites de velocidad conservadores.
 5. Hay una zona fisica despejada.
-6. Para Nav2, existe mapa real y TF estable.
+6. Para Nav2, existe mapa real, localizacion estable y TF estable; esto es un
+   prerrequisito fisico bloqueante para `HARDWARE_MAPPED_LAB`.
 7. Para ArUco, existe transformacion de camara al frame del robot/mapa.
-8. Para brazo D1, existe interfaz MoveIt/D1 entregada y probada por el otro TFG.
+8. D1 no forma parte de la sesion Go2: su evidencia se limita a Gazebo.
 
-Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento.
+Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento y
+`HARDWARE_MAPPED_LAB` debe permanecer bloqueado aunque su contrato este
+implementado.
 
 ## Evidencia a guardar en la primera sesion
 
@@ -318,29 +338,41 @@ El grabador selecciona automaticamente solo los topicos visibles declarados en
 `config/lab/go2_real_adapter_contract.json`. Nunca incluye candidatos de
 control como `/arm_Command` o `/api/sport/request`. Deten la captura con
 `Ctrl+C` y deja tambien el log de `probe_go2_observability.sh`.
-## Gate obligatorio antes de la sesion
+## Gates obligatorios antes de la sesion
 
-La entrada recomendada ejecuta primero toda la validacion HRI offline:
+Inicia una sesion presencial, registra los cinco gates de
+`HARDWARE_SAFE_LAB` y genera el informe:
 
 ```bash
 cd ~/TFG/TFG
-./scripts/go2_lab_day.sh session --interface enp2s0
+export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"
+export TFG_GO2_GATE_OPERATOR="$USER"
+./scripts/go2_lab_day.sh gates-init
+# Registra cada gate con go2_lab_gate_evidence.sh record.
+./scripts/go2_lab_day.sh gates-report
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/$TFG_GO2_GATE_SESSION/report_latest.json"
+./scripts/go2_lab_day.sh session --interface $TFG_GO2_INTERFACE
 ```
 
 `go2_lab_day.sh session` encadena:
 
-1. `validate_hri_offline_release.sh`;
-2. preflight Ethernet/CycloneDDS;
-3. auditoria real de solo lectura;
-4. panel de voz `HARDWARE_SAFE_LAB`.
+1. muestra requisitos y exige escribir `SOLO LECTURA`;
+2. `validate_hri_offline_release.sh`;
+3. preflight Ethernet/CycloneDDS;
+4. auditoria real de solo lectura;
+5. validacion estructural del gate report;
+6. probe obligatorio con muestras de telemetria de estado;
+7. panel de voz `HARDWARE_SAFE_LAB`.
 
 El wrapper directo `run_go2_lab_safe_voice.sh` tambien ejecuta el gate por
 defecto. La opcion `--skip-offline-release` existe solo para wrappers que ya lo
-hayan completado en esa misma secuencia.
+hayan completado en esa misma secuencia. En ejecucion no interactiva se exige
+`--confirm-readonly`; los iconos Desktop no lo pasan y conservan la
+confirmacion humana.
 
 ## Evidencia presencial append-only
 
-Antes de implementar cualquier publisher fisico, inicia una sesion de gates:
+El registro presencial se crea con:
 
 ```bash
 export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"

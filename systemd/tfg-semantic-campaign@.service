@@ -1,0 +1,40 @@
+[Unit]
+Description=TFG resumable semantic-model campaign (%i)
+After=network-online.target ollama.service
+Wants=network-online.target ollama.service
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=__TFG_SERVICE_USER__
+Group=__TFG_SERVICE_GROUP__
+WorkingDirectory=__TFG_REPO_ROOT__
+Environment="HOME=__TFG_SERVICE_HOME__"
+Environment="TFG_REPO_ROOT=__TFG_REPO_ROOT__"
+Environment="XDG_CACHE_HOME=__TFG_SERVICE_HOME__/.cache"
+Environment=PYTHONUNBUFFERED=1
+Environment=TOKENIZERS_PARALLELISM=false
+EnvironmentFile=-__TFG_REPO_ROOT__/var/semantic/campaigns/%i/campaign.env
+# A completed campaign is retained as evidence and must not consume GPU again.
+ExecCondition=/bin/bash -lc 'manifest="var/semantic/campaigns/%i/campaign_manifest.json"; test ! -f "$manifest" || test "$(jq -r ".status // empty" "$manifest")" != complete'
+ExecStart=/bin/bash -lc 'set -euo pipefail; state_dir="var/semantic/campaigns/%i"; profile="${TFG_SEMANTIC_PROFILE:-final}"; mkdir -p "$state_dir"; exec ./.venv/bin/python tools/run_semantic_campaign_guard.py --campaign "%i" --profile "$profile" >> "$state_dir/systemd-console.log" 2>&1'
+Restart=on-failure
+RestartSec=20s
+# Validation and operator-interrupt exits are deterministic, not transient.
+RestartPreventExitStatus=2 130
+KillSignal=SIGINT
+TimeoutStopSec=150s
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+[Install]
+WantedBy=multi-user.target

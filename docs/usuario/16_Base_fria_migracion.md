@@ -4,6 +4,12 @@
 
 Migrar el proyecto a una Ubuntu 22.04 nativa con el minimo numero de pasos manuales:
 
+> Nota operativa 2026-06-26: el cambio a un portatil mas moderno debe hacerse
+> mediante Git + base fria + validaciones, no copiando caches del host viejo.
+> La guia completa de cambio de host canonico esta en
+> `docs/operations/13_Migracion_portatil_ubuntu_nuevo.md` y el inventario previo
+> se genera con `./scripts/export_ubuntu_migration_manifest.sh`.
+
 1. preparar acceso LAN/VPN;
 2. clonar o actualizar repositorios;
 3. ejecutar un unico orquestador caliente del repo;

@@ -46,7 +46,9 @@ servidor. La UI `/demo` se suscribe al SSE `/api/runtime/events` y libera la
 accion en curso por estado ROS real (el guard temporal queda solo como
 respaldo); si una orden normal quedo bloqueada por `runtime_busy`, se guarda
 como candidata pendiente y se reoferta al terminar, exigiendo previsualizacion
-y confirmacion de nuevo.
+y confirmacion de nuevo. El Centro de Control muestra esa reoferta en la cola
+con estado diferenciado y texto operativo: `Revisar` carga/previsualiza la frase
+pero no ejecuta ni salta el guard de SafetySupervisor.
 
 CORS del gateway: los origenes permitidos se controlan con
 `VOICE_GATEWAY_ALLOWED_ORIGINS` (por defecto solo `127.0.0.1`/`localhost` en
@@ -141,7 +143,7 @@ Usa `mock`: valida todo de forma reproducible y abre la pantalla visual.
 .\scripts\run_voice_demo.ps1 -Backend whisper
 ```
 
-Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. La primera ejecucion puede descargar el modelo. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
+Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfono transcribe audio real localmente. Para una release offline no debe depender de una descarga en caliente: configura `VOICE_GATEWAY_FASTER_WHISPER_MODEL` con una ruta local ya preparada y comprueba `/api/asr/status` antes de la demo. Si el modelo es un identificador como `small`, el gateway bloquea el arranque por defecto para evitar descargas en runtime. `VOICE_GATEWAY_FASTER_WHISPER_ALLOW_MODEL_DOWNLOAD=1` solo debe usarse en una fase de preparacion controlada, no durante una demo critica. En Windows este modo no abre RViz/Gazebo; para eso usa Ubuntu:
 
 ```bash
 ./scripts/run_voice_nav2_demo.sh --backend whisper
@@ -155,6 +157,16 @@ $env:OPENAI_API_KEY="<clave>"
 ```
 
 Usa transcripcion cloud OpenAI. Solo debe usarse si hay clave, red y cuota; si no, se vuelve a `mock` o `whisper`.
+
+Endpoint de introspeccion ASR:
+
+```text
+/api/asr/status
+```
+
+Este endpoint no carga modelos ni transcribe audio; solo expone backend activo,
+preparacion offline, riesgo de red, configuracion no sensible y frontera de no
+actuacion. El Centro de Control lo muestra como "Oido / ASR".
 
 ## Contrato de acciones 2026.05
 
@@ -232,3 +244,27 @@ El stack de voz solo se considera estable cuando:
 - ejecuta el flujo mock completo
 - verifica movimiento real de simulacion por `/odom` y el contrato visible Nav2/camaras/D1 mock
 - mantiene la misma semantica tanto en host como en contenedor
+
+## Estado Go2: aceptacion a terminal
+
+El adaptador Go2 de solo lectura publica `tfg.hri.action_state.v1` en `/tfg/hri/action_state`. Un envelope autenticado `tfg.go2.real_command.v1` abre `phase=accepted` con `command_id`, binding del comando y `completion_pending=true`; significa que existe una correlacion, no que la accion haya terminado.
+
+Un terminal `completed`, `failed` o `canceled` solo se proyecta tras validar la autoridad del bridge, la identidad API/stop, el binding exacto y la correlacion pendiente. Para `completed`, el contrato exige evidencia de completion fisico correlacionada. Si falta firma, correlacion o evidencia valida, no se publica un terminal. La UI libera una orden por este estado, no por dispatch, `/hri/execution_result` ni un timeout local. Estos son requisitos de contrato; no acreditan una validacion fisica del Go2.
+
+## Scan-first medido e inventario
+
+En `lab_discovery` y en perfiles hardware, las acciones dependientes del entorno pasan por la decision compartida `perception_bridge.scan_gate`. Para hardware, `POST /api/perception/scan-review` enlaza la revision del operador con evidencia servidor: un ciclo de scan terminal correlacionado, segmentos planificados y completados, yaw observado dentro de tolerancia e inventario publicado despues del terminal. La revision conserva `inventory.updated_at` e `inventory_evidence_id`; no acepta una casilla de UI como prueba suficiente.
+
+El gate exige inventario disponible, fresco y no vacio, cobertura y aceptacion, salud de percepcion, y localizacion 3D validada en hardware. Un cambio material del inventario o su evidencia, un reinicio del gateway o una invalidacion de la salud obliga a re-scan (`must_rescan=true`). `lab_discovery` usa verdad controlada por semilla y los mismos guards; no mide un entorno fisico. El lidar 2D aporta evidencia planar, no localizacion 3D exacta por si solo.
+
+## Interpretacion semantica guardada
+
+`SemanticInterpreter` produce candidatos, nunca acciones. El candidato debe validar `config/hri/semantic_interpreter_candidate.schema.json`, declarar `may_publish_ros=false` y `may_call_task_manager=false`, y pasar por validacion de grafo, `SafetySupervisor` y el parser cerrado antes de una ejecucion. En `/api/dialogue-turn` puede adjuntarse como evidencia no actuante; el adjunto se controla con `VOICE_GATEWAY_SEMANTIC_INTERPRETER_ATTACH_DIALOGUE`.
+
+Las reglas son la ruta determinista. Un backend local loopback puede proponerse primero con `VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD`; Gemini es una recuperacion cloud opcional, con timeout, intervalo y fallback `rules_fallback`. La recuperacion de texto desconocido solo reinyecta `reparse_hint.canonical_text` al parser cerrado. Ningun backend semantico puede publicar ROS, llamar a `TaskManager` o evitar `SafetySupervisor`.
+
+## Frontera entre simulacion y primer laboratorio
+
+`SIMULATION` y `lab_discovery` validan contratos HRI, la navegacion y el ciclo scan/inventario con datos controlados. No prueban movimiento Go2, calibracion, cobertura ni completion fisicos. Los perfiles `HARDWARE_SAFE_LAB`, `HARDWARE_MICRO_LAB`, `HARDWARE_MAPPED_LAB` y `HARDWARE_FULL_LAB` son rutas de software con gates, no resultados de validacion del robot.
+
+El primer laboratorio requiere supervision presencial, parada de emergencia, perfil y checklist validos, sensores/TF sanos, scan medido aceptado, inventario localizado fresco y adaptador validado antes de habilitar movimiento. Esta documentacion no declara que esas condiciones se hayan validado fisicamente.

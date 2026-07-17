@@ -38,6 +38,22 @@ instancia previa creada por SSH sin `DISPLAY` y esta en `IDLE`, la cierra y la
 vuelve a levantar con la sesion grafica actual. Si hay una simulacion o robot
 real activo, no la cierra automaticamente.
 
+Los iconos V2 instalados por `scripts/install_v2_visualizacion_desktop.sh`
+guardan la ruta del repo desde la que se generaron y no dependen del directorio
+desde el que se pulse el icono. El wrapper comprueba esa ruta, prepara solo el
+entorno grafico del usuario actual (`DISPLAY`, Wayland y runtime de GNOME) y
+abre una terminal visible con cualquier error de arranque. `V2 00 Centro de
+Control` solicita despues el arranque completo de simulacion con el escenario
+de producto `lab_discovery`; el endpoint de simulacion fuerza
+`TFG_TARGET_MODE=SIMULATION`, por lo que el icono no activa hardware real. Si
+se mueve el checkout, vuelve a ejecutar el instalador desde la nueva ruta.
+
+El Centro escucha exclusivamente en loopback (`127.0.0.1`, `localhost` o
+`::1`). El launcher bloquea arranques concurrentes, reutiliza una instancia
+saludable y, al cerrar, termina el grupo de procesos de Uvicorn para no dejar
+workers residuales. Si un puerto local esta ocupado por un proceso ajeno, lo
+informa y no lo mata.
+
 Si la web muestra `NetworkError when attempting to fetch resource`, significa
 que la pestana sigue abierta pero la API local se ha cerrado o ha sido parada
 por un smoke. La solucion correcta es relanzar `V2 00 Centro de Control` o
@@ -50,20 +66,43 @@ banner de desconexion y bloquea las acciones hasta reconectar.
 
 Uso normal sin robot real.
 
-Permite elegir escenario:
+Permite elegir escenario desde un selector dinamico. La UI reconstruye las
+opciones con todos los escenarios registrados en `state.commands.scenarios`;
+no depende de una lista HTML fija. Actualmente el registro contiene:
 
 - `lab_basic`
 - `lab_semantic`
 - `lab_obstacles`
 - `lab_interaction`
+- `lab_discovery`
+- `lab_office`
 - `lab_stress`
 
-`lab_semantic` es el escenario recomendado para usuarios y grabaciones HRI:
-esta deliberadamente abierto, con objetos y estaciones visibles, para que la
-conversacion, las rutas guiadas y Nav2 se validen sin paredes centrales que
-solo introducen ruido. `lab_obstacles` y `lab_stress` son los escenarios
-correctos para demostrar costmaps, recovery, objetivo inalcanzable y
-geofence bajo condiciones mas duras.
+`lab_discovery` es el escenario recomendado para uso diario, voz natural y
+grabaciones del flujo sim-to-real: interior abierto con perimetro observable, robot
+centrado en `x=0.0`, `y=0.0` y al menos siete objetos cercanos colocados por
+semilla. La cantidad puede fijarse
+para pruebas con `TFG_DISCOVERY_MIN_OBJECTS` y `TFG_DISCOVERY_MAX_OBJECTS`; el
+generador conserva siempre las clases obligatorias para probar ambiguedad,
+fragilidad y entidad humana: dos pelotas, botella, caja, boton, taza y persona.
+`lab_semantic` queda como escenario tecnico estable para zonas, rutas guiadas y
+regresion Nav2 con mapa conocido. `lab_obstacles` y `lab_stress` son los
+escenarios correctos para demostrar costmaps, recovery, objetivo inalcanzable
+y geofence bajo condiciones mas duras.
+`lab_office` es la oficina interactiva: mobiliario, estaciones y objetos HRI
+del catalogo estable, generados localmente para una demostracion navegable.
+
+En `lab_discovery` el Centro consume el gate de cobertura real del gateway. El
+escenario publica un inventario inicial inmediato; el Centro muestra inventario,
+fase y objetos sin ordenar un giro. Si falta cobertura o validacion espacial,
+ofrece una recuperacion explicita y vuelve a bloquear las acciones dependientes
+del entorno hasta recuperar evidencia valida.
+
+La referencia visual primaria es la camara orbital externa cuando tiene salud,
+frescura, calibracion, TF y validacion espacial vigentes. La camara frontal del
+Go2 es auxiliar y diagnostica. La recuperacion no gira 360 automaticamente: solo
+se ofrece ante perdida de cobertura o evidencia invalida, y sigue siendo
+fail-closed.
 
 Permite elegir backend de voz:
 
@@ -71,12 +110,110 @@ Permite elegir backend de voz:
 - `mock`: comandos escritos y smokes;
 - `openai`: API externa si existe clave configurada.
 
-Al lanzar simulacion, el Centro llama al flujo estable de Gazebo, TurtleBot3,
+En `Usar robot real`, la tarjeta `Reconocimiento del entorno` permite solicitar
+explicitamente una recuperacion de cobertura y aceptar el inventario
+presencialmente. `Aceptar inventario` permanece
+deshabilitado hasta recibir inventario localizado y health de percepcion
+`READY`. La aceptacion no sustituye a `SafetySupervisor`, geofence, costmaps ni
+confirmaciones.
+
+Al pulsar `Levantar todo`, el Centro llama al flujo estable de Gazebo, TurtleBot3,
 Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
 ordenes sugeridas y acceso a la consola HRI completa.
 
+El boton inicia el escenario seleccionado mediante el endpoint
+`/api/control/start-simulation`; no declara readiness por si solo. La bienvenida
+natural solo se emite una vez que el estado observado confirma runtime `ready`,
+operacion `running`, modo `SIMULATION`, gateway saludable, ASR disponible e
+interprete semantico listo y utilizable offline. Si falta cualquiera de esas
+condiciones, el Centro mantiene el estado de arranque o bloqueo sin anunciar
+que el laboratorio esta disponible.
+
+El bloque `Siguiente mejor accion` actua como guia operativa contextual. No es
+un plan estatico: consulta modo, estado del gateway, fase real de
+`/tfg/hri/action_state`, inventario perceptivo y locks de la UI para proponer
+el siguiente paso seguro. Ejemplos:
+
+- en `IDLE` recomienda arrancar `lab_discovery` con voz local;
+- durante `starting` o `stopping` pide esperar y bloquea acciones;
+- durante `navigating` o `dwell` solo ofrece `estado`, `para` o `interrumpir`;
+- en `lab_discovery` muestra el inventario inicial; solo propone exploracion si
+  falta cobertura o validacion espacial;
+- con inventario listo ofrece frases naturales como `robot, acercate a la
+  pelota azul` o `robot, ensename la botella verde`.
+
+Cuando el gateway HRI esta activo, la guia incorpora tambien frases del
+cheatsheet `/api/lab-voice-cheatsheet`: en modo robot real seguro solo expone
+frases `hardware_safe_now` como estado, foto o captura de camara; en simulacion
+puede exponer frases marcadas como `simulation_only`. Las frases reconocidas
+pero bloqueadas no se convierten en botones operativos. Si hay mas de seis
+sugerencias, `estado` y `robot para` se mantienen visibles antes que acciones
+de demostracion.
+
+Cada tarjeta de esa guia muestra la etiqueta humana, la frase exacta que se va
+a preparar/enviar, el modo de accion (`Preparar texto`, `Preguntar`,
+`Previsualizar` o `Enviar ahora`) y, cuando viene del cheatsheet, el efecto o
+motivo de seguridad de la frase. Asi el usuario no tiene que adivinar que
+decirle al robot ni depender de tooltips ocultos.
+
+Debajo de las acciones principales, la guia muestra tambien `Frases de
+referencia` por modo. En simulacion incluye ejemplos de descubrimiento y dialogo
+con objetos; en robot real seguro separa frases disponibles sin movimiento y
+frases reconocidas pero bloqueadas. Al pulsar una frase disponible solo se carga
+en la caja de texto para que el operador la revise; no se previsualiza ni se
+ejecuta automaticamente.
+
+Los botones de esa guia no publican ROS ni saltan el gateway. Las ordenes
+normales entran por previsualizacion/confirmacion, y las ordenes prioritarias
+usan el mismo camino reservado para seguridad (`estado`, `para`, `interrumpir`).
+
+En simulacion, el Centro debe hacer visibles las interacciones `push_object`,
+`press_button` y `grasp_object` mediante una aproximacion Nav2 a un punto de
+standoff antes del gesto mock, el cambio observable del objeto, boton o efector
+y su `action_state`. `take_snapshot` conserva el frame
+de la camara orbital externa. Estas son evidencias de cinematica y estado
+simulados, no de fuerza, contacto, friccion o manipulacion fisica. En hardware
+las tres interacciones y el D1 permanecen bloqueados; el D1 es solo simulado y
+esta congelado hasta superar sus gates presenciales.
+
+El gateway dispone ademas de `/api/semantic-interpret` para convertir texto
+natural en un candidato semantico validado. Este candidato ayuda a evaluar la
+comprension de frases abiertas, pero no ejecuta tareas: cualquier accion real
+debe seguir pasando por el grafo HRI, confirmacion, `SafetySupervisor`,
+`TaskManager` y estado ROS.
+
+En el flujo conversacional, `/api/dialogue-turn` adjunta tambien ese bloque
+`semantic_interpreter` junto al `semantic_frame` cerrado del grafo. Asi la UI y
+las evidencias pueden mostrar que ha entendido la frase sin convertir el modelo
+en autoridad de ejecucion.
+
+El panel `Entendido como` muestra la frase canonica propuesta por
+`reparse_hint.canonical_text`, el motivo del mapeo y la frontera de ejecucion.
+Sirve para auditar por que una frase natural se ha conectado con una orden
+conocida; no publica ROS ni habilita acciones fuera del parser cerrado, el
+grafo, la confirmacion y la supervision de seguridad.
+
+El interprete semantico normaliza frases naturales de laboratorio y conserva el
+contexto de objeto sin ejecutar: por ejemplo `muestrame la taza roja de la
+izquierda`, `ensename la mochila negra del fondo`, `acercate al cono amarillo
+mas cercano` o `haz una foto de la caja azul a dos metros`. La salida sigue
+siendo un candidato JSON validado, con frase canonica auditable y sin permiso
+para publicar en ROS.
+
+El bloque `Contrato backends` muestra que backends de interpretacion estan
+admitidos (`rules`, `local_model`, `api_model`, `cloud_gemini`) y si el fallback
+determinista es obligatorio. Aunque se active un modelo local o API, su salida
+sigue siendo solo un candidato JSON validado.
+
+La guia operativa tambien resume gates de cierre antes de la demo. `Release
+offline` se marca como `ok` solo cuando el ultimo
+`./scripts/validate_hri_offline_release.sh` termino en `PASS`; si falta, avisa,
+y si hay fallos bloquea el cierre. `Go2 estatico` lee el ultimo readiness seguro
+de `var/go2_lab_safe`: `WARN` con `0 fallos` es una advertencia revisable antes
+de robot real, mientras que cualquier `fail>0` queda como bloqueo operativo.
+
 La seleccion de escenario se aplica al siguiente arranque. Para cambiar de
-`lab_semantic` a `lab_obstacles`, `lab_interaction` u otro mapa, usa
+`lab_discovery` a `lab_semantic`, `lab_obstacles`, `lab_interaction` u otro mapa, usa
 `Parar runtime` o pulsa directamente `Lanzar simulacion` con
 `force_stop_existing`: el backend ejecuta una parada transaccional antes de
 arrancar el nuevo escenario. Durante `starting` o `stopping`, la UI y el API
@@ -92,16 +229,30 @@ La consola integrada permite:
   clic envia; ya no hay que mantener pulsado;
 - cortar la voz activa del robot al empezar a grabar una nueva orden (half-duplex);
 - ver el texto reconocido antes de ejecutar;
+- ver bajo la caja de texto si la frase es consulta, orden prioritaria, orden
+  normal o una orden normal que debe esperar porque ROS esta ocupado;
 - ver intencion, seguridad y candidato ROS;
 - ver accion actual, fase real, destino y siguientes opciones;
+- ver la actividad HRI reciente con fases y mensajes del runtime;
 - una cola de ordenes server-side (`/api/hri/queue`): mientras hay una accion
   larga en curso, una orden normal nueva se rechaza con `409 runtime_busy` para
   no pisar la navegacion, mientras que `estado`, `para` y `emergencia` pasan
-  siempre; la orden rechazada se reoferta cuando el runtime queda libre;
+  siempre; la orden rechazada se reoferta cuando el runtime queda libre; el
+  panel muestra si el runtime sigue ocupado, si hay reofertas listas y que
+  `Revisar` solo carga/previsualiza la frase antes de exigir una nueva
+  confirmacion humana;
 - chips clicables de siguientes acciones: cargan la frase sugerida en la caja de
-  texto para previsualizarla y confirmarla;
+  texto para previsualizarla y confirmarla; la narracion usa frases cerradas
+  (`robot, estado`, `robot, vuelve a la zona segura`, etc.) en vez de ids
+  internos como `retry_safe`;
 - confirmar o descartar por voz: `si`/`vale`/`dale` confirma el candidato,
-  `no`/`cancela` lo descarta y `repite` recupera la ultima orden;
+  `no`/`cancela` lo descarta y `repite` recupera la ultima orden como candidato
+  confirmable, sin ejecutarla directamente; las frases con parada (`no para`,
+  `no te muevas`, `no sigas`, `interrumpe la orden`) tienen prioridad sobre la
+  cancelacion de candidato;
+- ver, en modo robot real seguro, frases que el HRI reconoce pero mantiene
+  bloqueadas con su motivo; aparecen como avisos no operativos y no como
+  botones ejecutables;
 - escuchar y leer la respuesta del robot (Piper local; si Piper no da audio se
   muestra texto, sin voz del navegador);
 - confirmar explicitamente la ejecucion.
@@ -109,7 +260,8 @@ La consola integrada permite:
 Cuando el runtime termina de arrancar, el Centro pronuncia una unica
 bienvenida contextual mediante Piper, por ejemplo: `Sistema preparado. Que te
 apetece hacer hoy?`. La previsualizacion de una orden no habla. La voz se usa
-al aceptar la ejecucion, al recibir un resultado ROS terminal, al llegar a una
+al aceptar la ejecucion, solo al recibir un resultado ROS terminal desde
+`action_state.phase=completed` (o el terminal correspondiente), al llegar a una
 parada interactiva o al explicar un bloqueo.
 
 En `lab_semantic` aparecen dos recorridos guiados principales:
@@ -120,8 +272,10 @@ En `lab_semantic` aparecen dos recorridos guiados principales:
 Cada recorrido navega mediante Nav2, se detiene en cada objetivo y publica
 `phase=awaiting_choice`. En ese estado la UI muestra las opciones exactas del
 objeto o zona y permite ejecutar una, pedir estado, detenerse o continuar con
-`siguiente objetivo`. Una foto, inspeccion o interaccion mock no destruye la
-ruta activa.
+`siguiente objetivo`. En esa pausa tambien se aceptan respuestas cortas
+contextuales como `continua`, `sigue`, `siguiente` o `vamos`; fuera de una ruta
+guiada no se convierten en navegacion. Una foto, inspeccion o interaccion mock
+no destruye la ruta activa.
 
 En simulacion, lo que hace seguro el movimiento es la cadena fail-closed
 `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`: el robot solo escucha
@@ -135,8 +289,10 @@ Flujo basico para usuario no tecnico:
 2. mira el texto reconocido, la intencion y la seguridad;
 3. confirma diciendo `si` o pulsando confirmar (descarta con `no`);
 4. observa la accion actual y su fase real (`accepted -> navigating -> completed`);
-5. usa los chips para encadenar la siguiente accion;
-6. ante cualquier duda, di `para` o pulsa la parada roja.
+5. usa los chips para encadenar la siguiente accion, o di `repite` para volver a
+   preparar la ultima orden sin ejecutarla;
+6. ante cualquier duda, di `para`, `no te muevas`, `interrumpe la orden` o pulsa
+   la parada roja.
 
 Los comandos sugeridos no ejecutan directamente acciones normales: primero se
 previsualizan y solo pasan al runtime tras pulsar `Ejecutar orden confirmada`.
@@ -153,6 +309,12 @@ respaldo, tambien acepta el `action_state` publicado dentro de
 `/tfg/sim_demo/status`. La UI debe ver las mismas fases aunque el navegador o el
 gateway se conecten despues de que el adaptador ya haya publicado el primer
 estado.
+
+Cuando conviven el snapshot periodico del API y eventos SSE de
+`/api/runtime/events`, la UI escoge el `action_state.updated_at` mas reciente
+para bloquear o habilitar botones. Esto evita que un evento `navigating`,
+`blocked`, `completed` o `emergency_stopped` se vea pisado temporalmente por un
+snapshot antiguo.
 
 La orden que llega al adaptador de simulacion por `/hri/high_level_command` ya
 ha pasado por `SafetySupervisor` y `TaskManager`. Es un comando ejecutable
@@ -211,6 +373,11 @@ El bloque `Fase real habilitada` permite armar de forma explicita:
 - `HARDWARE_MAPPED_LAB`: navegacion real solo con mapa validado;
 - `HARDWARE_FULL_LAB`: modo futuro completo con habilitacion adicional.
 
+El D1 no forma parte de ninguna fase hardware actual: sus estados de brazo y
+agarre se ofrecen solo en `SIMULATION` como cinematica mock. En hardware queda
+congelado y bloqueado hasta instalacion, calibracion, validacion de MoveIt/TF y
+gates de seguridad especificos.
+
 El Centro rechaza `MICRO`, `MAPPED` o `FULL` si faltan las confirmaciones
 necesarias. Esta configuracion no elimina las barreras del runtime: solo deja
 claro que el operador esta armando la fase correspondiente.
@@ -230,6 +397,8 @@ Zona para desarrollo y auditoria:
 
 - doctors;
 - smokes;
+- preview offline de `lab_discovery` (`scripts/render_lab_discovery_map_preview.sh`)
+  para revisar el mapa aleatorio, objetos y goals sin abrir Gazebo;
 - configuracion runtime (`ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`,
   `ROS_LOCALHOST_ONLY`, `TFG_TARGET_MODE`, escenario/backend por defecto e
   interfaz Go2);
@@ -271,7 +440,7 @@ Incluye:
 
 - `control_state.json`: modo, escenario, gateway y runtime;
 - `events.json`: eventos recientes del supervisor;
-- `selected_tests.json`: doctors/smokes ejecutados desde el paquete;
+- `selected_tests.json`: doctors, smokes y previews tecnicos ejecutados desde el paquete;
 - `diagnostics.json`: Git, Docker, ROS y entorno, si se pidio diagnostico;
 - `contracts.json`: contratos HRI vivos, si el gateway responde;
 - `visual_capture.json`: sesion grafica, estado de UI, intentos de captura y
@@ -287,9 +456,19 @@ SSH o GNOME/Wayland pueden bloquear capturas remotas; en ese caso el paquete
 sigue siendo valido porque conserva snapshot de UI, contratos, estado, logs,
 rosbag y salidas de validacion.
 
-Desde el panel tecnico se pueden marcar doctors/smokes para incluirlos en el
-paquete de evidencia. El Centro ejecuta solo los tests seleccionados y guarda
-tambien `diagnostics.json` con Git, Docker, ROS y entorno.
+Desde el panel tecnico se pueden marcar doctors, smokes y el preview offline de
+`lab_discovery` para incluirlos en el paquete de evidencia. El Centro ejecuta
+solo los tests seleccionados y guarda tambien `diagnostics.json` con Git, Docker,
+ROS y entorno. Cuando se ejecuta `preview_lab_discovery_map`, el resultado del
+test incluye los artefactos `map_preview.svg` y `map_preview.json` bajo
+`var/control_center/evidence/lab_discovery_map/`, de forma que la UI y el paquete
+pueden enlazar el mapa aleatorio generado sin lanzar Gazebo.
+
+Los JSON/Markdown exportados por el Centro redaccionan patrones habituales de
+secretos (`*_API_KEY`, `TOKEN`, `PASSWORD`, claves OpenAI/Gemini/GitHub y URIs
+con credenciales). Los logs brutos bajo `var/` siguen siendo artefactos locales
+de diagnostico: para compartir evidencias se debe usar el paquete exportado, no
+comprimir manualmente carpetas de logs.
 
 El smoke oficial del Centro es:
 
@@ -342,13 +521,16 @@ nativas desde el Centro; no estan embebidos en el navegador.
 
 1. Ejecutar `./scripts/tfg_control_center.sh`.
 2. Entrar en `Usar simulador`.
-3. Elegir `lab_semantic` o `lab_interaction`.
+3. Mantener `lab_discovery` salvo que quieras una regresion tecnica concreta.
 4. Pulsar `Lanzar simulacion`.
 5. Esperar estado `ready`.
-6. Usar comandos sugeridos o escribir ordenes.
-7. Abrir RViz2/Gazebo desde la propia web si no se abrieron.
-8. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
-9. Para cambiar de escenario o pasar a robot real, usar la propia web; no hace
+6. Ejecutar `robot, explora el laboratorio` solo si la guia informa falta de
+   cobertura o validacion espacial.
+7. Usar inventario, comandos sugeridos o escribir ordenes naturales sobre los
+   objetos detectados.
+8. Abrir RViz2/Gazebo desde la propia web si no se abrieron.
+9. Usar `PARADA ROJA` o `Parar runtime` para cerrar.
+10. Para cambiar de escenario o pasar a robot real, usar la propia web; no hace
    falta cerrar procesos manualmente.
 
 Mientras el runtime no este estable:

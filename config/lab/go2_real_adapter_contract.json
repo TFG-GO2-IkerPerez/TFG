@@ -1,18 +1,42 @@
 {
-  "version": "2026.06.go2-real-adapter-contract-v4",
+  "version": "2026.07.go2-real-adapter-contract-v7",
   "status": "IMPLEMENTED_GATED_ADAPTER",
   "purpose": "Activation contract for the UnitreeRealRuntime strategy. The runtime is implemented, but every physical capability is enabled only by explicit environment flags and remains auditable.",
   "default_policy": {
     "publish_control": false,
     "movement": "read_only_by_default",
     "navigation": "read_only_by_default",
-    "arm": "read_only_by_default",
+    "arm": "simulation_only_not_connected",
     "read_only_observability": true,
     "reason": "A shared Go2 must remain read-only until a supervised session enables the exact physical profile needed."
+  },
+  "perception_policy": {
+    "primary_vision": {
+      "role": "fixed_external_orbital_lab_camera",
+      "default_family": "intel_realsense_d455",
+      "required_calibration": "private artifact with explicit validity flag, capture time, freshness bound and matching SHA-256",
+      "fail_closed": true
+    },
+    "go2_front_camera": {
+      "role": "optional_diagnostics_only",
+      "may_drive_yolo26_primary_vision": false
+    },
+    "go2_onboard_lidar": {
+      "role": "local_obstacle_and_safety_authority",
+      "external_camera_bbox_laserscan_association": "prohibited"
+    },
+    "d1_arm": {
+      "status": "simulation_only_not_connected",
+      "hardware_actuation": false,
+      "perception_dependency": "prohibited",
+      "note": "Hardware perception may support the Go2 base and its camera profiles only; it never enables or depends on D1 arm movement."
+    }
   },
   "profiles": {
     "HARDWARE_SAFE_LAB": {
       "enabled": true,
+      "canonical_target_profile": "HARDWARE_SAFE_LAB",
+      "actuating": false,
       "activation_env": {
         "TFG_TARGET_MODE": "HARDWARE",
         "TFG_GO2_REAL_MOTION_ENABLE": "0",
@@ -27,9 +51,18 @@
         "rosbag_read_only",
         "topic_list_info_echo"
       ],
-      "control_publish": false
+      "control_publish": false,
+      "required_runtime_gates": [
+        "vendor_control_contract_reviewed",
+        "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
+        "supervisor_present"
+      ]
     },
     "HARDWARE_MICRO_LAB": {
+      "canonical_target_profile": "HARDWARE_MICRO_LAB",
+      "actuating": true,
       "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_MICRO_LAB",
       "enabled_by": "TFG_GO2_REAL_MOTION_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
@@ -43,6 +76,7 @@
         "physical_area": "marked supervised area around 3 m x 3 m; first micro-movement restricted to central 1.2 m x 1.2 m subzone"
       },
       "required_runtime_gates": [
+        "vendor_control_contract_reviewed",
         "physical_stop_path_validated",
         "rosbag_observability_active",
         "clear_micro_area_marked",
@@ -50,38 +84,74 @@
       ]
     },
     "HARDWARE_MAPPED_LAB": {
+      "canonical_target_profile": "HARDWARE_MAPPED_LAB",
+      "actuating": true,
       "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_MAPPED_LAB",
       "enabled_by": "TFG_GO2_REAL_NAV_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
       "reason": "Requires measured map, stable TF, odometry, costmaps, geofence and validated stop.",
       "required_runtime_gates": [
+        "vendor_control_contract_reviewed",
         "measured_lab_map_loaded",
         "map_odom_base_tf_stable",
-        "costmaps_conservative",
+        "conservative_costmaps_confirmed",
+        "localization_quality_validated",
+        "navigation_geofence_validated",
         "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
         "supervisor_present"
       ]
     },
     "HARDWARE_ARM_LAB": {
-      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_ARM_LAB",
-      "enabled_by": "TFG_GO2_REAL_ARM_ENABLE=1",
-      "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
-      "reason": "Requires D1 or MoveIt real command contract, joint limits and validated stop.",
+      "enabled": false,
+      "disabled": true,
+      "status": "simulation_only_not_connected",
+      "simulation_only_not_connected": true,
+      "canonical_target_profile": "HARDWARE_ARM_LAB",
+      "actuating": false,
+      "control_publish": false,
+      "reason": "Historical compatibility alias only. D1 is exclusively simulated and is not connected to a real command path.",
+      "allowed": [
+        "simulation_visualization_only",
+        "base_camera_observability_only"
+      ],
       "required_runtime_gates": [
-        "d1_moveit_contract_reviewed",
-        "joint_limits_reviewed",
+        "vendor_control_contract_reviewed",
         "physical_stop_path_validated",
+        "rosbag_observability_active",
         "clear_micro_area_marked",
         "supervisor_present"
       ]
     },
     "HARDWARE_FULL_LAB": {
+      "canonical_target_profile": "HARDWARE_FULL_LAB",
+      "actuating": true,
       "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_FULL_LAB",
       "enabled_by": "TFG_GO2_REAL_FULL_ENABLE=1",
       "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
-      "reason": "Final supervised integration profile. It does not remove confirmations or emergency stop."
+      "reason": "Final supervised integration profile. It does not remove confirmations or emergency stop.",
+      "required_runtime_gates": [
+        "vendor_control_contract_reviewed",
+        "physical_stop_path_validated",
+        "rosbag_observability_active",
+        "clear_micro_area_marked",
+        "supervisor_present",
+        "measured_lab_map_loaded",
+        "map_odom_base_tf_stable",
+        "conservative_costmaps_confirmed",
+        "localization_quality_validated",
+        "navigation_geofence_validated"
+      ]
     }
   },
+  "global_required_gates": [
+    "vendor_control_contract_reviewed",
+    "physical_stop_path_validated",
+    "rosbag_observability_active",
+    "clear_micro_area_marked",
+    "supervisor_present"
+  ],
   "command_transport": {
     "default": "audit_log",
     "env": "TFG_GO2_COMMAND_TRANSPORT",
@@ -111,26 +181,58 @@
     "/lowstate",
     "/lf/lowstate",
     "/utlidar/robot_odom",
+    "/utlidar/robot_pose",
+    "/utlidar/lidar_state",
+    "/utlidar/range_info",
     "/uslam/localization/odom",
     "/utlidar/cloud",
+    "/utlidar/cloud_base",
+    "/utlidar/grid_map",
+    "/utlidar/height_map",
     "/utlidar/imu",
     "/tf",
     "/tf_static",
-    "/arm_Feedback"
+    "/tfg/go2/command_bridge/status",
+    "/tfg/go2/command_bridge/audit",
+    "/tfg/go2/motion_safety_state",
+    "/tfg/go2/telemetry_status"
   ],
+  "observed_read_only_topic_types": {
+    "/frontvideostream": "unitree_go/msg/Go2FrontVideoData",
+    "/go2/front_camera/image_raw": "sensor_msgs/msg/Image",
+    "/sportmodestate": "unitree_go/msg/SportModeState",
+    "/lf/sportmodestate": "unitree_go/msg/SportModeState",
+    "/lowstate": "unitree_go/msg/LowState",
+    "/lf/lowstate": "unitree_go/msg/LowState",
+    "/utlidar/robot_odom": "nav_msgs/msg/Odometry",
+    "/utlidar/robot_pose": "geometry_msgs/msg/PoseStamped",
+    "/utlidar/lidar_state": "unitree_go/msg/LidarState",
+    "/utlidar/range_info": "geometry_msgs/msg/PointStamped",
+    "/uslam/localization/odom": "nav_msgs/msg/Odometry",
+    "/utlidar/cloud": "sensor_msgs/msg/PointCloud2",
+    "/utlidar/cloud_base": "sensor_msgs/msg/PointCloud2",
+    "/utlidar/grid_map": "sensor_msgs/msg/PointCloud2",
+    "/utlidar/height_map": "sensor_msgs/msg/PointCloud2",
+    "/utlidar/imu": "sensor_msgs/msg/Imu",
+    "/tf": "tf2_msgs/msg/TFMessage",
+    "/tf_static": "tf2_msgs/msg/TFMessage",
+    "/tfg/go2/command_bridge/status": "std_msgs/msg/String",
+    "/tfg/go2/command_bridge/audit": "std_msgs/msg/String",
+    "/tfg/go2/motion_safety_state": "std_msgs/msg/String",
+    "/tfg/go2/telemetry_status": "std_msgs/msg/String"
+  },
   "control_candidates_for_bridge": [
     "/api/sport/request",
     "/api/motion_switcher/request",
     "/api/programming_actuator/request",
     "/api/videohub/request",
-    "/arm_Command",
     "/tfg/go2/high_level_command"
   ],
   "forbidden_before_supervised_activation": [
     "enable TFG_GO2_REAL_* flags without a clear supervised area",
     "publish directly to vendor topics before reviewing message contract",
     "send NavigateToPose goals without a measured real map and stable TF",
-    "publish arm commands without D1/MoveIt limits",
+    "publish D1 hardware arm commands; D1 is simulation-only and not connected",
     "write files or install software on Go2 CPUs"
   ],
   "activation_gates": [
@@ -163,6 +265,36 @@
       "required": true,
       "validated": false,
       "evidence": "Supervised physical activation session."
+    },
+    {
+      "id": "measured_lab_map_loaded",
+      "required": true,
+      "validated": false,
+      "evidence": "Measured lab map loaded in the real stack selected for HARDWARE_MAPPED_LAB or HARDWARE_FULL_LAB."
+    },
+    {
+      "id": "map_odom_base_tf_stable",
+      "required": true,
+      "validated": false,
+      "evidence": "Stable map->odom->base frame chain observed without jumps during the supervised session."
+    },
+    {
+      "id": "conservative_costmaps_confirmed",
+      "required": true,
+      "validated": false,
+      "evidence": "Global/local costmaps reviewed with conservative inflation and obstacle handling for the real lab route."
+    },
+    {
+      "id": "localization_quality_validated",
+      "required": true,
+      "validated": false,
+      "evidence": "Localization quality stayed within the supervised acceptance band required for mapped navigation."
+    },
+    {
+      "id": "navigation_geofence_validated",
+      "required": true,
+      "validated": false,
+      "evidence": "Navigation geofence loaded and verified against the measured supervised operating area."
     }
   ],
   "implementation_boundary": {

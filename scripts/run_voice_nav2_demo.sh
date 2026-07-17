@@ -11,6 +11,7 @@ open_browser="yes"
 gui="yes"
 rebuild_gateway="no"
 force_clean="no"
+stop_compose_project="no"
 scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
 port="8000"
 gateway_build_heartbeat="${TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS:-15}"
@@ -22,19 +23,50 @@ rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
 nav_params="$repo_root/config/nav2/nav2_params_tfg.yaml"
 gazebo_world="$repo_root/config/gazebo/tfg_semantic_lab.world"
+release_owned_processes_file="${TFG_SIM_RELEASE_OWNED_PROCESSES_FILE:-}"
+release_owned_containers_file="${TFG_SIM_RELEASE_OWNED_CONTAINERS_FILE:-}"
+
+require_usable_x11_display() {
+  if [[ -z "${DISPLAY:-}" ]]; then
+    echo "No hay DISPLAY X11. WAYLAND_DISPLAY por si solo no es suficiente para esta demo." >&2
+    echo "Lanza este script desde una sesion Ubuntu con XWayland/X11, o usa --headless." >&2
+    return 1
+  fi
+  if ! command -v xwininfo >/dev/null 2>&1; then
+    echo "Falta xwininfo para validar el DISPLAY X11 requerido por los smokes graficos." >&2
+    return 1
+  fi
+  if ! timeout --foreground --kill-after=1s 5s xwininfo -root -tree >/dev/null 2>&1; then
+    echo "DISPLAY no apunta a un servidor X11 utilizable: $DISPLAY" >&2
+    return 1
+  fi
+}
+
+force_simulation_safety_env() {
+  export TFG_TARGET_MODE="SIMULATION"
+  export TFG_GO2_REAL_MOTION_ENABLE="0"
+  export TFG_GO2_REAL_NAV_ENABLE="0"
+  export TFG_GO2_REAL_ARM_ENABLE="0"
+  export TFG_GO2_REAL_FULL_ENABLE="0"
+  export TFG_GO2_ALLOW_SUPERVISED_PUBLISH="0"
+  export TFG_GO2_BRIDGE_ARMED="0"
+  export TFG_GO2_BRIDGE_BACKEND="dry_run"
+  export TFG_GO2_COMMAND_TRANSPORT="audit_log"
+  export TFG_GO2_ROBOT_IP=""
+}
 
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean] [--stop-compose-project]
 
 Arranca una demo real de simulacion:
   - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
   - voice_orchestrator + adaptador HRI -> TurtleBot/Nav2
-  - estaciones de tarea visibles y mocks ROS de camara/brazo para sustitucion futura
+  - camara orbital Gazebo, objetos interactivos y brazo D1 simulado visible
   - Voice Gateway en http://127.0.0.1:8000/demo
 
-La web solo previsualiza voz/intencion y pide ejecutar; el movimiento visible ocurre en RViz/Gazebo.
+La web autoejecuta las acciones seguras en simulacion; Gazebo/RViz muestran su evidencia.
 EOF
 }
 
@@ -68,6 +100,10 @@ while [[ $# -gt 0 ]]; do
       force_clean="yes"
       shift
       ;;
+    --stop-compose-project)
+      stop_compose_project="yes"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -86,6 +122,19 @@ if [[ -f "$repo_root/.env" ]]; then
   source "$repo_root/.env"
   set +a
 fi
+# Keep the prepared local ASR artifact authoritative over stale user values.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
+# This entrypoint is simulation-only. Neutralize stale hardware flags after
+# loading user configuration so it can never select UnitreeRealRuntime.
+if [[ "${TFG_TARGET_MODE:-SIMULATION}" == HARDWARE* ]]; then
+  echo "[WARN] TFG_TARGET_MODE hardware ignorado por el launcher de simulacion." >&2
+fi
+# The promoted model contract overrides stale local values and activates the
+# validated recovery chain. Cloud credentials remain private in .env.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_semantic_env.sh"
+force_simulation_safety_env
 
 case "$backend" in
   mock)
@@ -110,36 +159,42 @@ case "$backend" in
 esac
 
 case "$scenario" in
-  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_stress)
+  lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress)
     ;;
   *)
     echo "Escenario no soportado: $scenario" >&2
-    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_stress" >&2
+    echo "Disponibles: lab_basic, lab_semantic, lab_obstacles, lab_interaction, lab_discovery, lab_office, lab_stress" >&2
     exit 2
     ;;
 esac
 export TFG_SIM_SCENARIO="$scenario"
+if [[ "$scenario" == "lab_discovery" ]]; then
+  # La vista orbital fija aporta el inventario inicial. El giro de la base solo
+  # queda como recuperacion explicita cuando falte evidencia espacial util.
+  robot_x="${TFG_DISCOVERY_ROBOT_X:-0.0}"
+  robot_y="${TFG_DISCOVERY_ROBOT_Y:-0.0}"
+  robot_yaw="${TFG_DISCOVERY_ROBOT_YAW:-0.0}"
+fi
 scenario_dir="$repo_root/var/generated_scenarios/$scenario"
 semantic_props="$scenario_dir/tfg_demo_stations.sdf"
+semantic_objects_dir="$scenario_dir/objects"
 scenario_map_dir="$scenario_dir/maps"
 nav_map="${TFG_NAV_MAP:-$scenario_map_dir/tfg_semantic_demo.yaml}"
 
-if [[ "$gui" == "yes" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-  echo "No hay DISPLAY/WAYLAND_DISPLAY. Lanza este script desde el escritorio Ubuntu local." >&2
-  echo "Por SSH solo puedes usar --headless, pero no veras RViz/Gazebo." >&2
-  exit 1
+if [[ "$gui" == "yes" ]]; then
+  require_usable_x11_display || exit 1
 fi
 
 set +u
-# shellcheck disable=SC1091
 export TFG_SOURCE_WORKSPACE_OVERLAY=0
+# shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 unset TFG_SOURCE_WORKSPACE_OVERLAY
 set -u
 
-# El dominio separa la simulacion del robot; la red local permite que RViz y los
-# smokes abiertos despues del bringup descubran a los participantes CycloneDDS.
-export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
+# El dominio y loopback separan la simulacion del robot real. El launcher publica
+# el transporte exacto en runtime.env para RViz y los smokes abiertos despues.
+export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-1}"
 export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
 export TURTLEBOT3_MODEL="$model"
 export GAZEBO_MODEL_DATABASE_URI=""
@@ -153,6 +208,8 @@ export VOICE_GATEWAY_ROS_SERVICE_NAME="/hri/submit_high_level_command"
 # geofence estricto (seguro pero NO bloqueante). Desactivable con TFG_SIM_PERMISSIVE=0.
 # No afecta a hardware: HARDWARE_* ignora este flag (sus puertas siguen intactas).
 export TFG_SIM_PERMISSIVE="${TFG_SIM_PERMISSIVE:-1}"
+export VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE="${VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE:-1}"
+export VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE="${VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE:-1}"
 if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
     export VOICE_GATEWAY_TTS_BACKEND="piper"
@@ -174,6 +231,7 @@ echo "[TFG] Generando escenario determinista: $scenario"
 python3 "$repo_root/tools/sim_world_generator.py" \
   --scenario "$scenario" \
   --sdf "$semantic_props" \
+  --objects-dir "$semantic_objects_dir" \
   --map-dir "$scenario_map_dir"
 
 for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world"; do
@@ -182,6 +240,18 @@ for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" 
     exit 1
   fi
 done
+if [[ ! -d "$semantic_objects_dir" ]]; then
+  echo "Falta directorio de objetos SDF requeridos: $semantic_objects_dir" >&2
+  exit 1
+fi
+mapfile -t semantic_object_sdfs < <(
+  find "$semantic_objects_dir" -maxdepth 1 -type f -name 'tfg_object_*.sdf' -printf '%f\n' \
+    | LC_ALL=C sort
+)
+if (( ${#semantic_object_sdfs[@]} == 0 )); then
+  echo "[FAIL] El escenario $scenario no genero objetos interactuables independientes." >&2
+  exit 1
+fi
 
 if [[ "$gui" == "yes" && "${TFG_RVIZ_FORCE_FULL:-0}" != "1" && -f "$rviz_software_config" ]]; then
   if command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>/dev/null | grep -qiE "llvmpipe|software rasterizer"; then
@@ -194,7 +264,16 @@ timestamp="$(date '+%Y%m%d-%H%M%S')"
 log_dir="$repo_root/var/voice_nav2_demo/$timestamp"
 latest_dir="$repo_root/var/voice_nav2_demo/latest"
 model_cache_dir="$repo_root/var/cache/huggingface"
-mkdir -p "$log_dir" "$repo_root/var/voice_nav2_demo" "$model_cache_dir"
+snapshot_dir="$repo_root/var/sim_snapshots"
+mkdir -p \
+  "$log_dir" \
+  "$repo_root/var/voice_nav2_demo" \
+  "$repo_root/var/tts" \
+  "$repo_root/.deps/asr" \
+  "$repo_root/.deps/piper" \
+  "$snapshot_dir" \
+  "$model_cache_dir"
+export TFG_SIM_SNAPSHOT_DIR="$snapshot_dir"
 rm -rf "$latest_dir"
 ln -s "$(basename "$log_dir")" "$latest_dir"
 pid_file="$log_dir/pids.env"
@@ -211,7 +290,11 @@ cleanup_failed_start() {
   fi
   if [[ "$demo_ready" != "yes" && "$rc" -ne 0 ]]; then
     echo "[WARN] El arranque fallo; cerrando procesos parciales de la simulacion." >&2
-    "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+    if [[ -n "$release_owned_processes_file" ]]; then
+      echo "[WARN] La invocacion de release cerrara solo los procesos registrados." >&2
+    else
+      "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+    fi
   fi
   exit "$rc"
 }
@@ -232,10 +315,46 @@ esac
 
 if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
   export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
+elif [[ "${ROS_LOCALHOST_ONLY:-}" == "1" && "${TFG_SIM_PLAIN_CYCLONE:-0}" != "1" ]]; then
+  cyclonedds_file="$log_dir/cyclonedds-local.xml"
+  cat >"$cyclonedds_file" <<'XML'
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <AllowMulticast>false</AllowMulticast>
+      <MaxMessageSize>65500B</MaxMessageSize>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>512</MaxAutoParticipantIndex>
+      <Peers>
+        <Peer Address="127.0.0.1"/>
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>
+XML
+  export CYCLONEDDS_URI="file://$cyclonedds_file"
 else
   unset CYCLONEDDS_URI
 fi
-export VOICE_GATEWAY_CYCLONEDDS_URI="${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}"
+if [[ -n "${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}" ]]; then
+  export VOICE_GATEWAY_CYCLONEDDS_URI="$TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI"
+elif [[ "${CYCLONEDDS_URI:-}" == "file://$repo_root/"* ]]; then
+  cyclone_host_path="${CYCLONEDDS_URI#file://"$repo_root"}"
+  export VOICE_GATEWAY_CYCLONEDDS_URI="file:///workspace$cyclone_host_path"
+else
+  export VOICE_GATEWAY_CYCLONEDDS_URI="${CYCLONEDDS_URI:-}"
+fi
+
+runtime_env="$log_dir/runtime.env"
+{
+  printf 'export TFG_SIM_ROS_LOCALHOST_ONLY=%q\n' "$ROS_LOCALHOST_ONLY"
+  printf 'export TFG_SIM_ROS_DOMAIN_ID=%q\n' "$ROS_DOMAIN_ID"
+  printf 'export TFG_SIM_CYCLONEDDS_URI=%q\n' "${CYCLONEDDS_URI:-}"
+  printf 'export TFG_SIM_RUNTIME_LOG_DIR=%q\n' "$log_dir"
+  printf 'export TFG_SIM_SNAPSHOT_DIR=%q\n' "$TFG_SIM_SNAPSHOT_DIR"
+} >"$runtime_env"
 
 record_pid() {
   local name="$1"
@@ -243,22 +362,64 @@ record_pid() {
   printf '%s=%s\n' "$name" "$pid" >>"$pid_file"
 }
 
+process_start_ticks() {
+  local pid="$1"
+  local stat_line stat_tail
+  local -a stat_fields=()
+  IFS= read -r stat_line <"/proc/$pid/stat" || return 1
+  stat_tail="${stat_line##*) }"
+  read -r -a stat_fields <<<"$stat_tail"
+  [[ ${#stat_fields[@]} -ge 20 ]] || return 1
+  printf '%s' "${stat_fields[19]}"
+}
+
+record_release_owned_pid() {
+  local name="$1"
+  local pid="$2"
+  local metadata owner_uid process_group session_id start_ticks
+  [[ -n "$release_owned_processes_file" ]] || return 0
+  metadata="$(ps -o uid=,pgid=,sid= -p "$pid" 2>/dev/null | awk 'NF {print $1, $2, $3; exit}')"
+  read -r owner_uid process_group session_id <<<"$metadata"
+  start_ticks="$(process_start_ticks "$pid" 2>/dev/null || true)"
+  [[ "$owner_uid" == "$(id -u)" && "$pid" =~ ^[0-9]+$ && \
+    "$process_group" =~ ^[0-9]+$ && "$session_id" =~ ^[0-9]+$ && \
+    "$start_ticks" =~ ^[0-9]+$ ]] || return 1
+  name="${name//$'\t'/ }"
+  printf '%s\t%s\t%s\t%s\t%s\n' \
+    "$pid" "$process_group" "$session_id" "$start_ticks" "$name" \
+    >>"$release_owned_processes_file"
+}
+
+record_release_owned_container() {
+  local container_id="$1"
+  [[ -n "$release_owned_containers_file" && -n "$container_id" ]] || return 0
+  printf '%s\n' "$container_id" >>"$release_owned_containers_file"
+}
+
 start_background() {
   local name="$1"
   local log_file="$2"
+  local pid
   shift 2
   nohup setsid "$@" >"$log_file" 2>&1 </dev/null &
-  record_pid "$name" "$!"
+  pid="$!"
+  record_pid "$name" "$pid"
+  record_release_owned_pid "$name" "$pid" || true
 }
 
 build_gateway_image() {
   local build_log="$log_dir/docker_build.log"
   local build_status
+  local -a build_args=(--release-only)
+  if [[ "$stop_compose_project" == "yes" ]]; then
+    build_args+=(--stop-compose-project)
+  fi
   : >"$build_log"
   setsid env TFG_SOURCE_FINGERPRINT="$gateway_source_fingerprint" \
     timeout --foreground -s TERM -k 15 "${gateway_build_timeout}s" \
-    bash "$repo_root/scripts/build_docker_stack.sh" --release-only >"$build_log" 2>&1 &
+    bash "$repo_root/scripts/build_docker_stack.sh" "${build_args[@]}" >"$build_log" 2>&1 &
   gateway_build_pid="$!"
+  record_release_owned_pid GATEWAY_BUILD_PID "$gateway_build_pid" || true
   while kill -0 "$gateway_build_pid" >/dev/null 2>&1; do
     sleep "$gateway_build_heartbeat"
     if kill -0 "$gateway_build_pid" >/dev/null 2>&1; then
@@ -387,28 +548,34 @@ spawn_turtlebot() {
 }
 
 spawn_semantic_props() {
-  echo "[TFG] Cargando estaciones visuales de inspeccion, muestra y carga en Gazebo..."
-  local deadline=$((SECONDS + 12))
-  while (( SECONDS < deadline )); do
-    if ros2 service list 2>/dev/null | grep -Fx "/spawn_entity" >/dev/null; then
-      break
-    fi
-    sleep 1
-  done
-  if ! ros2 service list 2>/dev/null | grep -Fx "/spawn_entity" >/dev/null; then
-    echo "[WARN] Gazebo no expone /spawn_entity; las estaciones quedan visibles en RViz."
-    return 0
-  fi
-  if timeout --foreground 25 ros2 run gazebo_ros spawn_entity.py \
-    -entity "tfg_demo_stations" \
-    -file "$semantic_props" \
+  local entity_name="$1"
+  local sdf_path="$2"
+  local spawn_log="$log_dir/${entity_name}_spawn.log"
+  if ! timeout --foreground 25 ros2 run gazebo_ros spawn_entity.py \
+    -entity "$entity_name" \
+    -file "$sdf_path" \
     -timeout 20 \
-    >"$log_dir/semantic_props.log" 2>&1; then
-    echo "[PASS] Escenario semantico TFG visible en Gazebo."
-    return 0
+    >"$spawn_log" 2>&1; then
+    echo "[FAIL] Gazebo no pudo insertar entidad requerida: $entity_name" >&2
+    echo "       SDF: $sdf_path" >&2
+    tail -80 "$spawn_log" >&2 || true
+    return 1
   fi
-  echo "[WARN] No se pudieron insertar props visuales en Gazebo; RViz seguira mostrando la escena."
-  tail -40 "$log_dir/semantic_props.log" >&2 || true
+}
+
+spawn_semantic_scene() {
+  local object_sdf entity_name
+  echo "[TFG] Insertando escena estatica y objetos interactuables en Gazebo..."
+  spawn_semantic_props "tfg_demo_stations" "$semantic_props"
+  for object_sdf in "${semantic_object_sdfs[@]}"; do
+    entity_name="${object_sdf%.sdf}"
+    if [[ ! "$entity_name" =~ ^tfg_object_[A-Za-z0-9_]+$ ]]; then
+      echo "[FAIL] Nombre de objeto SDF invalido: $object_sdf" >&2
+      return 1
+    fi
+    spawn_semantic_props "$entity_name" "$semantic_objects_dir/$object_sdf"
+  done
+  echo "[PASS] Escena estatica y ${#semantic_object_sdfs[@]} objetos interactuables insertados en Gazebo."
 }
 
 wait_http_ready() {
@@ -433,6 +600,7 @@ echo "[TFG] TurtleBot3: $TURTLEBOT3_MODEL"
 echo "[TFG] Robot SDF: $robot_sdf"
 echo "[TFG] RViz config: $rviz_config"
 echo "[TFG] Escenario: $semantic_props"
+echo "[TFG] Objetos cinemáticos: $semantic_objects_dir (${#semantic_object_sdfs[@]})"
 echo "[TFG] Mundo Gazebo: $gazebo_world"
 echo "[TFG] Mapa Nav2: $nav_map"
 echo "[TFG] Logs: $log_dir"
@@ -447,21 +615,34 @@ echo
 # chocan en Gazebo con "Entity [turtlebot3_waffle] already exists". Si ya hay
 # un gzserver vivo, fallar limpio con diagnostico en vez de pisar la sesion
 # existente. --force-clean reaprovecha el host parando lo anterior.
-if [[ "$force_clean" != "yes" ]] && pgrep -x gzserver >/dev/null 2>&1; then
-  echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
-  echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
-  echo "       o relanza con --force-clean para reaprovechar el host." >&2
-  # No disparar cleanup_failed_start: rechazar NO debe tumbar la sesion viva.
-  trap - EXIT
-  exit 3
+if pgrep -x gzserver >/dev/null 2>&1; then
+  if [[ "$force_clean" != "yes" || -n "$release_owned_processes_file" ]]; then
+    echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
+    echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
+    echo "       o relanza fuera del release con --force-clean para reaprovechar el host." >&2
+    # No disparar cleanup_failed_start: rechazar NO debe tumbar la sesion viva.
+    trap - EXIT
+    exit 3
+  fi
 fi
 
-"$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]; then
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+fi
+
+# --force-clean stops the previous runtime, including its local semantic model.
+# Warm the promoted model only after that cleanup so the new gateway inherits a
+# reachable, loaded local fallback before the simulation services start.
+if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
+  if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then
+    echo "[WARN] Modelo semantico local no disponible; rules y Gemini opcional siguen activos." >&2
+  fi
+fi
 
 cd "$repo_root/ros2_ws"
 colcon build --symlink-install --packages-up-to voice_gateway bringup mock_hw
-# shellcheck disable=SC1091
 set +u
+# shellcheck disable=SC1091
 source "$repo_root/ros2_ws/install/setup.bash"
 set -u
 
@@ -473,10 +654,12 @@ sleep 1
 start_background GAZEBO_SERVER_PID "$log_dir/gazebo_server.log" \
   gzserver --verbose -s libgazebo_ros_init.so -s libgazebo_ros_factory.so "$gazebo_world"
 wait_for_ros_service "/spawn_entity" 40
+wait_for_ros_service "/tfg/sim/set_entity_state" 40
 echo "[PASS] Gazebo factory listo: /spawn_entity disponible."
+echo "[PASS] Gazebo state listo: /tfg/sim/set_entity_state disponible."
 
 spawn_turtlebot
-spawn_semantic_props
+spawn_semantic_scene
 
 echo "[TFG] Arrancando descripcion del robot y Nav2..."
 start_background ROBOT_STATE_PUBLISHER_PID "$log_dir/robot_state_publisher.log" \
@@ -556,10 +739,16 @@ fi
 
 echo "[TFG] Arrancando Voice Gateway en Docker host-network..."
 docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release up -d voice-gateway-hw-release >"$log_dir/voice_gateway_docker.log" 2>&1
+while IFS= read -r container_id; do
+  record_release_owned_container "$container_id"
+done < <(
+  docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release \
+    ps -q voice-gateway-hw-release 2>/dev/null
+)
 gateway_timeout="180"
 if [[ "$backend" == "whisper" ]]; then
   gateway_timeout="360"
-  echo "[TFG] ASR Whisper local: el primer arranque puede descargar/cargar el modelo."
+  echo "[TFG] ASR Whisper local: cargando el modelo preparado; no se descarga en runtime."
 fi
 wait_http_ready "$gateway_timeout"
 

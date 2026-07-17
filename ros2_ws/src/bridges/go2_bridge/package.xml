@@ -2,12 +2,24 @@
 <package format="3">
   <name>go2_bridge</name>
   <version>0.1.0</version>
-  <description>Contrato/stub del bridge Go2: traduce el envelope del runtime a comandos del vendor. Sin conexion real ni credenciales.</description>
+  <description>Bridge Go2 opt-in: valida envelopes auditados y ejecuta un subconjunto seguro mediante Unitree SDK2.</description>
   <maintainer email="tfg@example.com">TFG</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_python</buildtool_depend>
+  <test_depend>python3-pytest</test_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>pointcloud_to_laserscan</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <exec_depend>unitree_go</exec_depend>
+  <!--
+    External prerequisite, intentionally not a rosdep key: the sdk2 backend
+    requires the vendor-provided Python package unitree_sdk2py. If it is not
+    installed, SDK2 initialization must fail closed; dry_run remains usable.
+  -->
   <export>
     <build_type>ament_python</build_type>
   </export>

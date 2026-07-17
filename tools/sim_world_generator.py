@@ -27,6 +27,8 @@ SCENARIOS = sim_catalog.SCENARIOS
 STATIONS = sim_catalog.STATIONS
 scenario_visual_catalog = sim_catalog.scenario_visual_catalog
 
+OBJECT_ENTITY_PREFIX = "tfg_object_"
+
 
 @dataclass(frozen=True)
 class OccupancyRect:
@@ -65,34 +67,109 @@ class StationFactory(WorldElementFactory):
             )
 
         if zone_type == "inspection":
-            self._add_box(
-                link, "aruco_panel", "0 0 0.34 0 1.570796 0", "0.48 0.04 0.48"
+            self._add_box(link, "inspection_mast", "0 0 0.27 0 0 0", "0.09 0.09 0.50")
+            self._add_colored_box(
+                link,
+                "aruco_border",
+                "0 0 0.52 0 1.570796 0",
+                "0.46 0.035 0.46",
+                (0.96, 0.96, 0.96),
             )
-            self._add_box(
-                link, "aruco_center", "-0.022 0 0.34 0 1.570796 0", "0.2 0.045 0.2"
+            self._add_colored_box(
+                link,
+                "aruco_marker",
+                "-0.020 0 0.52 0 1.570796 0",
+                "0.20 0.042 0.20",
+                (0.04, 0.04, 0.05),
             )
         elif zone_type == "pickup":
-            self._add_box(link, "sample_box", "0 0 0.12 0 0 0", "0.18 0.18 0.2")
+            self._add_cylinder(link, "pickup_pedestal", radius=0.11, height=0.22)
+            self._add_colored_cylinder(
+                link,
+                "pickup_tray",
+                "0 0 0.24 0 0 0",
+                radius=0.23,
+                height=0.04,
+                color=self._station_color(),
+            )
+            self._add_colored_box(
+                link,
+                "sample_box",
+                "0 0 0.30 0 0 0",
+                "0.18 0.18 0.16",
+                (0.95, 0.82, 0.20),
+            )
         elif zone_type == "charging":
-            self._add_box(link, "charger_post", "-0.24 0 0.25 0 0 0", "0.08 0.34 0.5")
+            self._add_box(link, "charger_body", "-0.18 0 0.22 0 0 0", "0.14 0.34 0.44")
+            self._add_colored_box(
+                link,
+                "charger_face",
+                "-0.255 0 0.25 0 0 0",
+                "0.015 0.22 0.25",
+                (0.05, 0.07, 0.09),
+            )
+            self._add_colored_box(
+                link,
+                "charger_contacts",
+                "-0.267 0 0.15 0 0 0",
+                "0.018 0.12 0.05",
+                (0.95, 0.78, 0.12),
+            )
         elif zone_type == "hazard":
             self._add_box(
                 link, "hazard_container", "0.08 0 0.18 0 0 0.2", "0.34 0.24 0.3"
             )
-        elif zone_type == "visual_target":
+            self._add_colored_box(
+                link,
+                "hazard_lid",
+                "0.08 0 0.35 0 0 0.2",
+                "0.37 0.27 0.045",
+                (0.15, 0.15, 0.17),
+            )
+            self._add_colored_box(
+                link,
+                "hazard_stripe",
+                "-0.10 0.125 0.18 0 0 0.2",
+                "0.18 0.012 0.18",
+                (1.0, 0.78, 0.04),
+            )
+        elif zone_type == "obstacle_course":
             self._add_box(
-                link, "yellow_target_panel", "0 0 0.22 0 0 0", "0.22 0.22 0.32"
+                link, "course_bar_left", "-0.18 0 0.10 0 0 0", "0.10 0.34 0.20"
+            )
+            self._add_box(
+                link, "course_bar_right", "0.18 0 0.10 0 0 0", "0.10 0.34 0.20"
+            )
+            self._add_colored_box(
+                link,
+                "course_gate",
+                "0 0 0.24 0 0 0",
+                "0.46 0.06 0.08",
+                (0.96, 0.96, 0.96),
+            )
+        elif zone_type == "known_checkpoint":
+            self._add_cylinder(link, "checkpoint_post", radius=0.055, height=0.42)
+            self._add_colored_box(
+                link,
+                "checkpoint_flag",
+                "0.0 0 0.42 0 0 0",
+                "0.28 0.035 0.16",
+                (0.96, 0.96, 0.96),
+            )
+        elif zone_type == "visual_target":
+            self._add_cylinder(link, "target_stand", radius=0.055, height=0.30)
+            self._add_colored_cylinder(
+                link,
+                "yellow_target_disc",
+                "0 0 0.36 0 0 0",
+                radius=0.16,
+                height=0.035,
+                color=(1.0, 0.88, 0.02),
             )
 
     def _station_color(self) -> tuple[float, float, float]:
         color = self.station.get("color", (0.5, 0.5, 0.5))
         return tuple(float(component) for component in color[:3])  # type: ignore[index]
-
-    def _add_material(self, visual: ET.Element) -> None:
-        r, g, b = self._station_color()
-        material = ET.SubElement(visual, "material")
-        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
-        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
 
     def _add_cylinder(
         self, link: ET.Element, name: str, *, radius: float, height: float
@@ -103,15 +180,50 @@ class StationFactory(WorldElementFactory):
         cylinder = ET.SubElement(geometry, "cylinder")
         ET.SubElement(cylinder, "radius").text = f"{radius:.3f}"
         ET.SubElement(cylinder, "length").text = f"{height:.3f}"
-        self._add_material(visual)
+        self._add_material(visual, self._station_color())
 
     def _add_box(self, link: ET.Element, name: str, pose: str, size: str) -> None:
+        self._add_colored_box(link, name, pose, size, self._station_color())
+
+    def _add_colored_box(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: str,
+        size: str,
+        color: tuple[float, float, float],
+    ) -> None:
         visual = ET.SubElement(link, "visual", {"name": name})
         ET.SubElement(visual, "pose").text = pose
         geometry = ET.SubElement(visual, "geometry")
         box = ET.SubElement(geometry, "box")
         ET.SubElement(box, "size").text = size
-        self._add_material(visual)
+        self._add_material(visual, color)
+
+    def _add_colored_cylinder(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: str,
+        *,
+        radius: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        visual = ET.SubElement(link, "visual", {"name": name})
+        ET.SubElement(visual, "pose").text = pose
+        geometry = ET.SubElement(visual, "geometry")
+        cylinder = ET.SubElement(geometry, "cylinder")
+        ET.SubElement(cylinder, "radius").text = f"{radius:.3f}"
+        ET.SubElement(cylinder, "length").text = f"{height:.3f}"
+        self._add_material(visual, color)
+
+    @staticmethod
+    def _add_material(visual: ET.Element, color: tuple[float, float, float]) -> None:
+        r, g, b = color
+        material = ET.SubElement(visual, "material")
+        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
 
 
 class InteractableObjectFactory(WorldElementFactory):
@@ -136,12 +248,18 @@ class InteractableObjectFactory(WorldElementFactory):
         if object_class == "bottle":
             self._add_cylinder(link, "body", (0.0, 0.0, 0.1), 0.055, 0.18, color)
             self._add_sphere(link, "shoulder", (0.0, 0.0, 0.185), 0.055, color)
+            self._add_cylinder(
+                link, "label_band", (0.0, 0.0, 0.13), 0.058, 0.035, (0.94, 0.94, 0.91)
+            )
             self._add_cylinder(link, "neck", (0.0, 0.0, 0.225), 0.025, 0.08, color)
             self._add_cylinder(
                 link, "cap", (0.0, 0.0, 0.274), 0.03, 0.024, (0.02, 0.22, 0.08)
             )
         elif object_class == "ball":
             self._add_sphere(link, "ball", (0.0, 0.0, 0.1), 0.1, color)
+            self._add_cylinder(
+                link, "equator_seam", (0.0, 0.0, 0.1), 0.102, 0.012, (0.18, 0.10, 0.04)
+            )
         elif object_class == "box":
             self._add_box(link, "body", (0.0, 0.0, 0.105), (0.22, 0.18, 0.19), color)
             self._add_box(
@@ -150,6 +268,20 @@ class InteractableObjectFactory(WorldElementFactory):
                 (0.0, 0.0, 0.212),
                 (0.23, 0.19, 0.024),
                 (0.16, 0.48, 0.95),
+            )
+            self._add_box(
+                link,
+                "packing_tape",
+                (0.0, 0.0, 0.226),
+                (0.07, 0.195, 0.008),
+                (0.92, 0.74, 0.18),
+            )
+            self._add_box(
+                link,
+                "shipping_label",
+                (0.112, 0.0, 0.13),
+                (0.008, 0.09, 0.07),
+                (0.96, 0.96, 0.94),
             )
         elif object_class == "button":
             self._add_box(
@@ -166,15 +298,102 @@ class InteractableObjectFactory(WorldElementFactory):
                 (0.28, 0.07, 0.4),
                 (0.5, 0.54, 0.6),
             )
+            self._add_sphere(
+                link, "status_light", (-0.085, 0.019, 0.34), 0.018, (0.10, 0.95, 0.32)
+            )
+            # El embolo se genera como entidad cinemática independiente para que
+            # su recorrido sea visible en Gazebo y en la cámara orbital.
+        elif object_class == "cone":
+            # Cono de baliza: base cuadrada + cilindros menguantes + banda blanca
+            # reflectante. Geometria minimalista pero inequivocamente un cono.
+            white = (0.95, 0.95, 0.95)
+            self._add_box(link, "base", (0.0, 0.0, 0.02), (0.3, 0.3, 0.04), color)
+            self._add_cylinder(link, "tier_low", (0.0, 0.0, 0.1), 0.125, 0.12, color)
+            self._add_cylinder(link, "band", (0.0, 0.0, 0.185), 0.1, 0.05, white)
+            self._add_cylinder(link, "tier_mid", (0.0, 0.0, 0.245), 0.08, 0.1, color)
+            self._add_cylinder(link, "tip", (0.0, 0.0, 0.33), 0.04, 0.08, color)
+        elif object_class == "backpack":
+            # Mochila portable: cuerpo + bolsillo frontal + tapa + dos tirantes +
+            # asa superior. Reconocible y con colisiones cubiertas por la caja unica.
+            strap = (0.1, 0.1, 0.12)
+            self._add_box(link, "body", (0.0, 0.0, 0.24), (0.3, 0.18, 0.42), color)
+            self._add_box(link, "pocket", (0.0, 0.12, 0.18), (0.24, 0.08, 0.22), color)
+            self._add_box(link, "lid", (0.0, 0.02, 0.45), (0.3, 0.2, 0.06), color)
+            self._add_box(
+                link, "strap_left", (-0.1, -0.11, 0.26), (0.05, 0.04, 0.34), strap
+            )
+            self._add_box(
+                link, "strap_right", (0.1, -0.11, 0.26), (0.05, 0.04, 0.34), strap
+            )
+            self._add_box(
+                link,
+                "zipper",
+                (0.0, 0.225, 0.25),
+                (0.025, 0.012, 0.32),
+                (0.92, 0.72, 0.16),
+            )
+            self._add_cylinder(
+                link, "handle", (0.0, -0.02, 0.5), 0.03, 0.12, strap, roll=1.570796
+            )
+        elif object_class == "chair":
+            # Silla simple: asiento + respaldo + cuatro patas finas. La colision unica
+            # es conservadora (caja completa), el robot no debe meterse bajo el asiento.
+            leg = (0.28, 0.29, 0.32)
+            self._add_box(link, "seat", (0.0, 0.0, 0.44), (0.4, 0.4, 0.05), color)
+            self._add_box(link, "back", (0.0, -0.175, 0.66), (0.4, 0.05, 0.4), color)
+            self._add_box(
+                link, "back_crossbar", (0.0, -0.15, 0.56), (0.36, 0.07, 0.05), leg
+            )
+            for lx, ly, leg_name in (
+                (-0.17, -0.17, "leg_bl"),
+                (0.17, -0.17, "leg_br"),
+                (-0.17, 0.17, "leg_fl"),
+                (0.17, 0.17, "leg_fr"),
+            ):
+                self._add_cylinder(link, leg_name, (lx, ly, 0.21), 0.022, 0.42, leg)
+        elif object_class == "cup":
+            # Taza reconocible: vaso cilindrico, borde superior y asa lateral. El
+            # contacto se trata como fragil en HRI; aqui solo se visualiza y colisiona.
+            rim = (0.96, 0.96, 0.96)
+            handle = (0.7, 0.04, 0.04)
+            self._add_cylinder(link, "body", (0.0, 0.0, 0.095), 0.07, 0.17, color)
+            self._add_cylinder(link, "rim", (0.0, 0.0, 0.185), 0.078, 0.025, rim)
+            self._add_cylinder(
+                link, "handle_outer", (0.125, 0.0, 0.105), 0.019, 0.11, handle
+            )
             self._add_cylinder(
                 link,
-                "push_button",
-                (0.0, 0.005, 0.27),
-                0.062,
-                0.045,
-                color,
-                roll=1.570796,
+                "handle_top",
+                (0.075, 0.0, 0.16),
+                0.019,
+                0.10,
+                handle,
+                pitch=1.570796,
             )
+            self._add_cylinder(
+                link,
+                "handle_bottom",
+                (0.075, 0.0, 0.05),
+                0.019,
+                0.10,
+                handle,
+                pitch=1.570796,
+            )
+        elif object_class == "person":
+            # Figura humana abstracta para validar percepcion y politicas sociales.
+            # No representa una meta de aproximacion fisica.
+            skin = (0.92, 0.74, 0.58)
+            dark = (0.05, 0.05, 0.08)
+            self._add_box(link, "torso", (0.0, 0.0, 0.95), (0.34, 0.20, 0.78), color)
+            self._add_cylinder(link, "neck", (0.0, 0.0, 1.32), 0.045, 0.10, skin)
+            self._add_sphere(link, "head", (0.0, 0.0, 1.43), 0.13, skin)
+            self._add_sphere(link, "hair", (0.0, -0.01, 1.51), 0.132, dark)
+            self._add_cylinder(link, "leg_left", (-0.09, 0.0, 0.43), 0.035, 0.78, dark)
+            self._add_cylinder(link, "leg_right", (0.09, 0.0, 0.43), 0.035, 0.78, dark)
+            self._add_cylinder(link, "arm_left", (-0.23, 0.0, 0.95), 0.028, 0.58, color)
+            self._add_cylinder(link, "arm_right", (0.23, 0.0, 0.95), 0.028, 0.58, color)
+            self._add_sphere(link, "hand_left", (-0.23, 0.0, 0.66), 0.042, skin)
+            self._add_sphere(link, "hand_right", (0.23, 0.0, 0.66), 0.042, skin)
         else:
             raise ValueError(f"Unsupported interactable object class: {object_class}")
 
@@ -202,8 +421,10 @@ class InteractableObjectFactory(WorldElementFactory):
         color: tuple[float, float, float],
         *,
         roll: float = 0.0,
+        pitch: float = 0.0,
+        yaw: float = 0.0,
     ) -> None:
-        visual = self._visual(link, name, pose, roll=roll)
+        visual = self._visual(link, name, pose, roll=roll, pitch=pitch, yaw=yaw)
         geometry = ET.SubElement(visual, "geometry")
         cylinder = ET.SubElement(geometry, "cylinder")
         ET.SubElement(cylinder, "radius").text = str(radius)
@@ -231,9 +452,13 @@ class InteractableObjectFactory(WorldElementFactory):
         pose: tuple[float, float, float],
         *,
         roll: float = 0.0,
+        pitch: float = 0.0,
+        yaw: float = 0.0,
     ) -> ET.Element:
         visual = ET.SubElement(link, "visual", {"name": name})
-        ET.SubElement(visual, "pose").text = f"{pose[0]} {pose[1]} {pose[2]} {roll} 0 0"
+        ET.SubElement(visual, "pose").text = (
+            f"{pose[0]} {pose[1]} {pose[2]} {roll} {pitch} {yaw}"
+        )
         return visual
 
     @staticmethod
@@ -303,7 +528,9 @@ class ObstacleFactory(WorldElementFactory):
         y = float(self.obstacle["y_m"])
         sx = float(self.obstacle["sx"])
         sy = float(self.obstacle["sy"])
-        sz = 0.48 if sx > 0.2 or sy > 0.2 else 0.72
+        kind = str(self.obstacle.get("kind") or "block")
+        default_height = 0.48 if sx > 0.2 or sy > 0.2 else 0.72
+        sz = float(self.obstacle.get("height_m") or default_height)
         pose = f"{x:.3f} {y:.3f} {sz / 2:.3f} 0 0 0"
         size = f"{sx:.3f} {sy:.3f} {sz:.3f}"
 
@@ -316,14 +543,17 @@ class ObstacleFactory(WorldElementFactory):
         ET.SubElement(ode, "mu").text = "1.2"
         ET.SubElement(ode, "mu2").text = "1.2"
 
-        visual = ET.SubElement(link, "visual", {"name": "visual"})
-        ET.SubElement(visual, "pose").text = pose
-        self._box_geometry(visual, size)
         color = self.obstacle.get("color", (0.5, 0.5, 0.5))
         r, g, b = (float(component) for component in color[:3])  # type: ignore[index]
-        material = ET.SubElement(visual, "material")
-        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
-        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        base_color = (r, g, b)
+        if kind == "desk":
+            self._append_desk_visuals(link, x, y, sx, sy, sz, base_color)
+        elif kind == "cabinet":
+            self._append_cabinet_visuals(link, x, y, sx, sy, sz, base_color)
+        elif kind == "divider":
+            self._append_divider_visuals(link, x, y, sx, sy, sz, base_color)
+        else:
+            self._add_visual_box(link, "visual", pose, size, base_color)
 
     def occupancy_rectangles(self) -> Iterable[OccupancyRect]:
         yield OccupancyRect(
@@ -337,6 +567,124 @@ class ObstacleFactory(WorldElementFactory):
         geometry = ET.SubElement(parent, "geometry")
         box = ET.SubElement(geometry, "box")
         ET.SubElement(box, "size").text = size
+
+    def _add_visual_box(
+        self,
+        link: ET.Element,
+        name: str,
+        pose: str,
+        size: str,
+        color: tuple[float, float, float],
+    ) -> None:
+        visual = ET.SubElement(link, "visual", {"name": name})
+        ET.SubElement(visual, "pose").text = pose
+        self._box_geometry(visual, size)
+        r, g, b = color
+        material = ET.SubElement(visual, "material")
+        ET.SubElement(material, "ambient").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "diffuse").text = f"{r:.3f} {g:.3f} {b:.3f} 1"
+        ET.SubElement(material, "specular").text = "0.12 0.12 0.12 1"
+
+    def _append_desk_visuals(
+        self,
+        link: ET.Element,
+        x: float,
+        y: float,
+        sx: float,
+        sy: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        top_thickness = 0.07
+        self._add_visual_box(
+            link,
+            "desk_top",
+            f"{x:.3f} {y:.3f} {height - top_thickness / 2:.3f} 0 0 0",
+            f"{sx:.3f} {sy:.3f} {top_thickness:.3f}",
+            color,
+        )
+        leg_height = height - top_thickness
+        leg_color = tuple(max(component * 0.55, 0.08) for component in color)
+        for name, dx, dy in (
+            ("desk_leg_nw", -sx / 2 + 0.06, sy / 2 - 0.06),
+            ("desk_leg_ne", sx / 2 - 0.06, sy / 2 - 0.06),
+            ("desk_leg_sw", -sx / 2 + 0.06, -sy / 2 + 0.06),
+            ("desk_leg_se", sx / 2 - 0.06, -sy / 2 + 0.06),
+        ):
+            self._add_visual_box(
+                link,
+                name,
+                f"{x + dx:.3f} {y + dy:.3f} {leg_height / 2:.3f} 0 0 0",
+                f"0.065 0.065 {leg_height:.3f}",
+                leg_color,
+            )
+        screen_width = min(0.38, sx * 0.46)
+        self._add_visual_box(
+            link,
+            "monitor_screen",
+            f"{x:.3f} {y + sy * 0.12:.3f} {height + 0.18:.3f} 0 0 0",
+            f"{screen_width:.3f} 0.035 0.26",
+            (0.035, 0.055, 0.070),
+        )
+        self._add_visual_box(
+            link,
+            "monitor_stand",
+            f"{x:.3f} {y + sy * 0.12:.3f} {height + 0.035:.3f} 0 0 0",
+            "0.055 0.055 0.12",
+            (0.16, 0.18, 0.20),
+        )
+
+    def _append_cabinet_visuals(
+        self,
+        link: ET.Element,
+        x: float,
+        y: float,
+        sx: float,
+        sy: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        self._add_visual_box(
+            link,
+            "cabinet_body",
+            f"{x:.3f} {y:.3f} {height / 2:.3f} 0 0 0",
+            f"{sx:.3f} {sy:.3f} {height:.3f}",
+            color,
+        )
+        front_x = x - sx / 2 - 0.006
+        for index, offset in enumerate((-0.24, 0.0, 0.24), start=1):
+            self._add_visual_box(
+                link,
+                f"cabinet_handle_{index}",
+                f"{front_x:.3f} {y + offset:.3f} {height * 0.58:.3f} 0 0 0",
+                "0.025 0.13 0.025",
+                (0.78, 0.82, 0.84),
+            )
+
+    def _append_divider_visuals(
+        self,
+        link: ET.Element,
+        x: float,
+        y: float,
+        sx: float,
+        sy: float,
+        height: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        self._add_visual_box(
+            link,
+            "divider_panel",
+            f"{x:.3f} {y:.3f} {height / 2:.3f} 0 0 0",
+            f"{sx:.3f} {sy:.3f} {height:.3f}",
+            color,
+        )
+        self._add_visual_box(
+            link,
+            "divider_cap",
+            f"{x:.3f} {y:.3f} {height + 0.025:.3f} 0 0 0",
+            f"{sx + 0.04:.3f} {sy + 0.035:.3f} 0.05",
+            (0.78, 0.82, 0.84),
+        )
 
 
 @dataclass(frozen=True)
@@ -365,14 +713,73 @@ def build_sdf(*, scenario: str = "lab_semantic") -> ET.ElementTree:
     model = ET.SubElement(sdf, "model", {"name": "tfg_demo_stations"})
     ET.SubElement(model, "static").text = "true"
 
-    BoundaryFactory().append_to(model)
+    if bool(catalog.definition.get("physical_boundary", True)):
+        BoundaryFactory().append_to(model)
     for name, station in catalog.stations.items():
         StationFactory(name, station).append_to(model)
-    for name, item in catalog.interactables.items():
-        InteractableObjectFactory(name, item).append_to(model)
     for index, obstacle in enumerate(catalog.obstacles, start=1):
         ObstacleFactory(index, obstacle).append_to(model)
 
+    return ET.ElementTree(sdf)
+
+
+def object_entity_name(key: str) -> str:
+    """Return the stable Gazebo entity name for a semantic object key."""
+
+    if not key or any(character.isspace() for character in key):
+        raise ValueError(f"Invalid interactable object key: {key!r}")
+    return f"{OBJECT_ENTITY_PREFIX}{key}"
+
+
+def build_interactable_sdf(key: str, item: dict[str, object]) -> ET.ElementTree:
+    """Build one movable SDF model for an interactable semantic object.
+
+    Gazebo state updates are visible for non-static entities. The link remains
+    kinematic and ignores gravity so interaction timelines can set its pose
+    without requiring a physics controller or external assets.
+    """
+
+    sdf = ET.Element("sdf", {"version": "1.6"})
+    model = ET.SubElement(sdf, "model", {"name": object_entity_name(key)})
+    ET.SubElement(model, "static").text = "false"
+    InteractableObjectFactory(key, item).append_to(model)
+    link = model.find(f"link[@name='interactable_{key}']")
+    if link is None:
+        raise RuntimeError(
+            f"No se pudo construir link para objeto interactuable: {key}"
+        )
+    ET.SubElement(link, "gravity").text = "false"
+    ET.SubElement(link, "kinematic").text = "true"
+    return ET.ElementTree(sdf)
+
+
+def button_plunger_entity_name(key: str) -> str:
+    return f"{object_entity_name(key)}_plunger"
+
+
+def build_button_plunger_sdf(key: str, item: dict[str, object]) -> ET.ElementTree:
+    """Build the independently movable visual plunger for one button."""
+
+    if str(item.get("object_class") or "") != "button":
+        raise ValueError(f"Object is not a button: {key}")
+    sdf = ET.Element("sdf", {"version": "1.6"})
+    model = ET.SubElement(sdf, "model", {"name": button_plunger_entity_name(key)})
+    ET.SubElement(model, "static").text = "false"
+    link = ET.SubElement(model, "link", {"name": f"interactable_{key}_plunger"})
+    yaw = float(item.get("yaw_deg", 0.0)) * 3.141592653589793 / 180.0
+    ET.SubElement(link, "pose").text = f"{item['x_m']} {item['y_m']} 0 0 0 {yaw:.6f}"
+    color = tuple(float(value) for value in item["color"])  # type: ignore[arg-type]
+    InteractableObjectFactory(key, item)._add_cylinder(
+        link,
+        "push_button",
+        (0.0, 0.005, 0.27),
+        0.062,
+        0.045,
+        color,
+        roll=1.570796,
+    )
+    ET.SubElement(link, "gravity").text = "false"
+    ET.SubElement(link, "kinematic").text = "true"
     return ET.ElementTree(sdf)
 
 
@@ -383,6 +790,72 @@ def write_sdf(path: Path, *, scenario: str = "lab_semantic") -> None:
     path.write_text(
         ET.tostring(tree.getroot(), encoding="unicode") + "\n", encoding="utf-8"
     )
+
+
+def write_interactable_sdfs(
+    objects_dir: Path, *, scenario: str = "lab_semantic"
+) -> tuple[Path, ...]:
+    """Write spawnable SDFs plus a small catalog of their visual provenance."""
+
+    catalog = _scenario_catalog(scenario)
+    objects_dir.mkdir(parents=True, exist_ok=True)
+    expected_paths = {
+        objects_dir / f"{object_entity_name(key)}.sdf" for key in catalog.interactables
+    }
+    expected_paths.update(
+        objects_dir / f"{button_plunger_entity_name(key)}.sdf"
+        for key, item in catalog.interactables.items()
+        if str(item.get("object_class") or "") == "button"
+    )
+    for stale_path in objects_dir.glob(f"{OBJECT_ENTITY_PREFIX}*.sdf"):
+        if stale_path not in expected_paths:
+            stale_path.unlink()
+
+    written: list[Path] = []
+    for key, item in sorted(catalog.interactables.items()):
+        path = objects_dir / f"{object_entity_name(key)}.sdf"
+        tree = build_interactable_sdf(key, item)
+        ET.indent(tree, space="  ")
+        path.write_text(
+            ET.tostring(tree.getroot(), encoding="unicode") + "\n", encoding="utf-8"
+        )
+        written.append(path)
+        if str(item.get("object_class") or "") == "button":
+            plunger_path = objects_dir / f"{button_plunger_entity_name(key)}.sdf"
+            plunger_tree = build_button_plunger_sdf(key, item)
+            ET.indent(plunger_tree, space="  ")
+            plunger_path.write_text(
+                ET.tostring(plunger_tree.getroot(), encoding="unicode") + "\n",
+                encoding="utf-8",
+            )
+            written.append(plunger_path)
+    manifest = {
+        "schema": "tfg.simulation.object-manifest.v1",
+        "scenario": scenario,
+        "runtime": "gazebo-classic-local-sdf",
+        "offline": True,
+        "assets": [
+            {
+                "key": key,
+                "entity": object_entity_name(key),
+                "object_class": str(item.get("object_class") or "unknown"),
+                "sdf": f"{object_entity_name(key)}.sdf",
+                "visual_source": "tools/sim_world_generator.py",
+                "mesh": False,
+                "kinematic": True,
+                "button_plunger_sdf": (
+                    f"{button_plunger_entity_name(key)}.sdf"
+                    if str(item.get("object_class") or "") == "button"
+                    else None
+                ),
+            }
+            for key, item in sorted(catalog.interactables.items())
+        ],
+    }
+    (objects_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return tuple(sorted(written))
 
 
 def write_map(
@@ -422,8 +895,9 @@ def write_map(
                 wy = min_y + row_bottom * resolution
                 set_occupied(wx, wy)
 
-    for rect in BoundaryFactory().occupancy_rectangles():
-        fill_rect(rect, inflation=0.0)
+    if bool(catalog.definition.get("physical_boundary", True)):
+        for rect in BoundaryFactory().occupancy_rectangles():
+            fill_rect(rect, inflation=0.0)
     for index, obstacle in enumerate(catalog.obstacles, start=1):
         factory = ObstacleFactory(index, obstacle)
         for rect in factory.occupancy_rectangles():
@@ -491,6 +965,12 @@ def main() -> int:
     parser.add_argument(
         "--sdf", type=Path, default=REPO_ROOT / "config/gazebo/tfg_demo_stations.sdf"
     )
+    parser.add_argument(
+        "--objects-dir",
+        type=Path,
+        default=REPO_ROOT / "config/gazebo/tfg_objects",
+        help="Directorio para los SDF independientes tfg_object_<key>.",
+    )
     parser.add_argument("--map-dir", type=Path, default=REPO_ROOT / "config/maps")
     args = parser.parse_args()
 
@@ -500,6 +980,7 @@ def main() -> int:
 
     try:
         write_sdf(args.sdf, scenario=args.scenario)
+        object_paths = write_interactable_sdfs(args.objects_dir, scenario=args.scenario)
         write_map(args.map_dir, scenario=args.scenario)
     except (OSError, ValueError, KeyError) as exc:
         print(f"[FAIL] No se pudo generar el mundo semantico: {exc}", file=sys.stderr)
@@ -507,6 +988,9 @@ def main() -> int:
 
     print(f"[PASS] Escenario generado: {args.scenario}")
     print(f"[PASS] SDF generado: {args.sdf}")
+    print(
+        f"[PASS] Objetos SDF independientes: {len(object_paths)} en {args.objects_dir}"
+    )
     print(f"[PASS] Mapa generado: {args.map_dir / 'tfg_semantic_demo.yaml'}")
     return 0
 

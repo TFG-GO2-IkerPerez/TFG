@@ -5,7 +5,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 export TFG_REPO_ROOT="$repo_root"
-export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
   python_bin="python3"
@@ -20,7 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+from tools.asgi_sync_client import ASGISyncClient as TestClient
 from intent_parser import RuleIntentParser
 from task_manager import TaskManager
 from task_manager import runtime as runtime_module
@@ -51,6 +51,13 @@ def post_text(client: TestClient, text: str) -> dict[str, object]:
     return response.json()
 
 
+def post_text_response(client: TestClient, text: str):
+    return client.post(
+        "/api/text-command",
+        json={"text": text, "auto_confirm": True, "source": "smoke_runtime_contract"},
+    )
+
+
 with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
     tmp = Path(raw_tmp)
     os.environ.pop("TFG_TARGET_MODE", None)
@@ -78,9 +85,15 @@ with TemporaryDirectory(prefix="tfg-runtime-contract-") as raw_tmp:
     status = post_text(hardware, "robot, estado")
     assert status["outcome"]["executed"] is True, status
     assert status["outcome"]["execution"]["hardware_command_sent"] is False, status
-    move = post_text(hardware, "robot, avanza 20 centimetros")
-    assert move["outcome"]["executed"] is False, move
-    assert move["outcome"]["safety"]["safety_level"] == "blocked", move
+    move_response = post_text_response(hardware, "robot, avanza 20 centimetros")
+    if move_response.status_code == 409:
+        move = move_response.json()
+        assert move["detail"]["code"] == "scan_first_blocked", move
+    else:
+        move = move_response.json()
+        assert move_response.status_code == 200, move
+        assert move["outcome"]["executed"] is False, move
+        assert move["outcome"]["safety"]["safety_level"] == "blocked", move
     print("[PASS] HARDWARE_SAFE_LAB permite lectura/estado y bloquea movimiento.")
 
     os.environ["TFG_GO2_REAL_MOTION_ENABLE"] = "1"

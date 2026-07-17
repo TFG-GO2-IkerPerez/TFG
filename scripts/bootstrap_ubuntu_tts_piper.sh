@@ -5,6 +5,10 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python_bin="$repo_root/.venv/bin/python"
 voices_dir="$repo_root/.deps/piper/voices"
 model_name="${VOICE_GATEWAY_PIPER_VOICE_NAME:-es_ES-davefx-medium}"
+if [[ "$model_name" != "es_ES-davefx-medium" ]]; then
+  echo "[FAIL] Pre-laboratorio usa una unica voz local fija: es_ES-davefx-medium" >&2
+  exit 2
+fi
 model_file="$voices_dir/${model_name}.onnx"
 config_file="$voices_dir/${model_name}.onnx.json"
 model_url="${PIPER_MODEL_URL:-https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx}"
@@ -46,7 +50,7 @@ download_if_missing() {
     return 0
   fi
   rm -f "$target"
-  warn "No se pudo descargar $target. La interfaz mostrara texto si Piper no queda disponible."
+  warn "No se pudo descargar $target. TTS quedara no disponible; el control de texto sigue operativo."
   return 2
 }
 
@@ -65,7 +69,7 @@ export VOICE_GATEWAY_PIPER_CONFIG="$config_file"
 if [[ -s "$model_file" && -s "$config_file" ]]; then
   pass "Piper listo para usar con modelo $model_name."
 else
-  pending "Piper instalado, pero falta modelo/config. La interfaz mostrara texto hasta descargar la voz."
+  pending "Piper instalado, pero falta modelo/config. TTS queda no disponible; el control de texto sigue operativo."
 fi
 
 cat <<EOF

@@ -38,3 +38,25 @@ fi
 unset ROS_LOCALHOST_ONLY
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+
+tfg_require_unitree_go2_low_state_type() {
+  local required_type="unitree_go/msg/LowState"
+
+  if ! command -v ros2 >/dev/null 2>&1; then
+    echo "[FAIL] No se encuentra ros2; no se puede validar el tipo oficial $required_type." >&2
+    return 1
+  fi
+
+  if ros2 interface show "$required_type" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  echo "[FAIL] Faltan los tipos oficiales Unitree: $required_type." >&2
+  if [[ -n "${TFG_UNITREE_ROS2_SETUP_LOADED:-}" ]]; then
+    echo "[FAIL] Se cargo $TFG_UNITREE_ROS2_SETUP_LOADED, pero no registro $required_type." >&2
+  else
+    echo "[FAIL] No se encontro el setup Unitree esperado: ${TFG_UNITREE_ROS2_SETUP_MISSING:-sin ruta}." >&2
+  fi
+  echo "[FAIL] Compila el workspace Unitree CycloneDDS y vuelve a ejecutar la captura read-only." >&2
+  return 1
+}

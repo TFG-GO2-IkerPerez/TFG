@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
 port="${VOICE_GATEWAY_PORT:-8000}"
 timeout_seconds="${TFG_OBJECT_GOAL_TIMEOUT_S:-180}"
 retreat_between_goals="${TFG_OBJECT_GOAL_RETREAT:-1}"
@@ -11,6 +13,113 @@ echo "[TFG] Timeout por objeto: ${timeout_seconds}s"
 echo "[TFG] Repliegue entre objetos: ${retreat_between_goals}"
 
 curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
+
+runtime_env="$repo_root/var/voice_nav2_demo/latest/runtime.env"
+if [[ -f "$runtime_env" ]]; then
+  # The launcher owns the isolated DDS profile. Reuse that exact transport so
+  # this smoke also works when invoked from an ordinary domain-0 terminal.
+  # shellcheck disable=SC1090
+  source "$runtime_env"
+  export ROS_DOMAIN_ID="$TFG_SIM_ROS_DOMAIN_ID"
+  export ROS_LOCALHOST_ONLY="$TFG_SIM_ROS_LOCALHOST_ONLY"
+  if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
+    export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
+  else
+    unset CYCLONEDDS_URI
+  fi
+fi
+
+publish_object_inventory_fixture() {
+  # Exercise the same inventory boundary used by real perception. Static parser
+  # coordinates are selectors only and must never authorize object motion.
+  TFG_REPO_ROOT="$repo_root" VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+root = Path(os.environ["TFG_REPO_ROOT"])
+sys.path.insert(0, str(root / "ros2_ws/src/mocks/mock_hw"))
+sys.path.insert(0, str(root / "ros2_ws/src/core/intent_parser"))
+
+from mock_hw.environment_discovery import discovery_inventory_for_scenario
+
+payload = discovery_inventory_for_scenario(
+    "lab_semantic",
+    max_range_m=10.0,
+    updated_at=datetime.now(timezone.utc).isoformat(),
+)
+message = f"data: {json.dumps(json.dumps(payload, ensure_ascii=False))}"
+publish = subprocess.run(
+    [
+        "ros2",
+        "topic",
+        "pub",
+        "--rate",
+        "2",
+        "--times",
+        "8",
+        "--wait-matching-subscriptions",
+        "1",
+        "--keep-alive",
+        "1.0",
+        "--qos-reliability",
+        "reliable",
+        "--qos-durability",
+        "transient_local",
+        "/tfg/perception/detections",
+        "std_msgs/msg/String",
+        message,
+    ],
+    check=False,
+    capture_output=True,
+    text=True,
+    timeout=30,
+)
+if publish.returncode != 0:
+    raise SystemExit(
+        "[FAIL] No se pudo publicar el inventario semantico: "
+        f"{publish.stderr.strip() or publish.stdout.strip()}"
+    )
+
+expected = {"bottle_green", "ball_orange", "box_blue", "button_red"}
+endpoint = (
+    f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
+    "/api/perception/inventory"
+)
+deadline = time.monotonic() + 12.0
+while time.monotonic() < deadline:
+    try:
+        with urllib.request.urlopen(endpoint, timeout=2) as response:
+            body = json.loads(response.read().decode())
+        detections = (body.get("inventory") or {}).get("detections") or []
+        ready = {
+            str(item.get("object_id"))
+            for item in detections
+            if isinstance(item, dict)
+            and item.get("motion_target_ready") is True
+            and item.get("validated") is True
+            and str(item.get("color") or "") not in {"", "unknown"}
+        }
+        if expected <= ready:
+            print("[PASS] Inventario semantico localizado preparado para Nav2.")
+            break
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+    time.sleep(1)
+else:
+    raise SystemExit(
+        "[FAIL] El gateway no recibio los cuatro objetivos semanticos validados."
+    )
+PY
+}
+
+publish_object_inventory_fixture
 
 VOICE_GATEWAY_PORT="$port" TIMEOUT_SECONDS="$timeout_seconds" RETREAT_BETWEEN_GOALS="$retreat_between_goals" python3 - <<'PY'
 import json

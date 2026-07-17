@@ -46,25 +46,25 @@ if [[ -x "$piper_command" ]]; then
 elif command -v piper >/dev/null 2>&1; then
   append_check "PASS" "piper_command" "$(command -v piper)"
 else
-  append_check "WARN" "piper_command" "Piper no esta instalado; el gateway mostrara texto sin activar voz del navegador."
+  append_check "FAIL" "piper_command" "Piper local no esta instalado; TTS queda no disponible y el control de texto sigue operativo."
 fi
 
 piper_model="${VOICE_GATEWAY_PIPER_MODEL:-$default_model}"
 if [[ -s "$piper_model" ]]; then
   append_check "PASS" "piper_model" "$piper_model"
 else
-  append_check "WARN" "piper_model" "Falta modelo Piper: $piper_model"
+  append_check "FAIL" "piper_model" "Falta modelo Piper local: $piper_model"
 fi
 
 piper_config="${VOICE_GATEWAY_PIPER_CONFIG:-$default_config}"
 if [[ -s "$piper_config" ]]; then
   append_check "PASS" "piper_config" "$piper_config"
 else
-  append_check "WARN" "piper_config" "Falta config Piper: $piper_config"
+  append_check "FAIL" "piper_config" "Falta configuracion local de la voz Piper: $piper_config"
 fi
 
 if [[ -x "$python_bin" ]]; then
-  export PYTHONPATH="$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/mocks/mock_hw:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/apps/voice_gateway${PYTHONPATH:+:$PYTHONPATH}"
+  export PYTHONPATH="$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/mocks/mock_hw:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway${PYTHONPATH:+:$PYTHONPATH}"
   if TFG_REPO_ROOT="$repo_root" "$python_bin" - <<'PY' >/tmp/tfg_tts_status.json 2>/tmp/tfg_tts_status.err
 import json
 from voice_gateway.config import get_settings

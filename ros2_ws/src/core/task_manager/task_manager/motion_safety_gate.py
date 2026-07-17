@@ -43,6 +43,7 @@ class MotionSafetyGate:
         geofence: object | None = None,
         motion_mode_gate: object | None = None,
         localization_gate: object | None = None,
+        telemetry_attestation_provider: Callable[[], tuple[bool, str]] | None = None,
         require_fresh_odom: bool = False,
         odom_max_age_s: float = 0.5,
         odom_freshness_provider: Callable[[], float | None] | None = None,
@@ -55,6 +56,7 @@ class MotionSafetyGate:
         self.geofence = geofence
         self.motion_mode_gate = motion_mode_gate
         self.localization_gate = localization_gate
+        self.telemetry_attestation_provider = telemetry_attestation_provider
         self.require_fresh_odom = bool(require_fresh_odom)
         self.odom_max_age_s = float(odom_max_age_s)
         self._odom_freshness_provider = odom_freshness_provider
@@ -86,6 +88,10 @@ class MotionSafetyGate:
     ) -> list[str]:
         """Evalua todas las barreras salvo el rate limiter (que muta estado)."""
         reasons: list[str] = []
+        if self.telemetry_attestation_provider is not None:
+            telemetry_allowed, telemetry_reason = self.telemetry_attestation_provider()
+            if not telemetry_allowed:
+                reasons.append(telemetry_reason or "telemetria no acreditada")
         fresh = self._freshness_reason()
         if fresh is not None:
             reasons.append(fresh)
@@ -156,6 +162,8 @@ class MotionSafetyGate:
                 "geofence": self.geofence is not None,
                 "motion_mode_gate": self.motion_mode_gate is not None,
                 "localization_gate": self.localization_gate is not None,
+                "telemetry_attestation": self.telemetry_attestation_provider
+                is not None,
             },
             "stop_always_allowed": True,
         }
@@ -179,6 +187,7 @@ def build_motion_safety_gate(
     *,
     odom_freshness_provider: Callable[[], float | None] | None = None,
     clock: Callable[[], float] | None = None,
+    telemetry_attestation_provider: Callable[[], tuple[bool, str]] | None = None,
 ) -> MotionSafetyGate:
     """Construye un MotionSafetyGate con TODAS las barreras cableadas desde env.
 
@@ -230,6 +239,7 @@ def build_motion_safety_gate(
         localization_gate=LocalizationQualityGate(
             min_quality=_env_float("TFG_GO2_LOC_MIN_QUALITY", 0.6)
         ),
+        telemetry_attestation_provider=telemetry_attestation_provider,
         require_fresh_odom=_env_flag("TFG_GO2_REQUIRE_FRESH_ODOM"),
         odom_max_age_s=_env_float("TFG_GO2_ODOM_MAX_AGE_S", 0.5),
         odom_freshness_provider=odom_freshness_provider,

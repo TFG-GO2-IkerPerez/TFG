@@ -128,3 +128,58 @@ def test_dialogue_imports_guided_object_context_from_runtime() -> None:
     }
     option_ids = {item["id"] for item in snapshot["next_step_options"]}
     assert {"take_snapshot", "grasp_object", "continue_guided_route"} <= option_ids
+
+
+def test_dialogue_accepts_short_continue_only_during_guided_choice() -> None:
+    graph = json.loads(
+        (REPO_ROOT / "config/hri/proactive_assistant_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    for phrase in ("continua", "sigue", "siguiente", "vamos"):
+        manager = DialogueManager(graph)
+        session_id = f"guided-short-continue-{phrase}"
+        manager.process_turn("inicia la ruta guiada de objetos", session_id=session_id)
+        manager.sync_runtime_state(
+            session_id,
+            {
+                "available": True,
+                "phase": "awaiting_choice",
+                "action": "guided_demo_route",
+                "message": "He llegado a la botella verde.",
+                "extra": {
+                    "guided_route_active": True,
+                    "guided_route_id": "guided_objects",
+                    "guided_route_index": 0,
+                    "guided_route_total": 4,
+                    "guided_object_class": "bottle",
+                    "guided_target_label": "Botella verde",
+                },
+            },
+        )
+
+        turn = manager.process_turn(phrase, session_id=session_id)
+        assert turn.candidate_action == "continue_guided_route"
+        assert turn.candidate_command_text == "siguiente objetivo"
+        assert turn.command is not None
+        assert turn.command["action"].value == "continue_guided_route"
+        assert turn.execution_ready is True
+
+
+def test_dialogue_does_not_continue_guided_route_from_short_word_without_context() -> (
+    None
+):
+    graph = json.loads(
+        (REPO_ROOT / "config/hri/proactive_assistant_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    manager = DialogueManager(graph)
+
+    turn = manager.process_turn("sigue", session_id="guided-short-no-context")
+
+    assert turn.candidate_action is None
+    assert turn.command is None
+    assert turn.graph_node == "unknown_intent"
+    assert turn.blocked is False
+    assert turn.semantic_frame["intent_type"] == "unknown_intent"

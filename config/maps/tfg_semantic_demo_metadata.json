@@ -166,6 +166,7 @@
       "label": "Botella verde - objeto fragil",
       "short_label": "BOT\nFRAGIL",
       "object_class": "bottle",
+      "color_name": "green",
       "x_m": -2.35,
       "y_m": 1.2,
       "yaw_deg": 0.0,
@@ -192,6 +193,7 @@
       "label": "Pelota naranja - empuje suave",
       "short_label": "BALL\nEMPUJE",
       "object_class": "ball",
+      "color_name": "orange",
       "x_m": -2.05,
       "y_m": 2.65,
       "yaw_deg": 0.0,
@@ -203,9 +205,9 @@
         0.2
       ],
       "approach_goal": {
-        "x_m": -2.05,
-        "y_m": 1.95,
-        "yaw_deg": 90.0
+        "x_m": -1.25,
+        "y_m": 2.35,
+        "yaw_deg": 159.0
       },
       "risk": "low_if_area_clear",
       "color": [
@@ -218,6 +220,7 @@
       "label": "Caja azul - inspeccion sin contacto",
       "short_label": "BOX\nINS",
       "object_class": "box",
+      "color_name": "blue",
       "x_m": 2.18,
       "y_m": 0.35,
       "yaw_deg": 0.0,
@@ -244,6 +247,7 @@
       "label": "Boton rojo - pulsado pendiente D1",
       "short_label": "BTN\nD1",
       "object_class": "button",
+      "color_name": "red",
       "x_m": 2.72,
       "y_m": -0.42,
       "yaw_deg": 90.0,

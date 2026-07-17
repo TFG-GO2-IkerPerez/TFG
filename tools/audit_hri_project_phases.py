@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ APP_PATH = (
 
 ALLOWED_STATUS = {
     "CLOSED_OFFLINE",
+    "CLOSED_SIMULATION_ONLY",
     "READY_READ_ONLY",
     "BLOCKED_PHYSICAL",
     "READY_PROTOCOL",
@@ -60,6 +62,9 @@ class ReferenceAudit:
     kind: str
     valid: bool
     detail: str
+    validation_status: str
+    execution_claimed: bool = False
+    deferred: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +72,9 @@ class ReferenceAudit:
             "kind": self.kind,
             "valid": self.valid,
             "detail": self.detail,
+            "validation_status": self.validation_status,
+            "execution_claimed": self.execution_claimed,
+            "deferred": self.deferred,
         }
 
 
@@ -108,20 +116,30 @@ def audit_reference(reference: str, *, api_routes: set[str]) -> ReferenceAudit:
                 if raw in api_routes
                 else "route missing from voice_gateway.app"
             ),
+            validation_status="RESOLVED" if raw in api_routes else "MISSING",
         )
 
-    if normalized.startswith("scripts/") and " " in normalized:
-        script_name = normalized.split(maxsplit=1)[0]
+    try:
+        command_parts = shlex.split(normalized)
+    except ValueError:
+        command_parts = []
+    if (
+        command_parts
+        and command_parts[0].startswith("scripts/")
+        and command_parts[0].endswith(".sh")
+    ):
+        script_name = command_parts[0]
         path = REPO_ROOT / script_name
         return ReferenceAudit(
             raw=raw,
             kind="script_command",
             valid=path.exists(),
             detail=(
-                str(path.relative_to(REPO_ROOT))
+                f"{path.relative_to(REPO_ROOT)} exists; execution is not claimed"
                 if path.exists()
                 else "missing script path"
             ),
+            validation_status="NOT_EXECUTED" if path.exists() else "MISSING",
         )
 
     if normalized.startswith(PATH_PREFIXES):
@@ -135,6 +153,7 @@ def audit_reference(reference: str, *, api_routes: set[str]) -> ReferenceAudit:
                 if path.exists()
                 else "missing repo path"
             ),
+            validation_status="RESOLVED" if path.exists() else "MISSING",
         )
 
     if normalized.startswith("baseline-"):
@@ -142,7 +161,8 @@ def audit_reference(reference: str, *, api_routes: set[str]) -> ReferenceAudit:
             raw=raw,
             kind="baseline_marker",
             valid=True,
-            detail="stable release marker; tag availability may depend on clone depth",
+            detail="declared release marker; availability is not verified by this audit",
+            validation_status="UNVERIFIED_MARKER",
         )
 
     if lower.startswith("future "):
@@ -151,6 +171,8 @@ def audit_reference(reference: str, *, api_routes: set[str]) -> ReferenceAudit:
             kind="future_validation",
             valid=True,
             detail="explicitly future physical validation",
+            validation_status="DEFERRED_PHYSICAL",
+            deferred=True,
         )
 
     if lower.startswith("rosbag2 "):
@@ -159,6 +181,8 @@ def audit_reference(reference: str, *, api_routes: set[str]) -> ReferenceAudit:
             kind="physical_review",
             valid=True,
             detail="manual lab evidence review",
+            validation_status="DEFERRED_PHYSICAL",
+            deferred=True,
         )
 
     return ReferenceAudit(
@@ -169,6 +193,7 @@ def audit_reference(reference: str, *, api_routes: set[str]) -> ReferenceAudit:
             "unclassified reference; use a repo path, API route, baseline marker, "
             "future validation, or rosbag2 review"
         ),
+        validation_status="UNCLASSIFIED",
     )
 
 
@@ -255,6 +280,12 @@ def audit_matrix(matrix: dict[str, Any]) -> dict[str, Any]:
             )
         if status == "BLOCKED_PHYSICAL" and not raw_phase.get("blocking_condition"):
             errors.append(f"{phase_id}: BLOCKED_PHYSICAL requires blocking_condition")
+        if status == "CLOSED_SIMULATION_ONLY" and not raw_phase.get(
+            "blocking_condition"
+        ):
+            errors.append(
+                f"{phase_id}: CLOSED_SIMULATION_ONLY requires an explicit scope decision"
+            )
         if (
             status == "READY_READ_ONLY"
             and "motion" in " ".join(evidence_refs + validation_refs).lower()
@@ -285,10 +316,13 @@ def audit_matrix(matrix: dict[str, Any]) -> dict[str, Any]:
         )
 
     return {
-        "version": "2026.06.hri-project-phase-audit-v2",
+        "version": "2026.07.hri-project-phase-audit-v3",
         "matrix_version": matrix.get("version", ""),
         "generated_at": datetime.now().strftime("%Y%m%d-%H%M%S"),
         "ready": not errors,
+        "readiness_scope": "matrix_and_reference_contract_only",
+        "script_execution_claimed": False,
+        "phase_completion_evidence_complete": False,
         "policy": {
             "closed_runtime": policy.get("closed_runtime"),
             "external_llm_controls_robot": policy.get("external_llm_controls_robot"),
@@ -338,6 +372,9 @@ Generated: `{audit["generated_at"]}`
 ## Readiness
 
 - Ready: `{audit["ready"]}`
+- Readiness scope: `{audit["readiness_scope"]}`
+- Script execution claimed: `{audit["script_execution_claimed"]}`
+- Phase completion evidence complete: `{audit["phase_completion_evidence_complete"]}`
 - Matrix version: `{audit["matrix_version"]}`
 - Audit version: `{audit["version"]}`
 - Hardware motion allowed: `{audit["hardware_motion_allowed"]}`
@@ -380,7 +417,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit the HRI project phase matrix.")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument(
-        "--check", action="store_true", help="fail when matrix evidence is incomplete"
+        "--check",
+        action="store_true",
+        help="fail when the matrix/reference contract is incomplete; scripts are not run",
     )
     args = parser.parse_args(argv)
 

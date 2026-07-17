@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.hri-dialogue-playbooks-v2",
+  "version": "2026.07.hri-dialogue-playbooks-v4",
   "purpose": "Closed-world HRI conversation playbooks for non-expert laboratory users. These are executable regression scenarios, not prompt examples for a real LLM.",
   "default_profile": "SIMULATION",
   "scenarios": [
@@ -14,7 +14,113 @@
             "formal_state": "asking_goal",
             "blocked": false,
             "command_action": null,
-            "suggested_contains": "robot, busca el cubo blando"
+            "suggested_contains": "mira alrededor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "help_non_expert_entrypoints",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ayuda",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "no se que hacer",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "que puedo decirte",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "que puedo hacer ahora",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        },
+        {
+          "text": "que opciones tengo",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "mira alrededor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo_start_entrypoints",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "quiero probar la demo",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot, explora el laboratorio",
+            "spoken_contains": "probar la demo"
+          }
+        },
+        {
+          "text": "guiame por la demo",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "inicia la ruta guiada de objetos",
+            "spoken_contains": "mirar los objetos"
+          }
+        },
+        {
+          "text": "empezamos",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "haz la demo guiada de capacidades",
+            "spoken_contains": "hacer una foto"
+          }
+        },
+        {
+          "text": "por donde empiezo la simulacion",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command_action": null,
+            "suggested_contains": "robot para",
+            "spoken_contains": "la parada sigue disponible"
           }
         }
       ]
@@ -427,6 +533,64 @@
       ]
     },
     {
+      "id": "backpack_is_observable_not_pushable",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, inspecciona la mochila azul",
+          "expect": {
+            "object_class": "backpack",
+            "formal_state": "confirming_action",
+            "blocked": false,
+            "candidate_action": "inspect",
+            "command_action": "take_snapshot",
+            "safety_allowed": true,
+            "object_allowed_contains": "approach_object"
+          }
+        },
+        {
+          "text": "robot, empuja la mochila",
+          "expect": {
+            "object_class": "backpack",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "push",
+            "command_action": null,
+            "object_blocked_contains": "push"
+          }
+        }
+      ]
+    },
+    {
+      "id": "chair_is_rigid_reference_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "robot, acercate a la silla gris",
+          "expect": {
+            "object_class": "chair",
+            "formal_state": "object_reached",
+            "blocked": false,
+            "candidate_action": "approach",
+            "command_action": "find_visual_target",
+            "safety_allowed": true,
+            "object_allowed_contains": "approach_object"
+          }
+        },
+        {
+          "text": "robot, coge la silla",
+          "expect": {
+            "object_class": "chair",
+            "formal_state": "blocked_by_safety",
+            "blocked": true,
+            "candidate_action": "hold",
+            "command_action": null,
+            "object_blocked_contains": "grasp"
+          }
+        }
+      ]
+    },
+    {
       "id": "tool_contact_is_blocked",
       "profile": "SIMULATION",
       "turns": [
@@ -535,7 +699,7 @@
         {
           "text": "robot para",
           "expect": {
-            "formal_state": "task_completed",
+            "formal_state": "navigating",
             "blocked": false,
             "candidate_action": "stop",
             "command_action": "stop",

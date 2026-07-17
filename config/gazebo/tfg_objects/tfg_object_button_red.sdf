@@ -1,0 +1,54 @@
+<sdf version="1.6">
+  <model name="tfg_object_button_red">
+    <static>false</static>
+    <link name="interactable_button_red">
+      <pose>2.72 -0.42 0 0 0 1.570796</pose>
+      <collision name="collision">
+        <pose>0 0 0.230 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.340 0.280 0.460</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="base">
+        <pose>0.0 0.0 0.04 0.0 0.0 0.0</pose>
+        <geometry>
+          <box>
+            <size>0.32 0.26 0.08</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.220 0.240 0.280 1</ambient>
+          <diffuse>0.220 0.240 0.280 1</diffuse>
+        </material>
+      </visual>
+      <visual name="panel">
+        <pose>0.0 0.06 0.23 0.0 0.0 0.0</pose>
+        <geometry>
+          <box>
+            <size>0.28 0.07 0.4</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.500 0.540 0.600 1</ambient>
+          <diffuse>0.500 0.540 0.600 1</diffuse>
+        </material>
+      </visual>
+      <visual name="status_light">
+        <pose>-0.085 0.019 0.34 0.0 0.0 0.0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.018</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>0.100 0.950 0.320 1</ambient>
+          <diffuse>0.100 0.950 0.320 1</diffuse>
+        </material>
+      </visual>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+    </link>
+  </model>
+</sdf>

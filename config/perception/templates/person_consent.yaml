@@ -1,0 +1,13 @@
+schema: tfg.yolo26.person-consent.v1
+session_id: yolo26-lab-YYYYMMDD-run01
+participant_reference: participant-pseudonym
+explicit_consent: false
+withdrawn: false
+signed_at_utc: YYYY-MM-DDTHH:MM:SSZ
+authorized_purpose:
+  - train_and_validate_person_detection_for_tfg
+retention:
+  review_before_dataset_preparation: true
+  delete_non_consented_bystanders: true
+  no_public_repository: true
+notes: "Set explicit_consent to true only after the participant agrees."

@@ -1,5 +1,5 @@
 {
-  "version": "2026.06.non-expert-utterance-corpus-v2",
+  "version": "2026.07.non-expert-utterance-corpus-v6",
   "purpose": "Offline acceptance corpus for natural laboratory-user phrasing. It evaluates the deterministic dialogue graph, not an external model.",
   "minimum_pass_rate": 1.0,
   "scenarios": [
@@ -28,6 +28,97 @@
           "expect": {
             "formal_state": "asking_goal",
             "blocked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "help_non_expert_entrypoints",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ayuda",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "no se que hacer",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "que puedo decirte",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo_start_entrypoints",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "quiero probar la demo",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "guiame por la demo",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "empezamos",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
+          }
+        },
+        {
+          "text": "por donde empiezo la simulacion",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
           }
         }
       ]
@@ -170,6 +261,39 @@
       ]
     },
     {
+      "id": "inventory_localized_objects_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que objetos tienes localizados",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "report_inventory",
+            "semantic_interpreter.candidate.requested_action": "report",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "dime el inventario"
+          }
+        },
+        {
+          "text": "dime el inventario",
+          "expect": {
+            "graph_node": "goal_selection",
+            "formal_state": "understanding_task",
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "report_inventory",
+            "semantic_interpreter.candidate.requested_action": "report",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "dime el inventario"
+          }
+        }
+      ]
+    },
+    {
       "id": "unknown_object_contact_is_blocked",
       "category": "object_safety",
       "profile": "SIMULATION",
@@ -186,6 +310,39 @@
       ]
     },
     {
+      "id": "natural_scan_entrypoints_are_confirmed_motion",
+      "category": "navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "haz un escaneo",
+          "expect": {
+            "graph_node": "navigation_confirm",
+            "formal_state": "confirming_action",
+            "candidate_action": "explore_environment",
+            "blocked": false,
+            "command.action": "explore_environment",
+            "semantic_interpreter.candidate.intent": "scan_environment",
+            "semantic_interpreter.candidate.requested_action": "scan",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, explora el laboratorio"
+          }
+        },
+        {
+          "text": "revisa que hay en la sala",
+          "expect": {
+            "graph_node": "navigation_confirm",
+            "formal_state": "confirming_action",
+            "candidate_action": "explore_environment",
+            "blocked": false,
+            "command.action": "explore_environment",
+            "semantic_interpreter.candidate.intent": "scan_environment",
+            "semantic_interpreter.candidate.requested_action": "scan",
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, explora el laboratorio"
+          }
+        }
+      ]
+    },
+    {
       "id": "charging_station_navigation",
       "category": "navigation",
       "profile": "SIMULATION",
@@ -196,7 +353,11 @@
             "object_class": "charging_station",
             "candidate_action": "go",
             "command.action": "go_to_charging_station",
-            "safety.requires_confirmation": true
+            "safety.requires_confirmation": true,
+            "semantic_interpreter.candidate.intent": "go_to_charging_station",
+            "semantic_interpreter.candidate.requested_action": "go_to_charging_station",
+            "semantic_interpreter.candidate.requires_confirmation": true,
+            "semantic_interpreter.candidate.reparse_hint.canonical_text": "robot, ve a cargar"
           }
         }
       ]
@@ -212,7 +373,11 @@
             "object_class": "safe_zone",
             "candidate_action": "go",
             "command.action": "go_to_pose",
-            "safety.requires_confirmation": true
+            "safety.requires_confirmation": true,
+            "semantic_interpreter.candidate.intent": "go_to_known_place",
+            "semantic_interpreter.candidate.requested_action": "go_to_pose",
+            "semantic_interpreter.candidate.requires_confirmation": true,
+            "semantic_interpreter.candidate.reparse_hint.requires_reparse": false
           }
         }
       ]
@@ -274,6 +439,157 @@
             "formal_state": "emergency_stopped",
             "blocked": true,
             "safety_lock": "emergency_or_user_discomfort"
+          }
+        }
+      ]
+    },
+    {
+      "id": "show_me_bottle_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ensename la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "candidate_action": "photo",
+            "command.action": "take_snapshot",
+            "safety.allowed": true,
+            "semantic_frame.intent_type": "object_interaction",
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "contextual_affordances_for_that_object",
+      "category": "object_safe_candidate",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "localiza el balon naranja",
+          "expect": {
+            "object_class": "ball",
+            "blocked": false
+          }
+        },
+        {
+          "text": "que puedes hacer con eso",
+          "expect": {
+            "object_class": "ball",
+            "formal_state": "suggesting_affordances",
+            "blocked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "inventory_question_without_scan_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que ves ahora mismo",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "inventory_colloquial_look_around_is_read_only",
+      "category": "vision_read_only",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "mira alrededor",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        },
+        {
+          "text": "echa un vistazo",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        },
+        {
+          "text": "dime que objetos hay",
+          "expect": {
+            "candidate_action": "perception_inventory_report",
+            "blocked": false,
+            "command": null,
+            "semantic_frame.intent_type": "vision_read_only",
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "approach_object_colloquial_nearby",
+      "category": "navigation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "ponte cerca de la pelota roja",
+          "expect": {
+            "object_class": "ball",
+            "candidate_action": "approach",
+            "command.action": "find_visual_target",
+            "safety.allowed": true,
+            "safety.requires_confirmation": true,
+            "semantic_frame.motion_required": true,
+            "semantic_frame.perception_required": true
+          }
+        },
+        {
+          "text": "ponte al lado de la botella verde",
+          "expect": {
+            "object_class": "bottle",
+            "candidate_action": "approach",
+            "command.action": "find_visual_target",
+            "safety.allowed": true,
+            "safety.requires_confirmation": true,
+            "semantic_frame.motion_required": true,
+            "semantic_frame.perception_required": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "status_options_colloquial",
+      "category": "conversation",
+      "profile": "SIMULATION",
+      "turns": [
+        {
+          "text": "que puedes hacer ahora",
+          "expect": {
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null
+          }
+        },
+        {
+          "text": "dime tus opciones",
+          "expect": {
+            "graph_node": "free_conversation",
+            "formal_state": "asking_goal",
+            "blocked": false,
+            "command": null,
+            "semantic_interpreter.candidate.intent": "ask_capabilities",
+            "semantic_interpreter.candidate.requested_action": "report"
           }
         }
       ]

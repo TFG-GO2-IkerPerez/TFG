@@ -2,233 +2,106 @@
 
 ## Fecha de corte
 
-Estado revisado el **2026-06-14**.
-
-## Resumen ejecutivo honesto
-
-- Windows ya esta validado para `dev`, `voice`, `sim` y `release`.
-- El bloqueo Git del repo oficial quedo cerrado; el diff material entre ramas de trabajo y `main` ya es gobernable.
-- El simulador oficial inmediato sigue siendo el stack mock contractual.
-- El runner mock ya no es base minima: ahora existen campanas versionadas, metricas, diagnostico y bundle.
-- El bloque de voz queda integrado con TurtleBot3/Nav2: la base se mueve en Gazebo y vision/ArUco/brazo quedan como interfaces mock visibles y sustituibles.
-- Ubuntu 22.04 nativo ya no esta solo "preparado": queda con base fria portable, orquestador caliente, ROS base, Gazebo, `rosbag2`, Nav2/MoveIt/ArUco, doctors y bundle.
-- La seguridad Go2 real P0-P5 ya esta integrada en `main` como software
-  offline/gated; sigue fuera de cierre la validacion fisica de parada, sensores,
-  `api_id`, mapa real y D1.
+Estado reconciliado con el arbol de trabajo y la evidencia local el
+**2026-07-16**. El entorno canonico es Ubuntu nativo con ROS2 Humble y
+CycloneDDS. El roadmap separa los objetivos actuales de software/simulacion y
+prelaboratorio del siguiente objetivo presencial; no declara validacion fisica
+sin artefacto.
 
 ## Fase actual
 
-Fase actual: **banco funcional HRI + Nav2 validado en simulacion ROS sobre Ubuntu
-nativo, con capas Go2 reales P0-P5 preparadas offline y sin validacion fisica
-todavia**.
+**Software, simulacion y prelaboratorio preparados para release.** HRI y
+simulacion estan disponibles offline; scan-first medido, `action_state` firmado
+gestionado y la readiness Go2 no actuante tienen contratos locales. El estado
+PASS de un commit concreto lo determina el release canonico exact-HEAD. El Go2
+real permanece en observacion read-only; movimiento, parada fisica, mapa, DDS
+de campo, SDK2 y D1 siguen pendientes de validacion presencial.
 
-Esto significa:
+La entrada operativa es el Centro de Control. `HARDWARE_SAFE_LAB` observa y
+permite la parada software disponible, pero no autoriza navegacion ni
+movimiento. La readiness inspecciona contratos y observabilidad sin publicar
+control al robot.
 
-- el flujo HRI temprano ya es repetible;
-- el stack produce campanas mock, metricas y bundles;
-- el cierre serio inmediato del host nativo ya esta hecho y es migrable;
-- el siguiente cierre serio esta en laboratorio: confirmar DDS real, firmware,
-  sensores, parada fisica y micro-movimiento con rosbag antes de cualquier
-  publisher real.
+## Estado por bloque
 
-## Matriz por host
+| Bloque | Estado actual | Limite que sigue vigente |
+| --- | --- | --- |
+| HRI, reglas, grafo y `SafetySupervisor` | Implementado y verificable offline | Parser, grafo, supervisor y `TaskManager` conservan la ejecucion |
+| Resultado de accion | `action_state` es la verdad; adaptador gestionado firmado comprobable | Solo `completed` permite comunicar exito; no prueba completitud fisica |
+| Scan-first | Evidencia medida de barrido, inventario y salud | La UI no puede aceptar evidencia obsoleta ni habilita movimiento |
+| Modelo local v8 | `guarded_operational`, reglas primero | No actuante; activacion exact-HEAD espera evidencia limpia nueva 3x |
+| Evaluacion v8 anterior | 81/83, schema y seguridad 100 %, 0 inestables | Holdout consumido; no es promocion estricta ni evidencia del HEAD actual |
+| ASR/TTS | Rutas locales preparadas | Confirmar host antes de sesion; sin descargas en runtime |
+| YOLO26 local | Preload y observacion preparados | Dataset fisico, calibracion y aceptacion de hardware pendientes |
+| Camara Go2 | Bridge 2D read-only | Sin calibracion, `CameraInfo`, TF y sincronizacion no habilita 3D ni movimiento |
+| Gate offline y simulacion | Release v2 exige graficos, scan-first y limpieza | Solo la evidencia exact-HEAD vigente acredita PASS |
+| Readiness Go2 | Local contracts reforzados y fail-closed | No actuante; sin permiso de movimiento ni telemetria de campo validada |
+| Go2 bridge | SDK2 fail-closed; default `dry_run` | Sin envio SDK2 real validado ni parada fisica acreditada |
+| Mapa/localizacion y D1 | Guards, contratos y mocks offline | Medicion y validacion presencial pendientes |
 
-| Host | `dev` | `voice` | `sim` | `release` | `hw` |
-| --- | --- | --- | --- | --- | --- |
-| Windows | Validado | Validado | Validado | Validado | No homologado |
-| Ubuntu 22.04 nativo | Validado base | Validado con gateway/ROS | Validado con Gazebo/Nav2 headless | Preparado por scripts | Preparado offline; pendiente fisica |
+## Fases
 
-## Fases reales
+### F0. Base Ubuntu nativa y herramientas
 
-### F0. Base Docker, GHCR y wrappers
+**Estado: disponible para uso local.** Incluye ROS2 Humble, Gazebo/Nav2,
+`rosbag2`, doctors, smokes, Centro de Control y rutas de auditoria. La evidencia
+de esta fase es local y reproducible; no equivale a hardware homologado.
 
-- Estado: **completada**
-- Evidencia: `validate_repo`, `validate_ghcr_release`, login GHCR correcto, imagenes locales y publicadas.
+### F1. HRI, scan-first y modelo semantico
 
-### F1. Flujo HRI temprano
+**Estado: operativo protegido.** Scan-first se ata a evidencia medida del
+runtime y a un inventario posterior; `action_state` mantiene la verdad de
+resultado. `SemanticInterpreter` usa reglas primero y v8 solo puede proponer
+candidatos no actuantes. La siguiente activacion en el `HEAD` exacto requiere
+arbol limpio, evidencia nueva y tres repeticiones completas; Gemini sigue como
+recuperacion opcional y no tiene autoridad ROS ni de `TaskManager`.
 
-- Estado: **usable e integrado con navegacion real en simulacion**
-- Evidencia: parser, supervisor, `TaskManager`, gateway de texto/audio, endpoint `/api/action-contract`, campania `voice_simulation_audio_demo`, tests en verde.
-- Acciones nuevas: `go_to_pose`, `return_home`, `patrol_route`, `take_snapshot`, `approach_marker`, `inspect_marker`, `pick_marker_object` y comandos basicos D1 mock.
+### F2. Simulacion contractual y cierre grafico
 
-### F2. Simulador contractual inmediato
+**Estado: preparado para cierre reproducible.** Gazebo/Nav2, objetos,
+percepcion y D1 mock, contratos y smokes permiten validar el flujo HRI sin
+robot. El gate de release ya exige tanto el smoke grafico general como el
+grafico scan-first del Centro de Control. `var/simulation_release/latest.json`
+es la autoridad temporal y debe coincidir con el `HEAD` limpio evaluado.
 
-- Estado: **usable y ampliado**
-- Ya implementado:
-  - campanas `baseline_contract`, `voice_text_smoke`, `voice_audio_smoke`, `safety_confirmation`, `state_regression`, `mock_end_to_end`, `voice_simulation_audio_demo`
-  - informes `var/mock_reports/latest.json`
-  - validacion de `command_log.jsonl`
-  - validacion de actividad persistida
-- Sigue pendiente:
-  - ampliar dataset de prompts reales si hace falta
-  - usarlo contra futuros backends reales sin romper contrato
+### F3. Readiness Go2 no actuante
 
-### F3. Release consumible
+**Estado: reforzado, no cerrado.** La static readiness valida contratos locales
+de flags reales fail-closed, adaptador `action_state` firmado gestionado y
+scan-first/percepcion; su efecto de activacion es `none`. Puede informar
+disponibilidad o ausencia de observabilidad, pero no publica control ni
+autoriza movimiento.
 
-- Estado: **usable**
-- Evidencia: GHCR publico e interno, `validate_ghcr_release` y consumo desde host limpio.
+### F4. Validacion presencial Go2
 
-### F4. Higiene Git y publicacion oficial
+**Estado: siguiente objetivo, pendiente.** Secuencia obligatoria:
 
-- Estado: **cerrada**
-- Evidencia: publicacion oficial saneada y diff material controlado entre ramas de trabajo y `main`.
+1. Confirmar interfaz, DDS, topics y sensores sin publicar control.
+2. Identificar firmware, `api_id` y command-set del vendor.
+3. Validar parada fisica/vendor con supervisor y registrar latencia.
+4. Registrar rosbag de sensores, estado, TF y parada.
+5. Medir y validar dataset/percepcion YOLO, calibracion, `CameraInfo`, TF y
+   sincronizacion.
+6. Revisar `tfg.go2.gate-report.v2`; solo entonces considerar un
+   micro-movimiento acotado y supervisado.
 
-### F5. Ubuntu nativo, ROS base y host visual
+### F5. Mapa, localizacion y D1
 
-- Estado: **cerrada para uso base y migracion portable**
-- Ya implementado:
-  - `scripts/usb/tfg-cold-ssh.sh`
-  - `scripts/usb/tfg-cold-start-v2.sh`
-  - `base fria/00-preparar-acceso.sh`
-  - `base fria/01-instalar-stack-tfg.sh`
-  - `scripts/tfg_ubuntu_workstation.sh`
-  - `bootstrap_native_tfg.sh`
-  - `update_host_repos.sh`
-  - `source_ros_env.sh`
-  - `doctor_bootstrap_ready.sh`
-  - `bootstrap_ubuntu_tailscale.sh`
-  - `doctor_tailscale_access.sh`
-  - `bootstrap_ubuntu_nvidia.sh`
-  - `doctor_ubuntu_nvidia.sh`
-  - `preflight_go2_ethernet.sh`
-  - `rosbag_record.sh`
-  - `rosbag_info.sh`
-  - `rosbag_play.sh`
-  - tutorial `10_Ubuntu_22_04_Desktop_nativo.md`
-  - guia `13_ROS2_Gazebo_rosbag.md`
-- Sigue pendiente:
-  - login Tailscale si no se proporciona `TAILSCALE_AUTHKEY`
-  - activacion NVIDIA real cuando el host no arranque con `nomodeset`
-  - validacion en una maquina final con GPU sana
-  - prueba fisica de Go2 conectado por Ethernet
+**Estado: pendiente.** Requiere geofence fisico medido, mapa/localizacion
+validos, percepcion/calibracion ya acreditadas y una interfaz D1/MoveIt real
+revisada. Los contratos o mocks no constituyen esas capacidades.
 
-### F6. Adaptadores reales `Go2W` y `D1`
+## Evidencia fuente
 
-- Estado: **Go2 preparado offline/gated; D1 pendiente de interfaz real**
-- Ya implementado para Go2:
-  - routing `StopMove`/`Move` por allowlist,
-  - dedupe de `StopMove`,
-  - freshness de odometria,
-  - `twist_mux`, micro-move capado y obstacle interlock,
-  - `Go2SlamAdapter` por enum cerrado,
-  - percepcion como observacion,
-  - `MotionSafetyGate` con health/link/rate/geofence/mode/localization guards,
-  - bridge supervisado sin publicacion peligrosa por defecto.
-- Pendiente fisico:
-  - confirmar `api_id` y topics del firmware real,
-  - medir latencia P95 de parada,
-  - validar sensores y geofence en zona real,
-  - activar publishers solo con flags y evidencia presencial.
-- D1 sigue pendiente de interfaz real MoveIt/D1 validada.
+- Modelo anterior y regresion: `var/semantic/postmortem-v8/guarded-regression-current-20260714.json`.
+- Activacion guarded: `var/semantic/model_promotion.json` y
+  `tools/activate_guarded_semantic_model.py`.
+- Cierre de simulacion: `scripts/validate_simulation_release.sh` y
+  `var/simulation_release/latest.json`.
+- Readiness Go2: `scripts/go2_lab_static_readiness.sh` y los informes bajo
+  `var/go2_lab_safe/`.
+- Contrato de gates: `config/lab/go2_gate_evidence.schema.json` y
+  `scripts/go2_lab_gate_evidence.sh`.
 
-### F7. Contratos finales externos
-
-- Estado: **pendiente**
-- Condicion de entrada: adaptadores reales minimos funcionando.
-
-### F8. Simulacion ampliada y herramientas de robotica
-
-- Estado: **banco integrado validado funcionalmente en host personal en modo headless**
-- Alcance previsto:
-  - `nav2` para planificar y ejecutar rutas sobre mapa
-  - `MoveIt` para agarre basico y posicionamiento del brazo
-  - `Aruco` para percepcion simplificada mediante marcadores visuales
-  - `slam-toolbox`
-- Ya preparado:
-  - `bootstrap_ubuntu_robotics_tools.sh`
-  - `doctor_ubuntu_robotics_tools.sh`
-  - `smoke_ubuntu_gui_local.sh`
-  - `smoke_nav2_sim.sh`
-  - `smoke_moveit_basic.sh`
-  - `smoke_aruco_basic.sh`
-  - `install_ubuntu_desktop_launchers.sh`
-  - `run_voice_nav2_demo.sh`
-  - `configure_ros_sim_network.sh`
-  - `doctor_gazebo_factory_service.sh`
-  - `smoke_voice_nav2_motion.sh`
-  - `smoke_voice_nav2_contract.sh`
-- Evidencia del 2026-05-26:
-  - factory Gazebo inserta modelos: `PASS`
-  - objetivo de inspeccion Nav2: `1.377 m` de desplazamiento medido
-  - patrulla de alto nivel y recogida ArUco mock: `PASS`
-  - avance manual tras preempcion: `0.482 m` de desplazamiento medido
-- Politica de host: esta fase se hara en Ubuntu nativo, no en Windows como camino principal.
-- Integracion con voz ya probada en simulacion: movimientos basicos, `go_to_pose`, `return_home` y `patrol_route` se mapean a Gazebo/Nav2; vision y D1 siguen explicitamente en mock.
-
-### F9. Observabilidad y evidencia para memoria
-
-- Estado: **base profesional ya implementada, no madura del todo**
-- Ya implementado:
-  - `run_id`
-  - `command_id`
-  - `mode`
-  - duraciones por etapa
-  - `/api/metrics`
-  - `/api/diagnostics/summary`
-  - `/api/diagnostics/bundle/latest`
-  - `inventory_tfg_stack`
-  - `doctor_tfg_host`
-  - `collect_diagnostics`
-- Sigue pendiente:
-  - decidir si mas adelante conviene Prometheus real
-  - ampliar metricas si aparecen nuevos backends o hardware
-
-## Que se puede usar ya
-
-- `validate_repo` en Windows
-- `validate_mock_campaigns` en Windows
-- `collect_diagnostics` y `doctor_tfg_host`
-- bundles `latest.zip`
-- tutorial Ubuntu completo
-- guia diaria de ROS, Gazebo y `rosbag2`
-- estrategia host clara:
-  - Windows para mock y release
-  - Ubuntu nativo para ROS grafico, Gazebo, `rosbag2` y laboratorio
-
-## Que no esta cerrado todavia
-
-- DDS real en red de laboratorio
-- `run_hw_release.sh`
-- publisher fisico Go2 habilitado y D1 real
-- evidencia fisica de robot
-- salida por altavoz interno del Go2 si se decide integrar y validar ese canal
-- adaptador real Go2/D1 validado fisicamente, mapa pequeno de laboratorio y evidencia de parada real
-- navegacion real en mapa pequeno de laboratorio
-
-## F10. Asistente general de laboratorio
-
-- Estado: **cerrado offline; pendiente validacion fisica y con usuarios**
-- Cambio de enfoque: el TFG pasa de robot para tareas de seguridad a asistente HRI generalista para personas no expertas.
-- Ya implementado:
-  - `config/hri/proactive_assistant_graph.json`
-  - `/api/assistant-graph`
-  - `/api/assistant-suggestions`
-  - `/api/dialogue-turn`
-  - `/api/dialogue-state`
-  - `/api/dialogue-reset`
-  - `/api/dialogue-execute`
-  - `/api/runtime-contract`
-  - `/api/semantic-frame-schema`
-  - `/api/hri-contract-audit` con readiness y cobertura de playbooks
-  - TTS con Piper local como unica voz automatica (sin fallback al navegador); si Piper no da audio se muestra texto
-  - reglas iniciales para botella, pelota, marcador, boton y desconocido
-  - tests HTTP para bloqueos y candidatos de dialogo
-  - smoke `smoke_hri_coverage_matrix.sh` para impedir objetos o contingencias sin escenario ejecutable
-  - lifecycle acotado de sesiones y `smoke_hri_session_lifecycle.sh`
-  - corpus de lenguaje no experto y `smoke_hri_utterance_eval.sh`
-  - gate agregado `validate_hri_offline_release.sh`
-- Sigue pendiente:
-  - altavoz Go2 solo si se valida un canal real seguro
-  - ampliar objetos o contratiempos solo ante casos de uso nuevos
-  - evaluacion con usuarios no expertos
-
-## Orden de trabajo recomendado
-
-1. seguir iterando en Windows con campanas mock y bundles,
-2. mantener la Ubuntu nativa con `update_host_repos.sh` y `doctor_bootstrap_ready.sh`,
-3. validar localmente `rviz2`, `gazebo/gz` y `rosbag2`,
-4. usar `tfg_ubuntu_workstation.sh validate` y `smoke --headless` como rutina de host,
-5. validar en maquina nueva con mejor GPU si se necesita mejor experiencia grafica,
-6. ejecutar primero `docs/operations/09_go2_real_safety_lab_validation.md` en
-   `audit_log`,
-7. solo despues llevar el stack a publisher Go2 real, mapa real y D1.
+Este documento no certifica por si solo un PASS efimero de simulacion. No hay
+PASS final del laboratorio en esta fecha.

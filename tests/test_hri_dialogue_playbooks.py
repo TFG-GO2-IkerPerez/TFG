@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from fastapi.testclient import TestClient  # noqa: E402
+from tests.asgi_client import ASGISyncClient as TestClient  # noqa: E402
 from voice_gateway.app import create_app  # noqa: E402
 from voice_gateway.config import get_settings  # noqa: E402
 
@@ -123,10 +123,12 @@ def assert_expectations(payload: dict[str, Any], expect: dict[str, Any]) -> None
 
 def test_dialogue_playbooks_are_well_formed() -> None:
     playbooks = load_playbooks()
-    assert playbooks["version"] == "2026.06.hri-dialogue-playbooks-v2"
+    assert playbooks["version"] == "2026.07.hri-dialogue-playbooks-v4"
     scenario_ids = {scenario["id"] for scenario in playbooks["scenarios"]}
     assert {
         "capabilities_intro",
+        "help_non_expert_entrypoints",
+        "demo_start_entrypoints",
         "bottle_safe_context",
         "ball_soft_push_candidate",
         "marker_reference_safe",

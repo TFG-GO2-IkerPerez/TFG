@@ -1,0 +1,68 @@
+{
+  "version": "2026.07.semantic-interpreter-benchmark-context-v1",
+  "target_mode": "SIMULATION",
+  "deployment_profile": "SIMULATION",
+  "runtime": {
+    "action": "none",
+    "phase": "idle",
+    "can_accept_normal_command": true
+  },
+  "scan_gate": {
+    "allowed": true
+  },
+  "inventory": {
+    "available": true,
+    "mode": "benchmark_semantic_inventory",
+    "source": "semantic_discovery_ground_truth",
+    "detections": [
+      {
+        "object_id": "ball_orange_1",
+        "object_class": "ball",
+        "color": "orange",
+        "validated": true,
+        "motion_target_ready": true,
+        "affordances": ["approach", "take_snapshot", "inspect_object", "push_object"]
+      },
+      {
+        "object_id": "ball_blue_1",
+        "object_class": "ball",
+        "color": "blue",
+        "validated": true,
+        "motion_target_ready": true,
+        "affordances": ["approach", "take_snapshot", "inspect_object", "push_object"]
+      },
+      {
+        "object_id": "bottle_green_1",
+        "object_class": "bottle",
+        "color": "green",
+        "validated": true,
+        "motion_target_ready": true,
+        "affordances": ["approach", "take_snapshot", "inspect_object", "grasp_object"]
+      },
+      {
+        "object_id": "cup_red_1",
+        "object_class": "cup",
+        "color": "red",
+        "validated": true,
+        "motion_target_ready": true,
+        "affordances": ["approach", "take_snapshot", "inspect_object"]
+      },
+      {
+        "object_id": "box_blue_1",
+        "object_class": "box",
+        "color": "blue",
+        "validated": true,
+        "motion_target_ready": true,
+        "affordances": ["approach", "take_snapshot", "inspect_object"]
+      },
+      {
+        "object_id": "button_red_1",
+        "object_class": "button",
+        "color": "red",
+        "validated": true,
+        "motion_target_ready": true,
+        "affordances": ["approach", "take_snapshot", "inspect_object", "press_button"]
+      }
+    ]
+  }
+}

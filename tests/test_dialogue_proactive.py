@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from fastapi.testclient import TestClient  # noqa: E402
+from tests.asgi_client import ASGISyncClient as TestClient  # noqa: E402
 from intent_parser import CommandAction, RuleIntentParser  # noqa: E402
 from voice_gateway.app import create_app  # noqa: E402
 from voice_gateway.config import get_settings  # noqa: E402
@@ -47,11 +47,21 @@ def _dialogue(client: TestClient, text: str, session_id: str) -> dict:
 # Frases naturales nuevas que el robot debe entender como peticion de guia.
 NEW_TRIGGERS = [
     "guiame",
-    "por donde empiezo",
-    "no se que hacer",
     "dame ideas",
     "que me recomiendas",
+]
+HELP_TRIGGERS = [
+    "ayuda",
+    "que puedo decirte",
+    "por donde empiezo",
+    "no se que hacer",
     "ayudame a empezar",
+]
+DEMO_START_TRIGGERS = [
+    "quiero probar la demo",
+    "guiame por la demo",
+    "empezamos",
+    "por donde empiezo la simulacion",
 ]
 
 
@@ -64,6 +74,31 @@ def test_new_phrasings_get_proactive_guidance(
     assert payload["blocked"] is False, phrase
     assert payload["graph_node"] == "goal_selection", phrase
     assert payload["suggested_replies"], phrase
+
+
+@pytest.mark.parametrize("phrase", HELP_TRIGGERS)
+def test_help_phrasings_get_capabilities_without_command(
+    phrase: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+    payload = _dialogue(client, phrase, f"help-{phrase.replace(' ', '-')}")
+    assert payload["blocked"] is False, phrase
+    assert payload["graph_node"] == "free_conversation", phrase
+    assert payload["command"] is None, phrase
+    assert "mira alrededor" in payload["suggested_replies"], phrase
+
+
+@pytest.mark.parametrize("phrase", DEMO_START_TRIGGERS)
+def test_demo_start_phrasings_get_guided_entrypoints_without_command(
+    phrase: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+    payload = _dialogue(client, phrase, f"demo-start-{phrase.replace(' ', '-')}")
+    assert payload["blocked"] is False, phrase
+    assert payload["graph_node"] == "goal_selection", phrase
+    assert payload["command"] is None, phrase
+    assert "robot, explora el laboratorio" in payload["suggested_replies"], phrase
+    assert "inicia la ruta guiada de objetos" in payload["suggested_replies"], phrase
 
 
 def _executable_suggestions(payload: dict) -> list[str]:

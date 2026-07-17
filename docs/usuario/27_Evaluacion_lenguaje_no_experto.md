@@ -24,6 +24,16 @@ El informe JSON queda por defecto fuera del repo:
 /tmp/tfg_hri_utterance_eval.json
 ```
 
+Desde el Centro de Control, el mismo gate aparece como test tecnico
+`Evaluacion frases HRI`. En ese caso el lanzador fuerza la salida a:
+
+```text
+var/control_center/evidence/hri_utterance/latest.json
+```
+
+El resultado queda adjunto al run del test y puede exportarse junto con el
+paquete de evidencia del Centro.
+
 Para conservar una evidencia concreta:
 
 ```bash
@@ -41,6 +51,12 @@ soportada hasta que:
 3. pasa `SafetySupervisor`;
 4. tiene regresión en corpus o playbook;
 5. no habilita movimiento real por defecto.
+
+El informe incluye `expectation_summary`: total de expectativas comprobadas,
+expectativas superadas y desglose por prefijo (`command`, `safety`,
+`semantic_interpreter`, etc.). El prefijo `semantic_interpreter` permite
+confirmar que la capa de comprension no actuante tambien entiende las frases
+coloquiales cubiertas, no solo que el grafo cierre el dialogo.
 
 Esta evaluacion mide robustez determinista dentro del alcance declarado. No
 pretende resolver lenguaje abierto ilimitado.

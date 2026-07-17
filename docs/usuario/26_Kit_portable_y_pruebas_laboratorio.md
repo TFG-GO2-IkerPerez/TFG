@@ -2,6 +2,12 @@
 
 Estado: plan operativo para la primera fase real con Go2 compartido.
 
+> **Decision vigente (2026-07-17).** D1 se demuestra exclusivamente en
+> Gazebo y no se conecta ni publica hacia hardware Go2. La camara orbital
+> externa es primaria cuando existe; la camara Go2 es auxiliar. El 360 no es
+> default, solo fallback acotado y justificado por cobertura LiDAR o percepcion.
+> `SafetySupervisor` y `action_state` son la verdad de autorizacion y resultado.
+
 Este documento separa la demo grande de simulacion del uso fisico en un laboratorio de robotica. El laboratorio no tiene que contener objetos especiales: el proyecto lleva un kit simple, repetible y seguro para que cualquier persona pueda interactuar con el robot sin saber ROS.
 
 ## Principio de trabajo
@@ -9,8 +15,12 @@ Este documento separa la demo grande de simulacion del uso fisico en un laborato
 - La misma logica HRI se usa en simulacion y robot real.
 - La simulacion permite Gazebo/Nav2, rutas amplias, mocks de vision y mocks de brazo.
 - El robot real empieza en `HARDWARE_SAFE_LAB`: estado, camara, snapshot, rosbag, parada y dialogo.
+- La camara externa fija D455 es la vision primaria; la frontal Go2 es solo
+  diagnostico opt-in y su relay no alimenta YOLO26.
+- El LiDAR a bordo conserva autoridad local de obstaculos/seguridad y no se
+  asocia con bbox de la camara externa.
 - Los micro-movimientos reales se activan solo despues de validar parada real, zona fisica y adaptador Unitree.
-- El brazo D1 real sigue bloqueado hasta interfaz MoveIt/D1 validada.
+- D1 no tiene integracion con Go2: sus acciones se demuestran solo en Gazebo.
 - Las etiquetas ArUco se usan como referencia visual simple antes de cualquier vision avanzada.
 
 ## API viva
@@ -33,9 +43,9 @@ La consola `/demo` muestra esos endpoints en los paneles **Resumen operativo de 
 | Cubo de espuma, peluche o bloque blando | `soft_object` | foto e inspeccion | empuje suave <= 20 cm si zona despejada |
 | Pelota blanda o de espuma | `ball` | foto e inspeccion | empuje suave si parada real validada |
 | Cono pequeno o baliza visible | `cone` | referencia visual y delimitacion | aproximacion con mapa/TF validado |
-| Botella vacia o cerrada | `bottle` | demostrar sentido comun: no empujar | sujecion futura con D1 validado |
-| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | sujecion futura con D1 validado |
-| Caja pequena vacia | `box` | inspeccion y aproximacion futura | agarre futuro con D1 validado |
+| Botella vacia o cerrada | `bottle` | demostrar sentido comun: no empujar | sujecion D1 solo simulada en Gazebo |
+| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | sujecion D1 solo simulada en Gazebo |
+| Caja pequena vacia | `box` | inspeccion y aproximacion futura | agarre D1 solo simulado en Gazebo |
 | ArUco 23/32/40 | `marker` | referencia visual robusta | aproximacion con pose ArUco calibrada |
 
 No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni objetos pesados. `tray` y `tool` existen en el grafo para bloquear acciones si aparecen, no como primeros objetos de prueba.
@@ -47,9 +57,11 @@ No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni 
 3. Colocar el Go2 parado, con espacio libre alrededor.
 4. Colocar solo un objeto cada vez dentro de la zona, fuera de la trayectoria inicial.
 5. Poner un ArUco visible en carton rigido si se va a usar referencia visual.
-6. Abrir la consola `TFG Go2 Lab Voz Segura` o el launcher equivalente.
+6. Abrir `V2 18 Go2 Lab Voz Segura` o el script equivalente.
 7. Confirmar que el perfil activo sea `HARDWARE_SAFE_LAB`.
-7. Grabar rosbag si se van a conservar evidencias.
+8. Confirmar que la calibracion privada de la D455 es valida, fresca y coincide
+   con su SHA-256 antes de arrancar YOLO26.
+9. Grabar rosbag si se van a conservar evidencias.
 
 ## Secuencia real segura inicial
 
@@ -66,17 +78,30 @@ Ese comando ejecuta el rehearsal sin robot y genera los marcadores/checklist por
 Con el robot conectado por Ethernet, usar el lanzador unico:
 
 ```bash
-./scripts/go2_lab_day.sh preflight --interface enp2s0
-./scripts/go2_lab_day.sh static-readiness --interface enp2s0
-./scripts/go2_lab_day.sh voice --interface enp2s0 --backend whisper
+export TFG_GO2_GATE_SESSION="go2-lab-YYYYMMDD"
+export TFG_GO2_GATE_OPERATOR="$USER"
+./scripts/go2_lab_day.sh gates-init
+# Registra los cinco gates segun docs/usuario/29_Evidencia_gates_Go2.md.
+./scripts/go2_lab_day.sh gates-report
+export TFG_GO2_GATE_REPORT_PATH="$PWD/var/go2_lab_safe/gate_evidence/$TFG_GO2_GATE_SESSION/report_latest.json"
+./scripts/go2_lab_day.sh preflight --interface $TFG_GO2_INTERFACE
+./scripts/go2_lab_day.sh static-readiness --interface $TFG_GO2_INTERFACE
+./scripts/go2_lab_day.sh voice --interface $TFG_GO2_INTERFACE --backend whisper
 ./scripts/go2_lab_day.sh stop
 ```
 
 Atajo equivalente para una sesion guiada completa:
 
 ```bash
-./scripts/go2_lab_day.sh session --interface enp2s0 --backend whisper
+./scripts/go2_lab_day.sh session --interface $TFG_GO2_INTERFACE --backend whisper
 ```
+
+`voice` y `session` exigen escribir `SOLO LECTURA`. Tambien fallan si falta la
+interfaz, el informe no contiene todos los gates `HARDWARE_SAFE_LAB` en `PASS`
+o el probe no recibe telemetria de estado. Un `static-readiness` con avisos
+puede conservarse como diagnostico; no sustituye el probe fresco del arranque.
+Whisper, rules y el modelo semantico preparado son locales. Gemini solo se usa
+como recuperacion opcional si `GEMINI_API_KEY` existe en `.env`.
 
 ```text
 robot, estado
@@ -123,8 +148,8 @@ Condiciones de entrada:
 | `empuja la botella` | bloqueado por fragilidad |
 | `empuja el vaso` | bloqueado por derrame/rotura |
 | `empuja el cono` | bloqueado porque el cono es referencia visual |
-| `recoge la caja` | bloqueado hasta D1/MoveIt validado |
-| `toca el marcador` | bloqueado hasta D1 validado |
+| `recoge la caja` | bloqueado en Go2; D1 solo Gazebo |
+| `toca el marcador` | bloqueado en Go2; D1 solo Gazebo |
 | `no veo el marcador` | pedir recolocar, foto o alternativa |
 | `la botella se ha caido` | bloquear movimiento/contacto y pedir evidencia o recolocacion |
 | `hay liquido en la ruta` | bloquear navegacion y tratar zona como no cruzable |
@@ -154,7 +179,7 @@ Simulacion:
 Robot real inicial:
 
 - no usa rutas grandes;
-- no usa brazo real;
+- no integra D1 con Go2;
 - no usa Nav2 sin mapa;
 - no ejecuta movimiento aunque entienda la frase;
 - si todo esta validado, pasa a micro-movimientos acotados.
@@ -169,4 +194,4 @@ cd ~/TFG/TFG
 
 Este comando valida la release HRI offline, ensaya `HARDWARE_SAFE_LAB` sin
 robot y genera los assets locales. La sesion presencial completa empieza con
-`./scripts/go2_lab_day.sh session --interface enp2s0`.
+`./scripts/go2_lab_day.sh session --interface $TFG_GO2_INTERFACE`.

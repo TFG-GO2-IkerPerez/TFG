@@ -91,6 +91,33 @@ fi
 
 pass "Driver NVIDIA recomendado: $recommended"
 
+driver_branch="$(printf '%s' "$recommended" | sed -nE 's/^nvidia-driver-([0-9]+).*/\1/p')"
+same_branch_installed=""
+if [[ -n "$driver_branch" ]]; then
+  same_branch_installed="$(
+    {
+      dpkg-query -W -f='${binary:Package}\t${Status}\n' \
+        "nvidia-driver-${driver_branch}" \
+        "nvidia-driver-${driver_branch}-open" 2>/dev/null || true
+    } | awk -F '\t' '$2 == "install ok installed" {print $1; exit}'
+  )"
+fi
+
+if [[ -n "$same_branch_installed" && "$same_branch_installed" != "$recommended" ]]; then
+  smi_driver="$(
+    {
+      nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null || true
+    } | sed -n '1p' |
+      tr -d '[:space:]'
+  )"
+  if [[ -n "$smi_driver" && -n "$driver_branch" && "$smi_driver" == "$driver_branch".* ]]; then
+    pass "$same_branch_installed ya esta activo y nvidia-smi reporta rama $smi_driver; no se cambia a $recommended."
+    write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_nvidia_summary"
+    bootstrap_exit_code
+    exit $?
+  fi
+fi
+
 if [[ "$mode" == "prepare-only" ]]; then
   pending "Modo prepare-only: no se instala $recommended."
   write_summary_files "$repo_root/var/host_audit/latest" "bootstrap_nvidia_summary"

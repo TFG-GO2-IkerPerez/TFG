@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
   <head>
     <meta charset="utf-8">
@@ -22,31 +22,47 @@
           </div>
           <div class="inline-actions">
             <button id="refresh-button" class="button secondary" type="button">Actualizar</button>
+            <button id="stop-button" class="button secondary" type="button">Parar runtime</button>
             <button id="emergency-button" class="button danger" type="button">PARADA ROJA</button>
           </div>
         </div>
-        <div class="ops-dashboard" aria-label="Resumen operativo">
-          <article>
-            <span>Runtime</span>
-            <strong id="runtime-summary">Cargando</strong>
-          </article>
-          <article>
-            <span>Escenario</span>
-            <strong id="scenario-summary">Sin arrancar</strong>
-          </article>
-          <article>
-            <span>Grafica</span>
-            <strong id="display-summary">Comprobando</strong>
-          </article>
-          <article>
-            <span>ROS</span>
-            <strong id="ros-summary">Dominio 42</strong>
-          </article>
-          <article>
-            <span>Procesos</span>
-            <strong id="process-summary">0 activos</strong>
-          </article>
-        </div>
+        <details class="advanced-details ops-details">
+          <summary>Ver estado tecnico del entorno</summary>
+          <div class="ops-dashboard" aria-label="Resumen operativo">
+            <article>
+              <span>Runtime</span>
+              <strong id="runtime-summary">Cargando</strong>
+            </article>
+            <article>
+              <span>Escenario</span>
+              <strong id="scenario-summary">Sin arrancar</strong>
+            </article>
+            <article>
+              <span>Grafica</span>
+              <strong id="display-summary">Comprobando</strong>
+            </article>
+            <article>
+              <span>ROS</span>
+              <strong id="ros-summary">Dominio 42</strong>
+            </article>
+            <article>
+              <span>GPU</span>
+              <strong id="gpu-summary">Sin datos</strong>
+            </article>
+            <article>
+              <span>Release</span>
+              <strong id="release-summary">Sin gate</strong>
+            </article>
+            <article>
+              <span>Go2</span>
+              <strong id="go2-readiness-summary">Sin readiness</strong>
+            </article>
+            <article>
+              <span>Procesos</span>
+              <strong id="process-summary">0 activos</strong>
+            </article>
+          </div>
+        </details>
       </header>
 
       <section id="connection-banner" class="connection-banner" hidden>
@@ -55,20 +71,42 @@
         <button id="connection-retry-button" class="button secondary small" type="button">Reintentar</button>
       </section>
 
-      <section class="home-grid" aria-label="Modos principales">
-        <button class="mode-card is-active" type="button" data-view="simulation">
+      <section class="global-communication" aria-labelledby="global-communication-title">
+        <div class="global-communication-heading">
+          <div>
+            <h2 id="global-communication-title">Comunicacion con el robot</h2>
+            <p>La respuesta y el resultado de la ultima orden permanecen disponibles al cambiar de vista.</p>
+          </div>
+          <button id="repeat-response-button" class="button ghost small" type="button">Repetir voz</button>
+        </div>
+        <div class="global-communication-body">
+          <div class="robot-reply" aria-live="polite">
+            <span>Respuesta del robot</span>
+            <p id="robot-response">Esperando la primera orden.</p>
+          </div>
+          <details class="advanced-details command-result-details">
+            <summary>Ver resultado tecnico de la ultima orden</summary>
+            <div id="command-result" class="command-result" aria-live="polite">
+              Esperando orden.
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <nav class="home-grid" aria-label="Modos principales">
+        <button class="mode-card is-active" type="button" data-view="simulation" aria-controls="simulation-view" aria-pressed="true">
           <strong>Usar simulador</strong>
           <span>Gazebo, RViz2, Nav2, voz y objetos mock.</span>
         </button>
-        <button class="mode-card" type="button" data-view="real">
+        <button class="mode-card" type="button" data-view="real" aria-controls="real-view" aria-pressed="false">
           <strong>Usar robot real</strong>
           <span>Conexion, camaras, topics y rosbag sin movimiento por defecto.</span>
         </button>
-        <button class="mode-card" type="button" data-view="technical">
+        <button class="mode-card" type="button" data-view="technical" aria-controls="technical-view" aria-pressed="false">
           <strong>Panel tecnico</strong>
           <span>Doctors, smokes, logs, procesos y evidencias.</span>
         </button>
-      </section>
+      </nav>
 
       <section id="simulation-view" class="view is-visible" aria-labelledby="simulation-title">
         <div class="section-heading">
@@ -76,80 +114,96 @@
             <h2 id="simulation-title">Simulacion HRI</h2>
             <p>Arranca el escenario y usa voz o texto. Gazebo y RViz2 se abren como ventanas nativas de Ubuntu.</p>
           </div>
-          <div class="inline-actions">
-            <button id="start-simulation-button" class="button primary" type="button">Lanzar simulacion</button>
-            <button id="stop-button" class="button secondary" type="button">Parar runtime</button>
-          </div>
         </div>
 
-        <div class="form-grid">
-          <label>
-            Escenario
-            <select id="scenario-select">
-              <option value="lab_basic">Basico</option>
-              <option value="lab_semantic" selected>Semantico</option>
-              <option value="lab_obstacles">Obstaculos</option>
-              <option value="lab_interaction">Interaccion</option>
-              <option value="lab_stress">Stress</option>
-            </select>
-          </label>
-          <label>
-            Voz
-            <select id="backend-select">
-              <option value="whisper" selected>Whisper local</option>
-              <option value="mock">Mock texto</option>
-              <option value="openai">OpenAI API</option>
-            </select>
-          </label>
-          <label class="check-line">
-            <input id="visualizers-check" type="checkbox" checked>
-            <span>Abrir Gazebo y RViz2</span>
-          </label>
-          <label class="check-line">
-            <input id="rebuild-gateway-check" type="checkbox">
-            <span>Reconstruir gateway si hace falta</span>
-          </label>
-        </div>
-
-        <section class="panel runtime-monitor" aria-labelledby="runtime-monitor-title">
-          <div class="panel-heading">
-            <div>
-              <h3 id="runtime-monitor-title">Progreso del runtime</h3>
-              <span id="runtime-lock-message">Cargando estado operativo...</span>
+        <section class="simulation-launcher" aria-label="Lanzador de simulacion">
+          <div class="simulation-launcher-main">
+            <label for="scenario-select">
+              Escenario o mapa
+              <select id="scenario-select">
+                <option value="lab_basic">Basico</option>
+                <option value="lab_semantic">Semantico</option>
+                <option value="lab_obstacles">Obstaculos</option>
+                <option value="lab_interaction">Interaccion</option>
+                <option value="lab_discovery" selected>Descubrimiento</option>
+                <option value="lab_office">Oficina</option>
+                <option value="lab_stress">Stress</option>
+              </select>
+            </label>
+            <div class="simulation-launch-action">
+              <button id="start-simulation-button" class="button primary" type="button" aria-busy="false">Levantar todo</button>
+              <span id="simulation-launch-status" class="simulation-launch-status" role="status" aria-live="polite">
+                Listo para iniciar el escenario seleccionado.
+              </span>
             </div>
-            <strong id="next-action-summary" class="runtime-next-action">Esperando estado</strong>
           </div>
-          <ul id="runtime-event-list" class="compact-event-list"></ul>
+          <details class="advanced-details simulation-options">
+            <summary>Opciones de lanzamiento</summary>
+            <div class="form-grid">
+              <label for="backend-select">
+                Voz
+                <select id="backend-select">
+                  <option value="whisper" selected>Whisper local</option>
+                  <option value="mock">Mock texto</option>
+                  <option value="openai">OpenAI API</option>
+                </select>
+              </label>
+              <label class="check-line">
+                <input id="visualizers-check" type="checkbox" checked>
+                <span>Abrir Gazebo y RViz2</span>
+              </label>
+              <label class="check-line">
+                <input id="rebuild-gateway-check" type="checkbox">
+                <span>Reconstruir gateway si hace falta</span>
+              </label>
+            </div>
+          </details>
         </section>
 
-        <section class="panel queue-panel" aria-label="Cola de ordenes">
-          <div class="panel-heading">
-            <h3>Cola de ordenes</h3>
-            <button id="queue-clear-button" class="button secondary small" type="button">Limpiar</button>
-          </div>
-          <ol id="queue-list" class="queue-list">
-            <li class="queue-empty">Sin ordenes registradas.</li>
-          </ol>
+        <section class="simulation-activity-band" aria-label="Actividad de la simulacion" aria-live="polite">
+          <article>
+            <span>Texto reconocido</span>
+            <strong id="transcript-value">Sin entrada.</strong>
+          </article>
+          <article>
+            <span>Intencion interpretada</span>
+            <strong id="intent-value">-</strong>
+          </article>
+          <article>
+            <span>Accion actual</span>
+            <strong id="runtime-action-value">Sin accion</strong>
+            <small id="human-state-value">Listo para escuchar</small>
+          </article>
+          <article>
+            <span>Fase y progreso</span>
+            <strong id="runtime-phase-value">idle</strong>
+            <small id="runtime-goal-value">-</small>
+          </article>
         </section>
-
-
 
         <section class="panel hri-console" aria-labelledby="hri-title">
           <div class="panel-heading">
             <div>
-              <h3 id="hri-title">Consola de voz HRI</h3>
-              <span>Habla, revisa lo entendido y confirma antes de tocar ROS.</span>
+              <h3 id="hri-title">Habla con el robot</h3>
+              <span>Habla o escribe con naturalidad; si falta algun dato, el robot te preguntara.</span>
             </div>
             <a href="http://127.0.0.1:8000/demo" target="_blank" rel="noreferrer">Consola HRI avanzada</a>
           </div>
 
           <div class="voice-workspace">
             <div class="microphone-zone">
-              <button id="record-button" class="record-orb" type="button" aria-label="Pulsar para grabar; pulsar de nuevo para enviar">
+              <label class="microphone-select-label" for="microphone-select">
+                Microfono
+                <select id="microphone-select" aria-describedby="microphone-status">
+                  <option value="">Predeterminado del sistema</option>
+                </select>
+              </label>
+              <p id="microphone-status" class="microphone-status" role="status">Comprobando dispositivos de entrada.</p>
+              <button id="record-button" class="record-orb" type="button" aria-label="Mantener pulsado para hablar" aria-describedby="recording-status" aria-keyshortcuts="Space Enter">
                 <span class="record-icon"></span>
-                <strong id="record-label">Pulsar para hablar</strong>
+                <strong id="record-label">Mantener para hablar</strong>
               </button>
-              <p id="recording-status">Un clic graba, otro envia. Todo se previsualiza antes de ejecutar.</p>
+              <p id="recording-status" role="status" aria-live="polite">Mantén pulsado el botón o Espacio/Enter; al soltar se procesa la orden.</p>
               <label class="check-line">
                 <input id="assistant-speech-check" type="checkbox" checked>
                 <span>Reproducir respuesta del robot por altavoz</span>
@@ -157,69 +211,235 @@
             </div>
 
             <div class="conversation-zone">
-              <div class="robot-reply">
-                <span>Respuesta del robot</span>
-                <p id="robot-response">Esperando la primera orden.</p>
-                <button id="repeat-response-button" class="button secondary small" type="button">Repetir voz</button>
-              </div>
-
               <form id="text-command-form" class="command-form">
-                <input id="text-command" type="text" autocomplete="off" placeholder="Ejemplo: robot, ve a la estacion de carga">
-                <button class="button primary" type="submit">Previsualizar</button>
+                <label class="sr-only" for="text-command">Orden de voz o texto</label>
+                <input id="text-command" type="text" autocomplete="off" placeholder="Ejemplo: ayuda, que puedo hacer ahora o mira alrededor">
+                <button class="button primary" type="submit">Enviar</button>
               </form>
+              <p id="text-command-hint" class="command-hint">
+                Escribe una frase natural; en simulacion las acciones seguras empiezan automaticamente.
+              </p>
 
               <div class="quick-grid" aria-label="Comandos sugeridos">
                 <button type="button" data-command="robot, estado">Estado</button>
-                <button type="button" data-command="robot, ve a la estacion de carga">Ir a carga</button>
-                <button type="button" data-command="robot, inspecciona el marcador 23">Inspeccionar 23</button>
-                <button type="button" data-command="robot, busca la pelota naranja">Buscar pelota</button>
+                <button type="button" data-command="ayuda" data-mode="dialogue">Ayuda</button>
+                <button type="button" data-command="mira alrededor" data-mode="dialogue">Mirar alrededor</button>
+                <button type="button" data-command="que puedo hacer ahora" data-mode="dialogue">Que hago ahora</button>
                 <button type="button" data-command="inicia la ruta guiada de objetos">Ruta objetos</button>
-                <button type="button" data-command="haz la demo guiada de capacidades">Ruta completa</button>
-                <button type="button" data-command="robot, patrulla las zonas peligrosas">Patrulla</button>
+                <button type="button" data-command="haz la demo guiada de capacidades">Demo guiada</button>
                 <button type="button" data-command="robot para">Stop</button>
               </div>
             </div>
           </div>
 
-          <div class="interpretation-grid">
-            <article>
-              <span>Texto reconocido</span>
-              <strong id="transcript-value">Sin entrada.</strong>
-            </article>
-            <article>
-              <span>Intencion</span>
-              <strong id="intent-value">-</strong>
-            </article>
-            <article>
-              <span>Seguridad</span>
-              <strong id="safety-value">-</strong>
-            </article>
-            <article>
-              <span>Candidato ROS</span>
-              <strong id="candidate-value">Sin candidato.</strong>
-            </article>
-          </div>
+          <section id="hri-block-reason" class="hri-block-reason" aria-live="polite" hidden>
+            <span>Para continuar</span>
+            <strong id="hri-block-reason-value">Necesito una aclaracion antes de continuar.</strong>
+          </section>
 
-          <div class="action-state-grid" aria-label="Estado real de la accion ROS">
+          <details class="advanced-details action-state-details">
+            <summary>Ver identificadores y siguientes opciones de la accion</summary>
+            <div class="action-state-grid action-state-technical" aria-label="Detalles tecnicos de la accion ROS">
             <article>
-              <span>Accion actual</span>
-              <strong id="runtime-action-value">Sin accion</strong>
+              <span>Action ID</span>
+              <strong id="runtime-action-id-value">-</strong>
             </article>
             <article>
-              <span>Fase real</span>
-              <strong id="runtime-phase-value">idle</strong>
-            </article>
-            <article>
-              <span>Destino</span>
-              <strong id="runtime-goal-value">-</strong>
+              <span>Command ID</span>
+              <strong id="runtime-command-id-value">-</strong>
             </article>
             <article>
               <span>Siguientes opciones</span>
               <div id="runtime-next-options-value" class="next-chips">-</div>
             </article>
-          </div>
+            </div>
+          </details>
 
-          <section class="action-graph" id="action-graph" aria-label="Grafo de acciones guiado">
+          <section class="perception-glance" aria-label="Resumen de objetos reconocidos">
+            <div>
+              <span>Objetos en vivo</span>
+              <strong id="perception-summary" role="status">Sin inventario de percepcion.</strong>
+              <small class="perception-source-note">Camara RGB-D orbital fija: fuente primaria del inventario.</small>
+            </div>
+            <button id="perception-rescan-button" class="button secondary small" type="button">
+              Actualizar inventario
+            </button>
+          </section>
+
+          <figure id="simulation-snapshot-evidence" class="simulation-snapshot-evidence" hidden>
+            <img
+              id="simulation-snapshot-image"
+              alt="Ultima fotografia generada por la simulacion."
+              hidden
+            >
+            <figcaption>
+              <span>Ultima fotografia simulada</span>
+              <strong id="simulation-snapshot-status" role="status">Evidencia visual disponible.</strong>
+              <a
+                id="simulation-snapshot-link"
+                class="button secondary small simulation-snapshot-link"
+                href="/api/control/simulation-snapshot"
+                download="ultima-fotografia-simulada.ppm"
+              >Descargar evidencia</a>
+            </figcaption>
+          </figure>
+
+          <details class="advanced-details hri-advanced-details">
+            <summary>Ver diagnostico IA y JSON HRI</summary>
+            <div class="interpretation-grid">
+              <article>
+                <span>Seguridad</span>
+                <strong id="safety-value">-</strong>
+              </article>
+              <article>
+                <span>Candidato ROS</span>
+                <strong id="candidate-value">Sin candidato.</strong>
+              </article>
+            </div>
+            <section class="semantic-reparse-panel" aria-label="Interpretacion canonica segura">
+            <article>
+              <span>Entendido como</span>
+              <strong id="semantic-canonical-value">Sin frase canonica.</strong>
+            </article>
+            <article>
+              <span>Motivo</span>
+              <strong id="semantic-mapping-value">Esperando interpretacion.</strong>
+            </article>
+            <div class="semantic-reparse-actions">
+              <div id="semantic-reparse-boundary-value" class="semantic-reparse-boundary">
+                La capa inteligente solo muestra una propuesta; ejecutar exige parser cerrado, grafo y safety.
+              </div>
+              <button id="semantic-canonical-preview-button" class="button secondary small" type="button" disabled>
+                Probar frase canonica
+              </button>
+            </div>
+            </section>
+
+            <section class="semantic-candidate-panel" aria-label="Resumen del candidato semantico">
+            <article>
+              <span>Candidato IA</span>
+              <strong id="semantic-candidate-action-value">Sin candidato semantico.</strong>
+            </article>
+            <article>
+              <span>Objeto</span>
+              <strong id="semantic-candidate-object-value">Sin objeto.</strong>
+            </article>
+            <article>
+              <span>Riesgo/confianza</span>
+              <strong id="semantic-candidate-risk-value">-</strong>
+            </article>
+            <article>
+              <span>Validacion</span>
+              <strong id="semantic-candidate-validation-value">Esperando schema.</strong>
+            </article>
+            </section>
+
+            <section class="semantic-status-panel" aria-label="Estado del interprete semantico">
+            <div>
+              <span>Oido / ASR</span>
+              <strong id="asr-backend-value">Sin gateway HRI.</strong>
+            </div>
+            <div>
+              <span>Comprension semantica</span>
+              <strong id="semantic-backend-value" role="status">Sin gateway HRI.</strong>
+            </div>
+            <div>
+              <span>Modelo/API opcional</span>
+              <strong id="semantic-cloud-value">Offline por defecto.</strong>
+            </div>
+            <div>
+              <span>Presupuesto por frase</span>
+              <strong id="semantic-budget-value">Sin consumo cloud.</strong>
+            </div>
+            <div>
+              <span>Contrato backends</span>
+              <strong id="semantic-contract-value">rules offline.</strong>
+            </div>
+            <div id="semantic-boundary-value" class="semantic-boundary">
+              La capa inteligente solo propone JSON validado; no ejecuta ROS.
+            </div>
+            </section>
+          </details>
+
+          <details class="advanced-details perception-details">
+            <summary>Ver percepcion e inventario del entorno</summary>
+            <section class="perception-panel" aria-label="Inventario reconocido">
+            <div class="scan-progress-panel" aria-labelledby="perception-scan-status">
+              <div class="scan-progress-head">
+                <strong id="perception-scan-status" role="status">Inventario pendiente</strong>
+                <span id="perception-scan-progress-label">Sin progreso disponible</span>
+              </div>
+              <progress id="perception-scan-progress" max="100" value="0" aria-describedby="perception-scan-progress-label">0%</progress>
+              <dl class="inventory-meta" aria-label="Revision del inventario">
+                <div>
+                  <dt>Fuente</dt>
+                  <dd id="perception-source-value">No disponible</dd>
+                </div>
+                <div>
+                  <dt>Revision</dt>
+                  <dd id="perception-revision-value">Sin revision</dd>
+                </div>
+                <div>
+                  <dt>Cambio</dt>
+                  <dd id="perception-change-value">Sin inventario</dd>
+                </div>
+              </dl>
+              <p id="perception-rescan-recommendation" class="rescan-recommendation" role="status">
+                Actualizacion recomendada para crear un inventario actual.
+              </p>
+            </div>
+            <div class="perception-readiness" id="perception-readiness" aria-label="Evidencia de readiness de percepcion">
+              <div class="perception-readiness-head">
+                <div>
+                  <span>Readiness de percepcion</span>
+                  <strong id="perception-readiness-status" data-tone="warn" aria-live="polite">No disponible</strong>
+                </div>
+                <small id="perception-readiness-updated">Sin telemetria de salud.</small>
+              </div>
+              <div id="perception-evidence-grid" class="perception-evidence-grid" role="list" aria-label="Evidencia de sensores y sincronizacion"></div>
+            </div>
+            <form id="operator-object-form" class="operator-object-form">
+              <div class="operator-object-form-head">
+                <strong>Objeto confirmado por operador</strong>
+                <span id="operator-object-status" role="status" data-tone="neutral">Solo semantica</span>
+              </div>
+              <label>
+                <span>Clase</span>
+                <select id="operator-object-class" required>
+                  <option value="">Selecciona una clase</option>
+                </select>
+              </label>
+              <label>
+                <span>Nombre</span>
+                <input id="operator-object-label" type="text" maxlength="80" autocomplete="off" placeholder="Pelota de espuma" required>
+              </label>
+              <label>
+                <span>Color</span>
+                <input id="operator-object-color" type="text" maxlength="80" autocomplete="off" placeholder="Naranja">
+              </label>
+              <label>
+                <span>Alias</span>
+                <input id="operator-object-aliases" type="text" maxlength="300" autocomplete="off" placeholder="balon, la naranja">
+              </label>
+              <label class="operator-object-confirmation">
+                <input id="operator-object-presence" type="checkbox" required>
+                <span>Confirmo que esta presente</span>
+              </label>
+              <button id="operator-object-add" class="button secondary small" type="submit">Anadir</button>
+            </form>
+            <div id="perception-list" class="perception-list">
+              La camara externa aun no ha publicado inventario.
+            </div>
+            <details class="json-details perception-json-details">
+              <summary>Ver JSON tecnico del inventario</summary>
+              <pre id="perception-inventory-output" class="output-box">Sin inventario tecnico.</pre>
+            </details>
+            </section>
+          </details>
+
+          <details class="advanced-details action-graph-details">
+            <summary>Ver grafo de acciones y catalogo completo</summary>
+            <section class="action-graph" id="action-graph" aria-label="Grafo de acciones guiado">
             <header class="action-graph-head">
               <div class="action-graph-title">
                 <h3>Guia de acciones</h3>
@@ -267,18 +487,87 @@
               <summary>Ver catalogo completo (detalle tecnico)</summary>
               <div class="action-graph-catalog" id="action-graph-catalog"></div>
             </details>
-          </section>
+            </section>
+          </details>
 
           <div class="execution-bar">
-            <button id="execute-candidate-button" class="button primary" type="button" disabled>Ejecutar orden confirmada</button>
-            <button id="abort-safe-button" class="button secondary" type="button">Abortar a zona segura</button>
+            <button id="execute-candidate-button" class="button primary" type="button" disabled hidden>Autorizar orden real</button>
+            <button id="abort-safe-button" class="button secondary" type="button">Parar y volver a zona segura</button>
             <span id="execution-status">Sin ejecucion pendiente.</span>
           </div>
 
-          <pre id="command-result" class="output-box">Esperando orden.</pre>
+          <section id="hardware-confirmation" class="hardware-confirmation" aria-label="Confirmacion de hardware" aria-live="polite" hidden>
+            <div>
+              <strong>Confirmacion de hardware</strong>
+              <span id="hardware-confirmation-status">Sin confirmacion pendiente.</span>
+            </div>
+            <div class="hardware-confirmation-actions">
+              <button id="hardware-confirmation-confirm" class="button primary small" type="button">Confirmar paso</button>
+              <button id="hardware-confirmation-cancel" class="button secondary small" type="button">Cancelar</button>
+            </div>
+          </section>
+
+          <section id="hri-alternatives-panel" class="hri-alternatives-panel" aria-label="Alternativas HRI sugeridas" hidden>
+            <div>
+              <span>Alternativas sugeridas</span>
+              <strong id="hri-alternatives-summary">Sin alternativas.</strong>
+            </div>
+            <div id="hri-alternatives-list" class="hri-alternatives-list"></div>
+          </section>
+
         </section>
 
-        <section class="panel">
+        <section class="panel runtime-monitor" aria-labelledby="runtime-monitor-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="runtime-monitor-title">Progreso de la tarea</h3>
+              <span id="runtime-lock-message">Cargando estado operativo...</span>
+            </div>
+            <strong id="next-action-summary" class="runtime-next-action">Esperando estado</strong>
+          </div>
+          <ul id="runtime-event-list" class="compact-event-list"></ul>
+        </section>
+
+        <section class="panel mission-guide" aria-labelledby="mission-guide-title">
+          <div class="panel-heading">
+            <div>
+              <h3 id="mission-guide-title">Siguiente mejor accion</h3>
+              <span id="mission-guide-message">Calculando contexto operativo...</span>
+            </div>
+            <div class="mission-primary-action">
+              <button id="mission-primary-button" class="button primary small" type="button">Preparar</button>
+              <small id="mission-primary-detail">Esperando guia</small>
+            </div>
+          </div>
+          <div class="mission-guide-body">
+            <div>
+              <strong id="mission-guide-stage">Esperando estado</strong>
+              <div id="mission-checklist" class="mission-checklist" aria-label="Checklist operativo"></div>
+            </div>
+            <div class="mission-guide-actions">
+              <div id="mission-prompts" class="mission-prompts" aria-label="Frases utiles ahora"></div>
+              <div id="mission-voice-help" class="mission-voice-help" aria-label="Ayuda de voz por modo" hidden></div>
+              <div id="mission-blocked-prompts" class="mission-blocked-prompts" aria-label="Frases reconocidas pero bloqueadas" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel queue-panel" aria-label="Cola de ordenes">
+          <div class="panel-heading">
+            <h3>Cola de ordenes</h3>
+            <button id="queue-clear-button" class="button secondary small" type="button">Limpiar</button>
+          </div>
+          <p id="queue-status" class="queue-status">
+            Sin ordenes pendientes. Las reofertas se revisan antes de ejecutar.
+          </p>
+          <ol id="queue-list" class="queue-list">
+            <li class="queue-empty">Sin ordenes registradas.</li>
+          </ol>
+        </section>
+
+        <details class="advanced-details visualizer-details">
+          <summary>Abrir visualizadores y herramientas nativas</summary>
+          <section class="panel">
           <div class="panel-heading">
             <div>
               <h3>Visualizadores nativos</h3>
@@ -294,7 +583,8 @@
             <button type="button" data-tool="rqt_graph">rqt_graph</button>
             <button type="button" data-tool="rqt_image_view">rqt_image_view</button>
           </div>
-        </section>
+          </section>
+        </details>
       </section>
 
       <section id="real-view" class="view" aria-labelledby="real-title">
@@ -306,10 +596,15 @@
           <button id="start-real-button" class="button primary" type="button">Iniciar modo Go2 seguro</button>
         </div>
 
-        <div class="form-grid">
+        <section class="workflow-stage real-start-stage" aria-labelledby="real-start-stage-title">
+          <div class="stage-heading">
+            <span>Etapa 1</span>
+            <h3 id="real-start-stage-title">Conectar en modo de solo lectura</h3>
+          </div>
+          <div class="form-grid">
           <label>
             Interfaz red Go2
-            <input id="go2-interface" type="text" value="enp2s0">
+            <input id="go2-interface" type="text" placeholder="p. ej. eno1">
           </label>
           <label>
             Voz
@@ -327,20 +622,68 @@
             <input id="real-preflight-check" type="checkbox" checked>
             <span>Ejecutar preflight Ethernet/CycloneDDS</span>
           </label>
-        </div>
+          <label class="check-line">
+            <input id="real-readonly-check" type="checkbox">
+            <span>Confirmo que este arranque es solo lectura y no autoriza movimiento</span>
+          </label>
+          </div>
 
-        <p class="panel-note">Sin herencia de Gazebo. Primero observabilidad (camaras, topics, rosbag, parada); movimiento solo por fases explicitas con presencia, mapa o flags.</p>
+          <p class="panel-note">Sin herencia de Gazebo. Primero observabilidad (camaras, topics, rosbag, parada); movimiento solo por fases explicitas con presencia, mapa o flags.</p>
 
-        <ol class="wizard-list">
-          <li><strong>Conexion:</strong> IP en rango Go2, ping y multicast DDS.</li>
-          <li><strong>Observabilidad:</strong> topics, camaras, RViz y rosbag.</li>
-          <li><strong>Voz segura:</strong> parsing, respuesta y parada sin publicar movimiento.</li>
-          <li><strong>Siguiente fase:</strong> micro-movimientos solo con flags presenciales.</li>
-        </ol>
+          <ol class="wizard-list">
+            <li><strong>Conexion:</strong> IP en rango Go2, ping y multicast DDS.</li>
+            <li><strong>Observabilidad:</strong> topics, camaras, RViz y rosbag.</li>
+            <li><strong>Voz segura:</strong> parsing, respuesta y parada sin publicar movimiento.</li>
+            <li><strong>Siguiente fase:</strong> micro-movimientos solo con flags presenciales.</li>
+          </ol>
+        </section>
+
+        <details class="advanced-details perception-recovery-details">
+          <summary>Recuperacion avanzada de cobertura</summary>
+          <section class="panel" aria-labelledby="real-scan-title">
+          <div class="panel-heading">
+            <div>
+              <span class="stage-label">Recuperacion avanzada</span>
+              <h3 id="real-scan-title">Revision avanzada de percepcion</h3>
+              <span id="real-scan-summary">La camara externa actualiza el inventario sin mover el robot.</span>
+            </div>
+            <div class="button-row">
+              <button id="repeat-real-scan-button" class="button secondary small" type="button">Actualizar inventario</button>
+              <button id="accept-real-scan-button" class="button primary small" type="button" disabled>Aceptar inventario</button>
+            </div>
+          </div>
+          <div class="scan-progress-panel real-scan-progress-panel" aria-labelledby="real-scan-status">
+            <div class="scan-progress-head">
+              <strong id="real-scan-status" role="status">Inventario pendiente</strong>
+              <span id="real-scan-progress-label">Sin progreso disponible</span>
+            </div>
+            <progress id="real-scan-progress" max="100" value="0" aria-describedby="real-scan-progress-label">0%</progress>
+            <dl class="inventory-meta" aria-label="Revision del inventario avanzado">
+              <div>
+                <dt>Revision actual</dt>
+                <dd id="real-scan-revision-value">Sin revision</dd>
+              </div>
+              <div>
+                <dt>Cambio</dt>
+                <dd id="real-scan-change-value">Sin inventario</dd>
+              </div>
+            </dl>
+          </div>
+          <p id="real-scan-reason" class="panel-note">
+            Las acciones sobre objetos permanecen bloqueadas hasta tener YOLO26,
+            localizacion 3D, health READY, cobertura completa y revision presencial.
+          </p>
+          <details class="json-details">
+            <summary>Ver detalle JSON de cobertura</summary>
+            <pre id="real-scan-output" class="output-box">Sin revision de cobertura.</pre>
+          </details>
+          </section>
+        </details>
 
         <section class="panel real-mode-panel">
           <div class="panel-heading">
             <div>
+              <span class="stage-label">Etapa 3</span>
               <h3>Fase real habilitada</h3>
               <span>La simulacion nunca se mezcla con el robot real. Las fases con movimiento exigen confirmacion tecnica.</span>
             </div>
@@ -369,7 +712,34 @@
               <span>Habilitar modo completo futuro</span>
             </label>
           </div>
-          <pre id="real-mode-output" class="output-box">Modo real todavia no armado.</pre>
+          <details class="json-details">
+            <summary>Ver detalle JSON de la fase</summary>
+            <pre id="real-mode-output" class="output-box">Fase real todavia no configurada.</pre>
+          </details>
+        </section>
+
+        <section class="panel real-operational-panel" aria-labelledby="real-operational-title">
+          <div class="panel-heading">
+            <div>
+              <span class="stage-label">Etapa 4</span>
+              <h3 id="real-operational-title">Estado operacional real</h3>
+              <span>Configurar una fase prepara el perfil; no concede movimiento.</span>
+            </div>
+          </div>
+          <div class="real-operational-grid">
+            <article><span>Fase configurada</span><strong id="real-phase-status">Sin datos</strong></article>
+            <article><span>Movimiento</span><strong id="real-motion-permission">BLOQUEADO</strong></article>
+            <article><span>Telemetria gates</span><strong id="real-telemetry-status">Sin confirmar</strong></article>
+            <article><span>Bridge SDK2</span><strong id="real-bridge-status">Sin confirmar</strong></article>
+            <article><span>Command-set</span><strong id="real-command-set-status">Sin verificar</strong></article>
+            <article><span>Release evidence</span><strong id="real-release-gate-status">Sin gate valido</strong></article>
+            <article><span>Aprobacion privada</span><strong id="real-approval-status">No configurada</strong></article>
+            <article><span>Accion ROS</span><strong id="real-ros-action-status">Sin telemetria</strong></article>
+          </div>
+          <ul id="real-blocking-gates" class="real-blocking-gates" aria-live="polite">
+            <li>Esperando estado operacional.</li>
+          </ul>
+          <pre id="real-emergency-result" class="output-box" aria-live="assertive">Sin parada extrema solicitada.</pre>
         </section>
       </section>
 
@@ -383,6 +753,7 @@
         </div>
 
         <div class="technical-grid">
+          <h3 class="technical-group-heading">Preparacion y validacion</h3>
           <section class="panel">
             <div class="panel-heading">
               <div>
@@ -427,6 +798,8 @@
                   <option value="lab_semantic">Semantico</option>
                   <option value="lab_obstacles">Obstaculos</option>
                   <option value="lab_interaction">Interaccion</option>
+                  <option value="lab_discovery">Descubrimiento</option>
+                  <option value="lab_office">Oficina</option>
                   <option value="lab_stress">Stress</option>
                 </select>
               </label>
@@ -440,10 +813,13 @@
               </label>
               <label>
                 Interfaz Go2
-                <input id="config-go2-interface" type="text" value="enp2s0">
+                <input id="config-go2-interface" type="text" placeholder="p. ej. eno1">
               </label>
             </div>
-            <pre id="runtime-config-output" class="output-box">Configuracion pendiente de cargar.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de configuracion</summary>
+              <pre id="runtime-config-output" class="output-box">Configuracion pendiente de cargar.</pre>
+            </details>
           </section>
           <section class="panel">
             <h3>Tests y doctors</h3>
@@ -470,23 +846,50 @@
               <article><span>Perfiles</span><strong>-</strong></article>
               <article><span>Auditoria</span><strong>-</strong></article>
             </div>
-            <pre id="contracts-output" class="output-box">Lanza simulacion o modo Go2 seguro para activar el gateway HRI y consultar contratos vivos.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de contratos</summary>
+              <pre id="contracts-output" class="output-box">Lanza simulacion o modo Go2 seguro para activar el gateway HRI y consultar contratos vivos.</pre>
+            </details>
           </section>
+          <h3 class="technical-group-heading">Observabilidad del host</h3>
           <section class="panel">
             <h3>Host</h3>
-            <pre id="host-output" class="output-box">Cargando host.</pre>
+            <details class="json-details">
+              <summary>Ver JSON del host</summary>
+              <pre id="host-output" class="output-box">Cargando host.</pre>
+            </details>
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>Recursos GPU/RAM</h3>
+                <span>Observabilidad local. No ejecuta reset de GPU ni acciones correctivas automaticas.</span>
+              </div>
+              <button id="refresh-resources-button" class="button secondary small" type="button">Actualizar recursos</button>
+            </div>
+            <details class="json-details">
+              <summary>Ver JSON de recursos</summary>
+              <pre id="resources-output" class="output-box">Cargando recursos.</pre>
+            </details>
           </section>
           <section class="panel">
             <h3>Procesos</h3>
-            <pre id="process-output" class="output-box">Cargando procesos.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de procesos</summary>
+              <pre id="process-output" class="output-box">Cargando procesos.</pre>
+            </details>
           </section>
           <section class="panel">
             <div class="panel-heading">
               <h3>Logs</h3>
               <button id="open-logs-button" class="button secondary small" type="button">Abrir carpeta</button>
             </div>
-            <pre id="logs-output" class="output-box">Cargando logs.</pre>
+            <details class="json-details">
+              <summary>Ver JSON de logs</summary>
+              <pre id="logs-output" class="output-box">Cargando logs.</pre>
+            </details>
           </section>
+          <h3 class="technical-group-heading">Registro supervisado</h3>
           <section class="panel">
             <div class="panel-heading">
               <div>
@@ -518,13 +921,16 @@
         </div>
       </section>
 
-      <section class="timeline-panel" aria-label="Actividad">
-        <div class="panel-heading">
-          <h3>Actividad en directo</h3>
-          <span id="last-update">Sin eventos.</span>
-        </div>
-        <ul id="event-list" class="event-list"></ul>
-      </section>
+      <details class="advanced-details timeline-details">
+        <summary>Ver historial completo de actividad</summary>
+        <section class="timeline-panel" aria-label="Actividad">
+          <div class="panel-heading">
+            <h3>Actividad en directo</h3>
+            <span id="last-update">Sin eventos.</span>
+          </div>
+          <ul id="event-list" class="event-list"></ul>
+        </section>
+      </details>
     </main>
     <script src="/static/control.js"></script>
   </body>

@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from fastapi.testclient import TestClient  # noqa: E402
+from tests.asgi_client import ASGISyncClient as TestClient  # noqa: E402
 from voice_gateway.app import create_app  # noqa: E402
 from voice_gateway.config import get_settings  # noqa: E402
 
@@ -59,8 +59,21 @@ def test_non_expert_user_can_ask_capabilities_and_get_safe_options(
     assert payload["graph_node"] == "free_conversation"
     assert payload["blocked"] is False
     assert payload["command"] is None
-    assert "robot, busca el cubo blando" in payload["suggested_replies"]
+    assert "mira alrededor" in payload["suggested_replies"]
+    assert "robot, explora el laboratorio" in payload["suggested_replies"]
     assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
+
+    for phrase in ("ayuda", "no se que hacer", "que puedo decirte"):
+        help_payload = dialogue(
+            client,
+            phrase,
+            f"capabilities-flow-{phrase.replace(' ', '-')}",
+        )
+        assert help_payload["formal_state"] == "asking_goal"
+        assert help_payload["graph_node"] == "free_conversation"
+        assert help_payload["blocked"] is False
+        assert help_payload["command"] is None
+        assert "mira alrededor" in help_payload["suggested_replies"]
 
 
 def test_bottle_flow_keeps_context_and_blocks_followup_push(
@@ -186,6 +199,8 @@ def test_marker_and_person_are_conservative_by_default(
     assert consent["formal_state"] == "task_completed"
     assert consent["candidate_action"] == "take_snapshot"
     assert consent["command"]["action"] == "take_snapshot"
+    assert "take_snapshot_with_permission" in consent["object_allowed_actions"]
+    assert "take_snapshot" not in consent["object_allowed_actions"]
     assert consent["semantic_frame"]["intent_type"] == "object_interaction"
     assert consent["semantic_frame"]["perception_required"] is True
     assert consent["semantic_frame"]["contact_required"] is False
@@ -205,9 +220,19 @@ def test_semantic_zones_are_destinations_not_manipulable_objects(
 
     safe = dialogue(client, "robot, ve a la zona segura", "safe-flow")
     assert safe["object_class"] == "safe_zone"
+    assert "return_home" in safe["object_allowed_actions"]
+    assert safe["blocked"] is False
     assert safe["candidate_command_text"] == "robot, ve a la zona segura"
     assert safe["command"]["action"] == "go_to_pose"
     assert safe["command"]["parameters"]["location_name"] == "safe_zone"
+
+    safe_inspection = dialogue(
+        client, "robot, inspecciona la zona segura", "safe-inspection-flow"
+    )
+    assert safe_inspection["object_class"] == "safe_zone"
+    assert safe_inspection["blocked"] is False
+    assert safe_inspection["candidate_action"] == "inspect"
+    assert safe_inspection["command"]["action"] == "take_snapshot"
 
 
 def test_unknown_object_contact_stays_blocked(
@@ -223,6 +248,50 @@ def test_unknown_object_contact_stays_blocked(
     assert payload["blocked"] is True
     assert payload["candidate_action"] == "push"
     assert payload["command"] is None
+
+
+@pytest.mark.parametrize(
+    ("phrase", "candidate_action"),
+    (
+        ("robot, sigue la botella verde", "follow"),
+        ("robot, lleva la botella verde", "carry"),
+    ),
+)
+def test_resolved_object_actions_require_an_explicit_graph_affordance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    phrase: str,
+    candidate_action: str,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    payload = dialogue(client, phrase, f"closed-affordance-{candidate_action}")
+
+    assert payload["object_class"] == "bottle"
+    assert payload["formal_state"] == "blocked_by_safety"
+    assert payload["blocked"] is True
+    assert payload["candidate_action"] == candidate_action
+    assert payload["command"] is None
+
+
+def test_canonical_allow_does_not_override_an_exact_graph_denial(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client(tmp_path, monkeypatch)
+
+    button = dialogue(client, "robot, pulsa el boton", "known-button-affordance")
+    assert button["object_class"] == "button"
+    assert button["blocked"] is False
+    assert button["command"]["action"] == "press_button"
+    assert "press_unknown_system" in button["object_blocked_actions"]
+
+    kick = dialogue(client, "robot, patea el objeto blando", "exact-kick-denial")
+    assert kick["object_class"] == "soft_object"
+    assert "push_object" in kick["object_allowed_actions"]
+    assert "kick" in kick["object_blocked_actions"]
+    assert kick["blocked"] is True
+    assert kick["command"] is None
 
 
 def test_tool_object_is_inspection_first_and_contact_blocked(

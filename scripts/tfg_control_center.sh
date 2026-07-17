@@ -2,11 +2,46 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ -f "$repo_root/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$repo_root/.env"
+  set +a
+fi
+# The prepared offline ASR contract is authoritative. Load it after user
+# settings so a stale .env cannot re-enable downloads or replace the model.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_asr_env.sh"
+
+# Import only the prepared NIC choice. Pulling the complete real-robot DDS
+# profile into the parent process would leak CYCLONEDDS_URI into simulation.
+go2_lab_env="${TFG_ROS_LAB_ENV:-$HOME/.config/tfg/ros_lab.env}"
+if [[ -f "$go2_lab_env" ]]; then
+  prepared_go2_interface="$(
+    unset TFG_GO2_INTERFACE
+    set +u
+    # shellcheck disable=SC1090
+    source "$go2_lab_env"
+    printf '%s' "${TFG_GO2_INTERFACE:-}"
+  )"
+  if [[ -n "$prepared_go2_interface" && "$prepared_go2_interface" != *[[:space:]]* && "$prepared_go2_interface" != */* ]]; then
+    export TFG_GO2_INTERFACE="$prepared_go2_interface"
+  else
+    echo "[WARN] Perfil Go2 sin una interfaz valida: $go2_lab_env" >&2
+  fi
+fi
+# The validated promotion contract is authoritative for the local model. Load
+# it after user settings so stale values in .env cannot bypass its evidence.
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_prepared_semantic_env.sh"
+
 host="${TFG_CONTROL_CENTER_HOST:-127.0.0.1}"
 port="${TFG_CONTROL_CENTER_PORT:-8010}"
 open_browser="yes"
 start_simulation="no"
-scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
+dev_reload="no"
+scenario="${TFG_SIM_SCENARIO:-lab_discovery}"
 backend="${TFG_SIM_VOICE_BACKEND:-whisper}"
 visualizers="yes"
 
@@ -20,6 +55,8 @@ Opciones:
   --port PORT                 Puerto local. Default: 8010.
   --no-browser                No abre navegador.
   --start-simulation          Lanza simulacion tras arrancar el Centro.
+  --dev-reload                Recarga Uvicorn al editar codigo del Centro.
+                              Solo desarrollo; incompatible con --start-simulation.
   --scenario lab_*            Escenario inicial si se usa --start-simulation.
   --backend mock|whisper|openai
   --headless                  No abre Gazebo/RViz desde el arranque inicial.
@@ -50,6 +87,10 @@ while [[ $# -gt 0 ]]; do
       start_simulation="yes"
       shift
       ;;
+    --dev-reload)
+      dev_reload="yes"
+      shift
+      ;;
     --scenario)
       scenario="${2:?Falta escenario}"
       shift 2
@@ -74,20 +115,45 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+case "$host" in
+  127.0.0.1|localhost|::1)
+    ;;
+  *)
+    echo "[FAIL] El Centro de Control solo puede enlazarse a loopback mientras no exista autenticacion: $host" >&2
+    exit 2
+    ;;
+esac
+
 case "$port" in
   ''|*[!0-9]*)
     echo "Puerto no valido: $port" >&2
     exit 2
     ;;
 esac
+if (( port < 1 || port > 65535 )); then
+  echo "Puerto fuera de rango: $port" >&2
+  exit 2
+fi
 
-url="http://${host}:${port}/control"
-api_base="http://${host}:${port}/api/control"
-health_url="http://${host}:${port}/api/control/health"
+if [[ "$dev_reload" == "yes" && "$start_simulation" == "yes" ]]; then
+  echo "[FAIL] --dev-reload es solo para desarrollo web/API y no se combina con --start-simulation." >&2
+  echo "Arranca el Centro sin runtime pesado o usa el modo normal para simulacion." >&2
+  exit 2
+fi
+
+url_host="$host"
+if [[ "$host" == *:* ]]; then
+  url_host="[$host]"
+fi
+url="http://${url_host}:${port}/control"
+api_base="http://${url_host}:${port}/api/control"
+health_url="http://${url_host}:${port}/api/control/health"
 log_dir="$repo_root/var/control_center/launcher"
 mkdir -p "$log_dir"
 log_file="$log_dir/control_center_latest.log"
 pid_file="$repo_root/var/control_center/control_center.pid"
+instance_lock_file="$log_dir/control_center.instance.lock"
+instance_lock_fd=""
 
 system_python="${PYTHON:-python3}"
 venv_dir="$repo_root/.venv"
@@ -169,24 +235,57 @@ for line in sys.stdin:
 ' "$port"
 }
 
+process_cmdline() {
+  local pid="$1"
+  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true
+}
+
+is_owned_control_center_pid() {
+  local pid="$1"
+  local owner=""
+  local cmdline=""
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ -r "/proc/$pid/cmdline" ]] || return 1
+  owner="$(stat -c '%u' "/proc/$pid" 2>/dev/null || true)"
+  [[ "$owner" == "$(id -u)" ]] || return 1
+  cmdline="$(process_cmdline "$pid")"
+  [[ "$cmdline" == *"control_center.app:create_app"* ]] || return 1
+  [[ "$cmdline" != *"tfg_control_center.sh"* ]]
+}
+
 stop_existing_control_center() {
-  local pids
-  pids="$(listener_pids_for_port | sort -u | tr '\n' ' ')"
-  if [[ -z "$pids" ]]; then
+  local -a pids=()
+  mapfile -t pids < <(listener_pids_for_port | sort -un)
+  if ((${#pids[@]} == 0)); then
     return 0
   fi
-  echo "[TFG] Cerrando Centro anterior en puerto ${port}: $pids"
-  # shellcheck disable=SC2086
-  kill $pids >/dev/null 2>&1 || true
+  local pid
+  for pid in "${pids[@]}"; do
+    if ! is_owned_control_center_pid "$pid"; then
+      echo "[FAIL] El puerto ${port} esta ocupado por un proceso no gestionado (PID $pid); no se mata." >&2
+      return 1
+    fi
+  done
+  echo "[TFG] Cerrando Centro anterior en puerto ${port}: ${pids[*]}"
+  for pid in "${pids[@]}"; do
+    kill "$pid" >/dev/null 2>&1 || true
+  done
   local deadline=$((SECONDS + 12))
   while (( SECONDS < deadline )); do
-    if ! curl -fsS "$health_url" >/dev/null 2>&1; then
+    if ! listener_pids_for_port | grep -q .; then
       return 0
     fi
     sleep 1
   done
-  # shellcheck disable=SC2086
-  kill -KILL $pids >/dev/null 2>&1 || true
+  for pid in "${pids[@]}"; do
+    if kill -0 "$pid" >/dev/null 2>&1 && is_owned_control_center_pid "$pid"; then
+      kill -KILL "$pid" >/dev/null 2>&1 || true
+    fi
+  done
+  if listener_pids_for_port | grep -q .; then
+    echo "[FAIL] No se pudo liberar el puerto ${port} sin tocar procesos ajenos." >&2
+    return 1
+  fi
 }
 
 maybe_rebind_display_instance() {
@@ -208,6 +307,31 @@ maybe_rebind_display_instance() {
   return 1
 }
 
+acquire_instance_lock() {
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "[FAIL] Falta flock; no se puede garantizar una unica instancia del Centro de Control." >&2
+    return 1
+  fi
+  exec {instance_lock_fd}>"$instance_lock_file"
+  if flock -n "$instance_lock_fd"; then
+    return 0
+  fi
+
+  echo "[INFO] Otro lanzador del Centro de Control esta arrancando. Esperando su health local..."
+  local deadline=$((SECONDS + 20))
+  while (( SECONDS < deadline )); do
+    if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; then
+      echo "[PASS] Centro de Control listo desde el otro lanzador: $url"
+      open_url
+      exit 0
+    fi
+    sleep 1
+  done
+  echo "[FAIL] Otro lanzador mantiene la instancia sin publicar health en $health_url." >&2
+  echo "Revisa $log_file antes de volver a intentarlo." >&2
+  return 1
+}
+
 open_url() {
   if [[ "$open_browser" != "yes" ]]; then
     return 0
@@ -217,7 +341,9 @@ open_url() {
     return 0
   fi
   if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$url" >/dev/null 2>&1 || true
+    if ! xdg-open "$url" >/dev/null 2>&1; then
+      echo "[WARN] xdg-open no pudo abrir el navegador. Abre manualmente: $url" >&2
+    fi
   else
     echo "[WARN] xdg-open no disponible. Abre manualmente: $url"
   fi
@@ -261,7 +387,7 @@ preflight_host() {
   fi
 
   if [[ -n "${CYCLONEDDS_URI:-}" ]]; then
-    echo "[PASS] CYCLONEDDS_URI=${CYCLONEDDS_URI}"
+    echo "[PASS] CYCLONEDDS_URI configurado (valor omitido por seguridad)."
   else
     echo "[INFO] CYCLONEDDS_URI no fijado globalmente; los scripts de Go2/simulacion configuran su perfil cuando procede."
   fi
@@ -297,6 +423,20 @@ if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; t
     open_url
     exit 0
   fi
+elif listener_pids_for_port | grep -q .; then
+  stop_existing_control_center || {
+    echo "[FAIL] No se puede arrancar el Centro de Control mientras el puerto ${port} no sea gestionable." >&2
+    exit 1
+  }
+fi
+
+acquire_instance_lock || exit 1
+
+# A launcher may have won the lock while this process was checking a stale port.
+if command -v curl >/dev/null 2>&1 && curl -fsS "$health_url" >/dev/null 2>&1; then
+  echo "[PASS] Centro de Control ya activo: $url"
+  open_url
+  exit 0
 fi
 
 preflight_host
@@ -307,6 +447,12 @@ ensure_python_runtime || {
   exit 1
 }
 
+if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}" =~ ^(1|true|yes)$ ]]; then
+  if ! "$repo_root/scripts/start_local_semantic_model.sh" --quiet; then
+    echo "[WARN] Modelo semantico local no disponible; rules y Gemini opcional siguen activos." >&2
+  fi
+fi
+
 export TFG_REPO_ROOT="$repo_root"
 export PYTHONPATH="$repo_root/ros2_ws/src/apps/control_center${PYTHONPATH:+:$PYTHONPATH}"
 
@@ -314,34 +460,86 @@ echo "[TFG] Arrancando Centro de Control"
 echo "[TFG] URL:  $url"
 echo "[TFG] Logs: $log_file"
 echo "[TFG] No se lanza simulacion automaticamente salvo --start-simulation."
+if [[ "$dev_reload" == "yes" ]]; then
+  echo "[TFG] Modo dev reload activo: Uvicorn reiniciara la API al editar el Centro."
+  echo "[TFG] No usar este modo con robot real ni simulacion en curso."
+fi
 
 : >"$log_file"
-"$python_bin" -m uvicorn control_center.app:create_app \
-  --factory \
-  --host "$host" \
-  --port "$port" \
-  >>"$log_file" 2>&1 &
+uvicorn_args=(
+  -m uvicorn
+  control_center.app:create_app
+  --factory
+  --host "$host"
+  --port "$port"
+)
+if [[ "$dev_reload" == "yes" ]]; then
+  uvicorn_args+=(
+    --reload
+    --reload-dir "$repo_root/ros2_ws/src/apps/control_center"
+  )
+fi
+server_grouped="no"
+if command -v setsid >/dev/null 2>&1; then
+  setsid "$python_bin" "${uvicorn_args[@]}" >>"$log_file" 2>&1 &
+  server_grouped="yes"
+else
+  "$python_bin" "${uvicorn_args[@]}" >>"$log_file" 2>&1 &
+fi
 server_pid="$!"
 printf '%s\n' "$server_pid" >"$pid_file"
 
 cleanup() {
-  if kill -0 "$server_pid" >/dev/null 2>&1; then
+  server_is_alive() {
+    if [[ "$server_grouped" == "yes" ]]; then
+      kill -0 -- "-$server_pid" >/dev/null 2>&1
+    else
+      kill -0 "$server_pid" >/dev/null 2>&1
+    fi
+  }
+
+  if server_is_alive; then
     echo
     echo "[TFG] Cerrando Centro de Control ($server_pid)"
-    kill "$server_pid" >/dev/null 2>&1 || true
+    if [[ "$server_grouped" == "yes" ]]; then
+      kill -TERM -- "-$server_pid" >/dev/null 2>&1 || true
+    fi
+    kill -TERM "$server_pid" >/dev/null 2>&1 || true
+    local deadline=$((SECONDS + 10))
+    while server_is_alive && (( SECONDS < deadline )); do
+      sleep 0.2
+    done
+    if server_is_alive; then
+      if [[ "$server_grouped" == "yes" ]]; then
+        kill -KILL -- "-$server_pid" >/dev/null 2>&1 || true
+      fi
+      kill -KILL "$server_pid" >/dev/null 2>&1 || true
+    fi
     wait "$server_pid" >/dev/null 2>&1 || true
   fi
   if [[ -f "$pid_file" ]] && [[ "$(cat "$pid_file" 2>/dev/null || true)" == "$server_pid" ]]; then
     rm -f "$pid_file"
   fi
 }
-trap cleanup INT TERM
+
+handle_termination() {
+  local signal_name="$1"
+  local exit_code="$2"
+  trap - EXIT HUP INT TERM
+  echo "[TFG] Recibida senal $signal_name; cerrando el Centro de Control."
+  cleanup
+  exit "$exit_code"
+}
+
+trap cleanup EXIT
+trap 'handle_termination HUP 129' HUP
+trap 'handle_termination INT 130' INT
+trap 'handle_termination TERM 143' TERM
 
 if ! wait_http_ready; then
   echo "[FAIL] Centro de Control no respondio en $health_url" >&2
   echo "Ultimas lineas:"
   tail -n 80 "$log_file" || true
-  cleanup
   exit 1
 fi
 

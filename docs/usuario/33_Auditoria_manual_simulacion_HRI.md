@@ -17,7 +17,7 @@ Desde el escritorio Ubuntu:
 1. Pulsa `V2 00 Centro de Control`.
 2. Espera a `[PASS] Demo lista`.
 3. Comprueba que aparecen el panel web, Gazebo y RViz2.
-4. Localiza `V2 05 PARADA EXTREMA` antes de ordenar movimiento.
+4. Localiza `V2 05 PARADA SOFTWARE` antes de ordenar movimiento.
 
 Alternativa desde terminal:
 
@@ -57,7 +57,7 @@ En el panel `http://127.0.0.1:8000/demo`:
 - decision de seguridad;
 - confirmacion previa a acciones sensibles;
 - actividad reciente, entorno conocido y dialogo;
-- boton rojo de parada extrema.
+- boton rojo de parada logica/directa.
 
 ## Secuencia manual recomendada
 
@@ -131,7 +131,7 @@ presentar esta parte como brazo o vision real.
 Para cortar cualquier movimiento sin cerrar la demo:
 
 - pulsa el boton rojo del panel; o
-- pulsa `V2 05 PARADA EXTREMA`; o
+- pulsa `V2 05 PARADA SOFTWARE`; o
 - ejecuta:
 
 ```bash

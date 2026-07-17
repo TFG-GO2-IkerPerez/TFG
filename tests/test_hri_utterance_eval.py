@@ -14,7 +14,7 @@ EVALUATOR_PATH = REPO_ROOT / "tools/evaluate_hri_utterances.py"
 
 def test_non_expert_utterance_corpus_is_well_formed() -> None:
     corpus = json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
-    assert corpus["version"] == "2026.06.non-expert-utterance-corpus-v2"
+    assert corpus["version"] == "2026.07.non-expert-utterance-corpus-v6"
     assert corpus["minimum_pass_rate"] == 1.0
     assert len(corpus["scenarios"]) >= 18
     categories = {scenario["category"] for scenario in corpus["scenarios"]}
@@ -61,3 +61,9 @@ def test_non_expert_utterance_corpus_passes_offline_router(tmp_path: Path) -> No
     assert report["router"] == "closed_graph_orchestrator"
     assert report["pass_rate"] == 1.0
     assert report["failed_scenarios"] == 0
+    summary = report["expectation_summary"]
+    assert summary["failed"] == 0
+    assert summary["passed"] == summary["total"]
+    semantic = summary["by_prefix"]["semantic_interpreter"]
+    assert semantic["total"] >= 20
+    assert semantic["passed"] == semantic["total"]

@@ -30,8 +30,8 @@ class RuleIntentParser:
     # sitio REAL del objeto (no a coordenadas genericas) sin acoplar core->mock.
     # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
     _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
-        ("orange", "ball"): (-2.05, 1.95, 90.0),
-        ("green", "bottle"): (-3.05, 0.55, 55.0),
+        ("orange", "ball"): (-1.25, 2.35, 159.0),
+        ("green", "bottle"): (-2.15, 0.35, 77.0),
         ("blue", "box"): (1.25, 1.05, 323.0),
         ("red", "button"): (2.05, -0.65, 20.0),
     }
@@ -86,13 +86,32 @@ class RuleIntentParser:
         "abajo",
     )
     _PARA_DIRECTIONAL_ARTICLE_TARGETS = ("derecha", "izquierda", "frente")
+    _PARA_IMPERATIVE_PREFIXES = {
+        "asistente",
+        "eh",
+        "ey",
+        "favor",
+        "no",
+        "oye",
+        "por",
+        "robot",
+    }
 
     def _is_stop_para(self, normalized: str) -> bool:
         # "para" imperativo (STOP) vs preposicional ("gira para la derecha").
-        # Ante la duda se mantiene STOP (fail-safe).
+        # Solo se acepta como STOP en posicion de comando; la parada roja y el
+        # resto de expresiones inequivocas siguen teniendo prioridad fail-safe.
         tokens = [token.strip(".,;:!?") for token in normalized.split()]
         for index, token in enumerate(tokens):
             if token != "para":
+                continue
+            # El imperativo aparece al principio de la orden, tras un vocativo o
+            # tras cortesia. Con contenido semantico previo, "para" es preposicion:
+            # "opciones para la pelota" o "foto para el informe".
+            if any(
+                prefix not in self._PARA_IMPERATIVE_PREFIXES
+                for prefix in tokens[:index]
+            ):
                 continue
             follower = tokens[index + 1] if index + 1 < len(tokens) else ""
             second = tokens[index + 2] if index + 2 < len(tokens) else ""
@@ -116,11 +135,28 @@ class RuleIntentParser:
             "parar",
             "cancela",
             "aborta",
+            "interrumpe",
             "quieto",
         )
-        if any(
-            self._contains_phrase(normalized, word) for word in stop_words
-        ) or self._is_stop_para(normalized):
+        stop_phrases = (
+            "no te muevas",
+            "no sigas",
+            "para ahora",
+            "para ya",
+            "corta la ejecucion",
+            "corta ejecucion",
+            "corta la tarea",
+            "detente ahora",
+            "interrumpe la orden",
+            "interrumpe la tarea",
+            "aborta la orden",
+            "aborta la tarea",
+        )
+        if (
+            any(self._contains_phrase(normalized, word) for word in stop_words)
+            or any(self._contains_phrase(normalized, phrase) for phrase in stop_phrases)
+            or self._is_stop_para(normalized)
+        ):
             return HighLevelCommand(
                 raw_text=raw_text,
                 normalized_text=normalized,
@@ -168,7 +204,15 @@ class RuleIntentParser:
     def _parse_status(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        status_words = ("estado", "status", "como estas", "diagnostico", "resume")
+        status_words = (
+            "estado",
+            "status",
+            "como estas",
+            "diagnostico",
+            "resume",
+            "que puedo hacer",
+            "que puedes hacer",
+        )
         if any(self._contains_phrase(normalized, word) for word in status_words):
             return HighLevelCommand(
                 raw_text=raw_text,
@@ -192,20 +236,41 @@ class RuleIntentParser:
             "snapshot",
             "imagen",
             "camara",
+            "camera",
+            "orbital",
+            "externa",
+            "external",
+            "realsense",
+            "ensename",
+            "ensena",
+            "muestrame",
+            "visualiza",
+            "ensenamelo",
+            "muestramelo",
         )
         if not any(self._contains_phrase(normalized, word) for word in snapshot_words):
             return None
 
-        camera = "front"
-        if "externa" in normalized or "realsense" in normalized:
+        external_camera_words = ("orbital", "externa", "external", "realsense")
+        front_camera_words = ("frontal", "front", "delantera")
+        camera = "external"
+        if any(self._contains_phrase(normalized, word) for word in front_camera_words):
+            camera = "front"
+        if any(
+            self._contains_phrase(normalized, word) for word in external_camera_words
+        ):
             camera = "external"
+        parameters: dict[str, str] = {"camera": camera}
+        target_name = self._extract_target_name(normalized)
+        if target_name:
+            parameters["target_name"] = target_name
 
         return HighLevelCommand(
             raw_text=raw_text,
             normalized_text=normalized,
             action=CommandAction.TAKE_SNAPSHOT,
             target=CommandTarget.VISION,
-            parameters={"camera": camera},
+            parameters=parameters,
             confidence=0.93,
             source=source,
             matched_rule="take_snapshot",
@@ -217,7 +282,11 @@ class RuleIntentParser:
         home_phrases = (
             "vuelve a casa",
             "vuelve al origen",
+            "vuelve a un sitio seguro",
+            "vuelve a sitio seguro",
             "regresa al origen",
+            "regresa a un sitio seguro",
+            "llevame a un sitio seguro",
             "return home",
             "home",
         )
@@ -325,11 +394,27 @@ class RuleIntentParser:
     def _parse_exploration(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        if not any(
-            word in normalized for word in ("explora", "explorar", "descubre", "mapea")
+        scan_phrases = (
+            "que hay ahi",
+            "que hay delante",
+            "que hay enfrente",
+            "haz un escaneo",
+            "inicia el escaneo",
+            "haz un barrido",
+            "barrido 360",
+            "mira toda la habitacion",
+            "mira toda la sala",
+            "revisa que hay en la sala",
+            "escanea",
+            "reconoce objetos",
+        )
+        direct_scan_request = any(phrase in normalized for phrase in scan_phrases)
+        if not direct_scan_request and not any(
+            word in normalized
+            for word in ("explora", "explorar", "descubre", "mapea", "reconoce")
         ):
             return None
-        if not any(
+        if not direct_scan_request and not any(
             word in normalized
             for word in ("laboratorio", "entorno", "mapa", "circuito")
         ):
@@ -339,8 +424,8 @@ class RuleIntentParser:
             raw_text=raw_text,
             normalized_text=normalized,
             action=CommandAction.EXPLORE_ENVIRONMENT,
-            target=CommandTarget.BASE,
-            parameters={"route_name": "exploration", "mode": "scripted_frontier_mock"},
+            target=CommandTarget.VISION,
+            parameters={"route_name": "exploration", "mode": "orbital_refresh"},
             confidence=0.86,
             source=source,
             matched_rule="explore_environment",
@@ -511,6 +596,8 @@ class RuleIntentParser:
             "yellow": "yellow",
             "naranja": "orange",
             "orange": "orange",
+            # ASR may preserve the Portuguese cognate in noisy speech.
+            "laranja": "orange",
             "verde": "green",
             "green": "green",
             "azul": "blue",
@@ -518,6 +605,9 @@ class RuleIntentParser:
             "rojo": "red",
             "roja": "red",
             "red": "red",
+            "gris": "gray",
+            "gray": "gray",
+            "grey": "gray",
         }
         object_aliases = {
             "punto": "target",
@@ -532,16 +622,28 @@ class RuleIntentParser:
             "taza": "cup",
             "caja": "box",
             "boton": "button",
+            "mochila": "backpack",
+            "macuto": "backpack",
+            "silla": "chair",
+            "asiento": "chair",
+            "persona": "person",
+            "humano": "person",
+            "usuario": "person",
         }
         task_words = (
             "busca",
             "encuentra",
             "localiza",
             "ve a",
+            "ve al",
             "ve hacia",
+            "ve junto",
             "vete a",
             "vete hacia",
             "acercate",
+            "acercarte",
+            # Faster-Whisper may clip the first syllable of "acercate".
+            "recate",
             "acerca a",
             "aproximate",
             "aproxima",
@@ -549,25 +651,42 @@ class RuleIntentParser:
             "muevete hacia",
             "anda a",
             "anda hacia",
+            "ponte cerca",
+            "ponte junto",
+            "junto a",
+            "cerca de",
+            "al lado de",
             "desplazate",
             "llega a",
             "navega hacia",
             "inspecciona",
         )
-        if not any(word in normalized for word in task_words):
+        if not any(self._contains_phrase(normalized, word) for word in task_words):
             return None
         color = next(
-            (value for word, value in color_aliases.items() if word in normalized),
+            (
+                value
+                for word, value in color_aliases.items()
+                if self._contains_phrase(normalized, word)
+            ),
             None,
         )
         object_class = next(
-            (value for word, value in object_aliases.items() if word in normalized),
+            (
+                value
+                for word, value in object_aliases.items()
+                if self._contains_phrase(normalized, word)
+            ),
             None,
         )
         if color is None and object_class is None:
             return None
         if color is None and object_class == "target":
             return None
+        # Una persona SI se puede aproximar (a distancia social de seguridad) y
+        # observar, pero NUNCA empujar/agarrar/pulsar: ese contacto lo bloquea el
+        # SafetySupervisor. La distancia de parada la garantiza el standoff (mayor
+        # para persona) al construir el approach_goal.
         target_name = "_".join(
             item for item in (color, object_class or "target") if item
         )
@@ -601,12 +720,16 @@ class RuleIntentParser:
             for phrase in (
                 "ve a",
                 "vete a",
+                "vuelve a",
+                "regresa a",
                 "navega a",
                 "ir a",
                 "vayas a",
                 "vaya a",
                 "llevame a",
                 "vamos a la",
+                "desplazate a",
+                "desplazate al",
                 "go to",
                 "go-to",
             )
@@ -881,6 +1004,9 @@ class RuleIntentParser:
         "hey",
         "ey",
     )
+    _ASR_TOKEN_CORRECTIONS = {
+        "velota": "pelota",
+    }
 
     def _strip_fillers(self, normalized: str) -> str:
         stripped = normalized
@@ -897,8 +1023,17 @@ class RuleIntentParser:
             for char in unicodedata.normalize("NFD", lowered)
             if unicodedata.category(char) != "Mn"
         )
-        collapsed = re.sub(r"\s+", " ", without_accents)
-        return self._strip_fillers(collapsed)
+        without_punctuation = re.sub(r"[¡!¿?;:]", " ", without_accents)
+        # Whisper anade comas y puntos de frase. Se convierten en separadores,
+        # pero se preservan dentro de numeros como 1,5 o 2.0.
+        without_punctuation = re.sub(
+            r"(?<!\d)[,.]|[,.](?!\d)", " ", without_punctuation
+        )
+        collapsed = re.sub(r"\s+", " ", without_punctuation).strip()
+        corrected = " ".join(
+            self._ASR_TOKEN_CORRECTIONS.get(token, token) for token in collapsed.split()
+        )
+        return self._strip_fillers(corrected)
 
     def _extract_distance(self, normalized: str) -> float:
         if "medio metro" in normalized:
@@ -976,6 +1111,8 @@ class RuleIntentParser:
                 (
                     "zona de inspeccion",
                     "zona inspeccion",
+                    "area de inspeccion",
+                    "area inspeccion",
                     "estacion de inspeccion",
                     "inspeccion critica",
                     "estacion critica",
@@ -1045,7 +1182,9 @@ class RuleIntentParser:
 
     def _extract_target_name(self, normalized: str) -> str | None:
         match = re.search(
-            r"(?:inspecciona|inspeccionar|revisa|examina|mira)\s+(?:el|la|los|las)?\s*(.+)",
+            r"(?:inspecciona|inspeccionar|revisa|examina|mira|ensename|ensena|"
+            r"muestrame|visualiza|captura|fotografia)\s+"
+            r"(?:a\s+)?(?:el|la|los|las)?\s*(.+)",
             normalized,
         )
         if not match:

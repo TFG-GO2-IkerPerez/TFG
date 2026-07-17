@@ -15,9 +15,13 @@ setup(
         "uvicorn>=0.29,<1.0",
         "python-multipart>=0.0.9,<1.0",
         "pydantic>=2.7,<3.0",
+        "jsonschema>=4.18,<5.0",
         "httpx>=0.27,<1.0",
+        "go2_bridge",
         "intent_parser",
+        "safety_supervisor",
         "task_manager",
+        "perception_bridge",
     ],
     zip_safe=True,
 )

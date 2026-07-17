@@ -1,0 +1,58 @@
+{
+  "schema": "tfg.go2.physical-completion-odometry-calibration.v1",
+  "template": true,
+  "approved": false,
+  "calibration_id": "REPLACE_WITH_PRIVATE_SESSION_ID",
+  "approved_by": "REPLACE_WITH_APPROVER",
+  "profile": "micro_lab",
+  "robot_identity": "sha256:REPLACE_WITH_SALTED_LOWSTATE_IDENTITY",
+  "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "approved_at": "1970-01-01T00:00:00Z",
+  "expires_at": "1970-01-01T00:00:00Z",
+  "odometry": {
+    "topic": "/utlidar/robot_odom",
+    "frame_id": "REPLACE_WITH_OBSERVED_ODOM_FRAME",
+    "child_frame_id": "REPLACE_WITH_OBSERVED_BASE_FRAME",
+    "sample_count": 0,
+    "sample_max_age_s": 0.5,
+    "translation_error_m": 0.0,
+    "yaw_error_rad": 0.0,
+    "timestamp_alignment_verified": false
+  },
+  "stationary": {
+    "sample_count": 3,
+    "min_span_s": 0.5,
+    "linear_speed_max_m_s": 0.02,
+    "angular_speed_max_rad_s": 0.03,
+    "position_drift_max_m": 0.01,
+    "yaw_drift_max_rad": 0.02
+  },
+  "tolerances": {
+    "position_m": 0.03,
+    "yaw_rad": 0.035,
+    "scan_yaw_rad": 0.1,
+    "scan_translation_drift_m": 0.05
+  },
+  "physical_completion": {
+    "telemetry_schema": "tfg.go2.telemetry-status.v1",
+    "status_schema": "tfg.go2.command_bridge.status.v1",
+    "predicate": "signed_odometry_relative_completion_v1",
+    "command_correlation": "exact_command_id_and_signed_envelope_sha256",
+    "odometry_terminal_zero_verified": false,
+    "stop_evidence_verified": false
+  },
+  "settle_timeout_s": 3.0,
+  "collection": {
+    "kind": "controlled_physical_calibration",
+    "operator_present": false,
+    "emergency_stop_verified": false,
+    "ros_used": false,
+    "movement_commanded": false,
+    "network_configuration_recorded": false
+  },
+  "signature": {
+    "algorithm": "hmac-sha256",
+    "key_id": "REPLACE_WITH_PRIVATE_KEY_ID",
+    "value": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

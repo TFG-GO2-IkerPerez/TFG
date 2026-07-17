@@ -1,0 +1,60 @@
+{
+  "schema": "tfg.semantic-interpreter.context-profiles.v1",
+  "profiles": {
+    "default": {},
+    "ambiguous_blue_ball": {
+      "inventory": {
+        "add_objects": [
+          {
+            "object_id": "ball_blue_2",
+            "class": "ball",
+            "color": "blue",
+            "affordances": [
+              "approach",
+              "inspect",
+              "push",
+              "take_snapshot"
+            ],
+            "ambiguous": true,
+            "motion_target_ready": true
+          }
+        ]
+      }
+    },
+    "missing_bottle": {
+      "inventory": {
+        "remove_object_ids": [
+          "bottle_green_1"
+        ]
+      }
+    },
+    "empty_inventory": {
+      "inventory": {
+        "available": true,
+        "objects": []
+      }
+    },
+    "inventory_unavailable": {
+      "inventory": {
+        "available": false,
+        "objects": []
+      },
+      "scan": {
+        "inventory_available": false,
+        "object_actions_allowed": false
+      }
+    },
+    "busy": {
+      "runtime": {
+        "action": "find_visual_target",
+        "phase": "navigating",
+        "busy": true
+      }
+    },
+    "scan_blocked": {
+      "scan": {
+        "object_actions_allowed": false
+      }
+    }
+  }
+}

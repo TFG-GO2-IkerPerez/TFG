@@ -7,7 +7,7 @@ cd "$repo_root"
 export TFG_REPO_ROOT="$repo_root"
 export VOICE_GATEWAY_TRANSCRIBER="${VOICE_GATEWAY_TRANSCRIBER:-mock}"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
-export PYTHONPATH="$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
+export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
 
 python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then
@@ -22,7 +22,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+from tools.asgi_sync_client import ASGISyncClient as TestClient
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
 
@@ -52,17 +52,20 @@ def post(client: TestClient, endpoint: str, payload: dict[str, object]):
 
 with TemporaryDirectory(prefix="tfg-dialogue-handoff-") as raw_tmp:
     root = Path(raw_tmp)
-    expected = "robot, avanza 20 centimetros"
+    expected = "robot, empuja la pelota naranja"
     session_id = "smoke-dialogue-sim"
     sim = build_client(root / "sim")
 
     candidate = post(
         sim,
         "/api/dialogue-turn",
-        {"text": "robot, empuja la pelota naranja", "session_id": session_id},
+        {"text": expected, "session_id": session_id},
     ).json()
     expect(candidate["candidate_command_text"] == expected, "candidato HRI incorrecto")
     expect(candidate["execution_ready"] is True, "candidato sim no listo")
+    expect(candidate["command"]["action"] == "push_object", "la pelota debe mapear a push_object")
+    expect(candidate["requires_confirmation"] is True, "push_object debe exigir confirmacion")
+    expect("push_object" in candidate.get("object_allowed_actions", []), "affordance push ausente")
 
     no_confirm = post(
         sim,
@@ -112,7 +115,7 @@ with TemporaryDirectory(prefix="tfg-dialogue-handoff-") as raw_tmp:
     blocked = post(
         hardware,
         "/api/dialogue-turn",
-        {"text": expected, "session_id": hardware_session},
+        {"text": "robot, avanza 20 centimetros", "session_id": hardware_session},
     ).json()
     expect(blocked["blocked"] is True, "hardware safe no bloqueo micro-movimiento")
     hardware_execution = post(

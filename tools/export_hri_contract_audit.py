@@ -17,10 +17,17 @@ PYTHONPATHS = (
     REPO_ROOT / "ros2_ws" / "src" / "core" / "safety_supervisor",
     REPO_ROOT / "ros2_ws" / "src" / "core" / "task_manager",
     REPO_ROOT / "ros2_ws" / "src" / "mocks" / "mock_hw",
+    # voice_gateway.app importa .scan_first, que importa perception_bridge.scan_gate:
+    # sin esta ruta el comando documentado `--check` standalone falla con
+    # ModuleNotFoundError. Coherente con tools/evaluate_hri_utterances.py.
+    REPO_ROOT / "ros2_ws" / "src" / "bridges" / "perception_bridge",
 )
 
 
 def _configure_imports() -> None:
+    repo_text = str(REPO_ROOT)
+    if repo_text not in sys.path:
+        sys.path.insert(0, repo_text)
     for path in reversed(PYTHONPATHS):
         path_text = str(path)
         if path_text not in sys.path:
@@ -30,7 +37,7 @@ def _configure_imports() -> None:
 def _build_client(output_dir: Path):
     _configure_imports()
 
-    from fastapi.testclient import TestClient
+    from tools.asgi_sync_client import ASGISyncClient as TestClient
     from voice_gateway.app import create_app
     from voice_gateway.config import get_settings
 

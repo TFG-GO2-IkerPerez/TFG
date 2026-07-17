@@ -1,6 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+Uso:
+  ./scripts/bootstrap_go2_camera_host.sh
+
+Prepara en el host Ubuntu el entorno Python y las dependencias necesarias para
+la camara frontal del Go2. No instala software ni ejecuta comandos en el robot.
+
+Opciones:
+  -h, --help    Muestra esta ayuda sin modificar el entorno.
+EOF
+}
+
+if (( $# > 0 )); then
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'Argumento no reconocido: %s\n\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+fi
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python_bin="$repo_root/.venv/bin/python"
 

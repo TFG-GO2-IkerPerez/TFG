@@ -44,7 +44,13 @@ Esta carpeta es la unica pieza que necesitas copiar a una Ubuntu 22.04 nueva ant
 
 Despues de clonar el repo, el mando pasa a:
 
-```bash
+`ash
 cd ~/TFG/TFG
-./scripts/tfg_ubuntu_workstation.sh all --headless
-```
+./scripts/tfg_ubuntu_workstation.sh setup --headless
+./scripts/tfg_ubuntu_workstation.sh validate
+./scripts/validate_migration_readiness.sh --target-host --full --step-timeout 1200
+`
+
+El ultimo comando es el gate final del portatil nuevo: valida host Ubuntu nativo,
+GPU acelerada, documentacion, auditoria publica, sintaxis, tests offline,
+inventario de percepcion y smoke lab_discovery.

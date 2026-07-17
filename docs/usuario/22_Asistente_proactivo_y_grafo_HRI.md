@@ -2,6 +2,13 @@
 
 Estado: grafo cerrado ampliado y alineado con runtime ROS el **2026-06-18**.
 
+> **Decision vigente (2026-07-17).** D1 pertenece solo a la simulacion en
+> Gazebo y nunca se conecta ni publica hacia Go2. Las referencias posteriores a
+> una validacion D1 fisica son historicas y superadas. La camara orbital externa
+> es primaria cuando existe; la camara Go2 es auxiliar. El 360 solo es fallback
+> acotado por cobertura LiDAR o percepcion. `SafetySupervisor` y `action_state`
+> conservan la verdad de autorizacion y resultado.
+
 Roadmap completo asociado: [23_Roadmap_final_asistente_laboratorio.md](23_Roadmap_final_asistente_laboratorio.md).
 
 ## Cambio de enfoque
@@ -139,7 +146,7 @@ Ejemplo esperado:
 
 ```text
 Objeto: botella
-Permitido: foto, inspeccion, sujetar si D1 esta validado
+Permitido: foto, inspeccion y sujecion simulada en Gazebo
 Bloqueado: empujar, patear, arrastrar
 Motivo: puede romperse o derramar liquido
 ```
@@ -168,7 +175,7 @@ Motivo: puede romperse o derramar liquido
 | `observing` | observacion/captura sin contacto fisico |
 | `object_reached` | llegada a objeto o referencia visual |
 | `suggesting_affordances` | menu de acciones permitidas por objeto |
-| `manipulating_mock` | manipulacion mock o futura D1 validada |
+| `manipulating_mock` | manipulacion visible solo en Gazebo |
 | `blocked_by_safety` | bloqueo explicito por SafetySupervisor/affordance |
 | `task_completed` | cierre formal de tarea |
 | `recovering` | recuperacion ante ruta bloqueada o fallo |
@@ -180,10 +187,10 @@ El robot no debe reaccionar igual ante todos los objetos.
 
 | Objeto | Acciones razonables | Acciones bloqueadas | Motivo |
 |---|---|---|---|
-| Botella | fotografiar, inspeccionar, sujetar con D1 mock en simulacion | empujar, patear, arrastrar | puede romperse o derramar |
+| Botella | fotografiar, inspeccionar, sujetar con D1 mock en simulacion | empujar, patear, arrastrar en Go2 | puede romperse o derramar |
 | Pelota | fotografiar, acercarse, empujar mock suave si area despejada | agarrar si no hay herramienta validada | se puede desplazar sin romperse |
 | Etiqueta/ArUco | leer ID, fotografiar, usar como referencia | tocar hasta validar D1 | primero es referencia visual |
-| Boton conocido de demo | fotografiar, inspeccionar, pulsar una vez con D1 mock | pulsar sistemas desconocidos | puede activar sistemas externos |
+| Boton conocido de demo | fotografiar, inspeccionar, pulsar una vez con D1 mock en Gazebo | pulsar sistemas desconocidos o en Go2 | puede activar sistemas externos |
 | Caja | fotografiar, inspeccionar, aproximar si zona validada | empujar, patear, transportar sin D1 validado | puede pesar, romperse o comprometer estabilidad |
 | Persona | saludar, explicar estado, pedir permiso | foto, seguimiento, aproximacion o contacto sin consentimiento | interaccion humana requiere consentimiento y distancia |
 | Obstaculo | fotografiar, inspeccionar, marcar zona bloqueada, evitar si Nav2 esta validado | empujar, patear, agarrar, trepar | primero se evita o se replanifica |
@@ -238,7 +245,7 @@ En `HARDWARE_SAFE_LAB`, el grafo debe comportarse como asistente, pero con menos
 - puede mostrar camara;
 - puede sacar snapshot si existe el bridge;
 - puede reconocer "avanza 20 cm" como intencion futura;
-- debe bloquear movimiento, navegacion y brazo real.
+- debe bloquear movimiento, navegacion y cualquier accion D1 en Go2.
 
 El valor para revision tecnica es claro: el mismo sistema entiende tareas generales, pero adapta lo ejecutable al perfil real.
 
@@ -305,7 +312,8 @@ Prioridad tecnica nueva:
 6. mantener los objetos Gazebo/RViz alineados con el catalogo semantico;
 7. ampliar affordances solo con regla, adapter y test;
 8. ejecutar los playbooks y `smoke_hri_guided_routes.sh` como gates;
-9. sustituir mocks por percepcion/D1 reales solo tras validacion presencial.
+9. sustituir mocks de percepcion solo tras validacion presencial; D1 permanece
+   solo en Gazebo.
 
 ## Contrato del orquestador cerrado
 

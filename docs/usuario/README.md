@@ -12,7 +12,7 @@ Esta carpeta contiene la documentacion publica y operativa vigente del TFG.
 ## Rutas principales
 
 - [10 Ubuntu 22.04 Desktop nativo](10_Ubuntu_22_04_Desktop_nativo.md): maquina nueva, USB, SSH y cold-start.
-- [11 Windows WSL2 ROS GUI](11_Windows_WSL2_ROS_GUI.md): Windows + Docker Desktop + WSL2.
+- [11 Windows WSL2 ROS GUI](11_Windows_WSL2_ROS_GUI.md): ruta legacy/contingencia; el flujo canonico actual es Ubuntu nativo.
 - [12 Acceso remoto SSH](12_Acceso_remoto_SSH.md): capa SSH publica y neutra.
 - [13 ROS2 Gazebo rosbag](13_ROS2_Gazebo_rosbag.md): uso diario de ROS local en Ubuntu nativo.
 - [14 Nav2 y simulacion local](14_Nav2_y_simulacion_local.md): fase 2 de Ubuntu nativo con TurtleBot3 y Nav2.

@@ -18,15 +18,8 @@ set +u
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_ros_env.sh"
 set -u
-
-export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-0}"
-export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
-export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
-if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
-  export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
-else
-  unset CYCLONEDDS_URI
-fi
+# shellcheck disable=SC1091
+source "$repo_root/scripts/source_active_simulation_env.sh"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/lib/ros2_cli_daemon.sh"
 tfg_reset_ros2_cli_daemon

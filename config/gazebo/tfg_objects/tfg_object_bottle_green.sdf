@@ -1,0 +1,82 @@
+<sdf version="1.6">
+  <model name="tfg_object_bottle_green">
+    <static>false</static>
+    <link name="interactable_bottle_green">
+      <pose>-2.35 1.2 0 0 0 0.000000</pose>
+      <collision name="collision">
+        <pose>0 0 0.155 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.140 0.140 0.310</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="body">
+        <pose>0.0 0.0 0.1 0.0 0.0 0.0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.055</radius>
+            <length>0.18</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.050 0.580 0.220 1</ambient>
+          <diffuse>0.050 0.580 0.220 1</diffuse>
+        </material>
+      </visual>
+      <visual name="shoulder">
+        <pose>0.0 0.0 0.185 0.0 0.0 0.0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.055</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>0.050 0.580 0.220 1</ambient>
+          <diffuse>0.050 0.580 0.220 1</diffuse>
+        </material>
+      </visual>
+      <visual name="label_band">
+        <pose>0.0 0.0 0.13 0.0 0.0 0.0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.058</radius>
+            <length>0.035</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.940 0.940 0.910 1</ambient>
+          <diffuse>0.940 0.940 0.910 1</diffuse>
+        </material>
+      </visual>
+      <visual name="neck">
+        <pose>0.0 0.0 0.225 0.0 0.0 0.0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.025</radius>
+            <length>0.08</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.050 0.580 0.220 1</ambient>
+          <diffuse>0.050 0.580 0.220 1</diffuse>
+        </material>
+      </visual>
+      <visual name="cap">
+        <pose>0.0 0.0 0.274 0.0 0.0 0.0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.03</radius>
+            <length>0.024</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.020 0.220 0.080 1</ambient>
+          <diffuse>0.020 0.220 0.080 1</diffuse>
+        </material>
+      </visual>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+    </link>
+  </model>
+</sdf>

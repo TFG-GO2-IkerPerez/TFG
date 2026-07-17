@@ -290,6 +290,21 @@ SCENARIO_ENTITIES: dict[str, dict[str, list[str]]] = {
         ],
         "objects": _ALL_OBJECTS,
     },
+    "lab_discovery": {
+        "stations": ["safe_zone", "checkpoint_32", "yellow_target"],
+        "objects": _ALL_OBJECTS,
+    },
+    "lab_office": {
+        "stations": [
+            "safe_zone",
+            "inspection_station",
+            "pickup_station",
+            "charging_station",
+            "checkpoint_32",
+            "yellow_target",
+        ],
+        "objects": _ALL_OBJECTS,
+    },
     "lab_stress": {"stations": _ALL_STATIONS, "objects": _ALL_OBJECTS},
 }
 DEFAULT_SCENARIO = "lab_semantic"
@@ -311,7 +326,7 @@ def _scenario_entity_commands(scenario: str) -> set[str]:
         for command, _label, _kind, object_key in _OBJECT_INTERACTIONS:
             if object_key == key:
                 commands.add(command)
-    if scenario in {"lab_semantic", "lab_stress"}:
+    if scenario in {"lab_semantic", "lab_office", "lab_stress"}:
         commands.update(GUIDED_COMMANDS)
     return commands
 
@@ -762,6 +777,7 @@ def build_action_context(
     scenario: str = DEFAULT_SCENARIO,
     real_mode_policies: dict[str, Any] | None = None,
     sim_permissive: bool = False,
+    perception_inventory: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Contexto para la UI: grafo guiado (por escenario) + catalogo plano completo."""
     mode = (target_mode or "IDLE").upper()
@@ -771,6 +787,12 @@ def build_action_context(
         scenario=scenario,
         real_mode_policies=real_mode_policies,
         sim_permissive=sim_permissive,
+    )
+    _apply_discovery_inventory(
+        graph,
+        mode=mode,
+        policy=policy,
+        inventory=perception_inventory or {},
     )
     groups: list[dict[str, Any]] = []
     for group in ACTION_GROUPS:
@@ -794,7 +816,241 @@ def build_action_context(
         "sim_permissive": bool(sim_permissive and mode == "SIMULATION"),
         "graph": graph,
         "groups": groups,
+        "perception": {
+            "available": bool((perception_inventory or {}).get("available")),
+            "detection_count": int(
+                (perception_inventory or {}).get("detection_count") or 0
+            ),
+            "mode": (perception_inventory or {}).get("mode"),
+            "scan_gate": (perception_inventory or {}).get("scan_gate", {}),
+            "health": (perception_inventory or {}).get("health", {}),
+        },
     }
+
+
+_OBJECT_CLASS_ES = {
+    "ball": "pelota",
+    "bottle": "botella",
+    "box": "caja",
+    "button": "boton",
+    "cone": "cono",
+    "backpack": "mochila",
+    "chair": "silla",
+    "cup": "taza",
+    "person": "persona",
+}
+_MASCULINE_CLASSES = {"button", "cone"}
+_COLOR_ES_FEMININE = {
+    "red": "roja",
+    "orange": "naranja",
+    "yellow": "amarilla",
+    "green": "verde",
+    "blue": "azul",
+    "purple": "morada",
+    "black": "negra",
+    "white": "blanca",
+    "gray": "gris",
+}
+_COLOR_ES_MASCULINE = {
+    **_COLOR_ES_FEMININE,
+    "red": "rojo",
+    "yellow": "amarillo",
+    "purple": "morado",
+    "black": "negro",
+    "white": "blanco",
+}
+_ORDINAL_FEMININE_ES = ("primera", "segunda", "tercera", "cuarta", "quinta")
+_ORDINAL_MASCULINE_ES = ("primer", "segundo", "tercer", "cuarto", "quinto")
+
+
+def _dynamic_object_options(
+    detections: list[dict[str, Any]],
+    *,
+    mode: str,
+    policy: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    valid = [
+        item
+        for item in detections
+        if isinstance(item, dict)
+        and str(item.get("object_class") or "") in _OBJECT_CLASS_ES
+    ]
+    valid.sort(
+        key=lambda item: (
+            str(item.get("object_class") or ""),
+            str(item.get("color") or ""),
+            float(item.get("distance_m") or 999.0),
+            str(item.get("object_id") or ""),
+        )
+    )
+    totals: dict[tuple[str, str], int] = {}
+    seen: dict[tuple[str, str], int] = {}
+    for item in valid:
+        key = (str(item.get("object_class")), str(item.get("color") or ""))
+        totals[key] = totals.get(key, 0) + 1
+
+    nav_allowed, nav_confirm, nav_reason = availability("nav", mode, policy=policy)
+    options: list[dict[str, Any]] = []
+    for item in valid:
+        object_class = str(item.get("object_class"))
+        color = str(item.get("color") or "")
+        key = (object_class, color)
+        seen[key] = seen.get(key, 0) + 1
+        noun = _OBJECT_CLASS_ES[object_class]
+        color_es = (
+            _COLOR_ES_MASCULINE
+            if object_class in _MASCULINE_CLASSES
+            else _COLOR_ES_FEMININE
+        ).get(color, color)
+        ordinal = ""
+        if totals[key] > 1:
+            index = seen[key] - 1
+            ordinals = (
+                _ORDINAL_MASCULINE_ES
+                if object_class in _MASCULINE_CLASSES
+                else _ORDINAL_FEMININE_ES
+            )
+            ordinal = ordinals[index] if index < len(ordinals) else str(index + 1)
+        target = " ".join(part for part in (ordinal, noun, color_es) if part)
+        if object_class == "person":
+            options.append(
+                {
+                    "type": "action",
+                    "command": f"robot, que puedo hacer con la {target}",
+                    "label": str(item.get("label") or target).replace("_", " "),
+                    "kind": "query",
+                    "allowed": True,
+                    "requires_confirm": False,
+                    "reason": "La persona detectada solo habilita interaccion social y acciones con permiso.",
+                    "recommended": len(options) == 0,
+                    "next_node": "cerca_objeto",
+                    "object_id": item.get("object_id"),
+                    "perception_confidence": item.get("confidence"),
+                }
+            )
+            continue
+        spatial = item.get("spatial_validation")
+        spatial_reason = ""
+        if isinstance(spatial, dict):
+            spatial_reason = str(spatial.get("reason") or "")
+        has_motion_contract = "motion_target_ready" in item or isinstance(spatial, dict)
+        motion_ready = (
+            bool(item.get("motion_target_ready"))
+            if has_motion_contract
+            else bool(item.get("validated", True))
+        )
+        ambiguous = bool(item.get("ambiguous"))
+        allowed = nav_allowed and motion_ready and not ambiguous
+        if not nav_allowed:
+            reason = nav_reason
+        elif ambiguous:
+            reason = "Hay varios objetos parecidos: indica color, lado u orden."
+        elif not motion_ready:
+            reason = (
+                spatial_reason
+                or "Necesita validacion espacial antes de navegar hacia el objeto."
+            )
+        else:
+            reason = nav_reason
+        article = "al" if object_class in _MASCULINE_CLASSES else "a la"
+        options.append(
+            {
+                "type": "action",
+                "command": f"robot, acercate {article} {target}",
+                "label": str(item.get("label") or target).replace("_", " "),
+                "kind": "nav",
+                "allowed": allowed,
+                "requires_confirm": nav_confirm,
+                "reason": reason,
+                "recommended": len(options) == 0 and allowed,
+                "next_node": "cerca_objeto",
+                "object_id": item.get("object_id"),
+                "perception_confidence": item.get("confidence"),
+                "motion_target_ready": motion_ready,
+                "spatial_validation": spatial if isinstance(spatial, dict) else None,
+            }
+        )
+    return options
+
+
+def _apply_discovery_inventory(
+    graph: dict[str, Any],
+    *,
+    mode: str,
+    policy: dict[str, Any] | None,
+    inventory: dict[str, Any],
+) -> None:
+    """Convierte discovery en una experiencia orbital-first y data-driven."""
+
+    if graph.get("scenario") != "lab_discovery":
+        return
+    detections = inventory.get("detections")
+    if not isinstance(detections, list):
+        detections = []
+    scan_gate = inventory.get("scan_gate")
+    if isinstance(scan_gate, dict) and bool(scan_gate.get("enabled")):
+        scan_ready = bool(scan_gate.get("scan_ready"))
+        scan_reason = str(scan_gate.get("reason") or "")
+        scan_phase = str(scan_gate.get("phase") or "needs_scan")
+    else:
+        scan_ready = bool(inventory.get("available")) and bool(detections)
+        scan_reason = ""
+        scan_phase = "environment_ready" if scan_ready else "needs_scan"
+    graph["scan_ready"] = scan_ready
+    graph["scan_phase"] = scan_phase
+    graph["scan_reason"] = scan_reason
+    graph["continuations"]["explore_environment"] = "inicio"
+    if not scan_ready:
+        explore_allowed, explore_confirm, explore_reason = availability(
+            "perception", mode, policy=policy
+        )
+        graph["nodes"]["reconocimiento"] = {
+            "id": "reconocimiento",
+            "label": "Actualizar el entorno",
+            "hint": (
+                scan_reason
+                or (
+                    "Necesito una imagen reciente de la camara orbital para actualizar "
+                    "los objetos. Este paso no mueve el robot."
+                )
+            ),
+            "parent": None,
+            "options": [
+                {
+                    "type": "action",
+                    "command": "robot, explora el laboratorio",
+                    "label": "Actualizar vista orbital",
+                    "kind": "query",
+                    "allowed": explore_allowed,
+                    "requires_confirm": explore_confirm,
+                    "reason": explore_reason,
+                    "recommended": True,
+                    "next_node": "en_tarea",
+                },
+                {
+                    "type": "action",
+                    "command": "robot, estado",
+                    "label": "Consultar estado",
+                    "kind": "query",
+                    "allowed": True,
+                    "requires_confirm": False,
+                    "reason": "",
+                    "recommended": False,
+                    "next_node": None,
+                },
+            ],
+        }
+        graph["start"] = "reconocimiento"
+        return
+    object_node = graph["nodes"].get("objetos")
+    if object_node is not None:
+        object_node["hint"] = (
+            "Inventario construido. Elige una instancia detectada; si hay varias "
+            "iguales se conserva su ordinal."
+        )
+        object_node["options"] = _dynamic_object_options(
+            detections, mode=mode, policy=policy
+        )
 
 
 def all_commands() -> list[str]:
