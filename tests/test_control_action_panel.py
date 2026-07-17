@@ -220,7 +220,8 @@ def test_audio_natural_queries_drop_executable_preview_payload() -> None:
     end = control_js.find("async function executeCandidate()", start)
     assert start != -1 and end != -1, "No se encontro previewAudio completo"
     body = control_js[start:end]
-    assert 'gatewayJson("/api/audio-preview"' in body
+    assert "await api(audioPreviewPath" in body
+    assert 'gatewayJson("/api/audio-preview"' not in body
     assert "if (isDialogueOnlyText(transcript))" in body
     assert "dialogueOnlyPreviewPayload(payload.transcription, transcript)" in body
     before_guard = body.split("if (isDialogueOnlyText(transcript))", 1)[0]
