@@ -179,7 +179,10 @@ for pid in "${!tracked_pids[@]}"; do
     signal_owned_group "$pid" KILL
   fi
 done
-group_reap_deadline=$((SECONDS + 2))
+# Los launchers de Nav2 pueden tardar unos segundos en recolectar todos sus
+# hijos despues de SIGKILL. Reutiliza el limite operativo ya validado para no
+# declarar residuos mientras el grupo esta terminando de desaparecer.
+group_reap_deadline=$((SECONDS + process_shutdown_timeout))
 while ((SECONDS < group_reap_deadline)); do
   live_group="no"
   for process_group in "${!tracked_groups[@]}"; do

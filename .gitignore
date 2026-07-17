@@ -114,6 +114,7 @@ var/validation/*
 !var/validation/.gitkeep
 var/final_sim_evidence/
 var/final_delivery_pack/
+var/sim_snapshots/
 var/simulation_release/
 var/pre_lab_release/
 var/ui_audit*/

@@ -222,6 +222,8 @@ def test_stop_script_bounds_ros2_daemon_cleanup() -> None:
     assert "group_has_live_owned_members" in content
     assert "$2 !~ /^Z/" in content
     assert "group_reap_deadline" in content
+    assert "group_reap_deadline=$((SECONDS + process_shutdown_timeout))" in content
+    assert "group_reap_deadline=$((SECONDS + 2))" not in content
     reused_warning = content.index("ya no coincide con $name")
     next_block = content.index("fi", reused_warning)
     assert 'cleanup_failed="yes"' not in content[reused_warning:next_block]
