@@ -144,8 +144,8 @@ print_plan() {
     printf '%s\n' "graphical_nav2_cleanup"
     printf '%s\n' "smoke_tfg_control_center_graphical"
     printf '%s\n' "graphical_control_center_cleanup"
-    printf '%s\n' "smoke_tfg_control_center_scan_first_graphical"
-    printf '%s\n' "scan_first_graphical_control_center_cleanup"
+    printf '%s\n' "smoke_tfg_control_center_orbital_graphical"
+    printf '%s\n' "orbital_graphical_control_center_cleanup"
   fi
   printf '%s\n' "final_repository_state"
   printf '%s\n' "final_zero_residuals"
@@ -720,7 +720,7 @@ for name in required:
 output = Path(os.environ["OUTPUT_DIR"])
 graphical_required = os.environ["INCLUDE_GRAPHICAL"] == "true"
 graphical_evidence_link = output / "graphical_evidence.json"
-scan_first_graphical_evidence_link = output / "scan_first_graphical_evidence.json"
+orbital_graphical_evidence_link = output / "orbital_graphical_evidence.json"
 
 
 def artifact_matches(item: object) -> bool:
@@ -767,17 +767,17 @@ if graphical_required and graphical_evidence_link.is_file():
         )
     except (OSError, ValueError, TypeError):
         graphical_evidence_valid = False
-scan_first_graphical_evidence: dict[str, object] = {
+orbital_graphical_evidence: dict[str, object] = {
     "available": False,
-    "link": str(scan_first_graphical_evidence_link),
+    "link": str(orbital_graphical_evidence_link),
 }
-scan_first_graphical_evidence_valid = not graphical_required
-if graphical_required and scan_first_graphical_evidence_link.is_file():
+orbital_graphical_evidence_valid = not graphical_required
+if graphical_required and orbital_graphical_evidence_link.is_file():
     try:
-        manifest = json.loads(scan_first_graphical_evidence_link.read_text(encoding="utf-8"))
-        scan_first_graphical_evidence = {
+        manifest = json.loads(orbital_graphical_evidence_link.read_text(encoding="utf-8"))
+        orbital_graphical_evidence = {
             "available": True,
-            "link": str(scan_first_graphical_evidence_link),
+            "link": str(orbital_graphical_evidence_link),
             "artifacts": {
                 key: manifest.get(key)
                 for key in (
@@ -790,8 +790,8 @@ if graphical_required and scan_first_graphical_evidence_link.is_file():
                 )
             },
         }
-        scan_first_graphical_evidence_valid = (
-            manifest.get("schema") == "tfg.control-center-scan-first-graphical-evidence.v1"
+        orbital_graphical_evidence_valid = (
+            manifest.get("schema") == "tfg.control-center-orbital-graphical-evidence.v2"
             and manifest.get("status") == "PASS"
             and manifest.get("complete") is True
             and all(
@@ -807,7 +807,7 @@ if graphical_required and scan_first_graphical_evidence_link.is_file():
             )
         )
     except (OSError, ValueError, TypeError):
-        scan_first_graphical_evidence_valid = False
+        orbital_graphical_evidence_valid = False
 integrity_ok = (
     os.environ["OVERALL_STATUS"] == "PASS"
     and complete
@@ -820,7 +820,7 @@ integrity_ok = (
     and git_commit_present
     and git_state_final_valid
     and graphical_evidence_valid
-    and scan_first_graphical_evidence_valid
+    and orbital_graphical_evidence_valid
     and timestamps_fresh
 )
 report = {
@@ -845,7 +845,7 @@ report = {
     },
     "graphical_required": graphical_required,
     "graphical_evidence": graphical_evidence,
-    "scan_first_graphical_evidence": scan_first_graphical_evidence,
+    "orbital_graphical_evidence": orbital_graphical_evidence,
     "termination_signal": termination_signal or None,
     "required_checks": required,
     "required_results": required_results,
@@ -859,7 +859,7 @@ report = {
         "git_commit_present": git_commit_present,
         "git_state_final_valid": git_state_final_valid,
         "graphical_evidence_valid": graphical_evidence_valid,
-        "scan_first_graphical_evidence_valid": scan_first_graphical_evidence_valid,
+        "orbital_graphical_evidence_valid": orbital_graphical_evidence_valid,
         "timestamps_fresh": timestamps_fresh,
     },
 }
@@ -874,7 +874,7 @@ lines = [
     f"- Worktree clean at end: `{str(report['git']['clean_at_end']).lower()}`",
     f"- Graphical required: `{str(report['graphical_required']).lower()}`",
     f"- Graphical evidence: `{report['graphical_evidence']['link']}`",
-    f"- Scan-first graphical evidence: `{report['scan_first_graphical_evidence']['link']}`",
+    f"- Orbital graphical evidence: `{report['orbital_graphical_evidence']['link']}`",
     f"- Complete: `{str(report['complete']).lower()}`",
     "",
     "## Checks",
@@ -1269,10 +1269,10 @@ if [[ "$include_graphical" == "true" ]]; then
     env TFG_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/graphical_evidence.json" \
     "$repo_root/scripts/smoke_tfg_control_center_graphical.sh"
   run_zero_residual_check "graphical_control_center_cleanup"
-  run_step "smoke_tfg_control_center_scan_first_graphical" "$step_timeout_s" \
-    env TFG_SCAN_FIRST_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/scan_first_graphical_evidence.json" \
+  run_step "smoke_tfg_control_center_orbital_graphical" "$step_timeout_s" \
+    env TFG_ORBITAL_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/orbital_graphical_evidence.json" \
     "$repo_root/scripts/smoke_tfg_control_center_scan_first_graphical.sh"
-  run_zero_residual_check "scan_first_graphical_control_center_cleanup"
+  run_zero_residual_check "orbital_graphical_control_center_cleanup"
 fi
 
 cleanup_recorded="true"

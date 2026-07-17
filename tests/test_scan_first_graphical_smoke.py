@@ -112,6 +112,132 @@ def test_cleanup_is_bounded_and_only_targets_captured_owned_processes() -> None:
     assert "fuser -k" not in source
 
 
+def test_smoke_uses_fresh_authoritative_orbital_inventory_as_initial_gate() -> None:
+    source = _source()
+    main = source[source.index("async function main()") :]
+
+    for check in (
+        "initial_orbital_inventory_fresh",
+        "orbital_inventory_rendered",
+        "material_environment_change_published",
+        "orbital_inventory_revision_refreshed",
+    ):
+        assert check in source
+
+    for contract in (
+        'inventory.mode !== "orbital_simulated_inventory"',
+        'inventory.source !== "simulated_orbital_camera_ground_truth"',
+        'health.source !== "simulated_orbital_camera_ground_truth"',
+        'payload?.topic !== "/tfg/perception/detections"',
+        'payload?.health_topic !== "/tfg/perception/health"',
+        "payload?.monitor_available !== true",
+        "payload?.health_monitor_available !== true",
+        'camera.primary !== "external_orbital"',
+        "camera.base_rotation_required !== false",
+        "camera.fresh !== true",
+        "gate.scan_ready !== true",
+        "item.localized !== true",
+        "item.validated !== true",
+        "item.motion_target_ready !== true",
+        "item.stale === true",
+        "item.observed_in_current_frame === false",
+        "Number(inventory.summary?.motion_ready_count) !== detections.length",
+    ):
+        assert contract in source
+
+    initial_inventory = main.index(
+        "const initialOrbital = await waitForOrbitalInventory()"
+    )
+    rendered_inventory = main.index('check("orbital_inventory_rendered", "PASS")')
+    first_dialogue = main.index('await submitText("robot, acercate a la pelota")')
+    assert initial_inventory < rendered_inventory < first_dialogue
+
+
+def test_material_change_gets_a_new_orbital_revision_without_scan_motion_gate() -> None:
+    source = _source()
+    main = source[source.index("async function main()") :]
+
+    change = main.index("/api/update-environment")
+    revision = main.index("previousRevision: firstRevision", change)
+    revision_check = main.index(
+        'check("orbital_inventory_revision_refreshed", "PASS")', revision
+    )
+    ambiguity = main.index(
+        'await submitText("robot, acercate a la pelota")', revision_check
+    )
+    assert change < revision < revision_check < ambiguity
+    assert "publishedAfterMs: changeAcceptedAtMs" in main
+
+    for forbidden in (
+        "initial_scan_completed_via_ui",
+        "measured_scan_geometry",
+        "rescan_measured_geometry",
+        "rescan_completed_via_ui",
+        "runScan",
+        "stationaryYawRad",
+        "minimumYawRad",
+        "expectedScans * (2 * Math.PI",
+        "in_place_360",
+    ):
+        assert forbidden not in source
+
+
+def test_safe_simulation_action_autoexecutes_without_manual_confirmation() -> None:
+    source = _source()
+    main = source[source.index("async function main()") :]
+
+    ambiguity = main.index('await submitText("robot, acercate a la pelota")')
+    ordinal = main.index('await submitText("la segunda")', ambiguity)
+    autoexecution = main.index("body.auto_execution?.dispatched === true", ordinal)
+    terminal = main.index('terminal.phase !== "completed"', autoexecution)
+    assert ambiguity < ordinal < autoexecution < terminal
+
+    assert 'await click("#execute-candidate-button")' not in source
+    assert 'document.querySelector("#execute-candidate-button")' not in source
+    assert 'automatic.policy !== "simulation_safe_actions_only"' in source
+    assert "automatic.completion_requires_action_state !== true" in source
+    assert "browserExecuteCount !== browserExecuteBaseline" in source
+    assert "selectedDialogue.manual_confirmation_required !== false" in source
+    assert 'check("safe_action_autoexecuted", "PASS")' in source
+
+
+def test_terminal_chain_requires_real_ros_and_approach_goal_motion_evidence() -> None:
+    source = _source()
+
+    assert "function actionStateSamples()" in source
+    assert "function measuredNavigation(goal, baselineSampleCount)" in source
+    assert "selectedInventoryItem.approach_goal" in source
+    assert "pathDistanceM >= 0.15" in source
+    assert "finalErrorM <= 0.45" in source
+    assert 'source: "/odom nav_msgs/msg/Odometry pose.pose"' in source
+    assert "completedIndex <= navigatingIndex" in source
+    assert 'terminal.target !== String(command.target || "")' in source
+    assert "terminalRos.state.target !== terminal.target" in source
+    assert 'check("action_chain_preserved", "PASS")' in source
+    assert 'check("terminal_ros_truth", "PASS")' in source
+
+
+def test_machine_readable_evidence_declares_orbital_v2_contract() -> None:
+    source = _source()
+
+    for schema in (
+        "tfg.control-center-orbital-graphical-smoke.v2",
+        "tfg.control-center-orbital-graphical-evidence.v2",
+        "tfg.control-center-orbital-graphical-workflow.v2",
+    ):
+        assert schema in source
+    assert "tfg.control-center-scan-first-graphical" not in source
+    assert 'latest = root.parent / "latest.json"' in source
+    assert '"inventory": "/api/perception/inventory"' in source
+    assert '"inventory_ros_topic": "/tfg/perception/detections"' in source
+    assert '"inventory_health_ros_topic": "/tfg/perception/health"' in source
+    assert '"material_environment_change": "/api/update-environment"' in source
+    assert '"physical_simulation": "/odom"' in source
+    assert '"odom": artifact(root / "odom.csv")' in source
+    assert '"action_state": artifact(root / "action-state.csv")' in source
+    assert "TFG_ORBITAL_GRAPHICAL_EVIDENCE_LINK_FILE" in source
+
+
 def test_embedded_python_and_node_blocks_compile() -> None:
     python_blocks = _heredoc_blocks("PY")
     node_blocks = _heredoc_blocks("NODE")

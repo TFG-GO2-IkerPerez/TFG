@@ -9,7 +9,7 @@ gateway_port="8000"
 ros_domain_id="${TFG_SCAN_GRAPHICAL_ROS_DOMAIN_ID:-84}"
 startup_timeout_s="${TFG_SCAN_GRAPHICAL_STARTUP_TIMEOUT_S:-300}"
 workflow_timeout_s="${TFG_SCAN_GRAPHICAL_WORKFLOW_TIMEOUT_S:-600}"
-scan_timeout_s="${TFG_SCAN_GRAPHICAL_SCAN_TIMEOUT_S:-120}"
+inventory_timeout_s="${TFG_ORBITAL_GRAPHICAL_INVENTORY_TIMEOUT_S:-${TFG_SCAN_GRAPHICAL_SCAN_TIMEOUT_S:-120}}"
 action_timeout_s="${TFG_SCAN_GRAPHICAL_ACTION_TIMEOUT_S:-150}"
 cleanup_timeout_s="${TFG_SCAN_GRAPHICAL_CLEANUP_TIMEOUT_S:-60}"
 node_bin="${TFG_SCAN_GRAPHICAL_NODE:-$HOME/.local/bin/node}"
@@ -19,7 +19,7 @@ timestamp="$(date -u +%Y%m%d-%H%M%S)"
 started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 git_commit="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
 git_branch="$(git -C "$repo_root" branch --show-current 2>/dev/null || true)"
-evidence_dir="$repo_root/var/control_center/scan-first-graphical-smokes/$timestamp"
+evidence_dir="$repo_root/var/control_center/orbital-graphical-smokes/$timestamp"
 checks_file="$evidence_dir/checks.tsv"
 required_checks_file="$evidence_dir/required_checks.txt"
 workflow_file="$evidence_dir/workflow.json"
@@ -44,15 +44,14 @@ required_checks=(
   runtime_configured
   browser_ready
   simulation_started_via_ui
-  initial_scan_completed_via_ui
-  measured_scan_geometry
-  inventory_rendered
-  environment_change_invalidated_inventory
-  rescan_measured_geometry
-  rescan_completed_via_ui
+  initial_orbital_inventory_fresh
+  orbital_inventory_rendered
+  material_environment_change_published
+  orbital_inventory_revision_refreshed
   ambiguity_rendered
   ordinal_selection_rendered
-  simulated_action_dispatched
+  safe_action_autoexecuted
+  action_chain_preserved
   measured_action_motion
   terminal_ros_truth
   terminal_truth_rendered
@@ -534,7 +533,7 @@ write_summary() {
   GIT_BRANCH="$git_branch" \
   CONTROL_PORT="$port" \
   DEBUG_PORT="$debug_port" \
-  LINK_FILE="${TFG_SCAN_FIRST_GRAPHICAL_EVIDENCE_LINK_FILE:-}" \
+  LINK_FILE="${TFG_ORBITAL_GRAPHICAL_EVIDENCE_LINK_FILE:-${TFG_SCAN_FIRST_GRAPHICAL_EVIDENCE_LINK_FILE:-}}" \
   python3 - <<'PY' || summary_rc=$?
 from __future__ import annotations
 
@@ -590,7 +589,7 @@ else:
     status = "FAIL"
 
 summary = {
-    "schema": "tfg.control-center-scan-first-graphical-smoke.v1",
+    "schema": "tfg.control-center-orbital-graphical-smoke.v2",
     "status": status,
     "complete": status == "PASS",
     "skip_reason": skip_reason or None,
@@ -611,6 +610,9 @@ summary = {
         "terminal_snapshot": "/api/runtime/action-state",
         "terminal_events": "/api/runtime/events-snapshot",
         "inventory": "/api/perception/inventory",
+        "inventory_ros_topic": "/tfg/perception/detections",
+        "inventory_health_ros_topic": "/tfg/perception/health",
+        "material_environment_change": "/api/update-environment",
         "physical_simulation": "/odom",
         "terminal_ros_topic": "/tfg/hri/action_state",
     },
@@ -636,7 +638,7 @@ summary = {
 summary_path = root / "summary.json"
 summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 manifest = {
-    "schema": "tfg.control-center-scan-first-graphical-evidence.v1",
+    "schema": "tfg.control-center-orbital-graphical-evidence.v2",
     "status": status,
     "complete": status == "PASS",
     "skip_reason": skip_reason or None,
@@ -677,15 +679,15 @@ finalize() {
   log "Evidence: $evidence_dir/summary.json"
   case "$summary_status" in
     PASS)
-      log "PASS graphical scan-first Control Center smoke"
+      log "PASS graphical orbital Control Center smoke"
       exit 0
       ;;
     SKIP)
-      log "SKIP graphical scan-first prerequisite unavailable"
+      log "SKIP graphical orbital prerequisite unavailable"
       exit 77
       ;;
     *)
-      log "FAIL graphical scan-first Control Center smoke"
+      log "FAIL graphical orbital Control Center smoke"
       exit 1
       ;;
   esac
@@ -708,7 +710,7 @@ for pair in \
   "TFG_SCAN_GRAPHICAL_DEBUG_PORT:$debug_port" \
   "TFG_SCAN_GRAPHICAL_STARTUP_TIMEOUT_S:$startup_timeout_s" \
   "TFG_SCAN_GRAPHICAL_WORKFLOW_TIMEOUT_S:$workflow_timeout_s" \
-  "TFG_SCAN_GRAPHICAL_SCAN_TIMEOUT_S:$scan_timeout_s" \
+  "TFG_ORBITAL_GRAPHICAL_INVENTORY_TIMEOUT_S:$inventory_timeout_s" \
   "TFG_SCAN_GRAPHICAL_ACTION_TIMEOUT_S:$action_timeout_s" \
   "TFG_SCAN_GRAPHICAL_CLEANUP_TIMEOUT_S:$cleanup_timeout_s"; do
   require_positive_integer "${pair%%:*}" "${pair#*:}"
@@ -721,8 +723,8 @@ require_non_negative_integer TFG_SCAN_GRAPHICAL_ROS_DOMAIN_ID "$ros_domain_id"
 timeout --foreground --kill-after=1s 5s xwininfo -root -tree >/dev/null 2>&1 || \
   skip_graphical_prerequisite "DISPLAY does not point to a usable X11 session: $DISPLAY"
 
-exec 9>"$repo_root/var/control_center/scan-first-graphical-smoke.lock"
-flock -n 9 || fail "Another graphical scan-first smoke already owns the runtime lock."
+exec 9>"$repo_root/var/control_center/orbital-graphical-smoke.lock"
+flock -n 9 || fail "Another graphical orbital smoke already owns the runtime lock."
 
 guard_safe_environment || fail "Unsafe environment prevents simulation-only smoke."
 check_no_existing_runtime
@@ -848,7 +850,7 @@ ODOM_FILE="$odom_file" \
 ACTION_STATE_FILE="$action_state_file" \
 RUNTIME_MARKER="$runtime_marker" \
 STARTUP_TIMEOUT_MS="$((startup_timeout_s * 1000))" \
-SCAN_TIMEOUT_MS="$((scan_timeout_s * 1000))" \
+INVENTORY_TIMEOUT_MS="$((inventory_timeout_s * 1000))" \
 ACTION_TIMEOUT_MS="$((action_timeout_s * 1000))" \
 timeout --foreground --kill-after=15s "${workflow_timeout_s}s" "$node_bin" - <<'NODE'
 const fs = require("node:fs");
@@ -862,11 +864,11 @@ const screenshotFile = process.env.SCREENSHOT_FILE;
 const odomFile = process.env.ODOM_FILE;
 const runtimeMarker = process.env.RUNTIME_MARKER;
 const startupTimeoutMs = Number(process.env.STARTUP_TIMEOUT_MS);
-const scanTimeoutMs = Number(process.env.SCAN_TIMEOUT_MS);
+const inventoryTimeoutMs = Number(process.env.INVENTORY_TIMEOUT_MS);
 const actionTimeoutMs = Number(process.env.ACTION_TIMEOUT_MS);
 
 const report = {
-  schema: "tfg.control-center-scan-first-graphical-workflow.v1",
+  schema: "tfg.control-center-orbital-graphical-workflow.v2",
   status: "RUNNING",
   skip_reason: null,
   started_at: new Date().toISOString(),
@@ -1039,6 +1041,12 @@ async function domSnapshot(label) {
     runtime_command_id: document.querySelector("#runtime-command-id-value")?.textContent?.trim() || "",
     perception_summary: document.querySelector("#perception-summary")?.textContent?.trim() || "",
     perception_chips: Array.from(document.querySelectorAll("#perception-list .perception-chip")).map((item) => item.textContent.trim()),
+    perception_scan_status: document.querySelector("#perception-scan-status")?.textContent?.trim() || "",
+    perception_source: document.querySelector("#perception-source-value")?.title || document.querySelector("#perception-source-value")?.textContent?.trim() || "",
+    perception_revision: document.querySelector("#perception-revision-value")?.title || document.querySelector("#perception-revision-value")?.textContent?.trim() || "",
+    perception_change: document.querySelector("#perception-change-value")?.textContent?.trim() || "",
+    perception_readiness: document.querySelector("#perception-readiness-status")?.textContent?.trim() || "",
+    perception_readiness_updated: document.querySelector("#perception-readiness-updated")?.textContent?.trim() || "",
     robot_response: document.querySelector("#robot-response")?.textContent?.trim() || "",
     candidate: document.querySelector("#candidate-value")?.textContent?.trim() || "",
     execution_status: document.querySelector("#execution-status")?.textContent?.trim() || "",
@@ -1061,59 +1069,51 @@ function odomSamples() {
   const samples = [];
   for (const line of content.split(/\r?\n/)) {
     const values = line.split(",").map((value) => Number(value.trim()));
-    if (values.length < 7 || values.slice(0, 7).some((value) => !Number.isFinite(value))) continue;
-    const [x, y, , , , qz, qw] = values;
-    const yaw = Math.atan2(2 * qw * qz, 1 - 2 * qz * qz);
-    samples.push({ x, y, yaw });
+    if (values.length < 2 || values.slice(0, 2).some((value) => !Number.isFinite(value))) continue;
+    const [x, y] = values;
+    samples.push({ x, y });
   }
   return { samples, error: null };
 }
 
-function measuredOdomGeometry(expectedScans) {
+function measuredNavigation(goal, baselineSampleCount) {
   const captured = odomSamples();
-  let stationaryYawRad = 0;
+  const baseline = Math.max(0, Number(baselineSampleCount) - 1);
+  const samples = captured.samples.slice(baseline);
   let pathDistanceM = 0;
-  for (let index = 1; index < captured.samples.length; index += 1) {
-    const previous = captured.samples[index - 1];
-    const current = captured.samples[index];
-    const linear = Math.hypot(current.x - previous.x, current.y - previous.y);
-    const rawYaw = current.yaw - previous.yaw;
-    const yawDelta = Math.abs(Math.atan2(Math.sin(rawYaw), Math.cos(rawYaw)));
-    pathDistanceM += linear;
-    if (linear <= 0.02) stationaryYawRad += yawDelta;
+  for (let index = 1; index < samples.length; index += 1) {
+    pathDistanceM += Math.hypot(
+      samples[index].x - samples[index - 1].x,
+      samples[index].y - samples[index - 1].y,
+    );
   }
-  const minimumYawRad = expectedScans * (2 * Math.PI - 0.45);
-  return {
-    valid: captured.samples.length >= expectedScans * 80 && stationaryYawRad >= minimumYawRad,
-    reason: captured.error
-      ? `cannot read odometry capture: ${captured.error}`
-      : captured.samples.length < expectedScans * 80
-        ? `only ${captured.samples.length} odometry samples are available`
-        : `measured stationary yaw ${stationaryYawRad.toFixed(3)} rad is below ${minimumYawRad.toFixed(3)} rad`,
-    source: "/odom nav_msgs/msg/Odometry pose.pose",
-    expected_scans: expectedScans,
-    sample_count: captured.samples.length,
-    stationary_accumulated_yaw_rad: stationaryYawRad,
-    minimum_yaw_rad: minimumYawRad,
-    path_distance_m: pathDistanceM,
-    first_pose: captured.samples[0] || null,
-    final_pose: captured.samples.at(-1) || null,
-  };
-}
-
-function measuredNavigation(goal) {
-  const geometry = measuredOdomGeometry(2);
-  const finalPose = geometry.final_pose;
+  const finalPose = samples.at(-1) || null;
   const goalValid = goal && Number.isFinite(Number(goal.x_m)) && Number.isFinite(Number(goal.y_m));
   const finalErrorM = finalPose && goalValid
     ? Math.hypot(finalPose.x - Number(goal.x_m), finalPose.y - Number(goal.y_m))
     : null;
   return {
-    ...geometry,
-    valid: geometry.valid
-      && geometry.path_distance_m >= 0.15
+    valid: !captured.error
+      && samples.length >= 5
+      && pathDistanceM >= 0.15
       && finalErrorM !== null
       && finalErrorM <= 0.45,
+    reason: captured.error
+      ? `cannot read odometry capture: ${captured.error}`
+      : samples.length < 5
+        ? `only ${samples.length} post-dispatch odometry samples are available`
+        : pathDistanceM < 0.15
+          ? `post-dispatch path distance ${pathDistanceM.toFixed(3)} m is below 0.15 m`
+          : finalErrorM === null
+            ? "selected inventory item has no finite approach_goal"
+            : `final pose error ${finalErrorM.toFixed(3)} m exceeds 0.45 m`,
+    source: "/odom nav_msgs/msg/Odometry pose.pose",
+    baseline_sample_count: Number(baselineSampleCount),
+    total_sample_count: captured.samples.length,
+    action_sample_count: samples.length,
+    path_distance_m: pathDistanceM,
+    first_action_pose: samples[0] || null,
+    final_pose: finalPose,
     selected_approach_goal: goal || null,
     final_goal_error_m: finalErrorM,
     minimum_path_distance_m: 0.15,
@@ -1157,64 +1157,91 @@ async function waitForTerminalRosState(terminal) {
   return { captured, state: null };
 }
 
-async function requireMeasuredScanGeometry(checkName, expectedScans) {
-  const runtime = await pageJson(`${gatewayUrl}/api/runtime/action-state`);
-  const perception = await pageJson(`${gatewayUrl}/api/perception/inventory`);
-  const validation = measuredOdomGeometry(expectedScans);
-  if (!validation.valid) {
-    throw new Error(
-      `Measured /odom evidence must prove ${expectedScans} completed 360 scan(s); ${validation.reason}.`,
-    );
+function orbitalInventoryEvidence(payload, options = {}) {
+  const inventory = payload?.inventory || {};
+  const health = payload?.health || {};
+  const camera = health?.camera || {};
+  const gate = payload?.scan_gate || {};
+  const detections = Array.isArray(inventory.detections) ? inventory.detections : [];
+  const revision = String(inventory.updated_at || "");
+  const inventoryAtMs = Date.parse(revision);
+  const healthAtMs = Date.parse(String(health.updated_at || ""));
+  const nowMs = Date.now();
+  const reasons = [];
+  if (payload?.topic !== "/tfg/perception/detections") reasons.push(`inventory topic=${payload?.topic}`);
+  if (payload?.health_topic !== "/tfg/perception/health") reasons.push(`health topic=${payload?.health_topic}`);
+  if (payload?.monitor_available !== true) reasons.push("inventory ROS monitor unavailable");
+  if (payload?.health_monitor_available !== true) reasons.push("health ROS monitor unavailable");
+  if (inventory.available !== true) reasons.push("inventory unavailable");
+  if (inventory.scenario !== "lab_discovery") reasons.push(`scenario=${inventory.scenario}`);
+  if (inventory.mode !== "orbital_simulated_inventory") reasons.push(`mode=${inventory.mode}`);
+  if (inventory.source !== "simulated_orbital_camera_ground_truth") reasons.push(`source=${inventory.source}`);
+  if (!Number.isFinite(inventoryAtMs) || nowMs - inventoryAtMs > 5000 || inventoryAtMs - nowMs > 2000) {
+    reasons.push(`inventory revision is not fresh: ${revision}`);
   }
-  report.prerequisites.push({ name: checkName, available: true, evidence: validation });
-  check(checkName, "PASS");
-  step(checkName, validation);
-  return { runtime: runtime.body, perception: perception.body, validation };
+  if (options.previousRevision && revision === options.previousRevision) {
+    reasons.push("inventory revision did not change");
+  }
+  if (options.publishedAfterMs && (!Number.isFinite(inventoryAtMs) || inventoryAtMs < options.publishedAfterMs)) {
+    reasons.push("inventory revision predates the material environment change");
+  }
+  if (health.state !== "ready" || health.motion_target_ready !== true) reasons.push(`health state=${health.state}`);
+  if (health.source !== "simulated_orbital_camera_ground_truth") reasons.push(`health source=${health.source}`);
+  if (!Number.isFinite(healthAtMs) || nowMs - healthAtMs > 5000 || healthAtMs - nowMs > 2000) {
+    reasons.push(`health timestamp is not fresh: ${health.updated_at}`);
+  }
+  if (camera.primary !== "external_orbital") reasons.push(`primary camera=${camera.primary}`);
+  if (camera.base_rotation_required !== false) reasons.push("orbital inventory requires base rotation");
+  if (camera.fresh !== true || !Number.isFinite(Number(camera.frame_age_seconds)) || Number(camera.frame_age_seconds) > 2.0) {
+    reasons.push(`orbital camera is not fresh: ${JSON.stringify(camera)}`);
+  }
+  if (gate.scan_ready !== true || gate.allowed !== true) reasons.push(`perception gate is closed: ${JSON.stringify(gate)}`);
+  if (detections.length < 2) reasons.push(`only ${detections.length} detections`);
+  if (Number(inventory.detection_count) !== detections.length) reasons.push("inventory detection_count is incoherent");
+  if (Number(inventory.summary?.motion_ready_count) !== detections.length) reasons.push("not every orbital detection is motion-ready");
+  const nonAuthoritative = detections.filter((item) => (
+    !item?.object_id
+    || item.source !== "simulated_orbital_camera_ground_truth"
+    || item.localized !== true
+    || item.validated !== true
+    || item.motion_target_ready !== true
+    || item.stale === true
+    || item.observed_in_current_frame === false
+  )).map((item) => item?.object_id || "unknown");
+  if (nonAuthoritative.length) reasons.push(`non-authoritative detections: ${nonAuthoritative.join(", ")}`);
+  return {
+    valid: reasons.length === 0,
+    reasons,
+    revision,
+    inventory_age_s: Number.isFinite(inventoryAtMs) ? (nowMs - inventoryAtMs) / 1000 : null,
+    health_age_s: Number.isFinite(healthAtMs) ? (nowMs - healthAtMs) / 1000 : null,
+    detection_count: detections.length,
+    authoritative_detection_count: detections.length - nonAuthoritative.length,
+    camera: {
+      primary: camera.primary || null,
+      fresh: camera.fresh === true,
+      frame_age_seconds: camera.frame_age_seconds ?? null,
+      base_rotation_required: camera.base_rotation_required,
+    },
+    gate: {
+      allowed: gate.allowed,
+      scan_ready: gate.scan_ready,
+      phase: gate.phase || null,
+    },
+  };
 }
 
-async function runScan(previousActionId = "-", previousInventoryRevision = "") {
-  await click('[data-command="robot, explora el laboratorio"]');
-  await waitFor(
-    `document.querySelector("#execute-candidate-button")?.disabled === false`,
-    "scan candidate to become executable",
-    30000,
-  );
-  fs.writeFileSync(runtimeMarker, `${new Date().toISOString()}\n`, "utf8");
-  await click("#execute-candidate-button");
-  let invalidatedInventory = null;
-  if (previousInventoryRevision) {
-    const invalidationDeadline = Date.now() + 15000;
-    while (Date.now() < invalidationDeadline) {
-      const candidate = await pageJson(`${gatewayUrl}/api/perception/inventory`);
-      const inventory = candidate.body?.inventory || {};
-      if (inventory.available !== true
-        && Array.isArray(inventory.detections)
-        && inventory.detections.length === 0
-        && String(inventory.updated_at || "") !== previousInventoryRevision
-        && candidate.body?.scan_gate?.scan_ready === false) {
-        invalidatedInventory = candidate.body;
-        break;
-      }
-      await sleep(100);
-    }
-    if (!invalidatedInventory) {
-      throw new Error("User-triggered rescan did not invalidate the previous inventory revision while measured rotation was active");
-    }
+async function waitForOrbitalInventory(options = {}) {
+  const deadline = Date.now() + inventoryTimeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    const candidate = await pageJson(`${gatewayUrl}/api/perception/inventory`);
+    const evidence = orbitalInventoryEvidence(candidate.body, options);
+    last = { response_ok: candidate.ok, response_status: candidate.status, evidence, payload: candidate.body };
+    if (candidate.ok && evidence.valid) return last;
+    await sleep(250);
   }
-  await waitFor(
-    `(() => {
-      const action = document.querySelector("#runtime-action-value")?.textContent || "";
-      const phase = document.querySelector("#runtime-phase-value")?.textContent?.trim() || "";
-      const actionId = document.querySelector("#runtime-action-id-value")?.textContent?.trim() || "-";
-      return /explor/i.test(action) && phase === "completed" && actionId !== "-" && actionId !== ${JSON.stringify(previousActionId)};
-    })()`,
-    "completed explore_environment terminal truth in the UI",
-    scanTimeoutMs,
-  );
-  return {
-    ui: await domSnapshot("scan_completed"),
-    invalidated_inventory: invalidatedInventory,
-  };
+  throw new Error(`Timeout waiting for fresh authoritative orbital inventory; last=${JSON.stringify(last)}`);
 }
 
 async function captureScreenshot() {
@@ -1294,28 +1321,50 @@ async function main() {
   if (health.body?.target_mode !== "SIMULATION" || health.body?.deployment_profile !== "SIMULATION") {
     throw new Error(`Gateway is not simulation-only: ${JSON.stringify(health.body)}`);
   }
-  const before = await pageJson(`${gatewayUrl}/api/perception/inventory`);
-  if (before.body?.inventory?.available === true || (before.body?.inventory?.detections || []).length) {
-    throw new Error("Initial inventory was already usable before the user initiated the scan");
-  }
-
-  const firstScan = await runScan();
-  check("initial_scan_completed_via_ui", "PASS");
-  step("initial_scan_completed_via_ui", firstScan);
-  const firstGeometry = await requireMeasuredScanGeometry("measured_scan_geometry", 1);
-  const firstInventory = firstGeometry.perception?.inventory || {};
+  const initialOrbital = await waitForOrbitalInventory();
+  const firstInventory = initialOrbital.payload?.inventory || {};
   const firstRevision = String(firstInventory.updated_at || "");
+  check("initial_orbital_inventory_fresh", "PASS");
+  step("initial_orbital_inventory_fresh", {
+    validation: initialOrbital.evidence,
+    inventory: firstInventory,
+    health: initialOrbital.payload?.health || {},
+    scan_gate: initialOrbital.payload?.scan_gate || {},
+  });
 
-  await waitFor(`document.querySelectorAll("#perception-list .perception-chip").length >= 2`, "rendered perception inventory", 15000);
-  const inventoryUi = await domSnapshot("inventory_rendered");
+  await waitFor(
+    `document.querySelectorAll("#perception-list .perception-chip").length >= 2
+      && document.querySelector("#perception-scan-status")?.textContent?.trim() === "Inventario listo"
+      && document.querySelector("#perception-source-value")?.title === "simulated_orbital_camera_ground_truth"
+      && document.querySelector("#perception-summary")?.textContent?.includes("La vista esta actualizada.") === true`,
+    "fresh orbital inventory rendered by the Control Center",
+    inventoryTimeoutMs,
+  );
+  const inventoryUi = await domSnapshot("orbital_inventory_rendered");
   const detectionCount = Array.isArray(firstInventory.detections) ? firstInventory.detections.length : 0;
-  if (!firstRevision || detectionCount < 2 || inventoryUi.perception_chips.length !== Math.min(detectionCount, 10)) {
-    throw new Error("Rendered inventory does not match the published inventory revision");
+  const renderedRevisionMs = Date.parse(inventoryUi.perception_revision);
+  if (!firstRevision
+    || detectionCount < 2
+    || inventoryUi.perception_chips.length < 2
+    || inventoryUi.perception_chips.length > 10
+    || inventoryUi.perception_source !== "simulated_orbital_camera_ground_truth"
+    || inventoryUi.perception_scan_status !== "Inventario listo"
+    || !Number.isFinite(renderedRevisionMs)
+    || Date.now() - renderedRevisionMs > 10000
+    || !inventoryUi.perception_readiness_updated.includes("Telemetria actual")) {
+    throw new Error(`Rendered orbital inventory lacks fresh authoritative evidence: ${JSON.stringify(inventoryUi)}`);
   }
-  check("inventory_rendered", "PASS");
-  step("inventory_rendered", { revision: firstRevision, detection_count: detectionCount, ui: inventoryUi });
+  check("orbital_inventory_rendered", "PASS");
+  step("orbital_inventory_rendered", {
+    api_revision: firstRevision,
+    rendered_revision: inventoryUi.perception_revision,
+    api_detection_count: detectionCount,
+    rendered_detection_count: inventoryUi.perception_chips.length,
+    ui: inventoryUi,
+  });
 
   const changeName = `smoke_change_${Date.now()}`;
+  const changeRequestedAtMs = Date.now();
   const changed = await pageJson(`${gatewayUrl}/api/update-environment`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1323,13 +1372,14 @@ async function main() {
       name: changeName,
       x_m: 2.6,
       y_m: -1.4,
-      source: "scan_first_graphical_smoke_environment_change",
+      source: "orbital_graphical_smoke_environment_change",
       kind: "semantic_zone",
       confidence: 1.0,
       validated: true,
     }),
   });
   if (!changed.ok || changed.body?.accepted !== true) throw new Error("Environment change endpoint rejected the bounded change event");
+  const changeAcceptedAtMs = Date.now();
   const changedEnvironment = await pageJson(`${gatewayUrl}/api/environment`);
   const changedZone = (changedEnvironment.body?.known_zones || []).find((zone) => (
     zone?.name === changeName
@@ -1337,30 +1387,49 @@ async function main() {
     && Number(zone?.y_m) === -1.4
   ));
   if (!changedZone) {
-    throw new Error("Material environment change was not published before the UI rescan");
+    throw new Error("Material environment change was not published before the orbital refresh observation");
   }
-  const previousActionId = String(firstGeometry.runtime?.state?.action_id || firstScan.ui?.runtime_action_id || "-");
-  const rescanUi = await runScan(previousActionId, firstRevision);
-  const invalidated = rescanUi.invalidated_inventory;
-  check("environment_change_invalidated_inventory", "PASS");
-  step("environment_change_invalidated_inventory", {
+  check("material_environment_change_published", "PASS");
+  step("material_environment_change_published", {
     change: changed.body,
     changed_zone: changedZone,
+    requested_at: new Date(changeRequestedAtMs).toISOString(),
+    accepted_at: new Date(changeAcceptedAtMs).toISOString(),
     previous_revision: firstRevision,
-    invalidated,
   });
 
-  const secondGeometry = await requireMeasuredScanGeometry("rescan_measured_geometry", 2);
-  const rescannedInventory = secondGeometry.perception?.inventory || {};
-  if (!rescannedInventory.updated_at || rescannedInventory.updated_at === firstRevision || secondGeometry.perception?.scan_gate?.scan_ready !== true) {
-    throw new Error("Rescan did not publish a fresh usable inventory revision");
-  }
-  check("rescan_completed_via_ui", "PASS");
-  step("rescan_completed_via_ui", { ui: rescanUi, revision: rescannedInventory.updated_at, geometry: secondGeometry.validation });
+  const refreshedOrbital = await waitForOrbitalInventory({
+    previousRevision: firstRevision,
+    publishedAfterMs: changeAcceptedAtMs,
+  });
+  const refreshedInventory = refreshedOrbital.payload?.inventory || {};
+  const refreshedRevision = String(refreshedInventory.updated_at || "");
+  await waitFor(
+    `(() => {
+      const revision = document.querySelector("#perception-revision-value")?.title || "";
+      const revisionMs = Date.parse(revision);
+      return revision !== ${JSON.stringify(firstRevision)}
+        && Number.isFinite(revisionMs)
+        && revisionMs >= ${changeAcceptedAtMs};
+    })()`,
+    "post-change orbital revision rendered by the Control Center",
+    inventoryTimeoutMs,
+  );
+  const refreshedUi = await domSnapshot("orbital_inventory_revision_refreshed");
+  check("orbital_inventory_revision_refreshed", "PASS");
+  step("orbital_inventory_revision_refreshed", {
+    previous_revision: firstRevision,
+    refreshed_revision: refreshedRevision,
+    validation: refreshedOrbital.evidence,
+    ui: refreshedUi,
+  });
 
   const eventBaseline = await pageJson(`${gatewayUrl}/api/runtime/events-snapshot`);
   const baselineIds = (eventBaseline.body?.events || []).map((event) => Number(event.id) || 0);
   const baselineEventId = baselineIds.length ? Math.max(...baselineIds) : 0;
+  const ambiguityTurnBaseline = await evaluate(
+    `window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-turn")).length`,
+  );
   await submitText("robot, acercate a la pelota");
   await waitFor(
     `document.querySelector("#hri-alternatives-panel")?.hidden === false
@@ -1369,44 +1438,87 @@ async function main() {
     30000,
   );
   const ambiguousUi = await domSnapshot("ambiguity_rendered");
-  if (await evaluate(`document.querySelector("#execute-candidate-button")?.disabled !== true`)) {
-    throw new Error("Ambiguous object reference became executable in the UI");
+  const ambiguityFetches = await evaluate(`window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-turn"))`);
+  const ambiguousDialogue = ambiguityFetches.at(-1)?.body || {};
+  if (ambiguityFetches.length <= ambiguityTurnBaseline
+    || ambiguousDialogue.auto_execution?.dispatched === true
+    || ambiguousDialogue.execution_ready === true
+    || !Array.isArray(ambiguousDialogue.ambiguity_candidates)
+    || ambiguousDialogue.ambiguity_candidates.length < 2) {
+    throw new Error(`Ambiguous object reference crossed the execution boundary: ${JSON.stringify(ambiguousDialogue)}`);
   }
   check("ambiguity_rendered", "PASS");
-  step("ambiguity_rendered", ambiguousUi);
+  step("ambiguity_rendered", { ui: ambiguousUi, dialogue: ambiguousDialogue });
 
+  let odomBaseline = odomSamples();
+  const odomBaselineDeadline = Date.now() + 10000;
+  while (!odomBaseline.error && odomBaseline.samples.length < 1 && Date.now() < odomBaselineDeadline) {
+    await sleep(100);
+    odomBaseline = odomSamples();
+  }
+  if (odomBaseline.error || odomBaseline.samples.length < 1) {
+    throw new Error(`No /odom baseline is available before autoexecution: ${JSON.stringify(odomBaseline)}`);
+  }
+  const ordinalTurnBaseline = ambiguityFetches.length;
+  const browserExecuteBaseline = await evaluate(
+    `window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-execute")).length`,
+  );
   await submitText("la segunda");
-  await waitFor(`document.querySelector("#execute-candidate-button")?.disabled === false`, "ordinal selection candidate", 30000);
+  await waitFor(
+    `(() => {
+      const turns = window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-turn"));
+      const body = turns.at(-1)?.body || {};
+      const renderedResponse = document.querySelector("#robot-response")?.textContent?.trim() || "";
+      const renderedExecution = document.querySelector("#execution-status")?.textContent?.trim() || "";
+      return turns.length > ${ordinalTurnBaseline}
+        && body.auto_execution?.enabled === true
+        && body.auto_execution?.eligible === true
+        && body.auto_execution?.dispatched === true
+        && renderedResponse === String(body.spoken_response || "").trim()
+        && renderedExecution.startsWith("Accion ");
+    })()`,
+    "ordinal selection to autoexecute safely",
+    30000,
+  );
   const selectedUi = await domSnapshot("ordinal_selection_rendered");
   const dialogueFetches = await evaluate(`window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-turn"))`);
   const selectedDialogue = dialogueFetches.at(-1)?.body || {};
-  const expectedObjectId = String(selectedDialogue.object_id || selectedDialogue.command?.parameters?.object_id || "");
-  if (!expectedObjectId || selectedDialogue.execution_ready !== true || selectedDialogue.command?.parameters?.object_id !== expectedObjectId) {
-    throw new Error("Ordinal UI selection did not preserve one exact object_id");
+  const automatic = selectedDialogue.auto_execution || {};
+  const automaticHandoff = automatic.execution || {};
+  const dispatch = automaticHandoff.execution || {};
+  const command = dispatch.command || {};
+  const expectedObjectId = String(selectedDialogue.object_id || command.parameters?.object_id || "");
+  const browserExecuteCount = await evaluate(
+    `window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-execute")).length`,
+  );
+  if (!expectedObjectId
+    || selectedDialogue.command?.parameters?.object_id !== expectedObjectId
+    || selectedDialogue.execution_ready !== false
+    || selectedDialogue.manual_confirmation_required !== false
+    || selectedDialogue.spoken_response !== selectedUi.robot_response) {
+    throw new Error(`Ordinal UI selection did not preserve one exact object_id and rendered response: ${JSON.stringify({ selectedDialogue, selectedUi })}`);
   }
   check("ordinal_selection_rendered", "PASS");
   step("ordinal_selection_rendered", { expected_object_id: expectedObjectId, ui: selectedUi, dialogue: selectedDialogue });
 
-  const executeFetchCount = await evaluate(
-    `window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-execute")).length`,
-  );
-  await click("#execute-candidate-button");
-  await waitFor(
-    `window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-execute") && item.status === 200).length > ${executeFetchCount}`,
-    "dialogue execute response",
-    30000,
-  );
-  const executeFetches = await evaluate(`window.__tfgSmokeFetches.filter((item) => item.url.includes("/api/dialogue-execute"))`);
-  const dispatch = executeFetches.at(-1)?.body || {};
-  const command = dispatch.execution?.command || {};
-  if (command.action !== "find_visual_target"
+  if (automatic.enabled !== true
+    || automatic.eligible !== true
+    || automatic.dispatched !== true
+    || automatic.policy !== "simulation_safe_actions_only"
+    || automatic.completion_requires_action_state !== true
+    || browserExecuteCount !== browserExecuteBaseline
+    || command.action !== "find_visual_target"
     || command.parameters?.object_id !== expectedObjectId
     || command.parameters?.target_name !== expectedObjectId
-    || dispatch.execution?.outcome?.executed !== true) {
-    throw new Error(`Safe simulated dispatch lost selected object truth: ${JSON.stringify(dispatch)}`);
+    || dispatch.outcome?.executed !== true) {
+    throw new Error(`Safe simulated autoexecution lost selected object truth or required manual confirmation: ${JSON.stringify({ automatic, browserExecuteBaseline, browserExecuteCount })}`);
   }
-  check("simulated_action_dispatched", "PASS");
-  step("simulated_action_dispatched", { expected_object_id: expectedObjectId, dispatch });
+  check("safe_action_autoexecuted", "PASS");
+  step("safe_action_autoexecuted", {
+    expected_object_id: expectedObjectId,
+    browser_dialogue_execute_requests: browserExecuteCount - browserExecuteBaseline,
+    automatic,
+  });
 
   await waitFor(
     `(() => {
@@ -1420,22 +1532,37 @@ async function main() {
   const terminalApi = await pageJson(`${gatewayUrl}/api/runtime/action-state`);
   const terminalUi = await domSnapshot("terminal_truth_rendered");
   const events = await pageJson(`${gatewayUrl}/api/runtime/events-snapshot?last_id=${baselineEventId}`);
-  const matchingEvents = (events.body?.events || []).filter((event) => event.state?.action === "find_visual_target");
+  const matchingEvents = (events.body?.events || []).filter((event) => (
+    event.state?.action === "find_visual_target"
+    && (!event.state?.action_id || event.state.action_id === terminalApi.body?.state?.action_id)
+  ));
   const phases = matchingEvents.map((event) => String(event.state?.phase || ""));
   const terminal = terminalApi.body?.state || {};
+  const navigatingIndex = phases.indexOf("navigating");
+  const completedIndex = phases.lastIndexOf("completed");
   if (terminal.action !== "find_visual_target"
     || terminal.phase !== "completed"
+    || terminal.target !== String(command.target || "")
     || terminal.action_id !== terminalUi.runtime_action_id
     || String(terminal.command_id || "-") !== terminalUi.runtime_command_id
-    || !phases.includes("navigating")) {
+    || navigatingIndex < 0
+    || completedIndex <= navigatingIndex) {
     throw new Error(`UI terminal truth does not match runtime events: ${JSON.stringify({ terminal, terminalUi, phases })}`);
   }
-  const selectedInventoryItem = (rescannedInventory.detections || [])
+  const selectedInventoryItem = (refreshedInventory.detections || [])
     .find((item) => String(item?.object_id || "") === expectedObjectId);
-  const navigationEvidence = measuredNavigation(selectedInventoryItem?.approach_goal);
+  if (!selectedInventoryItem
+    || selectedInventoryItem.source !== "simulated_orbital_camera_ground_truth"
+    || selectedInventoryItem.motion_target_ready !== true) {
+    throw new Error(`Selected object lacks authoritative orbital motion evidence: ${JSON.stringify(selectedInventoryItem)}`);
+  }
+  const navigationEvidence = measuredNavigation(
+    selectedInventoryItem.approach_goal,
+    odomBaseline.samples.length,
+  );
   if (!navigationEvidence.valid) {
     throw new Error(
-      "Measured /odom evidence must show non-zero simulated navigation and finish within 0.45 m of the selected inventory approach_goal.",
+      `Measured /odom evidence must show non-zero simulated navigation and finish within 0.45 m of the selected orbital approach_goal: ${navigationEvidence.reason}.`,
     );
   }
   check("measured_action_motion", "PASS");
@@ -1446,10 +1573,26 @@ async function main() {
       `Direct /tfg/hri/action_state capture lacks the terminal selected action: ${JSON.stringify(terminalRos.captured)}`,
     );
   }
+  if (terminalRos.state.target !== terminal.target
+    || terminalRos.state.action_id !== terminal.action_id
+    || terminalRos.state.command_id !== terminal.command_id) {
+    throw new Error(`Direct terminal ROS truth broke the selected action chain: ${JSON.stringify({ terminal, terminalRos: terminalRos.state })}`);
+  }
   check("terminal_ros_truth", "PASS");
   step("terminal_ros_truth", {
     terminal_ros_state: terminalRos.state,
     sample_count: terminalRos.captured.samples.length,
+  });
+  check("action_chain_preserved", "PASS");
+  step("action_chain_preserved", {
+    object_id: expectedObjectId,
+    command,
+    selected_inventory_item: selectedInventoryItem,
+    approach_goal: selectedInventoryItem.approach_goal,
+    runtime_event_phases: phases,
+    terminal_api: terminal,
+    terminal_ros: terminalRos.state,
+    odom: navigationEvidence,
   });
   check("terminal_truth_rendered", "PASS");
   step("terminal_truth_rendered", { terminal, phases, ui: terminalUi, navigation: navigationEvidence });

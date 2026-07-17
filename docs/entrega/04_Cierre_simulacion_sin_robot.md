@@ -27,7 +27,7 @@ el `HEAD` actual, sigue dentro de su ventana de frescura y contiene evidencia
 grafica valida tanto general como scan-first:
 
 - `tfg.control-center-graphical-evidence.v1`, y
-- `tfg.control-center-scan-first-graphical-evidence.v1`.
+- `tfg.control-center-orbital-graphical-evidence.v2`.
 
 Una evidencia de un commit anterior no demuestra el estado actual. El gate no
 debe interpretarse como autorizacion de hardware aunque llegue a PASS.

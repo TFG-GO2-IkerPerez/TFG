@@ -100,10 +100,10 @@ def test_release_plan_orders_contract_runtime_safety_and_cleanup() -> None:
         "graphical_control_center_cleanup"
     )
     assert steps.index("graphical_control_center_cleanup") < steps.index(
-        "smoke_tfg_control_center_scan_first_graphical"
+        "smoke_tfg_control_center_orbital_graphical"
     )
-    assert steps.index("smoke_tfg_control_center_scan_first_graphical") < steps.index(
-        "scan_first_graphical_control_center_cleanup"
+    assert steps.index("smoke_tfg_control_center_orbital_graphical") < steps.index(
+        "orbital_graphical_control_center_cleanup"
     )
     assert steps.index("final_repository_state") < steps.index("final_zero_residuals")
     assert steps[-1] == "final_zero_residuals"
@@ -113,7 +113,7 @@ def test_headless_plan_only_omits_graphical_smoke() -> None:
     steps = _plan("--headless-only")
 
     assert "smoke_tfg_control_center_graphical" not in steps
-    assert "smoke_tfg_control_center_scan_first_graphical" not in steps
+    assert "smoke_tfg_control_center_orbital_graphical" not in steps
     assert "smoke_nav2_sim_graphical" not in steps
     assert steps[-2] == "final_repository_state"
     assert steps[-1] == "final_zero_residuals"
@@ -273,20 +273,19 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
         in content
     )
     assert (
-        'TFG_SCAN_FIRST_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/scan_first_graphical_evidence.json"'
+        'TFG_ORBITAL_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/orbital_graphical_evidence.json"'
         in content
     )
     assert '"graphical_evidence_valid": graphical_evidence_valid' in content
     assert (
-        '"scan_first_graphical_evidence_valid": scan_first_graphical_evidence_valid'
+        '"orbital_graphical_evidence_valid": orbital_graphical_evidence_valid'
         in content
     )
-    assert "tfg.control-center-scan-first-graphical-evidence.v1" in content
+    assert "tfg.control-center-orbital-graphical-evidence.v2" in content
     assert '"semantic_preload"' in content
-    assert 'run_step "smoke_tfg_control_center_scan_first_graphical"' in content
+    assert 'run_step "smoke_tfg_control_center_orbital_graphical"' in content
     assert (
-        'run_zero_residual_check "scan_first_graphical_control_center_cleanup"'
-        in content
+        'run_zero_residual_check "orbital_graphical_control_center_cleanup"' in content
     )
     assert 'record_check "$name" "TIMEOUT"' in content
     assert 'record_check "$name" "TERMINATED"' in content
