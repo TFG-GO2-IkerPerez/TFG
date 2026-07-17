@@ -2307,7 +2307,15 @@ async function api(path, options = {}) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.detail || `HTTP ${response.status}`);
+    const detailRaw = payload.detail;
+    const message = typeof detailRaw === "object"
+      ? (detailRaw.reason || detailRaw.code || `HTTP ${response.status}`)
+      : detailRaw;
+    const error = new Error(message || payload.error || `HTTP ${response.status}`);
+    if (detailRaw && typeof detailRaw === "object") {
+      error.detail = detailRaw;
+    }
+    throw error;
   }
   return payload;
 }

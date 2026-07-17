@@ -74,6 +74,17 @@ def test_voice_console_uses_real_push_to_talk_and_persistent_microphone() -> Non
     assert 'gatewayJson("/api/audio-preview"' not in preview_body
 
 
+def test_same_origin_api_surfaces_structured_gateway_errors() -> None:
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    api_start = js.find("async function api(path, options = {})")
+    api_end = js.find("function parsePpmSnapshot", api_start)
+    assert api_start != -1 and api_end != -1
+    api_body = js[api_start:api_end]
+    assert 'typeof detailRaw === "object"' in api_body
+    assert "detailRaw.reason || detailRaw.code" in api_body
+
+
 def test_ptt_release_during_microphone_setup_stops_late_stream() -> None:
     js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
 
