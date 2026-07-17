@@ -23,7 +23,9 @@ INTERACTION_REACH_M: dict[str, float] = {
     # fail-closed boundary while the base is visibly next to the object.
     "push_object": 0.42,
     "grasp_object": 0.52,
-    "press_button": 0.50,
+    # The simulated D1 reaches farther for a fixed wall control. Keeping the
+    # base outside its stop envelope lets Nav2 turn away after the press.
+    "press_button": 0.68,
 }
 
 

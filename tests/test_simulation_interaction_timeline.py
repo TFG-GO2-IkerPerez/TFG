@@ -180,3 +180,20 @@ def test_push_contact_envelope_finishes_before_collision_monitor_stop() -> None:
     clearance_m = completion_distance_m - stop_front_m - ball_diameter_m / 2.0
 
     assert 0.03 <= clearance_m <= 0.08
+
+
+def test_press_arm_envelope_leaves_room_for_the_next_navigation_goal() -> None:
+    config = yaml.safe_load(
+        (ROOT / "config/nav2/collision_monitor_tfg.yaml").read_text(encoding="utf-8")
+    )
+    points = config["collision_monitor"]["ros__parameters"]["PolygonStop"]["points"]
+    stop_front_m = max(float(value) for value in points[0::2])
+    button_width_m = max(
+        float(value) for value in INTERACTABLE_OBJECTS["button_red"]["collision"][:2]
+    )
+    completion_distance_m = (
+        interaction_reach_m("press_button") + INTERACTION_REACH_TOLERANCE_M
+    )
+    clearance_m = completion_distance_m - stop_front_m - button_width_m / 2.0
+
+    assert 0.18 <= clearance_m <= 0.28
