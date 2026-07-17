@@ -5,6 +5,7 @@ FROM ${BASE_IMAGE}
 ARG SOURCE_REPO_URL=https://github.com/TFG-GO2-IkerPerez/TFG
 ARG VCS_REF=local
 ARG VERSION_TAG=local
+ARG TFG_DEPENDENCY_FINGERPRINT=unknown
 ARG HOST_UID=1000
 ARG HOST_GID=1000
 
@@ -51,6 +52,7 @@ ENV PYTHONPATH=/workspace/ros2_ws/src/core/intent_parser:/workspace/ros2_ws/src/
 LABEL org.opencontainers.image.title="robot-app-dev" \
       org.opencontainers.image.source="${SOURCE_REPO_URL}" \
       org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.version="${VERSION_TAG}"
+      org.opencontainers.image.version="${VERSION_TAG}" \
+      io.tfg.dependencies-fingerprint="${TFG_DEPENDENCY_FINGERPRINT}"
 
 CMD ["bash"]

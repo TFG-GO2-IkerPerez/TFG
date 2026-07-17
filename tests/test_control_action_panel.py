@@ -55,7 +55,7 @@ def test_control_center_exposes_perception_inventory_panel() -> None:
     for marker in (
         'id="perception-summary"',
         'id="perception-list"',
-        "Reconocimiento 360",
+        "Ver percepcion e inventario del entorno",
     ):
         assert marker in html, marker
     assert 'gatewayJson("/api/environment")' in js
@@ -332,10 +332,9 @@ def test_hri_queue_explains_busy_reoffers_without_auto_execution() -> None:
     assert 'queued_after_busy: "Reoferta"' in control_js
     assert "Cola HRI no disponible" in control_js
     assert (
-        "pulsa Revisar para previsualizar y confirmar; nunca se ejecuta sola"
-        in control_js
+        "pulsa Revisar para volver a enviarla cuando el robot este libre" in control_js
     )
-    assert "Reoferta lista: carga la frase en la consola" in control_js
+    assert "Orden pendiente: carga la frase de nuevo en la consola" in control_js
     assert "Retenida porque ROS estaba ocupado" in control_js
     assert "Revisar reoferta sin ejecutar" in control_js
     assert "Descartar esta reoferta sin ejecutar" in control_js
@@ -366,14 +365,14 @@ def test_text_command_hint_guides_busy_and_priority_input() -> None:
         in control_js
     )
     assert (
-        "Orden normal: puedes previsualizarla, pero ejecutar exige esperar"
+        "Orden lista: la simulacion la ejecutara automaticamente y mostrara su progreso real."
         in control_js
     )
     assert (
         "Pregunta de ayuda/contexto: se consulta el dialogo y no se envia una accion ROS."
         in control_js
     )
-    assert "Gateway HRI parado" in control_js
+    assert "La comunicacion de voz aun no esta lista" in control_js
     assert "renderTextCommandHint();" in control_js
     assert 'textCommand?.addEventListener("input"' in control_js
     assert "setTextCommandValue(command)" in control_js

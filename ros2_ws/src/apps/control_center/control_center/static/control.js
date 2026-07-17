@@ -1,4 +1,5 @@
 const stateUrl = "/api/control/state";
+const simulationSnapshotUrl = "/api/control/simulation-snapshot";
 const eventList = document.getElementById("event-list");
 const lastUpdate = document.getElementById("last-update");
 const connectionBanner = document.getElementById("connection-banner");
@@ -90,6 +91,8 @@ const recordLabel = document.getElementById("record-label");
 const transcriptValue = document.getElementById("transcript-value");
 const intentValue = document.getElementById("intent-value");
 const safetyValue = document.getElementById("safety-value");
+const humanStateValue = document.getElementById("human-state-value");
+const hriBlockReason = document.getElementById("hri-block-reason");
 const hriBlockReasonValue = document.getElementById("hri-block-reason-value");
 const candidateValue = document.getElementById("candidate-value");
 const semanticCanonicalValue = document.getElementById("semantic-canonical-value");
@@ -137,6 +140,10 @@ const runtimeNextOptionsValue = document.getElementById("runtime-next-options-va
 const perceptionSummary = document.getElementById("perception-summary");
 const perceptionList = document.getElementById("perception-list");
 const perceptionRescanButton = document.getElementById("perception-rescan-button");
+const simulationSnapshotEvidence = document.getElementById("simulation-snapshot-evidence");
+const simulationSnapshotImage = document.getElementById("simulation-snapshot-image");
+const simulationSnapshotStatus = document.getElementById("simulation-snapshot-status");
+const simulationSnapshotLink = document.getElementById("simulation-snapshot-link");
 const perceptionScanStatus = document.getElementById("perception-scan-status");
 const perceptionScanProgress = document.getElementById("perception-scan-progress");
 const perceptionScanProgressLabel = document.getElementById("perception-scan-progress-label");
@@ -200,6 +207,9 @@ let lastSupervisorEvent = null;
 let currentOperationalGuide = null;
 let lastRuntimeSpeechKey = "";
 let lastReadyAnnouncementKey = "";
+let simulationSnapshotObjectUrl = "";
+let simulationSnapshotRequestGeneration = 0;
+let lastSnapshotActionKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
 const microphoneStorageKey = "tfg.control-center.microphone-device-id";
 const realApprovalProfileByMode = {
@@ -209,6 +219,7 @@ const realApprovalProfileByMode = {
 };
 const busyRuntimePhases = new Set(["accepted", "dispatching", "navigating", "dwell", "preempting"]);
 const terminalRuntimePhases = new Set(["completed", "failed", "blocked", "canceled", "emergency_stopped", "awaiting_choice"]);
+const advancedRecoveryActions = new Set(["explore_environment"]);
 const priorityActions = new Set([
   "report_status",
   "status",
@@ -377,21 +388,53 @@ function renderArtifactSummary(artifacts) {
   return renderHriUtteranceArtifactSummary(artifacts);
 }
 
+function commandResultSummary(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  const dialogue = value?.dialogue || value?.dialogue_state || {};
+  const outcome = value?.outcome || value?.execution?.outcome || {};
+  return String(
+    dialogue.spoken_response
+      || value?.runtime_feedback?.initial_spoken_response
+      || outcome.message
+      || value?.message
+      || "Resultado actualizado. Consulta el detalle tecnico si lo necesitas.",
+  );
+}
+
 function renderCommandResult(value) {
-  commandResult.textContent = typeof value === "string" ? value : formatJson(value);
+  commandResult.replaceChildren();
+  const summary = document.createElement("p");
+  summary.className = "command-result-summary";
+  summary.textContent = commandResultSummary(value);
+  commandResult.appendChild(summary);
+  if (typeof value === "string") {
+    return;
+  }
+
+  const details = document.createElement("details");
+  details.className = "json-details command-result-json-details";
+  const detailsSummary = document.createElement("summary");
+  detailsSummary.textContent = "Ver datos tecnicos de la respuesta";
+  const output = document.createElement("pre");
+  output.className = "output-box";
+  output.textContent = formatJson(value);
+  details.append(detailsSummary, output);
   const artifacts = value && value.artifacts;
-  const summary = renderArtifactSummary(artifacts);
-  if (summary) {
-    commandResult.appendChild(summary);
+  const artifactSummary = renderArtifactSummary(artifacts);
+  if (artifactSummary) {
+    details.appendChild(artifactSummary);
   }
   const files = artifacts && artifacts.files;
   if (!files || typeof files !== "object") {
+    commandResult.appendChild(details);
     return;
   }
   const title = document.createElement("div");
   title.className = "artifact-title";
-  title.textContent = "\nArtefactos generados:";
-  commandResult.appendChild(title);
+  title.textContent = "Artefactos generados:";
+  details.appendChild(title);
   Object.entries(files).forEach(([key, meta]) => {
     const relativePath = meta && meta.relative_path;
     if (!relativePath) {
@@ -403,12 +446,56 @@ function renderCommandResult(value) {
     link.target = "_blank";
     link.rel = "noreferrer";
     link.textContent = `${key}: ${relativePath}`;
-    commandResult.appendChild(link);
+    details.appendChild(link);
   });
+  commandResult.appendChild(details);
 }
 
 function formatToken(value) {
-  return value ? String(value).replace(/_/g, " ") : "-";
+  if (!value) {
+    return "-";
+  }
+  const raw = String(value).trim();
+  const normalized = raw.toLowerCase();
+  const labels = {
+    push_object: "Empujar objeto",
+    approach_object: "Acercarse al objeto",
+    inspect_object: "Inspeccionar objeto",
+    take_snapshot: "Hacer una foto",
+    report_status: "Comprobar estado",
+    go_to_pose: "Ir al destino",
+    return_home: "Volver al inicio",
+    guided_demo_route: "Recorrido guiado",
+    continue_guided_route: "Continuar recorrido",
+  };
+  if (labels[normalized]) {
+    return labels[normalized];
+  }
+  const words = normalized.replace(/^discovery_/, "").replace(/[_-]+\d+$/, "").split(/[_-]+/);
+  const objectClasses = {
+    ball: "pelota",
+    bottle: "botella",
+    box: "caja",
+    cube: "cubo",
+    button: "boton",
+    cone: "cono",
+    marker: "marcador",
+  };
+  const colors = {
+    orange: "naranja",
+    blue: "azul",
+    green: "verde",
+    red: "rojo",
+    yellow: "amarillo",
+    white: "blanco",
+    black: "negro",
+  };
+  const objectClass = words.find((word) => objectClasses[word]);
+  if (objectClass) {
+    const color = words.find((word) => colors[word]);
+    return `${objectClasses[objectClass]}${color ? ` ${colors[color]}` : ""}`;
+  }
+  return raw.replace(/_/g, " ");
 }
 
 function runtimeElapsedLabel(state) {
@@ -437,7 +524,7 @@ function simulationReadyMessage(scenario) {
     lab_semantic: "Sistema preparado en laboratorio semantico. Tengo el mapa abierto para voz, Nav2 y objetos: puedo iniciar la ruta guiada de objetos, hacer la demo guiada de capacidades, ir a una zona o interactuar con botella, pelota, caja y boton. ¿Que te apetece hacer?",
     lab_basic: "Sistema preparado en laboratorio basico. Puedo hacer una prueba corta de voz, moverme a inspeccion, volver a zona segura o informar de mi estado. ¿Empezamos con una orden sencilla?",
     lab_interaction: "Sistema preparado en laboratorio de interaccion. Puedo fotografiar, acercarme a objetos y explicar que acciones son seguras para cada uno. ¿Quieres probar pelota, botella, caja o boton?",
-    lab_discovery: "Sistema preparado en laboratorio abierto de descubrimiento. No uso paredes fisicas: primero puedo girar para reconocer objetos, luego te propondre acercarme, fotografiar, empujar la pelota, sujetar la botella o pulsar el boton segun lo descubierto. ¿Quieres iniciar el reconocimiento del entorno?",
+    lab_discovery: "Sistema preparado en laboratorio abierto de descubrimiento. La camara externa mantiene el inventario de objetos; despues te propondre acercarme, fotografiar, empujar la pelota, sujetar la botella o pulsar el boton segun lo descubierto. ¿Quieres revisar el inventario?",
     lab_obstacles: "Sistema preparado en laboratorio de obstaculos. Este mapa es para ver Nav2, recuperacion y parada ante pasillos estrechos. ¿Quieres lanzar una prueba de navegacion o revisar seguridad?",
     lab_stress: "Sistema preparado en laboratorio de stress. Este modo sirve para validar fallos limpios, geofence y recuperacion. ¿Quieres ejecutar un smoke o una orden controlada?",
   };
@@ -493,6 +580,15 @@ function isPriorityAction(action = "") {
   return priorityActions.has(String(action || "").toLowerCase());
 }
 
+function isAdvancedRecoveryAction(value = "", command = "") {
+  const action = String(value || "").trim().toLowerCase();
+  if (advancedRecoveryActions.has(action)) {
+    return true;
+  }
+  const normalized = normalizeCommandText(command || value);
+  return /\b(?:360|barrido|gira|giro|rotacion|explora el laboratorio)\b/.test(normalized);
+}
+
 function renderTextCommandHint(text = textCommand?.value || "") {
   if (!textCommandHint) {
     return;
@@ -501,17 +597,20 @@ function renderTextCommandHint(text = textCommand?.value || "") {
   const actionState = runtimeStateFromControlState(currentState);
   const gatewayReady = centerOnline && Boolean(currentState?.gateway?.available);
   let tone = "idle";
-  let message = "Escribe una frase natural; el sistema la previsualiza antes de tocar ROS.";
+  const simulationMode = actionGraphMode === "SIMULATION";
+  let message = simulationMode
+    ? "Escribe una frase natural; las acciones seguras se inician automaticamente en simulacion."
+    : "Escribe una frase natural; una accion real siempre se revisa antes de autorizarla.";
   if (!centerOnline) {
     tone = "warn";
     message = "Centro desconectado: reabre el icono V2 00 o pulsa Reintentar antes de enviar voz/texto.";
   } else if (!gatewayReady) {
     tone = "warn";
-    message = "Gateway HRI parado: lanza simulacion o modo Go2 seguro para activar voz/texto.";
+    message = "La comunicacion de voz aun no esta lista: lanza el simulador o conecta el modo seguro.";
   } else if (!clean) {
     if (isRuntimeBusy(actionState)) {
       tone = "warn";
-      message = "ROS esta ocupado: puedes consultar estado, pedir stop/interrupcion o esperar la finalizacion real.";
+      message = "Estoy ocupado: puedes preguntar por el estado, pedirme que pare o esperar a que termine.";
     }
   } else if (isDialogueOnlyText(clean)) {
     tone = "info";
@@ -524,10 +623,12 @@ function renderTextCommandHint(text = textCommand?.value || "") {
     message = "Parada extrema activa: esta orden normal solo se revisa; prepara de nuevo antes de ejecutar.";
   } else if (isRuntimeBusy(actionState)) {
     tone = "warn";
-    message = "Orden normal: puedes previsualizarla, pero ejecutar exige esperar a que ROS quede libre.";
+    message = "Estoy terminando otra accion. Puedes pedir estado, parar o esperar antes de enviar la siguiente.";
   } else {
     tone = "ready";
-    message = "Orden normal: previsualiza, revisa lo entendido y confirma antes de ejecutar.";
+    message = simulationMode
+      ? "Orden lista: la simulacion la ejecutara automaticamente y mostrara su progreso real."
+      : "Orden real: revisa lo entendido antes de iniciar su confirmacion de hardware.";
   }
   textCommandHint.textContent = message;
   textCommandHint.dataset.tone = tone;
@@ -552,7 +653,7 @@ function isLongRunningAction(action = "") {
 function updateRecordLabel() {
   const recording = mediaRecorder?.state === "recording" || pttRequested;
   const text = recording
-    ? "Suelta para previsualizar"
+    ? "Suelta para enviar"
     : robotSpeaking
       ? "Mantener para cortar voz y hablar"
       : "Mantener para hablar";
@@ -726,6 +827,7 @@ function renderUiLocks(state) {
   const candidatePriority = isPriorityCommandText(candidateCommandText) || isPriorityAction(candidateActionName);
   const candidateBlockedByRuntime = (runtimeBusy || runtimeEmergency) && !candidatePriority;
   const hardwareConfirmationPending = Boolean(pendingHardwareConfirmation);
+  const simulationDialogueAutoExecute = actionGraphMode === "SIMULATION";
   const canRosbag = online && !clientBusy && locks.can_start_rosbag === true;
   const selectedRealModeNeedsMotion = realModeSelect?.value !== "HARDWARE_SAFE_LAB";
   const selectedApprovalProfile = realApprovalProfileByMode[realModeSelect?.value];
@@ -765,6 +867,13 @@ function renderUiLocks(state) {
     hardwareConfirmationPending || !canUseHri || !candidateCommandText || candidateBlockedByRuntime,
     hardwareConfirmationPending ? "Completa o cancela la confirmacion de hardware pendiente." : reason,
   );
+  executeCandidateButton.hidden = simulationDialogueAutoExecute;
+  if (actionGraphEls.execute) {
+    actionGraphEls.execute.hidden = simulationDialogueAutoExecute;
+  }
+  if (simulationDialogueAutoExecute) {
+    hideActionGraphConfirm();
+  }
   lockButton(abortSafeButton, !online || clientBusy || !state?.gateway?.available, reason);
   lockButton(recordButton, !canUseHri, reason);
   quickCommandButtons.forEach((button) => {
@@ -772,7 +881,9 @@ function renderUiLocks(state) {
     lockButton(button, !canUseHri || ((runtimeBusy || runtimeEmergency) && !priority), reason);
   });
 
-  runtimeLockMessage.textContent = online ? (runtimeReason || transitionReason) : offlineReason;
+  runtimeLockMessage.textContent = online
+    ? (runtimeReason || (transitionReason === "Operacion en curso." ? "Todo listo para continuar." : transitionReason))
+    : offlineReason;
   renderTextCommandHint();
   const stepSummary = recentSupervisorEventLabel();
   if (!online) {
@@ -782,13 +893,13 @@ function renderUiLocks(state) {
       ? `Paso: ${stepSummary}`
       : "Espera: cambio en curso";
   } else if (runtimeBusy) {
-    nextActionSummary.textContent = "En ejecucion: estado, stop o interrupcion";
+    nextActionSummary.textContent = "En marcha: estado, parar o esperar";
   } else if (runtimeEmergency) {
-    nextActionSummary.textContent = "Parada extrema: revisar y preparar";
+    nextActionSummary.textContent = "Parada activa: revisa antes de continuar";
   } else if (state.mode === "IDLE") {
     nextActionSummary.textContent = "Listo para lanzar";
   } else {
-    nextActionSummary.textContent = "Runtime estable";
+    nextActionSummary.textContent = "Robot listo";
   }
 
   nativeToolButtons.forEach((button) => {
@@ -806,13 +917,14 @@ function formatNextActions(actions) {
     return "-";
   }
   const spoken = actions
+    .filter((item) => !isAdvancedRecoveryAction(item))
     .map((item) => formatNextActionForSpeech(item))
     .filter(Boolean);
   return spoken.length ? spoken.join(", ") : "-";
 }
 
 function buildRuntimeSpokenResponse(state) {
-  const message = String(state?.message || "").trim();
+  const message = String(state?.public_message || "").trim();
   const fallback = state?.phase === "completed"
     ? "Accion completada."
     : state?.phase === "blocked"
@@ -823,7 +935,7 @@ function buildRuntimeSpokenResponse(state) {
           ? "Parada extrema aplicada."
           : "Estado actualizado.";
   const next = formatNextActions(state?.suggested_next_actions);
-  return next && next !== "-" ? `${message || fallback} Opciones: ${next}.` : (message || fallback);
+  return next && next !== "-" ? `${message || fallback} Puedes ${next}.` : (message || fallback);
 }
 
 const queueList = document.getElementById("queue-list");
@@ -870,7 +982,6 @@ const HRI_SUGGESTION_ACTIONS = {
     label: "Patrulla",
     phrase: "robot, patrulla las zonas peligrosas",
   },
-  explore_environment: { label: "Explorar", phrase: "robot, explora el laboratorio" },
   guided_demo_route: {
     label: "Ruta guiada",
     phrase: "inicia la ruta guiada de objetos",
@@ -931,6 +1042,9 @@ function resolveRuntimeSuggestion(raw) {
   if (!id) {
     return null;
   }
+  if (isAdvancedRecoveryAction(id)) {
+    return null;
+  }
   const mapped = HRI_SUGGESTION_ACTIONS[id];
   if (mapped) {
     return { id, ...mapped, clickable: true };
@@ -987,6 +1101,8 @@ function perceptionColorLabel(color, masculine = false) {
 }
 
 function buildPerceptionObjectModels(detections) {
+  const simulationMode = currentState?.mode === "SIMULATION"
+    || actionGraphMode === "SIMULATION";
   const validItems = (Array.isArray(detections) ? detections : [])
     .filter((item) => item && typeof item === "object")
     .map((item, index) => ({ item, index }));
@@ -1025,7 +1141,8 @@ function buildPerceptionObjectModels(detections) {
       ? Boolean(item.motion_target_ready)
       : Boolean(item.validated);
     const stale = Boolean(item.stale) || item.observed_in_current_frame === false;
-    const requiresReplacement = Boolean(item.requires_real_perception_replacement);
+    const requiresReplacement = !simulationMode
+      && Boolean(item.requires_real_perception_replacement);
     const validationReason = spatial.reason
       || (!motionReady
         ? "Necesita validacion espacial antes de navegar."
@@ -1045,14 +1162,15 @@ function buildPerceptionObjectModels(detections) {
       validationReason: !motionReady
         ? validationReason
         : stale
-          ? "Observacion obsoleta: repite el barrido antes de mover."
+          ? "Observacion obsoleta: actualiza el inventario antes de mover."
           : requiresReplacement
             ? "La evidencia simulada debe reemplazarse por percepcion real."
         : item.ambiguous
-          ? "Objeto ambiguo: pide aclaracion o repite el barrido."
+          ? "Objeto ambiguo: pide aclaracion o actualiza el inventario."
           : "",
       stale,
       requiresReplacement,
+      requiresReplacementInHardware: Boolean(item.requires_real_perception_replacement),
     };
   });
 }
@@ -1089,7 +1207,7 @@ function renderNextChips(actions, guidedOptions = []) {
       .filter((option) => option && option.action)
       .map((option) => [String(option.action), option]),
   );
-  (actions || []).slice(0, 4).forEach((name) => {
+  (actions || []).filter((name) => !isAdvancedRecoveryAction(name)).slice(0, 4).forEach((name) => {
     const guided = guidedByAction.get(String(name));
     const suggestion = guided
       ? {
@@ -1109,7 +1227,9 @@ function renderNextChips(actions, guidedOptions = []) {
     if (suggestion.clickable) {
       chip.addEventListener("click", () => {
         setTextCommandValue(suggestion.phrase);
-        recordingStatus.textContent = `Sugerencia cargada: "${suggestion.phrase}". Previsualiza y confirma.`;
+        recordingStatus.textContent = actionGraphMode === "SIMULATION"
+          ? `Sugerencia lista: "${suggestion.phrase}". Pulsa Enviar o dilo en voz alta.`
+          : `Sugerencia cargada: "${suggestion.phrase}". Previsualiza y confirma.`;
       });
     } else {
       chip.disabled = true;
@@ -1176,6 +1296,9 @@ function guideActionModeLabel(prompt) {
   ) {
     return "Enviar ahora";
   }
+  if (actionGraphMode === "SIMULATION") {
+    return "Enviar";
+  }
   return "Previsualizar";
 }
 
@@ -1207,7 +1330,7 @@ function guidePrimaryDetail(primary) {
 
 async function runGuidePrompt(prompt) {
   const command = String(prompt?.command || "").trim();
-  if (!command) {
+  if (!command || isAdvancedRecoveryAction(prompt?.action || prompt?.intent, command)) {
     return;
   }
   setTextCommandValue(command);
@@ -1228,7 +1351,7 @@ async function runGuidePrompt(prompt) {
 
 async function runGuidePrimary() {
   const action = currentOperationalGuide?.primary_action;
-  if (!action || missionPrimaryButton?.disabled) {
+  if (!action || isAdvancedRecoveryAction(action.action || action.intent, action.command) || missionPrimaryButton?.disabled) {
     return;
   }
   if (action.type === "start_simulation") {
@@ -1265,12 +1388,29 @@ function checklistTone(status) {
   return "warn";
 }
 
+function publicChecklistItem(item) {
+  const label = String(item?.label || "").trim();
+  if (["Release offline", "Go2 estatico"].includes(label)) {
+    return null;
+  }
+  const publicLabel = label === "Accion ROS" ? "Accion" : label;
+  const detail = String(item?.detail || item?.status || "-").trim();
+  const publicDetail = detail === "idle"
+    ? "listo"
+    : detail === "ready"
+      ? "preparado"
+      : detail;
+  return { ...item, label: publicLabel || "Estado", detail: publicDetail };
+}
+
 function renderBlockedVoicePrompts(blockedPrompts) {
   if (!missionBlockedPrompts) {
     return;
   }
   missionBlockedPrompts.replaceChildren();
-  const items = Array.isArray(blockedPrompts) ? blockedPrompts.slice(0, 6) : [];
+  const items = (Array.isArray(blockedPrompts) ? blockedPrompts : [])
+    .filter((prompt) => !isAdvancedRecoveryAction(prompt?.action || prompt?.intent, prompt?.command))
+    .slice(0, 6);
   missionBlockedPrompts.hidden = items.length === 0;
   if (items.length === 0) {
     return;
@@ -1313,7 +1453,13 @@ function renderVoiceHelpSections(sections) {
   }
   missionVoiceHelp.replaceChildren();
   const visibleSections = Array.isArray(sections)
-    ? sections.filter((section) => Array.isArray(section.items) && section.items.length > 0)
+    ? sections
+      .map((section) => ({
+        ...section,
+        items: (Array.isArray(section.items) ? section.items : [])
+          .filter((item) => !isAdvancedRecoveryAction(item?.action || item?.intent, item?.command || item?.phrase)),
+      }))
+      .filter((section) => section.items.length > 0)
     : [];
   missionVoiceHelp.hidden = visibleSections.length === 0;
   if (visibleSections.length === 0) {
@@ -1377,9 +1523,13 @@ function renderOperationalGuide(payload) {
     return;
   }
   missionGuideStage.textContent = payload.title || formatToken(payload.stage);
-  missionGuideMessage.textContent = payload.message || "Runtime estable.";
+  missionGuideMessage.textContent = payload.message || "Robot listo.";
   missionChecklist.replaceChildren();
-  (payload.checklist || []).slice(0, 5).forEach((item) => {
+  (payload.checklist || [])
+    .map(publicChecklistItem)
+    .filter(Boolean)
+    .slice(0, 4)
+    .forEach((item) => {
     const pill = document.createElement("span");
     pill.className = "mission-check";
     pill.dataset.tone = checklistTone(item.status);
@@ -1391,7 +1541,10 @@ function renderOperationalGuide(payload) {
     missionChecklist.appendChild(pill);
   });
   missionPrompts.replaceChildren();
-  (payload.voice_prompts || []).slice(0, 6).forEach((prompt) => {
+  (payload.voice_prompts || [])
+    .filter((prompt) => !isAdvancedRecoveryAction(prompt?.action || prompt?.intent, prompt?.command))
+    .slice(0, 6)
+    .forEach((prompt) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "mission-prompt";
@@ -1419,7 +1572,11 @@ function renderOperationalGuide(payload) {
   });
   renderVoiceHelpSections(payload.voice_help_sections || []);
   renderBlockedVoicePrompts(payload.blocked_voice_prompts || []);
-  const primary = payload.primary_action;
+  const primary = isAdvancedRecoveryAction(
+    payload.primary_action?.action || payload.primary_action?.intent,
+    payload.primary_action?.command,
+  ) ? null : payload.primary_action;
+  missionPrimaryButton.hidden = Boolean(payload.primary_action && !primary);
   if (primary) {
     missionPrimaryButton.textContent = primary.label || "Preparar";
     missionPrimaryButton.disabled = clientBusy || Boolean(currentState?.ui_locks?.transitioning);
@@ -1697,7 +1854,7 @@ function renderQueueStatus(payload, entries) {
     return;
   }
   if (reoffered > 0) {
-    queueStatus.textContent = `${reoffered} reoferta${reoffered === 1 ? "" : "s"} lista${reoffered === 1 ? "" : "s"}: pulsa Revisar para previsualizar y confirmar; nunca se ejecuta sola.`;
+    queueStatus.textContent = `${reoffered} orden${reoffered === 1 ? "" : "es"} pendiente${reoffered === 1 ? "" : "s"}: pulsa Revisar para volver a enviarla cuando el robot este libre.`;
     queueStatus.dataset.tone = "ready";
     return;
   }
@@ -1718,7 +1875,7 @@ function renderQueueStatus(payload, entries) {
 function queueEntryHint(entry) {
   const state = queueEntryState(entry);
   if (state === "queued_after_busy") {
-    return "Reoferta lista: carga la frase en la consola y exige nueva previsualizacion/confirmacion.";
+    return "Orden pendiente: carga la frase de nuevo en la consola cuando el robot este libre.";
   }
   if (state === "rejected_runtime_busy") {
     return "Retenida porque ROS estaba ocupado; espera a completed/failed/blocked o usa estado, para o emergencia.";
@@ -1936,20 +2093,21 @@ function maybeHandleShortReply(text) {
     if (candidateCommandText && !executeCandidateButton.disabled) {
       recordingStatus.textContent = "Confirmacion por voz aceptada. Ejecutando.";
       executeCandidate();
-    } else {
-      recordingStatus.textContent = "No hay ninguna orden previsualizada que confirmar.";
+      return true;
     }
-    return true;
+    // El servidor conserva el contexto conversacional y puede resolver un
+    // "si" tras una aclaracion aunque el navegador no tenga candidato local.
+    return false;
   }
   if (/^(no|cancela|cancelar|dejalo|olvidalo|nada)$/.test(normalized)) {
     resetCandidate();
     recordingStatus.textContent = "Orden descartada. Pideme otra cosa cuando quieras.";
-    return true;
+    return Boolean(candidateCommandText);
   }
   if (/(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(normalized)) {
     if (lastExecutedHriText) {
       setTextCommandValue(lastExecutedHriText);
-      recordingStatus.textContent = `Repitiendo la ultima orden: "${lastExecutedHriText}". Revisa y previsualiza.`;
+      recordingStatus.textContent = `Repitiendo la ultima orden: "${lastExecutedHriText}". Revisa y enviala.`;
     } else {
       recordingStatus.textContent = "No hay una orden anterior que repetir todavia.";
     }
@@ -1971,7 +2129,22 @@ function renderRuntimeAction(state, options = {}) {
   runtimePhaseValue.textContent = available ? formatToken(phase) : "no confirmado";
   runtimeActionValue.dataset.tone = available ? "ok" : "warn";
   runtimePhaseValue.dataset.tone = available ? "ok" : "warn";
-  runtimeGoalValue.textContent = normalized.goal_label || normalized.target || "-";
+  runtimeGoalValue.textContent = formatToken(normalized.goal_label || normalized.target);
+  if (humanStateValue && hriBlockReason?.hidden) {
+    const humanState = !available
+      ? "Esperando conexion con el robot"
+      : isRuntimeEmergency(normalized)
+        ? "Atencion: parada aplicada"
+        : isRuntimeBusy(normalized)
+          ? "El robot esta ocupado; puedes pedir estado o parar"
+          : phase === "awaiting_choice"
+            ? "Espero tu siguiente indicacion"
+            : "Listo para escuchar";
+    humanStateValue.textContent = humanState;
+    humanStateValue.dataset.tone = !available || phase === "emergency_stopped"
+      ? "warn"
+      : "ok";
+  }
   runtimeActionIdValue.textContent = normalized.action_id || "-";
   runtimeCommandIdValue.textContent = normalized.command_id || normalized.extra?.command_id || "-";
   renderNextChips(
@@ -1980,6 +2153,33 @@ function renderRuntimeAction(state, options = {}) {
   );
   if (normalized.message && !clientBusy) {
     runtimeLockMessage.textContent = normalized.message;
+  }
+  if (available && terminalRuntimePhases.has(phase)) {
+    const terminalStatus = {
+      completed: "Accion completada. Puedes pedirme la siguiente tarea.",
+      failed: "La accion no ha terminado bien. Puedes probar otra opcion.",
+      blocked: "No he podido iniciar esa accion. Puedes elegir otra opcion.",
+      canceled: "Accion cancelada. Estoy listo para otra tarea.",
+      emergency_stopped: "Parada extrema aplicada.",
+      awaiting_choice: "He llegado al punto indicado. Dime que quieres hacer.",
+    };
+    executionStatus.textContent = terminalStatus[phase] || "Estado actualizado.";
+  }
+  if (
+    available
+    && phase === "completed"
+    && String(normalized.action || "") === "take_snapshot"
+  ) {
+    const snapshotActionKey = String(
+      normalized.action_id
+      || normalized.command_id
+      || normalized.updated_at
+      || "latest",
+    );
+    if (snapshotActionKey !== lastSnapshotActionKey) {
+      lastSnapshotActionKey = snapshotActionKey;
+      refreshSimulationSnapshot();
+    }
   }
   if (terminalRuntimePhases.has(phase) && options.fromEvent) {
     const speechKey = `${normalized.action_id || "none"}:${phase}:${normalized.updated_at || ""}`;
@@ -2078,6 +2278,183 @@ async function api(path, options = {}) {
     throw new Error(payload.detail || `HTTP ${response.status}`);
   }
   return payload;
+}
+
+function parsePpmSnapshot(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let offset = 0;
+  const isWhitespace = (value) => (
+    value === 9 || value === 10 || value === 13 || value === 32
+  );
+  const skipHeaderSeparators = () => {
+    while (offset < bytes.length) {
+      if (isWhitespace(bytes[offset])) {
+        offset += 1;
+        continue;
+      }
+      if (bytes[offset] === 35) {
+        while (offset < bytes.length && bytes[offset] !== 10) {
+          offset += 1;
+        }
+        continue;
+      }
+      break;
+    }
+  };
+  const nextToken = () => {
+    skipHeaderSeparators();
+    const start = offset;
+    while (
+      offset < bytes.length
+      && !isWhitespace(bytes[offset])
+      && bytes[offset] !== 35
+    ) {
+      offset += 1;
+    }
+    if (start === offset) {
+      throw new Error("Cabecera PPM incompleta.");
+    }
+    let token = "";
+    for (let index = start; index < offset; index += 1) {
+      token += String.fromCharCode(bytes[index]);
+    }
+    return token;
+  };
+
+  if (nextToken() !== "P6") {
+    throw new Error("Formato de fotografia no compatible.");
+  }
+  const widthToken = nextToken();
+  const heightToken = nextToken();
+  const maxValueToken = nextToken();
+  if (!/^[1-9]\d*$/.test(widthToken) || !/^[1-9]\d*$/.test(heightToken)) {
+    throw new Error("Dimensiones PPM invalidas.");
+  }
+  const width = Number(widthToken);
+  const height = Number(heightToken);
+  if (maxValueToken !== "255" || width > 4096 || height > 4096) {
+    throw new Error("Fotografia PPM fuera de limites.");
+  }
+  if (offset >= bytes.length || !isWhitespace(bytes[offset])) {
+    throw new Error("Separador PPM ausente.");
+  }
+  if (bytes[offset] === 13 && bytes[offset + 1] === 10) {
+    offset += 2;
+  } else {
+    offset += 1;
+  }
+  const expectedLength = width * height * 3;
+  if (
+    expectedLength > 16 * 1024 * 1024
+    || bytes.length - offset !== expectedLength
+  ) {
+    throw new Error("Raster PPM incompleto.");
+  }
+  return {
+    width,
+    height,
+    pixels: bytes.slice(offset),
+  };
+}
+
+function clearSimulationSnapshotPreview() {
+  if (simulationSnapshotObjectUrl) {
+    URL.revokeObjectURL(simulationSnapshotObjectUrl);
+    simulationSnapshotObjectUrl = "";
+  }
+  simulationSnapshotImage.removeAttribute("src");
+  simulationSnapshotImage.hidden = true;
+}
+
+function hideSimulationSnapshot() {
+  clearSimulationSnapshotPreview();
+  simulationSnapshotEvidence.hidden = true;
+}
+
+function showSimulationSnapshotLinkOnly() {
+  clearSimulationSnapshotPreview();
+  simulationSnapshotStatus.textContent = "Fotografia disponible para descargar.";
+  simulationSnapshotEvidence.hidden = false;
+}
+
+async function renderSimulationSnapshot(buffer, generation) {
+  const snapshot = parsePpmSnapshot(buffer);
+  const canvas = document.createElement("canvas");
+  canvas.width = snapshot.width;
+  canvas.height = snapshot.height;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) {
+    throw new Error("Vista previa no disponible.");
+  }
+  const imageData = context.createImageData(snapshot.width, snapshot.height);
+  for (let source = 0, target = 0; source < snapshot.pixels.length; source += 3) {
+    imageData.data[target] = snapshot.pixels[source];
+    imageData.data[target + 1] = snapshot.pixels[source + 1];
+    imageData.data[target + 2] = snapshot.pixels[source + 2];
+    imageData.data[target + 3] = 255;
+    target += 4;
+  }
+  context.putImageData(imageData, 0, 0);
+  const preview = await new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error("No se pudo crear la vista previa."));
+      }
+    }, "image/png");
+  });
+  if (generation !== simulationSnapshotRequestGeneration) {
+    return;
+  }
+  clearSimulationSnapshotPreview();
+  simulationSnapshotObjectUrl = URL.createObjectURL(preview);
+  simulationSnapshotImage.src = simulationSnapshotObjectUrl;
+  simulationSnapshotImage.hidden = false;
+  simulationSnapshotStatus.textContent = "Vista previa disponible.";
+  simulationSnapshotEvidence.hidden = false;
+}
+
+async function refreshSimulationSnapshot() {
+  const generation = ++simulationSnapshotRequestGeneration;
+  try {
+    const response = await fetch(simulationSnapshotUrl, {
+      cache: "no-store",
+      headers: { Accept: "image/x-portable-pixmap" },
+    });
+    if (response.status === 404) {
+      if (generation === simulationSnapshotRequestGeneration) {
+        hideSimulationSnapshot();
+      }
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.startsWith("image/x-portable-pixmap")) {
+      throw new Error("Formato de fotografia no compatible.");
+    }
+    const buffer = await response.arrayBuffer();
+    if (
+      !buffer.byteLength
+      || buffer.byteLength > 16 * 1024 * 1024
+      || generation !== simulationSnapshotRequestGeneration
+    ) {
+      return;
+    }
+    try {
+      await renderSimulationSnapshot(buffer, generation);
+    } catch {
+      if (generation === simulationSnapshotRequestGeneration) {
+        showSimulationSnapshotLinkOnly();
+      }
+    }
+  } catch {
+    if (generation === simulationSnapshotRequestGeneration && !simulationSnapshotObjectUrl) {
+      hideSimulationSnapshot();
+    }
+  }
 }
 
 async function gatewayJson(path, options = {}) {
@@ -2527,7 +2904,7 @@ function scanAcceptanceEvidenceMatches(expected, current) {
 }
 
 function scanAcceptanceReason(evidence) {
-  return "Cobertura 360 e inventario revisados desde el Centro de Control. "
+  return "Cobertura avanzada e inventario revisados desde el Centro de Control. "
     + `Evidencia: action_id=${evidence.action_id}; action_updated_at=${evidence.action_updated_at}; inventory_revision=${evidence.inventory_revision}.`;
 }
 
@@ -2566,22 +2943,22 @@ function scanInventoryViewModel(payload, runtimePayload = null) {
       || "",
   ).trim();
 
-  let status = "Barrido pendiente";
+  let status = "Inventario pendiente";
   let progressLabel = "Sin progreso disponible";
   if (scanInProgress) {
-    status = "Barrido 360 en curso";
+    status = "Actualizacion de inventario en curso";
     progressLabel = `Fase ROS: ${formatToken(runtime.phase || scanState || "scanning")}`;
   } else if (changeDetected) {
     status = "Inventario invalidado";
     progressLabel = "El entorno cambio desde la revision aceptada";
   } else if (rescanRequired) {
-    status = "Barrido obsoleto";
-    progressLabel = "Debe completarse un barrido nuevo";
+    status = "Inventario obsoleto";
+    progressLabel = "Debe completarse una actualizacion nueva";
   } else if (complete && gate.scan_ready === true) {
     status = "Inventario listo";
-    progressLabel = "Barrido completado y gate abierto";
+    progressLabel = "Inventario actualizado y gate abierto";
   } else if (complete) {
-    status = "Barrido completado";
+    status = "Inventario actualizado";
     progressLabel = "Inventario disponible; falta revision o aceptacion";
   } else if (inventoryAvailable) {
     status = "Inventario disponible";
@@ -2597,15 +2974,15 @@ function scanInventoryViewModel(payload, runtimePayload = null) {
     changeLabel = "Nueva revision disponible";
   }
 
-  let recommendation = "Reescaneo recomendado para crear un inventario actual.";
+  let recommendation = "Actualizacion recomendada para crear un inventario actual.";
   if (scanInProgress) {
-    recommendation = "Reescaneo en curso; espera a la revision nueva antes de actuar.";
+    recommendation = "Actualizacion en curso; espera a la revision nueva antes de actuar.";
   } else if (rescanRequired) {
-    recommendation = `Reescaneo requerido: ${changeReason || "el inventario actual ya no es valido."}`;
+    recommendation = `Actualizacion requerida: ${changeReason || "el inventario actual ya no es valido."}`;
   } else if (gate.scan_ready === true) {
-    recommendation = "Reescaneo no necesario: el inventario actual conserva el gate abierto.";
+    recommendation = "Actualizacion no necesaria: el inventario actual conserva el gate abierto.";
   } else if (inventoryAvailable) {
-    recommendation = "Reescaneo no necesario por ahora; revisa y acepta el inventario actual.";
+    recommendation = "Actualizacion no necesaria por ahora; revisa y acepta el inventario actual.";
   }
 
   return {
@@ -2632,7 +3009,7 @@ function renderScanProgress(progress, model) {
   }
   if (model.scanInProgress) {
     progress.removeAttribute("value");
-    progress.textContent = "Barrido en curso";
+    progress.textContent = "Actualizacion en curso";
     return;
   }
   const value = model.complete ? 100 : 0;
@@ -2675,7 +3052,7 @@ function renderScanInventoryStatus(payload, runtimePayload = null) {
   if (perceptionRescanButton) {
     perceptionRescanButton.disabled = model.scanInProgress || !canUsePerceptionPrompt();
     perceptionRescanButton.title = model.scanInProgress
-      ? "Ya hay un barrido 360 en curso."
+      ? "Ya hay una actualizacion de inventario en curso."
       : model.recommendation;
   }
   if (perceptionInventoryOutput) {
@@ -2730,7 +3107,7 @@ function renderRealScanReview(payload, runtimePayload = null) {
   realScanSummary.textContent = ready
     ? "Entorno reconocido y aceptado."
     : rescanRequired
-      ? "Barrido 360 debe repetirse antes de actuar."
+      ? "La cobertura avanzada debe recuperarse antes de actuar."
       : `Gate: ${formatToken(phase)}`;
   const acceptanceReason = alreadyAccepted
     ? "El inventario actual ya esta aceptado para la evidencia de exploracion mostrada."
@@ -2740,7 +3117,7 @@ function renderRealScanReview(payload, runtimePayload = null) {
     rescanRequired ? gateReason : acceptanceReason,
     rescanRequired ? acceptanceReason : gateReason,
   ].filter((reason, index, reasons) => reason && reasons.indexOf(reason) === index).join(" ")
-    || "Completa el barrido, revisa el inventario y acepta la sesion.";
+    || "Actualiza el inventario, revisa la evidencia y acepta la sesion.";
   realScanOutput.textContent = formatJson({
     scan_ready: ready,
     inventory_available: inventoryAvailable,
@@ -2760,7 +3137,7 @@ function renderRealScanReview(payload, runtimePayload = null) {
     acceptRealScanButton.disabled = !realScanAcceptanceEvidence || clientBusy;
     acceptRealScanButton.title = acceptRealScanButton.disabled
       ? acceptanceReason || "Necesita evidencia actual de exploracion e inventario."
-      : "Confirma que la cobertura 360 y el inventario se han revisado presencialmente.";
+      : "Confirma que la cobertura avanzada y el inventario se han revisado presencialmente.";
   }
 }
 
@@ -2875,7 +3252,7 @@ function renderPerceptionEnvironment(payload, perceptionPayload = null) {
     || (!perception.available && !inventory.available && !inventory.semantic_available)
   ) {
     perceptionSummary.textContent = "Sin inventario activo.";
-    perceptionList.textContent = "Ejecuta reconocimiento 360 en lab_discovery.";
+    perceptionList.textContent = "La camara externa aun no ha publicado inventario.";
     return;
   }
   const summary = inventory.summary || perception.summary || {};
@@ -2888,13 +3265,19 @@ function renderPerceptionEnvironment(payload, perceptionPayload = null) {
     : detections.filter((item) => Boolean(item?.motion_target_ready)).length;
   const staleCount = detections.filter((item) => Boolean(item?.stale) || item?.observed_in_current_frame === false).length;
   const replacementCount = detections.filter((item) => Boolean(item?.requires_real_perception_replacement)).length;
+  const simulationMode = currentState?.mode === "SIMULATION" || actionGraphMode === "SIMULATION";
+  const replacementText = replacementCount
+    ? simulationMode
+      ? `${replacementCount} se confirmaran con la camara del laboratorio.`
+      : `${replacementCount} necesitan confirmacion de la camara real.`
+    : "Todos estan confirmados para este modo.";
   perceptionSummary.textContent = [
     `${inventory.detection_count || perception.detection_count || detections.length || 0} objetos reconocidos${classText ? `: ${classText}` : ""}.`,
-    `${motionReadyCount} con movimiento validado.`,
+    `${motionReadyCount} preparados para interactuar.`,
     staleCount
-      ? `${staleCount} obsoletos: repite el barrido 360 antes de mover.`
-      : "Sin observaciones obsoletas.",
-    replacementCount ? `${replacementCount} requieren reemplazo por percepcion real.` : "Sin reemplazos pendientes.",
+      ? `${staleCount} han cambiado: actualiza la vista antes de acercarte.`
+      : "La vista esta actualizada.",
+    replacementText,
   ].join(" ");
   perceptionSummary.dataset.tone = staleCount || replacementCount ? "warn" : "ok";
   perceptionList.replaceChildren();
@@ -3075,7 +3458,7 @@ async function acceptRealScan() {
     ]);
     const currentEvidence = scanAcceptanceEvidence(perception, runtime);
     if (!currentEvidence.available) {
-      throw new Error(currentEvidence.reason || "Falta evidencia actual para aceptar el barrido.");
+      throw new Error(currentEvidence.reason || "Falta evidencia actual para aceptar la cobertura.");
     }
     if (!realScanAcceptanceEvidence || !scanAcceptanceEvidenceMatches(
       realScanAcceptanceEvidence,
@@ -3108,11 +3491,16 @@ async function acceptRealScan() {
 }
 
 async function repeatRealScan() {
-  await executeImmediateText(
-    "robot, explora el laboratorio",
-    "Iniciando reconocimiento 360...",
-  );
-  await refreshPerceptionEnvironment();
+  if (!canUsePerceptionPrompt()) {
+    return;
+  }
+  setClientBusy(true);
+  executionStatus.textContent = "Actualizando inventario desde la camara externa...";
+  try {
+    await Promise.all([refreshPerceptionEnvironment(), refreshActionGraph()]);
+  } finally {
+    setClientBusy(false);
+  }
 }
 
 function renderTests(commands) {
@@ -3932,28 +4320,31 @@ function renderHardwareConfirmation(confirmation, commandText) {
 }
 
 function resetHriBlockReason() {
-  if (!hriBlockReasonValue) {
+  if (!hriBlockReason || !hriBlockReasonValue) {
     return;
   }
-  hriBlockReasonValue.textContent = "Sin bloqueo HRI.";
+  hriBlockReason.hidden = true;
+  hriBlockReasonValue.textContent = "Necesito una aclaracion antes de continuar.";
   delete hriBlockReasonValue.dataset.tone;
 }
 
 function renderHriBlockReason(dialogue) {
-  if (!hriBlockReasonValue) {
+  if (!hriBlockReason || !hriBlockReasonValue) {
     return;
   }
-  if (!dialogue?.blocked && !dialogue?.reason && !dialogue?.safety_lock) {
+  if (!dialogue?.blocked) {
     resetHriBlockReason();
     return;
   }
-  const reason = String(
-    dialogue.reason
-      || dialogue.safety_lock
-      || "Bloqueado por el grafo HRI o por seguridad.",
-  ).trim();
-  hriBlockReasonValue.textContent = reason || "Bloqueado por el grafo HRI.";
-  hriBlockReasonValue.dataset.tone = dialogue?.blocked ? "warn" : "ok";
+  const reason = String(dialogue.spoken_response || "").trim()
+    || "Esta orden no se puede realizar todavia. Elige una alternativa o aclara lo que necesitas.";
+  hriBlockReason.hidden = false;
+  hriBlockReasonValue.textContent = reason;
+  hriBlockReasonValue.dataset.tone = "warn";
+  if (humanStateValue) {
+    humanStateValue.textContent = "Necesito tu aclaracion para continuar";
+    humanStateValue.dataset.tone = "warn";
+  }
 }
 
 function summarizeSafety(payload) {
@@ -4039,13 +4430,15 @@ function collectHriAlternatives(dialogue) {
   (dialogue?.next_step_options || []).forEach((option) => {
     const mapped = resolveRuntimeSuggestion(option?.id || "");
     const command = optionCommandText(option) || mapped?.phrase || "";
+    const requiresRealConfirmation = Boolean(option.requires_confirmation)
+      && actionGraphMode !== "SIMULATION";
     push({
       label: option.label || mapped?.label || command,
       command,
-      disabled: option.enabled === false || !command || option.requires_confirmation,
+      disabled: option.enabled === false || !command || requiresRealConfirmation,
       reason: option.reason || (
-        option.requires_confirmation
-          ? "Usa el boton de ejecucion confirmada para esta accion."
+        requiresRealConfirmation
+          ? "Esta accion real requiere autorizacion explicita."
           : ""
       ),
     });
@@ -4125,18 +4518,38 @@ function updateHriPreview(payload, dialogue = null) {
     executionStatus.textContent = dialogue.spoken_response || "Orden bloqueada por el grafo HRI.";
     return;
   }
+  if (dialogue?.auto_execution?.dispatched) {
+    resetCandidate({ keepSemanticHint: true, keepHriAlternatives: true });
+    executionStatus.textContent = dialogue.auto_execution.completion_requires_action_state
+      ? "Accion iniciada. Esperando el resultado real de la simulacion."
+      : "Accion completada. Puedes pedirme la siguiente tarea.";
+    return;
+  }
   if (dialogue?.execution_ready && dialogue?.candidate_command_text) {
     candidateCommandText = dialogue.candidate_command_text;
     candidateActionName = command.action || dialogue?.semantic_frame?.intent_type || "";
     candidateValue.textContent = candidateCommandText;
     executeCandidateButton.disabled = false;
+    const simulationCandidate = actionGraphMode === "SIMULATION";
     executionStatus.textContent = isRuntimeBusy() && !isPriorityCommandText(candidateCommandText)
-      ? "Candidato listo, pero hay una accion ROS en curso. Usa stop/interrupcion o espera a que termine."
-      : "Candidato listo. Confirma para ejecutar.";
+      ? "Estoy terminando otra accion. Puedes pedir estado, parar o volver a intentarlo al finalizar."
+      : simulationCandidate
+        ? "No he podido iniciar la accion automaticamente. Vuelve a pedirmela para reintentarlo."
+        : "Orden real lista para revisar y autorizar.";
     renderUiLocks(currentState);
+    if (humanStateValue) {
+      humanStateValue.textContent = simulationCandidate
+        ? "Necesito que repitas la accion"
+        : "Tu autorizacion esta pendiente";
+      humanStateValue.dataset.tone = "warn";
+    }
     return;
   }
   resetCandidate({ keepSemanticHint: true, keepHriAlternatives: true });
+  if (humanStateValue) {
+    humanStateValue.textContent = "Listo para seguir hablando";
+    humanStateValue.dataset.tone = "ok";
+  }
   executionStatus.textContent = "Respuesta conversacional sin accion ROS pendiente.";
 }
 
@@ -4276,9 +4689,11 @@ async function previewDialogueOnly(text) {
   try {
     const dialogue = await previewDialogue(clean);
     updateHriPreview(dialogueOnlyPreviewPayload(null, clean), dialogue);
-    recordingStatus.textContent = dialogue.execution_ready
-      ? "Revisa lo entendido y confirma si es correcto."
-      : "Respuesta de dialogo recibida.";
+    recordingStatus.textContent = dialogue.auto_execution?.dispatched
+      ? "Orden entendida y enviada al simulador."
+      : dialogue.execution_ready
+        ? "Orden entendida y preparada."
+        : "Respuesta de dialogo recibida.";
   } catch (error) {
     resetCandidate();
     recordingStatus.textContent = `Error: ${error.message}`;
@@ -4313,7 +4728,9 @@ async function previewTextCommand(text) {
   setHriBusy(true);
   resetCandidate();
   recordingStatus.textContent = "Interpretando texto...";
-  executionStatus.textContent = "Previsualizando antes de ejecutar.";
+  executionStatus.textContent = actionGraphMode === "SIMULATION"
+    ? "Entendiendo y enviando la orden al simulador."
+    : "Revisando la orden antes de autorizar hardware.";
   try {
     const payload = await gatewayJson("/api/preview-command", {
       method: "POST",
@@ -4326,7 +4743,9 @@ async function previewTextCommand(text) {
       blocked: true,
     }));
     updateHriPreview(payload, dialogue);
-    recordingStatus.textContent = "Revisa lo entendido y confirma si es correcto.";
+    recordingStatus.textContent = dialogue.auto_execution?.dispatched
+      ? "Orden entendida y enviada al simulador."
+      : "Orden entendida y preparada.";
   } catch (error) {
     resetCandidate();
     recordingStatus.textContent = `Error: ${error.message}`;
@@ -4360,9 +4779,8 @@ async function previewAudio(blob) {
       const reply = normalizeHriText(transcript);
       const isShort = /^(si|vale|dale|ok|okey|confirmo|confirmar|adelante|hazlo|no|cancela|cancelar|dejalo|olvidalo|nada)$/.test(reply)
         || /(^|\s)(repite|repitelo|otra vez|de nuevo)($|\s)/.test(reply);
-      if (isShort) {
+      if (isShort && maybeHandleShortReply(transcript)) {
         setHriBusy(false);
-        maybeHandleShortReply(transcript);
         return;
       }
       if (isDialogueOnlyText(transcript)) {
@@ -4375,9 +4793,11 @@ async function previewAudio(blob) {
           dialogueOnlyPreviewPayload(payload.transcription, transcript),
           dialogue,
         );
-        recordingStatus.textContent = dialogue.execution_ready
-          ? "Revisa lo entendido y confirma si es correcto."
-          : "Respuesta de dialogo recibida.";
+        recordingStatus.textContent = dialogue.auto_execution?.dispatched
+          ? "Orden entendida y enviada al simulador."
+          : dialogue.execution_ready
+            ? "Orden entendida y preparada."
+            : "Respuesta de dialogo recibida.";
         return;
       }
     }
@@ -4389,7 +4809,9 @@ async function previewAudio(blob) {
       }))
       : null;
     updateHriPreview(payload, dialogue);
-    recordingStatus.textContent = "Audio interpretado. Confirma antes de ejecutar.";
+    recordingStatus.textContent = dialogue?.auto_execution?.dispatched
+      ? "Audio entendido y orden enviada al simulador."
+      : "Audio interpretado.";
   } catch (error) {
     resetCandidate();
     recordingStatus.textContent = `Error audio: ${error.message}`;
@@ -4678,7 +5100,7 @@ async function startRecording(requestToken) {
       discardRecordedAudio = false;
       recorder.start();
       recordButton.classList.add("is-recording");
-      recordingStatus.textContent = "Grabando... suelta para previsualizar.";
+      recordingStatus.textContent = "Grabando... suelta para enviar.";
       updateRecordLabel();
     }
   } catch (error) {
@@ -4860,7 +5282,9 @@ const actionGraphEls = {
 };
 let actionGraphCtx = null;
 let actionGraphTrail = ["inicio"];
-let actionGraphMode = null;
+// La vista inicial es la simulacion. El contexto vivo sustituye este valor al
+// activar un perfil real y conserva sus confirmaciones explicitas.
+let actionGraphMode = "SIMULATION";
 let actionGraphScenario = null;
 let actionGraphConsolidateKey = "";
 let actionGraphRestored = false;
@@ -5033,15 +5457,14 @@ function showActionGraphConfirm(option, card) {
     card.classList.add("is-armed");
   }
   const note = option.requires_confirm
-    ? " Requiere confirmacion: pulsa Ejecutar para autorizarla."
-    : " Revisa y pulsa Ejecutar para enviarla al robot.";
+    ? " Requiere autorizacion explicita antes de usar hardware."
+    : " Revisa y autoriza la orden real antes de enviarla.";
   actionGraphEls.confirmText.textContent = `Lista: ${option.label}.${note}`;
   actionGraphEls.confirm.hidden = false;
 }
 
-// El grafo es un CONTROLADOR: manda ordenes reales, no solo previsualiza.
-// query/stop/perception (sin movimiento) -> ejecucion directa; el resto
-// previsualiza (seguridad) y se confirma in-situ con Ejecutar.
+// El grafo usa el pipeline normal: la simulacion despacha automaticamente sus
+// acciones seguras y los perfiles reales conservan autorizacion explicita.
 function actionGraphRun(option, card) {
   if (!option.allowed) {
     return;
@@ -5052,8 +5475,10 @@ function actionGraphRun(option, card) {
     executeImmediateText(option.command, `Enviando: ${option.label}...`);
     return;
   }
-  previewTextCommand(option.command); // previsualizacion: NO habla (invariante de voz)
-  showActionGraphConfirm(option, card);
+  previewTextCommand(option.command);
+  if (actionGraphMode !== "SIMULATION") {
+    showActionGraphConfirm(option, card);
+  }
 }
 
 function actionGraphActionDisabled(option) {
@@ -5097,7 +5522,7 @@ function buildActionCard(option) {
     if (option.requires_confirm) {
       const badge = document.createElement("span");
       badge.className = "mc-card-badge";
-      badge.textContent = "confirmar";
+      badge.textContent = actionGraphMode === "SIMULATION" ? "directa" : "confirmar";
       body.appendChild(badge);
     }
     if (!option.allowed) {
@@ -5316,8 +5741,14 @@ semanticCanonicalPreviewButton?.addEventListener("click", () => {
   previewTextCommand(command);
 });
 
-refreshButton.addEventListener("click", refreshState);
-connectionRetryButton.addEventListener("click", refreshState);
+refreshButton.addEventListener("click", () => {
+  refreshState();
+  refreshSimulationSnapshot();
+});
+connectionRetryButton.addEventListener("click", () => {
+  refreshState();
+  refreshSimulationSnapshot();
+});
 missionPrimaryButton?.addEventListener("click", runGuidePrimary);
 startSimulationButton.addEventListener("click", startSimulation);
 startRealButton.addEventListener("click", startRealSafe);
@@ -5446,6 +5877,7 @@ refreshMicrophoneDevices();
 showView("simulation");
 connectEvents();
 refreshState();
+refreshSimulationSnapshot();
 refreshContracts();
 refreshActionGraph();
 refreshOperationalGuide();

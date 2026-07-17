@@ -6,6 +6,10 @@
 - [Seguridad de movimiento real](architecture/06_real_movement_safety.md): StopMove, allowlist, dedupe y freshness del Go2 (P0)
 - [Fases de seguridad del robot real](architecture/07_real_safety_phases.md): twist_mux, move relativo, interlock, SLAM y percepcion (P1-P3)
 - [Guards de estado del robot real](architecture/08_real_safety_state_guards.md): salud, enlace, rate limiter y guards diferidos (P4-P5)
+- [Experiencia HRI en simulacion](architecture/13_simulation_hri_experience.md): politica orbital-first, inventario inicial, recuperacion de cobertura, D1 simulado y limites sim-to-real
+- [Politica de observacion](architecture/15_perception_observation_policy.md): camara orbital, LiDAR horizontal, rescans y giro solo como fallback
+- [D1 solo simulacion](architecture/16_d1_simulation_only.md): frontera permanente entre mock y hardware real
+- [Catalogo de objetos simulados](architecture/17_simulation_object_catalog.md): clases YOLO, escenarios, SDF y limites de evidencia
 - [Modelo semantico local](architecture/14_semantic_model_evaluation_and_release.md): v8 en activacion operativa protegida, siempre no actuante
 - [Estado pre-laboratorio Go2](status/11_pre_laboratory_state_2026-07-14.md): limites reales, gates y secuencia presencial read-only
 - [Caracterizacion estatica Go2](status/12_go2_lab_static_characterization_2026-07-16.md): evidencia saneada de la primera sesion read-only

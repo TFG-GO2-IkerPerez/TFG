@@ -118,13 +118,26 @@ def write_complete_hri_release(
         }
         for index, name in enumerate(checks)
     ]
+    recorded_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     payload: dict[str, Any] = {
+        "schema": "tfg.hri-offline-release.v2",
         "version": "2026.07.hri-offline-release-v2",
         "timestamp": timestamp,
+        "recorded_at": recorded_at,
+        "started_at": recorded_at,
         "status": "PASS",
         "complete": True,
         "scope": "offline_hri_no_robot_no_ros_gui",
         "pytest_scope": "tests/test_control_center.py",
+        "git": {
+            "branch": "feature/test-release",
+            "commit": "0" * 40,
+        },
+        "freshness": {
+            "age_seconds": 0,
+            "max_age_seconds": 300,
+            "is_fresh": True,
+        },
         "termination_signal": None,
         "required_checks": list(checks),
         "required_results": [{"name": name, "status": "PASS"} for name in checks],
@@ -135,6 +148,8 @@ def write_complete_hri_release(
             "duplicate_checks": [],
             "unexpected_checks": [],
             "non_pass_checks": [],
+            "git_commit_present": True,
+            "timestamps_fresh": True,
         },
     }
     path = release_dir / "latest.json"
@@ -2123,6 +2138,53 @@ def test_control_center_serves_only_safe_evidence_files(tmp_path: Path) -> None:
     assert rejected.status_code == 409
 
 
+def test_control_center_serves_latest_simulation_snapshot_without_internal_path(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    snapshot_dir = supervisor.repo_root / "var" / "sim_snapshots"
+    snapshot_dir.mkdir(parents=True)
+    older = snapshot_dir / "snapshot-old.ppm"
+    latest = snapshot_dir / "snapshot-latest.ppm"
+    older.write_bytes(b"P6\n1 1\n255\n\x00\x00\x00")
+    latest_payload = b"P6\n2 1\n255\n\xff\x00\x00\x00\xff\x00"
+    latest.write_bytes(latest_payload)
+    os.utime(older, ns=(1, 1))
+    os.utime(latest, ns=(2, 2))
+
+    response = TestClient(create_app(supervisor)).get(
+        "/api/control/simulation-snapshot"
+    )
+
+    assert response.status_code == 200
+    assert response.content == latest_payload
+    assert response.headers["content-type"].startswith("image/x-portable-pixmap")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert str(supervisor.repo_root) not in str(response.headers)
+    assert str(supervisor.repo_root) not in response.text
+
+
+def test_control_center_snapshot_route_ignores_symlinks_and_has_generic_404(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    snapshot_dir = supervisor.repo_root / "var" / "sim_snapshots"
+    snapshot_dir.mkdir(parents=True)
+    outside = tmp_path / "private.ppm"
+    outside.write_bytes(b"P6\n1 1\n255\n\xff\xff\xff")
+    (snapshot_dir / "snapshot.ppm").symlink_to(outside)
+
+    response = TestClient(create_app(supervisor)).get(
+        "/api/control/simulation-snapshot"
+    )
+
+    assert response.status_code == 404
+    assert "fotografia simulada" in response.json()["detail"].lower()
+    assert str(outside) not in response.text
+    assert str(supervisor.repo_root) not in response.text
+
+
 def test_control_center_payload_models_keep_safe_defaults() -> None:
     simulation = SimulationStartRequest()
     runtime = RuntimeConfigRequest(rmw_implementation="rmw_cyclonedds_cpp")
@@ -2707,9 +2769,9 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "/api/perception/scan-review" in js
     assert "/api/control/evidence/file" in js
     assert "renderSemanticInterpreterStatus" in js
-    assert "Barrido 360 debe repetirse antes de actuar." in js
+    assert "Observacion obsoleta: actualiza el inventario antes de mover." in js
     assert "rescanRequired" in js
-    assert "repite el barrido 360 antes de mover" in js
+    assert "actualiza el inventario" in js
     assert (
         'perceptionSummary.dataset.tone = staleCount || replacementCount ? "warn" : "ok";'
         in js
@@ -2765,7 +2827,8 @@ def test_control_center_static_ui_uses_runtime_events_and_piper_only() -> None:
     assert "modelo no local bloqueado" in js
     assert "modelo local OK" in js
     assert "paquete falta" in js
-    assert "dialogue.reason" in js
+    assert "dialogue.spoken_response" in js
+    assert "hriBlockReason.hidden = false" in js
     assert "hriBlockReasonValue.dataset.tone" in js
     assert "keepHriBlockReason" in js
     assert "candidate_status" in js

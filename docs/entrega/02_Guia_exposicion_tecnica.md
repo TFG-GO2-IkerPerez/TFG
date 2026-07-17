@@ -1,5 +1,12 @@
 # Guia de exposicion tecnica
 
+> **Alcance vigente.** D1 se muestra exclusivamente en Gazebo: no se conecta
+> ni publica en hardware Go2. Si esta disponible, la camara orbital externa es
+> la fuente principal y la camara Go2 solo auxiliar. El 360 no es una accion
+> inicial por defecto; solo es recuperacion acotada de cobertura cuando LiDAR o
+> percepcion lo justifican. `SafetySupervisor` y `action_state` son la verdad
+> de autorizacion y resultado.
+
 ## Apertura
 
 Este TFG aborda la interaccion humano-robot para usuarios no expertos. El foco
@@ -34,8 +41,8 @@ habilitado.
    emergencia pasan siempre).
 6. Diferencia clave: `ve al punto 32` es destino conocido; `busca el punto
    amarillo` es percepcion/mock sustituible por vision real.
-7. Go2: el modo seguro confirma lectura, camara, topics y rosbag antes de
-   habilitar micro-movimiento.
+7. Go2: el modo seguro confirma lectura, camara orbital primaria, topics y
+   rosbag; la camara Go2 queda como diagnostico auxiliar.
 8. Evaluacion: smokes, playbooks de dialogo y protocolo de usuarios no expertos.
 
 ## Frases de demostracion
@@ -60,7 +67,8 @@ docs/usuario/37_Supergrafo_HRI_y_utilidades_simulacion.md
 
 - El Go2 real no debe moverse hasta validar parada fisica, contrato Unitree y
   adaptador separado.
-- Vision avanzada y brazo D1 real dependen de interfaces/camaras/MoveIt reales.
+- La vision de hardware requiere la camara orbital calibrada. El brazo D1 es
+  solo simulacion en Gazebo y no tiene integracion con hardware Go2.
 - El estudio con usuarios queda preparado, pero requiere participantes para
   resultados finales.
 

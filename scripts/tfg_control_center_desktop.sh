@@ -156,6 +156,7 @@ run_in_terminal() {
     "TFG_DESKTOP_REPO_ROOT=$repo_root"
     "TFG_CONTROL_CENTER_HOST=127.0.0.1"
     "TFG_CONTROL_CENTER_PORT=8010"
+    "TFG_TARGET_MODE=SIMULATION"
   )
   local variable value
   for variable in DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; do
@@ -168,9 +169,10 @@ run_in_terminal() {
     bash -c '
       repo_root="$1"
       cd "$repo_root" || exit 1
-      # Keep the desktop entry non-actuating: no simulation, real-mode, or
-      # development-reload flags are supplied here.
-      ./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010
+      # V2 00 is the daily simulation entrypoint. The canonical launcher
+      # prepares the semantic rules/local/Gemini cascade before starting the
+      # Control Center, then the simulation endpoint forces SIMULATION mode.
+      ./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010 --start-simulation
       status=$?
       echo
       if [[ "$status" -ne 0 ]]; then

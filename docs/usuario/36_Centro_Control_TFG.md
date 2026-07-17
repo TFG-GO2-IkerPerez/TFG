@@ -42,8 +42,11 @@ Los iconos V2 instalados por `scripts/install_v2_visualizacion_desktop.sh`
 guardan la ruta del repo desde la que se generaron y no dependen del directorio
 desde el que se pulse el icono. El wrapper comprueba esa ruta, prepara solo el
 entorno grafico del usuario actual (`DISPLAY`, Wayland y runtime de GNOME) y
-abre una terminal visible con cualquier error de arranque. Si se mueve el
-checkout, vuelve a ejecutar el instalador desde la nueva ruta.
+abre una terminal visible con cualquier error de arranque. `V2 00 Centro de
+Control` solicita despues el arranque completo de simulacion con el escenario
+de producto `lab_discovery`; el endpoint de simulacion fuerza
+`TFG_TARGET_MODE=SIMULATION`, por lo que el icono no activa hardware real. Si
+se mueve el checkout, vuelve a ejecutar el instalador desde la nueva ruta.
 
 El Centro escucha exclusivamente en loopback (`127.0.0.1`, `localhost` o
 `::1`). El launcher bloquea arranques concurrentes, reutiliza una instancia
@@ -74,8 +77,8 @@ Permite elegir escenario:
 
 `lab_discovery` es el escenario recomendado para uso diario, voz natural y
 grabaciones del flujo sim-to-real: interior abierto con perimetro observable, robot
-centrado en `x=0.0`, `y=0.0`, al menos siete objetos cercanos colocados por
-semilla y escaneo semantico 360 antes de interactuar. La cantidad puede fijarse
+centrado en `x=0.0`, `y=0.0` y al menos siete objetos cercanos colocados por
+semilla. La cantidad puede fijarse
 para pruebas con `TFG_DISCOVERY_MIN_OBJECTS` y `TFG_DISCOVERY_MAX_OBJECTS`; el
 generador conserva siempre las clases obligatorias para probar ambiguedad,
 fragilidad y entidad humana: dos pelotas, botella, caja, boton, taza y persona.
@@ -84,10 +87,17 @@ regresion Nav2 con mapa conocido. `lab_obstacles` y `lab_stress` son los
 escenarios correctos para demostrar costmaps, recovery, objetivo inalcanzable
 y geofence bajo condiciones mas duras.
 
-En `lab_discovery` el Centro usa el gate scan-first real del gateway. Antes del
-barrido solo ofrece reconocimiento, estado y seguridad. Tras el giro 360 muestra
-inventario, fase y objetos; si el inventario caduca, vuelve a bloquear las
-acciones dependientes del entorno.
+En `lab_discovery` el Centro consume el gate de cobertura real del gateway. El
+escenario publica un inventario inicial inmediato; el Centro muestra inventario,
+fase y objetos sin ordenar un giro. Si falta cobertura o validacion espacial,
+ofrece una recuperacion explicita y vuelve a bloquear las acciones dependientes
+del entorno hasta recuperar evidencia valida.
+
+La referencia visual primaria es la camara orbital externa cuando tiene salud,
+frescura, calibracion, TF y validacion espacial vigentes. La camara frontal del
+Go2 es auxiliar y diagnostica. La recuperacion no gira 360 automaticamente: solo
+se ofrece ante perdida de cobertura o evidencia invalida, y sigue siendo
+fail-closed.
 
 Permite elegir backend de voz:
 
@@ -95,8 +105,9 @@ Permite elegir backend de voz:
 - `mock`: comandos escritos y smokes;
 - `openai`: API externa si existe clave configurada.
 
-En `Usar robot real`, la tarjeta `Reconocimiento del entorno` permite repetir el
-barrido y aceptar el inventario presencialmente. `Aceptar inventario` permanece
+En `Usar robot real`, la tarjeta `Reconocimiento del entorno` permite solicitar
+explicitamente una recuperacion de cobertura y aceptar el inventario
+presencialmente. `Aceptar inventario` permanece
 deshabilitado hasta recibir inventario localizado y health de percepcion
 `READY`. La aceptacion no sustituye a `SafetySupervisor`, geofence, costmaps ni
 confirmaciones.
@@ -113,7 +124,8 @@ el siguiente paso seguro. Ejemplos:
 - en `IDLE` recomienda arrancar `lab_discovery` con voz local;
 - durante `starting` o `stopping` pide esperar y bloquea acciones;
 - durante `navigating` o `dwell` solo ofrece `estado`, `para` o `interrumpir`;
-- en `lab_discovery` sin inventario propone el barrido 360;
+- en `lab_discovery` muestra el inventario inicial; solo propone exploracion si
+  falta cobertura o validacion espacial;
 - con inventario listo ofrece frases naturales como `robot, acercate a la
   pelota azul` o `robot, ensename la botella verde`.
 
@@ -141,6 +153,14 @@ ejecuta automaticamente.
 Los botones de esa guia no publican ROS ni saltan el gateway. Las ordenes
 normales entran por previsualizacion/confirmacion, y las ordenes prioritarias
 usan el mismo camino reservado para seguridad (`estado`, `para`, `interrumpir`).
+
+En simulacion, el Centro debe hacer visibles las interacciones `push_object`,
+`press_button` y `grasp_object` mediante el cambio observable del objeto,
+boton o efector, junto con su `action_state`. `take_snapshot` conserva el frame
+de la camara orbital externa. Estas son evidencias de cinematica y estado
+simulados, no de fuerza, contacto, friccion o manipulacion fisica. En hardware
+las tres interacciones y el D1 permanecen bloqueados; el D1 es solo simulado y
+esta congelado hasta superar sus gates presenciales.
 
 El gateway dispone ademas de `/api/semantic-interpret` para convertir texto
 natural en un candidato semantico validado. Este candidato ayuda a evaluar la
@@ -337,6 +357,11 @@ El bloque `Fase real habilitada` permite armar de forma explicita:
 - `HARDWARE_MAPPED_LAB`: navegacion real solo con mapa validado;
 - `HARDWARE_FULL_LAB`: modo futuro completo con habilitacion adicional.
 
+El D1 no forma parte de ninguna fase hardware actual: sus estados de brazo y
+agarre se ofrecen solo en `SIMULATION` como cinematica mock. En hardware queda
+congelado y bloqueado hasta instalacion, calibracion, validacion de MoveIt/TF y
+gates de seguridad especificos.
+
 El Centro rechaza `MICRO`, `MAPPED` o `FULL` si faltan las confirmaciones
 necesarias. Esta configuracion no elimina las barreras del runtime: solo deja
 claro que el operador esta armando la fase correspondiente.
@@ -483,7 +508,8 @@ nativas desde el Centro; no estan embebidos en el navegador.
 3. Mantener `lab_discovery` salvo que quieras una regresion tecnica concreta.
 4. Pulsar `Lanzar simulacion`.
 5. Esperar estado `ready`.
-6. Ejecutar `robot, explora el laboratorio` si la guia lo propone.
+6. Ejecutar `robot, explora el laboratorio` solo si la guia informa falta de
+   cobertura o validacion espacial.
 7. Usar inventario, comandos sugeridos o escribir ordenes naturales sobre los
    objetos detectados.
 8. Abrir RViz2/Gazebo desde la propia web si no se abrieron.

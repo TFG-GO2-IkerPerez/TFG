@@ -33,10 +33,13 @@ si se ejecuta expresamente; no forman parte del conjunto V2.
 
 `V2 00 Centro de Control` es la entrada diaria canonica: guarda la ruta del
 checkout usado al instalar, comprueba que coincide con el wrapper versionado y
-abre el Centro en una terminal visible. Fija `127.0.0.1:8010`, reutiliza la
-instancia saludable que ya exista y abre `/control`; no arranca simulacion,
-modo real ni `--dev-reload`. El preflight y la parada limpia siguen siendo los
-del launcher canonico. Si se movio el checkout, reinstala desde la nueva ruta.
+abre el Centro en una terminal visible. Fija `127.0.0.1:8010`, prepara la
+cascada semantica `rules -> local_model -> Gemini -> rules_fallback` del
+launcher canonico y solicita la simulacion completa por defecto
+(`lab_discovery`, voz local, Gazebo, RViz2, Nav2 y gateway HRI). El wrapper fija
+`TFG_TARGET_MODE=SIMULATION`: no solicita modo real ni `--dev-reload`. El
+preflight y la parada limpia siguen siendo los del launcher canonico. Si se
+movio el checkout, reinstala desde la nueva ruta.
 
 El instalador deja los `.desktop` ejecutables e intenta marcarlos como
 confiables con GNOME. Si informa de que `gio` no pudo hacerlo, usa click derecho

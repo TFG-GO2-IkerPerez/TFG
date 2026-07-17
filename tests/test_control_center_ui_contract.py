@@ -43,7 +43,7 @@ def test_real_json_details_start_collapsed_and_action_groups_do_not_skip_a_headi
     js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
 
     assert html.count('<details class="json-details">') == 8
-    assert "Ver detalle JSON del barrido" in html
+    assert "Ver detalle JSON de cobertura" in html
     assert "Ver detalle JSON de la fase" in html
     assert "Ver JSON de recursos" in html
     assert "Ver JSON de logs" in html
@@ -273,10 +273,10 @@ def test_scan_progress_revision_change_and_rescan_recommendation_are_accessible(
     assert "inventoryChange.must_rescan === true" in js
     assert "review.must_rescan === true" in js
     assert 'status = "Inventario invalidado";' in js
-    assert 'status = "Barrido obsoleto";' in js
+    assert 'status = "Inventario obsoleto";' in js
     assert "!rescanRequired && inventoryAvailable" in js
-    assert "recommendation = `Reescaneo requerido:" in js
-    assert 'recommendation = "Reescaneo no necesario:' in js
+    assert "recommendation = `Actualizacion requerida:" in js
+    assert 'recommendation = "Actualizacion no necesaria:' in js
     assert 'progress.removeAttribute("value")' in js
     assert "progress.value = value" in js
     assert ".scan-progress-panel progress" in css

@@ -36,6 +36,7 @@ SIMULATION_SCENARIOS = {
     "lab_stress": "Stress",
 }
 DEFAULT_PRODUCT_SCENARIO = "lab_discovery"
+HRI_OFFLINE_RELEASE_SCHEMA = "tfg.hri-offline-release.v2"
 HRI_OFFLINE_RELEASE_VERSION = "2026.07.hri-offline-release-v2"
 HRI_OFFLINE_RELEASE_MAX_AGE_S = 24 * 60 * 60
 HRI_OFFLINE_RELEASE_FUTURE_SKEW_S = 5 * 60
@@ -2939,12 +2940,17 @@ class ControlCenterSupervisor:
 
         errors: list[str] = []
         expected_fields = {
+            "schema",
             "version",
             "timestamp",
+            "recorded_at",
+            "started_at",
             "status",
             "complete",
             "scope",
             "pytest_scope",
+            "git",
+            "freshness",
             "termination_signal",
             "required_checks",
             "required_results",
@@ -2957,6 +2963,8 @@ class ControlCenterSupervisor:
         elif set(payload) != expected_fields:
             errors.append("top_level_fields_invalid")
 
+        if payload.get("schema") != HRI_OFFLINE_RELEASE_SCHEMA:
+            errors.append("schema_not_v2")
         if payload.get("version") != HRI_OFFLINE_RELEASE_VERSION:
             errors.append("version_not_v2")
         if payload.get("scope") != "offline_hri_no_robot_no_ros_gui":
@@ -2973,6 +2981,35 @@ class ControlCenterSupervisor:
             datetime.strptime(str(timestamp), "%Y%m%d-%H%M%S")
         except ValueError:
             errors.append("timestamp_invalid")
+
+        for field_name in ("started_at", "recorded_at"):
+            try:
+                datetime.strptime(str(payload.get(field_name)), "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                errors.append(f"{field_name}_invalid")
+
+        git_evidence = payload.get("git")
+        if (
+            not isinstance(git_evidence, dict)
+            or set(git_evidence) != {"branch", "commit"}
+            or not isinstance(git_evidence.get("branch"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", str(git_evidence.get("commit") or ""))
+        ):
+            errors.append("git_evidence_invalid")
+
+        freshness_evidence = payload.get("freshness")
+        if (
+            not isinstance(freshness_evidence, dict)
+            or set(freshness_evidence) != {"age_seconds", "max_age_seconds", "is_fresh"}
+            or isinstance(freshness_evidence.get("age_seconds"), bool)
+            or not isinstance(freshness_evidence.get("age_seconds"), int)
+            or int(freshness_evidence.get("age_seconds", -1)) < 0
+            or isinstance(freshness_evidence.get("max_age_seconds"), bool)
+            or not isinstance(freshness_evidence.get("max_age_seconds"), int)
+            or int(freshness_evidence.get("max_age_seconds", 0)) <= 0
+            or freshness_evidence.get("is_fresh") is not True
+        ):
+            errors.append("freshness_evidence_invalid")
 
         required = payload.get("required_checks")
         required = required if isinstance(required, list) else []
@@ -3042,12 +3079,16 @@ class ControlCenterSupervisor:
                 "duplicate_checks",
                 "unexpected_checks",
                 "non_pass_checks",
+                "git_commit_present",
+                "timestamps_fresh",
             }
             and integrity.get("required_order_valid") is True
             and integrity.get("missing_checks") == []
             and integrity.get("duplicate_checks") == []
             and integrity.get("unexpected_checks") == []
             and integrity.get("non_pass_checks") == []
+            and integrity.get("git_commit_present") is True
+            and integrity.get("timestamps_fresh") is True
         )
         if not integrity_valid:
             errors.append("integrity_invalid")
@@ -3737,7 +3778,13 @@ class ControlCenterSupervisor:
                 (
                     "ok"
                     if semantic_interpreter.get("active_backend")
-                    in {"rules", "rules_fallback"}
+                    in {
+                        "rules",
+                        "rules_fallback",
+                        "local_model",
+                        "cloud_gemini",
+                        "api_model",
+                    }
                     else "warn"
                 ),
                 str(semantic_interpreter.get("active_backend") or "unavailable"),
@@ -3793,8 +3840,13 @@ class ControlCenterSupervisor:
         title = "Runtime estable"
         message = "Puedes pedir una tarea o elegir una accion guiada."
         guardrails = [
-            "Todas las ordenes normales pasan por previsualizacion y confirmacion.",
-            "Stop, estado e interrupciones siguen disponibles durante acciones largas.",
+            (
+                "En simulacion, las acciones seguras se ejecutan directamente y muestran "
+                "su progreso."
+                if mode == "SIMULATION"
+                else "En el robot real, el movimiento conserva autorizacion y comprobaciones."
+            ),
+            "Parar, consultar estado e interrumpir siguen disponibles durante cada tarea.",
         ]
 
         if operation in TRANSITION_OPERATIONS:
@@ -3857,7 +3909,7 @@ class ControlCenterSupervisor:
             }
             prompts = [
                 self._guide_prompt(
-                    "Tras arrancar: explorar",
+                    "Tras arrancar: actualizar vista",
                     "robot, explora el laboratorio",
                     intent="explore_environment",
                     mode="load",
@@ -3895,20 +3947,20 @@ class ControlCenterSupervisor:
         elif mode == "SIMULATION" and scenario == "lab_discovery":
             if not inventory_available or detection_count <= 0:
                 stage = "scan_required"
-                title = "Primero reconocer el laboratorio"
+                title = "Actualizar la vista del laboratorio"
                 message = (
-                    "En descubrimiento no actuo sobre objetos hasta completar el "
-                    "barrido 360 y construir inventario."
+                    "Espero una imagen reciente de la camara orbital para reconocer "
+                    "objetos. El robot permanece quieto."
                 )
                 primary_action = {
                     "type": "voice_command",
-                    "label": "Reconocer entorno",
+                    "label": "Actualizar vista",
                     "command": "robot, explora el laboratorio",
                     "mode": "priority",
                 }
                 prompts = [
                     self._guide_prompt(
-                        "Reconocer",
+                        "Actualizar vista",
                         "robot, explora el laboratorio",
                         intent="explore_environment",
                         priority=True,
@@ -3922,7 +3974,7 @@ class ControlCenterSupervisor:
                     *prompts,
                 ]
                 checklist.append(
-                    self._guide_check("Inventario", "warn", "pendiente de barrido")
+                    self._guide_check("Inventario", "warn", "esperando vista orbital")
                 )
             else:
                 stage = "inventory_ready"

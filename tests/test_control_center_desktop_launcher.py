@@ -38,15 +38,18 @@ def test_desktop_launcher_uses_minimal_environment_boundary() -> None:
     assert "bash -lc '" not in source
 
 
-def test_desktop_launcher_pins_the_loopback_control_url() -> None:
+def test_desktop_launcher_starts_the_simulation_on_loopback_only() -> None:
     source = LAUNCHER.read_text(encoding="utf-8")
 
-    assert "./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010" in source
-    assert "--start-simulation" not in source
+    assert (
+        "./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010 "
+        "--start-simulation"
+    ) in source
     assert "start-real-safe" not in source
     assert "--dev-reload" not in source
     assert '"TFG_CONTROL_CENTER_HOST=127.0.0.1"' in source
     assert '"TFG_CONTROL_CENTER_PORT=8010"' in source
+    assert '"TFG_TARGET_MODE=SIMULATION"' in source
 
 
 def test_canonical_launcher_owns_the_single_runtime_and_stop_path() -> None:

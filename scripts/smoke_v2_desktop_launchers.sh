@@ -117,7 +117,7 @@ fail() {
 
 assert_source_contains() {
   local needle="$1"
-  if ! grep -Fq "$needle" "$installer"; then
+  if ! grep -Fq -- "$needle" "$installer"; then
     fail "installer no contiene: $needle"
   fi
 }
@@ -141,16 +141,21 @@ validate_source() {
     'TFG_DESKTOP_REPO_ROOT=$repo_root' \
     'TFG_CONTROL_CENTER_HOST=127.0.0.1' \
     'TFG_CONTROL_CENTER_PORT=8010' \
+    'TFG_TARGET_MODE=SIMULATION' \
+    '--start-simulation' \
     'discover_gnome_session_environment' \
     'wayland_display_is_safe' \
     'gnome-terminal --wait' \
     'Pulsa Enter para cerrar esta terminal'; do
-    if ! grep -Fq "$needle" "$control_center_desktop_launcher"; then
+    if ! grep -Fq -- "$needle" "$control_center_desktop_launcher"; then
       fail "launcher canonico de escritorio no contiene: $needle"
     fi
   done
   if grep -Fq -- '--dev-reload' "$control_center_desktop_launcher"; then
     fail "launcher canonico de escritorio no debe activar dev reload"
+  fi
+  if grep -Fq -- 'start-real-safe' "$control_center_desktop_launcher"; then
+    fail "launcher canonico de escritorio no debe activar modo real"
   fi
   for needle in \
     'stop_existing_control_center' \

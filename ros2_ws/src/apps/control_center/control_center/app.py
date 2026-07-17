@@ -8,7 +8,7 @@ from typing import Annotated, Any, Optional
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,34 @@ RESOURCE_GPU_ERRORS = frozenset(
         "nvidia_smi_unavailable",
     }
 )
+SIMULATION_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _latest_simulation_snapshot(repo_root: Path) -> Path | None:
+    """Return the newest bounded PPM from the simulator-owned snapshot folder."""
+
+    snapshot_root = (repo_root / "var" / "sim_snapshots").resolve()
+    candidates: list[tuple[int, str, Path]] = []
+    try:
+        paths = snapshot_root.glob("*.ppm")
+        for candidate in paths:
+            if candidate.is_symlink():
+                continue
+            resolved = candidate.resolve(strict=True)
+            stat = resolved.stat()
+            if (
+                resolved.parent != snapshot_root
+                or not resolved.is_file()
+                or stat.st_size <= 0
+                or stat.st_size > SIMULATION_SNAPSHOT_MAX_BYTES
+            ):
+                continue
+            candidates.append((stat.st_mtime_ns, resolved.name, resolved))
+    except OSError:
+        return None
+    if not candidates:
+        return None
+    return max(candidates)[2]
 
 
 def _resource_number(value: object) -> int | float | None:
@@ -271,6 +299,41 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
             **payload,
             "resources": _sanitize_resource_snapshot(payload.get("resources")),
         }
+
+    @app.get("/api/control/simulation-snapshot")
+    async def simulation_snapshot() -> Response:
+        snapshot = _latest_simulation_snapshot(Path(resolved_supervisor.repo_root))
+        if snapshot is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No hay fotografia simulada disponible.",
+            )
+        try:
+            payload = snapshot.read_bytes()
+        except OSError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail="No hay fotografia simulada disponible.",
+            ) from exc
+        if (
+            not payload.startswith(b"P6")
+            or len(payload) > SIMULATION_SNAPSHOT_MAX_BYTES
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="No hay fotografia simulada disponible.",
+            )
+        return Response(
+            content=payload,
+            media_type="image/x-portable-pixmap",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": (
+                    'inline; filename="ultima-fotografia-simulada.ppm"'
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.get("/api/control/action-context")
     async def action_context() -> dict[str, Any]:
