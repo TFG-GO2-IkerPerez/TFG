@@ -46,6 +46,38 @@ from .tracking import LocalizedObjectRegistry
 
 PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
 
+
+def validate_camera_source_contract(
+    *, profile: str, source_mode: str, alias: str, image_topic: str
+) -> None:
+    """Reject direct launches that invert the orbital/Go2 camera roles."""
+
+    normalized_profile = str(profile).strip().upper()
+    normalized_mode = str(source_mode).strip().lower()
+    normalized_alias = str(alias).strip().lower()
+    normalized_topic = str(image_topic).strip().lower()
+    go2_topic = normalized_topic == "/frontvideostream" or normalized_topic.startswith(
+        "/go2/front_camera/"
+    )
+    if normalized_mode == "external_rgbd_map" and (
+        go2_topic or "go2" in normalized_alias or "front_camera" in normalized_alias
+    ):
+        raise ValueError(
+            "La camara frontal Go2 no puede declararse como fuente orbital externa."
+        )
+    if normalized_profile.startswith("HARDWARE") and normalized_mode == "co_located":
+        auxiliary_aliases = {
+            "go2_auxiliary_camera",
+            "go2_front_auxiliary",
+            "onboard_go2_auxiliary",
+        }
+        if normalized_alias not in auxiliary_aliases or not go2_topic:
+            raise ValueError(
+                "En hardware la camara co-localizada solo puede ser la auxiliar "
+                "Go2; la fuente primaria debe ser la camara orbital externa."
+            )
+
+
 try:  # pragma: no cover - depende del host ROS
     import rclpy
     from rclpy.duration import Duration
@@ -225,6 +257,12 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             )
         self.external_rgbd_mode = self.camera_source_mode == "external_rgbd_map"
         self.camera_alias = str(self.get_parameter("camera.alias").value).strip()
+        validate_camera_source_contract(
+            profile=self.profile,
+            source_mode=self.camera_source_mode,
+            alias=self.camera_alias,
+            image_topic=str(self.get_parameter("topics.image").value),
+        )
         self.map_revision = str(self.get_parameter("camera.map_revision").value).strip()
         self.calibration_manifest_path = str(
             self.get_parameter("camera.calibration_manifest").value

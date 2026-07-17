@@ -38,7 +38,7 @@ Uso:
   ./scripts/run_yolo26_perception.sh [opciones]
 
 Opciones:
-  --profile HARDWARE_SAFE_LAB|HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_FULL_LAB|SIMULATION
+  --profile HARDWARE_SAFE_LAB|HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB|SIMULATION
   --backend yolo26|mock
   --weights RUTA
   --manifest RUTA
@@ -67,6 +67,7 @@ Regla:
   En perfiles HARDWARE_* el backend mock esta prohibido y yolo26 requiere pesos locales.
   HARDWARE_MICRO/MAPPED/FULL exige ademas un manifiesto de despliegue aceptado.
   HARDWARE_SAFE_LAB puede usar pesos sin manifiesto solo para observacion read-only.
+  HARDWARE_ARM_LAB es un alias historico D1 solo simulado: permite observacion de base/camara, no movimiento de brazo.
   Si existe el bundle canonico aceptado, se selecciona y precarga su artefacto PyTorch.
   El arranque solo pasa tras publicar inventario y health en los topicos canonicos.
   --synthetic-release solo valida contratos offline con SIMULATION + mock; no es evidencia hardware.
@@ -440,11 +441,10 @@ PY
     echo "[WARN] CUDA no disponible para YOLO26; se usara CPU y readiness medira el FPS real." >&2
   fi
   verification_required="no"
-  # Todo perfil HARDWARE_* que permite movimiento (locomocion, navegacion o brazo)
-  # y depende de vision exige manifiesto con hash verificado. HARDWARE_ARM_LAB
-  # mueve el brazo D1 real y es vision-dependiente, asi que va en la lista.
+  # Solo los perfiles que pueden mover la base o navegar requieren el manifiesto
+  # para poder usar vision. HARDWARE_ARM_LAB es un alias D1 sin actuacion real.
   case "$profile" in
-    HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB)
+    HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_FULL_LAB)
       verification_required="yes"
       ;;
   esac
@@ -463,6 +463,9 @@ PY
   elif [[ "$profile" == HARDWARE_SAFE_LAB ]]; then
     echo "[WARN] YOLO26 sin manifiesto: solo observacion/calibracion read-only." >&2
     echo "[WARN] No habilites micro-movimiento o navegacion con estos pesos." >&2
+  elif [[ "$profile" == HARDWARE_ARM_LAB ]]; then
+    echo "[WARN] HARDWARE_ARM_LAB es alias historico D1 solo simulado: YOLO26 queda limitado a observacion de base/camara." >&2
+    echo "[WARN] La percepcion no habilita ni depende de movimiento D1." >&2
   elif [[ "$profile" == HARDWARE_* ]]; then
     # Fail-closed: cualquier perfil HARDWARE_* no contemplado arriba nunca lanza
     # percepcion con pesos sin verificar (no asumimos que sea de solo lectura).
@@ -759,7 +762,7 @@ fi
 
 movement_required="false"
 case "$profile" in
-  HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB)
+  HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_FULL_LAB)
     movement_required="true"
     ;;
 esac

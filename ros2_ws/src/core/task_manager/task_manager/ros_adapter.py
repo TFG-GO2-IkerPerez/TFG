@@ -7,14 +7,12 @@ from intent_parser import CommandAction, HighLevelCommand
 from . import phrasebook
 from .manager import CommandOutcome
 
-# Confirmacion rica por accion aceptada: en vez de "Ejecutado X sobre Y" (sosa y
-# repetida), el robot nombra la tarea y sugiere proximos pasos coherentes. Para
-# acciones que terminan por action_state, este mensaje NO debe anunciar llegada:
-# solo confirma que la orden entro al runtime.
+# Confirmacion rica por accion aceptada: el robot nombra la tarea y sugiere
+# proximos pasos coherentes. Las acciones largas solo confirman que han empezado.
 EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
     CommandAction.MOVE_FORWARD: (
-        "Orden recibida: avanzo en linea recta con control por odometria. Te aviso "
-        "cuando el movimiento termine."
+        "Orden recibida: avanzo en linea recta con cuidado. Te aviso cuando el "
+        "movimiento termine."
     ),
     CommandAction.MOVE_BACKWARD: (
         "Orden recibida: retrocedo con cuidado y distancia acotada. Te aviso al "
@@ -29,12 +27,12 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "cuando termine de orientarme."
     ),
     CommandAction.GO_TO_POSE: (
-        "Orden recibida: navego al punto indicado con Nav2. Te avisare cuando "
-        "llegue y entonces podras inspeccionar, sacar foto o elegir otro destino."
+        "Orden recibida: voy al punto indicado. Te avisare cuando llegue y entonces "
+        "podras inspeccionar, sacar una foto o elegir otro destino."
     ),
     CommandAction.RETURN_HOME: (
         "Orden recibida: vuelvo a la zona segura por una ruta viable. Te avisare "
-        "cuando quede en base."
+        "cuando llegue."
     ),
     CommandAction.APPROACH_MARKER: (
         "Orden recibida: me acerco al marcador indicado. Al llegar podre "
@@ -68,8 +66,8 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "a zona segura por el repliegue disponible."
     ),
     CommandAction.INSPECT_HAZARD_ZONE: (
-        "Orden recibida: navego a la zona de riesgo para inspeccion mock. Te "
-        "avisare al llegar antes de proponer foto, retorno o continuacion."
+        "Orden recibida: voy a la zona de riesgo para revisarla con cuidado. Te "
+        "avisare al llegar y podre ofrecerte una foto, el regreso o continuar."
     ),
     CommandAction.GO_TO_CHARGING_STATION: (
         "Orden recibida: voy a la estacion de carga. Te avisare cuando quede "
@@ -80,11 +78,11 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "estado o esperar aqui."
     ),
     CommandAction.ARM_READY: (
-        "Brazo D1 desplegado y listo para manipular. Puedo coger la botella, "
+        "Brazo desplegado y listo para manipular. Puedo coger la botella, "
         "pulsar el boton o, al terminar, replegarlo."
     ),
     CommandAction.ARM_STOW: (
-        "Brazo D1 replegado y asegurado. Listo para navegar o empezar otra tarea."
+        "Brazo replegado y asegurado. Listo para navegar o empezar otra tarea."
     ),
     CommandAction.GRIPPER_OPEN: (
         "Pinza abierta. Puedo acercarme a un objeto y cogerlo, o cerrarla cuando "
@@ -107,11 +105,12 @@ EXECUTED_ACTION_MESSAGES: dict[CommandAction, str] = {
         "inspeccionarlo."
     ),
     CommandAction.PUSH_OBJECT: (
-        "Preparo un empuje suave y acotado sobre el objeto validado. La accion "
-        "queda registrada como mock de contacto en simulacion."
+        "Preparo un empuje suave y acotado sobre el objeto indicado. Despues puedo "
+        "inspeccionarlo, fotografiarlo o continuar con otra tarea."
     ),
     CommandAction.GRASP_OBJECT: (
-        "Preparo el agarre suave con el brazo D1 sobre el objeto validado."
+        "Preparo un agarre suave con el brazo sobre el objeto indicado. Despues "
+        "puedo transportarlo, soltarlo o inspeccionarlo."
     ),
     CommandAction.PRESS_BUTTON: (
         "Preparo un unico pulsado suave sobre el boton de demostracion autorizado."
@@ -158,14 +157,14 @@ def build_outcome_message(command: HighLevelCommand, outcome: CommandOutcome) ->
             and execution.get("transport") == "ros2_topic"
         ):
             return (
-                "Orden validada y enviada al bridge fisico. El movimiento aun no "
-                "se considera completado; confirma su estado en la telemetria ROS."
+                "Orden validada y puesta en marcha. El movimiento aun no ha "
+                "terminado; te avisare cuando este listo para continuar."
             )
         canonical = EXECUTED_ACTION_MESSAGES.get(command.action)
         if canonical is None:
             return (
-                f"Hecho. He completado {command.action.value} sobre "
-                f"{command.target.value}. Dime la siguiente tarea cuando quieras."
+                "Hecho. He completado la tarea solicitada. Dime la siguiente "
+                "tarea cuando quieras."
             )
         # Variacion natural: a veces la frase concreta de la accion, a veces una
         # generica del mismo estilo (clave estable = texto de la orden). Las
@@ -176,4 +175,4 @@ def build_outcome_message(command: HighLevelCommand, outcome: CommandOutcome) ->
             canonical=canonical,
         )
 
-    return "Comando aceptado sin detalles extra de ejecucion."
+    return "He recibido la orden. Dime si quieres que haga algo mas."

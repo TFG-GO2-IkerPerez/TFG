@@ -8,6 +8,7 @@ tfg_gateway_source_fingerprint() {
     "compose"
     "docker"
     "requirements-dev.txt"
+    "requirements-asr-gpu.txt"
     "ros2_ws/src"
     "scripts/build_docker_stack.sh"
     "scripts/lib/docker_source_fingerprint.sh"
@@ -26,5 +27,21 @@ tfg_gateway_source_fingerprint() {
       git diff --binary -- "${source_paths[@]}"
       git diff --cached --binary -- "${source_paths[@]}"
     } | sha256sum | awk '{print $1}'
+  )
+}
+
+tfg_gateway_dependency_fingerprint() {
+  local repo_root="${1:?Falta repo_root}"
+  local -a dependency_paths=(
+    "docker/base/Dockerfile"
+    "docker/unitree/Dockerfile"
+    "docker/dev/Dockerfile"
+    "requirements-dev.txt"
+    "requirements-asr-gpu.txt"
+  )
+
+  (
+    cd "$repo_root"
+    sha256sum "${dependency_paths[@]}" | sha256sum | awk '{print $1}'
   )
 }

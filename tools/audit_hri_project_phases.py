@@ -25,6 +25,7 @@ APP_PATH = (
 
 ALLOWED_STATUS = {
     "CLOSED_OFFLINE",
+    "CLOSED_SIMULATION_ONLY",
     "READY_READ_ONLY",
     "BLOCKED_PHYSICAL",
     "READY_PROTOCOL",
@@ -279,6 +280,12 @@ def audit_matrix(matrix: dict[str, Any]) -> dict[str, Any]:
             )
         if status == "BLOCKED_PHYSICAL" and not raw_phase.get("blocking_condition"):
             errors.append(f"{phase_id}: BLOCKED_PHYSICAL requires blocking_condition")
+        if status == "CLOSED_SIMULATION_ONLY" and not raw_phase.get(
+            "blocking_condition"
+        ):
+            errors.append(
+                f"{phase_id}: CLOSED_SIMULATION_ONLY requires an explicit scope decision"
+            )
         if (
             status == "READY_READ_ONLY"
             and "motion" in " ".join(evidence_refs + validation_refs).lower()

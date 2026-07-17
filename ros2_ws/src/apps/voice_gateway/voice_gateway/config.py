@@ -42,6 +42,8 @@ class GatewaySettings:
     semantic_interpreter_attach_dialogue: bool
     semantic_interpreter_recover_unknown_text: bool
     semantic_interpreter_recovery_min_confidence: float
+    simulation_auto_execute_dialogue: bool
+    simulation_advisory_scan_gate: bool
     use_ros_orchestrator: bool
     monitor_ros_perception: bool
     ros_service_name: str
@@ -228,6 +230,14 @@ def get_settings() -> GatewaySettings:
             minimum=0.0,
             maximum=1.0,
         ),
+        simulation_auto_execute_dialogue=os.getenv(
+            "VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE", "0"
+        ).lower()
+        in {"1", "true", "yes"},
+        simulation_advisory_scan_gate=os.getenv(
+            "VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE", "0"
+        ).lower()
+        in {"1", "true", "yes"},
         use_ros_orchestrator=use_ros_orchestrator,
         monitor_ros_perception=monitor_ros_perception,
         ros_service_name=os.getenv(

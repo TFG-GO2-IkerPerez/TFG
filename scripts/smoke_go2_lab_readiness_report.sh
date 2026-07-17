@@ -190,8 +190,9 @@ assert report["commit_checks"]["offline_release_commit"] == report["commit_check
 latest = (output_root / "readiness_report_latest.txt").read_text(encoding="utf-8").strip()
 assert Path(latest).resolve().is_relative_to(output_root)
 assert report["contract"]["publish_control"] is False
-assert "/arm_Command" in report["contract"]["control_candidates_for_bridge"]
+assert "/arm_Command" not in report["contract"]["control_candidates_for_bridge"]
 assert "/arm_Command" not in report["contract"]["read_only_topics"]
+assert "/tfg/go2/high_level_command" in report["contract"]["control_candidates_for_bridge"]
 print("[PASS] evidencia smoke bloqueada y salida latest aislada")
 PY
 

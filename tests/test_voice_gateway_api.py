@@ -20,7 +20,9 @@ from voice_gateway.semantic_interpreter import (
 )
 
 
-def build_test_client(tmp_path: Path) -> TestClient:
+def build_test_client(
+    tmp_path: Path, *, simulation_auto_execute_dialogue: bool = False
+) -> TestClient:
     settings = replace(
         get_settings(),
         transcriber_backend="mock",
@@ -30,6 +32,7 @@ def build_test_client(tmp_path: Path) -> TestClient:
         semantic_interpreter_local_endpoint="",
         semantic_interpreter_release_tier="unpromoted",
         semantic_interpreter_strict_promotion=False,
+        simulation_auto_execute_dialogue=simulation_auto_execute_dialogue,
         command_log_path=tmp_path / "mock_hw" / "command_log.jsonl",
         activity_root=tmp_path / "voice_gateway_activity",
         diagnostics_root=tmp_path / "diagnostics",
@@ -1390,12 +1393,12 @@ def test_dialogue_turn_help_uses_validated_inventory_context(
     assert payload["blocked"] is False
     assert payload["command"] is None
     assert payload["graph_node"] == "free_conversation"
-    assert "inventario validado" in payload["spoken_response"].lower()
-    assert "la pelota azul" in payload["spoken_response"].lower()
-    assert "la botella verde" in payload["spoken_response"].lower()
+    assert "objetos" in payload["spoken_response"].lower()
+    assert "pelota azul" in payload["spoken_response"].lower()
+    assert "botella verde" in payload["spoken_response"].lower()
     assert "robot, busca la pelota azul" in payload["suggested_replies"]
     assert "robot, ensename la pelota azul" in payload["suggested_replies"]
-    assert "robot, busca la botella verde" in payload["suggested_replies"]
+    assert len(payload["suggested_replies"]) == 3
     options = {item["id"]: item for item in payload["next_step_options"]}
     assert options["robot, busca la pelota azul"]["enabled"] is True
     assert options["robot, busca la pelota azul"]["command_text"] == (
@@ -1438,6 +1441,29 @@ def test_dialogue_turn_inventory_colloquial_semantic_attachment_is_read_only(
     assert "alrededor" not in str(candidate["reparse_hint"]["canonical_text"])
     assert attached["execution_boundary"]["executed"] is False
     assert attached["execution_boundary"]["may_publish_ros"] is False
+
+
+def test_dialogue_turn_mira_que_hay_returns_public_inventory_summary(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "mira qué hay", "session_id": "public-inventory-request"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is False
+    assert payload["command"] is None
+    assert payload["candidate_action"] == "perception_inventory_report"
+    assert payload["graph_node"] == "goal_selection"
+    spoken = payload["spoken_response"].lower()
+    assert "pelota azul" in spoken
+    assert "botella verde" in spoken
+    assert "object_not_found" not in spoken
 
 
 def test_dialogue_turn_can_disable_semantic_interpreter_attachment(
@@ -1851,6 +1877,7 @@ def test_semantic_interpret_inventory_questions_are_read_only_reports(
     for text in (
         "que ves ahora mismo",
         "mira alrededor",
+        "mira que hay",
         "dime que ves",
         "dime que objetos hay",
         "que objetos tienes localizados",
@@ -2471,7 +2498,7 @@ def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
     assert request_body["response_format"]["mime_type"] == "application/json"
 
 
-def test_semantic_interpret_cloud_gemini_generate_content_fallback(
+def test_semantic_interpret_cloud_gemini_does_not_retry_endpoint_during_cooldown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[dict[str, object]] = []
@@ -2551,22 +2578,18 @@ def test_semantic_interpret_cloud_gemini_generate_content_fallback(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "rules_fallback"
     assert payload["provider"]["cloud"]["attempted"] is True
     assert payload["validation"]["schema_status"] == "ok"
-    assert payload["candidate"]["source"] == "api_model"
-    assert payload["candidate"]["intent"] == "approach_object"
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert payload["candidate"]["intent"] == "unknown"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert calls[0]["timeout"] == 2.5
     assert "interactions" in calls[0]["url"]
     first_body = calls[0]["body"]
     assert first_body["response_format"]["mime_type"] == "application/json"
     assert "schema" in first_body["response_format"]
-    assert calls[1]["url"].endswith("/models/gemini-test:generateContent")
-    fallback_body = calls[1]["body"]
-    assert fallback_body["generationConfig"]["responseMimeType"] == "application/json"
-    assert "responseSchema" in fallback_body["generationConfig"]
 
 
 def test_semantic_interpret_cloud_accepts_structured_generate_content_payload() -> None:
@@ -2762,7 +2785,7 @@ def test_semantic_interpret_cloud_single_flight_avoids_concurrent_request(
         interpreter._cloud_request_lock.release()
 
 
-def test_semantic_interpret_cloud_tries_next_configured_model(
+def test_semantic_interpret_cloud_does_not_rotate_inside_global_cooldown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[str] = []
@@ -2838,16 +2861,16 @@ def test_semantic_interpret_cloud_tries_next_configured_model(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["provider"]["active_backend"] == "cloud_gemini"
+    assert payload["provider"]["active_backend"] == "rules_fallback"
     assert payload["provider"]["cloud"]["models"] == ["gemini-a", "gemini-b"]
     assert payload["provider"]["cloud"]["backoff_models"]["gemini-a"]["reason"] == (
         "unavailable"
     )
-    assert payload["candidate"]["source"] == "api_model"
-    assert payload["candidate"]["intent"] == "approach_object"
-    assert len(calls) == 2
+    assert payload["candidate"]["source"] == "deterministic_rules"
+    assert payload["candidate"]["intent"] == "unknown"
+    assert len(calls) == 1
     assert "gemini-a" in calls[0]
-    assert "gemini-b" in calls[1]
+    assert all("gemini-b" not in call for call in calls)
 
 
 def test_semantic_interpret_cloud_cannot_turn_unknown_text_into_emergency(
@@ -2930,6 +2953,14 @@ def test_runtime_contract_endpoint_documents_sim_to_real_boundary(
         payload["interfaces"]["hardware_micro_lab"]["status"]
         == "available_when_TFG_GO2_REAL_MOTION_ENABLE_is_1"
     )
+    assert (
+        payload["interfaces"]["hardware_arm_lab"]["status"]
+        == "simulation_only_not_connected"
+    )
+    assert payload["interfaces"]["hardware_arm_lab"]["enabled"] is False
+    assert "D1 es exclusivamente de simulacion" in (
+        payload["interfaces"]["hardware_arm_lab"]["message"]
+    )
     assert payload["linked_endpoints"]["action_contract"] == "/api/action-contract"
     assert payload["linked_endpoints"]["dialogue_execute"] == "/api/dialogue-execute"
     assert (
@@ -2966,10 +2997,14 @@ def test_runtime_contract_accepts_direct_hardware_profile_alias(
     assert payload["selection"]["env"]["TFG_TARGET_MODE"] == "HARDWARE"
     assert payload["selection"]["env"]["TFG_GO2_REAL_FULL_ENABLE"] == "1"
     assert payload["interfaces"]["hardware_mapped_lab"]["status"] == "implemented_gated"
-    assert payload["interfaces"]["hardware_arm_lab"]["status"] == "implemented_gated"
+    assert (
+        payload["interfaces"]["hardware_arm_lab"]["status"]
+        == "simulation_only_not_connected"
+    )
+    assert payload["interfaces"]["hardware_arm_lab"]["enabled"] is False
 
 
-def test_hardware_arm_requires_double_confirmation(
+def test_hardware_arm_is_explained_but_never_executed_when_not_installed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -2986,8 +3021,14 @@ def test_hardware_arm_requires_double_confirmation(
             "source": "test",
         },
     )
-    assert single.status_code == 503
-    assert "authority" in single.json()["detail"].lower()
+    assert single.status_code == 200
+    single_payload = single.json()
+    assert single_payload["outcome"]["accepted"] is False
+    assert single_payload["outcome"]["executed"] is False
+    assert (
+        "d1 es exclusivamente de simulacion"
+        in single_payload["outcome"]["message"].lower()
+    )
 
     double = client.post(
         "/api/text-command",
@@ -2997,8 +3038,10 @@ def test_hardware_arm_requires_double_confirmation(
             "source": "test",
         },
     )
-    assert double.status_code == 503
-    assert "authority" in double.json()["detail"].lower()
+    assert double.status_code == 200
+    double_payload = double.json()
+    assert double_payload["outcome"]["accepted"] is False
+    assert double_payload["outcome"]["executed"] is False
 
 
 def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
@@ -3010,7 +3053,7 @@ def test_go2_real_adapter_contract_endpoint_keeps_physical_control_disabled(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "2026.07.go2-real-adapter-contract-v6"
+    assert payload["version"] == "2026.07.go2-real-adapter-contract-v7"
     assert payload["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert payload["default_policy"]["publish_control"] is False
     assert payload["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -3370,7 +3413,10 @@ def test_dialogue_turn_explains_capabilities_without_blocking(tmp_path: Path) ->
     assert payload["graph_node"] == "free_conversation"
     assert payload["blocked"] is False
     assert payload["command"] is None
-    assert "cubo blando" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "empujar una pelota" in spoken
+    assert "coger una botella" in spoken
+    assert "pulsar un boton" in spoken
     assert "inicia la ruta guiada de objetos" in payload["suggested_replies"]
 
 
@@ -3497,6 +3543,69 @@ def test_dialogue_turn_allows_ball_push_as_bounded_candidate(tmp_path: Path) -> 
     assert payload["execution_ready"] is True
 
 
+def test_dialogue_turn_auto_executes_safe_simulation_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    client = build_test_client(
+        tmp_path,
+        simulation_auto_execute_dialogue=True,
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "robot, empuja la pelota naranja",
+            "session_id": "ball-auto-test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    automatic = payload["auto_execution"]
+    assert automatic["enabled"] is True
+    assert automatic["eligible"] is True
+    assert automatic["dispatched"] is True
+    assert automatic["hardware_confirmation_unchanged"] is True
+    assert automatic["execution"]["execution"]["command"]["action"] == "push_object"
+    assert automatic["execution"]["execution"]["outcome"]["executed"] is True
+    assert automatic["completion_requires_action_state"] is True
+    assert payload["candidate_command_text"] is None
+    assert payload["execution_ready"] is False
+    assert payload["requires_confirmation"] is False
+    assert payload["manual_confirmation_required"] is False
+    assert payload["formal_state"] == "navigating"
+    assert payload["graph_node"] == "navigating"
+    assert payload["active_task"]["status"] == "executing"
+    assert payload["semantic_frame"]["formal_state"] == "navigating"
+    assert "empuje" in payload["spoken_response"].lower()
+
+
+def test_dialogue_turn_never_auto_executes_in_hardware_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE")
+    monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "0")
+    client = build_test_client(
+        tmp_path,
+        simulation_auto_execute_dialogue=True,
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": "robot, estado", "session_id": "hardware-no-auto"},
+    )
+
+    assert response.status_code == 200
+    automatic = response.json()["auto_execution"]
+    assert automatic["enabled"] is False
+    assert automatic["eligible"] is False
+    assert automatic["dispatched"] is False
+    assert automatic["hardware_confirmation_unchanged"] is True
+
+
 def test_dialogue_turn_zone_recommendation_uses_zone_affordances(
     tmp_path: Path,
 ) -> None:
@@ -3612,7 +3721,10 @@ def test_dialogue_turn_confirms_previous_candidate_without_executing(
     assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
     assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
-    assert "boton de ejecucion" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "empuje suave" in spoken
+    assert "decir 'para'" in spoken
+    assert "boton de ejecucion" not in spoken
 
 
 @pytest.mark.parametrize("reply", ["si", "vale", "dale", "ok", "de acuerdo"])
@@ -3639,7 +3751,10 @@ def test_dialogue_turn_confirms_candidate_with_natural_short_answers(
     assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
     assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
-    assert "boton de ejecucion" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "empuje suave" in spoken
+    assert "decir 'para'" in spoken
+    assert "boton de ejecucion" not in spoken
 
 
 @pytest.mark.parametrize("reply", ["repite", "otra vez", "ultima orden"])
@@ -3666,7 +3781,9 @@ def test_dialogue_turn_repeats_pending_candidate_without_executing(
     assert payload["candidate_command_text"] == "robot, empuja la pelota naranja"
     assert payload["command"]["action"] == "push_object"
     assert payload["execution_ready"] is True
-    assert "recupero la ultima orden" in payload["spoken_response"].lower()
+    spoken = payload["spoken_response"].lower()
+    assert "ultima orden" in spoken
+    assert "pelota naranja" in spoken
 
 
 def test_dialogue_turn_repeat_recovers_cancelled_candidate_without_executing(
@@ -3816,23 +3933,21 @@ def test_dialogue_emergency_abort_waits_for_action_state_completion(
         json={"text": expected, "session_id": session_id},
     )
     assert candidate.status_code == 200
-    assert candidate.json()["candidate_action"] == "emergency_abort_to_safe_zone"
-
-    execution = client.post(
-        "/api/dialogue-execute",
-        json={
-            "session_id": session_id,
-            "expected_command_text": expected,
-            "explicit_confirm": True,
-        },
+    payload = candidate.json()
+    automatic = payload["auto_execution"]
+    assert payload["candidate_action"] == "emergency_abort_to_safe_zone"
+    assert payload["candidate_command_text"] is None
+    assert automatic["eligible"] is True
+    assert automatic["dispatched"] is True
+    assert automatic["execution"]["execution"]["command"]["action"] == (
+        "emergency_abort_to_safe_zone"
     )
-
-    assert execution.status_code == 200
-    payload = execution.json()
-    assert payload["runtime_feedback"]["long_running"] is True
-    assert payload["runtime_feedback"]["completion_requires_action_state"] is True
-    assert payload["dialogue_state"]["last_outcome"] == "executing"
-    assert payload["dialogue_state"]["active_task"]["status"] == "executing"
+    feedback = automatic["execution"]["runtime_feedback"]
+    assert feedback["long_running"] is True
+    assert feedback["completion_requires_action_state"] is True
+    dialogue_state = automatic["execution"]["dialogue_state"]
+    assert dialogue_state["last_outcome"] == "executing"
+    assert dialogue_state["active_task"]["status"] == "executing"
 
 
 def test_dialogue_execute_rejects_hardware_safe_lab_motion(
@@ -3932,7 +4047,7 @@ def test_dialogue_cancel_dispatches_stop_for_active_runtime_and_waits_for_termin
     assert payload["runtime_cancel"]["dispatch"]["command"]["action"] == "stop"
     assert payload["runtime_cancel"]["dispatched"] is True
     assert payload["runtime_cancel"]["completion_requires_action_state"] is True
-    assert "Solicito" in payload["spoken_response"]
+    assert "He pedido detener" in payload["spoken_response"]
     state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
     assert state["last_candidate_command_text"] is None
     assert state["last_outcome"] == "preempting"
@@ -3989,7 +4104,7 @@ def test_dialogue_turn_cancels_candidate_with_natural_no_answers(
 def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
     tmp_path: Path, reply: str
 ) -> None:
-    client = build_test_client(tmp_path)
+    client = build_test_client(tmp_path, simulation_auto_execute_dialogue=True)
     session_id = f"stop-priority-{reply.replace(' ', '-')}"
 
     first = client.post(
@@ -3997,6 +4112,15 @@ def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
         json={"text": "robot, empuja la pelota naranja", "session_id": session_id},
     )
     assert first.status_code == 200
+    assert first.json()["auto_execution"]["dispatched"] is True
+    client.app.state.runtime_action_store.update(
+        {
+            "action_id": f"auto-{reply.replace(' ', '-')}",
+            "action": "push_object",
+            "phase": "navigating",
+            "message": "Aproximacion al objeto en curso.",
+        }
+    )
 
     stop = client.post(
         "/api/dialogue-turn",
@@ -4006,11 +4130,19 @@ def test_dialogue_turn_stop_phrase_wins_over_natural_no_cancel(
     assert stop.status_code == 200
     payload = stop.json()
     assert payload["graph_node"] == "task_complete"
+    assert payload["formal_state"] == "task_completed"
     assert payload["command"]["action"] == "stop"
-    assert payload["candidate_command_text"] == reply
+    assert payload["candidate_command_text"] is None
+    assert payload["runtime_cancel_requested"] is True
+    assert payload["runtime_cancel"]["dispatched"] is True
+    assert payload["runtime_cancel"]["completion_requires_action_state"] is True
     state = client.get(f"/api/dialogue-state?session_id={session_id}").json()
-    assert state["last_candidate_action"] == "stop"
-    assert state["recent_tasks"][-1]["status"] != "cancelled"
+    assert state["last_candidate_action"] is None
+    assert state["last_outcome"] == "preempting"
+    assert state["graph_node"] == "task_complete"
+    assert state["active_task"]["status"] == "preempting"
+    runtime_state = client.get("/api/runtime/action-state").json()["state"]
+    assert runtime_state["phase"] == "navigating"
 
 
 def test_dialogue_turn_blocks_marker_touch_and_offers_safe_options(
@@ -5193,7 +5325,7 @@ def test_dialogue_explains_seen_object_without_spatial_motion_contract(
     assert payload["object_id"] == "bottle_green_visual_1"
     assert payload["candidate_action"] == "approach"
     assert "fuente espacial" in payload["reason"]
-    assert "Veo Botella verde" in payload["spoken_response"]
+    assert "veo botella verde" in payload["spoken_response"].lower()
     assert "foto" in payload["spoken_response"]
     option_ids = {item["id"] for item in payload["next_step_options"]}
     assert {"take_snapshot", "inspect", "explore_environment", "report_status"} <= (

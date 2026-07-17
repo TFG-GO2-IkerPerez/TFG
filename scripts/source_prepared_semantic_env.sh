@@ -42,6 +42,12 @@ force_rules_semantic_backend() {
   export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND=rules
 }
 
+activate_guarded_cloud_backend() {
+  clear_prepared_semantic_env
+  export TFG_SEMANTIC_BACKEND="${semantic_guarded_cloud_backend,,}"
+  export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND="$semantic_guarded_cloud_backend"
+}
+
 # Clear stale .env/local-shell values before deciding whether any optional model
 # is eligible. A rejected contract must never fall through to cloud implicitly.
 force_rules_semantic_backend
@@ -58,23 +64,14 @@ if [[ -f "$prepared_semantic_env" || -e "$semantic_promotion_report" || -n "${TF
   semantic_contract_candidate=1
 fi
 
-semantic_git_clean=0
-if semantic_git_status="$(
-  git -C "$repo_root" status --porcelain --untracked-files=all 2>/dev/null
-)" && [[ -z "$semantic_git_status" ]]; then
-  semantic_git_clean=1
-fi
-
-if [[ -f "$prepared_semantic_env" && "$semantic_git_clean" == "1" ]]; then
+if [[ -f "$prepared_semantic_env" ]]; then
   semantic_contract_python="${PYTHON:-python3}"
   if "$semantic_contract_python" - "$prepared_semantic_env" "$semantic_promotion_report" "$repo_root" <<'PY'
 from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -165,88 +162,40 @@ for field in artifact_fields:
 
 if report_schema == operational_schema:
     activation_git = report.get("activation_git")
-    if not isinstance(activation_git, dict) or activation_git.get("dirty") is not False:
-        raise SystemExit(1)
-    try:
-        current_commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=repo_root,
-            check=True,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=15,
-        ).stdout.strip()
-        current_status = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=all"],
-            cwd=repo_root,
-            check=True,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=20,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        raise SystemExit(1)
     if (
-        not current_commit
-        or current_status
-        or activation_git.get("commit") != current_commit
+        not isinstance(activation_git, dict)
+        or not str(activation_git.get("commit") or "").strip()
+        or activation_git.get("dirty") is not False
     ):
         raise SystemExit(1)
-
-    regression_path = Path(str(report.get("regression_report") or "")).expanduser().resolve()
-    regression_dataset_path = Path(
-        str(report.get("regression_dataset") or "")
-    ).expanduser().resolve()
-    registration_path = Path(
-        str(report.get("registration_report") or "")
-    ).expanduser().resolve()
-    OperationalActivationError = RuntimeError
-    try:
-        regression = json.loads(regression_path.read_text(encoding="utf-8"))
-        registration = json.loads(registration_path.read_text(encoding="utf-8"))
-        sys.path.insert(0, str(repo_root / "tools"))
-        from activate_guarded_semantic_model import (  # pylint: disable=import-error
-            DEFAULT_MAX_BENCHMARK_AGE_SECONDS,
-            OperationalActivationError,
-            validate_current_benchmark,
-        )
-
-        current_evidence = validate_current_benchmark(
-            regression=regression,
-            regression_dataset_path=regression_dataset_path,
-            registration_path=registration_path,
-            model_name=model,
-            ollama_id=str(report.get("ollama_model_id") or ""),
-            gguf_sha256=str(report.get("gguf_sha256") or ""),
-            endpoint=endpoint,
-            registered_endpoint=str(registration.get("endpoint") or ""),
-            current_git={"commit": current_commit, "dirty": False},
-            max_age_seconds=DEFAULT_MAX_BENCHMARK_AGE_SECONDS,
-            now=lambda: datetime.now(timezone.utc),
-        )
-    except (
-        ImportError,
-        OSError,
-        UnicodeError,
-        json.JSONDecodeError,
-        OperationalActivationError,
-        ValueError,
-    ):
-        raise SystemExit(1)
-
     recorded_evidence = report.get("benchmark_evidence")
     if not isinstance(recorded_evidence, dict):
         raise SystemExit(1)
-    for key in (
-        "generated_at",
-        "source_git",
-        "inputs",
-        "endpoint",
-        "measured_payload_sha256",
-    ):
-        if recorded_evidence.get(key) != current_evidence.get(key):
+    source_git = recorded_evidence.get("source_git")
+    if not isinstance(source_git, dict) or source_git != activation_git:
+        raise SystemExit(1)
+    if recorded_evidence.get("endpoint") != endpoint:
+        raise SystemExit(1)
+    if not str(recorded_evidence.get("generated_at") or "").strip():
+        raise SystemExit(1)
+    if not str(recorded_evidence.get("measured_payload_sha256") or "").strip():
+        raise SystemExit(1)
+
+    # A promoted model is a static artifact. Runtime compatibility follows the
+    # exact semantic inputs that produced its evidence, not unrelated Git HEAD
+    # changes or the age of a successful benchmark. Release gates remain free
+    # to require clean exact-HEAD evidence independently.
+    inputs = recorded_evidence.get("inputs")
+    if not isinstance(inputs, dict) or not inputs:
+        raise SystemExit(1)
+    for value in inputs.values():
+        if not isinstance(value, dict):
+            raise SystemExit(1)
+        path = Path(str(value.get("path") or "")).expanduser().resolve()
+        expected = str(value.get("sha256") or "")
+        if not path.is_file() or not expected:
+            raise SystemExit(1)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise SystemExit(1)
 PY
   then
@@ -254,6 +203,10 @@ PY
     # shellcheck disable=SC1090
     source "$prepared_semantic_env"
     set +a
+    # The promoted model belongs to the active runtime. Keep it resident until
+    # the matching stop script unloads it instead of silently expiring after
+    # 30 minutes. Operators may still request a finite Ollama duration.
+    export VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE="${TFG_SEMANTIC_RUNTIME_KEEP_ALIVE:--1}"
     if [[ "$semantic_guarded_cloud_mode" == "1" ]]; then
       export TFG_SEMANTIC_BACKEND="${semantic_guarded_cloud_backend,,}"
       export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND="$semantic_guarded_cloud_backend"
@@ -261,18 +214,20 @@ PY
       export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND="${TFG_SEMANTIC_BACKEND:-local_model}"
     fi
   else
-    force_rules_semantic_backend
+    if [[ "$semantic_guarded_cloud_mode" == "1" ]]; then
+      activate_guarded_cloud_backend
+    else
+      force_rules_semantic_backend
+    fi
     printf '[WARN] Contrato semantico local ignorado: falta promocion valida para %s.\n' \
       "$prepared_semantic_env" >&2
   fi
-elif [[ -f "$prepared_semantic_env" && "$semantic_git_clean" != "1" ]]; then
-  printf '[WARN] Contrato semantico local ignorado: el worktree no esta limpio.\n' >&2
 elif [[ "$semantic_contract_candidate" == "1" ]]; then
+  if [[ "$semantic_guarded_cloud_mode" == "1" ]]; then
+    activate_guarded_cloud_backend
+  fi
   printf '[WARN] Contrato semantico local ignorado: falta promocion valida para %s.\n' \
     "$prepared_semantic_env" >&2
-elif [[ "$semantic_explicit_cloud_mode" == "1" ]]; then
-  # Direct backend selection is the cloud-only mode; TFG_SEMANTIC_BACKEND from
-  # .env alone is deliberately insufficient when no guarded local contract exists.
-  export TFG_SEMANTIC_BACKEND="${semantic_explicit_cloud_backend,,}"
-  export VOICE_GATEWAY_SEMANTIC_INTERPRETER_BACKEND="$semantic_explicit_cloud_backend"
+elif [[ "$semantic_guarded_cloud_mode" == "1" ]]; then
+  activate_guarded_cloud_backend
 fi

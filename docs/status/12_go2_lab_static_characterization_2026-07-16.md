@@ -42,7 +42,7 @@ ni publicar. El informe tecnico privado se conserva en
 
 ### Observaciones
 
-- El contrato de la bolsa es `2026.07.go2-real-adapter-contract-v6`: 11 topics
+- El contrato de la bolsa es `2026.07.go2-real-adapter-contract-v7`: 11 topics
   declarados, 5 activos y 7.030 mensajes en una ventana de aproximadamente
   24,7 s. Los topics activos fueron `/lf/lowstate`, `/lf/sportmodestate`,
   `/tf_static`, `/utlidar/imu` y `/utlidar/lidar_state`.
@@ -102,9 +102,10 @@ La fuente visual principal es una Intel RealSense D455 fija y externa al Go2:
 /tfg/orbital/color/camera_info
 ```
 
-La camara frontal del Go2 queda limitada a diagnostico opt-in. El LiDAR del Go2
-mantiene autoridad local de obstaculos y seguridad; sus muestras no se asocian
-con bbox de la camara orbital.
+La camara frontal del Go2 queda limitada a fuente auxiliar y diagnostico opt-in.
+La D455 orbital fija es la fuente visual primaria si se completa su calibracion y
+health. El LiDAR del Go2 mantiene autoridad local de obstaculos y seguridad; sus
+muestras no se asocian automaticamente con bbox de la camara orbital.
 
 La cadena D455 -> YOLO26 -> inventario se valido en vivo:
 
@@ -204,8 +205,13 @@ mantienen `localized=false`, `validated=false` y
 4. Capturar y revisar el dataset real de los objetos del laboratorio antes de
    promover pesos YOLO26 a un perfil con movimiento.
 5. Construir o verificar mapa, localizacion, geofence y keepout reales.
-6. Ejecutar solo entonces un micro-movimiento supervisado con rosbag y parada
+6. Mantener el brazo D1 exclusivamente en simulacion; no instalarlo ni
+   conectarlo al Go2 real. El bloqueo fail-closed de cualquier capacidad D1 en
+   hardware es permanente dentro de este proyecto.
+7. Ejecutar solo entonces un micro-movimiento supervisado con rosbag y parada
    fisica disponible.
 
 Hasta cerrar esos puntos, el Centro de Control puede observar, interpretar voz,
-mostrar inventario 2D y explicar bloqueos, pero no debe mover el robot.
+mostrar inventario 2D y explicar bloqueos, pero no debe mover el robot ni
+actuar con D1. La observacion orbital es estatica; solo procede un barrido LiDAR
+explicito y acotado si se pierde cobertura o validacion horizontal.

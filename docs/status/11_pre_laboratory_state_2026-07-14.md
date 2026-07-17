@@ -46,14 +46,13 @@ o de simulacion en aprobacion de robot real.
   pueden comunicar exito cuando la fase es `completed`. Ni una firma local ni
   una aceptacion de UI prueban completitud fisica.
 
-## Percepcion, scan-first y telemetria
+## Percepcion orbital, recuperacion y telemetria
 
-Scan-first en hardware se mantiene en lectura y revision: la aceptacion exige
-evidencia medida de cobertura 360, ciclo terminal de `action_state`, inventario
-generado despues del barrido y salud vigente. La evidencia se calcula en el
-runtime y la UI solo la compara antes de solicitar aceptacion; si cambia
-`action_state`, inventario o salud se invalida. No se habilita navegacion ni
-movimiento por aceptar un barrido.
+La D455 orbital fija es la fuente visual primaria si su calibracion, health,
+frescura y TF son validos. La camara frontal Go2 es auxiliar. La fusion espacial
+y Safety siguen locales. No se hace un giro 360 por defecto: solo se activa una
+recuperacion por perdida de cobertura o validacion, cuya evidencia se calcula en
+el runtime y cuya aceptacion no habilita navegacion ni movimiento por si sola.
 
 `HARDWARE_SAFE_LAB` es observacion y parada software, no navegacion ni control.
 La camara sola no satisface la telemetria de seguridad: el launcher exige una

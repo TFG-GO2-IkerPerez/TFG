@@ -41,7 +41,10 @@ CLOUD_BACKENDS = {"api_model", "cloud_gemini"}
 LOCAL_MODEL_FORMATS = {"openai_chat", "ollama_chat", "llama_completion"}
 DEFAULT_LOCAL_MODEL_FORMAT = "openai_chat"
 DEFAULT_LOCAL_MODEL_NAME = "semantic-local"
-LOCAL_KEEP_ALIVE_PATTERN = re.compile(r"^(?:0|[1-9][0-9]{0,4}(?:ms|s|m|h))$")
+# Ollama uses -1 to keep a model resident until the owning runtime unloads it
+# explicitly. This avoids a cold recovery after a long simulation while the
+# stop script still releases the VRAM deterministically.
+LOCAL_KEEP_ALIVE_PATTERN = re.compile(r"^(?:-1|0|[1-9][0-9]{0,4}(?:ms|s|m|h))$")
 CRITICAL_ACTIONS = {"stop", "cancel", "emergency_abort_to_safe_zone"}
 NULL_MODEL_TOKENS = {
     "",
@@ -110,6 +113,8 @@ INVENTORY_REPORT_PHRASES = (
     "dime qué ves",
     "dime que objetos hay",
     "dime qué objetos hay",
+    "mira que hay",
+    "mira qué hay",
     "que objetos tienes localizados",
     "qué objetos tienes localizados",
     "dime el inventario",
@@ -630,9 +635,113 @@ class SemanticInterpreter:
         self.strict_promotion = bool(strict_promotion)
         self._cloud_model_backoff_until: dict[str, float] = {}
         self._cloud_model_backoff_reason: dict[str, str] = {}
-        self._cloud_model_last_attempt_at: dict[str, float] = {}
+        self._cloud_last_attempt_at: float | None = None
+        self._cloud_last_attempt_model = ""
         self._cloud_state_lock = threading.RLock()
         self._cloud_request_lock = threading.Lock()
+        self._readiness_lock = threading.Lock()
+        self._readiness_cache_at = 0.0
+        self._readiness_cache: dict[str, Any] = {}
+
+    def probe_readiness(
+        self,
+        *,
+        cache_seconds: float = 2.0,
+        timeout_seconds: float = 0.5,
+    ) -> dict[str, Any]:
+        """Report the real local recovery path without consuming cloud quota."""
+
+        now = time.monotonic()
+        with self._readiness_lock:
+            if self._readiness_cache and now - self._readiness_cache_at <= max(
+                0.0, cache_seconds
+            ):
+                return copy.deepcopy(self._readiness_cache)
+
+            configured = self.status()
+            local = configured["local_model"]
+            local_configured = bool(local.get("endpoint_configured"))
+            local_reachable = False
+            local_loaded = False
+            local_error: str | None = None
+            loaded_models: list[str] = []
+            if local_configured and bool(local.get("endpoint_is_loopback")):
+                ps_endpoint = self.local_endpoint.rsplit("/api/chat", 1)[0] + "/api/ps"
+                try:
+                    with urllib.request.urlopen(
+                        ps_endpoint,
+                        timeout=max(0.05, min(float(timeout_seconds), 1.0)),
+                    ) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                    local_reachable = True
+                    models = (
+                        payload.get("models") if isinstance(payload, dict) else None
+                    )
+                    if isinstance(models, list):
+                        loaded_models = [
+                            str(item.get("name") or "")
+                            for item in models
+                            if isinstance(item, dict) and item.get("name")
+                        ]
+                    configured_name = self.local_model
+                    local_loaded = any(
+                        name == configured_name
+                        or (
+                            ":" not in configured_name
+                            and name.split(":", 1)[0] == configured_name
+                        )
+                        for name in loaded_models
+                    )
+                except (
+                    OSError,
+                    ValueError,
+                    json.JSONDecodeError,
+                    urllib.error.URLError,
+                ) as exc:
+                    local_error = type(exc).__name__
+
+            cloud = configured["cloud"]
+            cloud_ready = bool(
+                cloud.get("configured")
+                and cloud.get("api_key_configured")
+                and cloud.get("endpoint_allowed")
+            )
+            local_ready = local_reachable and local_loaded
+            recovery_order = ["rules"]
+            if local_configured:
+                recovery_order.append("local_model")
+            if cloud.get("configured"):
+                recovery_order.append("cloud_gemini")
+            effective_recovery = (
+                "local_model"
+                if local_ready
+                else "cloud_gemini" if cloud_ready else "rules"
+            )
+            result = {
+                "schema": "tfg.semantic-interpreter.readiness.v1",
+                "ready": True,
+                "offline_usable": True,
+                "rules_ready": True,
+                "recovery_order": recovery_order,
+                "effective_optional_recovery": effective_recovery,
+                "local_model": {
+                    **local,
+                    "reachable": local_reachable,
+                    "loaded": local_loaded,
+                    "ready": local_ready,
+                    "loaded_models": loaded_models,
+                    "error": local_error,
+                },
+                "cloud": {
+                    **cloud,
+                    "ready": cloud_ready,
+                    "live_probe_performed": False,
+                    "live_probe_reason": "cloud_quota_preserved_until_needed",
+                },
+            }
+            self._readiness_cache = copy.deepcopy(result)
+            self._readiness_cache_at = now
+            return result
 
     def status(
         self,
@@ -766,6 +875,7 @@ class SemanticInterpreter:
                 "backoff_reason": str(backoff_status.get("reason") or ""),
                 "backoff_models": backoff_status.get("models", {}),
                 "min_interval_seconds": self.cloud_min_interval_seconds,
+                "cooldown_scope": str(cooldown_status.get("scope") or "global"),
                 "cooldown_active": cooldown_remaining > 0,
                 "cooldown_remaining_seconds": round(cooldown_remaining, 1),
                 "cooldown_models": cooldown_status.get("models", {}),
@@ -1137,26 +1247,32 @@ class SemanticInterpreter:
 
     def _cloud_cooldown_status(self) -> dict[str, Any]:
         if self.cloud_min_interval_seconds <= 0:
-            return {"max_remaining_seconds": 0.0, "models": {}}
+            return {
+                "max_remaining_seconds": 0.0,
+                "models": {},
+                "scope": "global",
+            }
         with self._cloud_state_lock:
             now = time.monotonic()
-            models: dict[str, dict[str, Any]] = {}
-            max_remaining = 0.0
-            for model, last_attempt_at in self._cloud_model_last_attempt_at.items():
-                remaining = max(
+            last_attempt_at = self._cloud_last_attempt_at
+            remaining = (
+                max(
                     0.0,
                     self.cloud_min_interval_seconds - (now - last_attempt_at),
                 )
-                if remaining <= 0:
-                    continue
-                models[model] = {
+                if last_attempt_at is not None
+                else 0.0
+            )
+            models = {}
+            if remaining > 0 and self._cloud_last_attempt_model:
+                models[self._cloud_last_attempt_model] = {
                     "remaining_seconds": round(remaining, 1),
                     "reason": "rate_limit_guard",
                 }
-                max_remaining = max(max_remaining, remaining)
         return {
-            "max_remaining_seconds": max_remaining,
+            "max_remaining_seconds": remaining,
             "models": models,
+            "scope": "global",
         }
 
     def _available_gemini_models(self) -> tuple[str, ...]:
@@ -1164,23 +1280,41 @@ class SemanticInterpreter:
             return ()
         with self._cloud_state_lock:
             now = time.monotonic()
+            if (
+                self.cloud_min_interval_seconds > 0
+                and self._cloud_last_attempt_at is not None
+                and now - self._cloud_last_attempt_at < self.cloud_min_interval_seconds
+            ):
+                return ()
             models: list[str] = []
             for model in self.gemini_models:
                 if self._cloud_model_backoff_until.get(model, 0.0) > now:
                     continue
-                if self.cloud_min_interval_seconds > 0:
-                    last_attempt_at = self._cloud_model_last_attempt_at.get(model)
-                    if (
-                        last_attempt_at is not None
-                        and now - last_attempt_at < self.cloud_min_interval_seconds
-                    ):
-                        continue
                 models.append(model)
             return tuple(models)
 
-    def _record_cloud_attempt(self, model: str) -> None:
+    def _reserve_cloud_request(
+        self,
+        model: str,
+        budget: CloudRequestBudget,
+    ) -> float:
         with self._cloud_state_lock:
-            self._cloud_model_last_attempt_at[model] = time.monotonic()
+            now = time.monotonic()
+            if (
+                self.cloud_min_interval_seconds > 0
+                and self._cloud_last_attempt_at is not None
+            ):
+                remaining = self.cloud_min_interval_seconds - (
+                    now - self._cloud_last_attempt_at
+                )
+                if remaining > 0:
+                    raise CloudSemanticInterpreterError(
+                        f"cloud_rate_limit_guard:{remaining:.3f}s"
+                    )
+            request_timeout = budget.reserve_timeout(self.cloud_request_timeout_seconds)
+            self._cloud_last_attempt_at = now
+            self._cloud_last_attempt_model = model
+            return request_timeout
 
     def _record_cloud_backoff(self, model: str, reason: str) -> None:
         seconds = cloud_backoff_seconds_for_error(reason)
@@ -1314,6 +1448,8 @@ class SemanticInterpreter:
                 errors.append(f"{model}:{error_text}")
                 if error_text.startswith("cloud_budget_exhausted:"):
                     break
+                if error_text.startswith("cloud_rate_limit_guard:"):
+                    break
                 self._record_cloud_backoff(model, error_text)
                 fallback_endpoint = gemini_generate_content_endpoint(model)
                 has_next_model = model_index + 1 < len(models)
@@ -1372,8 +1508,7 @@ class SemanticInterpreter:
     ) -> dict[str, Any]:
         if not is_allowed_gemini_endpoint(endpoint):
             raise CloudSemanticInterpreterError("cloud_endpoint_not_allowed")
-        request_timeout = budget.reserve_timeout(self.cloud_request_timeout_seconds)
-        self._record_cloud_attempt(model)
+        request_timeout = self._reserve_cloud_request(model, budget)
         request = urllib.request.Request(
             endpoint,
             data=json.dumps(request_body).encode("utf-8"),
@@ -2145,8 +2280,13 @@ def build_local_model_request_body(
                 "num_predict": 384,
             },
         }
-        if normalize_local_model_keep_alive(keep_alive):
-            payload["keep_alive"] = normalize_local_model_keep_alive(keep_alive)
+        normalized_keep_alive = normalize_local_model_keep_alive(keep_alive)
+        if normalized_keep_alive:
+            payload["keep_alive"] = (
+                int(normalized_keep_alive)
+                if normalized_keep_alive.lstrip("-").isdigit()
+                else normalized_keep_alive
+            )
         return payload
     if normalized_format == "llama_completion":
         return {

@@ -2,6 +2,13 @@
 
 Estado: plan maestro de desarrollo tras el cambio de enfoque del **2026-05-29**.
 
+> **Actualizacion de vigencia (2026-07-17).** Las fases que proponen D1 real o
+> su activacion en Go2 son historicas y quedan superadas: D1 se demuestra solo
+> en Gazebo, sin conexion ni publicacion hacia hardware Go2. La camara orbital
+> externa es primaria cuando existe; la camara Go2 es auxiliar. Un 360 solo es
+> fallback acotado y justificado por cobertura LiDAR o percepcion.
+> `SafetySupervisor` y `action_state` son la verdad de autorizacion y resultado.
+
 ## Objetivo final
 
 El objetivo final del TFG es construir una capa HRI para que una persona sin conocimientos de robotica pueda interactuar con el sistema Go2-D1 de forma natural, guiada y segura.
@@ -446,7 +453,7 @@ Criterio de exito:
 
 - el robot navega entre dos o tres puntos cercanos sin rutas grandes ni autonomia peligrosa.
 
-## Fase 15. Brazo D1 real
+## Fase 15. Brazo D1 real (historica, superada)
 
 Objetivo: conectar la capa HRI con el TFG del brazo cuando exista contrato.
 
@@ -459,7 +466,8 @@ Pasos:
 - preparar/replegar;
 - agarre basico;
 - bloqueo por defecto en hardware.
-- activacion presencial con `TFG_GO2_REAL_ARM_ENABLE=1` solo tras validar D1.
+- activacion presencial con `TFG_GO2_REAL_ARM_ENABLE=1` (historial superado;
+  no activa D1 en Go2).
 
 Criterio de exito:
 

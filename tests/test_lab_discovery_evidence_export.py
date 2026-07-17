@@ -18,7 +18,8 @@ def test_lab_discovery_evidence_export_pass_complete(tmp_path: Path) -> None:
                 "[TFG] Smoke lab_discovery HRI",
                 "[TFG] Semilla=42 objetos=8 timeout_arranque=1200s",
                 "[TFG] [1/7] Lanzando lab_discovery con voz mock",
-                "[TFG] PASS: una orden hacia objeto queda bloqueada antes del scan inicial.",
+                "[TFG] PASS: inventario orbital inicial listo sin giro de la base; detecciones=8.",
+                "[TFG] PASS: 'mira que hay' devuelve un resumen natural del inventario orbital.",
                 "[TFG] accion=explore_environment fase=completed mensaje=done",
                 "[TFG] PASS: reconocimiento inicial completo; se habilitan ordenes HRI.",
                 "[TFG] PASS: inventario repetido verificado: ball_01, ball_02; la segunda debe ser ball_02.",
@@ -45,7 +46,7 @@ def test_lab_discovery_evidence_export_pass_complete(tmp_path: Path) -> None:
     assert payload["fields"]["scenario"]["value"] == "lab_discovery"  # type: ignore[index]
     assert payload["fields"]["seed"]["value"] == 42  # type: ignore[index]
     assert payload["fields"]["object_inventory_count"]["value"] == 8  # type: ignore[index]
-    assert payload["checks"]["scan_first_blocked"]["status"] == "PASS"  # type: ignore[index]
+    assert payload["checks"]["orbital_inventory_ready_without_turn"]["status"] == "PASS"  # type: ignore[index]
     assert payload["checks"]["explore_environment_completed"]["status"] == "PASS"  # type: ignore[index]
     assert payload["checks"]["duplicate_disambiguation"]["status"] == "PASS"  # type: ignore[index]
     assert payload["checks"]["visual_target_navigation"]["status"] == "PASS"  # type: ignore[index]
@@ -60,7 +61,7 @@ def test_lab_discovery_evidence_export_fail_partial(tmp_path: Path) -> None:
             [
                 "[TFG] Smoke lab_discovery HRI",
                 "[TFG] Semilla=7 objetos=4",
-                "[FAIL] La orden previa al scan no fue bloqueada por scan-first",
+                "[FAIL] El inventario orbital inicial no esta disponible",
             ]
         )
         + "\n",
@@ -73,10 +74,10 @@ def test_lab_discovery_evidence_export_fail_partial(tmp_path: Path) -> None:
     payload = _load_summary(paths["json"])
     assert payload["status"] == "FAIL"
     assert payload["fields"]["seed"]["value"] == 7  # type: ignore[index]
-    assert payload["checks"]["scan_first_blocked"]["status"] == "FAIL"  # type: ignore[index]
+    assert payload["checks"]["orbital_inventory_ready_without_turn"]["status"] == "FAIL"  # type: ignore[index]
     assert payload["checks"]["explore_environment_completed"]["status"] == "UNKNOWN"  # type: ignore[index]
     assert payload["failure_lines"] == [
-        "[FAIL] La orden previa al scan no fue bloqueada por scan-first"
+        "[FAIL] El inventario orbital inicial no esta disponible"
     ]
 
 
@@ -93,7 +94,10 @@ def test_lab_discovery_evidence_export_missing_or_absent_log(tmp_path: Path) -> 
     assert missing_payload["status"] == "UNKNOWN"
     assert missing_payload["log"]["provided"] is True  # type: ignore[index]
     assert missing_payload["log"]["exists"] is False  # type: ignore[index]
-    assert missing_payload["checks"]["scan_first_blocked"]["status"] == "UNKNOWN"  # type: ignore[index]
+    assert (
+        missing_payload["checks"]["orbital_inventory_ready_without_turn"]["status"]
+        == "UNKNOWN"
+    )  # type: ignore[index]
 
 
 def test_lab_discovery_evidence_export_redacts_sensitive_values(tmp_path: Path) -> None:

@@ -56,7 +56,7 @@ from .perception_events import (
     PerceptionInventoryStore,
     utc_now_iso,
 )
-from .perceived_objects import perception_parameters
+from .perceived_objects import human_object_label, perception_parameters
 from .ros_client import RosOrchestratorClient
 from .runtime_events import (
     ACTION_STATE_TOPIC,
@@ -1641,10 +1641,9 @@ def _real_navigation_enabled() -> bool:
 
 
 def _real_arm_enabled() -> bool:
-    return _env_flag("TFG_GO2_REAL_ARM_ENABLE") or _raw_target_mode() in {
-        "HARDWARE_ARM_LAB",
-        "HARDWARE_FULL_LAB",
-    }
+    # D1 is simulation-only.  Keep the environment variable for backwards
+    # compatible launch files, but never advertise or route a real arm.
+    return False
 
 
 def _real_full_enabled() -> bool:
@@ -1841,32 +1840,85 @@ def _runtime_feedback_for_execution(
     long_running = executed and action in LONG_RUNNING_RUNTIME_ACTIONS
     parameters = command_data.get("parameters")
     parameter_data = parameters if isinstance(parameters, dict) else {}
-    label = str(
+    raw_label = str(
         parameter_data.get("location_name")
         or parameter_data.get("target_name")
         or parameter_data.get("route_name")
         or ""
-    ).replace("_", " ")
+    ).strip()
+    label = raw_label.replace("_", " ")
+    object_class = str(parameter_data.get("object_class") or "").strip().lower()
+    color = str(parameter_data.get("color") or "").strip().lower()
+    target_tokens = raw_label.lower().replace("-", "_").split("_")
+    if not object_class:
+        object_class = next(
+            (
+                token
+                for token in target_tokens
+                if token
+                in {
+                    "ball",
+                    "bottle",
+                    "box",
+                    "cube",
+                    "button",
+                    "cone",
+                    "marker",
+                }
+            ),
+            "",
+        )
+    if not color:
+        color = next(
+            (
+                token
+                for token in target_tokens
+                if token
+                in {
+                    "orange",
+                    "blue",
+                    "green",
+                    "red",
+                    "yellow",
+                    "white",
+                    "black",
+                    "gray",
+                }
+            ),
+            "",
+        )
+    object_label = human_object_label(
+        {
+            "object_class": object_class,
+            "color": color,
+            "label": label,
+            "name": raw_label,
+        }
+    )
+    article = "la" if object_class in {"ball", "bottle", "box"} else "el"
+    spoken_object = (
+        f"{article} {object_label}" if object_class else "el objeto indicado"
+    )
     acknowledgement_by_action = {
-        "move_forward": "Empiezo el avance acotado y comprobare la distancia con odometria.",
+        "move_forward": "Empiezo a avanzar la distancia indicada y te aviso cuando termine.",
         "move_backward": "Inicio el retroceso controlado; te avisare al quedar detenido.",
         "turn_left": "Comienzo el giro a la izquierda con velocidad limitada.",
         "turn_right": "Comienzo el giro a la derecha con velocidad limitada.",
-        "go_to_pose": f"Nav2 ha recibido el destino {label or 'indicado'}; inicio la navegacion.",
-        "return_home": "Inicio el regreso a la zona segura y mantengo disponible la parada.",
+        "go_to_pose": f"Voy hacia {label or 'el destino indicado'} y te avisare cuando llegue.",
+        "return_home": "Vuelvo a la zona segura y te avisare cuando llegue.",
         "approach_marker": "Me dirijo al marcador y avisare cuando alcance la distancia de observacion.",
-        "find_visual_target": f"Inicio la busqueda y aproximacion a {label or 'ese objetivo visual'}.",
+        "find_visual_target": f"Busco {spoken_object} y me acerco hasta poder observarlo bien.",
         "patrol_route": f"Comienzo la patrulla {label or 'seleccionada'} y recorrere sus puntos en orden.",
         "patrol_hazardous_zones": "Inicio la ronda de zonas de riesgo con esperas controladas.",
-        "explore_environment": "Empiezo la exploracion semantica y notificare cada cambio relevante.",
+        "explore_environment": "Voy a recorrer el entorno y te contare que objetos encuentro.",
         "guided_demo_route": (
             f"Inicio el recorrido guiado {label or 'seleccionado'}; "
             "me detendre en cada objetivo para que elijas."
         ),
         "continue_guided_route": "Continuo hacia el siguiente objetivo del recorrido guiado.",
-        "push_object": f"Me aproximo a {label or 'la pelota'} y, al llegar, aplicare un empuje mock suave y acotado.",
-        "grasp_object": f"Me aproximo a {label or 'la botella'} y preparare el agarre con el brazo D1 mock.",
-        "press_button": f"Me aproximo a {label or 'el boton conocido'} y ejecutare un unico pulsado con el brazo mock.",
+        "push_object": f"Me acerco a {spoken_object} y le dare un empuje suave.",
+        "grasp_object": f"Me acerco a {spoken_object} y tratare de cogerlo con cuidado.",
+        "press_button": f"Me acerco a {spoken_object} y lo pulsare una vez.",
         "go_to_charging_station": "Voy hacia la estacion de carga y confirmare la llegada.",
         "inspect_hazard_zone": "Me dirijo a la zona indicada para realizar la inspeccion.",
     }
@@ -1875,13 +1927,13 @@ def _runtime_feedback_for_execution(
         "initial_spoken_response": (
             acknowledgement_by_action.get(
                 action,
-                f"He aceptado {action.replace('_', ' ')} y comienzo a ejecutarla.",
+                "Entendido. Empiezo la tarea y te avisare cuando termine.",
             )
             if long_running
             else str(
                 outcome_data.get("message")
                 or acknowledgement_by_action.get(action)
-                or f"He completado {action.replace('_', ' ')}."
+                or "He terminado la tarea. Estoy listo para la siguiente."
             )
         ),
         "final_state_source": "/api/runtime/events" if long_running else "immediate",
@@ -1961,9 +2013,7 @@ def _runtime_contract_snapshot() -> dict[str, object]:
             "nav2_real_status": (
                 "enabled_when_TFG_GO2_REAL_NAV_ENABLE_is_1_and_map_tf_costmaps_geofence_are_validated"
             ),
-            "arm_real_status": (
-                "enabled_when_TFG_GO2_REAL_ARM_ENABLE_is_1_and_D1_MoveIt_contract_is_validated"
-            ),
+            "arm_real_status": ("simulation_only_not_connected"),
             "command_transport": _go2_command_transport(),
             "supervised_publish_gate": (
                 "ros2_topic requires TFG_GO2_ALLOW_SUPERVISED_PUBLISH=1, "
@@ -2051,17 +2101,9 @@ def _runtime_contract_snapshot() -> dict[str, object]:
                 ],
             },
             "hardware_arm_lab": {
-                "status": (
-                    "implemented_gated"
-                    if real_arm_enabled
-                    else "available_when_TFG_GO2_REAL_ARM_ENABLE_is_1"
-                ),
-                "required_before_enable": [
-                    "contrato D1/MoveIt validado",
-                    "posiciones limite medidas",
-                    "parada real probada",
-                    "zona despejada",
-                ],
+                "status": "simulation_only_not_connected",
+                "enabled": False,
+                "message": "D1 es exclusivamente de simulacion; no esta conectado al Go2 real.",
             },
         },
         "linked_endpoints": {
@@ -3367,6 +3409,15 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "inventory_change": simulation_revision,
         }
 
+    def simulation_scan_gate_is_advisory() -> bool:
+        """Keep discovery useful in sim without turning known mock data into a lock."""
+
+        return bool(
+            resolved_settings.simulation_advisory_scan_gate
+            and _current_target_mode() == "SIMULATION"
+            and getattr(safety_supervisor, "simulation_permissive", False)
+        )
+
     def invalidate_simulation_discovery_inventory(reason: str) -> None:
         inventory = perception_inventory_store.snapshot()
         scenario = str(
@@ -3688,6 +3739,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> dict[str, object]:
+        semantic_readiness = await asyncio.to_thread(
+            semantic_interpreter.probe_readiness
+        )
         return {
             "status": "ok",
             "transcriber": resolved_settings.transcriber_backend,
@@ -3712,6 +3766,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 ),
             },
             "tts": tts_service.status().__dict__,
+            "semantic_interpreter": semantic_readiness,
             "runtime_action_state": runtime_action_store.snapshot(),
             "motion_safety_state": motion_safety_store.snapshot(),
             "go2_command_bridge": go2_bridge_store.snapshot(),
@@ -4299,7 +4354,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         request: SemanticInterpretRequest,
     ) -> dict[str, object]:
         context = semantic_context_snapshot()
-        result = app.state.semantic_interpreter.interpret(
+        result = await asyncio.to_thread(
+            app.state.semantic_interpreter.interpret,
             request.text,
             language=request.language or resolved_settings.language,
             schema=app.state.semantic_interpreter_candidate_schema,
@@ -4377,6 +4433,14 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             raise HTTPException(
                 status_code=400, detail="El texto de dialogo no puede estar vacio."
             )
+        priority_text, priority_command, _priority_recovery = _closed_runtime_admission(
+            request.text, request.source
+        )
+        priority_action = str(_label_value(priority_command.action) or "")
+        simulation_immediate_priority = bool(
+            _current_target_mode() == "SIMULATION"
+            and priority_action in {"stop", "emergency_abort_to_safe_zone"}
+        )
         runtime_state = runtime_action_store.snapshot()
         runtime_action_active = bool(
             runtime_state.get("available")
@@ -4388,8 +4452,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 request.session_id,
                 runtime_state,
             )
+            dialogue_text = request.text
+            if (
+                simulation_immediate_priority
+                and priority_action == "stop"
+                and runtime_action_active
+            ):
+                # Natural-language negatives such as "no para" must reach the
+                # cancel path as the canonical stop command, not as a candidate
+                # rejection. The original request text remains in the response
+                # and execution audit trail.
+                dialogue_text = "robot para"
             turn = app.state.dialogue_manager.process_turn(
-                request.text,
+                dialogue_text,
                 session_id=request.session_id,
                 runtime_action_active=runtime_action_active,
             )
@@ -4442,8 +4517,31 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     },
                     "reason": "priority_runtime_cancel",
                 }
+            elif simulation_immediate_priority:
+                if (
+                    priority_action == "emergency_abort_to_safe_zone"
+                    and turn.command is None
+                ):
+                    turn = app.state.dialogue_manager.process_turn(
+                        priority_text,
+                        session_id=request.session_id,
+                        runtime_action_active=runtime_action_active,
+                    )
+                semantic_attachment = {
+                    "enabled": False,
+                    "provider": semantic_interpreter.status(),
+                    "execution_boundary": {
+                        "may_publish_ros": False,
+                        "may_call_task_manager": False,
+                        "executed": False,
+                        "authority": "closed_priority_command_skipped_semantics",
+                    },
+                    "reason": "immediate_simulation_priority",
+                }
             else:
-                semantic_attachment = dialogue_semantic_interpretation(request.text)
+                semantic_attachment = await asyncio.to_thread(
+                    dialogue_semantic_interpretation, request.text
+                )
                 canonical_recovery = _semantic_dialogue_recovery(
                     request.text,
                     request.source,
@@ -4471,6 +4569,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "deployment_profile": _current_deployment_profile(),
             "real_motion_enabled": _real_motion_enabled(),
             "gateway_mode": mode_name,
+            "simulation_auto_execute_dialogue": bool(
+                resolved_settings.simulation_auto_execute_dialogue
+                and _current_target_mode() == "SIMULATION"
+            ),
         }
         raw_dialogue_action = (
             (turn.command or {}).get("action") if isinstance(turn.command, dict) else ""
@@ -4480,6 +4582,23 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
         dialogue_gate = current_scan_gate(dialogue_action) if dialogue_action else None
         if (
+            dialogue_gate
+            and dialogue_gate.get("enabled")
+            and not dialogue_gate.get("allowed")
+            and simulation_scan_gate_is_advisory()
+        ):
+            dialogue_gate = {
+                **dialogue_gate,
+                "raw_allowed": False,
+                "allowed": True,
+                "advisory": True,
+                "reason": (
+                    "La simulacion puede continuar con su catalogo conocido. "
+                    "Un reconocimiento actualizara los objetos visibles."
+                ),
+            }
+            payload["scan_gate"] = dialogue_gate
+        elif (
             dialogue_gate
             and dialogue_gate.get("enabled")
             and not dialogue_gate.get("allowed")
@@ -4500,7 +4619,231 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             turn.suggested_replies = ["explore_environment", "report_status"]
             payload["scan_gate"] = dialogue_gate
             payload.update(turn.to_dict())
+        auto_execute_enabled = bool(
+            resolved_settings.simulation_auto_execute_dialogue
+            and _current_target_mode() == "SIMULATION"
+        )
+        priority_auto_execute = bool(
+            simulation_immediate_priority
+            and dialogue_action == priority_action
+            and turn.candidate_command_text
+            and not (runtime_action_active and priority_action == "stop")
+        )
+        automatic_dispatch_enabled = auto_execute_enabled or priority_auto_execute
+        auto_execute_eligible = bool(
+            automatic_dispatch_enabled
+            and (not runtime_action_active or priority_auto_execute)
+            and not turn.runtime_cancel_requested
+            and turn.execution_ready
+            and not turn.blocked
+            and not turn.safety_lock
+            and turn.candidate_command_text
+        )
+        payload["auto_execution"] = {
+            "enabled": automatic_dispatch_enabled,
+            "eligible": auto_execute_eligible,
+            "dispatched": False,
+            "mode": _current_target_mode(),
+            "policy": "simulation_safe_actions_only",
+            "hardware_confirmation_unchanged": True,
+        }
+        if auto_execute_eligible:
+            expected = str(turn.candidate_command_text or "").strip()
+            try:
+                automatic = await dialogue_execute(
+                    DialogueExecuteRequest(
+                        session_id=request.session_id,
+                        expected_command_text=expected,
+                        explicit_confirm=True,
+                        source=f"{request.source}_simulation_auto",
+                    ),
+                    http_request,
+                    response,
+                )
+            except HTTPException as exc:
+                payload["auto_execution"].update(
+                    {
+                        "error": exc.detail,
+                        "reason": "dispatch_rejected",
+                    }
+                )
+            else:
+                execution = automatic.get("execution")
+                outcome = (
+                    execution.get("outcome") if isinstance(execution, dict) else None
+                )
+                runtime_feedback = automatic.get("runtime_feedback")
+                dialogue_snapshot = automatic.get("dialogue_state")
+                executed = bool(isinstance(outcome, dict) and outcome.get("executed"))
+                payload["auto_execution"].update(
+                    {
+                        "dispatched": executed,
+                        "execution": automatic,
+                        "completion_requires_action_state": bool(
+                            isinstance(runtime_feedback, dict)
+                            and runtime_feedback.get("completion_requires_action_state")
+                        ),
+                    }
+                )
+                if executed:
+                    payload["execution_ready"] = False
+                    payload["requires_confirmation"] = False
+                    payload["candidate_command_text"] = None
+                    payload["manual_confirmation_required"] = False
+                    if isinstance(dialogue_snapshot, dict):
+                        # The turn was parsed before the automatic handoff.  The
+                        # response must expose the post-dispatch state as well,
+                        # otherwise the UI briefly reports "object detected"
+                        # while the runtime is already navigating.
+                        snapshot_graph_node = str(
+                            dialogue_snapshot.get("graph_node") or ""
+                        ).strip()
+                        snapshot_formal_state = str(
+                            dialogue_snapshot.get("formal_state") or ""
+                        ).strip()
+                        if snapshot_graph_node:
+                            payload["graph_node"] = snapshot_graph_node
+                        if snapshot_formal_state:
+                            payload["formal_state"] = snapshot_formal_state
+                        if "reason" in dialogue_snapshot:
+                            payload["reason"] = dialogue_snapshot.get("reason")
+                        if "safety_lock" in dialogue_snapshot:
+                            payload["safety_lock"] = dialogue_snapshot.get(
+                                "safety_lock"
+                            )
+                        payload["active_task"] = dialogue_snapshot.get("active_task")
+                        payload["recent_tasks"] = list(
+                            dialogue_snapshot.get("recent_tasks") or []
+                        )
+                        semantic_frame = payload.get("semantic_frame")
+                        if isinstance(semantic_frame, dict):
+                            if snapshot_graph_node:
+                                semantic_frame["graph_node"] = snapshot_graph_node
+                            if snapshot_formal_state:
+                                semantic_frame["formal_state"] = snapshot_formal_state
+                    initial_spoken = (
+                        str(runtime_feedback.get("initial_spoken_response") or "")
+                        if isinstance(runtime_feedback, dict)
+                        else ""
+                    ).strip()
+                    snapshot_spoken = (
+                        str(dialogue_snapshot.get("spoken_response") or "")
+                        if isinstance(dialogue_snapshot, dict)
+                        else ""
+                    ).strip()
+                    payload["spoken_response"] = (
+                        initial_spoken
+                        or snapshot_spoken
+                        or "Entendido. Ya he iniciado la accion."
+                    )
+        priority_fallback_required = bool(
+            simulation_immediate_priority
+            and not turn.runtime_cancel_requested
+            and not payload["auto_execution"]["dispatched"]
+            and (
+                turn.safety_lock
+                or runtime_action_active
+                or priority_action == "emergency_abort_to_safe_zone"
+            )
+        )
+        if priority_fallback_required:
+            # A safety contingency has no candidate, and a one-word emergency can
+            # be unknown to dialogue. Neither case may delay the deterministic stop.
+            if turn.safety_lock:
+                priority_execution = await emergency_stop()
+            else:
+                priority_execution = await text_command(
+                    TextCommandRequest(
+                        text=priority_text,
+                        auto_confirm=True,
+                        confirmation_count=1,
+                        source=f"{request.source}_simulation_priority",
+                        allow_preempt=True,
+                    ),
+                    http_request,
+                    response,
+                )
+            priority_outcome = priority_execution.get("outcome")
+            priority_executed = bool(
+                isinstance(priority_outcome, dict)
+                and priority_outcome.get("accepted")
+                and priority_outcome.get("executed")
+            )
+            priority_runtime_feedback = _runtime_feedback_for_execution(
+                priority_execution
+            )
+            payload["auto_execution"].update(
+                {
+                    "enabled": True,
+                    "eligible": True,
+                    "dispatched": priority_executed,
+                    "execution": {
+                        "dialogue_handoff": {
+                            "session_id": request.session_id,
+                            "candidate_consumed": False,
+                            "explicit_confirm": False,
+                            "source": f"{request.source}_simulation_priority",
+                        },
+                        "execution": priority_execution,
+                        "runtime_feedback": priority_runtime_feedback,
+                        "dialogue_state": app.state.dialogue_manager.snapshot(
+                            request.session_id
+                        ),
+                    },
+                    "completion_requires_action_state": bool(
+                        runtime_action_active
+                        or priority_runtime_feedback.get(
+                            "completion_requires_action_state"
+                        )
+                    ),
+                }
+            )
+            payload["manual_confirmation_required"] = False
+            payload["spoken_response"] = (
+                "Parada inmediata ejecutada. Mantengo el bloqueo de seguridad "
+                "hasta que reinicies la sesion."
+                if turn.safety_lock
+                else "He pedido detener la tarea. Te aviso cuando quede cancelada."
+            )
+            if runtime_action_active and priority_action == "stop":
+                if not turn.safety_lock:
+                    dialogue_snapshot = (
+                        app.state.dialogue_manager.record_runtime_cancel_dispatch(
+                            session_id=request.session_id,
+                            outcome=priority_outcome,
+                        )
+                    )
+                    payload["active_task"] = dialogue_snapshot.get("active_task")
+                    payload["recent_tasks"] = list(
+                        dialogue_snapshot.get("recent_tasks") or []
+                    )
+                runtime_cancel_payload = {
+                    "requested": True,
+                    "dispatched": priority_executed,
+                    "dispatch": priority_execution,
+                    "completion_requires_action_state": True,
+                    "final_state_source": "/api/runtime/events",
+                    "runtime_action_id": runtime_state.get("action_id"),
+                    "runtime_action": runtime_state.get("action"),
+                    "runtime_phase_before_dispatch": runtime_state.get("phase"),
+                }
         if runtime_cancel_payload is not None:
+            if runtime_cancel_payload["dispatched"]:
+                # The stop command has completed locally, while the interrupted
+                # action remains preempting until action_state reports terminal truth.
+                payload["graph_node"] = "task_complete"
+                payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
+                    "task_complete"
+                )
+                payload["candidate_command_text"] = None
+                payload["execution_ready"] = False
+                payload["requires_confirmation"] = False
+                payload["manual_confirmation_required"] = False
+                payload["runtime_cancel_requested"] = True
+                semantic_frame = payload.get("semantic_frame")
+                if isinstance(semantic_frame, dict):
+                    semantic_frame["graph_node"] = payload["graph_node"]
+                    semantic_frame["formal_state"] = payload["formal_state"]
             payload["runtime_cancel"] = runtime_cancel_payload
         return payload
 
@@ -5003,6 +5346,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 )
         gate = current_scan_gate(guard_action)
         if gate.get("enabled") and not gate.get("allowed"):
+            if simulation_scan_gate_is_advisory():
+                return
             hri_ledger.record(
                 command_id=command_id,
                 text=text,
@@ -5179,8 +5524,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             command = admission_command
             semantic_recovery = admission_recovery
         else:
-            effective_text, command, semantic_recovery = _recover_unknown_text(
-                request.text, request.source
+            effective_text, command, semantic_recovery = await asyncio.to_thread(
+                _recover_unknown_text, request.text, request.source
             )
         guard_action = str(_label_value(command.action) or "")
         _enforce_scan_first_gate(
@@ -5288,6 +5633,11 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 confirmation_count=request.confirmation_count,
             )
             state_before = getattr(task_manager, "state", "unknown")
+            blocked_message = decision.reason or "Orden bloqueada por seguridad."
+            if guard_action in ARM_ACTIONS:
+                blocked_message = (
+                    "D1 es exclusivamente de simulacion; no esta conectado al Go2 real."
+                )
             outcome = {
                 "accepted": False,
                 "executed": False,
@@ -5302,7 +5652,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 "state_after": state_before,
                 "safety": _dump_model(decision),
                 "execution": None,
-                "message": decision.reason or "Orden bloqueada por seguridad.",
+                "message": blocked_message,
             }
             payload = {
                 "transcription": {
@@ -5792,7 +6142,9 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             semantic_recovery = admission_recovery
         else:
             effective_transcript, audio_command_intent, semantic_recovery = (
-                _recover_unknown_text(transcription.transcript, "audio")
+                await asyncio.to_thread(
+                    _recover_unknown_text, transcription.transcript, "audio"
+                )
             )
 
         # Scan-first tambien por VOZ: la puerta se aplica tras la admision del

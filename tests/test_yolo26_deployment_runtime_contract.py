@@ -27,19 +27,24 @@ NODE = (
 )
 
 
-def test_motion_capable_hardware_profiles_require_accepted_manifest() -> None:
+def test_base_motion_hardware_profiles_require_accepted_manifest() -> None:
     content = RUNNER.read_text(encoding="utf-8")
 
     assert "TFG_YOLO26_DEPLOYMENT_MANIFEST" in content
-    # HARDWARE_ARM_LAB mueve el brazo D1 real y es vision-dependiente: debe estar
-    # en la puerta de verificacion junto a micro/mapped/full.
-    assert (
-        "HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB"
-        in content
-    )
+    # La puerta de manifiesto depende de movimiento de base/navegacion, nunca D1.
+    assert "HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_FULL_LAB" in content
+    assert "HARDWARE_ARM_LAB es un alias D1 sin actuacion real" in content
     assert 'export_yolo26_lab.py" verify' in content
     assert "exit 5" in content
     assert "Bundle YOLO26 aceptado y hash verificado" in content
+
+
+def test_historical_d1_alias_keeps_yolo26_as_base_camera_observability() -> None:
+    content = RUNNER.read_text(encoding="utf-8")
+
+    assert 'elif [[ "$profile" == HARDWARE_ARM_LAB ]]; then' in content
+    assert "alias historico D1 solo simulado" in content
+    assert "La percepcion no habilita ni depende de movimiento D1." in content
 
 
 def test_unrecognized_hardware_profile_fails_closed_without_manifest() -> None:

@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 import subprocess
-from datetime import datetime, timedelta, timezone
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
@@ -136,6 +138,9 @@ def _write_promoted_contract(tmp_path: Path) -> tuple[Path, Path, dict[str, obje
                 "TFG_SEMANTIC_BACKEND=cloud",
                 "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT=http://127.0.0.1:11434/api/chat",
                 "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL=tfg-semantic-accepted",
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT=ollama_chat",
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE=30m",
+                "VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FIRST_BEFORE_CLOUD=1",
                 "TFG_SEMANTIC_LOCAL_AUTOSTART=1",
                 "",
             )
@@ -379,6 +384,77 @@ def test_local_semantic_start_stop_are_loopback_and_non_destructive() -> None:
     assert "gpu-reset" not in start + stop
 
 
+def test_local_semantic_start_serializes_indefinite_keep_alive_as_number(
+    tmp_path: Path,
+) -> None:
+    received: list[dict[str, object]] = []
+
+    class OllamaStub(BaseHTTPRequestHandler):
+        def log_message(self, _format: str, *args: object) -> None:
+            return
+
+        def _reply(self, payload: dict[str, object]) -> None:
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:  # noqa: N802 - stdlib callback name
+            length = int(self.headers.get("Content-Length", "0"))
+            received.append(json.loads(self.rfile.read(length).decode("utf-8")))
+            self._reply({"message": {"content": '{"ready": true}'}})
+
+        def do_GET(self) -> None:  # noqa: N802 - stdlib callback name
+            self._reply({"models": [{"name": "tfg-semantic-accepted:latest"}]})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), OllamaStub)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        env_file, report_path, report = _write_promoted_contract(tmp_path)
+        endpoint = f"http://127.0.0.1:{server.server_port}/api/chat"
+        env_file.write_text(
+            env_file.read_text(encoding="utf-8").replace(
+                "http://127.0.0.1:11434/api/chat", endpoint
+            ),
+            encoding="utf-8",
+        )
+        report["endpoint"] = endpoint
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+        runtime_report = tmp_path / "runtime.json"
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "TFG_PREPARED_SEMANTIC_ENV": str(env_file),
+                "TFG_SEMANTIC_PROMOTION_REPORT": str(report_path),
+                "TFG_SEMANTIC_RUNTIME_KEEP_ALIVE": "-1",
+                "TFG_SEMANTIC_LOCAL_RUNTIME_REPORT": str(runtime_report),
+                "PATH": _isolated_clean_git_path(tmp_path),
+            }
+        )
+
+        result = subprocess.run(
+            [str(START), "--quiet"],
+            cwd=REPO,
+            env=environment,
+            check=False,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    assert result.returncode == 0, result.stderr
+    assert received and received[0]["keep_alive"] == -1
+    assert type(received[0]["keep_alive"]) is int
+    assert json.loads(runtime_report.read_text(encoding="utf-8"))["keep_alive"] == -1
+
+
 def test_active_semantic_env_requires_promotion_evidence(tmp_path: Path) -> None:
     env_file, _, _ = _write_promoted_contract(tmp_path)
 
@@ -394,7 +470,7 @@ def test_active_semantic_env_requires_promotion_evidence(tmp_path: Path) -> None
         },
     )
 
-    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
+    assert result.stdout == "cloud_gemini|cloud_gemini|unset|unset|0|unpromoted|0"
     assert "falta promocion valida" in result.stderr
 
 
@@ -404,6 +480,40 @@ def test_active_semantic_env_sources_exact_promoted_contract(tmp_path: Path) -> 
     result = _source_active_contract(env_file, report_path)
 
     assert result.stdout == "tfg-semantic-accepted"
+    assert result.stderr == ""
+
+
+def test_active_semantic_env_keeps_model_resident_for_runtime(
+    tmp_path: Path,
+) -> None:
+    env_file, report_path, _ = _write_promoted_contract(tmp_path)
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "REPO_ROOT": str(REPO),
+            "TFG_PREPARED_SEMANTIC_ENV": str(env_file),
+            "TFG_SEMANTIC_PROMOTION_REPORT": str(report_path),
+            "PATH": _isolated_clean_git_path(tmp_path),
+        }
+    )
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'repo_root="$REPO_ROOT"; '
+            'source "$REPO_ROOT/scripts/source_prepared_semantic_env.sh"; '
+            'printf "%s" "$VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_KEEP_ALIVE"',
+        ],
+        cwd=REPO,
+        env=environment,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    assert result.stdout == "-1"
     assert result.stderr == ""
 
 
@@ -420,7 +530,7 @@ def test_active_semantic_env_rejects_tampered_release_artifact(tmp_path: Path) -
         },
     )
 
-    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
+    assert result.stdout == "cloud|cloud|unset|unset|0|unpromoted|0"
     assert "falta promocion valida" in result.stderr
 
 
@@ -451,7 +561,7 @@ def test_guarded_contract_defaults_local_and_cloud_requires_explicit_opt_in(
     assert cloud.stdout.startswith("cloud|cloud|")
 
 
-def test_active_semantic_env_rejects_dirty_worktree_before_contract_import(
+def test_active_semantic_env_keeps_compatible_model_with_dirty_worktree(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
@@ -468,10 +578,7 @@ def test_active_semantic_env_rejects_dirty_worktree_before_contract_import(
     subprocess.run(["git", "add", "tracked.txt"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "fixture"], cwd=repo, check=True)
     tracked.write_text("dirty\n", encoding="utf-8")
-    env_file = tmp_path / "candidate.env"
-    env_file.write_text("TFG_SEMANTIC_BACKEND=local_model\n", encoding="utf-8")
-    report = tmp_path / "candidate.json"
-    report.write_text("{}\n", encoding="utf-8")
+    env_file, report, _, _ = _write_guarded_contract(tmp_path)
 
     result = _source_active_state(
         env_file=env_file,
@@ -479,13 +586,17 @@ def test_active_semantic_env_rejects_dirty_worktree_before_contract_import(
         repo_root=repo,
     )
 
-    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
-    assert "worktree no esta limpio" in result.stderr
+    assert result.stdout.startswith(
+        "local_model|local_model|tfg-semantic-accepted|http://127.0.0.1:11434/api/chat|1|guarded_operational|0"
+    )
+    assert result.stderr == ""
 
 
-def test_active_semantic_env_rejects_stale_guarded_evidence(tmp_path: Path) -> None:
+def test_active_semantic_env_keeps_compatible_model_after_evidence_ages(
+    tmp_path: Path,
+) -> None:
     env_file, report_path, report, regression = _write_guarded_contract(tmp_path)
-    stale_time = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    stale_time = "2025-01-01T00:00:00+00:00"
     activation_evidence = regression["activation_evidence"]
     assert isinstance(activation_evidence, dict)
     activation_evidence["generated_at"] = stale_time
@@ -499,11 +610,11 @@ def test_active_semantic_env_rejects_stale_guarded_evidence(tmp_path: Path) -> N
 
     result = _source_active_state(env_file=env_file, report=report_path)
 
-    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
-    assert "falta promocion valida" in result.stderr
+    assert result.stdout.startswith("local_model|local_model|tfg-semantic-accepted|")
+    assert result.stderr == ""
 
 
-def test_active_semantic_env_rejects_guarded_contract_from_another_commit(
+def test_active_semantic_env_rejects_tampered_activation_provenance(
     tmp_path: Path,
 ) -> None:
     env_file, report_path, report, _ = _write_guarded_contract(tmp_path)
@@ -535,7 +646,7 @@ def test_active_semantic_env_preserves_direct_cloud_without_local_contract(
     assert result.stderr == ""
 
 
-def test_active_semantic_env_missing_contract_does_not_inherit_tfg_cloud(
+def test_active_semantic_env_missing_contract_preserves_tfg_cloud_fallback(
     tmp_path: Path,
 ) -> None:
     result = _source_active_state(
@@ -549,8 +660,30 @@ def test_active_semantic_env_missing_contract_does_not_inherit_tfg_cloud(
         repo_root=tmp_path,
     )
 
-    assert result.stdout == "rules|rules|unset|unset|0|unpromoted|0"
+    assert result.stdout == "cloud|cloud|unset|unset|0|unpromoted|0"
     assert result.stderr == ""
+
+
+def test_active_semantic_env_rejects_changed_semantic_input_but_keeps_cloud(
+    tmp_path: Path,
+) -> None:
+    env_file, report_path, report, _ = _write_guarded_contract(tmp_path)
+    benchmark_evidence = report["benchmark_evidence"]
+    assert isinstance(benchmark_evidence, dict)
+    inputs = benchmark_evidence["inputs"]
+    assert isinstance(inputs, dict)
+    schema = inputs["schema"]
+    assert isinstance(schema, dict)
+    Path(str(schema["path"])).write_text("changed", encoding="utf-8")
+
+    result = _source_active_state(
+        env_file=env_file,
+        report=report_path,
+        initial={"TFG_SEMANTIC_BACKEND": "cloud"},
+    )
+
+    assert result.stdout == "cloud|cloud|unset|unset|0|unpromoted|0"
+    assert "falta promocion valida" in result.stderr
 
 
 def test_guarded_benchmark_checks_clean_git_before_python_and_skips_dotenv() -> None:

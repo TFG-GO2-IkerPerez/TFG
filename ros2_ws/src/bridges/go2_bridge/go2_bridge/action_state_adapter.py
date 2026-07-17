@@ -477,14 +477,11 @@ class AuthenticatedGo2ActionStateAdapter:
         if not isinstance(payload, Mapping):
             self._reject("terminal_payload_invalid")
             return None
-        try:
-            bridge_authority = self._completion_verifier.verify(payload)
-        except (TypeError, ValueError, RuntimeError):
+        command_id = str(payload.get("command_id") or "")
+        if not command_id:
             self._reject("terminal_signature_or_identity_invalid")
             return None
-
-        command_id = str(bridge_authority.get("command_id") or "")
-        correlation = self._correlations.pop(command_id, None)
+        correlation = self._correlations.get(command_id)
         if correlation is None:
             self._reject("terminal_correlation_missing")
             return None
@@ -503,6 +500,17 @@ class AuthenticatedGo2ActionStateAdapter:
                 self._reject("terminal_state_does_not_prove_action_outcome")
                 return None
             phase, message, physical_completion = outcome
+        except (KeyError, TypeError, ValueError, RuntimeError):
+            self._reject("terminal_execution_evidence_invalid")
+            return None
+
+        # Cryptographic replay state is committed only after the payload proves
+        # a terminal outcome. Otherwise a signed acknowledgement or malformed
+        # evidence could consume command_id and suppress the valid terminal.
+        try:
+            bridge_authority = self._completion_verifier.verify(payload)
+            if bridge_authority.get("command_id") != command_id:
+                raise ValueError("terminal authority correlation changed")
             state = self._action_state(
                 payload=payload,
                 correlation=correlation,
@@ -512,9 +520,13 @@ class AuthenticatedGo2ActionStateAdapter:
                 physical_completion=physical_completion,
             )
         except (KeyError, TypeError, ValueError, RuntimeError):
-            self._reject("terminal_execution_evidence_invalid")
+            self._reject("terminal_signature_or_identity_invalid")
             return None
 
+        # Consume the command only after a terminal outcome has been proven.
+        # A signed acknowledgement or malformed evidence must not prevent a
+        # later valid terminal from closing the same physical action.
+        self._correlations.pop(command_id, None)
         self._published_states += 1
         self._last_error = None
         return state

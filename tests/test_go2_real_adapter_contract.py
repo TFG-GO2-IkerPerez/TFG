@@ -22,9 +22,9 @@ def load_micro_area() -> dict[str, object]:
     return yaml.safe_load(MICRO_AREA_PATH.read_text(encoding="utf-8"))
 
 
-def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None:
+def test_go2_real_adapter_contract_keeps_d1_simulation_only() -> None:
     contract = load_contract()
-    assert contract["version"] == "2026.07.go2-real-adapter-contract-v6"
+    assert contract["version"] == "2026.07.go2-real-adapter-contract-v7"
     assert contract["status"] == "IMPLEMENTED_GATED_ADAPTER"
     assert contract["default_policy"]["publish_control"] is False
     assert contract["profiles"]["HARDWARE_SAFE_LAB"]["control_publish"] is False
@@ -42,10 +42,17 @@ def test_go2_real_adapter_contract_defaults_to_read_only_gated_adapter() -> None
         contract["profiles"]["HARDWARE_MAPPED_LAB"]["enabled_by"]
         == "TFG_GO2_REAL_NAV_ENABLE=1"
     )
-    assert (
-        contract["profiles"]["HARDWARE_ARM_LAB"]["enabled_by"]
-        == "TFG_GO2_REAL_ARM_ENABLE=1"
-    )
+    arm_profile = contract["profiles"]["HARDWARE_ARM_LAB"]
+    assert arm_profile["canonical_target_profile"] == "HARDWARE_ARM_LAB"
+    assert arm_profile["enabled"] is False
+    assert arm_profile["disabled"] is True
+    assert arm_profile["status"] == "simulation_only_not_connected"
+    assert arm_profile["simulation_only_not_connected"] is True
+    assert arm_profile["actuating"] is False
+    assert arm_profile["control_publish"] is False
+    assert arm_profile["required_runtime_gates"] == contract["global_required_gates"]
+    assert "enabled_by" not in arm_profile
+    assert "direct_target_mode" not in arm_profile
 
 
 def test_go2_real_adapter_contract_separates_primary_vision_and_lidar_authority() -> (
@@ -64,6 +71,9 @@ def test_go2_real_adapter_contract_separates_primary_vision_and_lidar_authority(
         policy["go2_onboard_lidar"]["external_camera_bbox_laserscan_association"]
         == "prohibited"
     )
+    assert policy["d1_arm"]["status"] == "simulation_only_not_connected"
+    assert policy["d1_arm"]["hardware_actuation"] is False
+    assert policy["d1_arm"]["perception_dependency"] == "prohibited"
 
 
 def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> None:
@@ -80,13 +90,10 @@ def test_go2_real_adapter_contract_requires_all_physical_activation_gates() -> N
         "conservative_costmaps_confirmed",
         "localization_quality_validated",
         "navigation_geofence_validated",
-        "d1_command_contract_reviewed",
-        "d1_joint_limits_validated",
-        "d1_ready_no_fault",
-        "d1_state_freshness_validated",
     } <= set(gates)
     assert all(item["required"] for item in gates.values())
     assert not any(item["validated"] for item in gates.values())
+    assert not any(gate_id.startswith("d1_") for gate_id in gates)
 
 
 def test_go2_real_adapter_contract_exposes_explicit_fail_closed_gate_sets() -> None:
@@ -115,21 +122,13 @@ def test_go2_real_adapter_contract_exposes_explicit_fail_closed_gate_sets() -> N
     } <= set(mapped_required)
     assert set(global_gates) <= set(mapped_required)
 
-    arm_required = profiles["HARDWARE_ARM_LAB"]["required_runtime_gates"]
-    assert {
-        "d1_command_contract_reviewed",
-        "d1_joint_limits_validated",
-        "d1_ready_no_fault",
-        "d1_state_freshness_validated",
-    } <= set(arm_required)
-    assert set(global_gates) <= set(arm_required)
+    assert profiles["HARDWARE_ARM_LAB"]["required_runtime_gates"] == global_gates
 
     full_required = profiles["HARDWARE_FULL_LAB"]["required_runtime_gates"]
     expected_full = list(
         dict.fromkeys(
             global_gates
             + [gate for gate in mapped_required if gate not in global_gates]
-            + [gate for gate in arm_required if gate not in global_gates]
         )
     )
     assert full_required == expected_full
@@ -149,6 +148,8 @@ def test_go2_real_adapter_contract_is_static_readiness_source_of_truth() -> None
     assert "/go2/front_camera/image_raw" in readonly_topics
     assert "/api/videohub/request" in control_candidates
     assert "/tfg/go2/high_level_command" in control_candidates
+    assert "/arm_Command" not in control_candidates
+    assert "/arm_Feedback" not in readonly_topics
 
 
 def test_go2_micro_area_matches_initial_3x3_adaptive_lab_policy() -> None:

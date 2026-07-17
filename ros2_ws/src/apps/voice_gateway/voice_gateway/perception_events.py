@@ -32,6 +32,7 @@ REAL_SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
 
 SIMULATION_ONLY_SPATIAL_SOURCES: dict[str, str] = {
     "semantic_discovery_ground_truth": "sim_ground_truth",
+    "simulated_orbital_camera_ground_truth": "sim_ground_truth",
 }
 
 SPATIAL_VALIDATION_SOURCES: dict[str, str] = {

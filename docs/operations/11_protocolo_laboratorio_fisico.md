@@ -1,9 +1,19 @@
-# Protocolo de laboratorio fisico (cuadrado abierto + scan-first)
+# Protocolo de laboratorio fisico (cuadrado abierto + cobertura supervisada)
+
+> **Decision vigente (2026-07-17).** Este protocolo no habilita D1: el brazo
+> se demuestra solo en Gazebo y nunca se conecta ni publica hacia hardware Go2.
+> La camara orbital externa es la fuente primaria cuando existe; la camara Go2
+> queda como auxiliar de diagnostico. El giro de 360 grados deja de ser un paso
+> por defecto y solo puede usarse como fallback acotado, explicitamente
+> justificado por cobertura LiDAR o percepcion. `SafetySupervisor` autoriza y
+> `/tfg/hri/action_state` es la verdad de progreso y resultado.
 
 Como montar y operar el laboratorio real del Go2 para el modo de descubrimiento:
-un cuadrado abierto sin paredes internas, objetos colocados alrededor, y el robot
-que primero gira 360 para reconocer el entorno y solo despues acepta voz o grafo.
-La simulacion `lab_discovery` reproduce este mismo flujo.
+un cuadrado abierto sin paredes internas y objetos colocados alrededor. La
+observacion inicial usa primero la camara orbital externa cuando exista; la
+camara Go2 es auxiliar. La simulacion `lab_discovery` puede reproducir una
+recuperacion de cobertura, pero no convierte el giro de 360 grados en requisito
+por defecto del laboratorio fisico.
 
 Complementa, no sustituye:
 [06_Percepcion_sim_to_real.md](../architecture/06_Percepcion_sim_to_real.md)
@@ -50,18 +60,21 @@ dificil, asi que se usan fiduciales ArUco para las que se prueben.
   boton o una zona de inspeccion. No se depende de etiqueta en pelota/botella.
 - Los fiduciales complementan a YOLO26, no lo sustituyen (doc 06 seccion 9).
 
-## 4. Procedimiento scan-first (sim y real, identico)
+## 4. Procedimiento scan-first (sim y real, con gates distintos)
 
 1. Arrancar en la zona segura, en modo observacion.
-2. Antes de cualquier voz/grafo sobre objetos: `robot, explora el laboratorio`
-   (barrido 360). El robot gira y publica el inventario semantico.
+2. Revisar el inventario de la camara orbital externa y el LiDAR sin movimiento.
+   La camara Go2 solo aporta diagnostico auxiliar. Si la cobertura sigue siendo
+   insuficiente, `robot, explora el laboratorio` puede pedir un giro de 360
+   grados segmentado, con limites y justificacion registrados; no es la ruta
+   inicial ni se ejecuta automaticamente.
 3. El gate (`perception_bridge/scan_gate.py`) solo habilita acciones sobre objetos
    cuando el inventario es util, fresco y, en hardware, con detecciones validadas
    en 3D, salud de percepcion vigente y aceptacion del operador.
 4. Hasta entonces solo estan disponibles parada, emergencia, estado, observacion y
    el propio barrido. La pinza y la navegacion libre quedan bloqueadas.
-5. Con el entorno reconocido, ya se usa voz o grafo: acercarse, fotografiar,
-   inspeccionar y, segun perfil y affordance, empujar/coger/pulsar.
+5. Con el entorno reconocido, ya se usa voz o grafo para observacion,
+   fotografias e inspeccion. Las acciones de brazo permanecen en simulacion.
 6. Un reinicio, cambio de montaje, TF invalido o degradacion del sensor obliga a
    repetir el barrido (`must_rescan`).
 
@@ -134,6 +147,11 @@ queda limitado a observacion y calibracion.
 
 ## Reconocimiento inicial en laboratorio
 
-La primera accion de movimiento real prevista no es navegar a un mapa grande: es `explore_environment` en `HARDWARE_MICRO_LAB`. Esta accion realiza un barrido 360 segmentado y frenado para alimentar el inventario perceptivo. Hasta que el inventario sea aceptado por el operador, las acciones hacia objetos concretos permanecen bloqueadas por scan-first.
+El reconocimiento inicial es read-only: camara orbital externa cuando exista,
+LiDAR e inventario. Un `explore_environment` con giro de 360 grados segmentado
+solo se valora como fallback ante cobertura insuficiente demostrable; requiere
+limites, justificacion y autorizacion de `SafetySupervisor`. Hasta que el
+inventario sea aceptado y `action_state` confirme el resultado, las acciones
+hacia objetos concretos permanecen bloqueadas por scan-first.
 
 Para validar el flujo sin robot se usan `scripts/smoke_scan_first_contract.sh`, `scripts/smoke_go2_real_safety_offline.sh` y `scripts/smoke_lab_discovery_hri.sh`. En laboratorio, el mismo contrato debe ejecutarse con transporte auditado primero y solo despues con publicacion supervisada al bridge Go2.

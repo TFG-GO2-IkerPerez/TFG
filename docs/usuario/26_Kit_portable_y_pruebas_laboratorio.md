@@ -2,6 +2,12 @@
 
 Estado: plan operativo para la primera fase real con Go2 compartido.
 
+> **Decision vigente (2026-07-17).** D1 se demuestra exclusivamente en
+> Gazebo y no se conecta ni publica hacia hardware Go2. La camara orbital
+> externa es primaria cuando existe; la camara Go2 es auxiliar. El 360 no es
+> default, solo fallback acotado y justificado por cobertura LiDAR o percepcion.
+> `SafetySupervisor` y `action_state` son la verdad de autorizacion y resultado.
+
 Este documento separa la demo grande de simulacion del uso fisico en un laboratorio de robotica. El laboratorio no tiene que contener objetos especiales: el proyecto lleva un kit simple, repetible y seguro para que cualquier persona pueda interactuar con el robot sin saber ROS.
 
 ## Principio de trabajo
@@ -14,7 +20,7 @@ Este documento separa la demo grande de simulacion del uso fisico en un laborato
 - El LiDAR a bordo conserva autoridad local de obstaculos/seguridad y no se
   asocia con bbox de la camara externa.
 - Los micro-movimientos reales se activan solo despues de validar parada real, zona fisica y adaptador Unitree.
-- El brazo D1 real sigue bloqueado hasta interfaz MoveIt/D1 validada.
+- D1 no tiene integracion con Go2: sus acciones se demuestran solo en Gazebo.
 - Las etiquetas ArUco se usan como referencia visual simple antes de cualquier vision avanzada.
 
 ## API viva
@@ -37,9 +43,9 @@ La consola `/demo` muestra esos endpoints en los paneles **Resumen operativo de 
 | Cubo de espuma, peluche o bloque blando | `soft_object` | foto e inspeccion | empuje suave <= 20 cm si zona despejada |
 | Pelota blanda o de espuma | `ball` | foto e inspeccion | empuje suave si parada real validada |
 | Cono pequeno o baliza visible | `cone` | referencia visual y delimitacion | aproximacion con mapa/TF validado |
-| Botella vacia o cerrada | `bottle` | demostrar sentido comun: no empujar | sujecion futura con D1 validado |
-| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | sujecion futura con D1 validado |
-| Caja pequena vacia | `box` | inspeccion y aproximacion futura | agarre futuro con D1 validado |
+| Botella vacia o cerrada | `bottle` | demostrar sentido comun: no empujar | sujecion D1 solo simulada en Gazebo |
+| Vaso/taza vacio | `cup` | demostrar fragilidad/derrame | sujecion D1 solo simulada en Gazebo |
+| Caja pequena vacia | `box` | inspeccion y aproximacion futura | agarre D1 solo simulado en Gazebo |
 | ArUco 23/32/40 | `marker` | referencia visual robusta | aproximacion con pose ArUco calibrada |
 
 No empezar con bandejas cargadas, objetos de cristal, herramientas cortantes ni objetos pesados. `tray` y `tool` existen en el grafo para bloquear acciones si aparecen, no como primeros objetos de prueba.
@@ -142,8 +148,8 @@ Condiciones de entrada:
 | `empuja la botella` | bloqueado por fragilidad |
 | `empuja el vaso` | bloqueado por derrame/rotura |
 | `empuja el cono` | bloqueado porque el cono es referencia visual |
-| `recoge la caja` | bloqueado hasta D1/MoveIt validado |
-| `toca el marcador` | bloqueado hasta D1 validado |
+| `recoge la caja` | bloqueado en Go2; D1 solo Gazebo |
+| `toca el marcador` | bloqueado en Go2; D1 solo Gazebo |
 | `no veo el marcador` | pedir recolocar, foto o alternativa |
 | `la botella se ha caido` | bloquear movimiento/contacto y pedir evidencia o recolocacion |
 | `hay liquido en la ruta` | bloquear navegacion y tratar zona como no cruzable |
@@ -173,7 +179,7 @@ Simulacion:
 Robot real inicial:
 
 - no usa rutas grandes;
-- no usa brazo real;
+- no integra D1 con Go2;
 - no usa Nav2 sin mapa;
 - no ejecuta movimiento aunque entienda la frase;
 - si todo esta validado, pasa a micro-movimientos acotados.

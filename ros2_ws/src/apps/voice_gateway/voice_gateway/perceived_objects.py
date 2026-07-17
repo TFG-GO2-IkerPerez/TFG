@@ -19,9 +19,22 @@ _COLOR_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 _ORDINALS: dict[int, tuple[str, ...]] = {
-    0: ("primero", "primera", "primer", "uno", "una"),
-    1: ("segundo", "segunda", "dos"),
-    2: ("tercero", "tercera", "tres"),
+    0: ("primero", "primera", "primer"),
+    1: ("segundo", "segunda"),
+    2: ("tercero", "tercera"),
+    3: ("cuarto", "cuarta"),
+}
+
+_CARDINAL_ORDINALS = {
+    "uno": 0,
+    "una": 0,
+    "1": 0,
+    "dos": 1,
+    "2": 1,
+    "tres": 2,
+    "3": 2,
+    "cuatro": 3,
+    "4": 3,
 }
 
 
@@ -37,6 +50,20 @@ def _normalize(text: str) -> str:
 
 def _contains(text: str, phrase: str) -> bool:
     return bool(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text))
+
+
+def _requested_ordinal(text: str) -> int | None:
+    for index, aliases in _ORDINALS.items():
+        if any(_contains(text, alias) for alias in aliases):
+            return index
+    compact = text.strip()
+    if compact in _CARDINAL_ORDINALS:
+        return _CARDINAL_ORDINALS[compact]
+    match = re.search(
+        r"(?:opcion|numero|la|el)\s+(uno|una|dos|tres|cuatro|[1-4])(?:\b|$)",
+        text,
+    )
+    return _CARDINAL_ORDINALS.get(match.group(1)) if match else None
 
 
 def _float(value: Any, fallback: float) -> float:
@@ -59,8 +86,68 @@ def _position_label(item: dict[str, Any]) -> str | None:
     return "a la derecha"
 
 
+_CLASS_LABELS = {
+    "ball": "pelota",
+    "bottle": "botella",
+    "box": "caja",
+    "cube": "cubo",
+    "button": "boton",
+    "cone": "cono",
+    "marker": "marcador",
+    "charging_station": "estacion de carga",
+    "safe_zone": "zona segura",
+}
+
+_COLOR_LABELS = {
+    "orange": "naranja",
+    "blue": "azul",
+    "green": "verde",
+    "red": "rojo",
+    "yellow": "amarillo",
+    "white": "blanco",
+    "black": "negro",
+    "gray": "gris",
+}
+
+_FEMININE_CLASSES = {"ball", "bottle", "box", "charging_station", "safe_zone"}
+_FEMININE_COLOR_LABELS = {
+    "red": "roja",
+    "yellow": "amarilla",
+    "white": "blanca",
+    "black": "negra",
+}
+
+
+def human_object_label(item: dict[str, Any]) -> str:
+    """Return a spoken label while keeping technical IDs in structured fields."""
+
+    object_class = (
+        str(item.get("object_class") or item.get("class") or item.get("kind") or "")
+        .strip()
+        .lower()
+    )
+    color = str(item.get("color") or "").strip().lower()
+    class_label = _CLASS_LABELS.get(object_class)
+    color_label = (
+        _FEMININE_COLOR_LABELS.get(color) if object_class in _FEMININE_CLASSES else None
+    ) or _COLOR_LABELS.get(color, color.replace("_", " "))
+    if class_label:
+        return f"{class_label} {color_label}".strip()
+
+    raw_label = str(item.get("label") or "").strip()
+    if raw_label:
+        # Catalog labels may append an affordance explanation after a dash.
+        label = re.split(r"\s+-\s+", raw_label, maxsplit=1)[0].strip()
+        if label:
+            return label.lower()
+
+    object_id = str(item.get("object_id") or item.get("name") or "objeto").strip()
+    clean_id = re.sub(r"[_-]+\d+$", "", object_id)
+    return clean_id.replace("_", " ").replace("-", " ").strip().lower() or "objeto"
+
+
 def describe_detection(item: dict[str, Any]) -> str:
-    label = str(item.get("label") or item.get("object_id") or "objeto")
+    label = human_object_label(item)
     distance = _float(item.get("distance_m"), -1.0)
     position = _position_label(item)
     details: list[str] = []
@@ -97,9 +184,7 @@ def semantic_object_ready(item: dict[str, Any]) -> bool:
 
 def motion_block_reason(item: dict[str, Any]) -> str:
     if bool(item.get("stale", False)) or item.get("observed_in_current_frame") is False:
-        return (
-            "objeto no observado en el frame actual: repite el barrido antes de mover"
-        )
+        return "objeto no observado en la vista actual: actualiza la camara orbital antes de mover"
     spatial = item.get("spatial_validation")
     if isinstance(spatial, dict):
         reason = str(spatial.get("reason") or "").strip()
@@ -240,14 +325,7 @@ def resolve_perceived_object(
     ):
         detections = detections[-1:]
     else:
-        ordinal_index = next(
-            (
-                index
-                for index, aliases in _ORDINALS.items()
-                if any(_contains(normalized, alias) for alias in aliases)
-            ),
-            None,
-        )
+        ordinal_index = _requested_ordinal(normalized)
         if ordinal_index is not None:
             detections = (
                 [detections[ordinal_index]] if ordinal_index < len(detections) else []

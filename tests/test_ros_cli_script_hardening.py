@@ -432,6 +432,18 @@ def test_runtime_launchers_apply_promoted_semantic_env_after_user_env() -> None:
         assert user_env < promoted_env < autostart, script
 
 
+def test_simulation_force_clean_precedes_local_semantic_model_autostart() -> None:
+    content = _read("scripts/run_voice_nav2_demo.sh")
+
+    force_clean = content.index(
+        'if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]; then'
+    )
+    cleanup = content.index('"$repo_root/scripts/stop_voice_nav2_demo.sh"', force_clean)
+    autostart = content.index('if [[ "${TFG_SEMANTIC_LOCAL_AUTOSTART:-0}"')
+
+    assert force_clean < cleanup < autostart
+
+
 def test_runtime_launchers_apply_prepared_asr_env_after_user_env() -> None:
     for script in (
         "scripts/tfg_control_center.sh",
@@ -612,6 +624,31 @@ def test_compose_defaults_real_robot_capabilities_to_safe_values() -> None:
         assert assignment in content
 
 
+def test_hw_compose_profile_is_fail_closed_and_d1_stays_disconnected() -> None:
+    content = _read("compose/compose.yaml")
+
+    service_boundaries = {
+        "ros-hw-stack:": "\n  voice-gateway-hw:",
+        "voice-gateway-hw:": "\n  voice-gateway-release:",
+    }
+    for service, boundary in service_boundaries.items():
+        start = content.index(f"  {service}")
+        end = content.index(boundary, start)
+        section = content[start:] if end == -1 else content[start:end]
+        assert 'profiles: ["hw"]' in section
+        assert "TFG_TARGET_MODE: HARDWARE_SAFE_LAB" in section
+        assert 'VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE: "0"' in section
+        assert 'TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE: "0"' in section
+
+
+def test_hw_launcher_overrides_unsafe_environment_flags() -> None:
+    content = _read("scripts/run_hw_stack.sh")
+
+    assert 'export TFG_TARGET_MODE="HARDWARE_SAFE_LAB"' in content
+    assert 'export VOICE_GATEWAY_SIMULATION_AUTO_EXECUTE_DIALOGUE="0"' in content
+    assert 'export TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE="0"' in content
+
+
 def test_control_center_imports_only_prepared_go2_interface() -> None:
     content = _read("scripts/tfg_control_center.sh")
 
@@ -637,3 +674,16 @@ def test_desktop_launchers_use_single_main_category() -> None:
         content = _read(script)
         assert "Categories=Science;Robotics;" in content
         assert "Categories=Development;Science;Robotics;" not in content
+
+
+def test_gateway_release_build_refreshes_stale_runtime_dependencies() -> None:
+    build_script = _read("scripts/build_docker_stack.sh")
+    fingerprint_helper = _read("scripts/lib/docker_source_fingerprint.sh")
+    dev_dockerfile = _read("docker/dev/Dockerfile")
+
+    assert "tfg_gateway_dependency_fingerprint" in fingerprint_helper
+    assert '"requirements-dev.txt"' in fingerprint_helper
+    assert '"requirements-asr-gpu.txt"' in fingerprint_helper
+    assert "io.tfg.dependencies-fingerprint" in dev_dockerfile
+    assert "installed_dependency_fingerprint" in build_script
+    assert "release_only=0" in build_script

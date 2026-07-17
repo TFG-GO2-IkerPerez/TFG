@@ -10,7 +10,29 @@ from typing import Any
 
 ACTION_STATE_TOPIC = "/tfg/hri/action_state"
 SIM_STATUS_TOPIC = "/tfg/sim_demo/status"
-BUSY_PHASES = {"accepted", "dispatching", "navigating", "dwell", "preempting"}
+BUSY_PHASES = {
+    "accepted",
+    "dispatching",
+    "observing",
+    "navigating",
+    "dwell",
+    "preempting",
+}
+INTERACTION_PHASE_ORDER = (
+    "interacting",
+    "reaching",
+    "pushing",
+    "pressing",
+    "releasing_button",
+    "closing_gripper",
+    "lifting",
+    "holding",
+    "lowering",
+    "opening_gripper",
+    "retracting",
+)
+INTERACTION_PHASES = set(INTERACTION_PHASE_ORDER)
+ACTIVE_PHASES = BUSY_PHASES | INTERACTION_PHASES
 TERMINAL_PHASES = {
     "completed",
     "failed",
@@ -19,7 +41,7 @@ TERMINAL_PHASES = {
     "emergency_stopped",
     "awaiting_choice",
 }
-KNOWN_PHASES = BUSY_PHASES | TERMINAL_PHASES | {"idle"}
+KNOWN_PHASES = ACTIVE_PHASES | TERMINAL_PHASES | {"idle"}
 UNCORRELATED_ID_TOKENS = {"", "none", "null", "unknown", "n/a"}
 
 
@@ -95,9 +117,14 @@ def _same_state_from_duplicate_source(
 _BUSY_PHASE_ORDER = {
     "accepted": 0,
     "dispatching": 1,
-    "navigating": 2,
-    "dwell": 3,
-    "preempting": 4,
+    "observing": 2,
+    "navigating": 3,
+    "dwell": 4,
+    "preempting": 5,
+}
+_ACTIVE_PHASE_ORDER = {
+    **_BUSY_PHASE_ORDER,
+    **{phase: index for index, phase in enumerate(INTERACTION_PHASE_ORDER, start=6)},
 }
 
 
@@ -110,9 +137,9 @@ def _reject_correlated_regression(
     relation = _correlation_relation(incoming, current)
 
     if (
-        current_phase in BUSY_PHASES
+        current_phase in ACTIVE_PHASES
         and any(current_ids)
-        and incoming_phase not in BUSY_PHASES
+        and incoming_phase not in ACTIVE_PHASES
         and relation != "same"
     ):
         # An uncorrelated terminal/idle event cannot release an identified action.
@@ -122,16 +149,16 @@ def _reject_correlated_regression(
         return False
     if (
         current_phase == "preempting"
-        and incoming_phase in BUSY_PHASES
+        and incoming_phase in ACTIVE_PHASES
         and incoming_phase != "preempting"
     ):
         return True
     if timestamp_order != 0:
         return False
-    if current_phase in TERMINAL_PHASES and incoming_phase in BUSY_PHASES:
+    if current_phase in TERMINAL_PHASES and incoming_phase in ACTIVE_PHASES:
         return True
-    if current_phase in BUSY_PHASES and incoming_phase in BUSY_PHASES:
-        return _BUSY_PHASE_ORDER.get(incoming_phase, -1) < _BUSY_PHASE_ORDER.get(
+    if current_phase in ACTIVE_PHASES and incoming_phase in ACTIVE_PHASES:
+        return _ACTIVE_PHASE_ORDER.get(incoming_phase, -1) < _ACTIVE_PHASE_ORDER.get(
             current_phase, -1
         )
     return False
@@ -170,7 +197,7 @@ def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
     phase = str(payload.get("phase") or "idle").strip().lower()
     can_accept = bool(payload.get("can_accept_normal_command", True))
     if (
-        phase in BUSY_PHASES
+        phase in ACTIVE_PHASES
         or phase == "emergency_stopped"
         or phase not in KNOWN_PHASES
     ):

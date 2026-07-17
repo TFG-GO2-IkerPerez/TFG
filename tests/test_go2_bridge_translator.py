@@ -4,6 +4,8 @@ emite UnitreeRealRuntime (validacion end-to-end runtime -> bridge), sin publicar
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from go2_bridge.envelope_translator import (
@@ -26,6 +28,13 @@ def _runtime(monkeypatch, tmp_path):
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
     monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "cmd.jsonl"))
     return UnitreeRealRuntime()
+
+
+def _explicit_lidar_scan(runtime: UnitreeRealRuntime) -> dict:
+    """Build the opt-in bounded scan used by bridge-only tests."""
+    return runtime.execute_environment_scan(
+        {"mode": "lidar_coverage", "total_yaw_rad": math.tau}
+    )
 
 
 def test_bridge_topic_matches_runtime_contract() -> None:
@@ -135,7 +144,7 @@ def test_bridge_accepts_bounded_scan_envelope(monkeypatch, tmp_path) -> None:
     # El barrido 360 real del runtime pasa el techo del bridge y conserva su
     # metadata de segmentos (envelope bien formado, no se rechaza).
     runtime = _runtime(monkeypatch, tmp_path)
-    envelope = runtime.execute_environment_scan({})
+    envelope = _explicit_lidar_scan(runtime)
 
     vc = EnvelopeTranslator().translate(envelope)
 
@@ -151,7 +160,7 @@ def test_scan_envelope_expands_into_finite_braked_sequence(
     # El barrido 360 NO se ejecuta como un giro unico: se expande en una secuencia
     # FINITA de rotaciones acotadas, cada una seguida de un freno, terminando parado.
     runtime = _runtime(monkeypatch, tmp_path)
-    envelope = runtime.execute_environment_scan({})
+    envelope = _explicit_lidar_scan(runtime)
     segment_count = int(envelope["parameters"]["segment_count"])
 
     dry = DryRunBridge()
@@ -177,7 +186,7 @@ def test_handle_envelope_autodetects_scan_and_publishes_sequence(
 ) -> None:
     # El camino normal del nodo (handle_envelope) tambien expande el barrido.
     runtime = _runtime(monkeypatch, tmp_path)
-    envelope = runtime.execute_environment_scan({})
+    envelope = _explicit_lidar_scan(runtime)
     segment_count = int(envelope["parameters"]["segment_count"])
 
     dry = DryRunBridge()
@@ -200,7 +209,7 @@ def test_legacy_unbounded_move_is_rejected_without_publish(
 
 def test_plan_scan_segments_is_pure_finite_and_braked(monkeypatch, tmp_path) -> None:
     runtime = _runtime(monkeypatch, tmp_path)
-    envelope = runtime.execute_environment_scan({})
+    envelope = _explicit_lidar_scan(runtime)
     vc = EnvelopeTranslator().translate(envelope)
     segment_count = int(envelope["parameters"]["segment_count"])
 
@@ -216,7 +225,7 @@ def test_plan_scan_segments_is_pure_finite_and_braked(monkeypatch, tmp_path) -> 
 
 def test_scan_execution_respects_step_holds(monkeypatch, tmp_path) -> None:
     runtime = _runtime(monkeypatch, tmp_path)
-    envelope = runtime.execute_environment_scan({})
+    envelope = _explicit_lidar_scan(runtime)
     expected_holds = [
         step.hold_s
         for step in plan_scan_segments(EnvelopeTranslator().translate(envelope))
@@ -242,7 +251,7 @@ def test_scan_execution_respects_step_holds(monkeypatch, tmp_path) -> None:
 
 def test_handle_envelope_scan_respects_step_holds(monkeypatch, tmp_path) -> None:
     runtime = _runtime(monkeypatch, tmp_path)
-    envelope = runtime.execute_environment_scan({})
+    envelope = _explicit_lidar_scan(runtime)
     sleeps: list[float] = []
 
     Go2Bridge(publisher=DryRunBridge(), sleep_fn=sleeps.append).handle_envelope(

@@ -19,7 +19,8 @@ def test_hri_project_phase_audit_validates_current_matrix() -> None:
     assert audit["script_execution_claimed"] is False
     assert audit["phase_completion_evidence_complete"] is False
     assert audit["status_summary"]["CLOSED_OFFLINE"] >= 6
-    assert audit["status_summary"]["BLOCKED_PHYSICAL"] >= 4
+    assert audit["status_summary"]["BLOCKED_PHYSICAL"] >= 3
+    assert audit["status_summary"]["CLOSED_SIMULATION_ONLY"] == 1
     assert not audit["errors"]
 
 

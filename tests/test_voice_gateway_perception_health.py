@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from voice_gateway.perception_events import PerceptionHealthStore
+from voice_gateway.perception_events import (
+    PerceptionHealthStore,
+    PerceptionInventoryStore,
+)
 from voice_gateway.scan_first import scan_gate_decision
 
 
@@ -169,3 +172,41 @@ def test_simulation_scan_gate_remains_independent_from_health_contract() -> None
     assert decision is not None
     assert decision.allowed is True
     assert decision.scan_ready is True
+
+
+def test_orbital_ground_truth_is_motion_ready_only_in_simulation() -> None:
+    payload = {
+        "schema": "tfg.perception.inventory.v1",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "available": True,
+        "source": "simulated_orbital_camera_ground_truth",
+        "requires_real_perception_replacement": True,
+        "detections": [
+            {
+                "object_id": "ball_orange_1",
+                "object_class": "ball",
+                "source": "simulated_orbital_camera_ground_truth",
+                "localized": True,
+                "validated": True,
+                "motion_target_ready": True,
+                "stale": False,
+                "observed_in_current_frame": True,
+                "x_m": 1.2,
+                "y_m": 0.3,
+                "approach_goal": {"x_m": 0.7, "y_m": 0.2, "yaw_deg": 10.0},
+            }
+        ],
+    }
+
+    simulation = PerceptionInventoryStore(target_mode="SIMULATION")
+    hardware = PerceptionInventoryStore(target_mode="HARDWARE_MICRO_LAB")
+    simulation.update(payload)
+    hardware.update(payload)
+    simulation_ready = simulation.snapshot()
+    hardware_closed = hardware.snapshot()
+
+    assert simulation_ready["detections"][0]["motion_target_ready"] is True
+    assert simulation_ready["summary"]["motion_ready_count"] == 1
+    assert hardware_closed["detections"][0]["motion_target_ready"] is False
+    assert hardware_closed["summary"]["motion_ready_count"] == 0
+    assert hardware_closed["requires_real_perception_replacement"] is True

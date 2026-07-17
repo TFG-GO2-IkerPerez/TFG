@@ -14,6 +14,7 @@ from typing import Callable, Protocol
 from uuid import uuid4
 
 from intent_parser import CommandAction, HighLevelCommand
+from safety_supervisor import d1_hardware_installation_verified
 
 from .ros_physical_completion import (
     GO2_BRIDGE_STATUS_TOPIC,
@@ -35,6 +36,12 @@ HARDWARE_PROFILE_MODES = {
 GO2_BRIDGE_TOPIC = "/tfg/go2/high_level_command"
 GO2_BRIDGE_MSG_TYPE = "std_msgs/msg/String"
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
+# D1 is deliberately never connected to the physical Go2 in this project.
+D1_REAL_HARD_DISABLED = True
+ORBITAL_OBSERVATION_MODES = frozenset(
+    {"orbital_refresh", "external_orbital", "static_observation"}
+)
+EXPLICIT_LIDAR_SCAN_MODES = frozenset({"lidar_coverage", "in_place_360"})
 ROS_CLI_ENV_KEYS = frozenset(
     {
         "AMENT_PREFIX_PATH",
@@ -366,9 +373,16 @@ class UnitreeRealRuntime:
         self.real_navigation_enabled = not explicit_safe_profile and (
             _env_flag("TFG_GO2_REAL_NAV_ENABLE")
         )
-        self.real_arm_enabled = not explicit_safe_profile and (
-            _env_flag("TFG_GO2_REAL_ARM_ENABLE")
-            or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
+        self.real_arm_enabled = (
+            False
+            if D1_REAL_HARD_DISABLED
+            else (
+                not explicit_safe_profile
+                and (
+                    _env_flag("TFG_GO2_REAL_ARM_ENABLE")
+                    or raw_target_mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}
+                )
+            )
         )
         # Inmutable tras construir: el dedupe de StopMove modela el envio fisico y
         # asume un transporte fijo por instancia. Permitir mutarlo despues podria
@@ -632,14 +646,29 @@ class UnitreeRealRuntime:
         command_id: str | None = None,
         operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Escaneo 360 acotado para descubrir objetos antes de interactuar.
+        """Refresh orbital perception or run an explicitly requested LiDAR sweep.
 
-        En robot real `explore_environment` no debe degradar a un Move generico:
-        representa una rotacion en sitio por segmentos, con parada entre tramos y
-        expectativa explicita de percepcion. El bridge real sigue consumiendo un
-        envelope Sport Mode `Move`, pero recibe suficientes metadatos para ejecutar
-        una secuencia cerrada y frenada, no un giro indefinido.
+        The hardware default is a static observation from the external orbital
+        camera.  Base rotation exists only as an explicit, bounded LiDAR coverage
+        operation with a declared total angle; it never follows implicitly from
+        the generic ``explore_environment`` intent.
         """
+        requested = dict(parameters) if parameters else {}
+        scan_mode = str(requested.get("mode") or "").strip().lower()
+        if scan_mode in ORBITAL_OBSERVATION_MODES:
+            return self._record_orbital_observation(
+                requested,
+                command_id=command_id,
+            )
+        if (
+            scan_mode not in EXPLICIT_LIDAR_SCAN_MODES
+            or "total_yaw_rad" not in requested
+        ):
+            raise RuntimeError(
+                "La exploracion hardware usa la camara orbital sin girar por defecto. "
+                "Para usar el LiDAR debe declararse mode=lidar_coverage y "
+                "total_yaw_rad de forma explicita."
+            )
         if not (self.real_motion_enabled or self.real_full_enabled):
             raise RuntimeError(
                 "Escaneo 360 Go2 real no habilitado. Activa "
@@ -647,7 +676,6 @@ class UnitreeRealRuntime:
                 "y supervision."
             )
 
-        requested = dict(parameters) if parameters else {}
         profile_key = self._active_allowlist_profile()
         profile = self._allowlist_profile(profile_key)
         caps = profile.get("caps", {}) if isinstance(profile, dict) else {}
@@ -663,7 +691,7 @@ class UnitreeRealRuntime:
                 "un escaneo 360. Solo se permite StopMove."
             )
 
-        total_yaw_rad = abs(float(requested.get("total_yaw_rad", math.tau)))
+        total_yaw_rad = abs(float(requested["total_yaw_rad"]))
         total_yaw_rad = max(min(total_yaw_rad, math.tau), math.radians(15.0))
         min_segments = max(1, math.ceil(total_yaw_rad / turn_limit))
         requested_segments = int(requested.get("segment_count", min_segments))
@@ -711,6 +739,50 @@ class UnitreeRealRuntime:
             operator_authorization=operator_authorization,
         )
 
+    def _record_orbital_observation(
+        self,
+        requested: dict[str, object],
+        *,
+        command_id: str | None = None,
+    ) -> dict[str, object]:
+        """Record a camera-only refresh without publishing a Go2 command."""
+
+        record = {
+            "schema": "tfg.go2.real_command.v1",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "command_id": command_id or f"observation-{uuid4().hex}",
+            "mode": "hardware",
+            "category": "vision",
+            "action": CommandAction.EXPLORE_ENVIRONMENT.value,
+            "target": "vision",
+            "parameters": {
+                **requested,
+                "mode": "orbital_refresh",
+                "camera_source": "external_orbital",
+                "requires_base_rotation": False,
+                "physical_motion": False,
+                "perception_expected": True,
+                "inventory_topic": PERCEPTION_INVENTORY_TOPIC,
+            },
+            "transport": "audit_log",
+            "topic": GO2_BRIDGE_TOPIC,
+            "msg_type": GO2_BRIDGE_MSG_TYPE,
+            "armed_flags": {
+                "motion": self.real_motion_enabled,
+                "navigation": self.real_navigation_enabled,
+                "arm": False,
+                "full": self.real_full_enabled,
+            },
+            "adapter_hint": "orbital_observation_only",
+            "adapter_command_accepted": True,
+            "hardware_command_sent": False,
+            "ros_command_published": False,
+            "physical_motion": False,
+            "reason": "La camara orbital es la fuente primaria y no mueve el Go2.",
+        }
+        self._append_audit_record(record)
+        return record
+
     def execute_arm_action(
         self,
         action: str,
@@ -719,25 +791,27 @@ class UnitreeRealRuntime:
         command_id: str | None = None,
         operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Contrato de comando del brazo D1 real.
+        """Reject D1 commands at the hardware runtime boundary.
 
-        Conserva la accion concreta (arm_ready, arm_stow, gripper_open,
-        gripper_close, pick_marker_object o un set de articulaciones explicito) y
-        sus parametros en el envelope de auditoria, en vez de colapsarlas todas en
-        "set_arm_joint_positions" con parametros vacios. Asi un bridge D1 real
-        puede distinguir gripper_open de arm_stow y leer los parametros de la
-        tarea (p. ej. marker_id en un pick).
-
-        El gating de seguridad se mantiene: aqui se exige que el perfil de brazo
-        este armado (real_arm_enabled/real_full_enabled); la doble confirmacion
-        humana la exige el SafetySupervisor aguas arriba, antes de llegar al
-        runtime. El brazo conserva su contrato propio (category="arm") y no pasa
-        por el routing Sport Mode StopMove/Move de la base.
+        D1 interactions remain available through the simulation runtime.  This
+        independent guard ensures that a future caller bypassing SafetySupervisor
+        still cannot create or publish a real arm envelope.
         """
-        if not (self.real_arm_enabled or self.real_full_enabled):
+        if D1_REAL_HARD_DISABLED:
+            raise RuntimeError(
+                "Brazo D1 real no habilitado: este proyecto lo mantiene solo en "
+                "simulacion y no se conecta al Go2."
+            )
+        if not self.real_arm_enabled:
             raise RuntimeError(
                 "Brazo D1 real no habilitado. Activa TFG_GO2_REAL_ARM_ENABLE=1 "
                 "solo tras validar D1/MoveIt, parada y zona fisica."
+            )
+        if not d1_hardware_installation_verified():
+            raise RuntimeError(
+                "Brazo D1 real bloqueado: falta evidencia auditable de instalacion, "
+                "calibracion, MoveIt y parada fisica. El brazo permanece disponible "
+                "solo en simulacion."
             )
         return self._emit_command(
             category="arm",
@@ -885,6 +959,7 @@ class UnitreeRealRuntime:
             "allowed_without_motion": [
                 "report_status",
                 "take_snapshot",
+                "orbital_refresh",
                 "stop",
                 "emergency_abort_to_safe_zone_as_stop_only",
             ],
@@ -926,6 +1001,11 @@ class UnitreeRealRuntime:
         command_id: str | None = None,
         operator_authorization: dict[str, object] | None = None,
     ) -> dict[str, object]:
+        if category == "arm" and D1_REAL_HARD_DISABLED:
+            raise RuntimeError(
+                "El envelope de brazo D1 esta bloqueado: el brazo solo existe en "
+                "simulacion."
+            )
         if not allow_when_not_armed and not self._any_real_control_enabled():
             raise RuntimeError(
                 "Runtime hardware recibido sin perfil real habilitado. "

@@ -1,19 +1,23 @@
-# Gate scan-first (barrido 360 antes de actuar)
+# Recuperacion de cobertura (observacion orbital y LiDAR acotado)
 
-Contrato compartido que obliga a reconocer el entorno con un barrido 360 antes de
-habilitar voz operativa, grafo de acciones o cualquier accion dirigida a objetos.
-Aplica igual a la simulacion `lab_discovery` y al robot real. Amplia la seccion 8
-de [06_Percepcion_sim_to_real.md](06_Percepcion_sim_to_real.md) con la pieza de
+Contrato compartido para recuperar cobertura cuando la fuente visual orbital
+fija deja de ser suficiente. La observacion orbital es estatica y el barrido
+LiDAR solo se solicita de forma explicita y acotada; el barrido 360 no es un
+requisito de arranque ni se ejecuta por defecto. Amplia la seccion de percepcion de
+[06_Percepcion_sim_to_real.md](06_Percepcion_sim_to_real.md) con la pieza de
 codigo concreta que decide.
 
 ## Por que
 
-El robot arranca sin coordenadas fijas de los objetos. Actuar sobre el entorno sin
-haberlo mapeado primero es inseguro y poco fiable. Por eso, en ambos modos:
+La camara orbital fija es la fuente visual primaria cuando esta calibrada,
+saludable y con cobertura suficiente. La camara frontal del Go2 es auxiliar. Si
+la cobertura o la validacion espacial se pierde, actuar sobre el entorno es
+inseguro y poco fiable; solo entonces:
 
-1. el robot gira 360 grados (`robot, explora el laboratorio`),
+1. se activa una recuperacion acotada mediante observacion orbital estatica y,
+   si procede, un barrido LiDAR explicito,
 2. publica un inventario semantico (`/tfg/perception/detections`),
-3. solo entonces se habilitan voz/grafo para acciones sobre objetos.
+3. se reevalua el inventario y los gates antes de volver a habilitar acciones.
 
 ## Fuente unica de verdad
 
@@ -28,18 +32,23 @@ consume ese resultado en `action_catalog`, sin recalcular una politica paralela.
 `ScanPhase`:
 
 - `NEEDS_SCAN`: sin inventario util; hay que barrer.
-- `SCANNING`: barrido 360 en curso.
+- `SCANNING`: observacion orbital o barrido LiDAR acotado en curso.
 - `SCAN_STALE`: habia inventario pero caduco (edad > umbral); re-barrer.
 - `ENVIRONMENT_READY`: inventario util y fresco; acciones sobre objetos permitidas.
 
 `scan_ready` equivale a `ENVIRONMENT_READY`.
 
+`NEEDS_SCAN` significa que no existe inventario util o validacion vigente; no
+significa que cada arranque deba ordenar un giro. Un escenario simulado conocido
+puede publicar su inventario inicial y una camara orbital fija saludable evita
+la recuperacion activa.
+
 ## Acciones siempre permitidas vs dependientes del entorno
 
 `ALWAYS_ALLOWED_ACTIONS` (pasan sin barrido) son SOLO seguridad, estado,
-observacion sin desplazamiento y el propio barrido: `stop`,
+observacion sin desplazamiento y la recuperacion de cobertura: `stop`,
 `report_status`/`status`, `emergency_abort_to_safe_zone`, `explore_environment`
-(el barrido 360), `take_snapshot` (observacion) y `arm_stow` (replegar el brazo a
+(la recuperacion orbital/LiDAR), `take_snapshot` (observacion) y `arm_stow` (replegar el brazo a
 pose segura, sin tocar el entorno). Las acciones meta de dialogo (`cancel`,
 `dialogue_reset`, `new_task`, `ask_goal`) tampoco se bloquean.
 
@@ -58,8 +67,9 @@ hasta reconocer el entorno.
 
 ## Sim vs hardware
 
-- Simulacion (`lab_discovery`): la verdad semantica ya viene localizada; basta con
-  inventario disponible, con detecciones y fresco.
+- Simulacion: un escenario conocido publica un inventario inicial controlado;
+  no necesita giro para arrancar. `lab_discovery` puede mantener exploracion
+  dinamica para probar el flujo, sin prometer una coordenada Z real.
 - Hardware: con `require_localized=True` el gate exige detecciones **VALIDADAS** en
   3D (`validated_count > 0`), no solo con pose. Una localizacion degradada
   (`validated=False`) o una deteccion 2D NO abre el gate (doc 06 seccion 7). El
@@ -106,8 +116,10 @@ reciente.
   auditarlo con `--inventory-json <ruta> --mode hardware`; si no esta localizado
   y validado, el HRI debe seguir bloqueado.
 
-## Barrido real acotado
+## Recuperacion real acotada
 
-En el modo real, `explore_environment` no se trata como una orden de locomocion generica. `UnitreeRealRuntime` lo convierte en un barrido `in_place_360` segmentado: cada tramo es un `Move` angular capado por perfil y cada tramo termina con `StopMove`. El bridge Go2 expande el envelope en una secuencia finita `Move -> StopMove`, respeta `hold_s` entre envios y aplica un techo propio de velocidad como defensa en profundidad.
-
-La consecuencia operativa es que el reconocimiento inicial puede girar el robot en `HARDWARE_MICRO_LAB`, pero nunca como giro indefinido: queda auditado, temporizado, capado y siempre acaba frenado.
+En el modo real, la recuperacion usa primero la observacion orbital estatica y,
+si hace falta, un barrido LiDAR explicito, finito y acotado al sector requerido.
+No se trata como una orden de locomocion generica ni ordena girar la base. La
+salud, frescura, TF, asociacion y autorizacion del perfil deben quedar auditadas
+antes de reabrir cualquier gate dependiente del entorno.

@@ -157,7 +157,7 @@ def _node(
     node.command_publisher = _RecordingPublisher()
     node.result_publisher = _RecordingPublisher()
     node.status_publisher = _RecordingPublisher()
-    node._outcome_to_msg = lambda outcome: outcome
+    node._outcome_to_msg = lambda outcome, **_kwargs: outcome
     return node
 
 

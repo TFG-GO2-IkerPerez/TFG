@@ -126,6 +126,7 @@ def _signed_terminal(
     command_binding: dict[str, object] | None = None,
     include_physical_completion: bool = True,
     reason: str | None = None,
+    generated_at_ns: int = NOW_NS,
 ) -> dict[str, object]:
     command_id = str(command["command_id"])
     event: dict[str, object] = {
@@ -156,7 +157,7 @@ def _signed_terminal(
         event,
         signer=signer,
         sequence=sequence,
-        generated_at_ns=NOW_NS,
+        generated_at_ns=generated_at_ns,
     )
 
 
@@ -188,6 +189,32 @@ def test_completed_requires_all_authenticated_correlated_physical_evidence() -> 
     assert extra["bridge_authority"]["producer_id"] == "go2-command-bridge"
     assert extra["physical_completion"]["predicate"] == COMPLETION_PREDICATE
     assert adapter.status()["published_states"] == 1
+    assert adapter.status()["pending_correlations"] == 0
+
+
+def test_invalid_terminal_does_not_consume_command_correlation() -> None:
+    adapter = _adapter()
+    command = _signed_command()
+
+    assert adapter.observe_command(command) is True
+    assert (
+        adapter.action_state_from_status(
+            _signed_terminal(
+                command,
+                sequence=1,
+                include_physical_completion=False,
+            )
+        )
+        is None
+    )
+    assert adapter.status()["pending_correlations"] == 1
+
+    state = adapter.action_state_from_status(
+        _signed_terminal(command, sequence=2, generated_at_ns=NOW_NS + 1)
+    )
+
+    assert state is not None
+    assert state["phase"] == "completed"
     assert adapter.status()["pending_correlations"] == 0
 
 
@@ -332,10 +359,25 @@ def test_priority_stop_dispatch_is_not_promoted_to_completion() -> None:
         is None
     )
     assert adapter.status()["published_states"] == 0
-    assert adapter.status()["pending_correlations"] == 0
+    assert adapter.status()["pending_correlations"] == 1
     assert (
         adapter.status()["last_error"] == "terminal_state_does_not_prove_action_outcome"
     )
+
+    state = adapter.action_state_from_status(
+        _signed_terminal(
+            command,
+            state="stop_executed",
+            sequence=2,
+            include_physical_completion=False,
+            reason="operator_stop",
+            generated_at_ns=NOW_NS + 1,
+        )
+    )
+    assert state is not None
+    assert state["phase"] == "canceled"
+    assert adapter.status()["pending_correlations"] == 0
+    assert adapter.status()["last_error"] is None
 
 
 def test_duplicate_json_keys_are_rejected_before_correlation() -> None:

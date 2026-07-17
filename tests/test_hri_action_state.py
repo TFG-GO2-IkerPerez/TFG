@@ -4,6 +4,8 @@ from mock_hw.action_state import action_state_payload
 from mock_hw.turtlebot_sim_adapter import command_payload_from_execution_result
 from voice_gateway.runtime_events import (
     ACTION_STATE_TOPIC,
+    INTERACTION_PHASES,
+    INTERACTION_PHASE_ORDER,
     SIM_STATUS_TOPIC,
     TERMINAL_PHASES,
     RuntimeActionStateMonitor,
@@ -118,6 +120,41 @@ def test_runtime_state_normalizer_never_trusts_busy_acceptance_claim() -> None:
     )
 
     assert state["can_accept_normal_command"] is False
+
+
+@pytest.mark.parametrize("phase", sorted(INTERACTION_PHASES))
+def test_runtime_state_normalizer_keeps_visible_interaction_phases_active(
+    phase: str,
+) -> None:
+    state = normalize_runtime_state({"phase": phase, "can_accept_normal_command": True})
+
+    assert state["phase"] == phase
+    assert state["can_accept_normal_command"] is False
+    assert phase not in TERMINAL_PHASES
+    assert "stop" in state["allowed_priority_commands"]
+    assert "emergency_stop" in state["allowed_priority_commands"]
+    assert "report_status" in state["allowed_priority_commands"]
+
+
+def test_runtime_store_replays_visible_interaction_until_completed() -> None:
+    store = RuntimeActionStateStore()
+    phases = [*INTERACTION_PHASE_ORDER, "completed"]
+
+    for index, phase in enumerate(phases):
+        event = store.update(
+            {
+                "action_id": "sim-interaction",
+                "command_id": "command-interaction",
+                "action": "pick_object",
+                "phase": phase,
+                "updated_at": f"2026-07-17T10:00:{index:02d}+00:00",
+            }
+        )
+        assert event is not None
+        assert store.snapshot()["phase"] == phase
+
+    assert store.snapshot()["phase"] == "completed"
+    assert [event["state"]["phase"] for event in store.events_after(0)] == phases
 
 
 def test_runtime_monitor_updates_from_action_state_topic_payload() -> None:

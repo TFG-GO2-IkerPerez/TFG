@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from perception_bridge.yolo26_perception_node import validate_camera_source_contract
+
 
 ROOT = Path(__file__).resolve().parents[1]
 YOLO_CONFIG = ROOT / "config/perception/yolo26.yaml"
@@ -54,3 +56,42 @@ def test_capture_template_and_phase_matrix_keep_go2_camera_diagnostic_only() -> 
     assert "SHA-256" in phase["blocking_condition"]
     assert "diagnostics only" in phase["blocking_condition"]
     assert "never associated" in phase["blocking_condition"]
+
+
+def test_external_primary_camera_rejects_go2_topics_and_aliases() -> None:
+    for alias, topic in (
+        ("external_orbital", "/frontvideostream"),
+        ("go2_front_camera", "/tfg/orbital/color/image_raw"),
+    ):
+        try:
+            validate_camera_source_contract(
+                profile="HARDWARE_SAFE_LAB",
+                source_mode="external_rgbd_map",
+                alias=alias,
+                image_topic=topic,
+            )
+        except ValueError as exc:
+            assert "no puede declararse" in str(exc)
+        else:  # pragma: no cover - explicit failure keeps the contract dependency-free
+            raise AssertionError("Go2 must never become the external primary camera")
+
+
+def test_hardware_colocated_camera_is_explicit_go2_auxiliary_only() -> None:
+    validate_camera_source_contract(
+        profile="HARDWARE_SAFE_LAB",
+        source_mode="co_located",
+        alias="go2_front_auxiliary",
+        image_topic="/frontvideostream",
+    )
+
+    try:
+        validate_camera_source_contract(
+            profile="HARDWARE_SAFE_LAB",
+            source_mode="co_located",
+            alias="primary_camera",
+            image_topic="/tfg/orbital/color/image_raw",
+        )
+    except ValueError as exc:
+        assert "solo puede ser la auxiliar" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("A co-located hardware camera cannot be primary")

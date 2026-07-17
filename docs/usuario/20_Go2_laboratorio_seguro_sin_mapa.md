@@ -2,9 +2,16 @@
 
 Estado: preparacion para laboratorio real revisada el **2026-06-14**.
 
+> **Decision vigente (2026-07-17).** D1 es solo simulacion y no se conecta ni
+> publica hacia hardware Go2. Las acciones de brazo se demuestran en Gazebo.
+> La camara orbital externa es primaria cuando existe y la camara Go2 es
+> auxiliar. Un giro de 360 grados no es un paso por defecto: solo fallback
+> acotado y justificado por cobertura LiDAR o percepcion. `SafetySupervisor` y
+> `action_state` conservan la verdad de autorizacion, progreso y resultado.
+
 ## Objetivo
 
-Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin depender todavia de brazo D1 real ni MoveIt/D1 homologado. La percepcion primaria de objetos usa una camara externa fija, por defecto Intel RealSense D455; cualquier objetivo navegable sigue bloqueado hasta completar localizacion 3D, TF y validacion presencial.
+Usar el mismo flujo de voz y observabilidad preparado en simulacion, pero contra el Go2 real de forma conservadora, sin mapa del laboratorio y sin integrar D1. La percepcion primaria de objetos usa una camara orbital externa fija, por defecto Intel RealSense D455; cualquier objetivo navegable sigue bloqueado hasta completar localizacion 3D, TF y validacion presencial.
 
 La regla de seguridad es estricta: sin mapa real, sin `map -> odom -> base_link` estable y sin adaptador Unitree validado, la interfaz de voz no debe mover el robot. Primero se valida red, camara, lidar, odometria, TF, rosbag y contrato HRI en modo bloqueado.
 
@@ -16,7 +23,7 @@ Esto no significa que el TFG renuncie al movimiento real. Significa que la ruta 
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa: voz, estado, camara, rosbag, parada auditada | ejecutable por defecto |
 | `HARDWARE_MICRO_LAB` | 20 cm, giros de 15 grados, pruebas basicas en zona marcada de unos 3 x 3 m, empezando por subzona central | implementado y gated; requiere validacion presencial |
 | `HARDWARE_MAPPED_LAB` | navegacion real sobre mapa pequeno del laboratorio | bloqueado hasta validar fisicamente mapa, localizacion, TF, geofence, parada y adaptador Nav2/uSLAM |
-| `HARDWARE_ARM_LAB` | acciones D1 reales | contrato preparado; pendiente interfaz MoveIt/D1 validada |
+| `HARDWARE_ARM_LAB` | no habilita D1 | decision superada: D1 solo en Gazebo |
 
 El endpoint que refleja esto en la interfaz es:
 
@@ -36,7 +43,7 @@ Depende de los topicos que exporte el Go2 en esa sesion. La ruta preparada en es
 | Odometria/estado | confirmar movimiento y grabar bags | lectura |
 | TF reales | comprobar frames disponibles antes de RViz/Nav2 | lectura |
 | ArUco | marcador visual para calibracion y zonas fijas, complementario a YOLO26 | preparado si hay imagen ROS y calibracion suficiente |
-| Brazo D1 | comandos mock/contrato de alto nivel, no movimiento real | bloqueado |
+| Brazo D1 | mock visible solo en Gazebo | sin conexion ni publicacion en Go2 |
 
 Sin vision avanzada de otro TFG, la estrategia razonable es usar marcadores visuales simples y destinos conocidos manualmente:
 
@@ -216,7 +223,7 @@ Inicio: robot centrado y parado
 Movimiento permitido inicialmente: ninguno
 Movimiento futuro: avance <= 0.20 m, retroceso <= 0.10 m, giro <= 15 grados
 Navegacion Nav2: no usar hasta mapa real
-Brazo D1: no mover hasta interfaz validada
+Brazo D1: solo demostracion en Gazebo; bloqueado en Go2
 ```
 
 Si el laboratorio real ofrece mas espacio, no se improvisa: se mide el perimetro, se guarda el mapa, se actualiza `config/lab/go2_lab_micro_area.yaml` y solo entonces se pasa de micro-movimiento a `HARDWARE_MAPPED_LAB`. Ese perfil permanece bloqueado hasta validar presencialmente el mapa, la localizacion, `map -> odom -> base_link`, el geofence, la parada fisica/vendor y el adaptador de navegacion. La simulacion grande no se copia ciegamente al robot real; sirve como gemelo de comportamiento y contrato, mientras el mapa fisico se adapta a lo que midan SLAM/odom/TF en la sala.
@@ -243,7 +250,7 @@ Secuencia fisica recomendada:
 | `robot, busca el punto amarillo` | vision mock -> Nav2 | bloqueado hasta detector real o ArUco validado |
 | `robot, acercate al marcador aruco 23` | ArUco mock -> Nav2 | bloqueado hasta pose ArUco real y geofence |
 | `robot, saca una foto` | camara mock `sensor_msgs/Image` | permitido como lectura/camara |
-| `robot, prepara brazo` | D1 mock visible en RViz | bloqueado hasta D1/MoveIt real |
+| `robot, prepara brazo` | D1 mock visible en Gazebo/RViz | bloqueado en Go2 |
 | `robot para` | `Twist` cero en simulacion | permitido como flujo logico; parada hardware real pendiente de contrato |
 | `robot, estado` | snapshot runtime | permitido |
 
@@ -312,7 +319,7 @@ Solo cuando se cumplan todos estos puntos:
 6. Para Nav2, existe mapa real, localizacion estable y TF estable; esto es un
    prerrequisito fisico bloqueante para `HARDWARE_MAPPED_LAB`.
 7. Para ArUco, existe transformacion de camara al frame del robot/mapa.
-8. Para brazo D1, existe interfaz MoveIt/D1 entregada y probada por el otro TFG.
+8. D1 no forma parte de la sesion Go2: su evidencia se limita a Gazebo.
 
 Hasta entonces, el modo `HARDWARE` debe permanecer bloqueado para movimiento y
 `HARDWARE_MAPPED_LAB` debe permanecer bloqueado aunque su contrato este

@@ -412,7 +412,9 @@ Se anadio una guia operativa contextual al Centro de Control:
 - arranque recomendado de `lab_discovery` desde `IDLE`;
 - bloqueo de acciones normales durante `starting`, `stopping` y fases busy de
   `/tfg/hri/action_state`;
-- flujo scan-first: barrido 360 antes de actuar sobre objetos;
+- politica orbital-first: inventario inicial inmediato en escenarios simulados
+  conocidos; la recuperacion, incluido un giro segmentado si procede, solo se
+  ofrece cuando falta cobertura o validacion espacial;
 - con inventario listo, sugerencias de voz naturales basadas en clase y color
   del objeto (`la pelota azul`, `la botella verde`);
 - los botones no publican ROS: cargan texto, previsualizan o usan el carril de
@@ -452,14 +454,16 @@ Para activar el modo cloud de forma explicita:
 
 ```bash
 cp .env.example .env
-# editar .env: activar TFG_SEMANTIC_BACKEND y pegar GEMINI_API_KEY
+# editar .env local ignorado: activar TFG_SEMANTIC_BACKEND y configurar la
+# credencial cloud fuera de Git
 ./scripts/tfg_control_center.sh
 ```
 
 Para uso repetible desde el acceso de escritorio, copiar `.env.example` a
-`.env`, poner ahi `TFG_SEMANTIC_BACKEND=cloud` y `GEMINI_API_KEY`, y arrancar
-`./scripts/tfg_control_center.sh`. El fichero `.env` esta ignorado por Git y el
-lanzador principal lo carga antes de iniciar Uvicorn.
+`.env`, activar ahi el backend cloud opcional y configurar la credencial solo
+en ese fichero local, y arrancar `./scripts/tfg_control_center.sh`. El fichero
+`.env` esta ignorado por Git y el lanzador principal lo carga antes de iniciar
+Uvicorn.
 
 La clave no se versiona ni se propaga a logs. El backend solo envia texto
 reconocido y `tfg.hri.semantic-context.v1`: version del grafo, estado busy,

@@ -10,6 +10,21 @@ from task_manager import phrasebook
 from task_manager.ros_adapter import EXECUTED_ACTION_MESSAGES
 
 
+_TECHNICAL_PUBLIC_TERMS = (
+    "mock",
+    "contrato",
+    "grafo",
+    "base real",
+    "action id",
+    "action_id",
+    "nav2",
+    "bridge",
+    "telemetria ros",
+    "odometria",
+    "d1",
+)
+
+
 def test_dump_parameters_returns_stable_json() -> None:
     command = HighLevelCommand(
         raw_text="robot avanza",
@@ -119,8 +134,9 @@ def test_build_outcome_message_never_claims_physical_completion_on_dispatch() ->
 
     message = build_outcome_message(command, outcome)
 
-    assert "enviada al bridge fisico" in message
-    assert "no se considera completado" in message
+    lowered = message.lower()
+    assert "orden validada" in lowered
+    assert "aun no ha terminado" in lowered
 
 
 def test_build_outcome_message_varies_confirmation_across_utterances() -> None:
@@ -172,6 +188,41 @@ def test_executed_messages_cover_every_action_and_are_rich() -> None:
     # Variadas: no se reutiliza la misma frase salvo el par status/report_status.
     distinct = set(EXECUTED_ACTION_MESSAGES.values())
     assert len(distinct) >= len(EXECUTED_ACTION_MESSAGES) - 1
+
+
+def test_executed_messages_do_not_expose_internal_terms() -> None:
+    for action, text in EXECUTED_ACTION_MESSAGES.items():
+        lowered = text.lower()
+        assert not any(term in lowered for term in _TECHNICAL_PUBLIC_TERMS), (
+            action,
+            text,
+        )
+
+
+def test_dispatch_message_does_not_expose_transport_details() -> None:
+    command = HighLevelCommand(
+        raw_text="avanza",
+        normalized_text="avanza",
+        action=CommandAction.MOVE_FORWARD,
+        target=CommandTarget.BASE,
+        parameters={},
+        confidence=1.0,
+        source="test",
+    )
+    outcome = CommandOutcome(
+        accepted=True,
+        executed=True,
+        requires_confirmation=False,
+        state_before="idle",
+        state_after="idle",
+        safety=SafetyDecision(allowed=True),
+        execution={"mode": "hardware", "transport": "ros2_topic"},
+    )
+
+    message = build_outcome_message(command, outcome).lower()
+
+    assert "orden validada" in message
+    assert not any(term in message for term in _TECHNICAL_PUBLIC_TERMS)
 
 
 def test_long_running_messages_do_not_claim_completion() -> None:
@@ -230,3 +281,4 @@ def test_unknown_action_falls_back_to_rich_generic_message() -> None:
     message = build_outcome_message(command, executed_outcome)
     assert "Hecho" in message
     assert "siguiente tarea" in message
+    assert "unknown" not in message.lower()

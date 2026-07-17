@@ -13,10 +13,15 @@ no existe todavia un PASS final de laboratorio.
   estan disponibles offline. `action_state` sigue siendo la fuente de verdad
   para el resultado de una accion; la UI y la voz solo cierran con exito en
   `completed`.
-- El flujo scan-first se ha reforzado con evidencia medida y propiedad del
-  runtime: requiere barrido 360 completo, `action_state` terminal coherente,
-  inventario posterior y salud vigente. La aceptacion de la UI compara esa
-  evidencia; no puede sustituirla ni autorizar movimiento.
+- La politica vigente es orbital-first: la D455 externa fija es la vision
+  primaria cuando esta calibrada y saludable; la camara Go2 es auxiliar, y la
+  fusion espacial y Safety siguen locales. No hay barrido 360 por defecto. La
+  recuperacion activa solo se inicia por perdida de cobertura o validacion y
+  sigue siendo fail-closed.
+- La experiencia de interaccion en simulacion exige transiciones visibles para
+  `push_object`, `press_button` y `grasp_object`, y una foto desde el frame
+  orbital vigente. Son evidencias de cinematica y estado simulado, no pruebas de
+  fuerza, contacto o manipulacion fisica.
 - El adaptador gestionado de `action_state` firmado y los contratos scan-first
   se comprueban ahora dentro de la static readiness Go2. Es un control local
   no actuante, no una atestacion de telemetria ni una prueba del robot.
@@ -48,8 +53,8 @@ no existe todavia un PASS final de laboratorio.
 - El inventario admite objetos declarados por el operador para dialogo y
   affordances sin exigir vision. Son volatiles y semanticos, no aceptan pose ni
   publican ROS y permanecen incapaces de autorizar movimiento.
-- El release de simulacion incorpora como requisito el smoke grafico scan-first
-  del Centro de Control. Su estado se toma exclusivamente de
+- El release de simulacion incorpora evidencia grafica de percepcion y
+  recuperacion de cobertura del Centro de Control. Su estado se toma exclusivamente de
   `var/simulation_release/latest.json` cuando coincide con el `HEAD` limpio y
   permanece fresco; este documento no sustituye esa evidencia.
 
@@ -59,7 +64,7 @@ no existe todavia un PASS final de laboratorio.
 | --- | --- | --- |
 | Ubuntu nativo, ROS2 Humble y CycloneDDS | Verificado en conexion estatica | No autoriza publicacion ni movimiento |
 | HRI offline y simulacion ROS | Disponible para pruebas sin robot | Resultado final solo desde `action_state=completed` |
-| Scan-first medido | Implementado en runtime/UI | Requiere evidencia actual; no habilita movimiento |
+| Cobertura orbital y recuperacion | Implementado en runtime/UI | La recuperacion requiere evidencia actual; no habilita movimiento por si sola |
 | `action_state` firmado gestionado | Contrato local comprobable | No es telemetria fisica ni completitud del Go2 |
 | SemanticInterpreter v8 | `guarded_operational`, no actuante y medido 3x | Reglas y Safety conservan autoridad; Gemini requiere opt-in |
 | ASR/TTS local | Preparados | Confirmar recursos del host; no descargar en runtime |
@@ -72,7 +77,8 @@ no existe todavia un PASS final de laboratorio.
 | Objetos declarados por operador | Disponibles para HRI semantico | Sin pose, persistencia ni autoridad espacial |
 | Readiness Go2 | Reforzada y no actuante | Sin autorizacion de movimiento ni telemetria presencial validada |
 | SDK2, parada y movimiento | Bloqueados | Requieren gates y evidencia presencial |
-| Mapa, geofence, localizacion y D1 | Pendientes | Requieren medida y validacion fisica |
+| Interacciones HRI simuladas | Contrato de cinematica visible y `action_state` | `push`, `press`, `grasp` y `photo` no acreditan fisica; hardware bloqueado |
+| Mapa, geofence y localizacion | Pendientes | Requieren configuracion, medida y validacion fisica; el D1 queda fuera del hardware por decision de alcance |
 
 ## Evidencia y limites
 
@@ -83,7 +89,7 @@ no existe todavia un PASS final de laboratorio.
 - `var/semantic/model_promotion.json`: activacion
   `guarded_operational`; no es promocion estricta.
 - `scripts/validate_simulation_release.sh`: exige evidencia grafica general y
-  evidencia grafica scan-first, ligada al commit evaluado.
+  evidencia de percepcion/recuperacion, ligada al commit evaluado.
 - `var/go2_lab_safe/static_readiness_latest.txt`: la static readiness conserva
   `activation_effect=none`; sus contratos locales incluyen flags reales
   fail-closed, adaptador firmado gestionado y scan-first/percepcion. No es un

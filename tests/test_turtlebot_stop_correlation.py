@@ -46,3 +46,43 @@ def test_idle_stop_gets_its_own_correlated_identity() -> None:
     assert adapter.active_target == "system"
     assert adapter.recovery_active is False
     assert adapter.recovery_fallbacks == []
+
+
+def test_canceling_grasp_settles_object_instead_of_leaving_it_floating() -> None:
+    adapter = TurtleBotHriAdapter.__new__(TurtleBotHriAdapter)
+    adapter.interaction_animation = {
+        "action": "grasp_object",
+        "object_key": "bottle_green",
+    }
+    adapter.object_runtime = {
+        "bottle_green": {
+            "x_m": 1.0,
+            "y_m": 0.5,
+            "z_offset_m": 0.31,
+            "held": False,
+            "interaction_state": "lifting",
+        }
+    }
+    adapter.arm_state = {
+        "pose": "carry",
+        "gripper": "closed",
+        "held_object": None,
+    }
+    adapter.button_depression_m = 0.0
+    synced: list[str] = []
+    adapter._sync_gazebo_object = synced.append  # type: ignore[method-assign]
+    adapter._sync_gazebo_button_plunger = lambda _key: None  # type: ignore[method-assign]
+
+    adapter._cancel_interaction_animation()
+
+    runtime = adapter.object_runtime["bottle_green"]
+    assert runtime["z_offset_m"] == 0.0
+    assert runtime["held"] is False
+    assert runtime["interaction_state"] == "available"
+    assert adapter.arm_state == {
+        "pose": "ready",
+        "gripper": "open",
+        "held_object": None,
+    }
+    assert synced == ["bottle_green"]
+    assert adapter.interaction_animation is None

@@ -126,10 +126,10 @@ const actionSpeechLabels = {
   find_visual_target: "busqueda visual simulada",
   pick_marker_object: "recogida mock del objeto",
   take_snapshot: "captura de imagen",
-  arm_ready: "preparacion del brazo mock",
-  arm_stow: "repliegue del brazo mock",
-  gripper_open: "apertura de pinza mock",
-  gripper_close: "cierre de pinza mock",
+  arm_ready: "preparacion simulada del brazo",
+  arm_stow: "repliegue simulado del brazo",
+  gripper_open: "apertura simulada de pinza",
+  gripper_close: "cierre simulado de pinza",
   stop: "parada",
   report_status: "consulta de estado",
 };
@@ -1131,7 +1131,7 @@ async function refreshRuntimeContract() {
     ["hardware_safe_lab", "Seguro real"],
     ["hardware_micro_lab", "Micro-movimiento"],
     ["hardware_mapped_lab", "Navegacion real"],
-    ["hardware_arm_lab", "Brazo real"],
+    ["hardware_arm_lab", "D1 solo simulado (alias)"],
   ].forEach(([key, label]) => {
     const value = interfaces[key];
     if (!value) {
@@ -1323,7 +1323,7 @@ async function refreshActionAvailability() {
   currentCard.innerHTML = `
     <span>Viendo ${selectedProfileKey} | runtime ${current.deployment_profile || "SIMULATION"}</span>
     <strong>${summary.available || 0} disponibles, ${summary.gated || 0} con gate, ${summary.blocked || 0} bloqueadas</strong>
-    <small>El filtro no cambia el runtime. Flags reales: movimiento ${current.real_motion_enabled ? "ON" : "OFF"} · navegacion ${current.real_navigation_enabled ? "ON" : "OFF"} · brazo ${current.real_arm_enabled ? "ON" : "OFF"}</small>
+    <small>El filtro no cambia el runtime. Flags reales: movimiento ${current.real_motion_enabled ? "ON" : "OFF"} · navegacion ${current.real_navigation_enabled ? "ON" : "OFF"} · D1 exclusivamente en simulacion</small>
   `;
   actionAvailabilityList.appendChild(currentCard);
 

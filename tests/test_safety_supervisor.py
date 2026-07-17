@@ -123,7 +123,7 @@ def test_object_interactions_use_strict_object_contracts() -> None:
     assert press_button.requires_confirmation is True
 
 
-def test_visual_search_and_exploration_require_confirmation() -> None:
+def test_visual_search_requires_confirmation_but_orbital_refresh_does_not() -> None:
     parser = RuleIntentParser()
     supervisor = SafetySupervisor()
 
@@ -133,7 +133,7 @@ def test_visual_search_and_exploration_require_confirmation() -> None:
     assert visual.allowed is True
     assert visual.requires_confirmation is True
     assert exploration.allowed is True
-    assert exploration.requires_confirmation is True
+    assert exploration.requires_confirmation is False
 
 
 def test_emergency_abort_and_status_are_always_allowed() -> None:
@@ -186,35 +186,46 @@ def test_hardware_micro_lab_allows_only_bounded_motion_when_enabled() -> None:
     assert long_turn.allowed is False
 
 
-def test_hardware_navigation_and_arm_require_explicit_flags() -> None:
+def test_hardware_navigation_flag_works_but_arm_stays_simulation_only() -> None:
     parser = RuleIntentParser()
     safe = SafetySupervisor(target_mode="HARDWARE")
     nav_enabled = SafetySupervisor(target_mode="HARDWARE", real_navigation_enabled=True)
     arm_enabled = SafetySupervisor(target_mode="HARDWARE", real_arm_enabled=True)
+    installed_arm = SafetySupervisor(
+        target_mode="HARDWARE",
+        real_arm_enabled=True,
+        hardware_arm_capability_enabled=True,
+    )
 
     blocked_nav = safe.evaluate(parser.parse("robot, ve al punto 32"))
     allowed_nav = nav_enabled.evaluate(parser.parse("robot, ve al punto 32"))
     blocked_arm = safe.evaluate(parser.parse("robot, abre pinza"))
-    allowed_arm = arm_enabled.evaluate(parser.parse("robot, abre pinza"))
+    missing_arm = arm_enabled.evaluate(parser.parse("robot, abre pinza"))
+    allowed_arm = installed_arm.evaluate(parser.parse("robot, abre pinza"))
 
     assert blocked_nav.allowed is False
     assert "TFG_GO2_REAL_NAV_ENABLE" in blocked_nav.reason
     assert allowed_nav.allowed is True
     assert allowed_nav.requires_confirmation is True
     assert blocked_arm.allowed is False
-    assert "TFG_GO2_REAL_ARM_ENABLE" in blocked_arm.reason
-    assert allowed_arm.allowed is True
-    assert allowed_arm.requires_confirmation is True
-    assert allowed_arm.required_confirmations == 2
+    assert "exclusivamente en simulacion" in blocked_arm.reason
+    assert missing_arm.allowed is False
+    assert allowed_arm.allowed is False
+    assert "exclusivamente en simulacion" in allowed_arm.reason
 
 
-def test_hardware_full_lab_profile_alias_enables_all_gated_capabilities() -> None:
+def test_hardware_full_lab_profile_never_enables_d1_arm() -> None:
     parser = RuleIntentParser()
     supervisor = SafetySupervisor(target_mode="HARDWARE_FULL_LAB")
+    supervisor_with_arm = SafetySupervisor(
+        target_mode="HARDWARE_FULL_LAB",
+        hardware_arm_capability_enabled=True,
+    )
 
     move = supervisor.evaluate(parser.parse("robot, avanza medio metro"))
     nav = supervisor.evaluate(parser.parse("robot, ve al punto 32"))
     arm = supervisor.evaluate(parser.parse("robot, abre pinza"))
+    installed_arm = supervisor_with_arm.evaluate(parser.parse("robot, abre pinza"))
 
     assert supervisor.requested_target_mode == "HARDWARE_FULL_LAB"
     assert supervisor.target_mode == "HARDWARE"
@@ -224,6 +235,6 @@ def test_hardware_full_lab_profile_alias_enables_all_gated_capabilities() -> Non
     assert move.safety_level == "confirm"
     assert nav.allowed is True
     assert nav.requires_confirmation is True
-    assert arm.allowed is True
-    assert arm.requires_confirmation is True
-    assert arm.required_confirmations == 2
+    assert arm.allowed is False
+    assert installed_arm.allowed is False
+    assert "exclusivamente en simulacion" in installed_arm.reason

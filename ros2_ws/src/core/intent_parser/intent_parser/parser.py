@@ -31,7 +31,7 @@ class RuleIntentParser:
     # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
     _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
         ("orange", "ball"): (-1.25, 2.35, 159.0),
-        ("green", "bottle"): (-3.05, 0.55, 55.0),
+        ("green", "bottle"): (-2.15, 0.35, 77.0),
         ("blue", "box"): (1.25, 1.05, 323.0),
         ("red", "button"): (2.05, -0.65, 20.0),
     }
@@ -236,6 +236,11 @@ class RuleIntentParser:
             "snapshot",
             "imagen",
             "camara",
+            "camera",
+            "orbital",
+            "externa",
+            "external",
+            "realsense",
             "ensename",
             "ensena",
             "muestrame",
@@ -246,8 +251,14 @@ class RuleIntentParser:
         if not any(self._contains_phrase(normalized, word) for word in snapshot_words):
             return None
 
-        camera = "front"
-        if "externa" in normalized or "realsense" in normalized:
+        external_camera_words = ("orbital", "externa", "external", "realsense")
+        front_camera_words = ("frontal", "front", "delantera")
+        camera = "external"
+        if any(self._contains_phrase(normalized, word) for word in front_camera_words):
+            camera = "front"
+        if any(
+            self._contains_phrase(normalized, word) for word in external_camera_words
+        ):
             camera = "external"
         parameters: dict[str, str] = {"camera": camera}
         target_name = self._extract_target_name(normalized)
@@ -413,8 +424,8 @@ class RuleIntentParser:
             raw_text=raw_text,
             normalized_text=normalized,
             action=CommandAction.EXPLORE_ENVIRONMENT,
-            target=CommandTarget.BASE,
-            parameters={"route_name": "exploration", "mode": "scripted_frontier_mock"},
+            target=CommandTarget.VISION,
+            parameters={"route_name": "exploration", "mode": "orbital_refresh"},
             confidence=0.86,
             source=source,
             matched_rule="explore_environment",

@@ -11,6 +11,7 @@ Todo es logica pura/inyectable: no toca la simulacion ni publica a ROS2.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
@@ -272,7 +273,9 @@ def test_environment_scan_builds_bounded_360_move_envelope(
     monkeypatch.setenv("TFG_GO2_REAL_MOTION_ENABLE", "1")
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
-    result = runtime.execute_environment_scan({})
+    result = runtime.execute_environment_scan(
+        {"mode": "lidar_coverage", "total_yaw_rad": math.tau}
+    )
 
     assert result["action"] == "explore_environment"
     assert result["parameters"]["scan_pattern"] == "in_place_360"
@@ -301,7 +304,11 @@ def test_environment_scan_is_used_by_high_level_dispatch(
         normalized_text="explora el laboratorio",
         action=CommandAction.EXPLORE_ENVIRONMENT,
         target=CommandTarget.TASK,
-        parameters={"direction": "cw"},
+        parameters={
+            "mode": "lidar_coverage",
+            "total_yaw_rad": math.tau,
+            "direction": "cw",
+        },
     )
 
     result = runtime.execute(command)
@@ -317,7 +324,9 @@ def test_environment_scan_blocked_without_real_motion_profile(
     runtime = _audit_runtime(monkeypatch, tmp_path)
 
     with pytest.raises(RuntimeError, match="Escaneo 360"):
-        runtime.execute_environment_scan({})
+        runtime.execute_environment_scan(
+            {"mode": "lidar_coverage", "total_yaw_rad": math.tau}
+        )
 
 
 def test_environment_scan_respects_freshness_gate(
@@ -331,4 +340,31 @@ def test_environment_scan_respects_freshness_gate(
     )
 
     with pytest.raises(RuntimeError, match="odometria"):
+        runtime.execute_environment_scan(
+            {"mode": "lidar_coverage", "total_yaw_rad": math.tau}
+        )
+
+
+def test_environment_scan_defaults_to_static_orbital_observation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = _audit_runtime(monkeypatch, tmp_path)
+
+    result = runtime.execute_environment_scan({"mode": "orbital_refresh"})
+
+    assert result["category"] == "vision"
+    assert result["parameters"]["camera_source"] == "external_orbital"
+    assert result["parameters"]["requires_base_rotation"] is False
+    assert result["physical_motion"] is False
+    assert result["hardware_command_sent"] is False
+    assert result["ros_command_published"] is False
+    assert "vendor_routing" not in result
+
+
+def test_environment_scan_rejects_implicit_rotation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = _audit_runtime(monkeypatch, tmp_path)
+
+    with pytest.raises(RuntimeError, match="camara orbital sin girar por defecto"):
         runtime.execute_environment_scan({})

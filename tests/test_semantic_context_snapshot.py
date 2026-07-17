@@ -292,6 +292,16 @@ def test_ollama_request_bounds_context_and_keeps_the_preloaded_model_alive() -> 
     assert payload["options"]["seed"] == 42
     assert payload["think"] is False
 
+    resident_payload = build_local_model_request_body(
+        "ollama_chat",
+        model="semantic-test",
+        prompt="interpreta",
+        schema={"type": "object"},
+        keep_alive="-1",
+    )
+    assert resident_payload["keep_alive"] == -1
+    assert type(resident_payload["keep_alive"]) is int
+
     qwen3_payload = build_local_model_request_body(
         "ollama_chat",
         model="Qwen3-1.7B",

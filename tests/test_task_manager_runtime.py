@@ -108,7 +108,8 @@ def test_default_runtime_tracks_navigation_and_vision(tmp_path: Path) -> None:
     assert nav_outcome.executed is True
     assert nav_outcome.execution["adapter_hint"] == "nav2/NavigateToPose"
     assert snapshot_outcome.executed is True
-    assert snapshot_outcome.execution["vision_state"]["front_snapshots"] == 1
+    assert snapshot_outcome.execution["vision_state"]["external_snapshots"] == 1
+    assert snapshot_outcome.execution["vision_state"]["front_snapshots"] == 0
 
 
 def test_default_runtime_tracks_mock_pick_workflow(tmp_path: Path) -> None:
@@ -248,7 +249,7 @@ def test_hardware_mode_accepts_audited_micro_motion_when_flag_is_enabled(
     assert (tmp_path / "go2_commands.jsonl").exists()
 
 
-def test_hardware_mode_accepts_audited_navigation_and_arm_when_flags_are_enabled(
+def test_hardware_mode_keeps_d1_arm_closed_without_installation_evidence(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -278,15 +279,15 @@ def test_hardware_mode_accepts_audited_navigation_and_arm_when_flags_are_enabled
     assert nav.execution["category"] == "locomotion"
     assert nav.execution["hardware_command_sent"] is False
     assert arm_single_confirm.executed is False
-    assert arm_single_confirm.requires_confirmation is True
-    assert arm_single_confirm.required_confirmations == 2
-    assert arm_single_confirm.confirmations_provided == 1
-    assert arm.executed is True
-    assert arm.execution["category"] == "arm"
-    assert arm.execution["hardware_command_sent"] is False
+    assert arm_single_confirm.requires_confirmation is False
+    assert arm_single_confirm.accepted is False
+    assert arm_single_confirm.safety.safety_level == "blocked"
+    assert arm.executed is False
+    assert arm.accepted is False
+    assert arm.safety.safety_level == "blocked"
 
 
-def test_hardware_full_lab_profile_alias_accepts_audited_final_actions(
+def test_hardware_full_lab_profile_keeps_d1_arm_closed_without_evidence(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -315,9 +316,9 @@ def test_hardware_full_lab_profile_alias_accepts_audited_final_actions(
     assert move.execution["armed_flags"]["full"] is True
     assert nav.executed is True
     assert nav.execution["category"] == "locomotion"
-    assert arm.executed is True
-    assert arm.execution["category"] == "arm"
-    assert arm.execution["hardware_command_sent"] is False
+    assert arm.executed is False
+    assert arm.accepted is False
+    assert arm.safety.safety_level == "blocked"
 
 
 def _write_complete_go2_gate_report(
@@ -831,10 +832,25 @@ def test_explicit_safe_profile_cannot_be_escalated_by_capability_flags(
 
 
 def _armed_arm_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """UnitreeRealRuntime con el brazo armado y transporte audit_log (offline)."""
+    """Try every legacy arm switch; the runtime must still remain closed."""
     from task_manager.runtime import UnitreeRealRuntime
 
     monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_ARM_LAB")
+    evidence_path = tmp_path / "d1-installation.json"
+    evidence_path.write_text(
+        json.dumps(
+            {
+                "schema": "tfg.d1.hardware-arm-installation.v1",
+                "installed": True,
+                "calibrated": True,
+                "moveit_validated": True,
+                "physical_stop_verified": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE", "1")
+    monkeypatch.setenv("TFG_D1_HARDWARE_ARM_INSTALLATION_EVIDENCE", str(evidence_path))
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
     monkeypatch.setenv(
         "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
@@ -859,52 +875,32 @@ def _arm_command(
     )
 
 
-def test_real_arm_envelope_preserves_concrete_action(
+def test_real_arm_profiles_cannot_create_action_envelopes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """gripper_open y arm_stow no deben colapsarse en el mismo envelope.
-
-    Antes el path del brazo emitia siempre action="set_arm_joint_positions" con
-    parametros vacios, asi que un bridge D1 real no podia distinguir las acciones.
-    """
     runtime = _armed_arm_runtime(monkeypatch, tmp_path)
 
-    gripper_open = runtime.execute(_arm_command(CommandAction.GRIPPER_OPEN))
-    arm_stow = runtime.execute(_arm_command(CommandAction.ARM_STOW))
-
-    assert gripper_open["category"] == "arm"
-    assert arm_stow["category"] == "arm"
-    assert gripper_open["action"] == "gripper_open"
-    assert arm_stow["action"] == "arm_stow"
-    # El contrato debe conservar la accion concreta: gripper_open != arm_stow.
-    assert gripper_open["action"] != arm_stow["action"]
-    assert gripper_open["hardware_command_sent"] is False
-    assert arm_stow["hardware_command_sent"] is False
+    assert runtime.snapshot()["real_arm_enabled"] is False
+    for action in (CommandAction.GRIPPER_OPEN, CommandAction.ARM_STOW):
+        with pytest.raises(RuntimeError, match="solo en simulacion"):
+            runtime.execute(_arm_command(action))
 
 
-def test_real_arm_envelope_preserves_parameters_for_task_pick(
+def test_real_arm_task_pick_is_blocked_even_with_complete_evidence(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """pick_marker_object llega con target="task" pero es comando de brazo.
-
-    Debe enrutarse al contrato del brazo (category="arm") y conservar sus
-    parametros (p. ej. marker_id) en el envelope de auditoria.
-    """
     runtime = _armed_arm_runtime(monkeypatch, tmp_path)
 
-    pick = runtime.execute(
-        _arm_command(
-            CommandAction.PICK_MARKER_OBJECT,
-            target=CommandTarget.TASK,
-            parameters={"marker_id": 23, "target_name": "marker"},
+    with pytest.raises(RuntimeError, match="solo en simulacion"):
+        runtime.execute(
+            _arm_command(
+                CommandAction.PICK_MARKER_OBJECT,
+                target=CommandTarget.TASK,
+                parameters={"marker_id": 23, "target_name": "marker"},
+            )
         )
-    )
-
-    assert pick["category"] == "arm"
-    assert pick["action"] == "pick_marker_object"
-    assert pick["parameters"] == {"marker_id": 23, "target_name": "marker"}
 
 
 def test_real_arm_action_blocked_without_arm_flag(
@@ -923,19 +919,36 @@ def test_real_arm_action_blocked_without_arm_flag(
     )
     runtime = UnitreeRealRuntime()
 
-    with pytest.raises(RuntimeError, match="Brazo D1 real no habilitado"):
+    with pytest.raises(RuntimeError, match="solo en simulacion"):
         runtime.execute(_arm_command(CommandAction.GRIPPER_OPEN))
 
 
-def test_real_arm_set_joint_positions_keeps_backward_compatible_envelope(
+def test_real_arm_action_blocks_before_installation_evidence_is_considered(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """El metodo del Protocol sigue emitiendo su accion/parametros previos."""
+    """No evidence can override the simulation-only project scope."""
+    from task_manager.runtime import UnitreeRealRuntime
+
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_ARM_LAB")
+    monkeypatch.setenv("TFG_GO2_REAL_ARM_ENABLE", "1")
+    monkeypatch.setenv("TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE", "1")
+    monkeypatch.delenv("TFG_D1_HARDWARE_ARM_INSTALLATION_EVIDENCE", raising=False)
+    monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
+    monkeypatch.setenv(
+        "TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "go2_commands.jsonl")
+    )
+    runtime = UnitreeRealRuntime()
+
+    with pytest.raises(RuntimeError, match="solo en simulacion"):
+        runtime.execute(_arm_command(CommandAction.GRIPPER_OPEN))
+
+
+def test_real_arm_set_joint_positions_is_blocked_at_low_level_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     runtime = _armed_arm_runtime(monkeypatch, tmp_path)
 
-    envelope = runtime.set_arm_joint_positions({"joint_1": 0.5})
-
-    assert envelope["category"] == "arm"
-    assert envelope["action"] == "set_arm_joint_positions"
-    assert envelope["parameters"] == {"joints": {"joint_1": 0.5}}
+    with pytest.raises(RuntimeError, match="solo en simulacion"):
+        runtime.set_arm_joint_positions({"joint_1": 0.5})

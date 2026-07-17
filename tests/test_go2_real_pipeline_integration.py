@@ -41,6 +41,18 @@ def _cmd(
 
 def _audit_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", mode)
+    if mode in {"HARDWARE_ARM_LAB", "HARDWARE_FULL_LAB"}:
+        evidence_path = tmp_path / "d1-installation.json"
+        evidence_path.write_text(
+            '{"schema": "tfg.d1.hardware-arm-installation.v1", '
+            '"installed": true, "calibrated": true, '
+            '"moveit_validated": true, "physical_stop_verified": true}\n',
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("TFG_D1_HARDWARE_ARM_CAPABILITY_ENABLE", "1")
+        monkeypatch.setenv(
+            "TFG_D1_HARDWARE_ARM_INSTALLATION_EVIDENCE", str(evidence_path)
+        )
     monkeypatch.setenv("TFG_GO2_COMMAND_TRANSPORT", "audit_log")
     monkeypatch.setenv("TFG_GO2_COMMAND_AUDIT_LOG", str(tmp_path / "cmd.jsonl"))
 
@@ -109,7 +121,7 @@ def test_uslam_navigation_flows_to_bridge(
     assert vendor.topic == "rt/uslam/client_command"
 
 
-def test_arm_command_preserves_concrete_action_end_to_end(
+def test_arm_command_is_blocked_end_to_end_in_real_runtime(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _audit_env(monkeypatch, tmp_path, "HARDWARE_ARM_LAB")
@@ -118,13 +130,12 @@ def test_arm_command_preserves_concrete_action_end_to_end(
 
     command = _cmd(CommandAction.GRIPPER_OPEN, CommandTarget.ARM)
     decision = supervisor.evaluate(command)
-    assert decision.allowed is True
-    assert decision.required_confirmations == 2  # brazo real: doble confirmacion
+    assert decision.allowed is False
+    assert decision.requires_confirmation is False
+    assert "exclusivamente en simulacion" in str(decision.reason)
 
-    envelope = runtime.execute(command)
-    assert envelope["category"] == "arm"
-    assert envelope["action"] == "gripper_open"  # no se colapsa en set_arm_joint...
-    assert envelope["hardware_command_sent"] is False
+    with pytest.raises(RuntimeError, match="solo en simulacion"):
+        runtime.execute(command)
 
 
 def test_motion_safety_gate_composes_with_pipeline() -> None:

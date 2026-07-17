@@ -12,6 +12,7 @@ import pytest
 import voice_gateway.semantic_interpreter as semantic_module
 from voice_gateway.semantic_interpreter import (
     SemanticInterpreter,
+    build_local_model_request_body,
     validate_candidate_contract,
 )
 
@@ -57,6 +58,40 @@ def _rules_candidate(text: str, *, source: str) -> dict[str, Any]:
     candidate = SemanticInterpreter()._rules_candidate(text, language="es")
     candidate["source"] = source
     return candidate
+
+
+@pytest.mark.parametrize(
+    ("keep_alive", "expected"),
+    [("-1", -1), ("0", 0), ("30s", "30s")],
+)
+def test_ollama_keep_alive_preserves_numeric_json_type(
+    keep_alive: str,
+    expected: int | str,
+) -> None:
+    payload = build_local_model_request_body(
+        "ollama_chat",
+        model="qwen3:4b",
+        prompt="interpreta sin ejecutar",
+        schema={"type": "object"},
+        keep_alive=keep_alive,
+    )
+
+    serialized = json.loads(json.dumps(payload))
+
+    assert serialized["keep_alive"] == expected
+    assert type(serialized["keep_alive"]) is type(expected)
+
+
+def test_ollama_invalid_keep_alive_is_omitted() -> None:
+    payload = build_local_model_request_body(
+        "ollama_chat",
+        model="qwen3:4b",
+        prompt="interpreta sin ejecutar",
+        schema={"type": "object"},
+        keep_alive="forever",
+    )
+
+    assert "keep_alive" not in payload
 
 
 @pytest.mark.parametrize(
@@ -262,6 +297,7 @@ def test_cloud_budget_caps_requests_per_utterance(
         ),
         cloud_max_requests_per_utterance=2,
         cloud_total_timeout_seconds=5.0,
+        cloud_min_interval_seconds=0.0,
         local_first_before_cloud=False,
     )
 
@@ -308,6 +344,7 @@ def test_cloud_budget_reduces_timeout_to_remaining_wall_clock(
         ),
         cloud_max_requests_per_utterance=4,
         cloud_total_timeout_seconds=5.0,
+        cloud_min_interval_seconds=0.0,
         local_first_before_cloud=False,
     )
 
@@ -318,6 +355,99 @@ def test_cloud_budget_reduces_timeout_to_remaining_wall_clock(
     assert budget["requests_used"] == 2
     assert budget["total_timeout_seconds"] == 5.0
     assert budget["exhausted_reason"] == "total_timeout"
+
+
+@pytest.mark.parametrize(
+    ("http_status", "expected_backoff_reason"),
+    [(429, "rate_limited"), (503, "unavailable")],
+)
+def test_cloud_min_interval_is_global_across_gemini_models(
+    monkeypatch: pytest.MonkeyPatch,
+    http_status: int,
+    expected_backoff_reason: str,
+) -> None:
+    clock = [100.0]
+    calls: list[str] = []
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.time.monotonic",
+        lambda: clock[0],
+    )
+
+    class _FakeResponse:
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            candidate = _rules_candidate("robot estado", source="api_model")
+            return json.dumps(
+                {
+                    "candidates": [
+                        {"content": {"parts": [{"text": json.dumps(candidate)}]}}
+                    ]
+                }
+            ).encode("utf-8")
+
+    def _urlopen(request: Any, timeout: float) -> object:
+        assert 0 < timeout <= 3.0
+        body = json.loads(request.data.decode("utf-8"))
+        model = str(body["model"])
+        calls.append(model)
+        if model == "gemini-a":
+            raise urllib.error.HTTPError(
+                request.full_url,
+                http_status,
+                "Provider rejected request",
+                {},
+                io.BytesIO(b'{"error":{"status":"PROVIDER_ERROR"}}'),
+            )
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        _urlopen,
+    )
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="test-key",
+        gemini_model="gemini-a",
+        gemini_models=("gemini-a", "gemini-b"),
+        gemini_endpoint=(
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
+        ),
+        cloud_min_interval_seconds=12.0,
+        cloud_max_requests_per_utterance=2,
+        local_first_before_cloud=False,
+    )
+
+    first = interpreter.interpret(
+        "haz una comprobacion rara", schema=SCHEMA, force_optional_model=True
+    )
+
+    assert calls == ["gemini-a"]
+    assert first.provider["active_backend"] == "rules_fallback"
+    assert first.provider["cloud"]["per_utterance_budget"]["requests_used"] == 1
+    assert first.provider["cloud"]["cooldown_active"] is True
+    assert first.provider["cloud"]["cooldown_scope"] == "global"
+    assert first.provider["cloud"]["cooldown_models"]["gemini-a"]["reason"] == (
+        "rate_limit_guard"
+    )
+    assert first.provider["cloud"]["backoff_models"]["gemini-a"]["reason"] == (
+        expected_backoff_reason
+    )
+
+    clock[0] += 12.0
+    second = interpreter.interpret(
+        "robot estado", schema=SCHEMA, force_optional_model=True
+    )
+
+    assert calls == ["gemini-a", "gemini-b"]
+    assert second.provider["active_backend"] == "cloud_gemini"
+    assert second.provider["cloud"]["attempted"] is True
+    assert second.candidate["source"] == "api_model"
 
 
 @pytest.mark.parametrize(

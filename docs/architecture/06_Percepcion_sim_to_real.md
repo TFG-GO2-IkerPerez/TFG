@@ -28,7 +28,8 @@ Quedan pendientes de validacion presencial:
 - entrenamiento y evaluacion de los pesos finales;
 - benchmark de `YOLO26n` y, en su caso, `YOLO26s` en el host de despliegue;
 - calibracion RGB-depth y extrinsecos LiDAR/camara/base;
-- verificacion de TF, latencias, distancias y cobertura del barrido 360;
+- verificacion de TF, latencias, distancias y cobertura orbital; un barrido 360
+  queda reservado para recuperar cobertura o validacion perdida;
 - habilitacion progresiva de voz, grafo y navegacion con el Go2 real.
 
 Este documento no afirma que esos pasos hayan sido superados fisicamente.
@@ -50,8 +51,8 @@ latencia, calibracion ni seguridad fisica del pipeline real.
 El contrato puede auditarse de forma offline con
 [`scripts/audit_perception_inventory_contract.sh`](../../scripts/audit_perception_inventory_contract.sh).
 Ese gate normaliza el inventario como lo hace `voice_gateway`, comprueba schema,
-clases minimas, affordances por clase, restricciones de contacto y estado
-scan-first. En `--mode hardware` exige detecciones 3D validadas y localizadas;
+clases minimas, affordances por clase, restricciones de contacto y estado de
+cobertura. En `--mode hardware` exige detecciones 3D validadas y localizadas;
 una deteccion 2D no abre acciones de navegacion ni manipulacion.
 
 ## 3. Detector obligatorio en hardware
@@ -228,11 +229,17 @@ costmaps, geofence, interlocks y confirmacion humana deciden si se ejecuta.
 Perder freshness, TF, depth, FPS, confianza o localizacion invalida de nuevo el
 objetivo. No se reutiliza silenciosamente una pose perceptiva obsoleta.
 
-## 8. Barrido 360 como gate de habilitacion
+## 8. Camara orbital y recuperacion de cobertura
 
-En hardware, cada arranque o cambio relevante del entorno comienza en modo de
-observacion. Antes de habilitar el microfono para ordenes operativas o el grafo de
-acciones ejecutables debe completarse un barrido 360 controlado.
+En hardware, una camara orbital externa, fija, calibrada y saludable es la
+fuente visual primaria. La camara frontal del Go2 es auxiliar. La fusion espacial
+(depth/TF y LiDAR cuando esten validados) y SafetySupervisor siguen siendo
+locales; una imagen por si sola nunca autoriza movimiento.
+
+No se ejecuta un barrido 360 por defecto. Solo se activa una recuperacion cuando
+se pierde cobertura suficiente o falla la validacion de health, frescura,
+calibracion, TF o localizacion. La recuperacion debe ser supervisada,
+temporizada y fail-closed.
 
 El barrido solo se considera completo cuando:
 
@@ -249,8 +256,10 @@ estado y operaciones de calibracion/observacion. Voz operativa, ejecucion del
 grafo y acciones dirigidas a objetos siguen bloqueadas. Un reinicio, cambio de
 montaje, TF invalido o degradacion del sensor obliga a repetir el barrido.
 
-La simulacion reproduce este contrato con verdad semantica; no sustituye el
-barrido ni la inspeccion presencial del laboratorio.
+En escenarios simulados conocidos, el lanzamiento publica un inventario inicial
+controlado por escenario/semilla. `lab_discovery` puede conservar exploracion
+dinamica, pero no promete una coordenada Z real ni sustituye la inspeccion o
+calibracion presencial del laboratorio.
 
 ## 9. ArUco para zonas, no como sustituto
 
@@ -287,10 +296,11 @@ habilita objetivos navegables.
 7. Reproducir bags o imagenes reales en modo read-only; validar inventario,
    freshness y ausencia de coordenadas en salidas solo 2D.
 8. Calibrar RGB-depth/LiDAR-TF y validar errores metricos con referencias.
-9. Arrancar `HARDWARE_SAFE_LAB`, completar el barrido 360 y revisar inventario
-   sin movimiento autonomo.
-10. Habilitar voz/grafo solo despues del gate 360 y mantener acciones navegables
-   bloqueadas hasta tener 3D, mapa, geofence y seguridad validados.
+9. Arrancar `HARDWARE_SAFE_LAB`, validar la camara orbital fija y revisar el
+   inventario sin movimiento autonomo.
+10. Habilitar voz/grafo solo con cobertura validada; usar recuperacion activa
+   unicamente si se pierde cobertura o validacion, y mantener acciones
+   navegables bloqueadas hasta tener 3D, mapa, geofence y seguridad validados.
 11. Promocionar de forma presencial y progresiva a micro-movimiento y, despues,
     a navegacion mapeada, conservando rosbag y criterios de aborto.
 

@@ -728,10 +728,9 @@ require(
     {
         "TFG_GO2_REAL_MOTION_ENABLE=1",
         "TFG_GO2_REAL_NAV_ENABLE=1",
-        "TFG_GO2_REAL_ARM_ENABLE=1",
         "TFG_GO2_REAL_FULL_ENABLE=1",
     } <= actuating_enables,
-    "faltan flags reales obligatorios en el contrato",
+    "faltan flags de base reales obligatorios en el contrato",
 )
 transport = contract.get("command_transport")
 require(isinstance(transport, dict), "command_transport debe ser un objeto")

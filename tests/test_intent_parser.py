@@ -75,7 +75,7 @@ def test_parse_show_me_object_as_read_only_snapshot() -> None:
 
     assert bottle.action == CommandAction.TAKE_SNAPSHOT
     assert bottle.target == CommandTarget.VISION
-    assert bottle.parameters["camera"] == "front"
+    assert bottle.parameters["camera"] == "external"
     assert bottle.parameters["target_name"] == "botella verde"
     assert chair.action == CommandAction.TAKE_SNAPSHOT
     assert chair.parameters["target_name"] == "silla azul"
@@ -266,6 +266,8 @@ def test_parse_natural_scan_requests_as_environment_exploration() -> None:
         command = parser.parse(text)
         assert command.action == CommandAction.EXPLORE_ENVIRONMENT, text
         assert command.parameters["route_name"] == "exploration"
+        assert command.parameters["mode"] == "orbital_refresh"
+        assert command.target == CommandTarget.VISION
 
 
 def test_parse_explicit_object_interactions() -> None:
@@ -400,8 +402,9 @@ def test_parse_explore_environment() -> None:
     command = parser.parse("robot, explora el laboratorio")
 
     assert command.action == CommandAction.EXPLORE_ENVIRONMENT
-    assert command.target == CommandTarget.BASE
+    assert command.target == CommandTarget.VISION
     assert command.parameters["route_name"] == "exploration"
+    assert command.parameters["mode"] == "orbital_refresh"
 
 
 def test_parse_marker_workflow_actions() -> None:
@@ -434,6 +437,34 @@ def test_parse_snapshot_external_camera() -> None:
     assert command.action == CommandAction.TAKE_SNAPSHOT
     assert command.target == CommandTarget.VISION
     assert command.parameters["camera"] == "external"
+
+
+def test_parse_snapshot_normalizes_orbital_external_camera_aliases() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "captura orbital",
+        "captura camara external",
+        "saca una foto con la camara externa",
+    ):
+        command = parser.parse(phrase)
+
+        assert command.action == CommandAction.TAKE_SNAPSHOT
+        assert command.parameters["camera"] == "external"
+
+
+def test_parse_snapshot_realsense_stays_external() -> None:
+    command = RuleIntentParser().parse("saca una foto con la realsense")
+
+    assert command.action == CommandAction.TAKE_SNAPSHOT
+    assert command.parameters["camera"] == "external"
+
+
+def test_parse_snapshot_explicit_front_camera_is_preserved() -> None:
+    command = RuleIntentParser().parse("saca una foto con la camara frontal")
+
+    assert command.action == CommandAction.TAKE_SNAPSHOT
+    assert command.parameters["camera"] == "front"
 
 
 def test_arm_ready_is_not_misclassified_as_stop() -> None:

@@ -1,12 +1,12 @@
 {
-  "version": "2026.07.go2-real-adapter-contract-v6",
+  "version": "2026.07.go2-real-adapter-contract-v7",
   "status": "IMPLEMENTED_GATED_ADAPTER",
   "purpose": "Activation contract for the UnitreeRealRuntime strategy. The runtime is implemented, but every physical capability is enabled only by explicit environment flags and remains auditable.",
   "default_policy": {
     "publish_control": false,
     "movement": "read_only_by_default",
     "navigation": "read_only_by_default",
-    "arm": "read_only_by_default",
+    "arm": "simulation_only_not_connected",
     "read_only_observability": true,
     "reason": "A shared Go2 must remain read-only until a supervised session enables the exact physical profile needed."
   },
@@ -24,6 +24,12 @@
     "go2_onboard_lidar": {
       "role": "local_obstacle_and_safety_authority",
       "external_camera_bbox_laserscan_association": "prohibited"
+    },
+    "d1_arm": {
+      "status": "simulation_only_not_connected",
+      "hardware_actuation": false,
+      "perception_dependency": "prohibited",
+      "note": "Hardware perception may support the Go2 base and its camera profiles only; it never enables or depends on D1 arm movement."
     }
   },
   "profiles": {
@@ -98,18 +104,20 @@
       ]
     },
     "HARDWARE_ARM_LAB": {
+      "enabled": false,
+      "disabled": true,
+      "status": "simulation_only_not_connected",
+      "simulation_only_not_connected": true,
       "canonical_target_profile": "HARDWARE_ARM_LAB",
-      "actuating": true,
-      "direct_target_mode": "TFG_TARGET_MODE=HARDWARE_ARM_LAB",
-      "enabled_by": "TFG_GO2_REAL_ARM_ENABLE=1",
-      "control_publish": "depends_on_TFG_GO2_COMMAND_TRANSPORT",
-      "reason": "Requires D1 or MoveIt real command contract, joint limits and validated stop.",
+      "actuating": false,
+      "control_publish": false,
+      "reason": "Historical compatibility alias only. D1 is exclusively simulated and is not connected to a real command path.",
+      "allowed": [
+        "simulation_visualization_only",
+        "base_camera_observability_only"
+      ],
       "required_runtime_gates": [
         "vendor_control_contract_reviewed",
-        "d1_command_contract_reviewed",
-        "d1_joint_limits_validated",
-        "d1_ready_no_fault",
-        "d1_state_freshness_validated",
         "physical_stop_path_validated",
         "rosbag_observability_active",
         "clear_micro_area_marked",
@@ -133,11 +141,7 @@
         "map_odom_base_tf_stable",
         "conservative_costmaps_confirmed",
         "localization_quality_validated",
-        "navigation_geofence_validated",
-        "d1_command_contract_reviewed",
-        "d1_joint_limits_validated",
-        "d1_ready_no_fault",
-        "d1_state_freshness_validated"
+        "navigation_geofence_validated"
       ]
     }
   },
@@ -188,7 +192,6 @@
     "/utlidar/imu",
     "/tf",
     "/tf_static",
-    "/arm_Feedback",
     "/tfg/go2/command_bridge/status",
     "/tfg/go2/command_bridge/audit",
     "/tfg/go2/motion_safety_state",
@@ -213,7 +216,6 @@
     "/utlidar/imu": "sensor_msgs/msg/Imu",
     "/tf": "tf2_msgs/msg/TFMessage",
     "/tf_static": "tf2_msgs/msg/TFMessage",
-    "/arm_Feedback": "unitree_arm/msg/ArmString",
     "/tfg/go2/command_bridge/status": "std_msgs/msg/String",
     "/tfg/go2/command_bridge/audit": "std_msgs/msg/String",
     "/tfg/go2/motion_safety_state": "std_msgs/msg/String",
@@ -224,14 +226,13 @@
     "/api/motion_switcher/request",
     "/api/programming_actuator/request",
     "/api/videohub/request",
-    "/arm_Command",
     "/tfg/go2/high_level_command"
   ],
   "forbidden_before_supervised_activation": [
     "enable TFG_GO2_REAL_* flags without a clear supervised area",
     "publish directly to vendor topics before reviewing message contract",
     "send NavigateToPose goals without a measured real map and stable TF",
-    "publish arm commands without D1/MoveIt limits",
+    "publish D1 hardware arm commands; D1 is simulation-only and not connected",
     "write files or install software on Go2 CPUs"
   ],
   "activation_gates": [
@@ -294,30 +295,6 @@
       "required": true,
       "validated": false,
       "evidence": "Navigation geofence loaded and verified against the measured supervised operating area."
-    },
-    {
-      "id": "d1_command_contract_reviewed",
-      "required": true,
-      "validated": false,
-      "evidence": "Reviewed the D1 real arm command contract with supervisors before any arm actuation."
-    },
-    {
-      "id": "d1_joint_limits_validated",
-      "required": true,
-      "validated": false,
-      "evidence": "Validated real D1 joint limits, ranges and stop behavior for the supervised arm session."
-    },
-    {
-      "id": "d1_ready_no_fault",
-      "required": true,
-      "validated": false,
-      "evidence": "Observed D1 ready/no-fault state before supervised arm activation."
-    },
-    {
-      "id": "d1_state_freshness_validated",
-      "required": true,
-      "validated": false,
-      "evidence": "Confirmed the D1 state feed stays fresh enough to fail closed before sending arm motion."
     }
   ],
   "implementation_boundary": {

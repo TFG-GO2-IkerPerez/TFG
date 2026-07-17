@@ -23,8 +23,15 @@
 - completar calibracion de camara, `CameraInfo`, TF, sincronizacion y medida de
   error antes de usar detecciones 2D para localizacion;
 - medir la zona y el geofence, y validar mapa/localizacion;
-- revisar y probar el bridge D1/MoveIt real de forma independiente;
 - repetir auditorias publicas y de enlaces despues de cualquier cambio de docs.
+
+La decision vigente supera cualquier plan anterior de bridge D1/MoveIt: D1 se
+mantiene solo en simulacion, sin conexion ni publicacion hacia hardware Go2.
+Las demostraciones de brazo se hacen exclusivamente en Gazebo. Si existe, la
+camara orbital externa es primaria y la camara Go2 solo auxiliar; un giro de
+360 grados solo se considera como recuperacion acotada y explicita ante falta
+de cobertura LiDAR o percepcion. `SafetySupervisor` y `action_state` mantienen
+la verdad de autorizacion y resultado.
 
 ## Fuera de alcance del siguiente cierre
 

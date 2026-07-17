@@ -395,6 +395,49 @@ def test_schema_less_lab_inventory_preserves_selected_object_id_at_ingress() -> 
     assert resolution.parameters["target_name"] == "discovery_ball_orange_1"
 
 
+def test_schema_less_orbital_sim_inventory_is_normalized_and_authoritative() -> None:
+    from mock_hw.environment_discovery import discovery_inventory_for_scenario
+
+    raw = discovery_inventory_for_scenario("lab_discovery")
+    raw.update(
+        {
+            "mode": "orbital_simulated_inventory",
+            "source": "simulated_orbital_camera_ground_truth",
+        }
+    )
+    for detection in raw["detections"]:
+        detection["source"] = "simulated_orbital_camera_ground_truth"
+
+    node = VoiceOrchestratorNode.__new__(VoiceOrchestratorNode)
+    node.target_mode = "SIMULATION"
+    node._perception_lock = threading.RLock()
+    node._perception_inventory = None
+    node._perception_received_monotonic = None
+    node.get_logger = lambda: SimpleNamespace(warning=lambda _message: None)
+
+    node._handle_perception_inventory(SimpleNamespace(data=json.dumps(raw)))
+
+    inventory = node._perception_inventory
+    assert inventory is not None
+    assert inventory["schema"] == "tfg.perception.inventory.v1"
+    assert inventory["source"] == "simulated_orbital_camera_ground_truth"
+    resolution = resolve_authoritative_target(
+        RuleIntentParser().parse("robot, busca la pelota naranja", source="test"),
+        {"object_id": "discovery_ball_orange_1"},
+        inventory,
+        received_age_s=0.01,
+        max_age_s=300.0,
+        target_mode="SIMULATION",
+        now=datetime.now(timezone.utc),
+    )
+    assert resolution.allowed is True
+    assert resolution.parameters is not None
+    assert resolution.parameters["object_id"] == "discovery_ball_orange_1"
+    assert resolution.parameters["perception_source"] == (
+        "simulated_orbital_camera_ground_truth"
+    )
+
+
 class _RecordingPublisher:
     def __init__(self) -> None:
         self.messages: list[object] = []
@@ -426,7 +469,21 @@ def _inventory(
                 "localized": True,
                 "validated": validated,
                 "motion_target_ready": validated,
+                "stale": False,
+                "observed_in_current_frame": True,
+                "last_seen_age_s": 0.1,
+                "frame_id": "map",
                 "source": source,
+                "spatial_validation": {
+                    "source": source,
+                    "modality": (
+                        "external_rgbd_map"
+                        if source == "yolo26_external_rgbd_map"
+                        else "depth_tf"
+                    ),
+                    "status": "validated" if validated else "not_validated",
+                    "motion_target_ready": validated,
+                },
                 "affordances": [
                     "approach",
                     "take_snapshot",
@@ -439,11 +496,70 @@ def _inventory(
     }
 
 
+def _orbital_inventory(*, updated_at: datetime = NOW) -> dict[str, object]:
+    inventory = _inventory(
+        updated_at=updated_at,
+        source="yolo26_external_rgbd_map",
+    )
+    detection = inventory["detections"][0]
+    detection.update(
+        {
+            "stale": False,
+            "observed_in_current_frame": True,
+            "last_seen_age_s": 0.1,
+            "frame_id": "map",
+            "x_m": 1.3,
+            "y_m": -0.5,
+            "spatial_validation": {
+                "source": "yolo26_external_rgbd_map",
+                "modality": "external_rgbd_map",
+                "status": "validated",
+                "motion_target_ready": True,
+            },
+        }
+    )
+    return inventory
+
+
+def _orbital_health(
+    *,
+    updated_at: datetime = NOW,
+    profile: str = "HARDWARE_FULL_LAB",
+) -> dict[str, object]:
+    return {
+        "schema": "tfg.perception.health.v1",
+        "updated_at": updated_at.isoformat(),
+        "profile": profile,
+        "state": "READY",
+        "motion_target_ready": True,
+        "perception_not_ready": False,
+        "blocks_motion_preparation": False,
+        "signals": {
+            "last_frame_age_s": 0.1,
+            "calibration_valid": True,
+            "tf_valid": True,
+            "depth_valid": True,
+        },
+        "spatial_sources": {
+            "depth": {
+                "source_mode": "external_rgbd_map",
+                "aligned": True,
+                "fresh": True,
+                "age_seconds": 0.1,
+                "timestamps_synchronized": True,
+                "external_calibration_valid": True,
+            }
+        },
+    }
+
+
 def _resolve(
     inventory: dict[str, object] | None,
     *,
     object_id: str = "ball_blue_1",
     target_mode: str = "SIMULATION",
+    health: dict[str, object] | None = None,
+    health_received_age_s: float | None = None,
 ):
     command = RuleIntentParser().parse("robot, busca la pelota azul", source="test")
     return resolve_authoritative_target(
@@ -457,6 +573,8 @@ def _resolve(
         received_age_s=0.1,
         max_age_s=300.0,
         target_mode=target_mode,
+        health=health,
+        health_received_age_s=health_received_age_s,
         now=NOW,
     )
 
@@ -479,12 +597,54 @@ def test_fresh_unique_target_uses_only_authoritative_inventory_values() -> None:
     }
 
 
+def test_permissive_simulation_can_use_closed_catalog_without_inventory() -> None:
+    command = RuleIntentParser().parse("robot, empuja la pelota naranja", source="test")
+
+    resolution = resolve_authoritative_target(
+        command,
+        {},
+        None,
+        received_age_s=None,
+        max_age_s=300.0,
+        target_mode="SIMULATION",
+        allow_simulation_catalog_fallback=True,
+        now=NOW,
+    )
+
+    assert resolution.allowed is True
+    assert resolution.parameters == {
+        "target_name": "ball_orange",
+        "object_class": "ball",
+        "color": "",
+        "perception_source": "deterministic_simulation_catalog",
+        "perception_validated": False,
+    }
+
+
+def test_hardware_never_uses_simulation_catalog_fallback() -> None:
+    command = RuleIntentParser().parse("robot, empuja la pelota naranja", source="test")
+
+    resolution = resolve_authoritative_target(
+        command,
+        {},
+        None,
+        received_age_s=None,
+        max_age_s=300.0,
+        target_mode="HARDWARE_FULL_LAB",
+        allow_simulation_catalog_fallback=True,
+        now=NOW,
+    )
+
+    assert resolution.allowed is False
+    assert "inventario perceptivo local" in str(resolution.reason)
+
+
 def test_client_validation_and_unknown_object_id_cannot_authorize_motion() -> None:
     resolution = _resolve(_inventory(), object_id="client_invented_object")
 
     assert resolution.allowed is False
     assert "object_id" in str(resolution.reason)
-    assert "barrido" in str(resolution.reason)
+    assert "observacion" in str(resolution.reason)
 
 
 @pytest.mark.parametrize(
@@ -523,12 +683,18 @@ def test_object_level_staleness_cannot_be_hidden_by_fresh_inventory() -> None:
     assert "frescura" in str(resolution.reason)
 
 
-def test_hardware_requires_explicit_scan_review_context() -> None:
+def test_hardware_accepts_explicit_coverage_recovery_for_non_orbital_3d() -> None:
     inventory = _inventory(source="depth_tf")
 
-    without_review = _resolve(inventory, target_mode="HARDWARE_FULL_LAB")
+    health = _orbital_health()
+    without_review = _resolve(
+        inventory,
+        target_mode="HARDWARE_FULL_LAB",
+        health=health,
+        health_received_age_s=0.1,
+    )
     assert without_review.allowed is False
-    assert "barrido completo y aceptado" in str(without_review.reason)
+    assert "recuperacion de cobertura" in str(without_review.reason)
 
     inventory.update(
         {
@@ -537,8 +703,76 @@ def test_hardware_requires_explicit_scan_review_context() -> None:
             "must_rescan": False,
         }
     )
-    with_review = _resolve(inventory, target_mode="HARDWARE_FULL_LAB")
+    with_review = _resolve(
+        inventory,
+        target_mode="HARDWARE_FULL_LAB",
+        health=health,
+        health_received_age_s=0.1,
+    )
     assert with_review.allowed is True
+
+
+def test_hardware_orbital_rgbd_is_normal_authority_without_global_coverage() -> None:
+    resolution = _resolve(
+        _orbital_inventory(),
+        target_mode="HARDWARE_FULL_LAB",
+        health=_orbital_health(),
+        health_received_age_s=0.1,
+    )
+
+    assert resolution.allowed is True
+    assert resolution.parameters is not None
+    assert resolution.parameters["perception_source"] == "yolo26_external_rgbd_map"
+
+
+@pytest.mark.parametrize(
+    "health",
+    [
+        None,
+        {
+            **_orbital_health(),
+            "signals": {
+                **_orbital_health()["signals"],
+                "tf_valid": False,
+            },
+        },
+    ],
+)
+def test_hardware_orbital_path_fails_closed_without_authoritative_health(
+    health: dict[str, object] | None,
+) -> None:
+    resolution = _resolve(
+        _orbital_inventory(),
+        target_mode="HARDWARE_FULL_LAB",
+        health=health,
+        health_received_age_s=0.1 if health is not None else None,
+    )
+
+    assert resolution.allowed is False
+    assert "salud espacial ROS" in str(resolution.reason)
+    assert "giro 360" not in str(resolution.reason)
+
+
+def test_go2_auxiliary_2d_source_never_authorizes_hardware_motion() -> None:
+    inventory = _orbital_inventory()
+    detection = inventory["detections"][0]
+    detection["source"] = "go2_front_camera_2d"
+    detection["spatial_validation"] = {
+        "source": "go2_front_camera_2d",
+        "modality": "none",
+        "status": "validated",
+        "motion_target_ready": True,
+    }
+
+    resolution = _resolve(
+        inventory,
+        target_mode="HARDWARE_FULL_LAB",
+        health=_orbital_health(),
+        health_received_age_s=0.1,
+    )
+
+    assert resolution.allowed is False
+    assert "orbital_spatial_source" in str(resolution.reason)
 
 
 def test_stop_status_and_emergency_do_not_depend_on_perception_inventory() -> None:
@@ -617,7 +851,7 @@ def test_rejected_service_request_never_reaches_task_manager_or_command_topic() 
     node.command_publisher = RecordingPublisher()
     node.result_publisher = RecordingPublisher()
     node.status_publisher = RecordingPublisher()
-    node._outcome_to_msg = lambda outcome: outcome
+    node._outcome_to_msg = lambda outcome, **_kwargs: outcome
     request = SimpleNamespace(
         source="test",
         text="robot, busca la pelota azul",
@@ -653,6 +887,11 @@ def test_hardware_scan_review_is_bound_to_exact_inventory_version() -> None:
     updated_at = str(inventory["updated_at"])
     node._perception_inventory = inventory
     node._perception_received_monotonic = time.monotonic()
+    node._perception_health = _orbital_health(
+        updated_at=datetime.now(timezone.utc),
+        profile="HARDWARE_MICRO_LAB",
+    )
+    node._perception_health_received_monotonic = time.monotonic()
     node._scan_review = {
         "scan_coverage_complete": True,
         "operator_accepted": True,
@@ -670,7 +909,59 @@ def test_hardware_scan_review_is_bound_to_exact_inventory_version() -> None:
     }
     rejected = node._resolve_command_target(command, {"object_id": "ball_blue_1"})
     assert rejected.allowed is False
-    assert "barrido completo y aceptado" in str(rejected.reason)
+    assert "recuperacion de cobertura" in str(rejected.reason)
+
+
+def test_orchestrator_uses_only_ros_inventory_and_health_for_orbital_authority() -> (
+    None
+):
+    node = VoiceOrchestratorNode.__new__(VoiceOrchestratorNode)
+    node.target_mode = "HARDWARE_FULL_LAB"
+    node.perception_inventory_max_age_s = 5.0
+    node._perception_lock = threading.RLock()
+    node._perception_inventory = _orbital_inventory(
+        updated_at=datetime.now(timezone.utc)
+    )
+    node._perception_received_monotonic = time.monotonic()
+    node._perception_health = _orbital_health(updated_at=datetime.now(timezone.utc))
+    node._perception_health_received_monotonic = time.monotonic()
+    node._scan_review = {
+        "scan_coverage_complete": False,
+        "operator_accepted": False,
+        "must_rescan": True,
+        "inventory_updated_at": None,
+    }
+    command = RuleIntentParser().parse("robot, busca la pelota azul", source="test")
+
+    resolution = node._resolve_command_target(
+        command,
+        {
+            "object_id": "ball_blue_1",
+            "perception_validated": True,
+            "perception_source": "http_spoof",
+        },
+    )
+
+    assert resolution.allowed is True
+    assert resolution.parameters is not None
+    assert resolution.parameters["perception_source"] == "yolo26_external_rgbd_map"
+
+
+def test_invalid_ros_health_message_clears_orbital_authority() -> None:
+    node = VoiceOrchestratorNode.__new__(VoiceOrchestratorNode)
+    node._perception_lock = threading.RLock()
+    node._perception_health = _orbital_health()
+    node._perception_health_received_monotonic = time.monotonic()
+    warnings: list[str] = []
+    node.get_logger = lambda: SimpleNamespace(warning=warnings.append)
+
+    node._handle_perception_health(
+        SimpleNamespace(data=json.dumps({"schema": "client.health.claim"}))
+    )
+
+    assert node._perception_health is None
+    assert node._perception_health_received_monotonic is None
+    assert warnings and "invalida" in warnings[0]
 
 
 def test_orchestrator_authenticates_live_safety_before_ros_publish() -> None:

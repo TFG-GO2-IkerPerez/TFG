@@ -11,6 +11,11 @@ from pathlib import Path
 from typing import Mapping
 
 from intent_parser import CommandAction, HighLevelCommand, RuleIntentParser
+from perception_bridge.scan_gate import (
+    PERCEPTION_HEALTH_SCHEMA,
+    evaluate_orbital_target_evidence,
+    evaluate_spatial_health_evidence,
+)
 from safety_supervisor import SafetyDecision
 from std_msgs.msg import String
 
@@ -41,6 +46,7 @@ else:
 
 PERCEPTION_INVENTORY_SCHEMA = "tfg.perception.inventory.v1"
 PERCEPTION_INVENTORY_TOPIC = "/tfg/perception/detections"
+PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
 SCAN_REVIEW_TOPIC = "/tfg/hri/scan_review"
 MOTION_SAFETY_STATE_TOPIC = "/tfg/go2/motion_safety_state"
 TELEMETRY_STATUS_TOPIC = "/tfg/go2/telemetry_status"
@@ -67,6 +73,12 @@ OBJECT_MOTION_ACTIONS = frozenset(
         CommandAction.PRESS_BUTTON,
     }
 )
+SIMULATION_ONLY_SPATIAL_SOURCES = frozenset(
+    {
+        "semantic_discovery_ground_truth",
+        "simulated_orbital_camera_ground_truth",
+    }
+)
 TRUSTED_SPATIAL_SOURCES = frozenset(
     {
         "depth_camera_info_tf",
@@ -77,7 +89,7 @@ TRUSTED_SPATIAL_SOURCES = frozenset(
         "pointcloud_fusion",
         "scan_fusion",
         "yolo26_lidar_fusion",
-        "semantic_discovery_ground_truth",
+        *SIMULATION_ONLY_SPATIAL_SOURCES,
     }
 )
 
@@ -99,7 +111,8 @@ def normalize_perception_inventory_ingress(
     if payload.get("schema") is not None:
         return dict(payload)
     if not (
-        payload.get("mode") == "semantic_discovery_ground_truth"
+        payload.get("mode")
+        in {"semantic_discovery_ground_truth", "orbital_simulated_inventory"}
         and payload.get("requires_real_perception_replacement") is True
     ):
         return dict(payload)
@@ -515,6 +528,39 @@ def _authoritative_parameters(item: dict[str, object]) -> dict[str, object]:
     return parameters
 
 
+def _simulation_catalog_parameters(
+    command: HighLevelCommand, selectors: dict[str, object]
+) -> dict[str, object] | None:
+    """Return non-spatial selectors for the deterministic simulator catalog."""
+
+    if str(selectors.get("object_id") or "").strip():
+        return None
+    object_class = (
+        str(
+            command.parameters.get("object_class")
+            or selectors.get("object_class")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
+    target_name = str(command.parameters.get("target_name") or "").strip()
+    color = (
+        str(command.parameters.get("color") or selectors.get("color") or "")
+        .strip()
+        .lower()
+    )
+    if not object_class or not target_name:
+        return None
+    return {
+        "target_name": target_name,
+        "object_class": object_class,
+        "color": color,
+        "perception_source": "deterministic_simulation_catalog",
+        "perception_validated": False,
+    }
+
+
 def resolve_authoritative_target(
     command: HighLevelCommand,
     selectors: dict[str, object],
@@ -523,22 +569,37 @@ def resolve_authoritative_target(
     received_age_s: float | None,
     max_age_s: float,
     target_mode: str,
+    allow_simulation_catalog_fallback: bool = False,
+    health: dict[str, object] | None = None,
+    health_received_age_s: float | None = None,
     now: datetime | None = None,
 ) -> TargetResolution:
     if command.action not in OBJECT_MOTION_ACTIONS:
         return TargetResolution(parameters={})
     if not isinstance(inventory, dict):
+        if allow_simulation_catalog_fallback and not target_mode.upper().startswith(
+            "HARDWARE"
+        ):
+            fallback = _simulation_catalog_parameters(command, selectors)
+            if fallback is not None:
+                return TargetResolution(parameters=fallback)
         return TargetResolution(
             parameters=None,
-            reason="No hay inventario perceptivo local; realiza primero el barrido 360.",
+            reason="No hay inventario perceptivo local; actualiza la observacion orbital.",
         )
     if (
         inventory.get("schema") != PERCEPTION_INVENTORY_SCHEMA
         or inventory.get("available") is not True
     ):
+        if allow_simulation_catalog_fallback and not target_mode.upper().startswith(
+            "HARDWARE"
+        ):
+            fallback = _simulation_catalog_parameters(command, selectors)
+            if fallback is not None:
+                return TargetResolution(parameters=fallback)
         return TargetResolution(
             parameters=None,
-            reason="El inventario perceptivo local no esta disponible; realiza primero el barrido 360.",
+            reason="El inventario perceptivo local no esta disponible; actualiza la observacion orbital.",
         )
 
     updated_at = _parse_timestamp(inventory.get("updated_at"))
@@ -555,31 +616,19 @@ def resolve_authoritative_target(
         or inventory_age_s < -5.0
         or inventory_age_s > max_age_s
         or received_age_s is None
+        or received_age_s < 0.0
         or received_age_s > max_age_s
     ):
         return TargetResolution(
             parameters=None,
-            reason="El inventario perceptivo local esta caducado; repite el barrido 360.",
+            reason="El inventario perceptivo local esta caducado; actualiza la observacion espacial.",
         )
     hardware = target_mode.strip().upper().startswith("HARDWARE")
     if hardware and bool(inventory.get("requires_real_perception_replacement")):
         return TargetResolution(
             parameters=None,
-            reason="El inventario simulado no autoriza movimiento real; ejecuta percepcion real y repite el barrido.",
+            reason="El inventario simulado no autoriza movimiento real; ejecuta percepcion espacial real.",
         )
-    if hardware and (
-        not bool(inventory.get("scan_coverage_complete"))
-        or not bool(inventory.get("operator_accepted"))
-        or bool(inventory.get("must_rescan", True))
-    ):
-        return TargetResolution(
-            parameters=None,
-            reason=(
-                "El inventario real no acredita barrido completo y aceptado; "
-                "realiza o revisa el barrido 360 antes de mover el robot."
-            ),
-        )
-
     raw_detections = inventory.get("detections")
     detections = (
         [dict(item) for item in raw_detections if isinstance(item, dict)]
@@ -603,7 +652,7 @@ def resolve_authoritative_target(
         if not matches:
             return TargetResolution(
                 parameters=None,
-                reason="El object_id solicitado no existe en el inventario local; repite el barrido 360.",
+                reason="El object_id solicitado no existe en el inventario local; actualiza la observacion espacial.",
             )
     else:
         matches = detections
@@ -623,18 +672,18 @@ def resolve_authoritative_target(
             return TargetResolution(
                 parameters=None,
                 reason=(
-                    "La orden no identifica un objeto verificable; realiza un "
-                    "barrido y selecciona un objetivo concreto."
+                    "La orden no identifica un objeto verificable; actualiza la "
+                    "observacion y selecciona un objetivo concreto."
                 ),
             )
 
     if len(matches) != 1:
         reason = (
-            "No hay un objeto local que coincida con la orden; repite el barrido 360."
+            "No hay un objeto local que coincida con la orden; actualiza la observacion espacial."
             if not matches
             else (
                 "El objetivo es ambiguo en el inventario local; selecciona una "
-                "instancia concreta tras repetir el barrido."
+                "instancia concreta tras actualizar la observacion."
             )
         )
         return TargetResolution(parameters=None, reason=reason)
@@ -643,7 +692,7 @@ def resolve_authoritative_target(
     if not str(selected.get("object_id") or "").strip():
         return TargetResolution(
             parameters=None,
-            reason="La deteccion local no tiene object_id estable; repite el barrido antes de actuar.",
+            reason="La deteccion local no tiene object_id estable; actualiza la observacion antes de actuar.",
         )
     selected_class = str(selected.get("object_class") or "").strip().lower()
     selected_color = str(selected.get("color") or "").strip().lower()
@@ -657,31 +706,99 @@ def resolve_authoritative_target(
                 "actualiza el inventario antes de actuar."
             ),
         )
-    if bool(selected.get("ambiguous")):
+    if bool(selected.get("ambiguous")) or (
+        hardware and selected.get("ambiguous") is not False
+    ):
         return TargetResolution(
             parameters=None,
             reason=(
-                "La deteccion local sigue marcada como ambigua; repite el barrido "
-                "y desambigua antes de mover el robot."
+                "La deteccion local sigue marcada como ambigua; actualiza la "
+                "observacion y desambigua antes de mover el robot."
             ),
         )
     object_age_s = _float_or_none(selected.get("last_seen_age_s"))
-    if (
-        bool(selected.get("stale", False))
-        or selected.get("observed_in_current_frame") is False
-        or (
-            object_age_s is not None
-            and (object_age_s < 0.0 or object_age_s > max_age_s)
+    object_fresh = (
+        selected.get("stale") is False
+        and selected.get("observed_in_current_frame") is True
+        and object_age_s is not None
+        and 0.0 <= object_age_s <= max_age_s
+    )
+    if (hardware and not object_fresh) or (
+        not hardware
+        and (
+            bool(selected.get("stale", False))
+            or selected.get("observed_in_current_frame") is False
+            or (
+                object_age_s is not None
+                and (object_age_s < 0.0 or object_age_s > max_age_s)
+            )
         )
     ):
         return TargetResolution(
             parameters=None,
-            reason="El objeto ya no esta observado con frescura suficiente; repite el barrido 360.",
+            reason="El objeto ya no esta observado con frescura suficiente; actualiza la observacion espacial.",
+        )
+
+    health_updated_at = _parse_timestamp(
+        health.get("updated_at") if isinstance(health, dict) else None
+    )
+    health_payload_age_s = (
+        (current.astimezone(timezone.utc) - health_updated_at).total_seconds()
+        if health_updated_at is not None
+        else None
+    )
+    effective_health_age_s = (
+        max(health_payload_age_s, health_received_age_s)
+        if health_payload_age_s is not None
+        and health_payload_age_s >= 0.0
+        and health_received_age_s is not None
+        and health_received_age_s >= 0.0
+        else None
+    )
+    spatial_health = evaluate_spatial_health_evidence(
+        health,
+        health_age_s=effective_health_age_s,
+        max_age_s=max_age_s,
+        target_mode=target_mode,
+    )
+    if hardware and not spatial_health.authoritative:
+        missing = ", ".join(spatial_health.missing)
+        return TargetResolution(
+            parameters=None,
+            reason=(
+                "La salud espacial ROS no autoriza preparar el objetivo "
+                f"({missing}); actualiza calibracion/TF/depth."
+            ),
+        )
+    orbital_evidence = evaluate_orbital_target_evidence(
+        selected,
+        health,
+        inventory_age_s=(
+            max(inventory_age_s, received_age_s) if inventory_age_s >= 0.0 else None
+        ),
+        health_age_s=effective_health_age_s,
+        max_age_s=max_age_s,
+        target_mode=target_mode,
+    )
+    scan_review_ready = bool(
+        inventory.get("scan_coverage_complete")
+        and inventory.get("operator_accepted")
+        and not bool(inventory.get("must_rescan", True))
+    )
+    if hardware and not (orbital_evidence.authoritative or scan_review_ready):
+        missing = ", ".join(orbital_evidence.missing)
+        return TargetResolution(
+            parameters=None,
+            reason=(
+                "No hay evidencia orbital RGB-D autoritativa para el objetivo "
+                f"({missing}) ni una recuperacion de cobertura vigente; actualiza "
+                "la observacion espacial antes de mover el robot."
+            ),
         )
 
     source = str(selected.get("source") or "").strip().lower()
     trusted_source = source in TRUSTED_SPATIAL_SOURCES and not (
-        hardware and source == "semantic_discovery_ground_truth"
+        hardware and source in SIMULATION_ONLY_SPATIAL_SOURCES
     )
     has_pose = (
         _float_or_none(selected.get("x_m")) is not None
@@ -693,19 +810,35 @@ def resolve_authoritative_target(
             _float_or_none(approach_goal.get("x_m")) is not None
             and _float_or_none(approach_goal.get("y_m")) is not None
         )
+    spatial_validation = selected.get("spatial_validation")
+    spatial_validation_ready = bool(
+        isinstance(spatial_validation, dict)
+        and str(spatial_validation.get("source") or "").strip().lower() == source
+        and spatial_validation.get("status") == "validated"
+        and spatial_validation.get("motion_target_ready") is True
+        and str(spatial_validation.get("modality") or "").strip().lower()
+        not in {"", "none"}
+    )
     motion_ready = (
         selected.get("localized") is True
         and selected.get("validated") is True
         and selected.get("motion_target_ready") is True
         and trusted_source
         and has_pose
+        and (
+            not hardware
+            or (
+                bool(str(selected.get("frame_id") or "").strip())
+                and spatial_validation_ready
+            )
+        )
     )
     if not motion_ready:
         return TargetResolution(
             parameters=None,
             reason=(
                 "El objetivo local no tiene localizacion espacial validada; "
-                "repite el barrido antes de mover el robot."
+                "actualiza la observacion antes de mover el robot."
             ),
         )
 
@@ -736,6 +869,7 @@ class VoiceOrchestratorNode(
         self.declare_parameter("status_topic", "/hri/state_snapshot")
         self.declare_parameter("service_name", "/hri/submit_high_level_command")
         self.declare_parameter("perception_inventory_topic", PERCEPTION_INVENTORY_TOPIC)
+        self.declare_parameter("perception_health_topic", PERCEPTION_HEALTH_TOPIC)
         self.declare_parameter("scan_review_topic", SCAN_REVIEW_TOPIC)
         self.declare_parameter("scan_topic", "/tfg/go2/safety_scan")
         self.declare_parameter("low_state_topic", "/lowstate")
@@ -757,6 +891,11 @@ class VoiceOrchestratorNode(
         log_path = Path(self.get_parameter("command_log_path").value)
         target_mode = os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
         self.target_mode = target_mode
+        self.simulation_catalog_fallback = bool(
+            target_mode == "SIMULATION"
+            and os.getenv("TFG_SIM_PERMISSIVE", "").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
         self.live_motion_safety = (
             LiveMotionSafetyState(
                 odom_max_age_s=float(os.getenv("TFG_GO2_ODOM_MAX_AGE_S", "0.5")),
@@ -815,6 +954,7 @@ class VoiceOrchestratorNode(
         perception_inventory_topic = self.get_parameter(
             "perception_inventory_topic"
         ).value
+        perception_health_topic = self.get_parameter("perception_health_topic").value
         scan_review_topic = self.get_parameter("scan_review_topic").value
         default_inventory_max_age_s = (
             5.0 if target_mode.startswith("HARDWARE") else 300.0
@@ -828,6 +968,8 @@ class VoiceOrchestratorNode(
         self._perception_lock = threading.RLock()
         self._perception_inventory: dict[str, object] | None = None
         self._perception_received_monotonic: float | None = None
+        self._perception_health: dict[str, object] | None = None
+        self._perception_health_received_monotonic: float | None = None
         self._scan_review: dict[str, object] = {
             "scan_coverage_complete": False,
             "operator_accepted": False,
@@ -844,6 +986,12 @@ class VoiceOrchestratorNode(
             String,
             perception_inventory_topic,
             self._handle_perception_inventory,
+            perception_inventory_qos(),
+        )
+        self.perception_health_subscription = self.create_subscription(
+            String,
+            perception_health_topic,
+            self._handle_perception_health,
             perception_inventory_qos(),
         )
         self.scan_review_subscription = self.create_subscription(
@@ -1027,7 +1175,9 @@ class VoiceOrchestratorNode(
             if hasattr(command_msg, "command_id"):
                 command_msg.command_id = str(command.command_id or "")
             self.command_publisher.publish(command_msg)
-        self.result_publisher.publish(self._outcome_to_msg(outcome))
+        self.result_publisher.publish(
+            self._outcome_to_msg(outcome, command_id=str(command.command_id or ""))
+        )
         self.status_publisher.publish(
             String(
                 data=json.dumps(
@@ -1115,6 +1265,23 @@ class VoiceOrchestratorNode(
         with self._perception_lock:
             self._perception_inventory = dict(payload)
             self._perception_received_monotonic = time.monotonic()
+
+    def _handle_perception_health(self, message: String) -> None:
+        try:
+            payload = json.loads(message.data)
+            if not isinstance(payload, dict):
+                raise ValueError("la salud no es un objeto JSON")
+            if payload.get("schema") != PERCEPTION_HEALTH_SCHEMA:
+                raise ValueError("schema de salud no soportado")
+        except (json.JSONDecodeError, ValueError) as exc:
+            with self._perception_lock:
+                self._perception_health = None
+                self._perception_health_received_monotonic = None
+            self.get_logger().warning(f"Salud perceptiva invalida: {exc}")
+            return
+        with self._perception_lock:
+            self._perception_health = dict(payload)
+            self._perception_health_received_monotonic = time.monotonic()
 
     def _handle_scan_review(self, message: String) -> None:
         try:
@@ -1400,6 +1567,14 @@ class VoiceOrchestratorNode(
                 else None
             )
             received_at = self._perception_received_monotonic
+            health = (
+                dict(self._perception_health)
+                if getattr(self, "_perception_health", None) is not None
+                else None
+            )
+            health_received_at = getattr(
+                self, "_perception_health_received_monotonic", None
+            )
             review = dict(self._scan_review)
         if inventory is not None:
             reviewed_inventory = str(review.get("inventory_updated_at") or "")
@@ -1424,6 +1599,11 @@ class VoiceOrchestratorNode(
             if received_at is not None
             else None
         )
+        health_received_age_s = (
+            max(0.0, time.monotonic() - health_received_at)
+            if health_received_at is not None
+            else None
+        )
         return resolve_authoritative_target(
             command,
             selectors,
@@ -1431,6 +1611,11 @@ class VoiceOrchestratorNode(
             received_age_s=received_age_s,
             max_age_s=self.perception_inventory_max_age_s,
             target_mode=self.target_mode,
+            allow_simulation_catalog_fallback=bool(
+                getattr(self, "simulation_catalog_fallback", False)
+            ),
+            health=health,
+            health_received_age_s=health_received_age_s,
         )
 
     def _blocked_outcome(
@@ -1479,9 +1664,10 @@ class VoiceOrchestratorNode(
         msg.requires_confirmation = bool(command.requires_confirmation)
         return msg
 
-    def _outcome_to_msg(self, outcome) -> ExecutionResult:
+    def _outcome_to_msg(self, outcome, *, command_id: str = "") -> ExecutionResult:
         msg = ExecutionResult()
         msg.stamp = self.get_clock().now().to_msg()
+        msg.command_id = str(command_id)
         msg.accepted = outcome.accepted
         msg.executed = outcome.executed
         msg.requires_confirmation = outcome.requires_confirmation

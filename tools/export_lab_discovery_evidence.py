@@ -263,6 +263,7 @@ def _empty_report(
     log_path = None if smoke_log is None else str(_absolute_path(smoke_log))
     unknown = _observation("UNKNOWN", None, explanation=reason)
     checks = {
+        "orbital_inventory_ready_without_turn": dict(unknown),
         "scan_first_blocked": dict(unknown),
         "explore_environment_completed": dict(unknown),
         "duplicate_disambiguation": dict(unknown),
@@ -367,6 +368,31 @@ def parse_smoke_log(
     }
 
     checks = {
+        "orbital_inventory_ready_without_turn": _boolean_check(
+            lines=lines,
+            success_patterns=(
+                r"orbital_inventory_ready_without_turn",
+                r"PASS:.*inventario orbital inicial listo sin giro",
+                r"PASS:.*inventario orbital.*base",
+            ),
+            failure_patterns=(
+                r"inventario orbital inicial no esta disponible",
+                r"camara orbital no figura como fuente primaria",
+                r"inventario inicial exige una rotacion",
+                r"inventario orbital.*giro.*inesperad",
+            ),
+            success_explanation=(
+                "The initial simulation inventory was ready from the orbital "
+                "camera without rotating the base."
+            ),
+            failure_explanation=(
+                "The log says the initial orbital inventory or no-turn policy "
+                "was not valid."
+            ),
+            unknown_explanation=(
+                "No initial orbital inventory without-turn evidence was found."
+            ),
+        ),
         "scan_first_blocked": _boolean_check(
             lines=lines,
             success_patterns=(

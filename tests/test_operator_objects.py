@@ -212,10 +212,13 @@ def test_operator_object_enters_dialogue_context_but_never_motion_authority(
         perception_inventory_provider=lambda: inventory,
     )
     turn = dialogue.process_turn("que puedes hacer", session_id="operator-session")
-    assert "inventario semantico" in turn.spoken_response.lower()
-    assert "pelota naranja" in turn.spoken_response.lower()
-    assert "delante" not in turn.spoken_response.lower()
-    assert "localizacion y validacion espacial" in turn.spoken_response.lower()
+    public_response = turn.spoken_response.lower()
+    assert "ahora mismo veo" in public_response
+    assert "pelota naranja" in public_response
+    assert "delante" not in public_response
+    assert "para acercarme necesito verlo mejor" in public_response
+    assert "inventario semantico" not in public_response
+    assert "localizacion" not in public_response
     assert all("empuja" not in reply for reply in turn.suggested_replies)
 
     with pytest.raises(HTTPException) as blocked:

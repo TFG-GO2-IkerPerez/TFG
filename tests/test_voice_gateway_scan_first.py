@@ -440,6 +440,52 @@ def test_lab_discovery_blocks_object_command_before_scan(
     assert status.status_code == 200
 
 
+def test_prepared_simulation_treats_scan_gate_as_advisory(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    monkeypatch.setenv("TFG_SIM_PERMISSIVE", "1")
+    monkeypatch.setenv("VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE", "1")
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, busca la pelota naranja",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["outcome"]["executed"] is True
+    assert payload["command"]["action"] == "find_visual_target"
+
+
+def test_hardware_scan_gate_stays_mandatory_when_sim_advisory_flag_is_set(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "HARDWARE_SAFE_LAB")
+    monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
+    monkeypatch.setenv("TFG_SIM_PERMISSIVE", "1")
+    monkeypatch.setenv("VOICE_GATEWAY_SIMULATION_ADVISORY_SCAN_GATE", "1")
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/api/text-command",
+        json={
+            "text": "robot, busca la pelota naranja",
+            "auto_confirm": True,
+            "source": "test",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "scan_first_blocked"
+
+
 def test_hardware_dialogue_status_bypasses_scan_gate_with_enum_action(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -462,8 +508,8 @@ def test_hardware_dialogue_status_bypasses_scan_gate_with_enum_action(
 def test_audio_command_blocks_object_command_before_scan(
     tmp_path: Path, monkeypatch
 ) -> None:
-    # La VOZ no puede esquivar el barrido: /api/audio-command aplica la MISMA puerta
-    # scan-first que /api/text-command. Regresion del bypass critico de voz.
+    # La VOZ no puede esquivar el reconocimiento: /api/audio-command aplica la
+    # MISMA puerta orbital-first que /api/text-command.
     monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
     monkeypatch.setenv("TFG_SIM_SCENARIO", "lab_discovery")
     client = _client(tmp_path)
