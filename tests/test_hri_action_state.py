@@ -132,6 +132,55 @@ def test_runtime_store_normalizes_and_replays_events() -> None:
     assert store.events_after(event["id"]) == []
 
 
+def test_runtime_store_attaches_contextual_speech_without_changing_runtime_truth() -> (
+    None
+):
+    observed: list[dict[str, object]] = []
+    store = RuntimeActionStateStore(
+        on_event=observed.append,
+        public_response_builder=lambda state: (
+            f"Respuesta publica para {state['action']} en {state['phase']}."
+        ),
+    )
+
+    event = store.update(
+        {
+            "action_id": "sim-spoken-1",
+            "command_id": "command-spoken-1",
+            "action": "push_object",
+            "phase": "completed",
+            "message": "raw status=SUCCEEDED",
+        }
+    )
+
+    assert event is not None
+    assert event["state"]["message"] == "raw status=SUCCEEDED"
+    assert event["state"]["spoken_response"] == (
+        "Respuesta publica para push_object en completed."
+    )
+    assert observed[0]["spoken_response"] == event["state"]["spoken_response"]
+
+
+def test_runtime_store_keeps_ingesting_when_public_response_builder_fails() -> None:
+    def broken_builder(_state: dict[str, object]) -> str:
+        raise RuntimeError("formatting unavailable")
+
+    store = RuntimeActionStateStore(public_response_builder=broken_builder)
+
+    event = store.update(
+        {
+            "action_id": "sim-spoken-2",
+            "action": "take_snapshot",
+            "phase": "dispatching",
+            "message": "Despacho real conservado.",
+        }
+    )
+
+    assert event is not None
+    assert event["state"]["message"] == "Despacho real conservado."
+    assert "spoken_response" not in event["state"]
+
+
 def test_runtime_state_normalizer_keeps_priority_commands_on_bad_payload() -> None:
     state = normalize_runtime_state({"phase": "unknown", "message": "raw"})
 

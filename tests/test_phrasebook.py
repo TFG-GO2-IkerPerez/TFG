@@ -8,6 +8,10 @@ from task_manager import phrasebook
 _FAMILIES = (
     phrasebook.LONG_RUNNING_CONFIRMATIONS,
     phrasebook.IMMEDIATE_CONFIRMATIONS,
+    phrasebook.INTENT_ACKNOWLEDGEMENTS,
+    phrasebook.NEXT_ACTION_OFFERS,
+    phrasebook.BLOCKED_RESPONSES,
+    phrasebook.COMPLETED_STATE_RESPONSES,
     phrasebook.GREETINGS,
     phrasebook.SYSTEM_READY,
     phrasebook.CAPABILITIES,
@@ -100,6 +104,111 @@ def test_execution_confirmation_without_canonical_uses_generics() -> None:
     msg = phrasebook.execution_confirmation("take_snapshot", key="foto")
     assert msg in phrasebook.IMMEDIATE_CONFIRMATIONS
     assert not any(term in msg.lower() for term in _COMPLETION_TERMS)
+
+
+def test_humanize_entity_translates_public_labels_and_hides_internal_ids() -> None:
+    assert phrasebook.humanize_entity("safe_zone") == "la zona segura"
+    assert phrasebook.humanize_entity("aruco_23") == "el marcador 23"
+    assert phrasebook.humanize_entity("waypoint-4") == "el punto 4"
+    assert phrasebook.humanize_entity("operator_object_007") == "el objetivo indicado"
+    assert phrasebook.humanize_entity("nav2/goal_frame") == "el objetivo indicado"
+
+
+def test_action_state_response_describes_progress_and_next_action() -> None:
+    state = {
+        "action_id": "action-17",
+        "action": "go_to_pose",
+        "phase": "navigating",
+        "goal_label": "safe_zone",
+        "suggested_next_actions": ["report_status", "stop"],
+    }
+
+    response = phrasebook.action_state_response(state).lower()
+
+    assert "zona segura" in response
+    assert "avanzando" in response
+    assert "estado" in response
+    assert "go_to_pose" not in response
+    assert "action-17" not in response
+    assert "complet" not in response
+
+
+def test_action_state_response_only_claims_completion_when_completed() -> None:
+    non_completed_phases = (
+        "accepted",
+        "dispatching",
+        "observing",
+        "navigating",
+        "dwell",
+        "preempting",
+        "interacting",
+        "reaching",
+        "pushing",
+        "pressing",
+        "releasing_button",
+        "closing_gripper",
+        "lifting",
+        "holding",
+        "lowering",
+        "opening_gripper",
+        "retracting",
+        "awaiting_choice",
+        "failed",
+        "blocked",
+        "canceled",
+        "emergency_stopped",
+        "idle",
+        "unexpected_phase",
+    )
+    completion_claims = (
+        "he completado",
+        "he terminado",
+        "ya he acabado",
+    )
+
+    for phase in non_completed_phases:
+        response = phrasebook.action_state_response(
+            {
+                "action_id": f"action-{phase}",
+                "action": "go_to_pose",
+                "phase": phase,
+                "goal_label": "safe_zone",
+            }
+        ).lower()
+        assert not any(claim in response for claim in completion_claims), response
+
+    completed = phrasebook.action_state_response(
+        {
+            "action_id": "action-completed",
+            "action": "go_to_pose",
+            "phase": "completed",
+            "goal_label": "safe_zone",
+        }
+    ).lower()
+    assert any(claim in completed for claim in completion_claims)
+    assert "zona segura" in completed
+
+
+def test_action_state_response_is_stable_but_varies_by_context() -> None:
+    state = {
+        "action_id": "action-stable",
+        "action": "take_snapshot",
+        "phase": "accepted",
+    }
+    assert phrasebook.action_state_response(state) == phrasebook.action_state_response(
+        state
+    )
+
+    responses = {
+        phrasebook.action_state_response({**state, "action_id": f"action-{index}"})
+        for index in range(20)
+    }
+    assert len(responses) >= 2
+    for response in responses:
+        assert all(
+            not sentence or sentence[0].isupper()
+            for sentence in (part.strip() for part in response.split(".")[:-1])
+        )
 
 
 def test_long_running_actions_are_real_command_actions() -> None:

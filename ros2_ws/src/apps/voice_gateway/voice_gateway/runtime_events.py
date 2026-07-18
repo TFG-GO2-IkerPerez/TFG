@@ -6,7 +6,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 ACTION_STATE_TOPIC = "/tfg/hri/action_state"
 SIM_STATUS_TOPIC = "/tfg/sim_demo/status"
@@ -228,12 +228,18 @@ def normalize_runtime_state(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 class RuntimeActionStateStore:
-    def __init__(self, max_events: int = 300, on_event=None) -> None:
+    def __init__(
+        self,
+        max_events: int = 300,
+        on_event=None,
+        public_response_builder: Callable[[dict[str, Any]], str] | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._state = default_action_state()
         self._events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self._counter = 0
         self._on_event = on_event
+        self._public_response_builder = public_response_builder
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -241,6 +247,14 @@ class RuntimeActionStateStore:
 
     def update(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         state = normalize_runtime_state(payload)
+        if self._public_response_builder is not None:
+            try:
+                spoken_response = self._public_response_builder(dict(state)).strip()
+            except Exception:
+                # Dialogue formatting must never interrupt runtime truth ingestion.
+                spoken_response = ""
+            if spoken_response:
+                state["spoken_response"] = spoken_response
         if state["phase"] in TERMINAL_PHASES and not _has_correlation_id(state):
             return None
         with self._lock:

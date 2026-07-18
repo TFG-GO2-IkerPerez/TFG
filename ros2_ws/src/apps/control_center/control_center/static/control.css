@@ -3949,3 +3949,249 @@ details > summary:focus-visible {
     gap: 3px;
   }
 }
+
+/* Presentation quality pass: mode context and runtime state stay visible without
+   changing the control contracts or adding a competing dashboard layer. */
+:root {
+  --mode-simulation: #5fd0a6;
+  --mode-real: #f0b64b;
+  --mode-technical: #6ab7ff;
+  --panel-voice: #5fd0a6;
+  --panel-progress: #6ab7ff;
+  --panel-guide: #f0b64b;
+  --panel-queue: #dc8cff;
+  --state-error-bg: rgba(255, 107, 107, 0.12);
+  --state-success-bg: rgba(79, 208, 138, 0.11);
+  --state-attention-bg: rgba(240, 182, 75, 0.12);
+}
+
+body {
+  color-scheme: dark;
+}
+
+.status-strip .pill[data-state="success"] {
+  background: var(--state-success-bg);
+}
+
+.status-strip .pill[data-state="attention"] {
+  background: var(--state-attention-bg);
+}
+
+.status-strip .pill[data-state="error"] {
+  background: var(--state-error-bg);
+}
+
+.home-grid .mode-card[data-view="simulation"]::before {
+  background: var(--mode-simulation);
+}
+
+.home-grid .mode-card[data-view="real"]::before {
+  background: var(--mode-real);
+}
+
+.home-grid .mode-card[data-view="technical"]::before {
+  background: var(--mode-technical);
+}
+
+.home-grid .mode-card[data-view="simulation"].is-active {
+  border-color: rgba(var(--primary-rgb), 0.72);
+  background: linear-gradient(180deg, rgba(var(--primary-rgb), 0.12), var(--surface-4));
+}
+
+.home-grid .mode-card[data-view="real"].is-active {
+  border-color: rgba(var(--warn-rgb), 0.72);
+  background: linear-gradient(180deg, rgba(var(--warn-rgb), 0.13), var(--surface-4));
+}
+
+.home-grid .mode-card[data-view="technical"].is-active {
+  border-color: rgba(106, 183, 255, 0.72);
+  background: linear-gradient(180deg, rgba(106, 183, 255, 0.13), var(--surface-4));
+}
+
+#simulation-view .hri-console,
+#simulation-view .runtime-monitor,
+#simulation-view .mission-guide,
+#simulation-view .queue-panel {
+  border-left-width: 3px;
+}
+
+#simulation-view .hri-console {
+  border-left-color: var(--panel-voice);
+}
+
+#simulation-view .runtime-monitor {
+  border-left-color: var(--panel-progress);
+  background: rgba(106, 183, 255, 0.035);
+}
+
+#simulation-view .mission-guide {
+  border-left-color: var(--panel-guide);
+  background: rgba(240, 182, 75, 0.035);
+}
+
+#simulation-view .queue-panel {
+  border-left-color: var(--panel-queue);
+  background: rgba(220, 140, 255, 0.025);
+}
+
+.simulation-activity-band article:nth-child(1) {
+  box-shadow: inset 0 3px 0 var(--panel-voice);
+}
+
+.simulation-activity-band article:nth-child(2) {
+  box-shadow: inset 0 3px 0 var(--panel-guide);
+}
+
+.simulation-activity-band article:nth-child(3) {
+  box-shadow: inset 0 3px 0 var(--panel-progress);
+}
+
+.simulation-activity-band article:nth-child(4) {
+  box-shadow: inset 0 3px 0 var(--panel-queue);
+}
+
+.quick-grid button[data-command*="estado"] {
+  border-color: rgba(106, 183, 255, 0.45);
+}
+
+.quick-grid button[data-command="ayuda"] {
+  border-color: rgba(240, 182, 75, 0.48);
+}
+
+.quick-grid button[data-command*="mira alrededor"],
+.quick-grid button[data-command*="ruta guiada"] {
+  border-color: rgba(95, 208, 166, 0.48);
+}
+
+.quick-grid button[data-command*="para"] {
+  border-color: rgba(255, 107, 107, 0.55);
+}
+
+#simulation-view > .section-heading,
+#real-view > .section-heading,
+#technical-view > .section-heading {
+  margin-bottom: 4px;
+  padding: 4px 0 10px 12px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+}
+
+#simulation-view > .section-heading {
+  border-left-color: var(--mode-simulation);
+}
+
+#real-view > .section-heading {
+  border-left-color: var(--mode-real);
+}
+
+#technical-view > .section-heading {
+  border-left-color: var(--mode-technical);
+}
+
+.real-start-action {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  max-width: 22rem;
+}
+
+.real-start-status,
+.simulation-launch-status {
+  min-height: 1.3em;
+  overflow-wrap: anywhere;
+}
+
+.real-start-status {
+  color: var(--muted-2);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.real-start-status[data-state="loading"],
+.simulation-launch-status[data-state="loading"] {
+  color: var(--accent);
+}
+
+.real-start-status[data-state="success"],
+.simulation-launch-status[data-state="success"] {
+  color: var(--ok);
+}
+
+.real-start-status[data-state="error"],
+.simulation-launch-status[data-state="error"] {
+  color: var(--danger-strong);
+}
+
+.real-start-status[data-state="attention"] {
+  color: var(--warn);
+}
+
+.button[aria-busy="true"],
+.button[data-ui-state="loading"] {
+  cursor: progress;
+  border-style: dashed;
+}
+
+.button[aria-disabled="true"],
+.button[data-ui-state="disabled"] {
+  border-color: var(--line);
+  background: var(--surface-3);
+  color: var(--muted-2);
+}
+
+.connection-banner[data-state="error"] {
+  border-left: 3px solid var(--danger);
+}
+
+#command-result[data-state="success"] {
+  border-left: 3px solid var(--ok);
+}
+
+#command-result[data-state="loading"] {
+  border-left: 3px solid var(--accent);
+}
+
+#command-result[data-state="error"],
+.output-box[data-tone="danger"] {
+  border-color: rgba(255, 107, 107, 0.62);
+  border-left: 3px solid var(--danger);
+  background: var(--state-error-bg);
+}
+
+@media (max-width: 620px) {
+  .status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .status-strip .pill:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .status-strip .pill {
+    min-height: 30px;
+    padding-inline: 7px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  .real-start-action {
+    width: 100%;
+    max-width: none;
+    justify-items: stretch;
+  }
+
+  .real-start-action .button {
+    width: 100%;
+  }
+
+  .real-start-status {
+    text-align: left;
+  }
+
+  #simulation-view > .section-heading,
+  #real-view > .section-heading,
+  #technical-view > .section-heading {
+    padding-bottom: 8px;
+  }
+}

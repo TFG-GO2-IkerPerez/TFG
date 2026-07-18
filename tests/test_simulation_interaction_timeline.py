@@ -8,8 +8,10 @@ import yaml
 from mock_hw.sim_catalog import INTERACTABLE_OBJECTS
 from mock_hw.simulation_interaction import (
     INTERACTION_REACH_TOLERANCE_M,
+    interaction_navigation_stand_off_m,
     interaction_reach_m,
     interaction_duration_s,
+    object_approach_candidates,
     object_approach_goal,
     select_object_approach_goal,
     simulation_contact_approach,
@@ -150,6 +152,75 @@ def test_object_approach_keeps_a_clear_return_corridor_to_safe_zone() -> None:
     )
 
     assert goal == pytest.approx(ball["approach_goal"])
+
+
+@pytest.mark.parametrize("action", ["push_object", "grasp_object", "press_button"])
+def test_interaction_standoff_requires_a_visible_final_approach(action: str) -> None:
+    final_approach_m = interaction_navigation_stand_off_m(action) - interaction_reach_m(
+        action
+    )
+
+    assert final_approach_m > INTERACTION_REACH_TOLERANCE_M
+    assert 0.10 <= final_approach_m <= 0.18
+
+
+def test_object_approach_candidates_route_around_a_blocked_current_side() -> None:
+    stand_off_m = interaction_navigation_stand_off_m("push_object")
+    blocked_goal = object_approach_goal(
+        (-2.0, 0.0), (0.0, 0.0), stand_off_m=stand_off_m
+    )
+    obstacle = (
+        float(blocked_goal["x_m"]),
+        float(blocked_goal["y_m"]),
+        0.20,
+    )
+
+    candidates = object_approach_candidates(
+        (-2.0, 0.0),
+        (0.0, 0.0),
+        fallback_goal=None,
+        obstacle_footprints=(obstacle,),
+        stand_off_m=stand_off_m,
+        min_neighbor_clearance_m=0.25,
+    )
+
+    assert len(candidates) >= 2
+    assert candidates[0] != pytest.approx(blocked_goal)
+    for goal in candidates:
+        clearance_m = (
+            (float(goal["x_m"]) - obstacle[0]) ** 2
+            + (float(goal["y_m"]) - obstacle[1]) ** 2
+        ) ** 0.5 - obstacle[2]
+        assert clearance_m >= 0.25
+        assert ((float(goal["x_m"]) ** 2 + float(goal["y_m"]) ** 2) ** 0.5) == (
+            pytest.approx(stand_off_m, abs=0.002)
+        )
+
+
+def test_tuned_object_side_is_projected_to_the_current_interaction_standoff() -> None:
+    ball = INTERACTABLE_OBJECTS["ball_orange"]
+    bottle = INTERACTABLE_OBJECTS["bottle_green"]
+    stand_off_m = interaction_navigation_stand_off_m("push_object")
+    bottle_radius = max(float(value) for value in bottle["collision"][:2]) / 2.0
+
+    candidates = object_approach_candidates(
+        (-2.0, -0.5),
+        (float(ball["x_m"]), float(ball["y_m"])),
+        fallback_goal=ball["approach_goal"],
+        obstacle_footprints=(
+            (float(bottle["x_m"]), float(bottle["y_m"]), bottle_radius),
+        ),
+        escape_goal=(-2.0, -0.5),
+        stand_off_m=stand_off_m,
+    )
+
+    assert len(candidates) >= 2
+    for goal in candidates:
+        distance_m = (
+            (float(goal["x_m"]) - float(ball["x_m"])) ** 2
+            + (float(goal["y_m"]) - float(ball["y_m"])) ** 2
+        ) ** 0.5
+        assert distance_m == pytest.approx(stand_off_m, abs=0.002)
 
 
 def test_contact_approach_aligns_before_advancing() -> None:

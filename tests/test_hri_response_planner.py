@@ -134,3 +134,76 @@ def test_response_planner_blocked_object_offers_a_short_alternative() -> None:
     assert "no localizo ese objeto" in response
     assert "otro" in response
     assert "object not found" not in response
+
+
+def test_response_planner_humanizes_confirmation_targets() -> None:
+    response = DialogueResponsePlanner().for_confirmation("go", "safe_zone").lower()
+
+    assert "zona segura" in response
+    assert "safe_zone" not in response
+    assert "antes de continuar" in response
+    assert "complet" not in response
+
+
+def test_response_planner_describes_runtime_progress_without_internal_names() -> None:
+    response = (
+        DialogueResponsePlanner()
+        .for_action_state(
+            {
+                "action_id": "nav2_action_004",
+                "action": "go_to_pose",
+                "phase": "navigating",
+                "goal_label": "safe_zone",
+                "message": "NAV2 status=2 goal_frame=map",
+                "suggested_next_actions": ["report_status", "stop"],
+            }
+        )
+        .lower()
+    )
+
+    assert "zona segura" in response
+    assert "avanzando" in response
+    assert "pedirme el estado" in response
+    assert "nav2" not in response
+    assert "go_to_pose" not in response
+    assert "goal_frame" not in response
+    assert "complet" not in response
+
+
+def test_response_planner_action_state_explains_block_and_next_step() -> None:
+    response = (
+        DialogueResponsePlanner()
+        .for_action_state(
+            {
+                "action_id": "blocked-1",
+                "action": "go_to_pose",
+                "phase": "blocked",
+                "message": "TFG_NAV2_TF_LOCALIZATION_UNAVAILABLE /cmd_vel",
+                "suggested_next_actions": ["report_status", "stop"],
+            }
+        )
+        .lower()
+    )
+
+    assert "posicion suficientemente fiable" in response
+    assert "pedirme el estado" in response
+    assert "tfg" not in response
+    assert "nav2" not in response
+    assert "/cmd_vel" not in response
+    assert "complet" not in response
+
+
+def test_response_planner_claims_completion_only_from_completed_state() -> None:
+    planner = DialogueResponsePlanner()
+    base_state = {
+        "action_id": "photo-1",
+        "action": "take_snapshot",
+        "suggested_next_actions": ["new_task"],
+    }
+
+    accepted = planner.for_action_state({**base_state, "phase": "accepted"}).lower()
+    completed = planner.for_action_state({**base_state, "phase": "completed"}).lower()
+
+    assert "complet" not in accepted
+    assert any(token in completed for token in ("complet", "termin", "acabado"))
+    assert "otra tarea" in completed

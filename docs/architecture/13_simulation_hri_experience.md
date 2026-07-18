@@ -56,6 +56,15 @@ estado. La evidencia es cinematica y de estado simulado: no mide fuerza,
 contacto, friccion, carga, tolerancia mecanica ni exito fisico del agarre o de
 la pulsacion.
 
+La aproximacion se divide en dos etapas. Nav2 conduce hasta un `stand_off`
+especifico para empujar, agarrar o pulsar; despues, un avance cinematico lento
+alinea el robot y cierra la distancia de contacto visible. Si el acceso
+preferido es rechazado, falla o vence por tiempo, el adaptador prueba candidatos
+laterales con margen respecto a otros objetos y al corredor de salida. Una
+accion solo entra en su animacion cuando alcanza su envolvente de proximidad.
+Al terminar se limpian la navegacion pendiente, el acercamiento y la animacion,
+de modo que otra orden pueda empezar sin heredar estado de la anterior.
+
 La acción `take_snapshot` usa el frame vigente de la cámara orbital externa.
 La UI y la voz pueden mostrar o describir esa evidencia en lenguaje cotidiano,
 con el modo `SIMULATION` siempre visible para una persona no experta. La cámara
@@ -115,6 +124,12 @@ explica que puede hacerse, que falta y la siguiente accion disponible. Evita
 exponer al usuario jerga de backends, schemas, ROS, flags o modelos como parte
 del flujo normal.
 
+El gateway conserva por separado el mensaje tecnico recibido y construye una
+`spoken_response` publica a partir de la accion y la fase observadas. Esa
+respuesta puede describir intencion, progreso, bloqueo y siguiente paso, pero
+solo una fase `completed` permite afirmar que la tarea termino. Un error de
+formato conversacional nunca interrumpe la ingestion del estado runtime.
+
 La informacion tecnica se revela progresivamente: estado y accion inmediata
 primero; motivo de bloqueo, evidencia del scan y trazabilidad despues; detalle
 de backend y diagnostico en vistas avanzadas. Esta divulgacion no oculta el modo
@@ -143,6 +158,11 @@ Antes de afirmar que la politica esta presente en una revision, comprobar:
 8. Una acción simulada de empujar, pulsar o agarrar deja una cinemática visible
    y `action_state` trazable; una foto se toma del frame orbital vigente. Ningún
    resultado se etiqueta como fuerza o contacto físico real.
+9. Un fallo de la primera aproximacion a un objeto conserva candidatos
+   alternativos y no completa la interaccion a distancia; tras una terminal se
+   puede encadenar otra accion sin reiniciar el runtime.
+10. La respuesta hablada terminal procede del `action_state` observado y nunca
+    afirma exito antes de `phase=completed`.
 
 Los smokes y tests de contrato pueden demostrar estas propiedades de software,
 pero no sustituyen una validacion presencial del robot, sensores, cobertura del
