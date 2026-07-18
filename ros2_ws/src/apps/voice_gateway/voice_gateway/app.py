@@ -57,6 +57,7 @@ from .perception_events import (
     utc_now_iso,
 )
 from .perceived_objects import human_object_label, perception_parameters
+from .response_planner import DialogueResponsePlanner
 from .ros_client import RosOrchestratorClient
 from .runtime_events import (
     ACTION_STATE_TOPIC,
@@ -3013,6 +3014,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         release_tier=resolved_settings.semantic_interpreter_release_tier,
         strict_promotion=resolved_settings.semantic_interpreter_strict_promotion,
     )
+    response_planner = DialogueResponsePlanner()
 
     def _ledger_runtime_hook(state: dict[str, object]) -> None:
         hri_ledger.settle_from_runtime(state)
@@ -3022,7 +3024,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     def _ledger_bridge_hook(state: dict[str, object]) -> None:
         hri_ledger.settle_from_bridge(state)
 
-    runtime_action_store = RuntimeActionStateStore(on_event=_ledger_runtime_hook)
+    runtime_action_store = RuntimeActionStateStore(
+        on_event=_ledger_runtime_hook,
+        public_response_builder=response_planner.for_action_state,
+    )
     runtime_action_monitor = (
         RuntimeActionStateMonitor(runtime_action_store)
         if resolved_settings.use_ros_orchestrator
@@ -3149,6 +3154,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parser=parser,
         safety_supervisor=safety_supervisor,
         perception_inventory_provider=perception_inventory_store.snapshot,
+        response_planner=response_planner,
     )
 
     def _is_in_process_asgi_test_request(http_request: Request) -> bool:

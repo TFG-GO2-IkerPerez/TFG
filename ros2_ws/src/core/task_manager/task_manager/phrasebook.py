@@ -14,6 +14,7 @@ Estilo: ASCII (sin tildes ni enes), texto plano apto para Piper, sin emojis.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import hashlib
 
 # Acciones cuya confirmacion NO debe anunciar finalizacion: terminan por
@@ -60,6 +61,135 @@ IMMEDIATE_CONFIRMATIONS: tuple[str, ...] = (
     "Entendido. Voy a hacerlo y te cuento el resultado al terminar.",
     "Orden recibida. Me pongo con la tarea y te mantengo informado.",
 )
+
+# Small reusable sentence families. Callers provide the factual context; these
+# templates only vary how it is expressed.
+INTENT_ACKNOWLEDGEMENTS: tuple[str, ...] = (
+    "He entendido que quieres {intent}.",
+    "De acuerdo: la tarea es {intent}.",
+    "Recibido: me pides {intent}.",
+)
+
+NEXT_ACTION_OFFERS: tuple[str, ...] = (
+    "Puedes {action}.",
+    "Como siguiente paso, puedes {action}.",
+    "Si te sirve, puedes {action}.",
+)
+
+BLOCKED_RESPONSES: tuple[str, ...] = (
+    "No puedo hacerlo ahora. {explanation} {next_action}",
+    "Ahora no puedo seguir con esa orden. {explanation} {next_action}",
+    "Tengo que dejar esa tarea en pausa. {explanation} {next_action}",
+)
+
+COMPLETED_STATE_RESPONSES: tuple[str, ...] = (
+    "He completado la tarea de {intent}. {next_action}",
+    "He terminado la tarea de {intent}. {next_action}",
+    "Ya he acabado de {intent}. {next_action}",
+)
+
+_ACTION_INTENTS: dict[str, str] = {
+    "move_forward": "avanzar",
+    "move_backward": "retroceder",
+    "turn_left": "girar a la izquierda",
+    "turn_right": "girar a la derecha",
+    "return_home": "volver a la zona segura",
+    "find_visual_target": "buscar el objetivo visual",
+    "patrol_route": "recorrer la ruta de vigilancia",
+    "patrol_hazardous_zones": "revisar las zonas de riesgo",
+    "explore_environment": "explorar el entorno",
+    "guided_demo_route": "hacer el recorrido guiado",
+    "continue_guided_route": "seguir con el recorrido guiado",
+    "push_object": "dar un empujon suave al objeto",
+    "grasp_object": "coger el objeto con cuidado",
+    "press_button": "pulsar el boton",
+    "take_snapshot": "hacer una foto",
+    "status": "revisar mi estado",
+    "report_status": "revisar mi estado",
+    "stop": "detenerme",
+    "emergency_stop": "aplicar la parada de emergencia",
+    "emergency_abort_to_safe_zone": "detener la tarea y volver a la zona segura",
+    "arm_ready": "preparar el brazo",
+    "arm_stow": "recoger el brazo",
+    "gripper_open": "abrir la pinza",
+    "gripper_close": "cerrar la pinza",
+    "inspect": "inspeccionar el objetivo",
+    "inspect_marker": "inspeccionar el marcador",
+}
+
+_TARGETED_ACTIONS = {
+    "go_to_pose": "ir hacia {target}",
+    "approach_marker": "acercarme hasta {target}",
+    "go_to_charging_station": "ir a la zona de carga",
+    "inspect_hazard_zone": "inspeccionar {target}",
+}
+
+_ENTITY_LABELS = {
+    "safe_zone": "la zona segura",
+    "charging_station": "la zona de carga",
+    "home": "la zona segura",
+    "base": "la base del robot",
+    "arm": "el brazo",
+    "camera": "la camara",
+    "system": "el sistema",
+}
+
+_ENTITY_WORDS = {
+    "aruco": "marcador",
+    "goal": "destino",
+    "marker": "marcador",
+    "point": "punto",
+    "pose": "posicion",
+    "target": "objetivo",
+    "waypoint": "punto",
+    "zone": "zona",
+}
+
+_NEXT_ACTION_LABELS = {
+    "ask_goal": "indicarme un destino",
+    "continue_guided_route": "pedirme que siga el recorrido",
+    "new_task": "indicarme otra tarea",
+    "report_status": "pedirme el estado",
+    "reset_session": "revisar el entorno y reiniciar la sesion",
+    "retry_safe": "probar de nuevo cuando sea seguro",
+    "return_home": "pedirme que vuelva a la zona segura",
+    "safe_alternatives": "pedirme una alternativa segura",
+    "stop": "pedirme que pare",
+    "take_snapshot": "pedirme una foto",
+}
+
+_INTERNAL_ENTITY_MARKERS = (
+    "/",
+    "=",
+    "action_id",
+    "command_id",
+    "goal_frame",
+    "nav2",
+    "operator_",
+    "runtime",
+    "slot_",
+    "tfg_",
+)
+
+_PHASE_PROGRESS = {
+    "accepted": "Estoy preparando la tarea y comprobando que puedo continuar.",
+    "dispatching": "Estoy poniendo la orden en marcha de forma controlada.",
+    "observing": "Estoy revisando el entorno antes de actuar.",
+    "navigating": "Estoy avanzando hacia el destino y comprobando el recorrido.",
+    "dwell": "Estoy haciendo una pausa breve en el punto actual.",
+    "preempting": "Estoy deteniendo la tarea activa de forma controlada.",
+    "interacting": "Estoy realizando la interaccion con cuidado.",
+    "reaching": "Estoy acercando el brazo al objetivo.",
+    "pushing": "Estoy aplicando un empujon suave.",
+    "pressing": "Estoy pulsando el boton con suavidad.",
+    "releasing_button": "Estoy retirando el brazo del boton.",
+    "closing_gripper": "Estoy cerrando la pinza con suavidad.",
+    "lifting": "Estoy elevando el objeto despacio.",
+    "holding": "Estoy manteniendo el objeto estable.",
+    "lowering": "Estoy bajando el objeto despacio.",
+    "opening_gripper": "Estoy abriendo la pinza.",
+    "retracting": "Estoy recogiendo el brazo.",
+}
 
 # --- Familias conversacionales (para el DialogueManager) ---
 
@@ -250,6 +380,188 @@ def pick(phrasings: tuple[str, ...], *, key: object) -> str:
     if not phrasings:
         return ""
     return phrasings[stable_index(key, len(phrasings))]
+
+
+def humanize_entity(value: object, *, fallback: str = "el objetivo indicado") -> str:
+    """Convert a closed technical label into short public Spanish."""
+
+    text = " ".join(str(value or "").strip().split())
+    lowered = text.lower()
+    if not text or len(text) > 80:
+        return fallback
+    if any(marker in lowered for marker in _INTERNAL_ENTITY_MARKERS):
+        return fallback
+    if lowered in _ENTITY_LABELS:
+        return _ENTITY_LABELS[lowered]
+
+    identifier_like = "_" in lowered or "-" in lowered
+    if identifier_like:
+        words = lowered.replace("-", "_").split("_")
+        translated: list[str] = []
+        for word in words:
+            if word.isdigit():
+                translated.append(word)
+            elif word in _ENTITY_WORDS:
+                translated.append(_ENTITY_WORDS[word])
+            else:
+                return fallback
+        lowered = " ".join(translated)
+
+    articles = {
+        "destino": "el",
+        "marcador": "el",
+        "objetivo": "el",
+        "punto": "el",
+        "posicion": "la",
+        "zona": "la",
+    }
+    first_word = lowered.split()[0]
+    if first_word in {"el", "la", "los", "las", "un", "una"}:
+        return lowered
+    article = articles.get(first_word)
+    return f"{article} {lowered}" if article else lowered
+
+
+def action_intent(action_value: object, *, target: object = None) -> str:
+    """Describe a command intent without exposing enum or runtime identifiers."""
+
+    action = str(action_value or "").strip().lower()
+    targeted = _TARGETED_ACTIONS.get(action)
+    if targeted:
+        target_label = humanize_entity(target, fallback="el destino indicado")
+        return targeted.format(target=target_label)
+    return _ACTION_INTENTS.get(action, "realizar la tarea solicitada")
+
+
+def acknowledge_intent(intent: str, progress: str, *, key: object) -> str:
+    acknowledgement = pick(INTENT_ACKNOWLEDGEMENTS, key=key).format(intent=intent)
+    return f"{acknowledgement} {progress}".strip()
+
+
+def next_action_offer(
+    actions: Sequence[object] | None,
+    *,
+    key: object,
+    default: str,
+) -> str:
+    action_label = None
+    if actions is not None and not isinstance(actions, (str, bytes)):
+        for action in actions:
+            action_label = _NEXT_ACTION_LABELS.get(str(action or "").strip().lower())
+            if action_label:
+                break
+    return pick(NEXT_ACTION_OFFERS, key=key).format(action=action_label or default)
+
+
+def blocked_response(
+    explanation: str,
+    next_action: str,
+    *,
+    key: object,
+) -> str:
+    return pick(BLOCKED_RESPONSES, key=key).format(
+        explanation=explanation,
+        next_action=next_action,
+    )
+
+
+def action_state_response(
+    state: Mapping[str, object] | None,
+    *,
+    key: object | None = None,
+    blocked_explanation: str | None = None,
+) -> str:
+    """Describe action progress truthfully from the public action-state contract."""
+
+    payload = state if isinstance(state, Mapping) else {}
+    phase = str(payload.get("phase") or "idle").strip().lower()
+    action = str(payload.get("action") or "none").strip().lower()
+    goal = payload.get("goal_label")
+    if goal is None and action in _TARGETED_ACTIONS:
+        candidate = str(payload.get("target") or "").strip().lower()
+        if candidate not in {"", "arm", "base", "system"}:
+            goal = candidate
+    intent = action_intent(action, target=goal)
+    response_key = (
+        key
+        if key is not None
+        else "|".join(
+            (
+                str(payload.get("action_id") or "none"),
+                action,
+                phase,
+                str(goal or "none"),
+            )
+        )
+    )
+    suggested = payload.get("suggested_next_actions")
+    suggested_actions = (
+        suggested
+        if isinstance(suggested, Sequence) and not isinstance(suggested, (str, bytes))
+        else None
+    )
+    default_next_actions = {
+        "completed": "indicarme otra tarea",
+        "blocked": "pedirme una alternativa segura",
+        "failed": "pedirme el estado",
+        "canceled": "indicarme otra tarea",
+        "awaiting_choice": "indicarme como quieres continuar",
+        "idle": "indicarme una tarea",
+    }
+    next_action = next_action_offer(
+        suggested_actions,
+        key=f"{response_key}:next",
+        default=default_next_actions.get(phase, "pedirme el estado"),
+    )
+
+    if phase == "completed":
+        return pick(COMPLETED_STATE_RESPONSES, key=response_key).format(
+            intent=intent,
+            next_action=next_action,
+        )
+
+    if phase == "blocked":
+        explanation = (
+            blocked_explanation
+            or "Falta una condicion segura para continuar con esa tarea."
+        )
+        return blocked_response(
+            explanation,
+            next_action,
+            key=response_key,
+        )
+
+    if phase == "failed":
+        return (
+            f"No he podido seguir con la tarea de {intent}. Estoy detenido. "
+            f"{next_action}"
+        )
+
+    if phase == "canceled":
+        return (
+            f"He cancelado la tarea de {intent}. No voy a continuar con ella. "
+            f"{next_action}"
+        )
+
+    if phase == "emergency_stopped":
+        return (
+            "La tarea se ha detenido por una parada de emergencia. "
+            "Revisa el entorno antes de pedirme el estado."
+        )
+
+    if phase == "awaiting_choice":
+        return f"Necesito que elijas el siguiente paso antes de seguir. {next_action}"
+
+    if phase == "idle":
+        return f"No tengo ninguna tarea activa. {next_action}"
+
+    progress = _PHASE_PROGRESS.get(phase)
+    if progress is None:
+        return "No puedo confirmar el progreso actual. Puedes pedirme el estado."
+    acknowledgement = pick(INTENT_ACKNOWLEDGEMENTS, key=response_key).format(
+        intent=intent
+    )
+    return f"{acknowledgement} {progress} {next_action}"
 
 
 def execution_confirmation(

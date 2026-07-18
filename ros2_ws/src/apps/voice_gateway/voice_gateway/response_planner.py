@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from intent_parser import CommandAction, HighLevelCommand
+from task_manager import phrasebook
 
 
 _OBJECT_LABELS = {
@@ -46,57 +47,129 @@ class DialogueResponsePlanner:
 
     def for_command(self, command: HighLevelCommand) -> str:
         if command.action in {CommandAction.REPORT_STATUS, CommandAction.STATUS}:
-            return "Voy a revisar mi estado y te cuento lo que encuentre."
+            return self._intent_response(
+                command,
+                "revisar mi estado",
+                "Voy a comprobarlo y te cuento lo que encuentre.",
+            )
         if command.action == CommandAction.TAKE_SNAPSHOT:
-            return "Voy a preparar una foto y te avisare cuando este lista."
+            return self._intent_response(
+                command,
+                "hacer una foto",
+                "Voy a prepararla y te avisare cuando el estado confirme el resultado.",
+            )
         if command.action == CommandAction.STOP:
-            return "Voy a solicitar la parada y te mantendre informado del estado."
+            return self._intent_response(
+                command,
+                "detenerme",
+                "Voy a solicitar la parada y te mantendre informado del estado.",
+            )
         if command.action == CommandAction.GUIDED_DEMO_ROUTE:
-            return "Preparare el recorrido y te dire cual es el siguiente paso."
+            return self._intent_response(
+                command,
+                "hacer el recorrido guiado",
+                "Preparare el primer tramo y te dire cual es el siguiente paso.",
+            )
         if command.action == CommandAction.CONTINUE_GUIDED_ROUTE:
-            return "Preparare el siguiente tramo y te avisare antes de continuar."
+            return self._intent_response(
+                command,
+                "seguir con el recorrido guiado",
+                "Preparare el siguiente tramo y te avisare antes de continuar.",
+            )
         if command.action == CommandAction.PUSH_OBJECT:
             return self._action_with_object(
-                "Preparare un empujon suave", command, "sobre"
+                "dar un empujon suave", command, "sobre", "el empujon"
             )
         if command.action == CommandAction.GRASP_OBJECT:
-            return self._action_with_object("Dejare listo el agarre", command, "de")
+            return self._action_with_object(
+                "coger con cuidado", command, "", "el agarre"
+            )
         if command.action == CommandAction.PRESS_BUTTON:
-            return self._action_with_object("Preparare la pulsacion", command, "de")
+            return self._action_with_object("pulsar", command, "", "la pulsacion")
         if command.target.value == "base":
-            return "Voy a preparar el movimiento y te avisare antes de continuar."
+            return self._intent_response(
+                command,
+                phrasebook.action_intent(command.action.value),
+                "Voy a preparar el movimiento y te avisare antes de continuar.",
+            )
         if command.target.value == "arm":
-            return "Dejare listo el brazo y te avisare antes de continuar."
-        return "Voy a preparar la tarea y te avisare del siguiente paso."
+            return self._intent_response(
+                command,
+                phrasebook.action_intent(command.action.value),
+                "Voy a preparar el brazo y te avisare antes de continuar.",
+            )
+        return self._intent_response(
+            command,
+            phrasebook.action_intent(command.action.value),
+            "Voy a preparar la tarea y te avisare del siguiente paso.",
+        )
 
     def for_confirmation(
         self, action: str | None, target_descriptor: str | None
     ) -> str:
         target = self._safe_target_descriptor(target_descriptor)
-        responses = {
-            "push": f"Preparare un empujon suave sobre {target}. Te avisare antes de continuar.",
-            "hold": f"Dejare listo el agarre de {target}. Te avisare antes de continuar.",
-            "press": f"Preparare una pulsacion sobre {target}. Te avisare antes de continuar.",
-            "go": f"Preparare el movimiento hacia {target}. Te avisare antes de continuar.",
-            "approach": f"Preparare la aproximacion a {target}. Te avisare antes de continuar.",
-            "inspect": f"Preparare la inspeccion de {target}. Te avisare antes de continuar.",
+        intents = {
+            "push": f"dar un empujon suave sobre {target}",
+            "hold": f"coger con cuidado {target}",
+            "press": f"pulsar {target}",
+            "go": f"ir hacia {target}",
+            "approach": f"acercarme a {target}",
+            "inspect": f"inspeccionar {target}",
         }
-        response = responses.get(
-            action,
-            "He entendido la accion. Te avisare del siguiente paso.",
+        intent = intents.get(action, "realizar la accion indicada")
+        return phrasebook.acknowledge_intent(
+            intent,
+            "Voy a prepararla y te avisare antes de continuar.",
+            key=f"confirmation:{action or 'unknown'}:{target}",
         )
-        return response
 
     def for_blocked(self, safety_payload: dict[str, Any] | None) -> str:
         reason = safety_payload.get("reason") if safety_payload else None
-        return f"No puedo hacerlo ahora. {self._public_block_reason(reason)}"
+        explanation, next_action = self._public_block_context(reason)
+        return phrasebook.blocked_response(
+            explanation,
+            next_action,
+            key=f"blocked:{str(reason or 'unknown').lower()}",
+        )
+
+    def for_action_state(self, action_state: dict[str, Any] | None) -> str:
+        payload = action_state if isinstance(action_state, dict) else {}
+        blocked_explanation = None
+        if str(payload.get("phase") or "").strip().lower() == "blocked":
+            raw_reason = payload.get("reason") or payload.get("message")
+            blocked_explanation, _ = self._public_block_context(raw_reason)
+        return phrasebook.action_state_response(
+            payload,
+            blocked_explanation=blocked_explanation,
+        )
+
+    @staticmethod
+    def _intent_response(
+        command: HighLevelCommand,
+        intent: str,
+        progress: str,
+    ) -> str:
+        return phrasebook.acknowledge_intent(
+            intent,
+            progress,
+            key=command.normalized_text or command.action.value,
+        )
 
     def _action_with_object(
-        self, action: str, command: HighLevelCommand, preposition: str
+        self,
+        intent: str,
+        command: HighLevelCommand,
+        preposition: str,
+        preparation: str,
     ) -> str:
         object_phrase = self._object_phrase(command.parameters)
-        detail = f" {preposition} {object_phrase}" if object_phrase else ""
-        return f"{action}{detail}. Te avisare antes de continuar."
+        separator = f" {preposition}" if preposition else ""
+        detail = f"{separator} {object_phrase}" if object_phrase else " el objeto"
+        return self._intent_response(
+            command,
+            f"{intent}{detail}",
+            f"Voy a preparar {preparation} y te avisare antes de continuar.",
+        )
 
     @classmethod
     def _object_phrase(cls, parameters: dict[str, Any]) -> str | None:
@@ -140,50 +213,67 @@ class DialogueResponsePlanner:
 
     @classmethod
     def _safe_target_descriptor(cls, target_descriptor: str | None) -> str:
-        return cls._public_text(target_descriptor) or "el objetivo indicado"
+        public = cls._public_text(target_descriptor)
+        return phrasebook.humanize_entity(public, fallback="el objetivo indicado")
 
     @staticmethod
-    def _public_block_reason(reason: object) -> str:
+    def _public_block_context(reason: object) -> tuple[str, str]:
         raw = str(reason or "").strip()
         normalized = raw.lower().replace("_", " ")
         reason_groups = (
             (
                 ("runtime busy", "accion activa", "already active"),
-                "Estoy terminando la accion anterior. Puedes esperar un momento o pedirme el estado.",
+                "Estoy terminando la accion anterior.",
+                "Puedes esperar un momento o pedirme el estado.",
             ),
             (
                 ("scan", "inventory", "inventario", "perception"),
-                "Necesito mirar el entorno antes de acercarme a ese objeto. Puedes pedirme una foto.",
+                "Necesito mirar el entorno antes de acercarme a ese objeto.",
+                "Puedes pedirme una foto.",
             ),
             (
                 ("object not", "objeto no", "target not", "desconocido"),
-                "No localizo ese objeto ahora. Puedes indicarme otro o pedirme que mire alrededor.",
+                "No localizo ese objeto ahora.",
+                "Puedes indicarme otro o pedirme que mire alrededor.",
             ),
             (
                 ("geofence", "fuera de la zona", "outside"),
-                "Ese destino queda fuera de la zona disponible. Puedes indicarme otro lugar.",
+                "Ese destino queda fuera de la zona disponible.",
+                "Puedes indicarme otro lugar.",
             ),
             (
                 ("localization", "tf ", "transform", "nav2", "odometr"),
-                "No tengo una posicion suficientemente fiable para moverme. Puedes pedirme el estado.",
+                "No tengo una posicion suficientemente fiable para moverme.",
+                "Puedes pedirme el estado.",
             ),
             (
                 ("obstacle", "clearance", "lidar", "costmap"),
-                "No tengo espacio suficiente para hacerlo. Podemos probar con otra ubicacion.",
+                "No tengo espacio suficiente para hacerlo.",
+                "Podemos probar con otra ubicacion.",
             ),
             (
                 ("arm", "moveit", "d1", "gripper"),
-                "El brazo no esta listo para esa accion. Puedes pedirme que lo deje preparado.",
+                "El brazo no esta listo para esa accion.",
+                "Puedes pedirme que lo deje preparado.",
             ),
             (
                 ("mode", "hardware", "profile", "allowlist", "unavailable"),
-                "Esa accion no esta disponible ahora. Puedes pedirme el estado o elegir otra tarea.",
+                "Esa accion no esta disponible ahora.",
+                "Puedes pedirme el estado o elegir otra tarea.",
             ),
         )
-        for tokens, public_reason in reason_groups:
+        for tokens, explanation, next_action in reason_groups:
             if any(token in normalized for token in tokens):
-                return public_reason
-        return "La accion no esta disponible ahora. Puedes probar con otra tarea o pedirme el estado."
+                return explanation, next_action
+        return (
+            "La accion no esta disponible ahora.",
+            "Puedes probar con otra tarea o pedirme el estado.",
+        )
+
+    @classmethod
+    def _public_block_reason(cls, reason: object) -> str:
+        explanation, next_action = cls._public_block_context(reason)
+        return f"{explanation} {next_action}"
 
     def for_unknown_intent(self) -> str:
         return (
