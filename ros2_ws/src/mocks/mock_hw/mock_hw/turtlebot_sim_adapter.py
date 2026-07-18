@@ -62,8 +62,9 @@ from .environment_discovery import (
 from .simulation_interaction import (
     INTERACTION_REACH_TOLERANCE_M,
     OBJECT_NAV_STAND_OFF_M,
+    interaction_navigation_stand_off_m,
     interaction_reach_m,
-    select_object_approach_goal,
+    object_approach_candidates,
     simulation_contact_approach,
     simulation_interaction_frame,
 )
@@ -1794,13 +1795,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         return object_key, item, runtime
 
-    def _object_navigation_goal(
+    def _object_navigation_goals(
         self,
         parameters: dict[str, object],
-    ) -> tuple[str | None, dict[str, object] | None]:
+        *,
+        action: str | None = None,
+    ) -> tuple[str | None, list[dict[str, object]]]:
         object_key, item, runtime = self._interaction_target(parameters)
         if object_key is None or item is None or runtime is None:
-            return None, None
+            return None, []
         fallback = item.get("approach_goal")
         robot_pose = self.current_pose or (0.0, 0.0)
         object_moved = (
@@ -1827,10 +1830,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     max(float(collision[0]), float(collision[1])) / 2.0,
                 )
             )
-        goal = select_object_approach_goal(
+        stand_off_m = (
+            interaction_navigation_stand_off_m(action)
+            if action is not None
+            else OBJECT_NAV_STAND_OFF_M
+        )
+        candidates = object_approach_candidates(
             robot_pose,
             (float(runtime["x_m"]), float(runtime["y_m"])),
-            stand_off_m=OBJECT_NAV_STAND_OFF_M,
+            stand_off_m=stand_off_m,
             fallback_goal=(
                 fallback if isinstance(fallback, dict) and not object_moved else None
             ),
@@ -1840,22 +1848,30 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 float(SAFE_ZONE_FALLBACKS[0]["y_m"]),
             ),
         )
-        if not point_inside_geofence(float(goal["x_m"]), float(goal["y_m"])):
-            if not isinstance(fallback, dict):
-                return object_key, None
-            goal = {
-                "x_m": float(fallback["x_m"]),
-                "y_m": float(fallback["y_m"]),
-                "yaw_deg": float(fallback.get("yaw_deg", 0.0)),
-            }
-        goal.update(
-            {
-                "label": str(item.get("label") or object_key),
-                "short_label": _compact_label(str(item.get("label") or object_key)),
-                "target_name": object_key,
-            }
-        )
-        return object_key, goal
+        goals: list[dict[str, object]] = []
+        for candidate in candidates:
+            if not point_inside_geofence(
+                float(candidate["x_m"]), float(candidate["y_m"])
+            ):
+                continue
+            goal: dict[str, object] = dict(candidate)
+            goal.update(
+                {
+                    "label": str(item.get("label") or object_key),
+                    "short_label": _compact_label(str(item.get("label") or object_key)),
+                    "target_name": object_key,
+                    "stand_off_m": stand_off_m,
+                }
+            )
+            goals.append(goal)
+        return object_key, goals
+
+    def _object_navigation_goal(
+        self,
+        parameters: dict[str, object],
+    ) -> tuple[str | None, dict[str, object] | None]:
+        object_key, goals = self._object_navigation_goals(parameters)
+        return object_key, (goals[0] if goals else None)
 
     def _interaction_distance_m(self, runtime: dict[str, object]) -> float | None:
         if self.current_pose is None:
@@ -1911,8 +1927,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._set_action_state("blocked", self.status["last_message"])
             return
 
-        object_key, approach_goal = self._object_navigation_goal(parameters)
-        if object_key is None or not isinstance(approach_goal, dict):
+        object_key, approach_goals = self._object_navigation_goals(
+            parameters, action=action
+        )
+        if object_key is None or not approach_goals:
             self.status["last_message"] = (
                 "No localizo una instancia visible y navegable para esa accion. "
                 "Puedo actualizar el inventario y volver a buscarla."
@@ -1938,6 +1956,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "parameters": dict(parameters),
             "target_name": target_name,
             "object_class": object_class,
+            "approach_goals": deepcopy(approach_goals[1:]),
+            "navigation_attempt": 1,
         }
         self.vision_state["mode"] = f"approaching_for_{action}:{target_name}"
         public_target = _public_token(target_name, "el objeto")
@@ -1945,10 +1965,56 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             f"Me acerco a {public_target} y, cuando esté bien colocado, "
             "realizo la acción."
         )
-        self._send_nav_goal(deepcopy(approach_goal))
+        self._send_nav_goal(deepcopy(approach_goals[0]))
+
+    def _retry_interaction_navigation(self, nav2_status: object) -> bool:
+        task = self.pending_task
+        if not isinstance(task, dict) or str(task.get("action")) not in {
+            "push_object",
+            "grasp_object",
+            "press_button",
+        }:
+            return False
+        remaining = task.get("approach_goals")
+        if not isinstance(remaining, list) or not remaining:
+            return False
+        next_goal = None
+        while remaining and not isinstance(next_goal, dict):
+            next_goal = remaining.pop(0)
+        if not isinstance(next_goal, dict):
+            return False
+        attempt = int(task.get("navigation_attempt") or 1) + 1
+        task["navigation_attempt"] = attempt
+        task["approach_goals"] = remaining
+        self.status["mode"] = "interaction_nav_retry"
+        self.status["interaction_navigation_retry"] = {
+            "attempt": attempt,
+            "previous_nav2_status": nav2_status,
+            "remaining_candidates": len(remaining),
+            "goal": deepcopy(next_goal),
+        }
+        public_target = _public_token(str(task.get("target_name") or ""), "el objeto")
+        self.status["last_message"] = (
+            f"Ese acceso a {public_target} no ha quedado libre; pruebo otra "
+            "aproximacion con margen para entrar y salir."
+        )
+        self._set_action_state(
+            "navigating",
+            self.status["last_message"],
+            goal=next_goal,
+            nav2_status=nav2_status,
+        )
+        self._send_nav_goal(deepcopy(next_goal))
+        self._publish_status()
+        return True
 
     def _begin_interaction_approach(
-        self, action: str, parameters: dict[str, object]
+        self,
+        action: str,
+        parameters: dict[str, object],
+        *,
+        retry_goals: list[dict[str, object]] | None = None,
+        navigation_attempt: int = 1,
     ) -> None:
         object_key, item, runtime = self._interaction_target(parameters)
         if object_key is None or item is None or runtime is None:
@@ -1972,6 +2038,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         reach_m = interaction_reach_m(action)
         if distance > self.sim_contact_max_start_distance:
+            self.pending_task = {
+                "action": action,
+                "parameters": dict(parameters),
+                "target_name": object_key,
+                "approach_goals": list(retry_goals or []),
+                "navigation_attempt": navigation_attempt,
+            }
+            if self._retry_interaction_navigation(
+                "nav2_stopped_outside_final_approach_envelope"
+            ):
+                return
+            self.pending_task = None
             public_target = _public_token(object_key, "el objeto")
             self.status["interaction_proximity"] = {
                 "target": object_key,
@@ -2014,6 +2092,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "max_travel_m": min(1.10, travel_m + 0.25),
             "reach_m": reach_m,
             "last_phase": None,
+            "retry_goals": list(retry_goals or []),
+            "navigation_attempt": navigation_attempt,
         }
         self.status["mode"] = "interaction_final_approach"
         public_target = _public_token(object_key, "el objeto")
@@ -2047,6 +2127,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "verified": False,
             "reason": reason,
         }
+        retry_goals = approach.get("retry_goals")
+        parameters = approach.get("parameters")
+        action = str(approach.get("action") or "")
+        if isinstance(retry_goals, list) and retry_goals and action:
+            self.pending_task = {
+                "action": action,
+                "parameters": parameters if isinstance(parameters, dict) else {},
+                "target_name": object_key,
+                "approach_goals": retry_goals,
+                "navigation_attempt": int(approach.get("navigation_attempt") or 1),
+            }
+            if self._retry_interaction_navigation(reason):
+                return
+        self.pending_task = None
         self.status["last_message"] = message
         self._set_action_state(
             "failed",
@@ -2336,6 +2430,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "target": object_key,
             "phase": frame.phase,
             "progress": round(frame.progress, 3),
+            "complete": frame.complete,
             "proximity": deepcopy(self.status.get("interaction_proximity")),
             "rviz_kinematic": True,
             "orbital_gazebo_visible": True,
@@ -2366,6 +2461,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         if action == "press_button":
             self._sync_gazebo_button_plunger(object_key)
         self.interaction_animation = None
+        self.interaction_approach = None
+        self.pending_task = None
         self.status["mode"] = "ready"
         self._publish_discovery_inventory(scan_state="orbital_ready")
         self._complete_action(str(animation.get("completion_action") or action))
@@ -2858,6 +2955,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_request_pending = False
         if not goal_handle.accepted:
             self.nav_goal_deadline = 0.0
+            if self._retry_interaction_navigation("rejected"):
+                return
             self.status["mode"] = "nav_rejected"
             self.status["last_message"] = "Nav2 rechazo el objetivo solicitado."
             self._set_action_state("failed", self.status["last_message"])
@@ -2919,6 +3018,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             if self.recovery_active:
                 self._advance_recovery(status)
                 self._publish_status()
+                return
+            if self._retry_interaction_navigation(status):
                 return
             self.status["mode"] = "nav_failed"
             self.status["last_message"] = f"Nav2 termino con estado {status}."
@@ -3001,10 +3102,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 )
             elif action in {"push_object", "grasp_object", "press_button"}:
                 parameters = self.pending_task.get("parameters")
+                retry_goals = self.pending_task.get("approach_goals")
+                navigation_attempt = int(
+                    self.pending_task.get("navigation_attempt") or 1
+                )
                 self.pending_task = None
                 self._begin_interaction_approach(
                     action,
                     parameters if isinstance(parameters, dict) else {},
+                    retry_goals=(
+                        retry_goals if isinstance(retry_goals, list) else None
+                    ),
+                    navigation_attempt=navigation_attempt,
                 )
                 self._publish_dynamic_outputs()
                 self._publish_status()
@@ -3137,13 +3246,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.nav_cancel_pending = False
                 self.nav_cancel_deadline = 0.0
             return
+        self._publish_zero_twist()
+        if self._retry_interaction_navigation("timeout"):
+            return
         self.nav_cancel_pending = False
         self._clear_recovery()
         self.nav_queue.clear()
         self.pending_task = None
         if self.guided_route_active:
             self._clear_guided_route()
-        self._publish_zero_twist()
         self.status["mode"] = "nav_timeout"
         self.status["last_message"] = (
             "Nav2 no confirmo avance suficiente dentro del tiempo de seguridad; "

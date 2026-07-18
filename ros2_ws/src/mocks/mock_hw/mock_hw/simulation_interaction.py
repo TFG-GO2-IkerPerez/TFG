@@ -27,6 +27,14 @@ INTERACTION_REACH_M: dict[str, float] = {
     # base outside its stop envelope lets Nav2 turn away after the press.
     "press_button": 0.68,
 }
+INTERACTION_NAV_STAND_OFF_M: dict[str, float] = {
+    # Leave a short visible final approach without asking Nav2 to finish inside
+    # the object's inflated footprint. Each value follows its contact envelope.
+    "push_object": 0.60,
+    "grasp_object": 0.67,
+    "press_button": 0.80,
+}
+OBJECT_APPROACH_RETRY_OFFSETS_DEG = (60.0, -60.0, 120.0, -120.0, 180.0)
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,13 @@ class SimulationContactApproach:
 def interaction_reach_m(action: str) -> float:
     try:
         return INTERACTION_REACH_M[action]
+    except KeyError as exc:
+        raise ValueError(f"unsupported simulation interaction: {action}") from exc
+
+
+def interaction_navigation_stand_off_m(action: str) -> float:
+    try:
+        return INTERACTION_NAV_STAND_OFF_M[action]
     except KeyError as exc:
         raise ValueError(f"unsupported simulation interaction: {action}") from exc
 
@@ -118,62 +133,187 @@ def select_object_approach_goal(
     if not isinstance(fallback_goal, dict) or not obstacle_footprints:
         return dynamic_goal
 
-    def clearance(goal: dict[str, float]) -> float:
-        goal_x = float(goal["x_m"])
-        goal_y = float(goal["y_m"])
-        point_clearance = min(
-            math.hypot(
-                goal_x - obstacle_x,
-                goal_y - obstacle_y,
-            )
-            - obstacle_radius
-            for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
-        )
-        if escape_goal is None:
-            return point_clearance
-
-        escape_x, escape_y = (float(value) for value in escape_goal)
-        segment_dx = escape_x - goal_x
-        segment_dy = escape_y - goal_y
-        segment_length_sq = segment_dx * segment_dx + segment_dy * segment_dy
-
-        def corridor_clearance(
-            obstacle_x: float, obstacle_y: float, obstacle_radius: float
-        ) -> float:
-            if segment_length_sq <= 1e-9:
-                distance = math.hypot(goal_x - obstacle_x, goal_y - obstacle_y)
-            else:
-                projection = (
-                    (obstacle_x - goal_x) * segment_dx
-                    + (obstacle_y - goal_y) * segment_dy
-                ) / segment_length_sq
-                projection = min(1.0, max(0.0, projection))
-                nearest_x = goal_x + projection * segment_dx
-                nearest_y = goal_y + projection * segment_dy
-                distance = math.hypot(nearest_x - obstacle_x, nearest_y - obstacle_y)
-            return distance - obstacle_radius
-
-        return min(
-            point_clearance,
-            *(
-                corridor_clearance(obstacle_x, obstacle_y, obstacle_radius)
-                for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
-            ),
-        )
-
     fallback = {
         "x_m": float(fallback_goal["x_m"]),
         "y_m": float(fallback_goal["y_m"]),
         "yaw_deg": fallback_yaw_deg,
     }
-    dynamic_clearance = clearance(dynamic_goal)
-    fallback_clearance = clearance(fallback)
+    dynamic_clearance = _approach_goal_clearance_m(
+        dynamic_goal, obstacle_footprints, escape_goal
+    )
+    fallback_clearance = _approach_goal_clearance_m(
+        fallback, obstacle_footprints, escape_goal
+    )
     if (
         dynamic_clearance < min_neighbor_clearance_m
         and fallback_clearance > dynamic_clearance
     ):
         return fallback
     return dynamic_goal
+
+
+def _approach_goal_clearance_m(
+    goal: dict[str, float],
+    obstacle_footprints: tuple[tuple[float, float, float], ...],
+    escape_goal: tuple[float, float] | None,
+) -> float:
+    if not obstacle_footprints:
+        return math.inf
+    goal_x = float(goal["x_m"])
+    goal_y = float(goal["y_m"])
+    point_clearance = min(
+        math.hypot(goal_x - obstacle_x, goal_y - obstacle_y) - obstacle_radius
+        for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
+    )
+    if escape_goal is None:
+        return point_clearance
+
+    escape_x, escape_y = (float(value) for value in escape_goal)
+    segment_dx = escape_x - goal_x
+    segment_dy = escape_y - goal_y
+    segment_length_sq = segment_dx * segment_dx + segment_dy * segment_dy
+
+    def corridor_clearance(
+        obstacle_x: float, obstacle_y: float, obstacle_radius: float
+    ) -> float:
+        if segment_length_sq <= 1e-9:
+            distance = math.hypot(goal_x - obstacle_x, goal_y - obstacle_y)
+        else:
+            projection = (
+                (obstacle_x - goal_x) * segment_dx + (obstacle_y - goal_y) * segment_dy
+            ) / segment_length_sq
+            projection = min(1.0, max(0.0, projection))
+            nearest_x = goal_x + projection * segment_dx
+            nearest_y = goal_y + projection * segment_dy
+            distance = math.hypot(nearest_x - obstacle_x, nearest_y - obstacle_y)
+        return distance - obstacle_radius
+
+    return min(
+        point_clearance,
+        *(
+            corridor_clearance(obstacle_x, obstacle_y, obstacle_radius)
+            for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints
+        ),
+    )
+
+
+def object_approach_candidates(
+    robot_pose: tuple[float, float],
+    object_pose: tuple[float, float],
+    *,
+    fallback_goal: dict[str, float] | None,
+    obstacle_footprints: tuple[tuple[float, float, float], ...] = (),
+    escape_goal: tuple[float, float] | None = None,
+    stand_off_m: float = OBJECT_NAV_STAND_OFF_M,
+    min_neighbor_clearance_m: float = OBJECT_NAV_MIN_NEIGHBOR_CLEARANCE_M,
+    max_candidates: int = 4,
+) -> tuple[dict[str, float], ...]:
+    """Return ordered, distinct Nav2 goals with clear retry and escape corridors."""
+
+    if max_candidates < 1:
+        raise ValueError("max_candidates must be positive")
+    preferred = select_object_approach_goal(
+        robot_pose,
+        object_pose,
+        fallback_goal=fallback_goal,
+        obstacle_footprints=obstacle_footprints,
+        escape_goal=escape_goal,
+        stand_off_m=stand_off_m,
+        min_neighbor_clearance_m=min_neighbor_clearance_m,
+    )
+    object_x, object_y = (float(value) for value in object_pose)
+
+    def project_to_stand_off(goal: dict[str, float]) -> dict[str, float]:
+        side_dx = float(goal["x_m"]) - object_x
+        side_dy = float(goal["y_m"]) - object_y
+        side_distance = math.hypot(side_dx, side_dy)
+        if side_distance <= 1e-6:
+            return dict(goal)
+        goal_x = object_x + side_dx / side_distance * stand_off_m
+        goal_y = object_y + side_dy / side_distance * stand_off_m
+        return {
+            "x_m": round(goal_x, 3),
+            "y_m": round(goal_y, 3),
+            "yaw_deg": round(
+                math.degrees(math.atan2(object_y - goal_y, object_x - goal_x)),
+                1,
+            ),
+        }
+
+    projected_fallback = (
+        project_to_stand_off(fallback_goal) if isinstance(fallback_goal, dict) else None
+    )
+    if isinstance(fallback_goal, dict) and (
+        round(float(preferred["x_m"]), 3),
+        round(float(preferred["y_m"]), 3),
+    ) == (
+        round(float(fallback_goal["x_m"]), 3),
+        round(float(fallback_goal["y_m"]), 3),
+    ):
+        preferred = projected_fallback or preferred
+    dynamic = object_approach_goal(
+        robot_pose,
+        object_pose,
+        stand_off_m=stand_off_m,
+        fallback_yaw_deg=float(preferred.get("yaw_deg", 0.0)),
+    )
+    raw_candidates = [preferred, dynamic]
+    if projected_fallback is not None:
+        raw_candidates.append(projected_fallback)
+
+    robot_x, robot_y = (float(value) for value in robot_pose)
+    current_side = math.atan2(robot_y - object_y, robot_x - object_x)
+    for offset_deg in OBJECT_APPROACH_RETRY_OFFSETS_DEG:
+        angle = current_side + math.radians(offset_deg)
+        goal_x = object_x + math.cos(angle) * stand_off_m
+        goal_y = object_y + math.sin(angle) * stand_off_m
+        raw_candidates.append(
+            {
+                "x_m": round(goal_x, 3),
+                "y_m": round(goal_y, 3),
+                "yaw_deg": round(
+                    math.degrees(math.atan2(object_y - goal_y, object_x - goal_x)),
+                    1,
+                ),
+            }
+        )
+
+    unique: list[dict[str, float]] = []
+    seen: set[tuple[float, float]] = set()
+    for goal in raw_candidates:
+        key = (round(float(goal["x_m"]), 3), round(float(goal["y_m"]), 3))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(goal)
+
+    safe = [
+        goal
+        for goal in unique
+        if _approach_goal_clearance_m(goal, obstacle_footprints, escape_goal)
+        >= min_neighbor_clearance_m
+    ]
+    preferred_key = (
+        round(float(preferred["x_m"]), 3),
+        round(float(preferred["y_m"]), 3),
+    )
+    safe.sort(
+        key=lambda goal: (
+            (
+                0
+                if (
+                    round(float(goal["x_m"]), 3),
+                    round(float(goal["y_m"]), 3),
+                )
+                == preferred_key
+                else 1
+            ),
+            math.hypot(float(goal["x_m"]) - robot_x, float(goal["y_m"]) - robot_y),
+        )
+    )
+    if safe:
+        return tuple(safe[:max_candidates])
+    return (preferred,)
 
 
 def simulation_contact_approach(
