@@ -176,6 +176,13 @@ simulados, no de fuerza, contacto, friccion o manipulacion fisica. En hardware
 las tres interacciones y el D1 permanecen bloqueados; el D1 es solo simulado y
 esta congelado hasta superar sus gates presenciales.
 
+El `standoff` no es unico: se ajusta a empujar, agarrar o pulsar y deja un tramo
+final corto que debe verse antes del contacto simulado. Si Nav2 rechaza el lado
+preferido, no encuentra ruta o agota el tiempo, el adaptador prueba accesos
+laterales despejados. No se anuncia ni anima la interaccion desde lejos. Cuando
+termina, el flujo libera objetivo, acercamiento y tarea pendiente para aceptar
+la siguiente orden sin reiniciar la simulacion.
+
 El gateway dispone ademas de `/api/semantic-interpret` para convertir texto
 natural en un candidato semantico validado. Este candidato ayuda a evaluar la
 comprension de frases abiertas, pero no ejecuta tareas: cualquier accion real
@@ -225,8 +232,8 @@ real.
 
 La consola integrada permite:
 
-- grabar audio por pulsacion (click-to-talk): un clic empieza a grabar y otro
-  clic envia; ya no hay que mantener pulsado;
+- grabar audio por `push-to-talk`: mantener pulsado el boton, Espacio o Enter
+  graba y soltar envia; perder el foco o cancelar descarta la captura;
 - cortar la voz activa del robot al empezar a grabar una nueva orden (half-duplex);
 - ver el texto reconocido antes de ejecutar;
 - ver bajo la caja de texto si la frase es consulta, orden prioritaria, orden
@@ -336,6 +343,11 @@ El Centro usa esos eventos para no anunciar una accion como terminada antes de
 que Nav2/HRI la cierre realmente. Durante `navigating` o `dwell`, las ordenes
 normales quedan bloqueadas; siguen permitidas ordenes de prioridad como
 `estado`, `stop`, `interrumpe` o `aborta emergencia a zona segura`.
+El gateway adjunta a cada evento una `spoken_response` publica construida con
+la accion y fase reales. El mensaje diagnostico original se conserva para
+auditoria, pero la voz usa nombres cotidianos, explica el progreso o bloqueo y
+ofrece un siguiente paso. Solo `phase=completed` permite decir que la tarea ha
+terminado.
 El endpoint `events-snapshot` se reserva para smokes, auditoria y paquetes de
 evidencia, porque permite leer el buffer de eventos sin mantener abierto un
 stream SSE.
@@ -552,12 +564,19 @@ Para laboratorio:
 4. Iniciar `Go2 seguro`.
 5. Validar camara/topics/rosbag antes de cualquier fase de movimiento.
 
-## Interfaz renovada (2026-06-13)
+## Interfaz renovada (2026-07-18)
 
-- Diseno minimalista: sin paneles explicativos redundantes; tres vistas
-  (simulador, robot real, panel tecnico) y estado vivo arriba.
-- Microfono por pulsacion: un clic graba, otro clic envia (ya no hay que
-  mantener pulsado). Si el robot esta hablando, el primer clic corta su voz.
+- Tres vistas conservan todas las funciones: simulador, robot real y panel
+  tecnico. Los detalles de IA, inventario, grafo, identificadores y herramientas
+  se abren solo cuando hacen falta.
+- El modo simulacion, el robot real y el panel tecnico tienen acentos propios.
+  En simulacion, voz, progreso, siguiente accion y cola se distinguen por color,
+  texto y borde; ningun estado depende solo del color.
+- Los arranques de simulacion y Go2 muestran `loading`, exito, advertencia o
+  error junto al control que los origina, con anuncios accesibles y botones
+  bloqueados claramente diferenciados.
+- Microfono `push-to-talk`: mantener pulsado graba y soltar envia. Al iniciar
+  una captura se corta primero la voz activa del robot para mantener half-duplex.
 - El lanzador de escritorio "V2 00 Centro de Control" abre esta interfaz;
   "V2 01 Abrir panel voz" abre la consola HRI avanzada (cola de ordenes
   global, tarjeta de accion en vivo y chips de siguientes acciones).
