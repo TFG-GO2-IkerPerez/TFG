@@ -15,7 +15,7 @@
           <p class="subtitle">Simulador, robot real y herramientas. Una consola.</p>
         </div>
         <div class="topbar-actions">
-          <div class="status-strip" aria-live="polite">
+          <div class="status-strip" aria-live="polite" aria-atomic="true" aria-label="Estado del Centro de Control">
             <span id="mode-pill" class="pill">Modo: cargando</span>
             <span id="operation-pill" class="pill">Estado: cargando</span>
             <span id="gateway-pill" class="pill">Gateway: ...</span>
@@ -65,7 +65,7 @@
         </details>
       </header>
 
-      <section id="connection-banner" class="connection-banner" hidden>
+      <section id="connection-banner" class="connection-banner" role="status" aria-live="polite" aria-atomic="true" hidden>
         <strong>Centro desconectado</strong>
         <span id="connection-banner-text">La pagina esta abierta, pero la API local no responde.</span>
         <button id="connection-retry-button" class="button secondary small" type="button">Reintentar</button>
@@ -593,7 +593,10 @@
             <h2 id="real-title">Robot real seguro</h2>
             <p>Primero conexion, camaras, topics, rosbag y parada. Los micro-movimientos no se activan aqui.</p>
           </div>
-          <button id="start-real-button" class="button primary" type="button">Iniciar modo Go2 seguro</button>
+          <div class="real-start-action">
+            <button id="start-real-button" class="button primary" type="button" aria-busy="false">Iniciar modo Go2 seguro</button>
+            <span id="real-start-status" class="real-start-status" role="status" aria-live="polite">Pendiente de configurar la conexion de solo lectura.</span>
+          </div>
         </div>
 
         <section class="workflow-stage real-start-stage" aria-labelledby="real-start-stage-title">
@@ -604,7 +607,7 @@
           <div class="form-grid">
           <label>
             Interfaz red Go2
-            <input id="go2-interface" type="text" placeholder="p. ej. eno1">
+            <input id="go2-interface" type="text" placeholder="p. ej. eno1" aria-describedby="real-start-status">
           </label>
           <label>
             Voz

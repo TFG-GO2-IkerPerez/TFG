@@ -21,6 +21,7 @@ const emergencyButton = document.getElementById("emergency-button");
 const startSimulationButton = document.getElementById("start-simulation-button");
 const simulationLaunchStatus = document.getElementById("simulation-launch-status");
 const startRealButton = document.getElementById("start-real-button");
+const realStartStatus = document.getElementById("real-start-status");
 const stopButton = document.getElementById("stop-button");
 const scenarioSelect = document.getElementById("scenario-select");
 const backendSelect = document.getElementById("backend-select");
@@ -310,6 +311,7 @@ const preferredMimeTypes = [
 ];
 
 function showView(name) {
+  document.body.dataset.activeView = name;
   document.querySelectorAll(".mode-card").forEach((button) => {
     const selected = button.dataset.view === name;
     button.classList.toggle("is-active", selected);
@@ -324,8 +326,22 @@ function setPill(element, text, tone = "") {
   element.textContent = text;
   if (tone) {
     element.dataset.tone = tone;
+    element.dataset.state = tone === "ok" ? "success" : tone === "danger" ? "error" : "attention";
   } else {
     delete element.dataset.tone;
+    delete element.dataset.state;
+  }
+}
+
+function setStatusState(element, text, state = "") {
+  if (!element) {
+    return;
+  }
+  element.textContent = text;
+  if (state) {
+    element.dataset.state = state;
+  } else {
+    delete element.dataset.state;
   }
 }
 
@@ -407,7 +423,22 @@ function commandResultSummary(value) {
   );
 }
 
+function commandResultState(value) {
+  if (typeof value === "string") {
+    return value.trim().toUpperCase().startsWith("ERROR:") ? "error" : "success";
+  }
+  const status = String(value?.status || value?.outcome?.status || value?.outcome?.phase || "").toLowerCase();
+  if (value?.error || ["error", "failed", "blocked", "rejected"].includes(status)) {
+    return "error";
+  }
+  if (["pending", "starting", "stopping", "running"].includes(status)) {
+    return "loading";
+  }
+  return "success";
+}
+
 function renderCommandResult(value) {
+  commandResult.dataset.state = commandResultState(value);
   commandResult.replaceChildren();
   const summary = document.createElement("p");
   summary.className = "command-result-summary";
@@ -790,16 +821,22 @@ function recentSupervisorEventLabel(maxAgeSeconds = 180) {
 
 function setClientBusy(value, message = "") {
   clientBusy = value;
+  document.body.dataset.clientBusy = String(value);
   if (message) {
     commandResult.textContent = message;
+    commandResult.dataset.state = "loading";
     runtimeLockMessage.textContent = message;
+  } else if (commandResult.dataset.state === "loading") {
+    delete commandResult.dataset.state;
   }
   renderUiLocks(currentState);
 }
 
 function setConnectionStatus(online, error = null) {
   centerOnline = online;
+  document.body.dataset.connection = online ? "online" : "offline";
   connectionBanner.hidden = online;
+  connectionBanner.dataset.state = online ? "" : "error";
   if (!online) {
     const detail = error?.message || String(error || "La API local no responde.");
     connectionBannerText.textContent = `Reabre V2 00 Centro de Control o pulsa Reintentar. Detalle: ${detail}`;
@@ -822,7 +859,13 @@ function lockButton(button, disabled, reason = "") {
     return;
   }
   button.disabled = disabled;
+  button.setAttribute("aria-disabled", String(disabled));
   button.classList.toggle("is-disabled", disabled);
+  if (disabled) {
+    button.dataset.uiState = "disabled";
+  } else if (button.dataset.uiState === "disabled") {
+    delete button.dataset.uiState;
+  }
   button.title = disabled ? reason : "";
 }
 
@@ -954,7 +997,7 @@ function formatNextActions(actions) {
 }
 
 function buildRuntimeSpokenResponse(state) {
-  const message = String(state?.public_message || "").trim();
+  const message = String(state?.spoken_response || state?.public_message || "").trim();
   const fallback = state?.phase === "completed"
     ? "Ya he terminado. Estoy listo para otra tarea."
     : state?.phase === "blocked"
@@ -3786,6 +3829,7 @@ async function refreshState() {
   } catch (error) {
     setConnectionStatus(false, error);
     commandResult.textContent = `No se pudo consultar el Centro de Control: ${error.message}`;
+    commandResult.dataset.state = "error";
   }
 }
 
@@ -3796,9 +3840,11 @@ async function startSimulation() {
   const idleLabel = startSimulationButton.textContent || "Levantar todo";
   startSimulationButton.textContent = "Arrancando...";
   startSimulationButton.setAttribute("aria-busy", "true");
+  startSimulationButton.dataset.uiState = "loading";
   if (simulationLaunchStatus) {
     simulationLaunchStatus.textContent = "Arrancando...";
     delete simulationLaunchStatus.dataset.tone;
+    simulationLaunchStatus.dataset.state = "loading";
   }
   setClientBusy(true, "Solicitando arranque de simulacion...");
   try {
@@ -3818,16 +3864,19 @@ async function startSimulation() {
       const scenarioLabel = scenarioSelect.selectedOptions[0]?.textContent || formatToken(scenarioSelect.value);
       simulationLaunchStatus.textContent = `${scenarioLabel}: arranque solicitado. Esperando estado del runtime.`;
       simulationLaunchStatus.dataset.tone = "ok";
+      simulationLaunchStatus.dataset.state = "success";
     }
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
     if (simulationLaunchStatus) {
       simulationLaunchStatus.textContent = `No se pudo iniciar: ${error.message}`;
       simulationLaunchStatus.dataset.tone = "danger";
+      simulationLaunchStatus.dataset.state = "error";
     }
   } finally {
     startSimulationButton.textContent = idleLabel;
     startSimulationButton.setAttribute("aria-busy", "false");
+    delete startSimulationButton.dataset.uiState;
     setClientBusy(false);
   }
 }
@@ -3839,14 +3888,23 @@ async function startRealSafe() {
   const requestedInterface = go2Interface.value.trim();
   if (!requestedInterface) {
     commandResult.textContent = "ERROR: indica la interfaz Ethernet real del Go2.";
+    go2Interface.setAttribute("aria-invalid", "true");
+    setStatusState(realStartStatus, "Indica la interfaz Ethernet antes de iniciar el modo seguro.", "error");
     go2Interface.focus();
     return;
   }
   if (!realReadonlyCheck.checked) {
     commandResult.textContent = "ERROR: confirma que el arranque Go2 es solo lectura y no autoriza movimiento.";
+    setStatusState(realStartStatus, "Confirma el arranque de solo lectura antes de iniciar.", "attention");
     realReadonlyCheck.focus();
     return;
   }
+  go2Interface.setAttribute("aria-invalid", "false");
+  const idleLabel = startRealButton.textContent || "Iniciar modo Go2 seguro";
+  startRealButton.textContent = "Iniciando...";
+  startRealButton.setAttribute("aria-busy", "true");
+  startRealButton.dataset.uiState = "loading";
+  setStatusState(realStartStatus, "Solicitando conexion Go2 de solo lectura...", "loading");
   setClientBusy(true, "Solicitando modo Go2 seguro...");
   try {
     const result = await api("/api/control/start-real-safe", {
@@ -3862,9 +3920,14 @@ async function startRealSafe() {
     });
     renderCommandResult(result);
     await refreshState();
+    setStatusState(realStartStatus, "Arranque Go2 seguro solicitado. Esperando telemetria y gates.", "success");
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
+    setStatusState(realStartStatus, `No se pudo iniciar el modo seguro: ${error.message}`, "error");
   } finally {
+    startRealButton.textContent = idleLabel;
+    startRealButton.setAttribute("aria-busy", "false");
+    delete startRealButton.dataset.uiState;
     setClientBusy(false);
   }
 }
