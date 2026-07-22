@@ -116,7 +116,7 @@ exec "$launcher" "$TFG_DESKTOP_REPO_ROOT"'
 
 write_script "00-lanzar-demo-voz-nav2.sh" '#!/usr/bin/env bash
 '"${terminal_launcher}"'
-run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/run_voice_nav2_demo.sh --backend whisper; echo; echo "Demo con microfono real local lista. Si quieres cortar movimiento usa V2 05 PARADA SOFTWARE; para cerrar todo usa V2 13 Parar demo."; exec bash'"'"''
+run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; ./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010 --start-simulation --backend whisper; echo; echo "Centro de Control y simulacion cerrados. Para detener la simulacion en curso usa V2 05 PARADA SOFTWARE."; exec bash'"'"''
 
 write_script "01-abrir-panel-voz.sh" '#!/usr/bin/env bash
 xdg-open http://127.0.0.1:8000/demo >/dev/null 2>&1 || true'
@@ -214,7 +214,7 @@ write_script "22-elegir-escenario-simulacion.sh" '#!/usr/bin/env bash
 run_in_terminal '"'"'cd "$TFG_DESKTOP_REPO_ROOT"; echo "Escenarios disponibles:"; echo "  1) lab_basic       - explicacion clara y regresion visual rapida"; echo "  2) lab_semantic    - demo tecnica con zonas y rutas cerradas"; echo "  3) lab_obstacles   - Nav2, geofence y recovery"; echo "  4) lab_interaction - objetos portables y camaras mock"; echo "  5) lab_discovery   - laboratorio abierto con objetos descubiertos"; echo "  6) lab_office      - oficina realista con mobiliario y HRI"; echo "  7) lab_stress      - objetivo imposible y pruebas severas"; echo; read -rp "Seleccion [1-7, default 5]: " choice; case "${choice:-5}" in 1) scenario=lab_basic ;; 2) scenario=lab_semantic ;; 3) scenario=lab_obstacles ;; 4) scenario=lab_interaction ;; 5) scenario=lab_discovery ;; 6) scenario=lab_office ;; 7) scenario=lab_stress ;; *) echo "Seleccion no valida."; read -rp "Pulsa Enter para cerrar..." _; exit 2 ;; esac; echo; echo "Lanzando $scenario..."; ./scripts/run_voice_nav2_demo.sh --backend "${TFG_SIM_VOICE_BACKEND:-whisper}" --scenario "$scenario"; echo; exec bash'"'"''
 
 write_entry "V2 00 Centro de Control.desktop" "V2 00 Centro de Control" "Entrada unica renovada: simulador, robot real, voz, tests y evidencias" "$bin_dir/00-centro-control.sh" applications-engineering
-write_entry "V2 23 Demo voz real avanzada.desktop" "V2 23 Demo voz real avanzada" "Avanzado: arranca Gazebo/RViz2/Nav2 y ASR Whisper directos (la entrada principal es V2 00 Centro de Control)" "$bin_dir/00-lanzar-demo-voz-nav2.sh" audio-input-microphone
+write_entry "V2 23 Demo voz real avanzada.desktop" "V2 23 Demo voz real avanzada" "Arranca la simulacion con ASR Whisper desde el Centro de Control canonico" "$bin_dir/00-lanzar-demo-voz-nav2.sh" audio-input-microphone
 write_entry "V2 24 Panel HRI avanzado.desktop" "V2 24 Panel HRI avanzado" "Avanzado/interno: panel /demo (el flujo principal es V2 00 Centro de Control)" "$bin_dir/01-abrir-panel-voz.sh" web-browser
 write_entry "V2 02 Abrir RViz demo.desktop" "V2 02 Abrir RViz demo" "Abre RViz con mapa, Nav2, estaciones, camaras y brazo mock" "$bin_dir/02-abrir-rviz-demo.sh" applications-graphics
 write_entry "V2 03 Abrir Gazebo cliente.desktop" "V2 03 Abrir Gazebo cliente" "Abre Gazebo contra el servidor de la demo ya lanzada" "$bin_dir/03-abrir-gazebo-cliente.sh" applications-games

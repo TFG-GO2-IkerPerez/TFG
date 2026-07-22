@@ -50,16 +50,16 @@ class RuleIntentParser:
             self._parse_hazard_inspection,
             self._parse_guided_route,
             self._parse_exploration,
+            self._parse_arm_pose,
             self._parse_object_manipulation,
-            self._parse_visual_target,
-            self._parse_patrol,
             self._parse_go_to_pose,
             self._parse_marker_task,
             self._parse_gripper,
-            self._parse_arm_pose,
+            self._parse_inspect,
+            self._parse_visual_target,
+            self._parse_patrol,
             self._parse_turn,
             self._parse_move,
-            self._parse_inspect,
         ):
             command = parser(normalized, text, source)
             if command:
@@ -191,8 +191,8 @@ class RuleIntentParser:
             target=CommandTarget.SYSTEM,
             parameters={
                 "location_name": "safe_zone",
-                "x_m": -2.0,
-                "y_m": -0.5,
+                "x_m": 0.6,
+                "y_m": 0.6,
                 "yaw_deg": 0.0,
                 "priority": "emergency",
             },
@@ -253,7 +253,7 @@ class RuleIntentParser:
 
         external_camera_words = ("orbital", "externa", "external", "realsense")
         front_camera_words = ("frontal", "front", "delantera")
-        camera = "external"
+        camera = "front"
         if any(self._contains_phrase(normalized, word) for word in front_camera_words):
             camera = "front"
         if any(
@@ -262,8 +262,24 @@ class RuleIntentParser:
             camera = "external"
         parameters: dict[str, str] = {"camera": camera}
         target_name = self._extract_target_name(normalized)
-        if target_name:
+        camera_only_tokens = {
+            "camara",
+            "camera",
+            "externa",
+            "external",
+            "orbital",
+            "realsense",
+            "frontal",
+            "front",
+            "delantera",
+            "imagen",
+            "foto",
+            "fotografia",
+            "con",
+        }
+        if target_name and not set(target_name.split()) <= camera_only_tokens:
             parameters["target_name"] = target_name
+        parameters.update(self._extract_object_reference(normalized))
 
         return HighLevelCommand(
             raw_text=raw_text,
@@ -282,11 +298,7 @@ class RuleIntentParser:
         home_phrases = (
             "vuelve a casa",
             "vuelve al origen",
-            "vuelve a un sitio seguro",
-            "vuelve a sitio seguro",
             "regresa al origen",
-            "regresa a un sitio seguro",
-            "llevame a un sitio seguro",
             "return home",
             "home",
         )
@@ -298,7 +310,7 @@ class RuleIntentParser:
             normalized_text=normalized,
             action=CommandAction.RETURN_HOME,
             target=CommandTarget.BASE,
-            parameters={"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0},
+            parameters={"x_m": 0.6, "y_m": 0.6, "yaw_deg": 0.0},
             confidence=0.91,
             source=source,
             matched_rule="return_home",
@@ -317,6 +329,8 @@ class RuleIntentParser:
             "punto de bateria",
             "recarga bateria",
             "carga bateria",
+            "recarga energetica",
+            "charging station",
         )
         if not any(phrase in normalized for phrase in phrases):
             return None
@@ -425,7 +439,14 @@ class RuleIntentParser:
             normalized_text=normalized,
             action=CommandAction.EXPLORE_ENVIRONMENT,
             target=CommandTarget.VISION,
-            parameters={"route_name": "exploration", "mode": "orbital_refresh"},
+            parameters={
+                "route_name": "exploration",
+                # Hardware keeps the orbital, non-moving observation contract.
+                # The simulation adapter may turn a genuine exploration request
+                # into a finite narrated tour without changing that real boundary.
+                "mode": "orbital_refresh",
+                "presentation_tour": not direct_scan_request,
+            },
             confidence=0.86,
             source=source,
             matched_rule="explore_environment",
@@ -528,6 +549,34 @@ class RuleIntentParser:
 
         if any(
             self._contains_phrase(normalized, word)
+            for word in (
+                "suelta",
+                "soltar",
+                "deja",
+                "dejar",
+                "posa",
+                "posar",
+                "deposita",
+                "depositar",
+            )
+        ):
+            return HighLevelCommand(
+                raw_text=raw_text,
+                normalized_text=normalized,
+                action=CommandAction.GRIPPER_OPEN,
+                target=CommandTarget.ARM,
+                parameters={
+                    "target_name": target_name,
+                    "object_class": object_class,
+                    "release_profile": "controlled_place",
+                },
+                confidence=0.93,
+                source=source,
+                matched_rule="release_object",
+            )
+
+        if any(
+            self._contains_phrase(normalized, word)
             for word in ("coge", "coger", "agarra", "agarrar", "sujeta", "sujetar")
         ):
             return HighLevelCommand(
@@ -612,6 +661,7 @@ class RuleIntentParser:
         object_aliases = {
             "punto": "target",
             "objetivo": "target",
+            "target": "target",
             "pelota": "ball",
             "balon": "ball",
             "cubo": "soft_object",
@@ -880,7 +930,15 @@ class RuleIntentParser:
 
         if any(
             word in normalized
-            for word in ("sube", "subir", "prepara", "preparar", "listo", "levanta")
+            for word in (
+                "sube",
+                "subir",
+                "prepara",
+                "preparar",
+                "listo",
+                "levanta",
+                "levantar",
+            )
         ):
             return HighLevelCommand(
                 raw_text=raw_text,
@@ -937,7 +995,9 @@ class RuleIntentParser:
     def _parse_move(
         self, normalized: str, raw_text: str, source: str
     ) -> HighLevelCommand | None:
-        forward_words = ("avanza", "adelante", "acercate", "acerca", "forward")
+        # "Acercate" necesita un objetivo y se resuelve en _parse_visual_target.
+        # Sin objetivo debe quedar UNKNOWN para que el dialogo pida aclaracion.
+        forward_words = ("avanza", "adelante", "forward")
         backward_words = ("retrocede", "atras", "alejate", "aleja", "backward")
 
         if any(word in normalized for word in forward_words):
@@ -967,9 +1027,29 @@ class RuleIntentParser:
         if not any(word in normalized for word in inspect_words):
             return None
 
-        parameters: dict[str, str] = {}
-        target_name = self._extract_target_name(normalized)
-        if target_name:
+        parameters: dict[str, object] = {}
+        object_reference = self._extract_object_reference(normalized)
+        if object_reference:
+            object_class = object_reference["object_class"]
+            color = object_reference.get("color")
+            target_name = "_".join(
+                item for item in (color, object_class) if item is not None
+            )
+            goal_x, goal_y, goal_yaw = self._resolve_visual_goal(color, object_class)
+            parameters.update(
+                {
+                    "target_name": target_name,
+                    "object_class": object_class,
+                    "color": color,
+                    "x_m": goal_x,
+                    "y_m": goal_y,
+                    "yaw_deg": goal_yaw,
+                }
+            )
+        else:
+            target_name = self._extract_target_name(normalized)
+            if not target_name:
+                return None
             parameters["target_name"] = target_name
 
         return HighLevelCommand(
@@ -1007,6 +1087,15 @@ class RuleIntentParser:
     _ASR_TOKEN_CORRECTIONS = {
         "velota": "pelota",
     }
+    _LEADING_GO_TO_MISHEAR = re.compile(
+        r"^(?P<vocative>robot\s+)?(?:vea|bea|ber\s+a|[vb]e?\s+a)\b"
+    )
+    _GO_TO_DESTINATION_HINT = re.compile(
+        r"\b(?:area|zona|punto|estacion|base|cargador|recarga|recogida|muestra|"
+        r"casa|origen|inicio|laberinto|marcador|objetivo|target|pelota|balon|bola|botella|"
+        r"recipiente|caja|contenedor|boton|pulsador|taza|vaso|silla|mochila|"
+        r"cono|persona)\b"
+    )
 
     def _strip_fillers(self, normalized: str) -> str:
         stripped = normalized
@@ -1030,10 +1119,19 @@ class RuleIntentParser:
             r"(?<!\d)[,.]|[,.](?!\d)", " ", without_punctuation
         )
         collapsed = re.sub(r"\s+", " ", without_punctuation).strip()
+        without_fillers = self._strip_fillers(collapsed)
+        go_to_mishear = self._LEADING_GO_TO_MISHEAR.match(without_fillers)
+        if go_to_mishear and self._GO_TO_DESTINATION_HINT.search(
+            without_fillers[go_to_mishear.end() :]
+        ):
+            without_fillers = self._LEADING_GO_TO_MISHEAR.sub(
+                r"\g<vocative>ve a", without_fillers, count=1
+            )
         corrected = " ".join(
-            self._ASR_TOKEN_CORRECTIONS.get(token, token) for token in collapsed.split()
+            self._ASR_TOKEN_CORRECTIONS.get(token, token)
+            for token in without_fillers.split()
         )
-        return self._strip_fillers(corrected)
+        return corrected
 
     def _extract_distance(self, normalized: str) -> float:
         if "medio metro" in normalized:
@@ -1117,6 +1215,7 @@ class RuleIntentParser:
                     "inspeccion critica",
                     "estacion critica",
                     "objetivo critico",
+                    "inspection station",
                 ),
                 "inspection_station",
                 1.0,
@@ -1130,6 +1229,7 @@ class RuleIntentParser:
                     "recogida de muestra",
                     "punto de muestra",
                     "muestra",
+                    "pickup station",
                 ),
                 "pickup_station",
                 -0.4,
@@ -1143,6 +1243,8 @@ class RuleIntentParser:
                     "cargador",
                     "bateria",
                     "punto de bateria",
+                    "recarga energetica",
+                    "charging station",
                 ),
                 "charging_station",
                 -1.5,
@@ -1150,21 +1252,38 @@ class RuleIntentParser:
                 180.0,
             ),
             (
-                ("zona de vertido", "vertido peligroso", "material peligroso"),
+                (
+                    "zona de vertido",
+                    "vertido peligroso",
+                    "material peligroso",
+                    "hazard dump",
+                ),
                 "hazard_dump",
                 1.85,
                 -1.35,
                 180.0,
             ),
             (
-                ("laberinto", "obstaculos estaticos"),
+                ("laberinto", "labyrinth", "obstaculos estaticos"),
                 "obstacle_labyrinth",
                 0.25,
                 -1.55,
                 90.0,
             ),
             (("punto 32", "checkpoint 32"), "checkpoint_32", -1.05, 2.15, 45.0),
-            (("zona segura", "punto seguro"), "safe_zone", -2.0, -0.5, 0.0),
+            (
+                (
+                    "zona segura",
+                    "punto seguro",
+                    "sitio seguro",
+                    "area segura",
+                    "safe zone",
+                ),
+                "safe_zone",
+                0.6,
+                0.6,
+                0.0,
+            ),
         )
         for phrases, location_name, x_m, y_m, yaw_deg in locations:
             if any(phrase in normalized for phrase in phrases):
@@ -1184,12 +1303,73 @@ class RuleIntentParser:
         match = re.search(
             r"(?:inspecciona|inspeccionar|revisa|examina|mira|ensename|ensena|"
             r"muestrame|visualiza|captura|fotografia)\s+"
-            r"(?:a\s+)?(?:el|la|los|las)?\s*(.+)",
+            r"(?:a\s+|de\s+|del\s+)?(?:el|la|los|las)?\s*(.+)",
             normalized,
         )
         if not match:
+            match = re.search(
+                r"(?:foto|fotografia|imagen|captura)\s+"
+                r"(?:a\s+|de\s+|del\s+)(?:el|la|los|las)?\s*(.+)",
+                normalized,
+            )
+        if not match:
             return None
         return match.group(1).strip(" .") or None
+
+    def _extract_object_reference(self, normalized: str) -> dict[str, str]:
+        object_aliases = (
+            ("pelota", "ball"),
+            ("balon", "ball"),
+            ("bola", "ball"),
+            ("botella", "bottle"),
+            ("recipiente", "bottle"),
+            ("caja", "box"),
+            ("contenedor", "box"),
+            ("boton", "button"),
+            ("pulsador", "button"),
+            ("taza", "cup"),
+            ("vaso", "cup"),
+            ("silla", "chair"),
+            ("mochila", "backpack"),
+            ("cono", "cone"),
+            ("persona", "person"),
+        )
+        color_aliases = (
+            ("naranja", "orange"),
+            ("verde", "green"),
+            ("esmeralda", "green"),
+            ("azul", "blue"),
+            ("rojo", "red"),
+            ("roja", "red"),
+            ("amarillo", "yellow"),
+            ("amarilla", "yellow"),
+            ("blanco", "white"),
+            ("blanca", "white"),
+            ("negro", "black"),
+            ("negra", "black"),
+        )
+        object_class = next(
+            (
+                canonical
+                for alias, canonical in object_aliases
+                if self._contains_phrase(normalized, alias)
+            ),
+            None,
+        )
+        if object_class is None:
+            return {}
+        result = {"object_class": object_class}
+        color = next(
+            (
+                canonical
+                for alias, canonical in color_aliases
+                if self._contains_phrase(normalized, alias)
+            ),
+            None,
+        )
+        if color is not None:
+            result["color"] = color
+        return result
 
     def _contains_phrase(self, normalized: str, phrase: str) -> bool:
         pattern = rf"(^|\s){re.escape(phrase)}($|\s)"

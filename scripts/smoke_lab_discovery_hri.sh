@@ -4,9 +4,9 @@ set -Eeuo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 port="8000"
 startup_timeout="${TFG_DISCOVERY_SMOKE_STARTUP_TIMEOUT_S:-1200}"
-scan_timeout="${TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S:-90}"
+scan_timeout="${TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S:-210}"
 action_timeout="${TFG_DISCOVERY_SMOKE_ACTION_TIMEOUT_S:-120}"
-workflow_timeout="${TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S:-240}"
+workflow_timeout="${TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S:-600}"
 cleanup_timeout="${TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S:-45}"
 graceful_stop_timeout="${TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S:-10}"
 discovery_seed="${TFG_DISCOVERY_SEED:-42}"
@@ -14,10 +14,47 @@ discovery_min_objects="${TFG_DISCOVERY_MIN_OBJECTS:-8}"
 discovery_max_objects="${TFG_DISCOVERY_MAX_OBJECTS:-8}"
 ros_domain_id="${TFG_SIM_ROS_DOMAIN_ID:-42}"
 rmw_implementation="${TFG_SIM_RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+robot_profile="go2_visual"
 owned_demo=0
 work_dir=""
 run_completed=0
 termination_signal=""
+
+usage() {
+  cat <<'EOF'
+Uso:
+  ./scripts/smoke_lab_discovery_hri.sh [--robot-profile go2_visual|turtlebot_legacy]
+
+El smoke usa go2_visual salvo que el legado se solicite de forma explicita.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --robot-profile)
+      [[ $# -ge 2 ]] || { printf '[FAIL] Falta valor para --robot-profile.\n' >&2; exit 2; }
+      robot_profile="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf '[FAIL] Opcion no soportada: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$robot_profile" in
+  go2_visual|turtlebot_legacy) ;;
+  *)
+    printf '[FAIL] Perfil de robot no soportado: %s\n' "$robot_profile" >&2
+    exit 2
+    ;;
+esac
 
 log() {
   printf '[TFG] %s\n' "$*"
@@ -67,6 +104,10 @@ if (( discovery_min_objects > discovery_max_objects )); then
 fi
 if (( graceful_stop_timeout > cleanup_timeout )); then
   fail "TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S no puede superar TFG_DISCOVERY_SMOKE_CLEANUP_TIMEOUT_S."
+fi
+minimum_workflow_timeout=$((scan_timeout * 2 + action_timeout))
+if (( workflow_timeout < minimum_workflow_timeout )); then
+  fail "TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S debe cubrir dos exploraciones y una accion (${minimum_workflow_timeout}s minimo)."
 fi
 
 guard_safe_simulation_env() {
@@ -182,6 +223,45 @@ check_no_existing_demo
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/tfg-lab-discovery-smoke.XXXXXX")"
 launcher_log="$work_dir/launcher.log"
 
+process_has_repo_marker() {
+  local pid="$1"
+  [[ -r "/proc/$pid/environ" ]] || return 1
+  tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | \
+    grep -Fxq "TFG_REPO_ROOT=$repo_root"
+}
+
+owned_demo_runtime_alive() {
+  local owner pid pattern
+  local patterns=(
+    "gzserver.*tfg_semantic_lab"
+    "(^|[ /])gzclient([ ]|$)"
+    "rviz2.*voice_nav2_sim_demo"
+    "go2_visual_state_publisher.launch.py|turtlebot3_state_publisher_plain.launch.py"
+    "(^|[ /])robot_state_publisher([ ]|$)"
+    "(^|[ /])(amcl|behavior_server|bt_navigator|collision_monitor|controller_server|lifecycle_manager|map_server|planner_server|velocity_smoother|waypoint_follower)([ ]|$)"
+    "costmap_filter_info_server|keepout_mask_server|lifecycle_manager_filters"
+    "turtlebot_hri_adapter.*lab_(basic|semantic|obstacles|interaction|discovery|office|stress)"
+    "(^|[ /])voice_orchestrator([ ]|$)"
+    "voice_nav2_sim_demo.launch.py"
+  )
+  for pattern in "${patterns[@]}"; do
+    while read -r pid; do
+      [[ -n "$pid" ]] || continue
+      owner="$(stat -c '%u' "/proc/$pid" 2>/dev/null || true)"
+      if [[ "$owner" == "$(id -u)" ]] && process_has_repo_marker "$pid"; then
+        return 0
+      fi
+    done < <(pgrep -f -- "$pattern" 2>/dev/null || true)
+  done
+  return 1
+}
+
+compose_gateway_alive() {
+  command -v docker >/dev/null 2>&1 || return 1
+  docker compose -f "$repo_root/compose/compose.yaml" --profile hw-release \
+    ps -q voice-gateway-hw-release 2>/dev/null | grep -q .
+}
+
 verify_demo_stopped() {
   local deadline=$((SECONDS + cleanup_timeout))
   local pid_file="$repo_root/var/voice_nav2_demo/latest/pids.env"
@@ -203,7 +283,10 @@ verify_demo_stopped() {
         fi
       done <"$pid_file"
     fi
-    if [[ -z "$live_pid" ]] && ! pgrep -x gzserver >/dev/null 2>&1; then
+    if [[ -z "$live_pid" ]] && \
+      ! pgrep -x gzserver >/dev/null 2>&1 && \
+      ! owned_demo_runtime_alive && \
+      ! compose_gateway_alive; then
       return 0
     fi
     sleep 1
@@ -218,13 +301,19 @@ verify_demo_stopped() {
   if pgrep -x gzserver >/dev/null 2>&1; then
     printf '[FAIL] gzserver sigue vivo tras la parada.\n' >&2
   fi
+  if owned_demo_runtime_alive; then
+    printf '[FAIL] Quedan procesos hijos Nav2/Gazebo/RViz marcados por este repositorio.\n' >&2
+  fi
+  if compose_gateway_alive; then
+    printf '[FAIL] El contenedor Voice Gateway del proyecto sigue activo.\n' >&2
+  fi
   return 1
 }
 
 expected_owned_runtime_regex() {
   case "$1" in
     GAZEBO_SERVER_PID) printf '%s' '(^|[ /])gzserver([ ]|$).*tfg_semantic_lab' ;;
-    ROBOT_STATE_PUBLISHER_PID) printf '%s' 'robot_state_publisher|turtlebot3_state_publisher_plain' ;;
+    ROBOT_STATE_PUBLISHER_PID) printf '%s' 'robot_state_publisher|go2_visual_state_publisher|turtlebot3_state_publisher_plain' ;;
     NAV2_PID) printf '%s' 'ros2 launch nav2_bringup bringup_launch.py|nav2_bringup.*bringup_launch.py' ;;
     KEEPOUT_MASK_PID) printf '%s' 'nav2_map_server map_server.*keepout_mask_server' ;;
     FILTER_INFO_PID) printf '%s' 'nav2_map_server costmap_filter_info_server' ;;
@@ -344,23 +433,33 @@ verify_runtime_transport() {
 }
 
 verify_clean_discovery_navigation() {
-  local runtime_log_dir collision_log nav2_log
+  local runtime_log_dir collision_log nav2_log baseline_file
+  local collision_baseline nav2_baseline collision_delta nav2_delta
   runtime_log_dir="$(readlink -f "$repo_root/var/voice_nav2_demo/latest")"
   collision_log="$runtime_log_dir/collision_monitor.log"
   nav2_log="$runtime_log_dir/nav2.log"
+  baseline_file="$work_dir/navigation-log-baseline.txt"
 
   [[ -s "$collision_log" ]] || fail "Falta el log vivo de collision_monitor."
   [[ -s "$nav2_log" ]] || fail "Falta el log vivo de Nav2."
+  [[ -s "$baseline_file" ]] || fail "Falta la linea base de logs previa a la aproximacion discovery."
+  read -r collision_baseline nav2_baseline <"$baseline_file"
+  [[ "$collision_baseline" =~ ^[0-9]+$ && "$nav2_baseline" =~ ^[0-9]+$ ]] || \
+    fail "La linea base de navegacion no es valida: $(cat "$baseline_file")."
+  collision_delta="$work_dir/collision-monitor-approach.log"
+  nav2_delta="$work_dir/nav2-approach.log"
+  tail -n "+$((collision_baseline + 1))" "$collision_log" >"$collision_delta"
+  tail -n "+$((nav2_baseline + 1))" "$nav2_log" >"$nav2_delta"
 
-  if grep -Fq "Robot to stop due to PolygonStop" "$collision_log"; then
-    tail -n 60 "$collision_log" >&2 || true
+  if grep -Fq "Robot to stop due to PolygonStop" "$collision_delta"; then
+    tail -n 60 "$collision_delta" >&2 || true
     fail "La aproximacion discovery entro en el poligono de parada."
   fi
-  if grep -Eq "Failed to make progress|No valid trajectories|Goal failed" "$nav2_log"; then
-    tail -n 80 "$nav2_log" >&2 || true
+  if grep -Eq "Failed to make progress|No valid trajectories|Goal failed" "$nav2_delta"; then
+    tail -n 80 "$nav2_delta" >&2 || true
     fail "Nav2 necesito recuperacion o perdio una trayectoria en el laboratorio abierto."
   fi
-  grep -Fq "Goal succeeded" "$nav2_log" || \
+  grep -Fq "Goal succeeded" "$nav2_delta" || \
     fail "Nav2 no dejo evidencia de llegada al objeto descubierto."
   log "PASS: aproximacion discovery limpia, sin stop ni recuperacion Nav2."
 }
@@ -402,6 +501,7 @@ export TFG_GO2_REAL_ARM_ENABLE="0"
 export TFG_GO2_REAL_FULL_ENABLE="0"
 export TFG_SIM_ROS_DOMAIN_ID="$ros_domain_id"
 export TFG_SIM_ROS_LOCALHOST_ONLY="1"
+export TFG_SIM_ROBOT_PROFILE="$robot_profile"
 export ROS_DOMAIN_ID="$ros_domain_id"
 export ROS_LOCALHOST_ONLY="1"
 export RMW_IMPLEMENTATION="$rmw_implementation"
@@ -411,7 +511,7 @@ unset TFG_SIM_CYCLONEDDS_URI
 unset CYCLONEDDS_URI
 
 log "Smoke lab_discovery HRI"
-log "Semilla=$TFG_DISCOVERY_SEED objetos=${TFG_DISCOVERY_MIN_OBJECTS}-${TFG_DISCOVERY_MAX_OBJECTS} timeout_arranque=${startup_timeout}s ROS_DOMAIN_ID=$TFG_SIM_ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY=$TFG_SIM_ROS_LOCALHOST_ONLY"
+log "Perfil=$robot_profile semilla=$TFG_DISCOVERY_SEED objetos=${TFG_DISCOVERY_MIN_OBJECTS}-${TFG_DISCOVERY_MAX_OBJECTS} timeout_arranque=${startup_timeout}s ROS_DOMAIN_ID=$TFG_SIM_ROS_DOMAIN_ID RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION ROS_LOCALHOST_ONLY=$TFG_SIM_ROS_LOCALHOST_ONLY"
 log "[1/8] Lanzando lab_discovery con voz mock, headless, sin navegador y ROS local..."
 # El preflight garantiza que no habia una sesion ajena. Desde aqui, cualquier
 # proceso parcial creado por el launcher pertenece al smoke y debe limpiarse
@@ -420,6 +520,7 @@ owned_demo=1
 if ! timeout --foreground --kill-after=20s "${startup_timeout}s" \
   bash "$repo_root/scripts/run_voice_nav2_demo.sh" \
     --backend mock \
+    --robot-profile "$robot_profile" \
     --scenario lab_discovery \
     --headless \
     --no-browser 2>&1 | tee "$launcher_log"; then
@@ -437,6 +538,8 @@ if ! timeout --foreground --kill-after=5s "${workflow_timeout}s" env \
   VOICE_GATEWAY_PORT="$port" \
   SCAN_TIMEOUT_SECONDS="$scan_timeout" \
   ACTION_TIMEOUT_SECONDS="$action_timeout" \
+  RUNTIME_LOG_DIR="$(readlink -f "$repo_root/var/voice_nav2_demo/latest")" \
+  NAVIGATION_LOG_BASELINE_FILE="$work_dir/navigation-log-baseline.txt" \
   python3 - <<'PY'
 from __future__ import annotations
 
@@ -446,6 +549,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 
@@ -796,6 +900,16 @@ if candidate_ids != expected_ids:
     )
 progress("PASS: el dialogo exige aclaracion ordinal para objetos repetidos.")
 
+runtime_log_dir = Path(os.environ["RUNTIME_LOG_DIR"])
+collision_log = runtime_log_dir / "collision_monitor.log"
+nav2_log = runtime_log_dir / "nav2.log"
+baseline_file = Path(os.environ["NAVIGATION_LOG_BASELINE_FILE"])
+collision_baseline = sum(1 for _line in collision_log.open(encoding="utf-8", errors="replace"))
+nav2_baseline = sum(1 for _line in nav2_log.open(encoding="utf-8", errors="replace"))
+baseline_file.write_text(
+    f"{collision_baseline} {nav2_baseline}\n",
+    encoding="utf-8",
+)
 action_baseline = last_event_id()
 selected = request_json(
     "/api/dialogue-turn",

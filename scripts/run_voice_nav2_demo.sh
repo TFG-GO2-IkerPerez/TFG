@@ -7,6 +7,7 @@ source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
 
 backend="whisper"
 model="${TURTLEBOT3_MODEL:-waffle}"
+robot_profile="${TFG_SIM_ROBOT_PROFILE:-go2_visual}"
 open_browser="yes"
 gui="yes"
 rebuild_gateway="no"
@@ -14,11 +15,12 @@ force_clean="no"
 stop_compose_project="no"
 scenario="${TFG_SIM_SCENARIO:-lab_semantic}"
 port="8000"
+control_center_url="${TFG_CONTROL_CENTER_URL:-http://127.0.0.1:8010/control}"
 gateway_build_heartbeat="${TFG_GATEWAY_BUILD_HEARTBEAT_SECONDS:-15}"
 gateway_build_timeout="${TFG_GATEWAY_BUILD_TIMEOUT_SECONDS:-1200}"
-robot_x="-2.0"
-robot_y="-0.5"
-robot_yaw="0.0"
+robot_x="${TFG_SIM_ROBOT_X:-0.6}"
+robot_y="${TFG_SIM_ROBOT_Y:-0.6}"
+robot_yaw="${TFG_SIM_ROBOT_YAW:-0.0}"
 rviz_config="$repo_root/config/rviz/voice_nav2_sim_demo.rviz"
 rviz_software_config="$repo_root/config/rviz/voice_nav2_sim_demo_software.rviz"
 nav_params="$repo_root/config/nav2/nav2_params_tfg.yaml"
@@ -58,13 +60,14 @@ force_simulation_safety_env() {
 usage() {
   cat <<'EOF'
 Uso:
-  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean] [--stop-compose-project]
+  ./scripts/run_voice_nav2_demo.sh [--backend mock|whisper|openai] [--robot-profile go2_visual|turtlebot_legacy] [--model waffle|burger|waffle_pi] [--scenario lab_basic|lab_semantic|lab_obstacles|lab_interaction|lab_discovery|lab_office|lab_stress] [--headless] [--no-browser] [--rebuild-gateway] [--force-clean] [--stop-compose-project]
 
 Arranca una demo real de simulacion:
-  - Gazebo + TurtleBot3 + Nav2 + RViz2 en Ubuntu local
-  - voice_orchestrator + adaptador HRI -> TurtleBot/Nav2
-  - camara orbital Gazebo, objetos interactivos y brazo D1 simulado visible
-  - Voice Gateway en http://127.0.0.1:8000/demo
+  - Gazebo + Go2 visual + Nav2 + RViz2 en Ubuntu local
+  - locomocion diferencial validada y oculta bajo la apariencia Go2
+  - camara orbital, objetos interactivos y brazo simulado Z1/D1 visible
+  - Voice Gateway tecnico en http://127.0.0.1:8000/demo
+  - Centro de Control canonico en http://127.0.0.1:8010/control
 
 La web autoejecuta las acciones seguras en simulacion; Gazebo/RViz muestran su evidencia.
 EOF
@@ -78,6 +81,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --model)
       model="${2:?Falta modelo}"
+      shift 2
+      ;;
+    --robot-profile)
+      robot_profile="${2:?Falta perfil de robot}"
       shift 2
       ;;
     --scenario)
@@ -175,6 +182,22 @@ if [[ "$scenario" == "lab_discovery" ]]; then
   robot_y="${TFG_DISCOVERY_ROBOT_Y:-0.0}"
   robot_yaw="${TFG_DISCOVERY_ROBOT_YAW:-0.0}"
 fi
+
+# Reserve the simulation slot before creating a new run directory or replacing
+# the `latest` symlink. The stopper must still see the previous session's PID
+# registry when --force-clean is requested.
+if pgrep -x gzserver >/dev/null 2>&1; then
+  if [[ "$force_clean" != "yes" || -n "$release_owned_processes_file" ]]; then
+    echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
+    echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
+    echo "       o relanza fuera del release con --force-clean para reaprovechar el host." >&2
+    exit 3
+  fi
+fi
+if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]; then
+  "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
+fi
+
 scenario_dir="$repo_root/var/generated_scenarios/$scenario"
 semantic_props="$scenario_dir/tfg_demo_stations.sdf"
 semantic_objects_dir="$scenario_dir/objects"
@@ -192,14 +215,27 @@ source "$repo_root/scripts/source_ros_env.sh"
 unset TFG_SOURCE_WORKSPACE_OVERLAY
 set -u
 
-# El dominio y loopback separan la simulacion del robot real. El launcher publica
-# el transporte exacto en runtime.env para RViz y los smokes abiertos despues.
-export ROS_LOCALHOST_ONLY="${TFG_SIM_ROS_LOCALHOST_ONLY:-1}"
+# El dominio y loopback separan la simulacion del robot real. Este entrypoint es
+# simulation-only: no admite ampliar DDS a la red ni inyectar una URI externa.
+if [[ "${TFG_SIM_ROS_LOCALHOST_ONLY:-1}" != "1" ]]; then
+  echo "[FAIL] La simulacion exige TFG_SIM_ROS_LOCALHOST_ONLY=1." >&2
+  exit 2
+fi
+if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" || -n "${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}" ]]; then
+  echo "[FAIL] La simulacion no acepta configuraciones DDS externas." >&2
+  exit 2
+fi
+export ROS_LOCALHOST_ONLY="1"
 export ROS_DOMAIN_ID="${TFG_SIM_ROS_DOMAIN_ID:-42}"
-export TURTLEBOT3_MODEL="$model"
 export GAZEBO_MODEL_DATABASE_URI=""
-gazebo_local_models="/opt/ros/humble/share/turtlebot3_gazebo/models:/usr/share/gazebo-11/models"
-export GAZEBO_MODEL_PATH="${GAZEBO_MODEL_PATH:+${GAZEBO_MODEL_PATH}:}${gazebo_local_models}"
+gazebo_local_models="$repo_root/ros2_ws/src/bringup/robot_bringup/models:/usr/share/gazebo-11/models"
+if [[ "$robot_profile" == "turtlebot_legacy" ]]; then
+  export TURTLEBOT3_MODEL="$model"
+  gazebo_local_models+=":/opt/ros/humble/share/turtlebot3_gazebo/models"
+else
+  unset TURTLEBOT3_MODEL
+fi
+export GAZEBO_MODEL_PATH="$gazebo_local_models"
 export TFG_REPO_ROOT="$repo_root"
 export TFG_RELEASE_IMAGE="tfg/robot-release:local"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR=1
@@ -218,14 +254,37 @@ if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   fi
 fi
 
-robot_name="turtlebot3_${TURTLEBOT3_MODEL}"
-robot_sdf="$repo_root/config/gazebo/waffle_tfg.model"
-if [[ "$TURTLEBOT3_MODEL" != "waffle" ]]; then
-  candidate_sdf="/opt/ros/humble/share/turtlebot3_gazebo/models/turtlebot3_${TURTLEBOT3_MODEL}/model.sdf"
-  if [[ -f "$candidate_sdf" ]]; then
-    robot_sdf="$candidate_sdf"
-  fi
-fi
+arm_visual_entity=""
+arm_visual_sdf=""
+case "$robot_profile" in
+  go2_visual)
+    robot_name="tfg_go2"
+    robot_display_name="Go2 visual con brazo Z1/D1 simulado"
+    robot_sdf="$repo_root/ros2_ws/src/bringup/robot_bringup/models/tfg_go2/model.sdf"
+    arm_visual_entity="tfg_go2_d1_visual"
+    arm_visual_sdf="$repo_root/ros2_ws/src/bringup/robot_bringup/models/tfg_go2_d1_visual/model.sdf"
+    state_publisher_launch="go2_visual_state_publisher.launch.py"
+    ;;
+  turtlebot_legacy)
+    robot_name="turtlebot3_${TURTLEBOT3_MODEL}"
+    robot_display_name="TurtleBot3 ${TURTLEBOT3_MODEL} (legado)"
+    robot_sdf="$repo_root/config/gazebo/waffle_tfg.model"
+    state_publisher_launch="turtlebot3_state_publisher_plain.launch.py"
+    if [[ "$TURTLEBOT3_MODEL" != "waffle" ]]; then
+      candidate_sdf="/opt/ros/humble/share/turtlebot3_gazebo/models/turtlebot3_${TURTLEBOT3_MODEL}/model.sdf"
+      if [[ -f "$candidate_sdf" ]]; then
+        robot_sdf="$candidate_sdf"
+      fi
+    fi
+    ;;
+  *)
+    echo "Perfil de robot no soportado: $robot_profile" >&2
+    echo "Disponibles: go2_visual, turtlebot_legacy" >&2
+    exit 2
+    ;;
+esac
+export TFG_SIM_ROBOT_PROFILE="$robot_profile"
+export TFG_SIM_GAZEBO_MODEL_NAME="$robot_name"
 
 echo "[TFG] Generando escenario determinista: $scenario"
 python3 "$repo_root/tools/sim_world_generator.py" \
@@ -234,7 +293,7 @@ python3 "$repo_root/tools/sim_world_generator.py" \
   --objects-dir "$semantic_objects_dir" \
   --map-dir "$scenario_map_dir"
 
-for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world"; do
+for required_asset in "$rviz_config" "$semantic_props" "$nav_map" "$nav_params" "$gazebo_world" "$robot_sdf"; do
   if [[ ! -f "$required_asset" ]]; then
     echo "Falta asset requerido de simulacion: $required_asset" >&2
     exit 1
@@ -313,9 +372,7 @@ case "$gateway_build_timeout" in
     ;;
 esac
 
-if [[ -n "${TFG_SIM_CYCLONEDDS_URI:-}" ]]; then
-  export CYCLONEDDS_URI="$TFG_SIM_CYCLONEDDS_URI"
-elif [[ "${ROS_LOCALHOST_ONLY:-}" == "1" && "${TFG_SIM_PLAIN_CYCLONE:-0}" != "1" ]]; then
+if [[ "${TFG_SIM_PLAIN_CYCLONE:-0}" != "1" ]]; then
   cyclonedds_file="$log_dir/cyclonedds-local.xml"
   cat >"$cyclonedds_file" <<'XML'
 <CycloneDDS xmlns="https://cdds.io/config">
@@ -338,9 +395,7 @@ XML
 else
   unset CYCLONEDDS_URI
 fi
-if [[ -n "${TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI:-}" ]]; then
-  export VOICE_GATEWAY_CYCLONEDDS_URI="$TFG_SIM_VOICE_GATEWAY_CYCLONEDDS_URI"
-elif [[ "${CYCLONEDDS_URI:-}" == "file://$repo_root/"* ]]; then
+if [[ "${CYCLONEDDS_URI:-}" == "file://$repo_root/"* ]]; then
   cyclone_host_path="${CYCLONEDDS_URI#file://"$repo_root"}"
   export VOICE_GATEWAY_CYCLONEDDS_URI="file:///workspace$cyclone_host_path"
 else
@@ -354,6 +409,8 @@ runtime_env="$log_dir/runtime.env"
   printf 'export TFG_SIM_CYCLONEDDS_URI=%q\n' "${CYCLONEDDS_URI:-}"
   printf 'export TFG_SIM_RUNTIME_LOG_DIR=%q\n' "$log_dir"
   printf 'export TFG_SIM_SNAPSHOT_DIR=%q\n' "$TFG_SIM_SNAPSHOT_DIR"
+  printf 'export TFG_SIM_ROBOT_PROFILE=%q\n' "$TFG_SIM_ROBOT_PROFILE"
+  printf 'export TFG_SIM_GAZEBO_MODEL_NAME=%q\n' "$TFG_SIM_GAZEBO_MODEL_NAME"
 } >"$runtime_env"
 
 record_pid() {
@@ -520,8 +577,8 @@ publish_initial_pose() {
     >"$log_dir/initial_pose.log" 2>&1 || true
 }
 
-spawn_turtlebot() {
-  echo "[TFG] Insertando TurtleBot3 en Gazebo..."
+spawn_sim_robot() {
+  echo "[TFG] Insertando $robot_display_name en Gazebo..."
   if ! timeout --foreground 45 ros2 run gazebo_ros spawn_entity.py \
     -entity "$robot_name" \
     -file "$robot_sdf" \
@@ -530,21 +587,46 @@ spawn_turtlebot() {
     -y "$robot_y" \
     -z 0.01 \
     -Y "$robot_yaw" \
-    >"$log_dir/turtlebot_spawn.log" 2>&1; then
-    echo "[FAIL] Gazebo no pudo insertar TurtleBot3." >&2
-    tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
+    >"$log_dir/robot_spawn.log" 2>&1; then
+    echo "[FAIL] Gazebo no pudo insertar $robot_display_name." >&2
+    tail -80 "$log_dir/robot_spawn.log" >&2 || true
     return 1
   fi
   if ! wait_for_topic_publisher /odom 75 || ! wait_for_safe_cmd_vel_subscription 75; then
-    echo "[FAIL] TurtleBot fue insertado, pero no publica /odom o no consume /cmd_vel_safe." >&2
-    tail -80 "$log_dir/turtlebot_spawn.log" >&2 || true
+    echo "[FAIL] El robot simulado fue insertado, pero no publica /odom o no consume /cmd_vel_safe." >&2
+    tail -80 "$log_dir/robot_spawn.log" >&2 || true
     tail -120 "$log_dir/gazebo_server.log" >&2 || true
     return 1
   fi
   if ! wait_for_ros_topic_once /odom 12; then
     echo "[WARN] /odom tiene publisher activo, pero no se recibio muestra antes del timeout corto; se continua porque Gazebo ya anuncio odometria." >&2
   fi
-  echo "[PASS] TurtleBot publica /odom y recibe /cmd_vel_safe (cadena fail-closed)."
+  echo "[PASS] $robot_display_name publica /odom y recibe /cmd_vel_safe (cadena fail-closed)."
+}
+
+spawn_sim_visual_arm() {
+  if [[ -z "$arm_visual_entity" ]]; then
+    return 0
+  fi
+  if [[ ! -f "$arm_visual_sdf" ]]; then
+    echo "[FAIL] No existe el modelo visual aislado del brazo: $arm_visual_sdf" >&2
+    return 1
+  fi
+  echo "[TFG] Insertando brazo visual SIM aislado del chasis..."
+  if ! timeout --foreground 30 ros2 run gazebo_ros spawn_entity.py \
+    -entity "$arm_visual_entity" \
+    -file "$arm_visual_sdf" \
+    -timeout 25 \
+    -x "$robot_x" \
+    -y "$robot_y" \
+    -z 0.01 \
+    -Y "$robot_yaw" \
+    >"$log_dir/arm_visual_spawn.log" 2>&1; then
+    echo "[FAIL] Gazebo no pudo insertar el brazo visual SIM aislado." >&2
+    tail -80 "$log_dir/arm_visual_spawn.log" >&2 || true
+    return 1
+  fi
+  echo "[PASS] Brazo visual SIM insertado como entidad sin contacto: $arm_visual_entity."
 }
 
 spawn_semantic_props() {
@@ -592,11 +674,12 @@ wait_http_ready() {
 }
 
 echo
-echo "[TFG] Demo voz + TurtleBot/Nav2"
+echo "[TFG] Demo voz + Go2 visual/Nav2"
 echo "[TFG] Repo: $repo_root"
 echo "[TFG] Backend voz: $backend"
 echo "[TFG] Escenario seleccionado: $scenario"
-echo "[TFG] TurtleBot3: $TURTLEBOT3_MODEL"
+echo "[TFG] Perfil de robot: $robot_profile"
+echo "[TFG] Robot: $robot_display_name"
 echo "[TFG] Robot SDF: $robot_sdf"
 echo "[TFG] RViz config: $rviz_config"
 echo "[TFG] Escenario: $semantic_props"
@@ -610,25 +693,6 @@ echo "[TFG] CYCLONEDDS_URI: ${CYCLONEDDS_URI:-<CycloneDDS por defecto>}"
 echo "[TFG] TTS: $VOICE_GATEWAY_TTS_BACKEND"
 echo "[TFG] GAZEBO_MODEL_PATH: $GAZEBO_MODEL_PATH"
 echo
-
-# Lock anti-paralelismo (auditoria 2026-06-13): dos arranques simultaneos
-# chocan en Gazebo con "Entity [turtlebot3_waffle] already exists". Si ya hay
-# un gzserver vivo, fallar limpio con diagnostico en vez de pisar la sesion
-# existente. --force-clean reaprovecha el host parando lo anterior.
-if pgrep -x gzserver >/dev/null 2>&1; then
-  if [[ "$force_clean" != "yes" || -n "$release_owned_processes_file" ]]; then
-    echo "[FAIL] Ya hay un gzserver vivo: parece que otra simulacion esta en marcha." >&2
-    echo "       Para la anterior con ./scripts/stop_voice_nav2_demo.sh," >&2
-    echo "       o relanza fuera del release con --force-clean para reaprovechar el host." >&2
-    # No disparar cleanup_failed_start: rechazar NO debe tumbar la sesion viva.
-    trap - EXIT
-    exit 3
-  fi
-fi
-
-if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]; then
-  "$repo_root/scripts/stop_voice_nav2_demo.sh" >/dev/null 2>&1 || true
-fi
 
 # --force-clean stops the previous runtime, including its local semantic model.
 # Warm the promoted model only after that cleanup so the new gateway inherits a
@@ -655,15 +719,18 @@ start_background GAZEBO_SERVER_PID "$log_dir/gazebo_server.log" \
   gzserver --verbose -s libgazebo_ros_init.so -s libgazebo_ros_factory.so "$gazebo_world"
 wait_for_ros_service "/spawn_entity" 40
 wait_for_ros_service "/tfg/sim/set_entity_state" 40
+wait_for_ros_service "/tfg/sim/get_entity_state" 40
 echo "[PASS] Gazebo factory listo: /spawn_entity disponible."
 echo "[PASS] Gazebo state listo: /tfg/sim/set_entity_state disponible."
+echo "[PASS] Gazebo readback listo: /tfg/sim/get_entity_state disponible."
 
-spawn_turtlebot
+spawn_sim_robot
+spawn_sim_visual_arm
 spawn_semantic_scene
 
 echo "[TFG] Arrancando descripcion del robot y Nav2..."
 start_background ROBOT_STATE_PUBLISHER_PID "$log_dir/robot_state_publisher.log" \
-  ros2 launch bringup turtlebot3_state_publisher_plain.launch.py use_sim_time:=true
+  ros2 launch bringup "$state_publisher_launch" use_sim_time:=true
 
 start_background NAV2_PID "$log_dir/nav2.log" ros2 launch nav2_bringup bringup_launch.py \
   map:="$nav_map" \
@@ -696,7 +763,7 @@ publish_initial_pose
 wait_for_ros_action "/navigate_to_pose" 90
 echo "[PASS] Nav2 operativo y pose inicial publicada."
 
-echo "[TFG] Arrancando orquestador HRI y adaptador TurtleBot..."
+echo "[TFG] Arrancando orquestador HRI y adaptador de simulacion Go2/Nav2..."
 start_background HRI_PID "$log_dir/hri_adapter.log" \
   ros2 launch bringup voice_nav2_sim_demo.launch.py \
   command_log_path:="$repo_root/var/mock_hw/command_log.jsonl" \
@@ -755,14 +822,15 @@ wait_http_ready "$gateway_timeout"
 echo
 echo "[PASS] Demo lista"
 demo_ready="yes"
-echo "Panel voz: http://127.0.0.1:${port}/demo"
+echo "Centro de Control: $control_center_url"
+echo "Diagnostico gateway: http://127.0.0.1:${port}/demo"
 echo "Contrato:  http://127.0.0.1:${port}/api/action-contract"
 if [[ "$gui" == "yes" ]]; then
   echo "RViz/Gazebo: abiertos en el escritorio Ubuntu"
   if [[ "$rviz_config" == "$rviz_software_config" ]]; then
-    echo "RViz:       escena, TF, Nav2, trayectoria, estaciones y D1 MOCK cargados (perfil software)"
+    echo "RViz:       escena, TF, Nav2, Go2 visual y brazo SIM cargados (perfil software)"
   else
-    echo "RViz:       mapa, Nav2, trayectoria, estaciones y D1 MOCK cargados"
+    echo "RViz:       mapa, Nav2, trayectoria, Go2 visual y brazo SIM cargados"
   fi
   echo "Camaras:    displays MOCK frontal y externa cargados en RViz"
 else
@@ -773,5 +841,11 @@ echo "Stop duro: ./scripts/emergency_stop_sim.sh"
 echo "Parar:     ./scripts/stop_voice_nav2_demo.sh"
 
 if [[ "$open_browser" == "yes" && "$gui" == "yes" ]]; then
-  xdg-open "http://127.0.0.1:${port}/demo" >/dev/null 2>&1 || true
+  if command -v curl >/dev/null 2>&1 \
+    && curl -fsS --max-time 2 "$control_center_url" >/dev/null; then
+    xdg-open "$control_center_url" >/dev/null 2>&1 || true
+  else
+    echo "[INFO] Demo tecnica lista; /demo no se abre automaticamente."
+    echo "[INFO] Entrada de producto: ./scripts/tfg_control_center.sh --start-simulation"
+  fi
 fi

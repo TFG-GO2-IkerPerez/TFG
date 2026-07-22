@@ -75,7 +75,7 @@ def test_parse_show_me_object_as_read_only_snapshot() -> None:
 
     assert bottle.action == CommandAction.TAKE_SNAPSHOT
     assert bottle.target == CommandTarget.VISION
-    assert bottle.parameters["camera"] == "external"
+    assert bottle.parameters["camera"] == "front"
     assert bottle.parameters["target_name"] == "botella verde"
     assert chair.action == CommandAction.TAKE_SNAPSHOT
     assert chair.parameters["target_name"] == "silla azul"
@@ -177,8 +177,9 @@ def test_parse_natural_safe_return_phrases() -> None:
         "llevame a un sitio seguro",
     ):
         command = parser.parse(phrase)
-        assert command.action == CommandAction.RETURN_HOME
+        assert command.action == CommandAction.GO_TO_POSE
         assert command.target == CommandTarget.BASE
+        assert command.parameters["location_name"] == "safe_zone"
 
 
 def test_parse_strips_courtesy_fillers() -> None:
@@ -267,6 +268,7 @@ def test_parse_natural_scan_requests_as_environment_exploration() -> None:
         assert command.action == CommandAction.EXPLORE_ENVIRONMENT, text
         assert command.parameters["route_name"] == "exploration"
         assert command.parameters["mode"] == "orbital_refresh"
+        assert command.parameters["presentation_tour"] is False
         assert command.target == CommandTarget.VISION
 
 
@@ -405,6 +407,7 @@ def test_parse_explore_environment() -> None:
     assert command.target == CommandTarget.VISION
     assert command.parameters["route_name"] == "exploration"
     assert command.parameters["mode"] == "orbital_refresh"
+    assert command.parameters["presentation_tour"] is True
 
 
 def test_parse_marker_workflow_actions() -> None:
@@ -437,6 +440,7 @@ def test_parse_snapshot_external_camera() -> None:
     assert command.action == CommandAction.TAKE_SNAPSHOT
     assert command.target == CommandTarget.VISION
     assert command.parameters["camera"] == "external"
+    assert "target_name" not in command.parameters
 
 
 def test_parse_snapshot_normalizes_orbital_external_camera_aliases() -> None:
@@ -451,6 +455,7 @@ def test_parse_snapshot_normalizes_orbital_external_camera_aliases() -> None:
 
         assert command.action == CommandAction.TAKE_SNAPSHOT
         assert command.parameters["camera"] == "external"
+        assert "target_name" not in command.parameters
 
 
 def test_parse_snapshot_realsense_stays_external() -> None:
@@ -467,12 +472,141 @@ def test_parse_snapshot_explicit_front_camera_is_preserved() -> None:
     assert command.parameters["camera"] == "front"
 
 
+def test_parse_snapshot_defaults_to_robot_front_camera() -> None:
+    command = RuleIntentParser().parse("haz una foto de la botella verde")
+
+    assert command.action == CommandAction.TAKE_SNAPSHOT
+    assert command.parameters == {
+        "camera": "front",
+        "target_name": "botella verde",
+        "object_class": "bottle",
+        "color": "green",
+    }
+
+
+def test_parse_catalog_locations_precede_visual_targets() -> None:
+    parser = RuleIntentParser()
+
+    cases = {
+        "vea la zona segura": "safe_zone",
+        "bea la zona de inspeccion": "inspection_station",
+        "v a la recogida de muestra": "pickup_station",
+        "b a la recarga energetica": "charging_station",
+        "ve a hazard dump": "hazard_dump",
+        "ve a labyrinth": "obstacle_labyrinth",
+        "ve a safe zone": "safe_zone",
+        "ve a inspection station": "inspection_station",
+        "ve a pickup station": "pickup_station",
+        "ve a charging station": "charging_station",
+        "por favor vea la zona segura": "safe_zone",
+        "robot, por favor b a la zona de inspeccion": "inspection_station",
+    }
+    for phrase, location_name in cases.items():
+        command = parser.parse(phrase)
+
+        assert command.parameters["location_name"] == location_name, phrase
+        if location_name == "charging_station":
+            assert command.action == CommandAction.GO_TO_CHARGING_STATION
+        else:
+            assert command.action == CommandAction.GO_TO_POSE
+
+    yellow_target = parser.parse("ve a yellow target")
+    assert yellow_target.action == CommandAction.FIND_VISUAL_TARGET
+    assert yellow_target.parameters["target_name"] == "yellow_target"
+
+
+def test_go_to_asr_repair_requires_a_destination_signal() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "vea la botella verde",
+        "bea la botella verde",
+        "v a la botella verde",
+        "b a la botella verde",
+    ):
+        command = parser.parse(phrase)
+
+        assert command.action == CommandAction.FIND_VISUAL_TARGET, phrase
+        assert command.parameters["target_name"] == "green_bottle", phrase
+
+    # "Vea" can be a real verb. Without a known destination it must not be
+    # rewritten as a navigation command.
+    assert parser.parse("vea el informe").action == CommandAction.UNKNOWN
+
+
+def test_parse_photo_inspect_and_approach_are_distinct() -> None:
+    parser = RuleIntentParser()
+
+    photo = parser.parse("saca una foto de la botella")
+    inspect = parser.parse("inspecciona la botella")
+    approach = parser.parse("acercate a la botella")
+
+    assert photo.action == CommandAction.TAKE_SNAPSHOT
+    assert inspect.action == CommandAction.INSPECT
+    assert approach.action == CommandAction.FIND_VISUAL_TARGET
+
+
+def test_parse_release_object_opens_gripper_with_controlled_place_profile() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in ("suelta la botella verde", "deja la botella verde"):
+        command = parser.parse(phrase)
+
+        assert command.action == CommandAction.GRIPPER_OPEN, phrase
+        assert command.target == CommandTarget.ARM
+        assert command.parameters == {
+            "target_name": "bottle_green",
+            "object_class": "bottle",
+            "release_profile": "controlled_place",
+        }
+
+
+def test_parse_levanta_brazo_alias() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "levanta brazo",
+        "levanta el brazo",
+        "levantar brazo",
+        "levantar el brazo",
+    ):
+        command = parser.parse(phrase)
+
+        assert command.action == CommandAction.ARM_READY
+        assert command.target == CommandTarget.ARM
+
+
+def test_parse_ambiguous_targetless_forms_remain_unknown() -> None:
+    parser = RuleIntentParser()
+
+    for phrase in (
+        "ve a",
+        "vea",
+        "b a",
+        "v a",
+        "acercate",
+        "inspecciona",
+        "suelta",
+        "deja",
+    ):
+        assert parser.parse(phrase).action == CommandAction.UNKNOWN, phrase
+
+
 def test_arm_ready_is_not_misclassified_as_stop() -> None:
     parser = RuleIntentParser()
 
     command = parser.parse("prepara brazo")
 
     assert command.action == CommandAction.ARM_READY
+    assert command.target == CommandTarget.ARM
+
+
+def test_stow_arm_subject_takes_priority_over_pick_object() -> None:
+    parser = RuleIntentParser()
+
+    command = parser.parse("recoge el brazo")
+
+    assert command.action == CommandAction.ARM_STOW
     assert command.target == CommandTarget.ARM
 
 

@@ -17,7 +17,7 @@ if [[ ! "$compose_shutdown_timeout" =~ ^[1-9][0-9]*$ ]] ||
   exit 2
 fi
 
-echo "[TFG] Parando demo voz + TurtleBot/Nav2"
+echo "[TFG] Parando demo voz + Go2 visual/Nav2"
 
 declare -A protected_pids=()
 declare -A tracked_pids=()
@@ -55,6 +55,13 @@ process_cmdline() {
   cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' ' ' || true
 }
 
+process_has_repo_marker() {
+  local pid="$1"
+  [[ -r "/proc/$pid/environ" ]] || return 1
+  tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | \
+    grep -Fxq "TFG_REPO_ROOT=$repo_root"
+}
+
 is_safe_owned_pid() {
   local pid="$1"
   local expected_regex="$2"
@@ -70,12 +77,19 @@ is_safe_owned_pid() {
   [[ "$cmdline" != *"stop_voice_nav2_demo.sh"* ]] || return 1
 }
 
+is_safe_repo_runtime_pid() {
+  local pid="$1"
+  local expected_regex="$2"
+  is_safe_owned_pid "$pid" "$expected_regex" || return 1
+  process_has_repo_marker "$pid"
+}
+
 expected_regex_for_pid_name() {
   case "$1" in
     GAZEBO_SERVER_PID) printf '%s' '(^|[ /])gzserver([ ]|$).*tfg_semantic_lab' ;;
     GAZEBO_CLIENT_PID) printf '%s' '(^|[ /])gzclient([ ]|$)' ;;
     RVIZ_PID) printf '%s' '(^|[ /])rviz2([ ]|$).*voice_nav2_sim_demo' ;;
-    ROBOT_STATE_PUBLISHER_PID) printf '%s' 'robot_state_publisher|turtlebot3_state_publisher_plain' ;;
+    ROBOT_STATE_PUBLISHER_PID) printf '%s' 'robot_state_publisher|go2_visual_state_publisher|turtlebot3_state_publisher_plain' ;;
     NAV2_PID) printf '%s' 'ros2 launch nav2_bringup bringup_launch.py|nav2_bringup.*bringup_launch.py' ;;
     KEEPOUT_MASK_PID) printf '%s' 'nav2_map_server map_server.*keepout_mask_server' ;;
     FILTER_INFO_PID) printf '%s' 'nav2_map_server costmap_filter_info_server' ;;
@@ -143,16 +157,22 @@ fi
 
 demo_process_patterns=(
   "gzserver.*tfg_semantic_lab"
+  "(^|[ /])gzclient([ ]|$)"
   "rviz2.*voice_nav2_sim_demo"
   "ros2 launch nav2_bringup bringup_launch.py.*tfg_semantic_demo"
-  "turtlebot_hri_adapter.*lab_(basic|semantic|obstacles|interaction|discovery|stress)"
+  "go2_visual_state_publisher.launch.py|turtlebot3_state_publisher_plain.launch.py"
+  "(^|[ /])robot_state_publisher([ ]|$)"
+  "(^|[ /])(amcl|behavior_server|bt_navigator|collision_monitor|controller_server|lifecycle_manager|map_server|planner_server|velocity_smoother|waypoint_follower)([ ]|$)"
+  "costmap_filter_info_server|keepout_mask_server|lifecycle_manager_filters"
+  "turtlebot_hri_adapter.*lab_(basic|semantic|obstacles|interaction|discovery|office|stress)"
+  "(^|[ /])voice_orchestrator([ ]|$)"
   "voice_nav2_sim_demo.launch.py"
 )
 
 for pattern in "${demo_process_patterns[@]}"; do
   while read -r pid; do
     [[ -n "$pid" ]] || continue
-    if is_safe_owned_pid "$pid" "$pattern"; then
+    if is_safe_repo_runtime_pid "$pid" "$pattern"; then
       tracked_pids["$pid"]="$pattern"
       signal_owned_group "$pid" TERM
     fi
@@ -224,7 +244,7 @@ fi
 for pattern in "${demo_process_patterns[@]}"; do
   while read -r pid; do
     [[ -n "$pid" ]] || continue
-    if is_safe_owned_pid "$pid" "$pattern"; then
+    if is_safe_repo_runtime_pid "$pid" "$pattern"; then
       cleanup_failed="yes"
       echo "[FAIL] Queda runtime de simulacion gestionado: pid=$pid patron=$pattern." >&2
     fi

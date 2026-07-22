@@ -27,7 +27,7 @@ def test_readiness_reports_loaded_local_model_without_cloud_request(
     def fake_urlopen(request, timeout):
         requested.append(str(request))
         assert timeout <= 1.0
-        return _Response({"models": [{"name": "semantic-model:latest"}]})
+        return _Response({"models": [{"model": "semantic-model:latest"}]})
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     interpreter = SemanticInterpreter(
@@ -45,6 +45,57 @@ def test_readiness_reports_loaded_local_model_without_cloud_request(
     assert readiness["local_model"]["ready"] is True
     assert readiness["cloud"]["live_probe_performed"] is False
     assert requested == ["http://127.0.0.1:11434/api/ps"]
+
+
+def test_readiness_does_not_accept_an_unconfigured_local_model_tag(
+    monkeypatch,
+) -> None:
+    def fake_urlopen(*_args, **_kwargs):
+        return _Response({"models": [{"name": "semantic-model:experiment"}]})
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="configured-secret",
+        local_endpoint="http://127.0.0.1:11434/api/chat",
+        local_model="semantic-model",
+        local_format="ollama_chat",
+    )
+
+    readiness = interpreter.probe_readiness(cache_seconds=0)
+
+    assert readiness["local_model"]["loaded_models"] == ["semantic-model:experiment"]
+    assert readiness["local_model"]["ready"] is False
+    assert readiness["effective_optional_recovery"] == "cloud_gemini"
+
+
+def test_readiness_supports_preloaded_openai_compatible_local_model(
+    monkeypatch,
+) -> None:
+    requested: list[str] = []
+
+    def fake_urlopen(request, timeout):
+        requested.append(str(request))
+        assert timeout <= 1.0
+        return _Response({"object": "list", "data": [{"id": "semantic-model"}]})
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="configured-secret",
+        local_endpoint="http://127.0.0.1:8080/v1/chat/completions",
+        local_model="semantic-model",
+        local_format="openai_chat",
+    )
+
+    readiness = interpreter.probe_readiness(cache_seconds=0)
+
+    assert requested == ["http://127.0.0.1:8080/v1/models"]
+    assert readiness["local_model"]["readiness_endpoint"] == requested[0]
+    assert readiness["local_model"]["loaded_models"] == ["semantic-model"]
+    assert readiness["local_model"]["ready"] is True
+    assert readiness["effective_optional_recovery"] == "local_model"
+    assert readiness["cloud"]["live_probe_performed"] is False
 
 
 def test_readiness_falls_through_to_cloud_without_marking_offline_unusable(
@@ -68,3 +119,12 @@ def test_readiness_falls_through_to_cloud_without_marking_offline_unusable(
     assert readiness["offline_usable"] is True
     assert readiness["local_model"]["ready"] is False
     assert readiness["effective_optional_recovery"] == "cloud_gemini"
+
+
+def test_interpretation_provider_reports_measured_latency() -> None:
+    result = SemanticInterpreter(configured_backend="rules").interpret(
+        "inmortaliza el recipiente esmeralda"
+    )
+
+    assert isinstance(result.provider["latency_ms"], float)
+    assert result.provider["latency_ms"] >= 0.0

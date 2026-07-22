@@ -19,6 +19,13 @@ _OBJECT_LABELS = {
     "marker": "marcador",
     "person": "persona con ropa",
 }
+_LOCATION_LABELS = {
+    "charging_station": "la estacion de carga",
+    "inspection_station": "la zona de inspeccion",
+    "pickup_station": "el punto de recogida",
+    "safe_zone": "la zona segura",
+    "yellow_target": "el objetivo amarillo",
+}
 _COLOR_LABELS = {
     "blue": "azul",
     "gray": "gris",
@@ -46,23 +53,31 @@ class DialogueResponsePlanner:
     """
 
     def for_command(self, command: HighLevelCommand) -> str:
+        if command.action == CommandAction.UNKNOWN:
+            return self.for_unknown_intent()
         if command.action in {CommandAction.REPORT_STATUS, CommandAction.STATUS}:
             return self._intent_response(
                 command,
-                "revisar mi estado",
-                "Voy a comprobarlo y te cuento lo que encuentre.",
+                "conocer mi situacion actual",
+                "Voy a consultar los datos disponibles y te dire solo lo confirmado.",
             )
         if command.action == CommandAction.TAKE_SNAPSHOT:
+            object_phrase = self._object_phrase(command.parameters)
+            intent = (
+                f"hacer una foto de {object_phrase}"
+                if object_phrase
+                else "hacer una foto"
+            )
             return self._intent_response(
                 command,
-                "hacer una foto",
-                "Voy a prepararla y te avisare cuando el estado confirme el resultado.",
+                intent,
+                "Voy a hacerla y te avisare cuando la imagen este guardada.",
             )
         if command.action == CommandAction.STOP:
             return self._intent_response(
                 command,
                 "detenerme",
-                "Voy a solicitar la parada y te mantendre informado del estado.",
+                "Voy a solicitar la parada y te confirmare cuando sea efectiva.",
             )
         if command.action == CommandAction.GUIDED_DEMO_ROUTE:
             return self._intent_response(
@@ -76,6 +91,30 @@ class DialogueResponsePlanner:
                 "seguir con el recorrido guiado",
                 "Preparare el siguiente tramo y te avisare antes de continuar.",
             )
+        if command.action == CommandAction.EXPLORE_ENVIRONMENT:
+            return self._intent_response(
+                command,
+                "explorar el entorno",
+                "Recorrere las zonas disponibles y te contare solo lo que confirme.",
+            )
+        if command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
+            return self._intent_response(
+                command,
+                "detener la tarea y volver a la zona segura",
+                "Primero confirmare la parada y despues te avisare al llegar.",
+            )
+        if command.action == CommandAction.GRIPPER_OPEN:
+            return self._intent_response(
+                command,
+                "abrir la pinza",
+                "La abrire y te confirmare cuando quede liberada.",
+            )
+        if command.action == CommandAction.GRIPPER_CLOSE:
+            return self._intent_response(
+                command,
+                "cerrar la pinza",
+                "La cerrare y te confirmare cuando termine.",
+            )
         if command.action == CommandAction.PUSH_OBJECT:
             return self._action_with_object(
                 "dar un empujon suave", command, "sobre", "el empujon"
@@ -86,10 +125,15 @@ class DialogueResponsePlanner:
             )
         if command.action == CommandAction.PRESS_BUTTON:
             return self._action_with_object("pulsar", command, "", "la pulsacion")
+        if command.action == CommandAction.INSPECT:
+            return self._action_with_object(
+                "inspeccionar", command, "", "la inspeccion"
+            )
         if command.target.value == "base":
+            location = self._location_phrase(command.parameters)
             return self._intent_response(
                 command,
-                phrasebook.action_intent(command.action.value),
+                phrasebook.action_intent(command.action.value, target=location),
                 "Voy a preparar el movimiento y te avisare antes de continuar.",
             )
         if command.target.value == "arm":
@@ -117,9 +161,22 @@ class DialogueResponsePlanner:
             "inspect": f"inspeccionar {target}",
         }
         intent = intents.get(action, "realizar la accion indicada")
+        preparations = {
+            "go": "Preparare el desplazamiento y te avisare antes de moverme.",
+            "approach": (
+                "Preparare el acercamiento sin tocar el objetivo y te avisare "
+                "antes de moverme."
+            ),
+            "inspect": (
+                "Preparare una inspeccion sin contacto y te contare lo que observe."
+            ),
+        }
         return phrasebook.acknowledge_intent(
             intent,
-            "Voy a prepararla y te avisare antes de continuar.",
+            preparations.get(
+                action,
+                "Voy a preparar la accion y te avisare antes de continuar.",
+            ),
             key=f"confirmation:{action or 'unknown'}:{target}",
         )
 
@@ -135,12 +192,16 @@ class DialogueResponsePlanner:
     def for_action_state(self, action_state: dict[str, Any] | None) -> str:
         payload = action_state if isinstance(action_state, dict) else {}
         blocked_explanation = None
+        blocked_next_action = None
         if str(payload.get("phase") or "").strip().lower() == "blocked":
             raw_reason = payload.get("reason") or payload.get("message")
-            blocked_explanation, _ = self._public_block_context(raw_reason)
+            blocked_explanation, blocked_next_action = self._public_block_context(
+                raw_reason
+            )
         return phrasebook.action_state_response(
             payload,
             blocked_explanation=blocked_explanation,
+            blocked_next_action=blocked_next_action,
         )
 
     @staticmethod
@@ -189,6 +250,14 @@ class DialogueResponsePlanner:
         article = "el" if first_word in _MASCULINE_OBJECTS else "la"
         return f"{article} {descriptor}"
 
+    @classmethod
+    def _location_phrase(cls, parameters: dict[str, Any]) -> str | None:
+        location = cls._public_text(parameters.get("location_name"))
+        if not location:
+            return None
+        normalized = location.lower().replace("-", "_")
+        return _LOCATION_LABELS.get(normalized, location)
+
     @staticmethod
     def _object_label(value: str | None) -> str | None:
         if not value:
@@ -224,17 +293,31 @@ class DialogueResponsePlanner:
             (
                 ("runtime busy", "accion activa", "already active"),
                 "Estoy terminando la accion anterior.",
-                "Puedes esperar un momento o pedirme el estado.",
+                "Espera unos segundos o pideme que pare si necesitas interrumpirla.",
             ),
             (
                 ("scan", "inventory", "inventario", "perception"),
                 "Necesito mirar el entorno antes de acercarme a ese objeto.",
-                "Puedes pedirme una foto.",
+                "Pideme que mire alrededor y vuelve a indicarme el objeto.",
+            ),
+            (
+                (
+                    "destination not",
+                    "destination missing",
+                    "destination unavailable",
+                    "destino no",
+                    "destino ausente",
+                    "location not",
+                    "waypoint not",
+                    "goal not",
+                ),
+                "No tengo ese lugar disponible en este escenario.",
+                "Puedes indicarme otra zona o pedirme que vuelva a casa.",
             ),
             (
                 ("object not", "objeto no", "target not", "desconocido"),
                 "No localizo ese objeto ahora.",
-                "Puedes indicarme otro o pedirme que mire alrededor.",
+                "Describe su color o su tipo, o pideme que mire alrededor.",
             ),
             (
                 ("geofence", "fuera de la zona", "outside"),
@@ -244,7 +327,7 @@ class DialogueResponsePlanner:
             (
                 ("localization", "tf ", "transform", "nav2", "odometr"),
                 "No tengo una posicion suficientemente fiable para moverme.",
-                "Puedes pedirme el estado.",
+                "Pideme que compruebe mi posicion y vuelve a indicar el destino.",
             ),
             (
                 ("obstacle", "clearance", "lidar", "costmap"),
@@ -259,7 +342,7 @@ class DialogueResponsePlanner:
             (
                 ("mode", "hardware", "profile", "allowlist", "unavailable"),
                 "Esa accion no esta disponible ahora.",
-                "Puedes pedirme el estado o elegir otra tarea.",
+                "Pideme que enumere las tareas disponibles.",
             ),
         )
         for tokens, explanation, next_action in reason_groups:
@@ -267,7 +350,7 @@ class DialogueResponsePlanner:
                 return explanation, next_action
         return (
             "La accion no esta disponible ahora.",
-            "Puedes probar con otra tarea o pedirme el estado.",
+            "Prueba con una foto o pideme las tareas disponibles.",
         )
 
     @classmethod
@@ -277,7 +360,9 @@ class DialogueResponsePlanner:
 
     def for_unknown_intent(self) -> str:
         return (
-            "No he entendido del todo. Puedes pedirme una foto o que revise mi estado."
+            "No he entendido que accion quieres. Dimela con un objetivo concreto: "
+            "por ejemplo, 'haz una foto', 'inspecciona la botella' o "
+            "'acercate a la pelota'."
         )
 
     def for_replayed_command(self, command_text: str) -> str:

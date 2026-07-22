@@ -82,6 +82,13 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 0.0,
         "marker_id": "23",
         "color": (0.0, 0.78, 0.9),
+        "fixture": {
+            "offset_x_m": 0.0,
+            "offset_y_m": 0.58,
+            "sx": 0.48,
+            "sy": 0.10,
+            "height_m": 0.75,
+        },
     },
     "pickup_station": {
         "label": "Muestra A1 - Recogida mock",
@@ -94,6 +101,13 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 90.0,
         "marker_id": "1",
         "color": (0.96, 0.72, 0.1),
+        "fixture": {
+            "offset_x_m": 0.0,
+            "offset_y_m": 0.75,
+            "sx": 0.46,
+            "sy": 0.46,
+            "height_m": 0.40,
+        },
     },
     "charging_station": {
         "label": "Zona de Carga Bateria",
@@ -106,13 +120,20 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 180.0,
         "marker_id": "7",
         "color": (0.12, 0.8, 0.4),
+        "fixture": {
+            "offset_x_m": 0.0,
+            "offset_y_m": 0.80,
+            "sx": 0.18,
+            "sy": 0.36,
+            "height_m": 0.50,
+        },
     },
     "safe_zone": {
         "label": "Zona Segura / Inicio",
         "short_label": "SAFE\nBASE",
         "zone_type": "safe",
-        "x_m": -2.0,
-        "y_m": -0.5,
+        "x_m": 0.6,
+        "y_m": 0.6,
         "label_dx": -0.28,
         "label_dy": -0.35,
         "yaw_deg": 0.0,
@@ -129,6 +150,13 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 180.0,
         "marker_id": "5",
         "color": (0.92, 0.14, 0.12),
+        "fixture": {
+            "offset_x_m": 0.0,
+            "offset_y_m": 0.65,
+            "sx": 0.40,
+            "sy": 0.30,
+            "height_m": 0.40,
+        },
     },
     "obstacle_labyrinth": {
         "label": "Laberinto - Obstaculos estaticos",
@@ -141,6 +169,13 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 90.0,
         "marker_id": "31",
         "color": (0.62, 0.35, 0.95),
+        "fixture": {
+            "offset_x_m": 0.0,
+            "offset_y_m": -0.65,
+            "sx": 0.46,
+            "sy": 0.34,
+            "height_m": 0.32,
+        },
     },
     "checkpoint_32": {
         "label": "Punto 32 - Checkpoint conocido",
@@ -153,6 +188,13 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 45.0,
         "marker_id": "32",
         "color": (0.35, 0.55, 1.0),
+        "fixture": {
+            "offset_x_m": 0.75,
+            "offset_y_m": 0.0,
+            "sx": 0.28,
+            "sy": 0.08,
+            "height_m": 0.52,
+        },
     },
     "yellow_target": {
         "label": "Objetivo amarillo - busqueda visual mock",
@@ -165,6 +207,13 @@ STATIONS: dict[str, dict[str, Any]] = {
         "yaw_deg": 90.0,
         "marker_id": "40",
         "color": (1.0, 0.88, 0.02),
+        "fixture": {
+            "offset_x_m": 0.0,
+            "offset_y_m": -0.70,
+            "sx": 0.32,
+            "sy": 0.32,
+            "height_m": 0.46,
+        },
     },
 }
 
@@ -228,6 +277,8 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "color_name": "red",
         "x_m": 2.72,
         "y_m": -0.42,
+        # El pulsador sobresale por +Y local. Con 90 grados esa cara apunta al
+        # oeste, hacia el interior y hacia la meta de aproximacion.
         "yaw_deg": 90.0,
         "label_dx": -0.42,
         "label_dy": -0.32,
@@ -720,13 +771,13 @@ MARKER_GOALS: dict[str, dict[str, Any]] = {
 # Puntos de repliegue a "zona segura" para abort/return: si Nav2 no consigue llegar a
 # safe_zone (ruta bloqueada por obstaculos del mapa semantico), el runtime prueba el
 # siguiente punto abierto. Todos dentro del geofence y lejos (>0.5 m) de los
-# SEMANTIC_OBSTACLES, en la esquina suroeste despejada. GARANTIZA que el abort siempre
-# tenga una ruta viable; agotados, el robot para de forma segura (nunca queda colgado).
+# SEMANTIC_OBSTACLES y de la geometria propia de cada escenario. GARANTIZA que el
+# abort tenga alternativas viables; agotadas, el robot para de forma segura.
 SAFE_ZONE_FALLBACKS: list[dict[str, Any]] = [
-    {"x_m": -2.0, "y_m": -0.5, "yaw_deg": 0.0, "label": "Zona segura"},
-    {"x_m": -2.6, "y_m": -0.5, "yaw_deg": 0.0, "label": "Zona segura (oeste)"},
-    {"x_m": -2.0, "y_m": -1.8, "yaw_deg": 0.0, "label": "Zona segura (sur)"},
-    {"x_m": -2.8, "y_m": -2.2, "yaw_deg": 0.0, "label": "Esquina segura SO"},
+    {"x_m": 0.6, "y_m": 0.6, "yaw_deg": 0.0, "label": "Zona segura"},
+    {"x_m": -1.4, "y_m": -0.4, "yaw_deg": 0.0, "label": "Acceso oeste"},
+    {"x_m": 1.0, "y_m": 0.8, "yaw_deg": 180.0, "label": "Acceso este"},
+    {"x_m": 0.0, "y_m": 1.2, "yaw_deg": -90.0, "label": "Acceso norte"},
 ]
 
 
@@ -988,52 +1039,60 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
 
 SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
-        "label": "Columna estrecha A",
+        "label": "Laberinto - barrera norte de entrada",
         "short_label": "OBS-A",
-        "x_m": 0.35,
-        # Libera la huella inicial: el mapa suma 0.12 m alrededor de la columna
-        # y Nav2 necesita otros 0.22 m para el radio de la base.
-        "y_m": -0.55,
+        "x_m": -1.65,
+        "y_m": 0.75,
         "label_dx": -0.16,
         "label_dy": 0.24,
-        "sx": 0.18,
-        "sy": 0.18,
-        "color": (0.72, 0.76, 0.78),
+        "sx": 2.00,
+        "sy": 0.14,
+        "height_m": 0.95,
+        "kind": "maze_wall",
+        "maze_role": "entry_north_baffle",
+        "color": (0.24, 0.43, 0.50),
     },
     {
-        "label": "Columna estrecha B",
+        "label": "Laberinto - barrera sur central",
         "short_label": "OBS-B",
-        "x_m": 0.85,
-        "y_m": -0.55,
+        "x_m": 0.75,
+        "y_m": -0.65,
         "label_dx": 0.18,
         "label_dy": 0.24,
-        "sx": 0.18,
-        "sy": 0.18,
-        "color": (0.72, 0.76, 0.78),
+        "sx": 2.20,
+        "sy": 0.14,
+        "height_m": 0.95,
+        "kind": "maze_wall",
+        "maze_role": "central_south_baffle",
+        "color": (0.24, 0.43, 0.50),
     },
     {
-        "label": "Esquina ciega",
+        "label": "Laberinto - barrera norte de salida",
         "short_label": "CIEGA",
-        "x_m": 0.55,
-        "y_m": -1.02,
+        "x_m": 1.20,
+        "y_m": 1.90,
         "label_dx": 0.0,
         "label_dy": -0.23,
-        "sx": 0.88,
-        "sy": 0.12,
-        "color": (0.44, 0.47, 0.5),
+        "sx": 2.00,
+        "sy": 0.14,
+        "height_m": 0.95,
+        "kind": "maze_wall",
+        "maze_role": "exit_north_baffle",
+        "color": (0.24, 0.43, 0.50),
     },
     {
-        "label": "Pasillo estrecho",
+        "label": "Laberinto - puerta lateral oeste",
         "short_label": "PASILLO",
-        "x_m": -0.15,
-        # El pasillo queda al sur de la estacion/marker 31. Antes su borde
-        # inflado ocupaba el propio objetivo Nav2 del laberinto.
-        "y_m": -2.10,
+        "x_m": -2.55,
+        "y_m": -1.80,
         "label_dx": 0.0,
         "label_dy": -0.25,
-        "sx": 1.12,
-        "sy": 0.12,
-        "color": (0.44, 0.47, 0.5),
+        "sx": 0.14,
+        "sy": 1.30,
+        "height_m": 0.95,
+        "kind": "maze_wall",
+        "maze_role": "west_entry_gate",
+        "color": (0.24, 0.43, 0.50),
     },
     {
         "label": "Objetivo bloqueado para recovery",
@@ -1058,15 +1117,18 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
         "color": (0.5, 0.36, 0.22),
     },
     {
-        "label": "Paso en S",
+        "label": "Laberinto - puerta lateral este",
         "short_label": "PASO-S",
-        "x_m": 1.35,
-        "y_m": -0.55,
+        "x_m": 2.55,
+        "y_m": 0.65,
         "label_dx": 0.26,
         "label_dy": -0.22,
-        "sx": 0.18,
-        "sy": 0.92,
-        "color": (0.36, 0.4, 0.44),
+        "sx": 0.14,
+        "sy": 1.30,
+        "height_m": 0.95,
+        "kind": "maze_wall",
+        "maze_role": "east_exit_gate",
+        "color": (0.24, 0.43, 0.50),
     },
     {
         "label": "Mesa de trabajo central",
@@ -1171,7 +1233,10 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     },
     "lab_obstacles": {
         "label": "Laboratorio de obstaculos",
-        "description": "Pasillos, columnas y esquina ciega para tensionar costmaps.",
+        "description": (
+            "Laberinto navegable de corredores amplios con entrada, giros y salida "
+            "visibles para validar Nav2 sin encerrar los objetivos."
+        ),
         "station_keys": ["safe_zone", "obstacle_labyrinth", "checkpoint_32"],
         "interactable_keys": ["box_blue"],
         "obstacle_short_labels": ["OBS-A", "OBS-B", "CIEGA", "PASILLO", "PASO-S"],
@@ -1248,14 +1313,15 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     },
     "lab_stress": {
         "label": "Laboratorio stress",
-        "description": "Escenario completo con objetivo encerrado y recuperacion esperada.",
+        "description": (
+            "Escenario completo con objetivo de recovery bloqueado, destinos HRI "
+            "libres y recuperacion esperada."
+        ),
         "station_keys": list(STATIONS.keys()),
         "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
-        "obstacle_short_labels": [
-            str(item["short_label"])
-            for item in SEMANTIC_OBSTACLES
-            if not str(item["short_label"]).startswith("OF-")
-        ],
+        # El slalom completo pertenece a lab_obstacles. Reutilizarlo aqui
+        # taparia destinos que este escenario anuncia como disponibles.
+        "obstacle_short_labels": ["RECOVERY", "CAJA"],
         "recommended_use": "smokes severos, objetivo imposible y saturacion de ordenes",
     },
 }

@@ -1,6 +1,37 @@
 {
   "source": "tools/sim_world_generator.py",
   "scenario": "lab_semantic",
+  "scenario_manifest": {
+    "schema": "tfg.simulation.scenario-manifest.v1",
+    "destination_keys": [
+      "inspection_station",
+      "pickup_station",
+      "charging_station",
+      "safe_zone",
+      "hazard_dump",
+      "obstacle_labyrinth",
+      "checkpoint_32",
+      "yellow_target"
+    ],
+    "marker_ids": [
+      "23",
+      "1",
+      "7",
+      "5",
+      "31",
+      "32",
+      "40"
+    ],
+    "inventory_keys": [
+      "bottle_green",
+      "ball_orange",
+      "box_blue",
+      "button_red"
+    ],
+    "obstacle_keys": [
+      "RECOVERY"
+    ]
+  },
   "scenario_definition": {
     "label": "Laboratorio semantico completo",
     "description": "Escenario principal abierto con zonas, objetos y rutas HRI repetibles.",
@@ -47,7 +78,14 @@
         0.0,
         0.78,
         0.9
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.0,
+        "offset_y_m": 0.58,
+        "sx": 0.48,
+        "sy": 0.1,
+        "height_m": 0.75
+      }
     },
     "pickup_station": {
       "label": "Muestra A1 - Recogida mock",
@@ -63,7 +101,14 @@
         0.96,
         0.72,
         0.1
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.0,
+        "offset_y_m": 0.75,
+        "sx": 0.46,
+        "sy": 0.46,
+        "height_m": 0.4
+      }
     },
     "charging_station": {
       "label": "Zona de Carga Bateria",
@@ -79,7 +124,14 @@
         0.12,
         0.8,
         0.4
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.0,
+        "offset_y_m": 0.8,
+        "sx": 0.18,
+        "sy": 0.36,
+        "height_m": 0.5
+      }
     },
     "safe_zone": {
       "label": "Zona Segura / Inicio",
@@ -110,7 +162,14 @@
         0.92,
         0.14,
         0.12
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.0,
+        "offset_y_m": 0.65,
+        "sx": 0.4,
+        "sy": 0.3,
+        "height_m": 0.4
+      }
     },
     "obstacle_labyrinth": {
       "label": "Laberinto - Obstaculos estaticos",
@@ -126,7 +185,14 @@
         0.62,
         0.35,
         0.95
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.0,
+        "offset_y_m": -0.65,
+        "sx": 0.46,
+        "sy": 0.34,
+        "height_m": 0.32
+      }
     },
     "checkpoint_32": {
       "label": "Punto 32 - Checkpoint conocido",
@@ -142,7 +208,14 @@
         0.35,
         0.55,
         1.0
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.75,
+        "offset_y_m": 0.0,
+        "sx": 0.28,
+        "sy": 0.08,
+        "height_m": 0.52
+      }
     },
     "yellow_target": {
       "label": "Objetivo amarillo - busqueda visual mock",
@@ -158,7 +231,14 @@
         1.0,
         0.88,
         0.02
-      ]
+      ],
+      "fixture": {
+        "offset_x_m": 0.0,
+        "offset_y_m": -0.7,
+        "sx": 0.32,
+        "sy": 0.32,
+        "height_m": 0.46
+      }
     }
   },
   "interactable_objects": {
@@ -178,9 +258,9 @@
         0.31
       ],
       "approach_goal": {
-        "x_m": -3.05,
-        "y_m": 0.55,
-        "yaw_deg": 55.0
+        "x_m": -2.15,
+        "y_m": 0.35,
+        "yaw_deg": 77.0
       },
       "risk": "fragile_or_spillable",
       "color": [

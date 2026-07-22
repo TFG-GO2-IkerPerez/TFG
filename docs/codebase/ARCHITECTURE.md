@@ -43,7 +43,9 @@ or runtime path.
 `UnitreeRealRuntime` only for hardware profile modes. The action contract
 reports the current target mode, deployment profile and real-profile flags.
 
-- `SIMULATION` permits Gazebo/TurtleBot3 base motion and Nav2 on the demo map.
+- `SIMULATION` permits Gazebo/Go2 visual base motion and Nav2 on the demo map;
+  the Z1 arm is a simulation-only D1-T proxy. TurtleBot3 is an explicit
+  `turtlebot_legacy` fallback profile.
 - `HARDWARE_SAFE_LAB` is read-only by default: vision may be observed, while
   base motion, navigation and arm control are blocked until their independent
   conditions are met.

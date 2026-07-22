@@ -164,6 +164,8 @@ def test_simulation_clients_reuse_the_active_runtime_dds_contract() -> None:
     assert 'runtime_env="$log_dir/runtime.env"' in launcher
     assert "TFG_SIM_ROS_LOCALHOST_ONLY:-1" in launcher
     assert "TFG_SIM_CYCLONEDDS_URI=%q" in launcher
+    assert 'export ROS_LOCALHOST_ONLY="1"' in launcher
+    assert "La simulacion no acepta configuraciones DDS externas" in launcher
     assert "TFG_ACTIVE_SIMULATION_ENV" in helper
     assert "var/voice_nav2_demo/latest/runtime.env" in helper
     for script in (
@@ -176,6 +178,15 @@ def test_simulation_clients_reuse_the_active_runtime_dds_contract() -> None:
         "scripts/smoke_hri_guided_routes.sh",
     ):
         assert "source_active_simulation_env.sh" in _read(script), script
+
+
+def test_voice_nav2_contract_checks_public_destination_labels() -> None:
+    content = _read("scripts/smoke_voice_nav2_contract.sh")
+
+    assert '"Estacion 23 - Inspeccion critica"' in content
+    assert '"Zona Segura / Inicio"' in content
+    assert '"inspection_station"' not in content
+    assert '"safe_zone"' not in content
 
 
 def test_simulation_launcher_uses_a_writable_host_snapshot_directory() -> None:
@@ -214,6 +225,12 @@ def test_stop_script_bounds_ros2_daemon_cleanup() -> None:
     assert "tfg_stop_ros2_cli_daemon" in content
     assert "protect_ancestor_chain" in content
     assert "is_safe_owned_pid" in content
+    assert "process_has_repo_marker" in content
+    assert 'grep -Fxq "TFG_REPO_ROOT=$repo_root"' in content
+    assert "is_safe_repo_runtime_pid" in content
+    assert '"(^|[ /])gzclient([ ]|$)"' in content
+    assert '"(^|[ /])voice_orchestrator([ ]|$)"' in content
+    assert "controller_server|lifecycle_manager|map_server|planner_server" in content
     assert "stat -c '%u'" in content
     assert 'kill -"$signal_name" -- "-$pid"' in content
     assert "pkill -TERM -f" not in content
@@ -574,18 +591,35 @@ def test_action_catalog_uses_authoritative_orbital_inventory_for_object_action()
     assert '"ros2",\n        "topic",\n        "pub"' not in content
 
 
-def test_action_catalog_validates_orbital_refresh_without_base_rotation() -> None:
+def test_action_catalog_starts_exploration_from_orbital_inventory() -> None:
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
 
-    assert 'wait_status_contains \'"route_name": "orbital_refresh"\'' in content
-    assert "wait_status_contains '\"route_remaining\": 0'" in content
+    assert "wait_status_contains 'Punto 32 - Checkpoint conocido'" in content
+    assert 'wait_status_contains \'"location_name": "checkpoint_32"\'' not in content
+    assert 'wait_status_contains \'"route_name": "exploration"\'' in content
     assert 'wait_status_contains \'"scan_state": "orbital_live"\'' in content
     assert 'wait_status_contains \'"primary_camera": "external_orbital"\'' in content
     assert (
         "wait_status_contains '\"base_rotation_required_for_inventory\": false'"
         in content
     )
-    assert 'wait_status_contains \'"route_name": "exploration"\'' not in content
+    assert 'wait_status_contains \'"route_name": "orbital_refresh"\'' not in content
+
+
+def test_action_catalog_releases_payload_and_restores_safe_start() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+
+    pick = content.index(
+        'submit_expected "pick_marker_object" '
+        '"robot, recoge la muestra del marcador aruco 23"'
+    )
+    held = content.index('wait_status_contains \'"held_object": "sample_23"\' 90')
+    release = content.index('submit_expected "gripper_open" "robot, abre pinza"')
+    released = content.index("wait_status_contains '\"held_object\": null' 45")
+    home = content.index('submit_expected "return_home" "robot, vuelve a casa"')
+    safe = content.index("wait_odom_near 0.6 0.6 0.45 120")
+
+    assert pick < held < release < released < home < safe
 
 
 def test_stop_script_reads_proc_cmdline_without_redirection_race() -> None:
@@ -670,6 +704,16 @@ def test_compose_defaults_real_robot_capabilities_to_safe_values() -> None:
         assert assignment in content
 
 
+def test_compose_propagates_semantic_release_activation() -> None:
+    content = _read("compose/compose.yaml")
+
+    for assignment in (
+        "TFG_SEMANTIC_RELEASE_TIER: ${TFG_SEMANTIC_RELEASE_TIER:-unpromoted}",
+        "TFG_SEMANTIC_STRICT_PROMOTION: ${TFG_SEMANTIC_STRICT_PROMOTION:-0}",
+    ):
+        assert assignment in content
+
+
 def test_hw_compose_profile_is_fail_closed_and_d1_stays_disconnected() -> None:
     content = _read("compose/compose.yaml")
 
@@ -710,6 +754,31 @@ def test_go2_safe_voice_honors_no_browser_without_disabling_rviz() -> None:
     assert 'if [[ "$open_browser" == "yes" ]]; then' in content
     assert 'xdg-open "http://127.0.0.1:${port}/demo"' in content
     assert "cargando el modelo preparado; no se descarga en runtime" in content
+
+
+def test_simulation_runner_opens_only_the_canonical_control_center() -> None:
+    content = _read("scripts/run_voice_nav2_demo.sh")
+
+    assert (
+        'control_center_url="${TFG_CONTROL_CENTER_URL:-http://127.0.0.1:8010/control}"'
+        in content
+    )
+    assert 'curl -fsS --max-time 2 "$control_center_url"' in content
+    assert 'xdg-open "$control_center_url"' in content
+    assert 'xdg-open "http://127.0.0.1:${port}/demo"' not in content
+    assert "/demo no se abre automaticamente" in content
+
+
+def test_advanced_simulation_desktop_entry_routes_through_control_center() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+    start = content.find('write_script "00-lanzar-demo-voz-nav2.sh"')
+    end = content.find('write_script "01-abrir-panel-voz.sh"', start)
+    assert start != -1 and end != -1
+    launcher = content[start:end]
+
+    assert "./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010" in launcher
+    assert "--start-simulation --backend whisper" in launcher
+    assert "./scripts/run_voice_nav2_demo.sh" not in launcher
 
 
 def test_desktop_launchers_use_single_main_category() -> None:

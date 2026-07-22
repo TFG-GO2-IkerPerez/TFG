@@ -339,8 +339,8 @@ class DialogueManager:
                         previous_graph_node,
                         "robot, estado",
                         spoken_response=(
-                            "La parada de seguridad sigue activa. Informo estado, "
-                            "pero no reanudo ninguna accion fisica hasta reiniciar la tarea."
+                            "La parada de seguridad sigue activa. El robot no reanudara "
+                            "ninguna accion fisica hasta que reinicies la tarea."
                         ),
                         graph_node="emergency_stopped",
                     )
@@ -353,7 +353,7 @@ class DialogueManager:
                         "robot para",
                         spoken_response=(
                             "La parada sigue activa. No reanudo la tarea; puedes "
-                            "pedirme el estado o empezar de nuevo cuando quieras."
+                            "comprobar el entorno o empezar de nuevo cuando quieras."
                         ),
                         graph_node="emergency_stopped",
                     )
@@ -435,6 +435,15 @@ class DialogueManager:
                 self._build_inventory_summary_turn(session, previous_graph_node)
             )
 
+        preparsed = self.parser.parse(clean_text, source="dialogue_route_precheck")
+        if preparsed.action in {
+            CommandAction.GUIDED_DEMO_ROUTE,
+            CommandAction.CONTINUE_GUIDED_ROUTE,
+        }:
+            return finish(
+                self._build_general_turn(session, previous_graph_node, clean_text)
+            )
+
         if self._is_demo_start_request(normalized):
             return finish(self._build_demo_start_turn(session, previous_graph_node))
 
@@ -462,8 +471,10 @@ class DialogueManager:
                     session,
                     previous_graph_node,
                     clean_text,
-                    spoken_response="Me detengo y dejo la tarea actual en estado seguro.",
-                    graph_node="task_complete",
+                    spoken_response=(
+                        "He pedido la parada. Te confirmare cuando el robot quede detenido."
+                    ),
+                    graph_node="navigating",
                 )
             )
 
@@ -489,15 +500,6 @@ class DialogueManager:
             action_intent = None
             return finish(
                 self._build_contextless_continue_turn(session, previous_graph_node)
-            )
-
-        preparsed = self.parser.parse(clean_text, source="dialogue_route_precheck")
-        if preparsed.action in {
-            CommandAction.GUIDED_DEMO_ROUTE,
-            CommandAction.CONTINUE_GUIDED_ROUTE,
-        }:
-            return finish(
-                self._build_general_turn(session, previous_graph_node, clean_text)
             )
 
         if self._is_greeting_request(normalized):
@@ -843,6 +845,10 @@ class DialogueManager:
         session.pending_ambiguity_object_ids = []
         session.last_outcome = "preempting" if dispatched else "cancel_failed"
         session.last_reason = reason
+        if dispatched:
+            # The stop command itself is complete. The interrupted task remains
+            # marked as preempting until action_state confirms its terminal phase.
+            session.graph_node = "task_complete"
 
         if session.active_task:
             active_task = dict(session.active_task)
@@ -1688,7 +1694,7 @@ class DialogueManager:
         session.last_outcome = "needs_clarification"
         session.last_reason = resolution_status
         session.turns += 1
-        suggestions = ["mira alrededor", "robot, saca una foto", "robot, estado"]
+        suggestions = ["mira alrededor", "robot, saca una foto"]
         opening = (
             f"Ahora no puedo ver {public_name} con claridad."
             if resolution_status == "unavailable"
@@ -1917,7 +1923,7 @@ class DialogueManager:
                 self._contextual_inventory_help()
             )
             response = (
-                "Ahora puedo informarte del estado, hacer una foto o revisar la zona. "
+                "Puedo decirte si hay una tarea en marcha, hacer una foto o revisar la zona. "
                 "El movimiento solo se ofrece cuando las condiciones son adecuadas; "
                 "puedes decir 'para' en cualquier momento."
             )
@@ -2428,14 +2434,14 @@ class DialogueManager:
                 "Podemos hacer una foto, elegir uno de ellos o acercarnos cuando sea seguro."
             )
             suggestions = self._inventory_object_suggestions(validated) + [
-                "robot, estado"
+                "mira alrededor"
             ]
         else:
             response = (
-                "Ahora mismo no distingo objetos con suficiente claridad. "
-                "Podemos hacer una foto, mirar alrededor o consultar el estado."
+                "No distingo objetos con suficiente claridad. "
+                "Pideme que mire alrededor o que haga una foto."
             )
-            suggestions = ["explore_environment", "take_snapshot", "report_status"]
+            suggestions = ["explore_environment", "take_snapshot"]
 
         session.graph_node = "goal_selection"
         session.last_candidate_action = "perception_inventory_report"

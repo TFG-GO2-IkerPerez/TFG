@@ -254,6 +254,8 @@ def _interaction_subject(action: str, *, start_z_m: float = 0.0) -> SimpleNamesp
     synced: list[str] = []
     plunger_synced: list[str] = []
     published: list[str] = []
+    action_states: list[str] = []
+    zero_twists: list[str] = []
     animation: dict[str, object] = {
         "action": action,
         "object_key": "ball_orange",
@@ -266,7 +268,7 @@ def _interaction_subject(action: str, *, start_z_m: float = 0.0) -> SimpleNamesp
     }
     if action == "release_object":
         animation.update({"start_z_m": start_z_m, "completion_action": "gripper_open"})
-    return SimpleNamespace(
+    subject = SimpleNamespace(
         interaction_animation=animation,
         object_runtime={"ball_orange": runtime},
         arm_state={
@@ -278,17 +280,41 @@ def _interaction_subject(action: str, *, start_z_m: float = 0.0) -> SimpleNamesp
         status={"mode": "simulated_interaction"},
         gazebo_entity_updates={"available": True},
         button_depression_m=0.0,
+        current_pose=None,
+        current_yaw=None,
+        interaction_approach=None,
+        pending_task=None,
+        interaction_generation=0,
         _held_world_pose=lambda: (1.15, 0.5, 0.48),
         _sync_gazebo_object=synced.append,
         _sync_gazebo_button_plunger=plunger_synced.append,
+        _publish_zero_twist=lambda: zero_twists.append("zero"),
+        _set_action_state=lambda phase, *_args, **_kwargs: action_states.append(phase),
         _publish_discovery_inventory=lambda **_kwargs: published.append("inventory"),
+        _publish_orbital_perception=lambda: published.append("inventory"),
         _complete_action=completed.append,
         _publish_dynamic_outputs=lambda: published.append("dynamic"),
         _publish_status=lambda: published.append("status"),
         _test_completed=completed,
         _test_synced=synced,
         _test_published=published,
+        _test_action_states=action_states,
+        _test_zero_twists=zero_twists,
     )
+    subject._interaction_body_contact_verified = lambda animation: (
+        sim_adapter.TurtleBotHriAdapter._interaction_body_contact_verified(
+            subject, animation
+        )
+    )
+    subject._cancel_interaction_animation = lambda: (
+        sim_adapter.TurtleBotHriAdapter._cancel_interaction_animation(subject)
+    )
+    subject._fail_interaction_animation = lambda message, reason: (
+        sim_adapter.TurtleBotHriAdapter._fail_interaction_animation(
+            subject, message, reason
+        )
+    )
+    return subject
 
 
 def test_adapter_pushes_object_before_releasing_runtime_for_next_command(
@@ -314,6 +340,130 @@ def test_adapter_pushes_object_before_releasing_runtime_for_next_command(
     assert subject.status["mode"] == "ready"
     assert subject._test_completed == ["push_object"]
     assert subject._test_published[-3:] == ["inventory", "dynamic", "status"]
+
+
+def test_push_keeps_verified_body_contact_after_minimal_odometry_drift(
+    monkeypatch,
+) -> None:
+    subject = _interaction_subject("push_object")
+    subject.current_pose = (0.56, 0.5)
+    subject.current_yaw = 0.0
+    subject.interaction_animation.update(
+        {
+            "contact_distance_m": 0.44,
+            "contact_reach_m": 0.42,
+            "requires_verified_contact": True,
+        }
+    )
+    duration = interaction_duration_s("push_object")
+
+    monkeypatch.setattr(sim_adapter.time, "monotonic", lambda: 100.0 + duration * 0.5)
+    sim_adapter.TurtleBotHriAdapter._tick_interaction_animation(subject)
+
+    assert subject.status["interaction_proximity"]["verified"] is True
+    assert subject.status["interaction_proximity"]["distance_m"] == pytest.approx(0.44)
+    assert subject.interaction_animation is not None
+
+    # A post-stop odometry sample can drift a few centimetres without meaning
+    # that the base has materially separated from the contact target.
+    subject._publish_zero_twist()
+    subject.current_pose = (0.54, 0.5)
+    sim_adapter.TurtleBotHriAdapter._tick_interaction_animation(subject)
+
+    assert subject._test_zero_twists == ["zero"]
+    assert subject.status["interaction_proximity"]["verified"] is True
+    assert subject.interaction_animation is not None
+    assert subject.status["mode"] == "simulated_interaction"
+
+
+def test_push_fails_when_odometry_shows_material_body_target_separation(
+    monkeypatch,
+) -> None:
+    subject = _interaction_subject("push_object")
+    subject.current_pose = (0.56, 0.5)
+    subject.current_yaw = 0.0
+    subject.interaction_animation.update(
+        {
+            "contact_distance_m": 0.44,
+            "contact_reach_m": 0.42,
+            "requires_verified_contact": True,
+        }
+    )
+    duration = interaction_duration_s("push_object")
+
+    subject.current_pose = (0.10, 0.5)
+    monkeypatch.setattr(sim_adapter.time, "monotonic", lambda: 100.0 + duration * 0.5)
+    sim_adapter.TurtleBotHriAdapter._tick_interaction_animation(subject)
+
+    assert subject.interaction_animation is None
+    assert subject.status["mode"] == "interaction_failed"
+    assert (
+        subject.status["interaction_evidence"]["failure_reason"] == "body_contact_lost"
+    )
+    assert subject.status["interaction_proximity"]["verified"] is False
+    assert subject._test_action_states[-1] == "failed"
+
+
+def test_snapshot_camera_selector_is_not_treated_as_an_object_target() -> None:
+    assert (
+        sim_adapter._snapshot_requests_object(
+            {"camera": "external", "target_name": "camara externa"}
+        )
+        is False
+    )
+    assert (
+        sim_adapter._snapshot_requests_object(
+            {
+                "camera": "front",
+                "target_name": "botella verde",
+                "object_class": "bottle",
+            }
+        )
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    ("target", "expected", "suggestion"),
+    (
+        ("ball_orange", "la pelota naranja", "empuje suave"),
+        ("green_bottle", "la botella verde", "cogerla"),
+        ("blue_box", "la caja azul", "inspeccionarla"),
+        ("button_red", "el boton rojo", "pulsarlo"),
+    ),
+)
+def test_visual_target_completion_is_natural_and_actionable(
+    target: str,
+    expected: str,
+    suggestion: str,
+) -> None:
+    message = sim_adapter._visual_target_completion_message(target)
+    lowered = message.lower()
+
+    assert expected in lowered
+    assert suggestion in lowered
+    assert "he encontrado" in lowered
+    assert not any(
+        token in lowered
+        for token in (
+            "mock",
+            "simulacion",
+            "nav2",
+            "percepcion real pendiente",
+            "360",
+            "backend",
+        )
+    )
+
+
+def test_exploration_acknowledgement_is_short_and_non_technical() -> None:
+    message = sim_adapter.action_acceptance_message("explore_environment", {})
+
+    assert message == "Exploracion real iniciada con inventario orbital."
+    assert not any(
+        token in message.lower()
+        for token in ("360", "giro", "nav2", "mock", "backend", "sin mover")
+    )
 
 
 def test_adapter_release_lowers_held_object_then_completes_gripper_command(

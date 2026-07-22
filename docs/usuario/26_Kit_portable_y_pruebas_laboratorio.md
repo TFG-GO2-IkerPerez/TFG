@@ -172,7 +172,8 @@ Para defender el avance:
 
 Simulacion:
 
-- puede mover TurtleBot3 por Gazebo/Nav2;
+- puede mover el perfil Go2 visual por Gazebo/Nav2; Z1 se mantiene como proxy D1-T exclusivamente simulado;
+- puede usar TurtleBot3 solo mediante el fallback explicito `turtlebot_legacy`;
 - puede hacer rutas amplias;
 - usa vision y D1 como mocks sustituibles.
 

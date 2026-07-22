@@ -45,7 +45,7 @@ write_wrapper tfg-gazebo '#!/usr/bin/env bash
 cd "$HOME/TFG/TFG"
 source ./scripts/source_ros_env.sh
 export GAZEBO_MODEL_DATABASE_URI="${GAZEBO_MODEL_DATABASE_URI:-}"
-export GAZEBO_MODEL_PATH="/usr/share/gazebo-11/models:/opt/ros/humble/share/turtlebot3_gazebo/models:${GAZEBO_MODEL_PATH:-}"
+export GAZEBO_MODEL_PATH="$HOME/TFG/TFG/ros2_ws/src/bringup/robot_bringup/models/tfg_go2:$HOME/TFG/TFG/ros2_ws/src/bringup/robot_bringup/models:/usr/share/gazebo-11/models:${GAZEBO_MODEL_PATH:-}"
 exec gazebo --verbose'
 
 write_wrapper tfg-nav2-gui '#!/usr/bin/env bash
@@ -175,9 +175,9 @@ make_desktop tfg-ros-shell.desktop "TFG ROS Shell" "Terminal ROS2 preparada" "$b
 make_desktop tfg-doctor.desktop "TFG Doctor" "Valida el host y la pila ROS" "$bin_dir/tfg-doctor" emblem-system
 make_desktop tfg-rviz.desktop "TFG RViz2" "Visualizador RViz2" "$bin_dir/tfg-rviz" applications-graphics
 make_desktop tfg-gazebo.desktop "TFG Gazebo" "Gazebo clasico con modelos locales" "$bin_dir/tfg-gazebo" applications-games
-make_desktop tfg-nav2-gui.desktop "TFG Nav2 GUI" "Simulacion TurtleBot3 con Nav2" "$bin_dir/tfg-nav2-gui" applications-engineering
-make_desktop tfg-nav2-slam-gui.desktop "TFG Nav2 SLAM" "Simulacion TurtleBot3 con SLAM" "$bin_dir/tfg-nav2-slam-gui" applications-science
-make_desktop tfg-voice-nav2-demo.desktop "TFG Voz + Nav2 Demo" "Panel de voz conectado a TurtleBot3, RViz y Gazebo" "$bin_dir/tfg-voice-nav2-demo" audio-input-microphone
+make_desktop tfg-nav2-gui.desktop "TFG Go2 Nav2" "Simulacion Go2 visual con Nav2" "$bin_dir/tfg-nav2-gui" applications-engineering
+make_desktop tfg-nav2-slam-gui.desktop "TFG Go2 SLAM" "Simulacion Go2 visual con SLAM" "$bin_dir/tfg-nav2-slam-gui" applications-science
+make_desktop tfg-voice-nav2-demo.desktop "TFG Go2 Voz + Nav2" "Centro de Control conectado al Go2 visual, RViz y Gazebo" "$bin_dir/tfg-voice-nav2-demo" audio-input-microphone
 make_desktop tfg-stop-voice-nav2-demo.desktop "TFG Stop Voz + Nav2" "Para la demo de voz y simulacion" "$bin_dir/tfg-stop-voice-nav2-demo" process-stop
 make_desktop tfg-moveit.desktop "TFG MoveIt Setup" "Asistente MoveIt" "$bin_dir/tfg-moveit" applications-engineering
 make_desktop tfg-moveit-panda.desktop "TFG MoveIt Panda" "Demo MoveIt Panda" "$bin_dir/tfg-moveit-panda" applications-engineering

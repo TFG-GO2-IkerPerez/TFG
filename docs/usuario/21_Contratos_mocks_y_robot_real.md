@@ -9,6 +9,10 @@ Estado: contratos vigentes revisados el **2026-06-14**.
 > cuando existe; la camara Go2 es auxiliar de diagnostico. Un 360 solo es
 > fallback acotado y justificado por cobertura LiDAR o percepcion.
 > `SafetySupervisor` y `action_state` son la verdad de ejecucion y resultado.
+>
+> **Migracion visual (2026-07-21).** `go2_visual` es la apariencia por defecto
+> en simulacion. Nav2, colisiones, odometria y laser siguen sobre una base
+> diferencial oculta y validada. Esta migracion no habilita movimiento real.
 
 ## Objetivo
 
@@ -21,7 +25,7 @@ Voz / texto
   -> SafetySupervisor
   -> TaskManager
   -> Runtime seleccionado por TFG_TARGET_MODE
-       SIMULATION: Gazebo + TurtleBot3 + Nav2 + mocks ROS
+       SIMULATION: Gazebo + Go2 visual + base diferencial oculta + Nav2 + mocks ROS
        HARDWARE_SAFE_LAB: UnitreeRealRuntime en lectura/auditoria
        HARDWARE_MICRO_LAB: micro-movimientos con flag explicito
        HARDWARE_MAPPED_LAB: navegacion real con mapa y flag explicito
@@ -31,14 +35,43 @@ Voz / texto
 
 La regla actual es simple: **el perfil por defecto no envia movimiento al robot real**. El adaptador real ya existe, pero solo se arma con variables de entorno explicitas, confirmacion del usuario y transporte auditado. El transporte `ros2_topic` exige ademas autorizacion supervisada, informe presencial completo y el topic puente fijo `/tfg/go2/high_level_command`; no acepta topics vendor directos. La primera sesion con robot debe empezar por observabilidad, camara, rosbag y contrato de voz; los micro-movimientos se prueban solo si se decide activarlos presencialmente.
 
+## Contrato Del Perfil Visual De Simulacion
+
+`go2_visual` usa mallas oficiales Unitree Go2 vendorizadas para cubrir la planta
+diferencial existente. Las ruedas, colisiones, laser, odometria, plugin
+`diff_drive`, frames base y Nav2 se conservan aunque las ruedas no sean
+visibles. Las patas Go2 son enlaces dinamicos ligeros, sin colision ni gravedad,
+fijados a esa base; no impulsan el robot. La escena no valida dinamica
+cuadrupeda, marcha, estabilidad ni contacto de patas.
+
+El brazo visible usa mallas oficiales Unitree Z1 como aproximacion visual de
+D1-T solo en simulacion. No se ha confirmado un CAD o URDF publico D1-T; por
+ello no se afirma equivalencia geometrica y no se valida cinematica, dinamica,
+cargas, fuerza, contacto ni hardware D1-T.
+
+Los perfiles se seleccionan de forma explicita asi:
+
+```bash
+# Perfil visual por defecto.
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic
+
+# Fallback visual anterior.
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile turtlebot_legacy --scenario lab_semantic
+```
+
+El launcher es exclusivamente de simulacion: fuerza `SIMULATION`, vacia la IP
+del robot y mantiene en `0` los flags de movimiento, navegacion, brazo y
+publicacion supervisada reales. Ninguno de estos comandos puede validar o
+habilitar hardware.
+
 ## Modos de despliegue
 
 | Perfil | Donde se usa | Movimiento | Vision | Brazo | Estado |
 |---|---|---|---|---|---|
-| `SIMULATION` | Ubuntu, Gazebo, RViz, Nav2 | real en simulacion | mock ROS | mock ROS | operativo |
+| `SIMULATION` | Ubuntu, Gazebo, RViz, Nav2 | base diferencial oculta en simulacion | mock ROS | aproximacion visual Z1/D1-T | operativo |
 | `HARDWARE_SAFE_LAB` | Go2 real sin mapa | bloqueado | lectura real si hay topicos | bloqueado | operativo por defecto |
-| `HARDWARE_MICRO_LAB` | Go2 real en zona marcada de unos 3 x 3 m, con primera subzona central | habilitable con `TFG_TARGET_MODE=HARDWARE_MICRO_LAB` o `TFG_GO2_REAL_MOTION_ENABLE=1` | lectura + ArUco primero | bloqueado salvo perfil de brazo | implementado y auditado |
-| `HARDWARE_MAPPED_LAB` | Go2 real con mapa | habilitable con `TFG_TARGET_MODE=HARDWARE_MAPPED_LAB` o `TFG_GO2_REAL_NAV_ENABLE=1` | ArUco/camara real | bloqueado salvo perfil de brazo | implementado como contrato |
+| `HARDWARE_MICRO_LAB` | Go2 real en zona marcada de unos 3 x 3 m, con primera subzona central | fuera de esta migracion; bloqueado por defecto | lectura + ArUco primero | D1-T bloqueado | contrato gated separado |
+| `HARDWARE_MAPPED_LAB` | Go2 real con mapa | fuera de esta migracion; bloqueado por defecto | ArUco/camara real | D1-T bloqueado | contrato gated separado |
 | `HARDWARE_ARM_LAB` | entrada historica D1 | no habilita D1 | camara orbital primaria si existe | D1 bloqueado | superado; D1 solo Gazebo |
 | `HARDWARE_FULL_LAB` | sesion final supervisada | habilitable segun gates | camara orbital primaria si existe | D1 bloqueado | no habilita D1 |
 
@@ -122,7 +155,10 @@ En simulacion el movimiento base es real dentro de Gazebo:
 | `patrol_route`, `patrol_hazardous_zones` | secuencia Nav2 | waypoints con cancelacion/preempcion |
 | `stop` | `/cmd_vel` cero | parada directa de simulacion |
 
-Estos contratos viven en Gazebo/Nav2 y no se deben trasladar automaticamente al Go2 real. Sirven para probar parser, TaskManager, seguridad, RViz, rosbag y flujo HRI.
+Estos contratos viven en Gazebo/Nav2 y no se deben trasladar automaticamente al
+Go2 real. La apariencia Go2 no altera el hecho de que la planta es diferencial.
+Sirven para probar parser, TaskManager, seguridad, RViz, rosbag y flujo HRI, no
+dinamica cuadrupeda ni hardware.
 
 ### Go2 real
 
@@ -193,11 +229,13 @@ Los marcadores fisicos preparados son:
 | 32 | `TFG-32 CHECKPOINT` | referencia manual | destino con mapa real |
 | 40 | `TFG-40 RIESGO` | etiqueta de riesgo | inspeccion de zona peligrosa |
 
-## Contratos de brazo D1
+## Contratos de brazo D1-T
 
 ### Simulacion
 
-El brazo D1 se representa como mock visible en RViz:
+El brazo D1-T se representa mediante un mock visible en Gazebo/RViz construido
+con mallas oficiales Z1. Es una aproximacion de presentacion porque no se ha
+confirmado un CAD o URDF publico D1-T:
 
 | Accion | Topic/tipo mock | Uso |
 |---|---|---|
@@ -205,7 +243,10 @@ El brazo D1 se representa como mock visible en RViz:
 | `gripper_open`, `gripper_close` | estado mock | contrato de pinza |
 | `pick_marker_object` | Nav2 + estado mock de agarre | flujo compuesto de navegacion/manipulacion |
 
-### Robot real (historial superado para D1)
+Esta capa solo valida estados y secuencias HRI. No valida la cinematica,
+dinamica, envolvente de colision, fuerza, carga o precision de D1-T.
+
+### Robot real
 
 El Go2 expuso canales relacionados con brazo:
 
@@ -217,16 +258,10 @@ El Go2 expuso canales relacionados con brazo:
 ```
 
 Estos canales son candidatos observados, no una ruta de integracion. La
-decision vigente sustituye la via anterior: D1 no se conecta ni publica hacia
-Go2 y se demuestra solo en Gazebo. Los pasos siguientes se conservan como
-historial superado:
-
-1. recibir del otro TFG el contrato real del brazo;
-2. validar si se usa MoveIt, ROS2 Control, `/arm_Command` o API propia;
-3. probar primero sin carga y sin movimiento base;
-4. mapear `arm_ready`, `arm_stow`, `gripper_open`, `gripper_close` a acciones reales;
-5. activar `TFG_GO2_REAL_ARM_ENABLE=1` solo tras validar los pasos anteriores;
-6. mantener `pick_marker_object` bloqueada hasta que locomocion + brazo + vision compartan geofence y parada.
+decision vigente es inequivoca: D1-T no se conecta ni publica hacia Go2 y se
+representa solo en Gazebo. `TFG_GO2_REAL_ARM_ENABLE` permanece a `0`; no existe
+un procedimiento documentado para activarlo. `pick_marker_object` y todas las
+acciones de brazo permanecen bloqueadas en `HARDWARE_*`.
 
 ## Operacion manual y grafica
 
@@ -345,7 +380,8 @@ Puntos tecnicos:
 - La logica HRI es la misma, cambia el runtime por `TFG_TARGET_MODE`.
 - Los mocks usan mensajes ROS estandar para sustitucion gradual.
 - El Go2 tiene APIs de alto nivel observables, pero publicar en ellas requiere contrato validado.
-- El brazo D1 no se mueve en Go2; su mock se demuestra solo en Gazebo.
+- El brazo D1-T no se mueve en Go2; su aproximacion visual Z1 se demuestra solo
+  en Gazebo.
 - Vision avanzada queda fuera hasta disponer de detector; por ahora se usa camara, snapshot, lidar, rosbag y ArUco simple.
 - Los micro-movimientos estan implementados como contrato auditado y se activan solo con flag presencial.
 
@@ -362,6 +398,19 @@ forma realista en la primera fase es:
 - movimiento real bloqueado por defecto;
 - micro-movimiento listo para activarse con flag y transporte auditado cuando el supervisor lo autorice;
 - migracion sim-to-real estructurada, no improvisada.
+
+Para comprobar que la presentacion no ha modificado la frontera:
+
+```bash
+./.venv/bin/python -m pytest -q \
+  tests/test_go2_visual_simulation_profile.py \
+  tests/test_gazebo_d1_visual_arm_contract.py
+./scripts/smoke_tfg_control_center_graphical.sh
+```
+
+La segunda orden es una prueba visual en Ubuntu con `DISPLAY`; no es una prueba
+de hardware. Debe mostrar Go2/Z1-D1-T mientras ROS conserva la base diferencial
+y el movimiento fisico sigue bloqueado.
 ## Manifiesto de activacion Go2 real
 
 El runtime fisico no se completa inventando topicos. El contrato estatico:

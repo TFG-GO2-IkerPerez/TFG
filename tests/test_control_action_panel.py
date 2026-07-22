@@ -1,7 +1,7 @@
 """El panel de acciones de la UI es un GRAFO guiado contextual (Brujula de Mision),
 no una botonera estatica: el contenedor existe, el frontend lo pinta desde
 /api/control/action-context (fuente de verdad) y NO duplica el catalogo estatico.
-Tambien se preserva el invariante de voz: la previsualizacion no habla.
+Tambien se verifica que la previsualizacion usa Piper sin duplicar locuciones.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 STATIC = REPO / "ros2_ws/src/apps/control_center/control_center/static"
 CONTROL_HTML = STATIC / "control.html"
 CONTROL_JS = STATIC / "control.js"
+DEMO_JS = REPO / "ros2_ws/src/apps/voice_gateway/voice_gateway/static/demo.js"
 
 
 def test_action_graph_panel_has_dynamic_containers() -> None:
@@ -246,12 +247,75 @@ def test_action_graph_is_a_controller_not_only_preview() -> None:
     assert "previewTextCommand(option.command)" in js
 
 
-def test_dialogue_preview_does_not_auto_speak() -> None:
+def test_dialogue_preview_uses_piper_once_per_response() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    demo_js = DEMO_JS.read_text(encoding="utf-8")
+
+    assert "setRobotResponse(dialogue.spoken_response, { speak: true });" in control_js
+    assert "if (!force && clean === lastPiperSpeechText)" in control_js
+    assert "await speakAssistantResponse(payload.spoken_response);" in demo_js
+    assert "if (!force && clean === lastPiperSpeechText)" in demo_js
+
+
+def test_piper_deduplication_resets_after_end_error_or_cancel() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+    demo_js = DEMO_JS.read_text(encoding="utf-8")
+
+    control_stop = control_js[
+        control_js.index("function stopRobotSpeech()") : control_js.index(
+            "function voicePlaybackAllowed()"
+        )
+    ]
+    control_speech = control_js[
+        control_js.index("async function speakRobotResponse") : control_js.index(
+            "async function previewDialogue"
+        )
+    ]
+    demo_stop = demo_js[
+        demo_js.index("function stopCurrentAudio()") : demo_js.index(
+            "function microphoneIsRecording()"
+        )
+    ]
+    demo_speech = demo_js[
+        demo_js.index("async function speakAssistantResponse") : demo_js.index(
+            "function initializeSpeechControls()"
+        )
+    ]
+
+    assert 'lastPiperSpeechText = "";' in control_stop
+    assert 'lastPiperSpeechText = "";' in demo_stop
+    assert control_speech.count('lastPiperSpeechText = "";') >= 3
+    assert demo_speech.count('lastPiperSpeechText = "";') >= 4
+    assert 'audio.addEventListener("ended"' in control_speech
+    assert "audio.onended = () =>" in demo_speech
+    # Automatic browser speech remains deliberately absent; only explicit cancel is allowed.
+    assert ".speechSynthesis.speak(" not in control_js
+    assert ".speechSynthesis.speak(" not in demo_js
+
+
+def test_control_panel_speaks_blocks_and_immediate_command_outcomes() -> None:
     control_js = CONTROL_JS.read_text(encoding="utf-8")
 
-    assert "setRobotResponse(dialogue.spoken_response, { speak: false });" in control_js
+    assert "speak: false" not in control_js
     assert (
-        "setRobotResponse(dialogue.spoken_response, { speak: true });" not in control_js
+        "const immediateResponse = payload.dialogue_state?.spoken_response"
+        in control_js
+    )
+    assert "|| payload.outcome?.message" in control_js
+    assert "setRobotResponse(immediateResponse);" in control_js
+    assert (
+        'setRobotResponse("No he podido completar esa orden. El robot permanece '
+        'detenido y puedes volver a intentarlo.");'
+    ) in control_js
+
+
+def test_control_panel_narrates_exploration_waypoint_arrivals() -> None:
+    control_js = CONTROL_JS.read_text(encoding="utf-8")
+
+    assert 'phase === "dwell"' in control_js
+    assert 'String(normalized.action || "") === "explore_environment"' in control_js
+    assert (
+        "terminalRuntimePhases.has(phase) || narratesExplorationArrival" in control_js
     )
 
 

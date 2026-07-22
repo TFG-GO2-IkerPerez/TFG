@@ -41,6 +41,13 @@ def test_live_visible_interactions_smoke_uses_authoritative_api_and_ros_evidence
     assert "/tfg/hri/action_state" in source
     assert "/tfg/sim/get_entity_state" in source
     assert "GetEntityState" in source
+    assert 'ROBOT_PROFILE = os.environ.get("TFG_SIM_ROBOT_PROFILE"' in source
+    assert 'ROBOT_ENTITY = os.environ.get("TFG_SIM_GAZEBO_MODEL_NAME"' in source
+    assert "probe.odometry_is_finite()" in source
+    assert 'if ROBOT_PROFILE == "go2_visual":' in source
+    assert "maximum_tilt = math.radians(3.0)" in source
+    assert "robot_pose.roll" in source
+    assert "robot_pose.pitch" in source
     assert "/tfg/sim_demo/snapshot_event" in source
     assert "/tfg/sim/set_entity_state" not in source
     # The public semantic intent is approach_object, while the ROS command
@@ -52,6 +59,8 @@ def test_live_visible_interactions_smoke_uses_authoritative_api_and_ros_evidence
     assert 'expected_action="gripper_open"' in source
     assert 'expected_action="take_snapshot"' in source
     assert "maximum_plunger_delta" in source
+    assert "math.dist(" in source
+    assert "current.x, current.y, current.z" in source
     assert "gazebo_orbital_camera" in source
     assert "can_accept_normal_command" in source
     assert "Segunda orden aceptada tras completed" in source

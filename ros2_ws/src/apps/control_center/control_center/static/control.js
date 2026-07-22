@@ -197,6 +197,7 @@ let currentAudio = null;
 let robotSpeaking = false;
 let ttsAbortController = null;
 let ttsGeneration = 0;
+let lastPiperSpeechText = "";
 let pttRequested = false;
 let pttRequestToken = 0;
 let pttPointerId = null;
@@ -997,20 +998,25 @@ function formatNextActions(actions) {
 }
 
 function buildRuntimeSpokenResponse(state) {
-  const message = String(state?.spoken_response || state?.public_message || "").trim();
+  const planned = String(state?.spoken_response || "").trim();
+  if (planned) {
+    return planned;
+  }
+  const message = String(state?.public_message || "").trim();
   const fallback = state?.phase === "completed"
-    ? "Ya he terminado. Estoy listo para otra tarea."
+    ? "La tarea ha terminado. Estoy listo para continuar."
     : state?.phase === "blocked"
-      ? "No puedo completar esa tarea ahora. Puedo ayudarte con otra opcion."
+      ? "No puedo iniciar esa tarea. Dime otra opcion o pideme que mire alrededor."
       : state?.phase === "failed"
-        ? "No he podido terminar la tarea. Estoy detenido y puedes pedirme el estado."
+        ? "No he podido terminar la tarea. No dare por hecho el resultado; puedes elegir otra opcion."
         : state?.phase === "canceled"
-          ? "He cancelado la tarea. Estoy disponible para otra indicacion."
+          ? "La tarea queda cancelada. Estoy listo para otra indicacion."
         : state?.phase === "emergency_stopped"
           ? "He aplicado la parada de emergencia. Revisa el entorno antes de continuar."
-          : "He actualizado mi estado.";
-  const next = formatNextActions(state?.suggested_next_actions);
-  return next && next !== "-" ? `${message || fallback} Ahora puedes ${next}.` : (message || fallback);
+          : state?.phase === "awaiting_choice"
+            ? "El recorrido esta en pausa. Dime siguiente o cancela la demostracion."
+            : "La tarea sigue en curso.";
+  return message || fallback;
 }
 
 const queueList = document.getElementById("queue-list");
@@ -2256,7 +2262,9 @@ function renderRuntimeAction(state, options = {}) {
       refreshSimulationSnapshot();
     }
   }
-  if (terminalRuntimePhases.has(phase) && options.fromEvent) {
+  const narratesExplorationArrival = phase === "dwell"
+    && String(normalized.action || "") === "explore_environment";
+  if ((terminalRuntimePhases.has(phase) || narratesExplorationArrival) && options.fromEvent) {
     const speechKey = `${normalized.action_id || "none"}:${phase}:${normalized.updated_at || ""}`;
     if (speechKey !== lastRuntimeSpeechKey) {
       lastRuntimeSpeechKey = speechKey;
@@ -4468,7 +4476,7 @@ function renderHardwareConfirmation(confirmation, commandText) {
   hideActionGraphConfirm();
   executionStatus.textContent = "La orden no se ha enviado al hardware. Requiere confirmacion manual adicional.";
   commandResult.textContent = `${message}\nOrden retenida: ${commandText}`;
-  setRobotResponse("La orden de hardware esta retenida. Revisa el paso indicado y confirma manualmente.", { speak: false });
+  setRobotResponse("La orden de hardware esta retenida. Revisa el paso indicado y confirma manualmente.");
   return true;
 }
 
@@ -4660,7 +4668,7 @@ function updateHriPreview(payload, dialogue = null) {
   renderHriAlternatives(dialogue);
   renderHriBlockReason(dialogue);
   if (dialogue?.spoken_response) {
-    setRobotResponse(dialogue.spoken_response, { speak: false });
+    setRobotResponse(dialogue.spoken_response, { speak: true });
   }
   if (dialogue?.blocked) {
     resetCandidate({
@@ -4726,6 +4734,7 @@ function stopRobotSpeech() {
     currentAudio.currentTime = 0;
     currentAudio = null;
   }
+  lastPiperSpeechText = "";
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
@@ -4745,6 +4754,9 @@ async function speakRobotResponse(text, force = false) {
   if (!clean || (!assistantSpeechCheck.checked && !force) || !voicePlaybackAllowed()) {
     return;
   }
+  if (!force && clean === lastPiperSpeechText) {
+    return;
+  }
   stopRobotSpeech();
   if (!voicePlaybackAllowed()) {
     return;
@@ -4753,6 +4765,7 @@ async function speakRobotResponse(text, force = false) {
   const controller = new AbortController();
   ttsAbortController = controller;
   if (isGatewayAvailable()) {
+    lastPiperSpeechText = clean;
     try {
       const payload = await gatewayJson("/api/tts/speak", {
         method: "POST",
@@ -4774,6 +4787,9 @@ async function speakRobotResponse(text, force = false) {
             return;
           }
           currentAudio = null;
+          if (lastPiperSpeechText === clean) {
+            lastPiperSpeechText = "";
+          }
           robotSpeaking = false;
           updateRecordLabel();
         }, { once: true });
@@ -4782,6 +4798,9 @@ async function speakRobotResponse(text, force = false) {
             return;
           }
           currentAudio = null;
+          if (lastPiperSpeechText === clean) {
+            lastPiperSpeechText = "";
+          }
           robotSpeaking = false;
           updateRecordLabel();
         }, { once: true });
@@ -4798,12 +4817,18 @@ async function speakRobotResponse(text, force = false) {
       if (error?.name === "AbortError") {
         return;
       }
+      if (lastPiperSpeechText === clean) {
+        lastPiperSpeechText = "";
+      }
       robotSpeaking = false;
       updateRecordLabel();
     } finally {
       if (ttsAbortController === controller) {
         ttsAbortController = null;
       }
+    }
+    if (lastPiperSpeechText === clean) {
+      lastPiperSpeechText = "";
     }
   }
   if (ttsAbortController === controller) {
@@ -4992,7 +5017,6 @@ async function executeCandidate() {
     executionStatus.textContent = "No envio una orden normal mientras hay una accion ROS en curso.";
     setRobotResponse(
       "Estoy ejecutando una accion. Puedes pedirme estado, parar o interrumpir; para otra tarea espera a que termine.",
-      { speak: false },
     );
     renderUiLocks(currentState);
     return;
@@ -5085,9 +5109,17 @@ async function executeImmediateText(text, label) {
       outcome: payload.outcome,
     });
     executionStatus.textContent = payload.outcome?.executed ? "Orden prioritaria enviada." : payload.outcome?.message || "Orden prioritaria procesada.";
+    const immediateResponse = payload.dialogue_state?.spoken_response
+      || payload.spoken_response
+      || payload.outcome?.message
+      || (payload.outcome?.executed
+        ? "He atendido la orden prioritaria y ya puedes seguir hablando conmigo."
+        : "No he podido completar la orden. Dime que quieres hacer ahora.");
+    setRobotResponse(immediateResponse);
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
     executionStatus.textContent = `Error prioridad: ${error.message}`;
+    setRobotResponse("No he podido completar esa orden. El robot permanece detenido y puedes volver a intentarlo.");
   } finally {
     setHriBusy(false);
   }
@@ -5264,7 +5296,7 @@ async function startRecording(requestToken) {
     pttRequested = false;
     updateRecordLabel();
     recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
-    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.", { speak: false });
+    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.");
   }
 }
 

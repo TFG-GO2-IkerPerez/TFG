@@ -4,11 +4,11 @@
     <link name="interactable_button_red_plunger">
       <pose>2.72 -0.42 0 0 0 1.570796</pose>
       <visual name="push_button">
-        <pose>0.0 0.005 0.27 1.570796 0.0 0.0</pose>
+        <pose>0.0 -0.005 0.27 1.570796 0.0 0.0</pose>
         <geometry>
           <cylinder>
-            <radius>0.062</radius>
-            <length>0.045</length>
+            <radius>0.07</radius>
+            <length>0.05</length>
           </cylinder>
         </geometry>
         <material>

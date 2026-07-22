@@ -55,8 +55,9 @@ PROCESS_TERM_TIMEOUT_S = 2.0
 PROCESS_KILL_TIMEOUT_S = 1.0
 SIMULATION_RESIDUAL_PATTERN = (
     "gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|"
-    "ros2 launch nav2_bringup|robot_state_publisher.*turtlebot3|"
-    "turtlebot_hri_adapter|controller_server|planner_server|bt_navigator|"
+    "ros2 launch nav2_bringup|go2_visual|turtlebot_legacy|"
+    "robot_state_publisher.*turtlebot3|turtlebot_hri_adapter|"
+    "controller_server|planner_server|bt_navigator|"
     "waypoint_follower|velocity_smoother"
 )
 STARTUP_LOG_MILESTONES: tuple[tuple[str, str, str, str], ...] = (

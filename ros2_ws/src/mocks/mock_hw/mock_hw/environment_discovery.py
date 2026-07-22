@@ -217,8 +217,10 @@ def invalidated_discovery_inventory_for_scenario(
     revision = updated_at.strip()
     if not revision:
         raise ValueError("updated_at must identify a non-empty inventory revision")
-    if scan_state not in {"scanning", "failed", "canceled"}:
-        raise ValueError("scan_state must be scanning, failed, or canceled")
+    if scan_state not in {"scanning", "failed", "canceled", "camera_unavailable"}:
+        raise ValueError(
+            "scan_state must be scanning, failed, canceled, or camera_unavailable"
+        )
     invalid_reason = reason.strip()
     if not invalid_reason:
         raise ValueError("reason must explain why the inventory is unavailable")

@@ -211,26 +211,25 @@ submit_expected "move_backward" "robot, retrocede medio metro"
 submit_expected "turn_left" "robot, gira izquierda 45 grados"
 submit_expected "turn_right" "robot, gira derecha 45 grados"
 submit_expected "go_to_pose" "robot, ve al punto 32"
-wait_status_contains '"location_name": "checkpoint_32"' 60
+wait_status_contains 'Punto 32 - Checkpoint conocido' 60
 echo "[PASS] Punto 32 validado como destino conocido de mapa."
 submit_expected "return_home" "robot, vuelve al origen"
-wait_odom_near -2.0 -0.5
+wait_odom_near 0.6 0.6
 echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
 submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
 submit_expected "explore_environment" "robot, explora el laboratorio"
-wait_status_contains '"route_name": "orbital_refresh"' 20
-wait_status_contains '"route_remaining": 0' 20
+wait_status_contains '"route_name": "exploration"' 20
 wait_status_contains '"scan_state": "orbital_live"' 20
 wait_status_contains '"primary_camera": "external_orbital"' 20
 wait_status_contains '"base_rotation_required_for_inventory": false' 20
-echo "[PASS] Inventario actualizado desde la camara orbital sin girar la base."
+echo "[PASS] Exploracion real iniciada con inventario orbital."
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
-wait_odom_near -2.0 -0.5
+wait_odom_near 0.6 0.6
 submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
 submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
-wait_odom_near -2.0 -0.5
+wait_odom_near 0.6 0.6
 require_catalog_perception_object
 submit_expected "find_visual_target" "robot, busca la pelota naranja"
 wait_status_contains "visual_target_found_mock" 60
@@ -238,12 +237,17 @@ echo "[PASS] Pelota naranja validada como objetivo de percepcion orbital."
 submit_expected "approach_marker" "robot, acercate al marcador aruco 23"
 submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23"
 submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23"
+wait_status_contains '"held_object": "sample_23"' 90
 submit_expected "take_snapshot" "robot, captura camara externa"
 submit_expected "arm_ready" "robot, prepara brazo"
 submit_expected "gripper_open" "robot, abre pinza"
+wait_status_contains '"held_object": null' 45
 submit_expected "gripper_close" "robot, cierra pinza"
 submit_expected "arm_stow" "robot, recoge brazo"
 submit_expected "stop" "robot para"
+submit_expected "return_home" "robot, vuelve a casa"
+wait_odom_near 0.6 0.6 0.45 120
+wait_status_contains '"held_object": null' 15
 
 timeout --kill-after=1s 10 ros2 topic echo --once /tfg/sim_demo/status >/dev/null
-echo "[PASS] Catalogo completo de acciones aceptado y publicado en ROS."
+echo "[PASS] Catalogo completo y escenario restablecido en zona segura."

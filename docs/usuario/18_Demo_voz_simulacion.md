@@ -10,7 +10,11 @@
 
 ## Objetivo
 
-Validar graficamente que el sistema ya tiene una cadena HRI conectada a una ejecucion ROS real en simulacion. La pantalla web no sustituye al simulador: es el panel de voz, interpretacion, seguridad y confirmacion. La actuacion se ejecuta y se observa en `RViz2` y `Gazebo` con TurtleBot3/Nav2.
+Validar graficamente que el sistema ya tiene una cadena HRI conectada a una
+ejecucion ROS real en simulacion. La pantalla web no sustituye al simulador: es
+el panel de voz, interpretacion, seguridad y confirmacion. La actuacion se
+ejecuta y se observa en `RViz2` y `Gazebo` con el perfil visual Go2 por defecto
+y Nav2 sobre una base diferencial oculta.
 
 ```text
 microfono o texto
@@ -18,22 +22,40 @@ microfono o texto
 -> ASR
 -> parser de intencion
 -> supervisor de seguridad
--> confirmacion humana
+-> autoejecucion acotada si SIMULATION y candidato listo
 -> task_manager
--> adaptador ROS HRI -> TurtleBot/Nav2
+-> adaptador ROS HRI -> base diferencial oculta/Nav2 -> visual Go2
 -> RViz2/Gazebo
 -> trazas y reporte
 ```
 
-Este banco no mueve hardware real. La movilidad es real dentro de Gazebo: TurtleBot3 recibe la velocidad por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha `/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. La camara orbital externa mock es la referencia visual primaria; la camara frontal del Go2 solo es auxiliar y diagnostica. Ambas se publican como interfaces ROS simuladas. El brazo D1 existe solo en simulacion: no se instala ni se conecta al Go2 real y permanece bloqueado en cualquier perfil de hardware.
+Este banco no mueve hardware real. La movilidad ocurre dentro de Gazebo: una
+base diferencial oculta recibe la velocidad por la cadena fail-closed
+`/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (solo escucha
+`/cmd_vel_safe`) u objetivos Nav2, y publica `/odom`, `/scan` y TF. El perfil
+`go2_visual` la cubre con mallas oficiales Unitree Go2; sus patas son visuales,
+sin colision, y no simulan dinamica cuadrupeda. La camara orbital externa mock es
+la referencia visual primaria; la camara frontal del Go2 solo es auxiliar y
+diagnostica. Ambas se publican como interfaces ROS simuladas.
+
+El brazo es una aproximacion visual con mallas oficiales Unitree Z1 para
+representar D1-T exclusivamente en simulacion, ya que no se ha confirmado un
+CAD o URDF publico D1-T. No valida geometria exacta, cinematica ni dinamica
+D1-T. No se instala ni conecta al Go2 real y permanece bloqueado en cualquier
+perfil de hardware.
 
 Ventanas que deben estar abiertas:
 
 ```text
-http://127.0.0.1:8000/demo
+http://127.0.0.1:8010/control
 RViz2
 Gazebo
 ```
+
+`http://127.0.0.1:8000/demo` se conserva como panel diagnostico manual del
+gateway. `run_voice_nav2_demo.sh` ya no lo abre automaticamente: la interfaz
+de uso, grabacion y arranque es el Centro de Control en
+`http://127.0.0.1:8010/control`.
 
 El panel web muestra:
 
@@ -45,19 +67,20 @@ El panel web muestra:
 - bloque `Herramientas operativas` con los iconos `V2 ...` instalados directamente en el escritorio Ubuntu;
 - lista viva de lanzadores, smokes, mapas, logs y modo Go2 seguro desde `GET /api/operator-launchers`;
 - matriz viva de acciones disponibles, habilitables y bloqueadas por perfil desde `GET /api/action-availability`;
-- boton explicito para confirmar y ejecutar;
+- ejecucion automatica de ordenes simuladas listas y permitidas; la UI conserva
+  la previsualizacion y solo pregunta si falta informacion o existe ambiguedad;
 - boton rojo `PARADA ROJA` para cortar la accion sin iniciar una ruta nueva;
 - payload tecnico y actividad reciente.
 
 RViz2/Gazebo muestran:
 
-- TurtleBot3;
+- Go2 visual por defecto sobre base diferencial oculta;
 - mapa/TF/odom segun Nav2;
 - objetivo `NavigateToPose`;
 - movimiento por la cadena `/cmd_vel -> collision_monitor -> /cmd_vel_safe` o Nav2;
 - escenario semantico abierto con zona segura, inspeccion critica, muestra, carga de bateria, vertido peligroso, objetos interactuables y rutas guiadas;
 - plan Nav2, laser, coste, TF y trayectoria recorrida;
-- brazo D1 mock y estado de agarre simulado;
+- brazo visual Z1/D1-T aproximado y estado de agarre simulado;
 - camara orbital externa mock primaria y camara frontal Go2 mock auxiliar como topics ROS de imagen.
 - geofence software, velocity clamp y estado de abort seguro.
 - parada logica/directa de simulacion: endpoint `/api/emergency-stop` y pulsos `Twist` cero sobre `/cmd_vel` desde script.
@@ -85,7 +108,7 @@ Desde el escritorio Ubuntu local:
 ```bash
 cd ~/TFG/TFG
 TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --auto
-./scripts/run_voice_nav2_demo.sh --backend whisper
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic
 ```
 
 El escenario puede elegirse sin editar archivos versionados:
@@ -93,6 +116,21 @@ El escenario puede elegirse sin editar archivos versionados:
 ```bash
 ./scripts/run_voice_nav2_demo.sh --backend whisper --scenario lab_interaction
 ```
+
+Seleccion explicita de apariencia:
+
+```bash
+# Perfil por defecto con mallas oficiales Go2.
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic
+
+# Fallback visual TurtleBot anterior.
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile turtlebot_legacy --scenario lab_semantic
+```
+
+Ambos perfiles usan el mismo mapa, Nav2, collision monitor y base diferencial.
+La opcion solo cambia la presentacion del robot y el
+`robot_state_publisher`; no cambia a un runtime fisico. El launcher fuerza
+`TFG_TARGET_MODE=SIMULATION`, transporte `audit_log` y flags reales a `0`.
 
 Opciones:
 
@@ -144,12 +182,14 @@ permanece en `docs/assets/tfg_semantic_map_definitive.svg`.
 Esto arranca de forma controlada:
 
 1. `gzserver` y el servicio `gazebo_ros_factory`, con el mundo local `config/gazebo/tfg_semantic_lab.world`.
-2. TurtleBot3 y el escenario visual generado en `var/generated_scenarios/<scenario>/tfg_demo_stations.sdf`.
+2. Go2 visual sobre la base diferencial oculta y el escenario generado en
+   `var/generated_scenarios/<scenario>/tfg_demo_stations.sdf`.
 3. `robot_state_publisher` propio sin prefijo de frames y Nav2 sobre `var/generated_scenarios/<scenario>/maps/tfg_semantic_demo.yaml`.
 4. `voice_orchestrator` y `turtlebot_hri_adapter`.
 5. RViz2 con `config/rviz/voice_nav2_sim_demo.rviz` y el cliente visual Gazebo, una vez validado el backend.
 6. Voice Gateway en Docker host-network.
-7. Navegador en `http://127.0.0.1:8000/demo`.
+7. Centro de Control en `http://127.0.0.1:8010/control`; el gateway queda
+   disponible en `/demo` solo para diagnostico manual.
 
 `Levantar todo` del Centro de Control solicita este mismo arranque mediante
 `POST /api/control/start-simulation` con el escenario seleccionado. El boton
@@ -161,9 +201,10 @@ arranque y no debe presentar la demo como disponible.
 
 El lanzador no debe considerarse correcto solo porque abra ventanas. Antes de declarar `[PASS] Demo lista`, verifica que:
 
-- TurtleBot3 existe dentro de Gazebo;
+- el Go2 visual existe dentro de Gazebo y no muestra las ruedas ocultas;
 - `/odom` publica datos;
-- Gazebo (TurtleBot3) esta suscrito a `/cmd_vel_safe`, la salida filtrada del collision_monitor;
+- la base diferencial de Gazebo esta suscrita a `/cmd_vel_safe`, la salida
+  filtrada del collision monitor;
 - CycloneDDS esta activo en `ROS_DOMAIN_ID=42`;
 - los topics visuales `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states` y camaras mock publican;
 - el gateway HTTP responde.
@@ -217,6 +258,12 @@ Para cortar movimiento sin desmontar la demo:
 ```
 
 El endpoint `POST /api/emergency-stop` intenta publicar `geometry_msgs/msg/Twist` cero en `/cmd_vel` desde el gateway ROS y despues envia la accion `stop` al orquestador HRI. El script `emergency_stop_sim.sh` repite ese corte desde fuera del navegador como segunda capa. No equivale a `emergency_abort_to_safe_zone`: no ordena navegar a la zona segura despues de detener.
+
+El estado de percepcion SIM se mantiene con un heartbeat de un segundo desde la
+camara orbital. Republica salud e inventario a partir del ultimo frame; si este
+no es fresco, el panel debe comunicarlo y no inventar una observacion. Es una
+señal de disponibilidad de simulacion, no una prueba de sensor o percepcion
+fisicos.
 
 Para validar que una orden realmente mueve el robot simulado:
 
@@ -338,7 +385,8 @@ El script:
 1. levanta `ros-mock-stack`,
 2. levanta `voice-gateway-mock`,
 3. ejecuta la campania `voice_simulation_audio_demo`,
-4. abre `http://127.0.0.1:8000/demo`,
+4. deja `/demo` disponible para diagnostico manual; no abre una interfaz de
+   producto adicional,
 5. deja el informe en `var/mock_reports/latest.json`.
 
 Esta ruta no abre RViz/Gazebo. Es util para validar el contrato, pero la validacion visual completa debe hacerse en Ubuntu.
@@ -425,9 +473,9 @@ Acciones ya contempladas:
 - `go_to_charging_station`: navegacion a la zona de carga de bateria.
 - `find_visual_target`: busqueda visual mock de objetivo amarillo y aproximacion por Nav2.
 - `report_status`: lectura de estado sin movimiento.
-- `take_snapshot`: captura read-only del frame orbital externo vigente; la camara
-  frontal Go2 es auxiliar y no sustituye ese frame. No acredita una foto o
-  percepcion fisicas.
+- `take_snapshot`: una foto dirigida aproxima primero el Go2 y conserva el frame
+  frontal simulado; una captura general puede usar la vista disponible sin
+  inventar un desplazamiento. La orbital mantiene el inventario global.
 - `approach_marker`: aproximacion Nav2 a marcador ArUco mock; futuro topic de percepcion real.
 - `inspect_marker`: inspeccion asociada a marcador y estado visual D1 mock; futuro brazo/MoveIt.
 - `push_object`, `press_button`, `grasp_object`: interacciones mock con una
@@ -441,12 +489,13 @@ Acciones ya contempladas:
 Politica de seguridad:
 
 - comando desconocido: bloqueado;
-- movimiento largo: confirmacion o bloqueo segun distancia;
-- navegacion autonoma: confirmacion humana;
+- movimiento largo: limitado o bloqueado segun distancia y escenario;
+- navegacion autonoma simulada: autoejecucion solo con candidato listo,
+  runtime libre y `SafetySupervisor` favorable;
 - objetivo fuera del geofence: bloqueado antes de ejecutar;
 - comandos manuales: limitados por distancia, odometria y velocity clamp en el adaptador;
 - abort a zona segura: permitido siempre y con preempcion prioritaria;
-- brazo: confirmacion humana;
+- brazo: autoejecucion solo en simulacion; bloqueado en cualquier modo real;
 - camara/snapshot: permitido por ser lectura;
 - stop: permitido siempre.
 
@@ -456,13 +505,16 @@ Politica de seguridad:
 2. Espera a que aparezcan Gazebo, RViz2 y el navegador.
 3. En el panel web, pulsa el boton de microfono para grabar y pulsalo de nuevo para enviar (click-to-talk) y di una frase.
 4. Comprueba en pantalla el texto reconocido.
-5. Comprueba la accion prevista y los parametros.
-6. Pulsa `Confirmar y ejecutar en simulador`.
+5. Comprueba la accion prevista y los parametros mientras el sistema la envia
+   automaticamente si esta lista y permitida.
+6. Si el robot pregunta por una ambiguedad, responde por voz con una de las
+   opciones propuestas; no uses un boton de confirmacion rutinario.
 7. Mira RViz/Gazebo para ver el movimiento o el objetivo.
 
 Nota practica de audio:
 
-- el navegador debe estar abierto en el escritorio Ubuntu con `http://127.0.0.1:8000/demo`;
+- el navegador debe estar abierto en el escritorio Ubuntu con
+  `http://127.0.0.1:8010/control`;
 - si abres el panel desde Windows contra la IP de Ubuntu, el navegador puede bloquear el microfono por no ser un contexto seguro;
 - al dar permiso de microfono, el panel muestra el dispositivo elegido por el navegador;
 - si quieres usar un micro concreto, seleccionalo en la configuracion de sonido de Ubuntu o en el selector de permisos del navegador antes de grabar.
@@ -479,8 +531,7 @@ Incluye:
 
 - estado inicial,
 - snapshot orbital externo,
-- navegacion a `x=1, y=2` bloqueada hasta confirmar,
-- navegacion confirmada,
+- navegacion a `x=1, y=2` validada y autoejecutada en simulacion,
 - aproximacion a ArUco 23,
 - inspeccion de ArUco 23,
 - vuelta al origen,
@@ -668,7 +719,7 @@ Referencias publicas a revisar antes de cambiar proveedor:
 
 Antes de empezar:
 
-1. Ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper` en Ubuntu local.
+1. Ejecuta `./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic` en Ubuntu local.
 2. Coloca en pantalla navegador, RViz2 y Gazebo.
 3. Ten abierto `/api/action-contract` en otra pestana si quieres mostrar el contrato.
 
@@ -692,24 +743,54 @@ Secuencia recomendada:
 
 ## Explicacion tecnica resumida
 
-1. "Hoy no estoy usando el robot real; estoy validando la capa HRI conectada a una simulacion ROS con TurtleBot3/Nav2."
+1. "Hoy no estoy usando el robot real; estoy validando la capa HRI conectada a una simulacion ROS con apariencia Go2 y Nav2 sobre una base diferencial oculta."
 2. "La voz entra por navegador/FastAPI, se transcribe y se convierte en una accion de alto nivel."
 3. "Antes de ejecutar, el sistema muestra el texto reconocido, la accion interpretada y la decision de seguridad."
-4. "Nada autonomo se ejecuta sin confirmacion humana desde el panel."
-5. "Al confirmar, el comando entra en ROS y el adaptador lo traduce a `/cmd_vel` o a `NavigateToPose` de Nav2."
+4. "En simulacion, una orden clara y permitida se ejecuta sin un boton adicional; si falta informacion, el robot pregunta antes de actuar."
+5. "Tras validar el candidato, el comando entra en ROS y el adaptador lo traduce a `/cmd_vel` o a `NavigateToPose` de Nav2."
 6. "Cada orden deja trazas, metricas y reporte JSON para poder auditar lo que paso."
 7. "El movimiento que se ve no es una animacion de la web: se ejecuta en Gazebo y se mide por odometria ROS."
-8. "La camara orbital externa es la referencia visual primaria y la camara frontal Go2 solo es auxiliar/diagnostica; ambas se presentan hoy como interfaces mock. El brazo D1 es exclusivamente simulado y no se conectara al Go2 real."
+8. "La camara orbital externa es la referencia visual primaria y la camara frontal Go2 solo es auxiliar/diagnostica; ambas son interfaces mock. El brazo visible usa mallas Z1 como aproximacion D1-T solo de simulacion y no se conectara al Go2 real."
+
+Comprobacion del contrato y de la presentacion:
+
+```bash
+cd ~/TFG/TFG
+./.venv/bin/python -m pytest -q \
+  tests/test_go2_visual_simulation_profile.py \
+  tests/test_gazebo_d1_visual_arm_contract.py
+./scripts/smoke_tfg_control_center_graphical.sh
+```
+
+En la inspeccion manual deben verse la carcasa y cuatro patas Go2, el brazo
+Z1/D1-T aproximado y ninguna rueda. Un objetivo Nav2 debe actualizar `/odom` y
+TF sin presentar marcha de patas. El smoke grafico requiere una sesion Ubuntu
+con `DISPLAY` utilizable.
 
 ## Limites que se mantienen claros
 
-- No decir que el brazo D1 ya se mueve en hardware: solo existe la cinematica
-  mock de simulacion y el hardware esta congelado.
+- No decir que el brazo D1-T ya se mueve en hardware: solo existe la
+  aproximacion visual Z1 y la cinematica mock de simulacion; el hardware esta
+  congelado.
 - No decir que Nav2 ya gobierna el Go2 real.
+- No decir que la apariencia Go2 valida dinamica cuadrupeda, estabilidad o
+  colisiones de patas: Nav2 sigue sobre la base diferencial oculta.
+- No decir que las mallas Z1 validan la cinematica o el CAD de D1-T.
 - No decir que ArUco real ya cierra el lazo con el brazo.
 - No decir que el modelo cloud es obligatorio.
 
-La promesa realista es: el contrato HRI, la seguridad, la confirmacion humana y la conexion a simulacion ROS/Nav2 ya estan preparados para conectar hardware cuando haya acceso estable al laboratorio.
+La promesa realista es: el contrato HRI, la seguridad, la autoejecucion
+acotada de simulacion y la conexion ROS/Nav2 se pueden validar con una
+presentacion Go2. La confirmacion humana sigue siendo una barrera de hardware,
+no un paso rutinario de la demo simulada. Esta migracion visual no acredita
+hardware ni desbloquea movimiento real.
+
+El cierre de feedback de 2026-07-21 deja como siguiente trabajo manual el
+bloque `lab_stress`, T01-T10, seguido de las comprobaciones de reutilizacion y
+recuperacion del plan de pruebas. Es una continuacion de regresion, no una
+validacion final manual ni una validacion de robot real; el detalle unico se
+mantiene en `TFG_SIMULACION_PLAN_PRUEBAS_MANUALES.md` y
+`38_Cierre_feedback_manual_simulacion_2026-07-21.md`.
 
 ## Si Gazebo/RViz no se mueven
 

@@ -286,6 +286,7 @@ DEFAULT_CLOUD_MAX_REQUESTS_PER_UTTERANCE = 2
 DEFAULT_CLOUD_TOTAL_TIMEOUT_SECONDS = 5.0
 CLOUD_REQUEST_TIMEOUT_MIN_SECONDS = 2.0
 CLOUD_REQUEST_TIMEOUT_MAX_SECONDS = 3.0
+LOCAL_REQUEST_TIMEOUT_MAX_SECONDS = 10.0
 LOCAL_MODEL_CONFIDENCE_FLOOR = 0.8
 CONTEXT_ANCHORED_CONFIDENCE = 0.85
 CONTEXT_OBJECT_ACTIONS = frozenset(
@@ -335,6 +336,19 @@ MODEL_ACTION_ALIASES = {
     "press_button": "press",
     "go_to_known_place": "go_to_pose",
     "abort": "emergency_abort_to_safe_zone",
+}
+
+# High-signal language anchors may select only actions already represented by
+# the deterministic parser and semantic contract. They do not add capabilities.
+RULE_ACTION_BY_SEMANTIC_ANCHOR = {
+    "approach": "find_visual_target",
+    "inspect": "inspect",
+    "take_snapshot": "take_snapshot",
+    "scan": "explore_environment",
+    "push": "push_object",
+    "grasp": "grasp_object",
+    "press": "press_button",
+    "return_home": "return_home",
 }
 
 OBJECT_CLASS_ALIASES = {
@@ -602,6 +616,10 @@ class SemanticInterpreter:
         self.parser = parser or RuleIntentParser()
         self.configured_backend = normalize_backend(configured_backend)
         self.timeout_seconds = max(0.1, float(timeout_seconds or 3.0))
+        self.local_request_timeout_seconds = min(
+            LOCAL_REQUEST_TIMEOUT_MAX_SECONDS,
+            self.timeout_seconds,
+        )
         # Local inference may use a shorter prepared-runtime timeout, but an
         # optional Gemini request is bounded to the pre-lab 2-3 second budget.
         self.cloud_request_timeout_seconds = min(
@@ -665,31 +683,26 @@ class SemanticInterpreter:
             local_loaded = False
             local_error: str | None = None
             loaded_models: list[str] = []
+            readiness_endpoint: str | None = None
             if local_configured and bool(local.get("endpoint_is_loopback")):
-                ps_endpoint = self.local_endpoint.rsplit("/api/chat", 1)[0] + "/api/ps"
+                readiness_endpoint = local_model_readiness_endpoint(
+                    self.local_endpoint,
+                    self.local_format,
+                )
                 try:
                     with urllib.request.urlopen(
-                        ps_endpoint,
+                        readiness_endpoint,
                         timeout=max(0.05, min(float(timeout_seconds), 1.0)),
                     ) as response:
                         payload = json.loads(response.read().decode("utf-8"))
                     local_reachable = True
-                    models = (
-                        payload.get("models") if isinstance(payload, dict) else None
+                    loaded_models = local_model_names_from_readiness_payload(
+                        payload,
+                        self.local_format,
                     )
-                    if isinstance(models, list):
-                        loaded_models = [
-                            str(item.get("name") or "")
-                            for item in models
-                            if isinstance(item, dict) and item.get("name")
-                        ]
                     configured_name = self.local_model
                     local_loaded = any(
-                        name == configured_name
-                        or (
-                            ":" not in configured_name
-                            and name.split(":", 1)[0] == configured_name
-                        )
+                        local_model_name_matches_configured(name, configured_name)
                         for name in loaded_models
                     )
                 except (
@@ -730,6 +743,7 @@ class SemanticInterpreter:
                     "loaded": local_loaded,
                     "ready": local_ready,
                     "loaded_models": loaded_models,
+                    "readiness_endpoint": readiness_endpoint,
                     "error": local_error,
                 },
                 "cloud": {
@@ -751,6 +765,7 @@ class SemanticInterpreter:
         cloud_attempted: bool = False,
         local_attempted: bool = False,
         cloud_budget: CloudRequestBudget | None = None,
+        latency_ms: float | None = None,
     ) -> dict[str, Any]:
         backend = self.configured_backend
         cloud_ready = (
@@ -847,6 +862,11 @@ class SemanticInterpreter:
             "may_call_task_manager": False,
             "backend_contract": BACKEND_CONTRACT,
             "fallback": fallback_reason,
+            "latency_ms": (
+                round(max(0.0, float(latency_ms)), 3)
+                if latency_ms is not None
+                else None
+            ),
             "local_model": {
                 "provider": "local_http",
                 "configured": backend == "local_model" or local_endpoint_configured,
@@ -857,7 +877,7 @@ class SemanticInterpreter:
                 "keep_alive": self.local_keep_alive or None,
                 "attempted": local_attempted,
                 "first_before_cloud": self.local_first_before_cloud,
-                "timeout_seconds": self.timeout_seconds,
+                "timeout_seconds": self.local_request_timeout_seconds,
             },
             "cloud": {
                 "provider": "gemini",
@@ -892,6 +912,11 @@ class SemanticInterpreter:
         semantic_context: dict[str, Any] | None = None,
         force_optional_model: bool = False,
     ) -> SemanticInterpretationResult:
+        started_at = time.perf_counter()
+
+        def elapsed_latency_ms() -> float:
+            return (time.perf_counter() - started_at) * 1000.0
+
         raw_text = str(text or "").strip()
         candidate = self._rules_candidate(raw_text, language=language)
         context_snapshot = select_relevant_semantic_context(
@@ -906,7 +931,10 @@ class SemanticInterpreter:
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
-                provider=self.status(active_backend="rules"),
+                provider=self.status(
+                    active_backend="rules",
+                    latency_ms=elapsed_latency_ms(),
+                ),
             )
         if not force_optional_model and not should_attempt_cloud_for_candidate(
             candidate, validation
@@ -914,7 +942,11 @@ class SemanticInterpreter:
             return SemanticInterpretationResult(
                 candidate=candidate,
                 validation=validation,
-                provider=self.status(active_backend="rules", cloud_attempted=False),
+                provider=self.status(
+                    active_backend="rules",
+                    cloud_attempted=False,
+                    latency_ms=elapsed_latency_ms(),
+                ),
             )
 
         local_error = ""
@@ -971,6 +1003,7 @@ class SemanticInterpreter:
                             active_backend="local_model",
                             fallback=None,
                             local_attempted=True,
+                            latency_ms=elapsed_latency_ms(),
                         ),
                     )
             except LocalSemanticInterpreterError as exc:
@@ -989,6 +1022,7 @@ class SemanticInterpreter:
                 local_validation=local_fallback_validation,
                 fallback=fallback,
                 local_attempted=local_was_attempted,
+                latency_ms=elapsed_latency_ms(),
             )
         if self.configured_backend not in CLOUD_BACKENDS:
             return self._fallback_result(
@@ -1000,6 +1034,7 @@ class SemanticInterpreter:
                     "Optional model backend unavailable; using deterministic rules."
                 ),
                 local_attempted=local_was_attempted,
+                latency_ms=elapsed_latency_ms(),
             )
         if not self.gemini_api_key:
             fallback = "GEMINI_API_KEY not configured; using deterministic rules."
@@ -1012,6 +1047,7 @@ class SemanticInterpreter:
                 local_validation=local_fallback_validation,
                 fallback=fallback,
                 local_attempted=local_was_attempted,
+                latency_ms=elapsed_latency_ms(),
             )
         if not self.gemini_endpoint_allowed:
             return self._fallback_result(
@@ -1024,6 +1060,7 @@ class SemanticInterpreter:
                     "deterministic rules."
                 ),
                 local_attempted=local_was_attempted,
+                latency_ms=elapsed_latency_ms(),
             )
         available_models = self._available_gemini_models()
         if not available_models:
@@ -1053,6 +1090,7 @@ class SemanticInterpreter:
                 ),
                 cloud_attempted=False,
                 local_attempted=local_was_attempted,
+                latency_ms=elapsed_latency_ms(),
             )
         if not self._cloud_request_lock.acquire(blocking=False):
             return self._fallback_result(
@@ -1066,6 +1104,7 @@ class SemanticInterpreter:
                 ),
                 cloud_attempted=False,
                 local_attempted=local_was_attempted,
+                latency_ms=elapsed_latency_ms(),
             )
         cloud_budget = CloudRequestBudget(
             max_requests=self.cloud_max_requests_per_utterance,
@@ -1109,6 +1148,7 @@ class SemanticInterpreter:
                     cloud_attempted=True,
                     local_attempted=local_was_attempted,
                     cloud_budget=cloud_budget,
+                    latency_ms=elapsed_latency_ms(),
                 ),
             )
         except CloudSemanticInterpreterError as exc:
@@ -1122,6 +1162,7 @@ class SemanticInterpreter:
                 cloud_attempted=cloud_budget.requests_used > 0,
                 local_attempted=local_was_attempted,
                 cloud_budget=cloud_budget,
+                latency_ms=elapsed_latency_ms(),
             )
         finally:
             self._cloud_request_lock.release()
@@ -1137,6 +1178,7 @@ class SemanticInterpreter:
         cloud_attempted: bool = False,
         local_attempted: bool = False,
         cloud_budget: CloudRequestBudget | None = None,
+        latency_ms: float,
     ) -> SemanticInterpretationResult:
         use_local = local_candidate is not None and local_validation is not None
         resolved_fallback = fallback
@@ -1154,6 +1196,7 @@ class SemanticInterpreter:
                 cloud_attempted=cloud_attempted,
                 local_attempted=local_attempted,
                 cloud_budget=cloud_budget,
+                latency_ms=latency_ms,
             ),
         )
 
@@ -1196,7 +1239,7 @@ class SemanticInterpreter:
         )
         try:
             with urllib.request.urlopen(
-                request, timeout=self.timeout_seconds
+                request, timeout=self.local_request_timeout_seconds
             ) as response:
                 response_body = response.read().decode("utf-8")
         except (OSError, urllib.error.URLError) as exc:
@@ -1328,6 +1371,7 @@ class SemanticInterpreter:
         command = self.parser.parse(raw_text, source="semantic_interpreter")
         action = str(getattr(command.action, "value", command.action) or "unknown")
         critical_action = critical_action_from_text(raw_text)
+        semantic_anchor = semantic_action_anchor(raw_text)
         speech = speech_aid_interpret(raw_text, rule_action=action)
         open_speech = (
             speech_aid_interpret(raw_text)
@@ -1347,6 +1391,8 @@ class SemanticInterpreter:
             # is considered; execution still goes through graph and safety gates.
             candidate_action = critical_action
             candidate_parameters = {}
+        elif action == "unknown" and semantic_anchor in RULE_ACTION_BY_SEMANTIC_ANCHOR:
+            candidate_action = RULE_ACTION_BY_SEMANTIC_ANCHOR[semantic_anchor]
         elif (
             action == "unknown"
             and speech_decision in {"execute", "confirm"}
@@ -1579,7 +1625,16 @@ class SemanticInterpreter:
         else:
             intent, requested_action = INTENT_BY_ACTION.get(action, ("unknown", "none"))
         candidate_status = "proposed" if intent != "unknown" else "needs_clarification"
-        ambiguity = "none" if intent != "unknown" else "insufficient_context"
+        parser_recognized_closed_action = parser_action not in {"", "unknown"}
+        ambiguity = (
+            "none"
+            if intent != "unknown"
+            else (
+                "action_unsupported"
+                if parser_recognized_closed_action
+                else "insufficient_context"
+            )
+        )
         object_payload = (
             None
             if inventory_report
@@ -1587,8 +1642,9 @@ class SemanticInterpreter:
             or demo_guidance
             else object_payload
         )
+        object_target_resolved = object_payload_has_target_selector(object_payload)
         clarification = None
-        if intent == "unknown":
+        if intent == "unknown" and ambiguity != "action_unsupported":
             clarification = (
                 "No he entendido la intencion. Dime una accion concreta o "
                 "pregunta que puedo hacer."
@@ -1596,7 +1652,7 @@ class SemanticInterpreter:
         elif (
             requested_action
             in {"approach", "inspect", "take_snapshot", "push", "grasp", "press"}
-            and not object_payload
+            and not object_target_resolved
         ):
             ambiguity = "object_missing"
             candidate_status = "needs_clarification"
@@ -1774,6 +1830,10 @@ def should_attempt_cloud_for_candidate(
 ) -> bool:
     if validation.get("schema_status") != "ok":
         return True
+    if candidate.get("ambiguity") == "action_unsupported":
+        # The closed parser already understood an action intentionally omitted
+        # from the model's smaller contract (for example arm or direct motion).
+        return False
     if candidate.get("candidate_status") != "proposed":
         return True
     if candidate.get("ambiguity") != "none":
@@ -1787,6 +1847,27 @@ def should_attempt_cloud_for_candidate(
     except (TypeError, ValueError):
         return True
     return confidence < 0.85
+
+
+def object_payload_has_target_selector(payload: dict[str, Any] | None) -> bool:
+    """Return whether an object action has enough identity to stay deterministic.
+
+    A color alone is not an object: accepting it as a complete target prevents the
+    optional interpreter from resolving an unfamiliar noun such as ``vial`` or
+    ``esferoide``. Relative references remain valid because dialogue context can
+    bind them to the bounded perception inventory.
+    """
+
+    if not isinstance(payload, dict):
+        return False
+    reference = str(payload.get("reference") or "").strip().lower()
+    return bool(
+        payload.get("object_id")
+        or payload.get("class")
+        or payload.get("descriptor")
+        or payload.get("ordinal") is not None
+        or (reference and reference != "unspecified")
+    )
 
 
 def normalize_backend(value: str) -> str:
@@ -1808,6 +1889,71 @@ def normalize_local_model_format(value: str) -> str:
 def normalize_local_model_keep_alive(value: str) -> str:
     normalized = str(value or "").strip().lower()
     return normalized if LOCAL_KEEP_ALIVE_PATTERN.fullmatch(normalized) else ""
+
+
+def local_model_name_from_ollama_status(model: dict[str, Any]) -> str:
+    """Read either documented Ollama identity field without guessing a tag."""
+
+    return str(model.get("name") or model.get("model") or "").strip()
+
+
+def local_model_name_matches_configured(loaded_name: str, configured_name: str) -> bool:
+    """Accept the default Ollama tag only; explicit tags must match exactly."""
+
+    loaded = str(loaded_name or "").strip()
+    configured = str(configured_name or "").strip()
+    if not loaded or not configured:
+        return False
+    if loaded == configured:
+        return True
+    return ":" not in configured and loaded == f"{configured}:latest"
+
+
+def local_model_readiness_endpoint(endpoint: str, model_format: str) -> str:
+    """Return the bounded loopback endpoint that proves a model is loaded."""
+
+    parsed = urllib.parse.urlparse(str(endpoint or "").strip())
+    origin = urllib.parse.urlunparse(
+        (parsed.scheme, parsed.netloc, "", "", "", "")
+    ).rstrip("/")
+    if normalize_local_model_format(model_format) == "ollama_chat":
+        return f"{origin}/api/ps"
+
+    path = parsed.path or ""
+    prefix = path.split("/v1/", 1)[0].rstrip("/") if "/v1/" in path else ""
+    return f"{origin}{prefix}/v1/models"
+
+
+def local_model_names_from_readiness_payload(
+    payload: Any,
+    model_format: str,
+) -> list[str]:
+    """Extract model identities from Ollama or OpenAI-compatible readiness."""
+
+    if not isinstance(payload, dict):
+        return []
+    collection_key = (
+        "models"
+        if normalize_local_model_format(model_format) == "ollama_chat"
+        else "data"
+    )
+    models = payload.get(collection_key)
+    if not isinstance(models, list):
+        return []
+    names: list[str] = []
+    for item in models:
+        if not isinstance(item, dict):
+            continue
+        name = (
+            local_model_name_from_ollama_status(item)
+            if collection_key == "models"
+            else str(
+                item.get("id") or item.get("model") or item.get("name") or ""
+            ).strip()
+        )
+        if name and name not in names:
+            names.append(name)
+    return names
 
 
 def is_loopback_http_endpoint(endpoint: str) -> bool:
@@ -3409,7 +3555,7 @@ def semantic_action_anchor(text: str) -> str | None:
         r"(?:document\w*|evalu\w*|analiz\w*|revis\w*|examin\w*|reduc\w*|"
         r"reduz\w*|acort\w*|disminu\w*|actualiz\w*|refresc\w*|renuev\w*|"
         r"coloc\w*|situ\w*|ubic\w*|recuper\w*|retorn\w*|regres\w*|"
-        r"reconoc\w*|estudi\w*)\b",
+        r"reconoc\w*|estudi\w*|inmortaliz\w*|retrat\w*|apart\w*|empuj\w*)\b",
         normalized,
     ):
         return None
@@ -3453,6 +3599,11 @@ def semantic_action_anchor(text: str) -> str | None:
         normalized,
     ):
         return "approach"
+    if re.search(
+        r"\b(?:aparta|aparte)\b.{0,32}\b(?:empuje|empujando)\b",
+        normalized,
+    ):
+        return "push"
     if re.search(
         r"\b(?:actualiza|actualice|refresca|refresque|renueva|renueve)\b"
         r".{0,36}\b(?:inventario|mapa perceptivo)\b",

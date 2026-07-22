@@ -223,6 +223,30 @@ def test_tuned_object_side_is_projected_to_the_current_interaction_standoff() ->
         assert distance_m == pytest.approx(stand_off_m, abs=0.002)
 
 
+def test_observation_can_prioritize_the_projected_tuned_goal() -> None:
+    bottle = INTERACTABLE_OBJECTS["bottle_green"]
+    fallback = bottle["approach_goal"]
+
+    default_candidates = object_approach_candidates(
+        (-1.31, 2.09),
+        (float(bottle["x_m"]), float(bottle["y_m"])),
+        fallback_goal=fallback,
+        escape_goal=(0.6, 0.6),
+    )
+    observation_candidates = object_approach_candidates(
+        (-1.31, 2.09),
+        (float(bottle["x_m"]), float(bottle["y_m"])),
+        fallback_goal=fallback,
+        escape_goal=(0.6, 0.6),
+        prefer_fallback=True,
+    )
+
+    assert observation_candidates[0] != pytest.approx(default_candidates[0])
+    assert observation_candidates[0] == pytest.approx(
+        {"x_m": -2.185, "y_m": 0.499, "yaw_deg": 103.2}
+    )
+
+
 def test_contact_approach_aligns_before_advancing() -> None:
     command = simulation_contact_approach(
         robot_pose=(0.0, 0.0),

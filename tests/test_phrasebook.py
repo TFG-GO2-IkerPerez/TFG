@@ -63,6 +63,7 @@ def test_all_phrasings_are_plain_ascii() -> None:
         for phrase in family:
             assert phrase.isascii(), phrase
             assert "\n" not in phrase
+            assert "Como siguiente paso" not in phrase
 
 
 def test_families_are_non_empty_and_varied() -> None:
@@ -127,7 +128,7 @@ def test_action_state_response_describes_progress_and_next_action() -> None:
 
     assert "zona segura" in response
     assert "avanzando" in response
-    assert "estado" in response
+    assert "preguntarme como va la tarea" in response
     assert "go_to_pose" not in response
     assert "action-17" not in response
     assert "complet" not in response
@@ -189,6 +190,91 @@ def test_action_state_response_only_claims_completion_when_completed() -> None:
     assert "zona segura" in completed
 
 
+def test_completed_status_and_inspect_narrate_confirmed_runtime_results() -> None:
+    status_message = "NAV2 status=2 goal_frame=map"
+    public_status = (
+        "Posicion confirmada: x 1.25, y menos 0.5. Recorrido activo: exploracion."
+    )
+    status = phrasebook.action_state_response(
+        {
+            "action_id": "status-confirmed",
+            "action": "report_status",
+            "phase": "completed",
+            "message": status_message,
+            "public_message": public_status,
+        }
+    ).lower()
+    inspection = phrasebook.action_state_response(
+        {
+            "action_id": "inspect-confirmed",
+            "action": "inspect",
+            "phase": "completed",
+            "message": "Inspeccion completada sobre la botella verde.",
+        }
+    ).lower()
+
+    assert public_status.lower() in status
+    assert status_message.lower() not in status
+    assert "estado" not in status
+    assert "inspeccion completada sobre la botella verde" in inspection
+    assert "runtime preparado" not in inspection
+
+
+def test_completed_results_distinguish_photo_inspection_and_approach() -> None:
+    photo = phrasebook.action_state_response(
+        {"action": "take_snapshot", "phase": "completed"}
+    ).lower()
+    inspection = phrasebook.action_state_response(
+        {"action": "inspect", "phase": "completed"}
+    ).lower()
+    approach = phrasebook.action_state_response(
+        {
+            "action": "approach_marker",
+            "phase": "completed",
+            "goal_label": "aruco_23",
+        }
+    ).lower()
+
+    assert "foto esta lista" in photo
+    assert "inspeccion" in inspection
+    assert "acercarme" in approach
+    assert "foto esta lista" not in inspection
+    assert "inspeccion" not in approach
+
+
+def test_failed_action_uses_confirmed_public_cause_and_a_concrete_recovery() -> None:
+    response = phrasebook.action_state_response(
+        {
+            "action": "take_snapshot",
+            "phase": "failed",
+            "message": "camera_driver status=timeout",
+            "public_message": "La camara no ha entregado una imagen.",
+        }
+    ).lower()
+
+    assert "la camara no ha entregado una imagen" in response
+    assert "repita la foto" in response
+    assert "camera_driver" not in response
+    assert "complet" not in response
+
+
+def test_non_completed_state_never_repeats_a_completion_claim_from_payload() -> None:
+    for phase in ("accepted", "navigating", "failed", "blocked", "canceled"):
+        response = phrasebook.action_state_response(
+            {
+                "action": "approach_marker",
+                "phase": phase,
+                "public_message": (
+                    "Inspeccion completada: he llegado al marcador y he terminado."
+                ),
+            }
+        ).lower()
+
+        assert "completad" not in response
+        assert "he llegado" not in response
+        assert "he terminado" not in response
+
+
 def test_action_state_response_is_stable_but_varies_by_context() -> None:
     state = {
         "action_id": "action-stable",
@@ -209,6 +295,78 @@ def test_action_state_response_is_stable_but_varies_by_context() -> None:
             not sentence or sentence[0].isupper()
             for sentence in (part.strip() for part in response.split(".")[:-1])
         )
+
+
+def test_stop_and_abort_to_safe_have_distinct_truthful_terminal_narration() -> None:
+    stopped = phrasebook.action_state_response(
+        {
+            "action": "stop",
+            "phase": "canceled",
+            "public_message": "Me he detenido y la tarea queda cancelada.",
+        }
+    ).lower()
+    stop = phrasebook.action_state_response(
+        {"action": "stop", "phase": "failed"}
+    ).lower()
+    abort = phrasebook.action_state_response(
+        {"action": "emergency_abort_to_safe_zone", "phase": "failed"}
+    ).lower()
+
+    assert "me he detenido" in stopped
+    assert "solicitud de parada se ha cancelado" not in stopped
+    assert "parada" in stop
+    assert "zona segura" not in stop
+    assert "zona segura" in abort
+    assert "llegado" in abort
+    assert "complet" not in stop
+    assert "complet" not in abort
+
+
+def test_exploration_and_guided_route_narrate_progress_without_early_success() -> None:
+    exploration = phrasebook.action_state_response(
+        {"action": "explore_environment", "phase": "navigating"}
+    ).lower()
+    guided = phrasebook.action_state_response(
+        {"action": "guided_demo_route", "phase": "navigating"}
+    ).lower()
+    paused = phrasebook.action_state_response(
+        {"action": "guided_demo_route", "phase": "awaiting_choice"}
+    ).lower()
+    completed = phrasebook.action_state_response(
+        {"action": "guided_demo_route", "phase": "completed"}
+    ).lower()
+
+    assert "recorriendo el entorno" in exploration
+    assert "siguiente tramo" in guided
+    assert "en pausa" in paused
+    assert "siguiente" in paused
+    assert "cancela la demostracion" in paused
+    assert "ha terminado" in completed
+    for response in (exploration, guided, paused):
+        assert "ha terminado" not in response
+        assert "he completado" not in response
+
+
+def test_public_inventory_and_capability_phrasing_is_factual_and_distinct() -> None:
+    inventory = phrasebook.object_discovered(
+        "una botella verde", "a la izquierda", key=3
+    ).lower()
+
+    assert "una botella verde" in inventory
+    assert "a la izquierda" in inventory
+    assert "foto" in inventory
+    assert "inspeccion" in inventory
+    assert "movimiento" in inventory
+
+    for index in range(len(phrasebook.CAPABILITIES)):
+        capability = phrasebook.capabilities(key=index).lower()
+        assert "estado" not in capability
+        assert "como siguiente paso" not in capability
+        if any(token in capability for token in ("movimiento", "moverme", "brazo")):
+            assert any(
+                guard in capability
+                for guard in ("depende", "antes", "si el movimiento")
+            )
 
 
 def test_long_running_actions_are_real_command_actions() -> None:

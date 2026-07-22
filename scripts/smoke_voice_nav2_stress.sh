@@ -170,13 +170,13 @@ require_topic_type "/tfg/sim_demo/external_camera/image_raw" "sensor_msgs/msg/Im
 require_topic_type "/tfg/sim_demo/d1_mock/joint_states" "sensor_msgs/msg/JointState"
 
 submit_command "robot, ve a la zona segura"
-wait_odom_near -2.0 -0.5
+wait_odom_near 0.6 0.6
 echo "[PASS] Inicio de stress establecido fisicamente en zona segura."
 
 "$repo_root/scripts/smoke_voice_nav2_motion.sh" "robot, avanza medio metro"
 
 submit_command "robot, ve a la zona segura"
-wait_odom_near -2.0 -0.5
+wait_odom_near 0.6 0.6
 submit_command "robot, ve a la zona de inspeccion"
 wait_odom_near 1.0 2.0 0.5 90
 echo "[PASS] Navegacion completa a inspeccion verificada por /odom."
@@ -184,7 +184,7 @@ echo "[PASS] Navegacion completa a inspeccion verificada por /odom."
 submit_command "robot, patrulla las zonas peligrosas"
 wait_status_contains "hazardous" 35
 submit_command "robot, aborta emergencia a zona segura"
-wait_odom_near -2.0 -0.5 0.45 90
+wait_odom_near 0.6 0.6 0.45 90
 echo "[PASS] Abort prioritario desde patrulla regreso fisicamente a zona segura."
 
 outside_target="$(
@@ -220,7 +220,7 @@ if wait_status_contains "nav_failed" "$stress_timeout"; then
 else
   echo "[WARN] El objetivo encerrado no fallo dentro de ${stress_timeout}s; probando abort seguro."
   submit_command "robot, aborta emergencia a zona segura"
-  wait_odom_near -2.0 -0.5 0.45 90
+  wait_odom_near 0.6 0.6 0.45 90
   echo "[PASS] Watchdog de operador recupero la mision sin colgar TaskManager."
 fi
 
@@ -278,7 +278,7 @@ print(
     "y la orden prioritaria final ejecutada."
 )
 PY
-wait_odom_near -2.0 -0.5 0.45 90
+wait_odom_near 0.6 0.6 0.45 90
 echo "[PASS] La ultima orden prioritaria dejo la mision en zona segura."
 
 record_stress_bag

@@ -437,6 +437,45 @@ def test_operator_launchers_endpoint_exposes_visual_tools_and_smokes(
     assert items["go2_safe_voice"]["safety"] == "movement_blocked"
 
 
+@pytest.mark.parametrize(
+    ("robot_profile", "robot_label"),
+    [
+        (None, "Go2 visual"),
+        ("go2_visual", "Go2 visual"),
+        ("turtlebot_legacy", "Robot simulado"),
+    ],
+)
+def test_simulation_api_uses_profile_aware_robot_labels(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    robot_profile: str | None,
+    robot_label: str,
+) -> None:
+    if robot_profile is None:
+        monkeypatch.delenv("TFG_SIM_ROBOT_PROFILE", raising=False)
+        expected_profile = "go2_visual"
+    else:
+        monkeypatch.setenv("TFG_SIM_ROBOT_PROFILE", robot_profile)
+        expected_profile = robot_profile
+    client = build_test_client(tmp_path)
+
+    action_contract = client.get("/api/action-contract").json()
+    simulation = action_contract["deployment_modes"]["SIMULATION"]
+    assert simulation["robot_profile"] == expected_profile
+    assert simulation["robot_label"] == robot_label
+    assert robot_label in simulation["base_motion"]
+    assert "TurtleBot" not in simulation["base_motion"]
+
+    launchers = client.get("/api/operator-launchers").json()
+    assert launchers["current"]["simulation_robot_profile"] == expected_profile
+    assert launchers["current"]["simulation_robot_label"] == robot_label
+    items = {
+        item["id"]: item for group in launchers["groups"] for item in group["items"]
+    }
+    assert robot_label in items["v2_open_gazebo"]["purpose"]
+    assert "TurtleBot" not in items["v2_open_gazebo"]["purpose"]
+
+
 def test_action_availability_endpoint_summarizes_profiles(tmp_path: Path) -> None:
     client = build_test_client(tmp_path)
 
@@ -2005,7 +2044,7 @@ def test_semantic_interpret_uses_speech_aid_execute_recovery(
     assert candidate["safety"]["may_publish_ros"] is False
 
 
-def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
+def test_semantic_interpret_optional_model_backend_keeps_clear_rule_result(
     tmp_path: Path,
 ) -> None:
     settings = replace(
@@ -2028,11 +2067,14 @@ def test_semantic_interpret_optional_model_backend_falls_back_to_rules(
     assert response.status_code == 200
     payload = response.json()
     assert payload["provider"]["configured_backend"] == "local_model"
-    assert payload["provider"]["active_backend"] == "rules_fallback"
+    assert payload["provider"]["active_backend"] == "rules"
     assert payload["provider"]["local_model"]["endpoint_configured"] is False
     assert payload["provider"]["local_model"]["attempted"] is False
     assert payload["provider"]["backend_contract"]["fallback_required"] is True
-    assert payload["candidate"]["intent"] == "unknown"
+    assert payload["candidate"]["intent"] == "approach_object"
+    assert payload["candidate"]["requested_action"] == "approach"
+    assert payload["candidate"]["object"]["class"] == "ball"
+    assert payload["candidate"]["object"]["color"] == "orange"
     assert payload["candidate"]["safety"]["may_publish_ros"] is False
 
 
@@ -2096,7 +2138,7 @@ def test_semantic_interpret_local_model_uses_loopback_preloaded_backend(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "inmortaliza el recipiente verde"},
+        json={"text": "retrata el vial verde"},
     )
 
     assert response.status_code == 200
@@ -2221,7 +2263,7 @@ def test_semantic_interpret_falls_through_local_failure_to_cloud_with_context(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "inmortaliza el recipiente esmeralda"},
+        json={"text": "retrata el vial verde"},
     )
 
     assert response.status_code == 200
@@ -2268,7 +2310,7 @@ def test_semantic_interpret_local_model_rejects_non_loopback_endpoint(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
 
     assert response.status_code == 200
@@ -2340,7 +2382,7 @@ def test_semantic_interpret_cloud_backend_prefers_local_model_before_gemini(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "toma una postal de la botella verdosa"},
+        json={"text": "retrata el vial verde"},
     )
 
     assert response.status_code == 200
@@ -2377,7 +2419,7 @@ def test_semantic_interpret_cloud_backend_without_key_falls_back_to_rules(
     schema_response = client.get("/api/semantic-interpreter-candidate-schema")
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
 
     assert schema_response.status_code == 200
@@ -2530,7 +2572,7 @@ def test_semantic_interpret_cloud_gemini_candidate_is_validated_non_actuating(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
 
     assert response.status_code == 200
@@ -2627,7 +2669,7 @@ def test_semantic_interpret_cloud_gemini_does_not_retry_endpoint_during_cooldown
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
 
     assert response.status_code == 200
@@ -2781,11 +2823,11 @@ def test_semantic_interpret_cloud_cooldown_protects_low_rpm_quota(
 
     first = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
     second = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
 
     assert first.status_code == 200
@@ -2910,7 +2952,7 @@ def test_semantic_interpret_cloud_does_not_rotate_inside_global_cooldown(
 
     response = client.post(
         "/api/semantic-interpret",
-        json={"text": "reduce la separacion respecto de la pelota naranja"},
+        json={"text": "acorta el espacio hasta el esferoide naranja"},
     )
 
     assert response.status_code == 200
@@ -4118,6 +4160,40 @@ def test_dialogue_cancel_dispatches_stop_for_active_runtime_and_waits_for_termin
     settled = client.get(f"/api/dialogue-state?session_id={session_id}").json()
     assert settled["active_task"] is None
     assert settled["last_outcome"] == "canceled"
+
+
+def test_dialogue_cancel_dispatches_stop_while_guided_route_waits_for_choice(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    session_id = "cancel-guided-route-waiting-choice"
+    store = client.app.state.runtime_action_store
+    store.update(
+        {
+            "action_id": "guided-runtime-1",
+            "action": "guided_demo_route",
+            "phase": "awaiting_choice",
+            "message": "He llegado a la primera parada.",
+            "extra": {
+                "guided_route_active": True,
+                "guided_route_id": "guided_objects",
+                "guided_route_index": 0,
+                "guided_route_total": 4,
+            },
+        }
+    )
+
+    cancel = client.post(
+        "/api/dialogue-turn",
+        json={"text": "cancela la demostracion", "session_id": session_id},
+    )
+
+    assert cancel.status_code == 200
+    payload = cancel.json()
+    assert payload["runtime_cancel_requested"] is True
+    assert payload["runtime_cancel"]["dispatched"] is True
+    assert payload["runtime_cancel"]["dispatch"]["command"]["action"] == "stop"
+    assert "He pedido detener" in payload["spoken_response"]
 
 
 @pytest.mark.parametrize(

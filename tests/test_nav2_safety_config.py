@@ -19,7 +19,16 @@ from mock_hw.sim_catalog import (
 )
 
 REPO = Path(__file__).resolve().parents[1]
-SDF = REPO / "config" / "gazebo" / "waffle_tfg.model"
+SDF = (
+    REPO
+    / "ros2_ws"
+    / "src"
+    / "bringup"
+    / "robot_bringup"
+    / "models"
+    / "tfg_go2"
+    / "model.sdf"
+)
 MONITOR = REPO / "config" / "nav2" / "collision_monitor_tfg.yaml"
 NAV2 = REPO / "config" / "nav2" / "nav2_params_tfg.yaml"
 LAUNCH = REPO / "scripts" / "run_voice_nav2_demo.sh"
@@ -63,6 +72,11 @@ def test_launcher_wires_and_waits_for_safe_chain() -> None:
     assert "keepout_mask_server" in launch
     assert "costmap_filter_info_server" in launch
     # Usa el SDF y los params propios del proyecto (no los stock).
+    assert (
+        'robot_sdf="$repo_root/ros2_ws/src/bringup/robot_bringup/models/'
+        'tfg_go2/model.sdf"' in launch
+    )
+    # El perfil TurtleBot se conserva como recuperacion explicita, no como default.
     assert 'robot_sdf="$repo_root/config/gazebo/waffle_tfg.model"' in launch
     assert 'nav_params="$repo_root/config/nav2/nav2_params_tfg.yaml"' in launch
     # Espera a que el monitor publique /cmd_vel_safe antes de declarar lista.
@@ -72,6 +86,15 @@ def test_launcher_wires_and_waits_for_safe_chain() -> None:
     # Lock anti-paralelismo no destructivo.
     assert "pgrep -x gzserver" in launch
     assert "trap - EXIT" in launch
+
+
+def test_launcher_spawns_at_the_shared_safe_zone_by_default() -> None:
+    launch = LAUNCH.read_text(encoding="utf-8")
+    safe_zone = SAFE_ZONE_FALLBACKS[0]
+
+    assert f'robot_x="${{TFG_SIM_ROBOT_X:-{safe_zone["x_m"]}}}"' in launch
+    assert f'robot_y="${{TFG_SIM_ROBOT_Y:-{safe_zone["y_m"]}}}"' in launch
+    assert f'robot_yaw="${{TFG_SIM_ROBOT_YAW:-{safe_zone["yaw_deg"]}}}"' in launch
 
 
 def test_nav2_tuned_for_traversability_without_breaking_recovery() -> None:

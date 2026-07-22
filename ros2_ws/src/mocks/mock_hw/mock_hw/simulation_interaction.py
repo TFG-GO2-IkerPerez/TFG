@@ -207,6 +207,7 @@ def object_approach_candidates(
     stand_off_m: float = OBJECT_NAV_STAND_OFF_M,
     min_neighbor_clearance_m: float = OBJECT_NAV_MIN_NEIGHBOR_CLEARANCE_M,
     max_candidates: int = 4,
+    prefer_fallback: bool = False,
 ) -> tuple[dict[str, float], ...]:
     """Return ordered, distinct Nav2 goals with clear retry and escape corridors."""
 
@@ -293,9 +294,14 @@ def object_approach_candidates(
         if _approach_goal_clearance_m(goal, obstacle_footprints, escape_goal)
         >= min_neighbor_clearance_m
     ]
+    ranking_goal = (
+        projected_fallback
+        if prefer_fallback and projected_fallback is not None
+        else preferred
+    )
     preferred_key = (
-        round(float(preferred["x_m"]), 3),
-        round(float(preferred["y_m"]), 3),
+        round(float(ranking_goal["x_m"]), 3),
+        round(float(ranking_goal["y_m"]), 3),
     )
     safe.sort(
         key=lambda goal: (

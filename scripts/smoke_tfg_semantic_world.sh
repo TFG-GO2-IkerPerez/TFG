@@ -162,7 +162,15 @@ if not all(
 ):
     raise SystemExit("[FAIL] lab_discovery debe marcar objetos como descubribles.")
 office_obstacles = {item.get("short_label") for item in office["obstacles"]}
-if office_obstacles != {"OF-MESA1", "OF-MESA2", "OF-ARM", "OF-PANEL"}:
+if office_obstacles != {
+    "OF-MESA1",
+    "OF-MESA2",
+    "OF-MESA3",
+    "OF-ARM",
+    "OF-ARM2",
+    "OF-PANEL",
+    "OF-PNL2",
+}:
     raise SystemExit("[FAIL] lab_office no conserva el mobiliario canonico.")
 if set(office["interactable_objects"]) != {
     "bottle_green",

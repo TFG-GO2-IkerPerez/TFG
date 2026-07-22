@@ -23,8 +23,20 @@
           <diffuse>0.220 0.240 0.280 1</diffuse>
         </material>
       </visual>
+      <visual name="panel_bezel">
+        <pose>0.0 -0.064 0.23 0.0 0.0 0.0</pose>
+        <geometry>
+          <box>
+            <size>0.31 0.075 0.43</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.120 0.140 0.170 1</ambient>
+          <diffuse>0.120 0.140 0.170 1</diffuse>
+        </material>
+      </visual>
       <visual name="panel">
-        <pose>0.0 0.06 0.23 0.0 0.0 0.0</pose>
+        <pose>0.0 -0.06 0.23 0.0 0.0 0.0</pose>
         <geometry>
           <box>
             <size>0.28 0.07 0.4</size>
@@ -36,7 +48,7 @@
         </material>
       </visual>
       <visual name="status_light">
-        <pose>-0.085 0.019 0.34 0.0 0.0 0.0</pose>
+        <pose>-0.085 -0.019 0.34 0.0 0.0 0.0</pose>
         <geometry>
           <sphere>
             <radius>0.018</radius>
@@ -45,6 +57,18 @@
         <material>
           <ambient>0.100 0.950 0.320 1</ambient>
           <diffuse>0.100 0.950 0.320 1</diffuse>
+        </material>
+      </visual>
+      <visual name="instruction_plate">
+        <pose>0.075 -0.019 0.34 0.0 0.0 0.0</pose>
+        <geometry>
+          <box>
+            <size>0.085 0.008 0.045</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.940 0.950 0.960 1</ambient>
+          <diffuse>0.940 0.950 0.960 1</diffuse>
         </material>
       </visual>
       <gravity>false</gravity>

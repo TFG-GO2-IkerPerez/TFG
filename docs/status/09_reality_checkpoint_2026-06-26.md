@@ -7,7 +7,12 @@ enfoque hacia laboratorio abierto con reconocimiento previo:
 
 - `lab_discovery` representa un cuadrado abierto sin paredes internas, con
   objetos cotidianos colocados por semilla y cantidad configurable.
-- El flujo HRI exige reconocimiento 360 antes de aceptar acciones sobre objetos.
+- Nota de actualizacion 2026-07-22: la ruta normal usa inventario orbital
+  externo fresco; un escaneo acotado de base/LiDAR solo se solicita si la
+  evidencia o la cobertura disponible es insuficiente. El texto historico de
+  este checkpoint conserva el criterio vigente en su fecha.
+- En el criterio historico de esta fecha, el flujo HRI exigia reconocimiento
+  360 antes de aceptar acciones sobre objetos.
 - El inventario percibido se publica con contrato `tfg.perception.inventory.v1`.
 - El gateway bloquea acciones sobre objetos antes del scan inicial y abre el gate
   cuando el inventario es fresco, util y validado.
@@ -108,7 +113,9 @@ PASS rehearsal: valida summary.json, source_manifest.json, README_NEXT_HOST.md, 
 ## Lo que queda probado
 
 - El sistema no acepta acciones sobre objetos antes de reconocer el entorno.
-- El reconocimiento 360 desbloquea el inventario en simulacion.
+- Historicamente, el reconocimiento 360 desbloqueaba el inventario en
+  simulacion. La ruta actual prioriza inventario orbital fresco y reserva el
+  escaneo de base/LiDAR para cobertura insuficiente.
 - Los objetos repetidos fuerzan aclaracion: `la segunda` resuelve al `object_id`
   exacto antes de navegar.
 - Una accion navegable sobre objeto descubierto completa el ciclo HRI -> Nav2 ->

@@ -51,7 +51,7 @@ flowchart LR
   parser --> safety["SafetySupervisor"]
   safety --> tm["TaskManager"]
   tm --> runtime{"Runtime"}
-  runtime --> sim["SIMULATION: Gazebo, Nav2, TurtleBot3, mocks ROS"]
+  runtime --> sim["SIMULATION: Gazebo, Nav2, Go2 visual, Z1/D1-T simulado, mocks ROS"]
   runtime --> real["HARDWARE: UnitreeRealRuntime con gates"]
 ```
 
@@ -327,8 +327,9 @@ flowchart TB
   recovery --> safe["emergency_abort_to_safe_zone"]
 ```
 
-En `SIMULATION`, estos movimientos se ven en Gazebo y RViz2 mediante
-TurtleBot3/Nav2. En robot real, se separan por perfil:
+En `SIMULATION`, estos movimientos se ven en Gazebo y RViz2 mediante el perfil
+Go2 visual/Nav2; Z1 es un proxy D1-T exclusivamente simulado. TurtleBot3 queda
+como fallback explicito. En robot real, se separan por perfil:
 
 | Perfil | Movimiento |
 |---|---|

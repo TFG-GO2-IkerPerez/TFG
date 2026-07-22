@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
 import sim_world_generator as swg
 from mock_hw import turtlebot_sim_adapter as sim_adapter
 
@@ -85,6 +86,7 @@ def test_runner_generates_and_fails_closed_for_every_required_object_spawn() -> 
         in content
     )
     assert 'wait_for_ros_service "/tfg/sim/set_entity_state" 40' in content
+    assert 'wait_for_ros_service "/tfg/sim/get_entity_state" 40' in content
     assert "Gazebo no pudo insertar entidad requerida: $entity_name" in content
     assert "RViz seguira mostrando la escena" not in content
 
@@ -128,7 +130,16 @@ def test_button_press_moves_the_independent_gazebo_plunger(monkeypatch) -> None:
 
     adapter = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
     adapter.gazebo_state_client = GazeboClient()
-    adapter.visible_interactable_objects = {"button_red": {"object_class": "button"}}
+    button = dict(swg.INTERACTABLE_OBJECTS["button_red"])
+    adapter.visible_interactable_objects = {"button_red": button}
+    adapter.object_runtime = {
+        "button_red": {
+            "x_m": button["x_m"],
+            "y_m": button["y_m"],
+            "yaw_deg": button["yaw_deg"],
+            "z_offset_m": 0.0,
+        }
+    }
     adapter.button_depression_m = 0.031
 
     adapter._sync_gazebo_button_plunger("button_red")
@@ -136,5 +147,58 @@ def test_button_press_moves_the_independent_gazebo_plunger(monkeypatch) -> None:
     request = adapter.gazebo_state_client.requests[0]
     assert request.state.name == "tfg_object_button_red_plunger"
     assert request.state.reference_frame == "world"
-    assert request.state.pose.position.y == 0.031
-    assert request.state.pose.orientation.w == 1.0
+    assert request.state.pose.position.x == pytest.approx(2.689)
+    assert request.state.pose.position.y == -0.42
+    assert request.state.pose.orientation.z == pytest.approx(2**-0.5)
+    assert request.state.pose.orientation.w == pytest.approx(2**-0.5)
+
+
+def test_set_entity_success_alone_never_confirms_interaction_effect() -> None:
+    class Future:
+        def __init__(self, success: bool) -> None:
+            self.response = type(
+                "Response",
+                (),
+                # Exact Humble SetEntityState response shape: no status_message.
+                {"success": success},
+            )()
+
+        def result(self):  # noqa: ANN201
+            return self.response
+
+    adapter = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
+    adapter.gazebo_entity_updates = {}
+    adapter.gazebo_readback_client = type(
+        "ReadbackUnavailable",
+        (),
+        {"service_is_ready": staticmethod(lambda: False)},
+    )()
+    adapter.interaction_animation = {
+        "action": "press_button",
+        "object_key": "button_red",
+        "generation": 3,
+        "requires_gazebo_effect": True,
+        "gazebo_effect_target": "button_red_plunger",
+        "gazebo_effect_min_m": 0.02,
+        "gazebo_effect_confirmations": 0,
+        "gazebo_effect_confirmed": False,
+    }
+
+    for sequence, success in enumerate((False, True, True), start=1):
+        adapter._record_gazebo_update(
+            "button_red_plunger",
+            Future(success),
+            effect_context={
+                "generation": 3,
+                "sequence": sequence,
+                "expected_pose": (0.03, 0.0, 0.0),
+                "origin_pose": (0.0, 0.0, 0.0),
+            },
+        )
+
+    assert adapter.interaction_animation["gazebo_effect_confirmations"] == 0
+    assert adapter.interaction_animation["gazebo_effect_confirmed"] is False
+    assert adapter.gazebo_entity_updates["last_success"] is True
+    assert adapter.gazebo_entity_updates["last_message"] == (
+        "Estado solicitado; falta la lectura autoritativa de Gazebo."
+    )

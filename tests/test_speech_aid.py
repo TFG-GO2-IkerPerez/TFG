@@ -39,6 +39,23 @@ def test_normalize_fixes_common_mishears() -> None:
     assert normalize_transcript("acercate a la velota") == "acercate a la pelota"
 
 
+def test_normalize_corrects_only_leading_go_to_mishears() -> None:
+    for phrase, expected in (
+        ("vea zona segura", "ve a zona segura"),
+        ("bea zona segura", "ve a zona segura"),
+        ("v a zona segura", "ve a zona segura"),
+        ("b a zona segura", "ve a zona segura"),
+        ("b a la zona segura", "ve a la zona segura"),
+        ("por favor vea zona segura", "ve a zona segura"),
+        ("robot por favor b a zona segura", "robot ve a zona segura"),
+    ):
+        assert normalize_transcript(phrase) == expected
+
+    assert normalize_transcript("inspecciona vea zona segura") == (
+        "inspecciona vea zona segura"
+    )
+
+
 def test_clear_commands_execute() -> None:
     for text, action in (
         ("robot para", "stop"),
@@ -122,6 +139,8 @@ def test_asr_bias_prompt_is_plain_and_useful() -> None:
         "opciones",
         "que ves",
         "ponte cerca",
+        "suelta la botella",
+        "deja la botella",
     ):
         assert word in ASR_BIAS_PROMPT
 
@@ -165,8 +184,10 @@ def test_object_directed_commands_execute_with_parseable_canonical() -> None:
         ("busca la pelota", "find_visual_target", "find_visual_target"),
         ("aproximate a la silla azul", "find_visual_target", "find_visual_target"),
         ("muestrame la silla azul", "take_snapshot", "take_snapshot"),
-        # inspecciona+objeto: el parser lo resuelve como busqueda visual.
-        ("inspecciona la caja azul", "inspect", "find_visual_target"),
+        # Inspecciona+objeto conserva la inspeccion, no una aproximacion.
+        ("inspecciona la caja azul", "inspect", "inspect"),
+        ("suelta la botella verde", "gripper_open", "gripper_open"),
+        ("deja la botella verde", "gripper_open", "gripper_open"),
     ]
     for text, top_action, reparsed_action in cases:
         result = interpret(text)
@@ -175,6 +196,8 @@ def test_object_directed_commands_execute_with_parseable_canonical() -> None:
         assert result.canonical_command, text
         parsed = parser.parse(result.canonical_command, source="speech_aid_test")
         assert parsed.action.value == reparsed_action, (text, parsed.action.value)
+        if top_action == "gripper_open":
+            assert parsed.parameters["release_profile"] == "controlled_place"
 
 
 def test_object_verb_without_object_asks_for_it() -> None:
@@ -182,6 +205,22 @@ def test_object_verb_without_object_asks_for_it() -> None:
     assert result.decision == "confirm"
     assert result.action == "push_object"
     assert result.canonical_command is None  # falta el objeto
+
+
+def test_ambiguous_targetless_asr_forms_do_not_execute() -> None:
+    for text in ("vea", "b a", "v a", "acercate", "inspecciona", "suelta", "deja"):
+        result = interpret(text)
+
+        assert result.decision in {"confirm", "clarify"}, text
+        assert result.canonical_command is None, text
+
+
+def test_levanta_el_brazo_is_an_exact_arm_ready_intent() -> None:
+    result = interpret("levanta el brazo")
+
+    assert result.action == "arm_ready"
+    assert result.decision == "execute"
+    assert result.canonical_command == "robot, prepara el brazo"
 
 
 def test_unsupported_object_reparses_unknown_for_gateway_to_clarify() -> None:

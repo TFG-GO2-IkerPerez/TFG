@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -1189,7 +1190,9 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
                     "command": "gzclient",
                     "mode": "SIMULATION",
                     "safety": "visual_only",
-                    "purpose": "vista 3D del mundo activo con TurtleBot3 y obstaculos fisicos",
+                    "purpose": (
+                        "vista 3D del mundo activo con Go2 visual y obstaculos fisicos"
+                    ),
                 },
                 {
                     "id": "v2_open_visualizers",
@@ -1417,6 +1420,21 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
         },
     ],
 }
+
+
+def _operator_launchers_with_simulation_profile() -> dict[str, object]:
+    payload = deepcopy(OPERATOR_LAUNCHERS)
+    for group in payload["groups"]:
+        if not isinstance(group, dict):
+            continue
+        for item in group.get("items", []):
+            if isinstance(item, dict) and item.get("id") == "v2_open_gazebo":
+                item["purpose"] = (
+                    "vista 3D del mundo activo con "
+                    f"{_simulation_robot_label()} y obstaculos fisicos"
+                )
+    return payload
+
 
 LAB_DAY_BRIEF: dict[str, object] = {
     "version": "2026.05.go2-lab-day-brief-v1",
@@ -1646,6 +1664,16 @@ def _current_target_mode() -> str:
 
 def _raw_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+
+
+def _simulation_robot_profile() -> str:
+    return os.getenv("TFG_SIM_ROBOT_PROFILE", "go2_visual").strip() or "go2_visual"
+
+
+def _simulation_robot_label() -> str:
+    if _simulation_robot_profile().lower() == "go2_visual":
+        return "Go2 visual"
+    return "Robot simulado"
 
 
 def _real_motion_enabled() -> bool:
@@ -3712,7 +3740,40 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         if graph_node == "unknown_intent":
             return not bool(getattr(turn, "blocked", False))
         if graph_node == "object_not_found":
-            return _read_only_inventory_candidate(candidate)
+            # The deterministic dialogue detector can mistake a synonym for a
+            # different object class (for example "recipiente esmeralda") and
+            # report a false miss before the optional interpreter is consulted.
+            # A proposed candidate is still only text: it must be reparsed by
+            # the closed parser and pass the graph and both safety boundaries.
+            return _read_only_inventory_candidate(candidate) or bool(
+                isinstance(candidate, dict)
+                and candidate.get("requested_action")
+                in {
+                    "approach",
+                    "inspect",
+                    "take_snapshot",
+                    "push",
+                    "grasp",
+                    "press",
+                }
+            )
+        if graph_node == "object_affordance_menu":
+            # Natural action paraphrases can contain a clear object while the
+            # rule detector misses only the verb.  Do not freeze those turns in
+            # a generic menu when a schema-valid semantic candidate provides a
+            # closed, reparsable action.
+            return bool(
+                isinstance(candidate, dict)
+                and candidate.get("requested_action")
+                in {
+                    "approach",
+                    "inspect",
+                    "take_snapshot",
+                    "push",
+                    "grasp",
+                    "press",
+                }
+            )
         return graph_node == "blocked_or_unknown" and bool(
             getattr(turn, "blocked", False)
         )
@@ -4207,6 +4268,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
+        simulation_robot_profile = _simulation_robot_profile()
+        simulation_robot_label = _simulation_robot_label()
         return {
             "version": "2026.06.sim-real-lab-contract-v11",
             "default_mode": mode_name,
@@ -4222,7 +4285,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "actions": _action_contract_with_profiles(),
             "deployment_modes": {
                 "SIMULATION": {
-                    "base_motion": "enabled: Gazebo/TurtleBot3 via /cmd_vel and Nav2",
+                    "robot_profile": simulation_robot_profile,
+                    "robot_label": simulation_robot_label,
+                    "base_motion": (
+                        f"enabled: Gazebo/{simulation_robot_label} "
+                        "via /cmd_vel and Nav2"
+                    ),
                     "navigation": "enabled on tfg_semantic_demo map",
                     "vision": "mock sensor_msgs/Image replaceable by Go2/RealSense topics",
                     "arm": "mock JointState/markers de D1 solo en simulacion",
@@ -4509,6 +4577,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             runtime_state.get("available")
             and str(runtime_state.get("phase") or "") in BUSY_PHASES
         )
+        guided_route_waiting_for_choice = bool(
+            runtime_state.get("available")
+            and str(runtime_state.get("action") or "") == "guided_demo_route"
+            and str(runtime_state.get("phase") or "") == "awaiting_choice"
+        )
+        # A guided stop is a real runtime cancellation even though its waiting
+        # phase admits normal follow-up choices. Keep the normal admission gate
+        # below tied to BUSY_PHASES so "continua" still dispatches normally.
+        dialogue_runtime_action_active = (
+            runtime_action_active or guided_route_waiting_for_choice
+        )
         runtime_cancel_payload: dict[str, object] | None = None
         try:
             app.state.dialogue_manager.sync_runtime_state(
@@ -4529,7 +4608,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             turn = app.state.dialogue_manager.process_turn(
                 dialogue_text,
                 session_id=request.session_id,
-                runtime_action_active=runtime_action_active,
+                runtime_action_active=dialogue_runtime_action_active,
             )
             if turn.runtime_cancel_requested:
                 execution_payload = await text_command(
@@ -4588,7 +4667,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     turn = app.state.dialogue_manager.process_turn(
                         priority_text,
                         session_id=request.session_id,
-                        runtime_action_active=runtime_action_active,
+                        runtime_action_active=dialogue_runtime_action_active,
                     )
                 semantic_attachment = {
                     "enabled": False,
@@ -4615,7 +4694,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     turn = app.state.dialogue_manager.process_turn(
                         canonical_recovery,
                         session_id=request.session_id,
-                        runtime_action_active=runtime_action_active,
+                        runtime_action_active=dialogue_runtime_action_active,
                     )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -5158,10 +5237,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/operator-launchers")
     async def operator_launchers() -> dict[str, object]:
         return {
-            **OPERATOR_LAUNCHERS,
+            **_operator_launchers_with_simulation_profile(),
             "current": {
                 "target_mode": _current_target_mode(),
                 "deployment_profile": _current_deployment_profile(),
+                "simulation_robot_profile": _simulation_robot_profile(),
+                "simulation_robot_label": _simulation_robot_label(),
                 "real_motion_enabled": _real_motion_enabled(),
                 "gateway_mode": mode_name,
             },

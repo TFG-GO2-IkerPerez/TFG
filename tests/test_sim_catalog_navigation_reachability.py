@@ -24,7 +24,6 @@ from mock_hw.sim_catalog import (
     MARKER_GOALS,
     ROUTES,
     SCENARIOS,
-    SEMANTIC_OBSTACLES,
     point_inside_geofence,
     scenario_visual_catalog,
 )
@@ -551,10 +550,6 @@ def test_office_goal_chain_remains_reachable_with_wide_corridor_margin(
 
 
 def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None:
-    blockers = [
-        *SEMANTIC_OBSTACLES,
-        *[_object_blocker(key, item) for key, item in INTERACTABLE_OBJECTS.items()],
-    ]
     route_targets = set()
     for step in ROUTES["guided_objects"]:
         target_name = str(step["target_name"])
@@ -563,6 +558,16 @@ def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None
         assert step["object_class"] == target["object_class"]
         assert _goal(step) == _goal(target)
         assert any(option.get("command") for option in step["guided_options"])
-        _assert_goal_is_navigable(f"guided:{target_name}", _goal(step), blockers)
+        for scenario in ("lab_semantic", "lab_office", "lab_stress"):
+            _definition, _stations, interactables, obstacles = scenario_visual_catalog(
+                scenario
+            )
+            blockers = [
+                *obstacles,
+                *[_object_blocker(key, item) for key, item in interactables.items()],
+            ]
+            _assert_goal_is_navigable(
+                f"{scenario}:guided:{target_name}", _goal(step), blockers
+            )
 
     assert route_targets == set(INTERACTABLE_OBJECTS)

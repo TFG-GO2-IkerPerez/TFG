@@ -89,6 +89,36 @@ def test_missing_object_uses_a_public_name_and_offers_a_safe_next_step() -> None
     assert "foto" in turn.spoken_response.lower()
 
 
+def test_inventory_capabilities_and_stop_always_return_actionable_speech() -> None:
+    manager = DialogueManager(
+        json.loads(GRAPH_PATH.read_text(encoding="utf-8")),
+        perception_inventory_provider=lambda: {
+            "available": True,
+            "semantic_available": True,
+            "detections": [],
+        },
+    )
+
+    inventory = manager.process_turn("que objetos ves", session_id="public-inventory")
+    capabilities = manager.process_turn(
+        "que puedes hacer", session_id="public-capabilities"
+    )
+    stop = manager.process_turn("robot para", session_id="public-stop")
+
+    for turn in (inventory, capabilities, stop):
+        assert turn.spoken_response.strip()
+        assert not any(term in turn.spoken_response.lower() for term in PUBLIC_JARGON)
+
+    assert "no distingo objetos" in inventory.spoken_response.lower()
+    assert "mire alrededor" in inventory.spoken_response.lower()
+    assert "estado" not in inventory.spoken_response.lower()
+    assert "foto" in capabilities.spoken_response.lower()
+    assert "he pedido la parada" in stop.spoken_response.lower()
+    assert "confirmare" in stop.spoken_response.lower()
+    assert "he cancelado la tarea de detenerme" not in stop.spoken_response.lower()
+    assert "queda detenido" not in stop.spoken_response.lower()
+
+
 def test_execution_stays_in_progress_until_ros_reports_completed() -> None:
     manager = _manager()
     candidate = manager.process_turn(

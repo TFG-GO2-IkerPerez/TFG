@@ -1,0 +1,747 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+    <model name="tfg_go2">
+      <pose>0.0 0.0 0.0 0.0 0.0 0.0</pose>
+
+      <link name="base_footprint"/>
+
+      <link name="base_link">
+
+        <inertial>
+          <pose>-0.064 0 0.048 0 0 0</pose>
+          <inertia>
+            <ixx>0.001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.001</izz>
+          </inertia>
+          <mass>1.0</mass>
+        </inertial>
+        <velocity_decay>
+          <linear>0.20</linear>
+          <angular>0.20</angular>
+        </velocity_decay>
+
+        <collision name="base_collision">
+          <pose>-0.064 0 0.048 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.265 0.265 0.089</size>
+            </box>
+          </geometry>
+        </collision>
+
+        <!-- Official Unitree Go2 visual geometry. The validated differential
+             collision/odometry substrate remains deliberately hidden. -->
+        <visual name="go2_base_black_0">
+          <pose>0 0 0.260 0 0 0</pose>
+          <geometry>
+            <mesh>
+              <uri>model://tfg_go2/meshes/go2/base_0.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.015 0.018 0.022 1</ambient>
+            <diffuse>0.025 0.030 0.038 1</diffuse>
+            <specular>0.32 0.35 0.40 1</specular>
+          </material>
+        </visual>
+        <visual name="go2_base_black_1">
+          <pose>0 0 0.260 0 0 0</pose>
+          <geometry><mesh><uri>model://tfg_go2/meshes/go2/base_1.obj</uri></mesh></geometry>
+          <material>
+            <ambient>0.015 0.018 0.022 1</ambient>
+            <diffuse>0.025 0.030 0.038 1</diffuse>
+            <specular>0.32 0.35 0.40 1</specular>
+          </material>
+        </visual>
+        <visual name="go2_base_black_2">
+          <pose>0 0 0.260 0 0 0</pose>
+          <geometry><mesh><uri>model://tfg_go2/meshes/go2/base_2.obj</uri></mesh></geometry>
+          <material>
+            <ambient>0.015 0.018 0.022 1</ambient>
+            <diffuse>0.025 0.030 0.038 1</diffuse>
+            <specular>0.32 0.35 0.40 1</specular>
+          </material>
+        </visual>
+        <visual name="go2_base_white">
+          <pose>0 0 0.260 0 0 0</pose>
+          <geometry><mesh><uri>model://tfg_go2/meshes/go2/base_3.obj</uri></mesh></geometry>
+          <material>
+            <ambient>0.80 0.84 0.88 1</ambient>
+            <diffuse>0.94 0.96 0.98 1</diffuse>
+            <specular>0.55 0.58 0.62 1</specular>
+          </material>
+        </visual>
+        <visual name="go2_base_gray">
+          <pose>0 0 0.260 0 0 0</pose>
+          <geometry><mesh><uri>model://tfg_go2/meshes/go2/base_4.obj</uri></mesh></geometry>
+          <material>
+            <ambient>0.42 0.45 0.52 1</ambient>
+            <diffuse>0.62 0.66 0.74 1</diffuse>
+            <specular>0.42 0.45 0.50 1</specular>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Visual torso anchor. All presentation-only sensor and arm links
+           inherit from it, never from map, odom or base_footprint. -->
+      <link name="go2_trunk_link">
+        <pose frame="base_link">0 0 0.260 0 0 0</pose>
+        <inertial>
+          <mass>0.01</mass>
+          <inertia><ixx>0.0001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.0001</iyy><iyz>0</iyz><izz>0.0001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+      </link>
+
+      <link name="imu_link">
+        <pose frame="base_link">-0.02557 0 0.30232 0 0 0</pose>
+        <inertial>
+          <mass>0.01</mass>
+          <inertia><ixx>0.0001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.0001</iyy><iyz>0</iyz><izz>0.0001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <sensor name="tb3_imu" type="imu">
+          <always_on>true</always_on>
+          <update_rate>200</update_rate>
+          <imu>
+            <angular_velocity>
+              <x>
+                <noise type="gaussian">
+                  <mean>0.0</mean>
+                  <stddev>2e-4</stddev>
+                </noise>
+              </x>
+              <y>
+                <noise type="gaussian">
+                  <mean>0.0</mean>
+                  <stddev>2e-4</stddev>
+                </noise>
+              </y>
+              <z>
+                <noise type="gaussian">
+                  <mean>0.0</mean>
+                  <stddev>2e-4</stddev>
+                </noise>
+              </z>
+            </angular_velocity>
+            <linear_acceleration>
+              <x>
+                <noise type="gaussian">
+                  <mean>0.0</mean>
+                  <stddev>1.7e-2</stddev>
+                </noise>
+              </x>
+              <y>
+                <noise type="gaussian">
+                  <mean>0.0</mean>
+                  <stddev>1.7e-2</stddev>
+                </noise>
+              </y>
+              <z>
+                <noise type="gaussian">
+                  <mean>0.0</mean>
+                  <stddev>1.7e-2</stddev>
+                </noise>
+              </z>
+            </linear_acceleration>
+          </imu>
+          <plugin name="turtlebot3_imu" filename="libgazebo_ros_imu_sensor.so">
+            <initial_orientation_as_reference>false</initial_orientation_as_reference>
+            <ros>
+              <!-- <namespace>/tb3</namespace> -->
+              <remapping>~/out:=imu</remapping>
+            </ros>
+          </plugin>
+        </sensor>
+      </link>
+
+      <link name="base_scan">
+        <pose frame="go2_trunk_link">0.30 0 -0.075 0 0 0</pose>
+        <inertial>
+          <pose>0 0 0 0 0 0</pose>
+          <inertia>
+            <ixx>0.0001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.0001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.0001</izz>
+          </inertia>
+          <mass>0.01</mass>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+
+        <visual name="lidar_sensor_visual">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry>
+            <cylinder><radius>0.032</radius><length>0.026</length></cylinder>
+          </geometry>
+          <material>
+            <ambient>0.015 0.018 0.022 1</ambient>
+            <diffuse>0.025 0.030 0.038 1</diffuse>
+            <specular>0.30 0.35 0.40 1</specular>
+          </material>
+        </visual>
+
+        <sensor name="hls_lfcd_lds" type="ray">
+          <always_on>true</always_on>
+          <visualize>true</visualize>
+          <pose>0 0 0.015 0 0 0</pose>
+          <update_rate>5</update_rate>
+          <ray>
+            <scan>
+              <horizontal>
+                <samples>360</samples>
+                <resolution>1.000000</resolution>
+                <min_angle>0.000000</min_angle>
+                <max_angle>6.280000</max_angle>
+              </horizontal>
+            </scan>
+            <range>
+              <min>0.120000</min>
+              <max>20.0</max>
+              <resolution>0.015000</resolution>
+            </range>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>0.01</stddev>
+            </noise>
+          </ray>
+          <plugin name="turtlebot3_laserscan" filename="libgazebo_ros_ray_sensor.so">
+            <ros>
+                <!-- <namespace>/tb3</namespace> -->
+                <remapping>~/out:=scan</remapping>
+            </ros>
+            <output_type>sensor_msgs/LaserScan</output_type>
+            <frame_name>base_scan</frame_name>
+          </plugin>
+        </sensor>
+      </link>
+
+      <link name="wheel_left_link">
+
+        <inertial>
+          <pose>0.0 0.144 0.023 -1.57 0 0</pose>
+          <inertia>
+            <ixx>0.001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.001</izz>
+          </inertia>
+          <mass>0.1</mass>
+        </inertial>
+
+        <collision name="wheel_left_collision">
+          <pose>0.0 0.144 0.023 -1.57 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.033</radius>
+              <length>0.018</length>
+            </cylinder>
+          </geometry>
+          <surface>
+            <!-- This friction pamareter don't contain reliable data!! -->
+            <friction>
+              <ode>
+                <mu>100000.0</mu>
+                <mu2>100000.0</mu2>
+                <fdir1>0 0 0</fdir1>
+                <slip1>0.0</slip1>
+                <slip2>0.0</slip2>
+              </ode>
+            </friction>
+            <contact>
+              <ode>
+                <soft_cfm>0</soft_cfm>
+                <soft_erp>0.2</soft_erp>
+                <kp>1e+5</kp>
+                <kd>1</kd>
+                <max_vel>0.01</max_vel>
+                <min_depth>0.001</min_depth>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+
+      </link>
+
+      <link name="wheel_right_link">
+
+        <inertial>
+          <pose>0.0 -0.144 0.023 -1.57 0 0</pose>
+          <inertia>
+            <ixx>0.001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.001</izz>
+          </inertia>
+          <mass>0.1</mass>
+        </inertial>
+
+        <collision name="wheel_right_collision">
+          <pose>0.0 -0.144 0.023 -1.57 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.033</radius>
+              <length>0.018</length>
+            </cylinder>
+          </geometry>
+          <surface>
+            <!-- This friction pamareter don't contain reliable data!! -->
+            <friction>
+              <ode>
+                <mu>100000.0</mu>
+                <mu2>100000.0</mu2>
+                <fdir1>0 0 0</fdir1>
+                <slip1>0.0</slip1>
+                <slip2>0.0</slip2>
+              </ode>
+            </friction>
+            <contact>
+              <ode>
+                <soft_cfm>0</soft_cfm>
+                <soft_erp>0.2</soft_erp>
+                <kp>1e+5</kp>
+                <kd>1</kd>
+                <max_vel>0.01</max_vel>
+                <min_depth>0.001</min_depth>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+
+      </link>
+
+      <link name='caster_back_right_link'>
+        <pose>-0.177 -0.064 -0.004 0 0 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia>
+            <ixx>0.00001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.00001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.00001</izz>
+          </inertia>
+        </inertial>
+        <collision name='collision'>
+          <geometry>
+            <sphere>
+              <radius>0.005000</radius>
+            </sphere>
+          </geometry>
+          <surface>
+            <contact>
+              <ode>
+                <soft_cfm>0</soft_cfm>
+                <soft_erp>0.2</soft_erp>
+                <kp>1e+5</kp>
+                <kd>1</kd>
+                <max_vel>0.01</max_vel>
+                <min_depth>0.001</min_depth>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+      </link>
+
+      <link name='caster_back_left_link'>
+        <pose>-0.177 0.064 -0.004 0 0 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia>
+            <ixx>0.00001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.00001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.00001</izz>
+          </inertia>
+        </inertial>
+        <collision name='collision'>
+          <geometry>
+            <sphere>
+              <radius>0.005000</radius>
+            </sphere>
+          </geometry>
+          <surface>
+            <contact>
+              <ode>
+                <soft_cfm>0</soft_cfm>
+                <soft_erp>0.2</soft_erp>
+                <kp>1e+5</kp>
+                <kd>1</kd>
+                <max_vel>0.01</max_vel>
+                <min_depth>0.001</min_depth>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+      </link>
+
+      <!-- Standing Go2 leg geometry. These links are visual-only and fixed to
+           the validated mobile base, so appearance cannot alter navigation. -->
+      <link name="go2_fl_hip_visual_link">
+        <pose>0.1934 0.0465 0.270 0 0 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_fl_thigh_visual_link">
+        <pose>0.1934 0.1420 0.270 0 0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_fl_calf_visual_link">
+        <pose>0.02653 0.1420 0.13757 0 -0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+        <visual name="black"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+        <visual name="foot"><pose>0 0 -0.213 0 0 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/foot.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+      </link>
+
+      <link name="go2_fr_hip_visual_link">
+        <pose>0.1934 -0.0465 0.270 0 0 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><pose>0 0 0 3.14159 0 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><pose>0 0 0 3.14159 0 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_fr_thigh_visual_link">
+        <pose>0.1934 -0.1420 0.270 0 0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_mirror_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_mirror_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_fr_calf_visual_link">
+        <pose>0.02653 -0.1420 0.13757 0 -0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_mirror_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+        <visual name="black"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_mirror_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+        <visual name="foot"><pose>0 0 -0.213 0 0 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/foot.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+      </link>
+
+      <link name="go2_rl_hip_visual_link">
+        <pose>-0.1934 0.0465 0.270 0 0 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><pose>0 0 0 0 3.14159 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><pose>0 0 0 0 3.14159 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_rl_thigh_visual_link">
+        <pose>-0.1934 0.1420 0.270 0 0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_rl_calf_visual_link">
+        <pose>-0.36027 0.1420 0.13757 0 -0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+        <visual name="black"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+        <visual name="foot"><pose>0 0 -0.213 0 0 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/foot.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+      </link>
+
+      <link name="go2_rr_hip_visual_link">
+        <pose>-0.1934 -0.0465 0.270 0 0 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><pose>0 0 0 0 0 3.14159</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><pose>0 0 0 0 0 3.14159</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/hip_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_rr_thigh_visual_link">
+        <pose>-0.1934 -0.1420 0.270 0 0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="metal"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_mirror_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/White</name></script></material></visual>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/thigh_mirror_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+      </link>
+      <link name="go2_rr_calf_visual_link">
+        <pose>-0.36027 -0.1420 0.13757 0 -0.9 0</pose>
+        <inertial>
+          <mass>0.001</mass>
+          <inertia><ixx>0.000001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.000001</iyy><iyz>0</iyz><izz>0.000001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity><kinematic>false</kinematic><self_collide>false</self_collide>
+        <visual name="gray"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_mirror_0.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script></material></visual>
+        <visual name="black"><geometry><mesh><uri>model://tfg_go2/meshes/go2/calf_mirror_1.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+        <visual name="foot"><pose>0 0 -0.213 0 0 0</pose><geometry><mesh><uri>model://tfg_go2/meshes/go2/foot.obj</uri></mesh></geometry><material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material></visual>
+      </link>
+
+      <link name="camera_link">
+        <pose frame="go2_trunk_link">0.31 0 -0.005 0 0 0</pose>
+        <inertial>
+          <pose>0 0 0 0 0 0</pose>
+          <inertia>
+            <ixx>0.0001</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.0001</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.0001</izz>
+          </inertia>
+          <mass>0.01</mass>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+
+        <sensor name="intel_realsense_r200_depth" type="depth">
+          <always_on>1</always_on>
+          <update_rate>5</update_rate>
+          <pose>0 0 0 0 0 0</pose>
+          <camera name="realsense_depth_camera">
+          </camera>
+          <plugin name="intel_realsense_r200_depth_driver" filename="libgazebo_ros_camera.so">
+            <ros>
+            </ros>
+            <camera_name>intel_realsense_r200_depth</camera_name>
+            <frame_name>camera_optical_frame</frame_name>
+            <hack_baseline>0.07</hack_baseline>
+            <min_depth>0.001</min_depth>
+            <max_depth>5.0</max_depth>
+          </plugin>
+        </sensor>
+
+      </link>
+
+      <link name="camera_depth_frame">
+        <pose frame="camera_link">0 0 0 0 0 0</pose>
+        <inertial>
+          <mass>0.01</mass>
+          <inertia><ixx>0.0001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.0001</iyy><iyz>0</iyz><izz>0.0001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+      </link>
+      <link name="camera_optical_frame">
+        <pose frame="camera_depth_frame">0 0 0 -1.570796 0 -1.570796</pose>
+        <inertial>
+          <mass>0.01</mass>
+          <inertia><ixx>0.0001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.0001</iyy><iyz>0</iyz><izz>0.0001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+      </link>
+
+      <joint name="base_joint" type="fixed">
+        <parent>base_footprint</parent>
+        <child>base_link</child>
+        <pose>0.0 0.0 0.010 0 0 0</pose>
+      </joint>
+
+      <joint name="go2_trunk_joint" type="fixed">
+        <parent>base_link</parent>
+        <child>go2_trunk_link</child>
+        <pose frame="base_link">0 0 0.260 0 0 0</pose>
+      </joint>
+
+      <joint name="imu_joint" type="fixed">
+        <parent>base_link</parent>
+        <child>imu_link</child>
+        <pose frame="base_link">-0.02557 0 0.30232 0 0 0</pose>
+      </joint>
+
+      <joint name="wheel_left_joint" type="revolute">
+        <parent>base_link</parent>
+        <child>wheel_left_link</child>
+        <pose>0.0 0.144 0.023 -1.57 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <dynamics>
+            <damping>0.20</damping>
+            <friction>0.08</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="wheel_right_joint" type="revolute">
+        <parent>base_link</parent>
+        <child>wheel_right_link</child>
+        <pose>0.0 -0.144 0.023 -1.57 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <dynamics>
+            <damping>0.20</damping>
+            <friction>0.08</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name='caster_back_right_joint' type='ball'>
+        <parent>base_link</parent>
+        <child>caster_back_right_link</child>
+      </joint>
+
+      <joint name='caster_back_left_joint' type='ball'>
+        <parent>base_link</parent>
+        <child>caster_back_left_link</child>
+      </joint>
+
+      <joint name="go2_fl_hip_visual_joint" type="fixed"><parent>base_link</parent><child>go2_fl_hip_visual_link</child></joint>
+      <joint name="go2_fl_thigh_visual_joint" type="fixed"><parent>base_link</parent><child>go2_fl_thigh_visual_link</child></joint>
+      <joint name="go2_fl_calf_visual_joint" type="fixed"><parent>base_link</parent><child>go2_fl_calf_visual_link</child></joint>
+      <joint name="go2_fr_hip_visual_joint" type="fixed"><parent>base_link</parent><child>go2_fr_hip_visual_link</child></joint>
+      <joint name="go2_fr_thigh_visual_joint" type="fixed"><parent>base_link</parent><child>go2_fr_thigh_visual_link</child></joint>
+      <joint name="go2_fr_calf_visual_joint" type="fixed"><parent>base_link</parent><child>go2_fr_calf_visual_link</child></joint>
+      <joint name="go2_rl_hip_visual_joint" type="fixed"><parent>base_link</parent><child>go2_rl_hip_visual_link</child></joint>
+      <joint name="go2_rl_thigh_visual_joint" type="fixed"><parent>base_link</parent><child>go2_rl_thigh_visual_link</child></joint>
+      <joint name="go2_rl_calf_visual_joint" type="fixed"><parent>base_link</parent><child>go2_rl_calf_visual_link</child></joint>
+      <joint name="go2_rr_hip_visual_joint" type="fixed"><parent>base_link</parent><child>go2_rr_hip_visual_link</child></joint>
+      <joint name="go2_rr_thigh_visual_joint" type="fixed"><parent>base_link</parent><child>go2_rr_thigh_visual_link</child></joint>
+      <joint name="go2_rr_calf_visual_joint" type="fixed"><parent>base_link</parent><child>go2_rr_calf_visual_link</child></joint>
+
+      <joint name="lidar_joint" type="fixed">
+        <parent>go2_trunk_link</parent>
+        <child>base_scan</child>
+        <pose frame="go2_trunk_link">0.30 0 -0.075 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+        </axis>
+      </joint>
+
+      <joint name="camera_joint" type="fixed">
+        <parent>go2_trunk_link</parent>
+        <child>camera_link</child>
+        <pose frame="go2_trunk_link">0.31 0 -0.005 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+        </axis>
+      </joint>
+
+      <joint name="camera_depth_joint" type="fixed">
+        <parent>camera_link</parent>
+        <child>camera_depth_frame</child>
+        <pose frame="camera_link">0 0 0 0 0 0</pose>
+      </joint>
+
+      <joint name="camera_optical_joint" type="fixed">
+        <parent>camera_depth_frame</parent>
+        <child>camera_optical_frame</child>
+        <pose frame="camera_depth_frame">0 0 0 -1.570796 0 -1.570796</pose>
+      </joint>
+
+      <plugin name="turtlebot3_diff_drive" filename="libgazebo_ros_diff_drive.so">
+
+        <ros>
+          <!-- <namespace>/tb3</namespace> -->
+          <!--since gazebo_plugins publish tf topic in global namespace /tf only and it
+            cannot be remapped like (namespace/tf) through launch arguments -->
+          <remapping>/tf:=tf</remapping>
+          <!-- Cadena fail-closed: el diff_drive de Humble ignora <command_topic>,
+               asi que remapeamos su suscripcion por defecto cmd_vel hacia la
+               salida filtrada del collision_monitor. Sin monitor no hay nadie
+               publicando cmd_vel_safe y el robot no se mueve. -->
+          <remapping>cmd_vel:=cmd_vel_safe</remapping>
+        </ros>
+
+        <update_rate>30</update_rate>
+
+        <!-- wheels -->
+        <left_joint>wheel_left_joint</left_joint>
+        <right_joint>wheel_right_joint</right_joint>
+
+        <!-- kinematics -->
+        <wheel_separation>0.287</wheel_separation>
+        <wheel_diameter>0.066</wheel_diameter>
+
+        <!-- limits -->
+        <max_wheel_torque>20</max_wheel_torque>
+        <max_wheel_acceleration>1.0</max_wheel_acceleration>
+
+        <command_topic>cmd_vel_safe</command_topic>
+
+        <!-- output -->
+        <publish_odom>true</publish_odom>
+        <publish_odom_tf>true</publish_odom_tf>
+        <publish_wheel_tf>false</publish_wheel_tf>
+
+        <odometry_topic>odom</odometry_topic>
+        <odometry_frame>odom</odometry_frame>
+        <robot_base_frame>base_footprint</robot_base_frame>
+
+      </plugin>
+
+      <plugin name="turtlebot3_joint_state" filename="libgazebo_ros_joint_state_publisher.so">
+        <ros>
+          <!-- <namespace>/tb3</namespace> -->
+            <remapping>~/out:=joint_states</remapping>
+        </ros>
+        <update_rate>30</update_rate>
+        <joint_name>wheel_left_joint</joint_name>
+        <joint_name>wheel_right_joint</joint_name>
+      </plugin>
+
+      <plugin name="tfg_sim_planar_rest_damper" filename="libtfg_sim_planar_rest_damper.so">
+        <ros>
+          <remapping>base_command:=/cmd_vel_safe</remapping>
+        </ros>
+        <wheel_joint>wheel_left_joint</wheel_joint>
+        <wheel_joint>wheel_right_joint</wheel_joint>
+        <command_timeout_s>0.50</command_timeout_s>
+        <settle_delay_s>0.50</settle_delay_s>
+        <linear_epsilon>0.000001</linear_epsilon>
+        <angular_epsilon>0.000001</angular_epsilon>
+      </plugin>
+
+    </model>
+</sdf>

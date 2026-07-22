@@ -861,6 +861,46 @@ def test_simulation_cleanup_reuses_validated_stop_without_pkill(tmp_path: Path) 
     assert calls == [["bash", "scripts/stop_voice_nav2_demo.sh"]]
 
 
+def test_simulation_residual_detector_recognizes_visual_and_legacy_profiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc_root = tmp_path / "proc"
+    proc_root.mkdir()
+    processes = {
+        21001: (
+            b"ros2\0launch\0robot_bringup\0go2_visual_state_publisher.launch.py\0",
+            b"TFG_TARGET_MODE=SIMULATION\0",
+        ),
+        21002: (
+            b"bash\0scripts/run_voice_nav2_demo.sh\0--robot-profile\0turtlebot_legacy\0",
+            b"TFG_SIM_SCENARIO=lab_semantic\0",
+        ),
+        21003: (
+            b"ros2\0launch\0robot_bringup\0go2_visual_state_publisher.launch.py\0",
+            b"TFG_TARGET_MODE=HARDWARE_SAFE_LAB\0",
+        ),
+    }
+    for pid, (cmdline, environ) in processes.items():
+        proc_dir = proc_root / str(pid)
+        proc_dir.mkdir()
+        (proc_dir / "cmdline").write_bytes(cmdline)
+        (proc_dir / "environ").write_bytes(environ)
+
+    real_path = Path
+    monkeypatch.setattr(
+        supervisor_module,
+        "Path",
+        lambda value: proc_root if str(value) == "/proc" else real_path(value),
+    )
+    monkeypatch.setattr(
+        ControlCenterSupervisor,
+        "_protected_process_ids",
+        classmethod(lambda cls: set()),
+    )
+
+    assert ControlCenterSupervisor._simulation_residual_process_ids() == [21001, 21002]
+
+
 def test_real_safe_can_refuse_transition_when_force_stop_is_disabled(
     tmp_path: Path,
 ) -> None:

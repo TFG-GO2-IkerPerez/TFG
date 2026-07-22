@@ -194,7 +194,7 @@ def test_large_model_eval_corpus_has_held_out_splits_and_context_profiles() -> N
     assert profiles["busy"]["runtime"]["busy"] is True
 
 
-def test_benchmark_reports_fallback_backend_without_model_download() -> None:
+def test_benchmark_keeps_rules_first_without_model_download() -> None:
     result = benchmark_interpreter(
         SemanticInterpreter(configured_backend="local_model"),
         default_cases()[-1:],
@@ -204,8 +204,8 @@ def test_benchmark_reports_fallback_backend_without_model_download() -> None:
     payload = result.to_dict()
     assert payload["ok"] is True
     assert payload["configured_backend"] == "local_model"
-    assert payload["active_backend"] == "rules_fallback"
-    assert payload["backend_counts"] == {"rules_fallback": 1}
+    assert payload["active_backend"] == "rules"
+    assert payload["backend_counts"] == {"rules": 1}
 
 
 def test_dataset_loader_accepts_local_json_and_jsonl(tmp_path: Path) -> None:
