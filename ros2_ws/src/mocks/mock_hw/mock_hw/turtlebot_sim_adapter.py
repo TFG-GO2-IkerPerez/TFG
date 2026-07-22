@@ -398,6 +398,13 @@ def _public_token(value: object, fallback: str) -> str:
         "orbital_refresh": "la revision del entorno",
         "hazardous": "la ronda de zonas de riesgo",
         "inspection": "la ruta de inspeccion",
+        "pickup": "el punto de recogida",
+        "charging": "la estacion de carga",
+        "safe": "la zona segura",
+        "hazard": "la zona de vertido",
+        "obstacle_course": "el laberinto",
+        "known_checkpoint": "el punto 32",
+        "visual_target": "el objetivo amarillo",
     }
     if raw in fixed:
         return fixed[raw]
@@ -3897,7 +3904,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         raw_label = (
             target_key
             or str(
-                goal.get("short_label") or goal.get("label") or "punto de observacion"
+                goal.get("zone_type") or goal.get("label") or "punto de observacion"
             ).strip()
         )
         public_label = _public_token(raw_label, "el punto de observacion")
@@ -3907,13 +3914,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         if target_key:
             self.vision_state["mode"] = f"exploration_observed:{target_key}"
             return (
-                f"Ya estoy junto a {public_label} y lo tengo localizado. "
+                f"He llegado hasta {public_label}. "
                 "Continuo con el siguiente punto de la exploracion."
             )
-        return (
-            f"He alcanzado {public_label} y he comprobado este sector. "
-            "Continuo con la exploracion."
-        )
+        return f"He llegado hasta {public_label}. " "Continuo con la exploracion."
 
     def _exploration_completion_message(self) -> str:
         visited = self.status.get("exploration_visited_targets")

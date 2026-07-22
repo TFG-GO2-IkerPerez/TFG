@@ -466,6 +466,22 @@ def test_exploration_acknowledgement_is_short_and_non_technical() -> None:
     )
 
 
+def test_guided_prompts_speak_only_about_the_robot_and_environment() -> None:
+    prompts = [
+        str(waypoint.get("guided_prompt") or "")
+        for route_name, route in sim_adapter.ROUTES.items()
+        if route_name.startswith("guided_")
+        for waypoint in route
+    ]
+
+    assert prompts
+    assert not any(
+        token in prompt.lower()
+        for prompt in prompts
+        for token in ("mock", "nav2", "backend", "ros", "360")
+    )
+
+
 def test_adapter_release_lowers_held_object_then_completes_gripper_command(
     monkeypatch,
 ) -> None:

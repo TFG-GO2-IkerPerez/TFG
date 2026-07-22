@@ -409,11 +409,35 @@ def test_exploration_arrival_and_completion_use_natural_confirmed_summary() -> N
     )
 
     assert "la pelota naranja" in str(arrival)
+    assert "He llegado hasta la pelota naranja." in str(arrival)
+    assert "junto a el" not in str(arrival)
     assert subject.status["exploration_visited_targets"] == ["ball_orange"]
     assert "visitar 1 punto" in completion
     assert "2 objetos" in completion
     assert "la pelota naranja" in completion
     assert "la botella verde" in completion
+
+
+def test_exploration_station_arrival_uses_public_environment_name() -> None:
+    subject = SimpleNamespace(
+        nav_route_name="exploration",
+        status={
+            "last_goal": {
+                "x_m": -1.05,
+                "y_m": 2.15,
+                "label": "Punto 32 - Checkpoint conocido",
+                "short_label": "P32\nCHECK",
+                "zone_type": "known_checkpoint",
+            },
+            "exploration_visited_targets": [],
+        },
+        vision_state={},
+    )
+
+    arrival = sim_adapter.TurtleBotHriAdapter._record_exploration_arrival(subject)
+
+    assert arrival == ("He llegado hasta el punto 32. Continuo con la exploracion.")
+    assert "check" not in arrival.lower()
 
 
 def test_exploration_skips_unreachable_goal_and_continues() -> None:

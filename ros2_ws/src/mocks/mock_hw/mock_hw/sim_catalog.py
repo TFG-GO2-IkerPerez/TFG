@@ -831,7 +831,7 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
             "object_class": "bottle",
             "guided_prompt": (
                 "He llegado a la botella verde. Puedo fotografiarla, "
-                "inspeccionarla o sujetarla con el brazo mock."
+                "inspeccionarla o sujetarla con la pinza."
             ),
             "guided_options": [
                 {
@@ -912,7 +912,7 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
             "object_class": "button",
             "guided_prompt": (
                 "Estoy frente al boton rojo de demostracion. Puedo registrarlo "
-                "con una foto o pulsarlo con el brazo mock."
+                "con una foto o pulsarlo con la pinza."
             ),
             "guided_options": [
                 {
@@ -962,7 +962,7 @@ ROUTES: dict[str, list[dict[str, Any]]] = {
             **deepcopy(STATIONS["yellow_target"]),
             "guided_prompt": (
                 "Segunda parada: objetivo amarillo. Puedo registrar una imagen, "
-                "explicar su deteccion visual mock o continuar."
+                "contarte lo que he encontrado o continuar."
             ),
             "guided_options": [
                 {
