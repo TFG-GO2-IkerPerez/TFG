@@ -94,8 +94,10 @@ def test_runner_generates_and_fails_closed_for_every_required_object_spawn() -> 
 def test_button_press_moves_the_independent_gazebo_plunger(monkeypatch) -> None:
     class FakePose:
         def __init__(self) -> None:
-            self.position = type("Position", (), {})()
-            self.orientation = type("Orientation", (), {})()
+            self.position = type("Position", (), {"x": 0.0, "y": 0.0, "z": 0.0})()
+            self.orientation = type(
+                "Orientation", (), {"x": 0.0, "y": 0.0, "z": 0.0, "w": 0.0}
+            )()
 
     class FakeState:
         def __init__(self) -> None:
@@ -147,10 +149,17 @@ def test_button_press_moves_the_independent_gazebo_plunger(monkeypatch) -> None:
     request = adapter.gazebo_state_client.requests[0]
     assert request.state.name == "tfg_object_button_red_plunger"
     assert request.state.reference_frame == "world"
-    assert request.state.pose.position.x == pytest.approx(2.689)
-    assert request.state.pose.position.y == -0.42
-    assert request.state.pose.orientation.z == pytest.approx(2**-0.5)
-    assert request.state.pose.orientation.w == pytest.approx(2**-0.5)
+    # The plunger model already embeds the button's world pose in its SDF.
+    # SetEntityState therefore receives only the local press displacement.
+    # Sending the button world pose here makes the independent plunger jump
+    # away from the panel or disappear entirely.
+    assert request.state.pose.position.x == pytest.approx(0.0)
+    assert request.state.pose.position.y == pytest.approx(0.031)
+    assert request.state.pose.position.z == pytest.approx(0.0)
+    assert request.state.pose.orientation.x == pytest.approx(0.0)
+    assert request.state.pose.orientation.y == pytest.approx(0.0)
+    assert request.state.pose.orientation.z == pytest.approx(0.0)
+    assert request.state.pose.orientation.w == pytest.approx(1.0)
 
 
 def test_set_entity_success_alone_never_confirms_interaction_effect() -> None:

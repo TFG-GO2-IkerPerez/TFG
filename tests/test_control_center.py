@@ -2257,6 +2257,40 @@ def test_control_center_serves_latest_simulation_snapshot_without_internal_path(
     assert str(supervisor.repo_root) not in response.text
 
 
+def test_control_center_selects_front_and_orbital_snapshot_views(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    snapshot_dir = supervisor.repo_root / "var" / "sim_snapshots"
+    snapshot_dir.mkdir(parents=True)
+    front_payload = b"P6\n1 1\n255\n\x10\x20\x30"
+    external_payload = b"P6\n1 1\n255\n\x40\x50\x60"
+    (snapshot_dir / "20260723_front_000001.ppm").write_bytes(front_payload)
+    (snapshot_dir / "20260723_external_000001.ppm").write_bytes(external_payload)
+    client = TestClient(create_app(supervisor))
+
+    front = client.get(
+        "/api/control/simulation-snapshot",
+        params={"camera": "front"},
+    )
+    external = client.get(
+        "/api/control/simulation-snapshot",
+        params={"camera": "external"},
+    )
+    rejected = client.get(
+        "/api/control/simulation-snapshot",
+        params={"camera": "unknown"},
+    )
+
+    assert front.status_code == 200
+    assert front.content == front_payload
+    assert "fotografia-front.ppm" in front.headers["content-disposition"]
+    assert external.status_code == 200
+    assert external.content == external_payload
+    assert "fotografia-external.ppm" in external.headers["content-disposition"]
+    assert rejected.status_code == 404
+
+
 def test_control_center_snapshot_route_ignores_symlinks_and_has_generic_404(
     tmp_path: Path,
 ) -> None:

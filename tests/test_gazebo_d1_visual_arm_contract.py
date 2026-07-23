@@ -477,7 +477,7 @@ def test_joint_state_publish_and_gazebo_snapshot_share_the_same_pose(
 
     published = subject.d1_joint_pub.messages[0]
     assert published.name == list(sim_adapter.D1_MOCK_JOINT_NAMES)
-    assert published.position == [-0.08, 0.25, -0.15, 0.0, 0.04, 0.04]
+    assert published.position == [-0.08, 0.42, -0.30, 0.08, 0.04, 0.04]
     assert subject.d1_robot_joint_pub.messages == [published]
     assert subject.d1_gazebo_updates["available"] is True
     assert subject.d1_gazebo_updates["last_success"] is True
@@ -485,6 +485,39 @@ def test_joint_state_publish_and_gazebo_snapshot_share_the_same_pose(
 
     subject._publish_d1_joint_state()
     assert len(subject.d1_joint_pub.messages) == 2
+
+    subject.arm_state["pose"] = "reaching"
+    subject._publish_d1_joint_state()
+    assert subject.d1_gazebo_updates["last_positions"] == [
+        0.0,
+        0.42,
+        -0.32,
+        0.10,
+        0.04,
+        0.04,
+    ]
+
+    subject.arm_state["pose"] = "grasp"
+    subject._publish_d1_joint_state()
+    assert subject.d1_gazebo_updates["last_positions"] == [
+        0.12,
+        0.48,
+        -0.42,
+        0.14,
+        0.04,
+        0.04,
+    ]
+
+    subject.arm_state["pose"] = "ready"
+    subject._publish_d1_joint_state()
+    assert subject.d1_gazebo_updates["last_positions"] == [
+        0.0,
+        0.45,
+        -0.65,
+        0.30,
+        0.04,
+        0.04,
+    ]
 
     subject.arm_state["pose"] = "carry"
     subject._publish_d1_joint_state()

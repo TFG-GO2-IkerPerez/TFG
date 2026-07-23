@@ -560,6 +560,35 @@
           </plugin>
         </sensor>
 
+        <!-- Auxiliary RGB view for simulation evidence only.  It shares the
+             physical camera mount but has its own ROS namespace, so the depth
+             camera, point cloud and collision-monitor inputs stay unchanged. -->
+        <sensor name="go2_front_rgb" type="camera">
+          <always_on>1</always_on>
+          <update_rate>10</update_rate>
+          <visualize>false</visualize>
+          <pose>0 0 0 0 0 0</pose>
+          <camera name="go2_front">
+            <horizontal_fov>1.3962634</horizontal_fov>
+            <image>
+              <width>640</width>
+              <height>360</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.08</near>
+              <far>20.0</far>
+            </clip>
+          </camera>
+          <plugin name="go2_front_rgb_driver" filename="libgazebo_ros_camera.so">
+            <ros>
+              <namespace>/tfg/sim</namespace>
+            </ros>
+            <camera_name>go2_front</camera_name>
+            <frame_name>camera_optical_frame</frame_name>
+          </plugin>
+        </sensor>
+
       </link>
 
       <link name="camera_depth_frame">

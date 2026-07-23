@@ -602,6 +602,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("sim_contact_linear_speed", 0.09)
         self.declare_parameter("sim_contact_angular_speed", 0.35)
         self.declare_parameter("sim_contact_max_start_distance", 1.20)
+        self.declare_parameter(
+            "front_camera_source_topic",
+            "/tfg/sim/go2_front/image_raw",
+        )
 
         self.cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         self.max_linear_speed = abs(float(self.get_parameter("max_linear_speed").value))
@@ -703,6 +707,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.geofence_stop_engaged = False
         self.last_snapshot_camera: str | None = None
         self.snapshot_target_key: str | None = None
+        self.latest_front_image: Image | None = None
+        self.latest_front_image_received_at = 0.0
         self.latest_orbital_image: Image | None = None
         self.latest_orbital_image_received_at = 0.0
         self.perception_heartbeat_period_s = SIM_PERCEPTION_HEARTBEAT_PERIOD_S
@@ -856,6 +862,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             ExecutionResult, "/hri/execution_result", self._handle_result, 10
         )
         self.create_subscription(Odometry, "/odom", self._handle_odom, 10)
+        self.create_subscription(
+            Image,
+            str(self.get_parameter("front_camera_source_topic").value),
+            self._handle_front_image,
+            10,
+        )
         self.create_subscription(
             Image,
             "/tfg/sim/orbital/image_raw",
@@ -1228,6 +1240,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         self.latest_orbital_image = msg
         self.latest_orbital_image_received_at = time.monotonic()
+
+    def _handle_front_image(self, msg: Image) -> None:
+        if msg.width <= 0 or msg.height <= 0 or not msg.data:
+            return
+        self.latest_front_image = msg
+        self.latest_front_image_received_at = time.monotonic()
 
     def _handle_odom(self, msg: Odometry) -> None:
         x_m = float(msg.pose.pose.position.x)
@@ -3333,22 +3351,32 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         request = SetEntityState.Request()
         request.state.name = f"tfg_object_{object_key}"
         request.state.reference_frame = "world"
-        request.state.pose.position.x = float(runtime["x_m"])
-        request.state.pose.position.y = float(runtime["y_m"])
+        # Generated object links already contain their scenario pose. Move the
+        # model by the runtime delta so Gazebo does not apply that pose twice.
+        request.state.pose.position.x = float(runtime["x_m"]) - float(item["x_m"])
+        request.state.pose.position.y = float(runtime["y_m"]) - float(item["y_m"])
         request.state.pose.position.z = float(runtime.get("z_offset_m") or 0.0)
-        qx, qy, qz, qw = _yaw_to_quaternion(
-            float(runtime.get("yaw_deg", item.get("yaw_deg", 0.0)))
-        )
-        request.state.pose.orientation.x = qx
-        request.state.pose.orientation.y = qy
-        request.state.pose.orientation.z = qz
-        request.state.pose.orientation.w = qw
+        request.state.pose.orientation.w = 1.0
         expected_pose = (
             float(request.state.pose.position.x),
             float(request.state.pose.position.y),
             float(request.state.pose.position.z),
         )
-        effect_context = self._gazebo_effect_request_context(object_key, expected_pose)
+        animation = getattr(self, "interaction_animation", None)
+        origin_pose = (
+            (
+                float(animation.get("start_x_m") or 0.0) - float(item["x_m"]),
+                float(animation.get("start_y_m") or 0.0) - float(item["y_m"]),
+                float(animation.get("start_z_m") or 0.0),
+            )
+            if isinstance(animation, dict)
+            else expected_pose
+        )
+        effect_context = self._gazebo_effect_request_context(
+            object_key,
+            expected_pose,
+            origin_pose=origin_pose,
+        )
         future = self.gazebo_state_client.call_async(request)
         future.add_done_callback(
             lambda completed, key=object_key, context=effect_context: (
@@ -3372,22 +3400,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         request = SetEntityState.Request()
         request.state.name = f"tfg_object_{object_key}_plunger"
         request.state.reference_frame = "world"
-        runtime = self.object_runtime.get(object_key, {})
-        yaw_deg = float(runtime.get("yaw_deg", item.get("yaw_deg", 0.0)))
-        yaw_rad = math.radians(yaw_deg)
-        depression = float(self.button_depression_m)
-        request.state.pose.position.x = float(runtime.get("x_m", item["x_m"])) - (
-            math.sin(yaw_rad) * depression
-        )
-        request.state.pose.position.y = float(runtime.get("y_m", item["y_m"])) + (
-            math.cos(yaw_rad) * depression
-        )
-        request.state.pose.position.z = float(runtime.get("z_offset_m") or 0.0)
-        qx, qy, qz, qw = _yaw_to_quaternion(yaw_deg)
-        request.state.pose.orientation.x = qx
-        request.state.pose.orientation.y = qy
-        request.state.pose.orientation.z = qz
-        request.state.pose.orientation.w = qw
+        # The plunger entity also embeds its world placement. Its model pose is
+        # therefore only the local depression offset.
+        request.state.pose.position.y = float(self.button_depression_m)
+        request.state.pose.orientation.w = 1.0
         effect_target = f"{object_key}_plunger"
         expected_pose = (
             float(request.state.pose.position.x),
@@ -3395,7 +3411,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             float(request.state.pose.position.z),
         )
         effect_context = self._gazebo_effect_request_context(
-            effect_target, expected_pose
+            effect_target,
+            expected_pose,
+            origin_pose=(0.0, 0.0, 0.0),
         )
         future = self.gazebo_state_client.call_async(request)
         future.add_done_callback(
@@ -3409,7 +3427,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
 
     def _gazebo_effect_request_context(
-        self, target: str, expected_pose: tuple[float, float, float]
+        self,
+        target: str,
+        expected_pose: tuple[float, float, float],
+        *,
+        origin_pose: tuple[float, float, float] | None = None,
     ) -> dict[str, object] | None:
         animation = getattr(self, "interaction_animation", None)
         if (
@@ -3419,15 +3441,29 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         ):
             return None
         self.gazebo_update_sequence = getattr(self, "gazebo_update_sequence", 0) + 1
+        if origin_pose is None:
+            item = getattr(self, "visible_interactable_objects", {}).get(target)
+            if isinstance(item, dict):
+                origin_pose = (
+                    float(animation.get("start_x_m") or 0.0)
+                    - float(item.get("x_m") or 0.0),
+                    float(animation.get("start_y_m") or 0.0)
+                    - float(item.get("y_m") or 0.0),
+                    float(animation.get("start_z_m") or 0.0),
+                )
+            elif target.endswith("_plunger"):
+                origin_pose = (0.0, 0.0, 0.0)
+            else:
+                origin_pose = (
+                    float(animation.get("start_x_m") or 0.0),
+                    float(animation.get("start_y_m") or 0.0),
+                    float(animation.get("start_z_m") or 0.0),
+                )
         return {
             "generation": int(animation.get("generation") or -1),
             "sequence": self.gazebo_update_sequence,
             "expected_pose": expected_pose,
-            "origin_pose": (
-                float(animation.get("start_x_m") or 0.0),
-                float(animation.get("start_y_m") or 0.0),
-                float(animation.get("start_z_m") or 0.0),
-            ),
+            "origin_pose": origin_pose,
         }
 
     def _record_gazebo_update(
@@ -3596,8 +3632,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         revision = self._next_discovery_inventory_revision()
         if available:
             self.discovery_scan_complete = True
+            robot_pose = getattr(self, "current_pose", None)
+            current_yaw = getattr(self, "current_yaw", None)
+            robot_yaw_deg = (
+                math.degrees(current_yaw)
+                if current_yaw is not None and math.isfinite(current_yaw)
+                else None
+            )
             inventory = discovery_inventory_for_scenario(
                 self.scenario_name,
+                robot_x_m=robot_pose[0] if robot_pose is not None else None,
+                robot_y_m=robot_pose[1] if robot_pose is not None else None,
+                robot_yaw_deg=robot_yaw_deg,
+                # The orbital camera covers the complete simulated laboratory.
+                max_range_m=20.0,
                 updated_at=revision,
             )
             inventory.update(
@@ -3624,6 +3672,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 if isinstance(scan_origin, dict)
                 else 0.0
             )
+            origin_yaw_deg = (
+                float(scan_origin.get("yaw_deg", 0.0))
+                if isinstance(scan_origin, dict)
+                else 0.0
+            )
             detections = inventory.get("detections")
             if isinstance(detections, list):
                 for detection in detections:
@@ -3634,6 +3687,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                         continue
                     x_m = float(runtime["x_m"])
                     y_m = float(runtime["y_m"])
+                    global_bearing_deg = math.degrees(
+                        math.atan2(y_m - origin_y, x_m - origin_x)
+                    )
+                    relative_bearing_rad = math.radians(
+                        global_bearing_deg - origin_yaw_deg
+                    )
+                    relative_bearing_deg = math.degrees(
+                        math.atan2(
+                            math.sin(relative_bearing_rad),
+                            math.cos(relative_bearing_rad),
+                        )
+                    )
                     detection.update(
                         {
                             "x_m": round(x_m, 3),
@@ -3641,12 +3706,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                             "distance_m": round(
                                 math.hypot(x_m - origin_x, y_m - origin_y), 3
                             ),
-                            "bearing_deg": round(
-                                math.degrees(
-                                    math.atan2(y_m - origin_y, x_m - origin_x)
-                                ),
-                                1,
-                            ),
+                            "bearing_deg": round(relative_bearing_deg, 1),
                             "interaction_state": str(
                                 runtime.get("interaction_state") or "available"
                             ),
@@ -4943,17 +5003,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         joint_state.name = list(D1_MOCK_JOINT_NAMES)
         gripper = 0.04 if self.arm_state["gripper"] == "open" else 0.012
         if arm_pose in {"pick", "grasp"}:
-            positions = [0.12, 0.35, -0.35, 0.10, gripper, gripper]
+            positions = [0.12, 0.48, -0.42, 0.14, gripper, gripper]
         elif arm_pose == "push":
             positions = [0.0, 0.18, -0.10, 0.0, gripper, gripper]
         elif arm_pose == "press":
-            positions = [-0.08, 0.25, -0.15, 0.0, gripper, gripper]
+            positions = [-0.08, 0.42, -0.30, 0.08, gripper, gripper]
         elif arm_pose == "carry":
             positions = [0.0, 0.75, -0.90, 0.35, gripper, gripper]
         elif arm_pose == "lowering":
-            positions = [0.0, 0.35, -0.25, 0.08, gripper, gripper]
+            positions = [0.0, 0.42, -0.32, 0.10, gripper, gripper]
         elif arm_pose == "reaching":
-            positions = [0.0, 0.25, -0.20, 0.05, gripper, gripper]
+            positions = [0.0, 0.42, -0.32, 0.10, gripper, gripper]
         elif ready:
             positions = [0.0, 0.45, -0.65, 0.30, gripper, gripper]
         else:
@@ -5002,6 +5062,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 suggested_next_actions=["take_snapshot", "report_status"],
             )
             return False
+        companion_camera = "external" if camera == "front" else "front"
+        companion_snapshot = self._save_snapshot(companion_camera)
+        if companion_snapshot is not None:
+            companion_counter = (
+                "external_snapshots"
+                if companion_camera == "external"
+                else "front_snapshots"
+            )
+            self.vision_state[companion_counter] = (
+                int(self.vision_state[companion_counter]) + 1
+            )
         if target_key is not None:
             snapshot["target_name"] = target_key
             snapshot["capture_pose"] = "front_approach"
@@ -5027,18 +5098,31 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         return True
 
     def _save_snapshot(self, camera: str) -> dict[str, object] | None:
+        live_front = (
+            camera == "front"
+            and self.latest_front_image is not None
+            and time.monotonic() - self.latest_front_image_received_at <= 2.0
+        )
         live_orbital = (
             camera == "external"
             and self.latest_orbital_image is not None
             and time.monotonic() - self.latest_orbital_image_received_at <= 2.0
         )
+        if camera == "front" and not live_front:
+            return None
         if camera == "external" and not live_orbital:
             return None
         image = (
-            self.latest_orbital_image
-            if live_orbital and self.latest_orbital_image is not None
-            else self._render_camera_image(camera)
+            self.latest_front_image
+            if live_front and self.latest_front_image is not None
+            else (
+                self.latest_orbital_image
+                if live_orbital and self.latest_orbital_image is not None
+                else None
+            )
         )
+        if image is None:
+            return None
         pixels = bytes(image.data)
         encoding = str(image.encoding or "rgb8").lower()
         if encoding == "bgr8":
@@ -5077,9 +5161,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "height": int(image.height),
                 "encoding": "ppm_rgb8",
                 "source": (
-                    "gazebo_orbital_camera"
-                    if live_orbital
-                    else "simulated_robot_camera"
+                    "gazebo_go2_front_camera" if live_front else "gazebo_orbital_camera"
                 ),
             }
         return None
@@ -5193,7 +5275,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.trail_pub.publish(self.trail)
         self._publish_scene()
         self._publish_arm()
-        self.front_image_pub.publish(self._render_camera_image("front"))
+        live_front = (
+            self.latest_front_image is not None
+            and time.monotonic() - self.latest_front_image_received_at <= 2.0
+        )
+        if live_front and self.latest_front_image is not None:
+            self.front_image_pub.publish(self.latest_front_image)
         live_orbital = (
             self.latest_orbital_image is not None
             and time.monotonic() - self.latest_orbital_image_received_at <= 2.0

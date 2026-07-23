@@ -388,14 +388,15 @@ def test_parse_visual_portable_object_search() -> None:
 
 
 def test_parse_noisy_asr_visual_target_aliases() -> None:
-    command = RuleIntentParser().parse(
-        "Recate a la pelota laranja.", source="local_voice_roundtrip"
-    )
+    for asr_color in ("laranja", "maranja"):
+        command = RuleIntentParser().parse(
+            f"Recate a la pelota {asr_color}.", source="local_voice_roundtrip"
+        )
 
-    assert command.action == CommandAction.FIND_VISUAL_TARGET
-    assert command.target == CommandTarget.TASK
-    assert command.parameters["object_class"] == "ball"
-    assert command.parameters["color"] == "orange"
+        assert command.action == CommandAction.FIND_VISUAL_TARGET
+        assert command.target == CommandTarget.TASK
+        assert command.parameters["object_class"] == "ball"
+        assert command.parameters["color"] == "orange"
 
 
 def test_parse_explore_environment() -> None:

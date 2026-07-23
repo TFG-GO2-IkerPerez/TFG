@@ -1343,6 +1343,31 @@ def test_dialogue_turn_recovers_unknown_status_question_via_semantic_reparse(
     assert attached["execution_boundary"]["may_call_task_manager"] is False
 
 
+def test_dialogue_turn_recovers_blocked_unknown_command_via_semantic_reparse(
+    tmp_path: Path,
+) -> None:
+    client = build_test_client(tmp_path)
+    client.app.state.perception_inventory_store.update(_localized_dialogue_inventory())
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "ponte un poco mas cerca del recipiente verde para verlo mejor",
+            "session_id": "semantic-dialogue-blocked-unknown-recovery",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["blocked"] is False
+    assert payload["command"]["action"] == "find_visual_target"
+    assert payload["object_id"] == "bottle_green_1"
+    recovery = payload["semantic_interpreter"]["recovery"]
+    assert recovery["applied"] is True
+    assert recovery["canonical_text"] == "robot, acercate a la botella verde"
+    assert recovery["candidate_source"] == "deterministic_rules"
+
+
 def test_dialogue_turn_cloud_candidate_without_action_evidence_stays_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

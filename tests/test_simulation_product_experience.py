@@ -191,6 +191,31 @@ def test_snapshot_requires_a_real_orbital_frame_instead_of_faking_evidence(
     assert destination.stat().st_size > len(b"P6\n2 1\n255\n")
 
 
+@pytest.mark.parametrize("live_front", (True, False))
+def test_front_snapshot_requires_the_real_go2_gazebo_camera(
+    tmp_path: Path,
+    live_front: bool,
+) -> None:
+    live_image = _RgbImage(b"\x60\x50\x40\x30\x20\x10")
+    subject = SimpleNamespace(
+        latest_front_image=live_image if live_front else None,
+        latest_front_image_received_at=time.monotonic() if live_front else 0.0,
+        snapshot_root=tmp_path,
+        frame_sequence=8,
+    )
+
+    snapshot = sim_adapter.TurtleBotHriAdapter._save_snapshot(subject, "front")
+
+    if not live_front:
+        assert snapshot is None
+        assert list(tmp_path.iterdir()) == []
+        return
+    assert snapshot is not None
+    assert snapshot["camera"] == "front"
+    assert snapshot["source"] == "gazebo_go2_front_camera"
+    assert Path(str(snapshot["path"])).read_bytes().startswith(b"P6\n2 1\n255\n")
+
+
 @pytest.mark.parametrize(
     ("action", "object_class"),
     (

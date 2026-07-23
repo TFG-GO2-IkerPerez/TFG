@@ -81,6 +81,8 @@ def _position_label(item: dict[str, Any]) -> str | None:
         return None
     if abs(bearing) <= 25.0:
         return "delante"
+    if abs(bearing) >= 155.0:
+        return "detras de mi"
     if bearing > 0.0:
         return "a la izquierda"
     return "a la derecha"

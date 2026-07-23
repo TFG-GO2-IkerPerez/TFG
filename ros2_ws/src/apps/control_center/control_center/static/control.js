@@ -146,6 +146,11 @@ const simulationSnapshotEvidence = document.getElementById("simulation-snapshot-
 const simulationSnapshotImage = document.getElementById("simulation-snapshot-image");
 const simulationSnapshotStatus = document.getElementById("simulation-snapshot-status");
 const simulationSnapshotLink = document.getElementById("simulation-snapshot-link");
+const simulationSnapshotFront = document.getElementById("simulation-snapshot-front");
+const simulationSnapshotExternal = document.getElementById("simulation-snapshot-external");
+const simulationSnapshotExternalImage = document.getElementById("simulation-snapshot-external-image");
+const simulationSnapshotExternalStatus = document.getElementById("simulation-snapshot-external-status");
+const simulationSnapshotExternalLink = document.getElementById("simulation-snapshot-external-link");
 const perceptionScanStatus = document.getElementById("perception-scan-status");
 const perceptionScanProgress = document.getElementById("perception-scan-progress");
 const perceptionScanProgressLabel = document.getElementById("perception-scan-progress-label");
@@ -210,7 +215,7 @@ let lastSupervisorEvent = null;
 let currentOperationalGuide = null;
 let lastRuntimeSpeechKey = "";
 let lastReadyAnnouncementKey = "";
-let simulationSnapshotObjectUrl = "";
+const simulationSnapshotObjectUrls = { front: "", external: "" };
 let simulationSnapshotRequestGeneration = 0;
 let lastSnapshotActionKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
@@ -2448,27 +2453,48 @@ function parsePpmSnapshot(buffer) {
   };
 }
 
-function clearSimulationSnapshotPreview() {
-  if (simulationSnapshotObjectUrl) {
-    URL.revokeObjectURL(simulationSnapshotObjectUrl);
-    simulationSnapshotObjectUrl = "";
+function simulationSnapshotView(camera) {
+  if (camera === "external") {
+    return {
+      container: simulationSnapshotExternal,
+      image: simulationSnapshotExternalImage,
+      status: simulationSnapshotExternalStatus,
+      link: simulationSnapshotExternalLink,
+    };
   }
-  simulationSnapshotImage.removeAttribute("src");
-  simulationSnapshotImage.hidden = true;
+  return {
+    container: simulationSnapshotFront,
+    image: simulationSnapshotImage,
+    status: simulationSnapshotStatus,
+    link: simulationSnapshotLink,
+  };
 }
 
-function hideSimulationSnapshot() {
-  clearSimulationSnapshotPreview();
-  simulationSnapshotEvidence.hidden = true;
+function clearSimulationSnapshotPreview(camera) {
+  const view = simulationSnapshotView(camera);
+  if (simulationSnapshotObjectUrls[camera]) {
+    URL.revokeObjectURL(simulationSnapshotObjectUrls[camera]);
+    simulationSnapshotObjectUrls[camera] = "";
+  }
+  view.image.removeAttribute("src");
+  view.image.hidden = true;
 }
 
-function showSimulationSnapshotLinkOnly() {
-  clearSimulationSnapshotPreview();
-  simulationSnapshotStatus.textContent = "Fotografia disponible para descargar.";
-  simulationSnapshotEvidence.hidden = false;
+function hideSimulationSnapshot(camera) {
+  const view = simulationSnapshotView(camera);
+  clearSimulationSnapshotPreview(camera);
+  view.container.hidden = true;
 }
 
-async function renderSimulationSnapshot(buffer, generation) {
+function showSimulationSnapshotLinkOnly(camera) {
+  const view = simulationSnapshotView(camera);
+  clearSimulationSnapshotPreview(camera);
+  view.status.textContent = "Fotografia disponible para descargar.";
+  view.container.hidden = false;
+}
+
+async function renderSimulationSnapshot(buffer, generation, camera) {
+  const view = simulationSnapshotView(camera);
   const snapshot = parsePpmSnapshot(buffer);
   const canvas = document.createElement("canvas");
   canvas.width = snapshot.width;
@@ -2498,26 +2524,26 @@ async function renderSimulationSnapshot(buffer, generation) {
   if (generation !== simulationSnapshotRequestGeneration) {
     return;
   }
-  clearSimulationSnapshotPreview();
-  simulationSnapshotObjectUrl = URL.createObjectURL(preview);
-  simulationSnapshotImage.src = simulationSnapshotObjectUrl;
-  simulationSnapshotImage.hidden = false;
-  simulationSnapshotStatus.textContent = "Vista previa disponible.";
-  simulationSnapshotEvidence.hidden = false;
+  clearSimulationSnapshotPreview(camera);
+  simulationSnapshotObjectUrls[camera] = URL.createObjectURL(preview);
+  view.image.src = simulationSnapshotObjectUrls[camera];
+  view.image.hidden = false;
+  view.status.textContent = "Vista previa disponible.";
+  view.container.hidden = false;
 }
 
-async function refreshSimulationSnapshot() {
-  const generation = ++simulationSnapshotRequestGeneration;
+async function refreshSimulationSnapshotView(camera, generation) {
+  const view = simulationSnapshotView(camera);
   try {
-    const response = await fetch(simulationSnapshotUrl, {
+    const response = await fetch(`${simulationSnapshotUrl}?camera=${camera}`, {
       cache: "no-store",
       headers: { Accept: "image/x-portable-pixmap" },
     });
     if (response.status === 404) {
       if (generation === simulationSnapshotRequestGeneration) {
-        hideSimulationSnapshot();
+        hideSimulationSnapshot(camera);
       }
-      return;
+      return false;
     }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
@@ -2532,19 +2558,34 @@ async function refreshSimulationSnapshot() {
       || buffer.byteLength > 16 * 1024 * 1024
       || generation !== simulationSnapshotRequestGeneration
     ) {
-      return;
+      return false;
     }
     try {
-      await renderSimulationSnapshot(buffer, generation);
+      await renderSimulationSnapshot(buffer, generation, camera);
+      return true;
     } catch {
       if (generation === simulationSnapshotRequestGeneration) {
-        showSimulationSnapshotLinkOnly();
+        showSimulationSnapshotLinkOnly(camera);
       }
+      return true;
     }
   } catch {
-    if (generation === simulationSnapshotRequestGeneration && !simulationSnapshotObjectUrl) {
-      hideSimulationSnapshot();
+    if (generation === simulationSnapshotRequestGeneration && !simulationSnapshotObjectUrls[camera]) {
+      hideSimulationSnapshot(camera);
     }
+    view.container.hidden = true;
+    return false;
+  }
+}
+
+async function refreshSimulationSnapshot() {
+  const generation = ++simulationSnapshotRequestGeneration;
+  const available = await Promise.all([
+    refreshSimulationSnapshotView("front", generation),
+    refreshSimulationSnapshotView("external", generation),
+  ]);
+  if (generation === simulationSnapshotRequestGeneration) {
+    simulationSnapshotEvidence.hidden = !available.some(Boolean);
   }
 }
 

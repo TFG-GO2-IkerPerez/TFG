@@ -65,6 +65,7 @@ import httpx
 
 from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
+from voice_gateway.semantic_interpreter import build_semantic_context_snapshot
 
 
 class Client:
@@ -139,10 +140,32 @@ client = Client(app)
 cases = [("inmortaliza el recipiente esmeralda", {"take_snapshot"}, {"unknown"})]
 seen: list[str] = []
 for text, expected_cloud_intents, expected_fallback_intents in cases:
-    response = client.post("/api/semantic-interpret", json={"text": text})
-    if response.status_code != 200:
-        fail(f"{text!r} devolvio HTTP {response.status_code}")
-    payload = response.json()
+    if os.environ.get("TFG_GEMINI_LIVE_REQUIRE_CLOUD") == "1":
+        context = build_semantic_context_snapshot(
+            graph=app.state.assistant_graph,
+            inventory=app.state.perception_inventory_store.snapshot(),
+            runtime=app.state.runtime_action_store.snapshot(),
+            scan_gate={},
+            target_mode="SIMULATION",
+            deployment_profile="SIMULATION",
+        )
+        result = app.state.semantic_interpreter.interpret(
+            text,
+            schema=app.state.semantic_interpreter_candidate_schema,
+            semantic_context=context,
+            force_optional_model=True,
+        )
+        payload = {
+            "candidate": result.candidate,
+            "validation": result.validation,
+            "provider": result.provider,
+            "semantic_context": context,
+        }
+    else:
+        response = client.post("/api/semantic-interpret", json={"text": text})
+        if response.status_code != 200:
+            fail(f"{text!r} devolvio HTTP {response.status_code}")
+        payload = response.json()
     provider = payload.get("provider", {})
     candidate = payload.get("candidate", {})
     validation = payload.get("validation", {})

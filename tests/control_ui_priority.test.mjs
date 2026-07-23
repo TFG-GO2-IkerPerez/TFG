@@ -211,23 +211,27 @@ test("the action graph names the office scenario without expanding frontend poli
 
 test("simulated snapshot evidence stays hidden until bounded public bytes arrive", () => {
   const snapshotStart = html.indexOf('id="simulation-snapshot-evidence"');
-  const snapshotEnd = html.indexOf("</figure>", snapshotStart);
+  const snapshotEnd = html.indexOf("</section>", snapshotStart);
   const snapshotMarkup = html.slice(snapshotStart, snapshotEnd);
 
   assert.ok(snapshotStart > html.indexOf('class="perception-glance"'));
   assert.match(snapshotMarkup, /\bhidden\b/);
-  assert.match(snapshotMarkup, /href="\/api\/control\/simulation-snapshot"/);
-  assert.match(snapshotMarkup, /download="ultima-fotografia-simulada\.ppm"/);
-  assert.doesNotMatch(snapshotMarkup.toLowerCase(), /orbital|\/workspace|\/tmp\//);
+  assert.match(snapshotMarkup, /id="simulation-snapshot-front"/);
+  assert.match(snapshotMarkup, /id="simulation-snapshot-external"/);
+  assert.match(snapshotMarkup, /href="\/api\/control\/simulation-snapshot\?camera=front"/);
+  assert.match(snapshotMarkup, /href="\/api\/control\/simulation-snapshot\?camera=external"/);
+  assert.match(snapshotMarkup, /download="ultima-fotografia-go2\.ppm"/);
+  assert.match(snapshotMarkup, /download="ultima-fotografia-orbital\.ppm"/);
+  assert.doesNotMatch(snapshotMarkup.toLowerCase(), /\/workspace|\/tmp\//);
   assert.match(js, /const simulationSnapshotUrl = "\/api\/control\/simulation-snapshot"/);
-  assert.match(js, /fetch\(simulationSnapshotUrl, \{[\s\S]*cache: "no-store"/);
+  assert.match(js, /fetch\(`\$\{simulationSnapshotUrl\}\?camera=\$\{camera\}`,[\s\S]*cache: "no-store"/);
   assert.match(js, /contentType\.startsWith\("image\/x-portable-pixmap"\)/);
   assert.match(js, /if \(!response\.ok\)[\s\S]*response\.arrayBuffer\(\)/);
   const snapshotLogicStart = js.indexOf("function clearSimulationSnapshotPreview");
   const snapshotLogicEnd = js.indexOf("async function gatewayJson", snapshotLogicStart);
-  assert.doesNotMatch(js.slice(snapshotLogicStart, snapshotLogicEnd).toLowerCase(), /orbital|\/workspace|\/tmp\//);
+  assert.doesNotMatch(js.slice(snapshotLogicStart, snapshotLogicEnd).toLowerCase(), /\/workspace|\/tmp\//);
   assert.match(css, /\.simulation-snapshot-evidence\[hidden\][\s\S]*display:\s*none/);
-  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.simulation-snapshot-evidence\s*\{[\s\S]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.simulation-snapshot-grid,[\s\S]*\.simulation-snapshot-view\s*\{[\s\S]*grid-template-columns:\s*minmax\(0, 1fr\)/);
 });
 
 test("the production PPM parser accepts pixels that resemble header separators", () => {

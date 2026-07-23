@@ -1086,6 +1086,8 @@ class RuleIntentParser:
     )
     _ASR_TOKEN_CORRECTIONS = {
         "velota": "pelota",
+        "laranja": "naranja",
+        "maranja": "naranja",
     }
     _LEADING_GO_TO_MISHEAR = re.compile(
         r"^(?P<vocative>robot\s+)?(?:vea|bea|ber\s+a|[vb]e?\s+a)\b"

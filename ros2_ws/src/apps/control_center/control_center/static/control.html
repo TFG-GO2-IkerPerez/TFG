@@ -266,23 +266,48 @@
             </button>
           </section>
 
-          <figure id="simulation-snapshot-evidence" class="simulation-snapshot-evidence" hidden>
-            <img
-              id="simulation-snapshot-image"
-              alt="Ultima fotografia generada por la simulacion."
-              hidden
-            >
-            <figcaption>
-              <span>Ultima fotografia simulada</span>
-              <strong id="simulation-snapshot-status" role="status">Evidencia visual disponible.</strong>
-              <a
-                id="simulation-snapshot-link"
-                class="button secondary small simulation-snapshot-link"
-                href="/api/control/simulation-snapshot"
-                download="ultima-fotografia-simulada.ppm"
-              >Descargar evidencia</a>
-            </figcaption>
-          </figure>
+          <section id="simulation-snapshot-evidence" class="simulation-snapshot-evidence" hidden>
+            <header class="simulation-snapshot-heading">
+              <span>Ultima captura simulada</span>
+              <strong>Vista del Go2 y contexto orbital</strong>
+            </header>
+            <div class="simulation-snapshot-grid">
+              <figure id="simulation-snapshot-front" class="simulation-snapshot-view" hidden>
+                <img
+                  id="simulation-snapshot-image"
+                  alt="Fotografia tomada desde la camara frontal del Go2 simulado."
+                  hidden
+                >
+                <figcaption>
+                  <span>Camara del Go2</span>
+                  <strong id="simulation-snapshot-status" role="status">Sin captura frontal.</strong>
+                  <a
+                    id="simulation-snapshot-link"
+                    class="button secondary small simulation-snapshot-link"
+                    href="/api/control/simulation-snapshot?camera=front"
+                    download="ultima-fotografia-go2.ppm"
+                  >Descargar frontal</a>
+                </figcaption>
+              </figure>
+              <figure id="simulation-snapshot-external" class="simulation-snapshot-view" hidden>
+                <img
+                  id="simulation-snapshot-external-image"
+                  alt="Fotografia tomada desde la camara orbital de la simulacion."
+                  hidden
+                >
+                <figcaption>
+                  <span>Camara orbital</span>
+                  <strong id="simulation-snapshot-external-status" role="status">Sin captura orbital.</strong>
+                  <a
+                    id="simulation-snapshot-external-link"
+                    class="button secondary small simulation-snapshot-link"
+                    href="/api/control/simulation-snapshot?camera=external"
+                    download="ultima-fotografia-orbital.ppm"
+                  >Descargar orbital</a>
+                </figcaption>
+              </figure>
+            </div>
+          </section>
 
           <details class="advanced-details hri-advanced-details">
             <summary>Ver diagnostico IA y JSON HRI</summary>

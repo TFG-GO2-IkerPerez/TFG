@@ -29,6 +29,7 @@ RESOURCE_GPU_ERRORS = frozenset(
     }
 )
 SIMULATION_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024
+SIMULATION_SNAPSHOT_CAMERAS = frozenset({"front", "external"})
 AUDIO_PREVIEW_MAX_BYTES = 16 * 1024 * 1024
 AUDIO_PREVIEW_RESPONSE_MAX_BYTES = 2 * 1024 * 1024
 AUDIO_PREVIEW_GATEWAY_URL = "http://127.0.0.1:8000/api/audio-preview"
@@ -54,7 +55,11 @@ async def _post_audio_to_gateway(body: bytes, content_type: str) -> httpx.Respon
         )
 
 
-def _latest_simulation_snapshot(repo_root: Path) -> Path | None:
+def _latest_simulation_snapshot(
+    repo_root: Path,
+    *,
+    camera: str | None = None,
+) -> Path | None:
     """Return the newest bounded PPM from the simulator-owned snapshot folder."""
 
     snapshot_root = (repo_root / "var" / "sim_snapshots").resolve()
@@ -69,6 +74,7 @@ def _latest_simulation_snapshot(repo_root: Path) -> Path | None:
             if (
                 resolved.parent != snapshot_root
                 or not resolved.is_file()
+                or (camera is not None and f"_{camera}_" not in resolved.name)
                 or stat.st_size <= 0
                 or stat.st_size > SIMULATION_SNAPSHOT_MAX_BYTES
             ):
@@ -397,8 +403,16 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
         )
 
     @app.get("/api/control/simulation-snapshot")
-    async def simulation_snapshot() -> Response:
-        snapshot = _latest_simulation_snapshot(Path(resolved_supervisor.repo_root))
+    async def simulation_snapshot(camera: str | None = None) -> Response:
+        if camera is not None and camera not in SIMULATION_SNAPSHOT_CAMERAS:
+            raise HTTPException(
+                status_code=404,
+                detail="No hay fotografia simulada disponible.",
+            )
+        snapshot = _latest_simulation_snapshot(
+            Path(resolved_supervisor.repo_root),
+            camera=camera,
+        )
         if snapshot is None:
             raise HTTPException(
                 status_code=404,
@@ -425,7 +439,7 @@ def create_app(supervisor: ControlCenterSupervisor | None = None) -> FastAPI:
             headers={
                 "Cache-Control": "no-store",
                 "Content-Disposition": (
-                    'inline; filename="ultima-fotografia-simulada.ppm"'
+                    f'inline; filename="ultima-fotografia-{camera or "simulada"}.ppm"'
                 ),
                 "X-Content-Type-Options": "nosniff",
             },

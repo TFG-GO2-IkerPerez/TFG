@@ -3732,8 +3732,16 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
 
     def _dialogue_turn_needs_semantic_recovery(turn, candidate: object = None) -> bool:
-        if getattr(turn, "command", None) is not None:
-            return False
+        turn_command = getattr(turn, "command", None)
+        if turn_command is not None:
+            raw_action = (
+                turn_command.get("action")
+                if isinstance(turn_command, dict)
+                else getattr(turn_command, "action", None)
+            )
+            action = str(getattr(raw_action, "value", raw_action) or "")
+            if action != "unknown":
+                return False
         if getattr(turn, "safety_lock", None) or getattr(turn, "contingency", None):
             return False
         graph_node = str(getattr(turn, "graph_node", ""))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -619,7 +621,30 @@ def test_object_inspection_navigates_before_reporting_completion() -> None:
     ]
 
 
-def test_gazebo_object_update_contains_full_world_pose(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("object_key", "base_pose", "runtime_pose", "expected_offset"),
+    [
+        (
+            "bottle_green",
+            {"x_m": -2.35, "y_m": 1.2, "yaw_deg": 0.0},
+            {"x_m": -1.4, "y_m": 0.8, "z_offset_m": 0.42, "yaw_deg": 135.0},
+            (0.95, -0.4, 0.42),
+        ),
+        (
+            "ball_orange",
+            {"x_m": -2.05, "y_m": 2.65, "yaw_deg": 0.0},
+            {"x_m": -1.8, "y_m": 2.15, "z_offset_m": 0.0, "yaw_deg": 90.0},
+            (0.25, -0.5, 0.0),
+        ),
+    ],
+)
+def test_gazebo_object_update_uses_sdf_base_relative_offset(
+    monkeypatch,
+    object_key: str,
+    base_pose: dict[str, float],
+    runtime_pose: dict[str, float],
+    expected_offset: tuple[float, float, float],
+) -> None:
     class FakePose:
         def __init__(self) -> None:
             self.position = SimpleNamespace(x=0.0, y=0.0, z=0.0)
@@ -652,31 +677,123 @@ def test_gazebo_object_update_contains_full_world_pose(monkeypatch) -> None:
     subject = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
     subject.gazebo_state_client = GazeboClient()
     subject.gazebo_entity_updates = {}
-    subject.object_runtime = {
-        "bottle_green": {
-            "x_m": -1.4,
-            "y_m": 0.8,
-            "z_offset_m": 0.42,
-            "yaw_deg": 135.0,
-        }
-    }
-    subject.visible_interactable_objects = {
-        "bottle_green": {"x_m": -2.35, "y_m": 1.2, "yaw_deg": 0.0}
-    }
+    subject.object_runtime = {object_key: runtime_pose}
+    subject.visible_interactable_objects = {object_key: base_pose}
     subject.interaction_animation = None
     subject._record_gazebo_update = lambda *_args, **_kwargs: None
 
-    sim_adapter.TurtleBotHriAdapter._sync_gazebo_object(subject, "bottle_green")
+    sim_adapter.TurtleBotHriAdapter._sync_gazebo_object(subject, object_key)
 
     state = subject.gazebo_state_client.requests[0].state
     assert state.reference_frame == "world"
     assert (state.pose.position.x, state.pose.position.y, state.pose.position.z) == (
-        -1.4,
-        0.8,
-        0.42,
+        pytest.approx(expected_offset[0]),
+        pytest.approx(expected_offset[1]),
+        pytest.approx(expected_offset[2]),
     )
-    assert state.pose.orientation.z == pytest.approx(0.9238795)
-    assert state.pose.orientation.w == pytest.approx(0.3826834)
+    # The generated SDF carries each object's authored orientation. Applying a
+    # second absolute yaw through SetEntityState rotates the object twice.
+    assert state.pose.orientation.x == pytest.approx(0.0)
+    assert state.pose.orientation.y == pytest.approx(0.0)
+    assert state.pose.orientation.z == pytest.approx(0.0)
+    assert state.pose.orientation.w == pytest.approx(1.0)
+
+
+def test_gazebo_effect_context_uses_model_coordinates_for_object_readback() -> None:
+    subject = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
+    subject.gazebo_update_sequence = 0
+    subject.visible_interactable_objects = {
+        "bottle_green": {"x_m": -2.35, "y_m": 1.2, "yaw_deg": 0.0}
+    }
+    subject.object_runtime = {
+        "bottle_green": {"x_m": -1.4, "y_m": 0.8, "z_offset_m": 0.42}
+    }
+    subject.interaction_animation = {
+        "generation": 7,
+        "requires_gazebo_effect": True,
+        "gazebo_effect_target": "bottle_green",
+        "start_x_m": -1.4,
+        "start_y_m": 0.8,
+        "start_z_m": 0.42,
+    }
+
+    context = subject._gazebo_effect_request_context("bottle_green", (0.95, -0.4, 0.42))
+
+    assert context is not None
+    assert context["expected_pose"] == pytest.approx((0.95, -0.4, 0.42))
+    assert context["origin_pose"] == pytest.approx((0.95, -0.4, 0.42))
+    assert context["generation"] == 7
+
+
+def test_discovery_inventory_is_relative_to_current_robot_pose_and_yaw(
+    monkeypatch,
+) -> None:
+    class FakeString:
+        def __init__(self) -> None:
+            self.data = ""
+
+    class Publisher:
+        def __init__(self) -> None:
+            self.messages: list[FakeString] = []
+
+        def publish(self, message: FakeString) -> None:
+            self.messages.append(message)
+
+    captured: dict[str, object] = {}
+
+    def inventory_for_current_pose(
+        _scenario: str, **kwargs: object
+    ) -> dict[str, object]:
+        captured.update(kwargs)
+        scan_x = float(kwargs.get("robot_x_m", 0.0))
+        scan_y = float(kwargs.get("robot_y_m", 0.0))
+        scan_yaw = float(kwargs.get("robot_yaw_deg", 0.0))
+        return {
+            "scan_origin": {"x_m": scan_x, "y_m": scan_y, "yaw_deg": scan_yaw},
+            "detections": [
+                {
+                    "object_id": "ball_orange",
+                    "object_class": "ball",
+                    "color": "orange",
+                    "x_m": 1.0,
+                    "y_m": 3.0,
+                }
+            ],
+        }
+
+    monkeypatch.setattr(sim_adapter, "String", FakeString, raising=False)
+    monkeypatch.setattr(
+        sim_adapter, "discovery_inventory_for_scenario", inventory_for_current_pose
+    )
+    subject = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
+    subject.scenario_name = "lab_semantic"
+    subject.current_pose = (2.0, 3.0)
+    subject.current_yaw = math.pi / 2.0
+    subject.object_runtime = {
+        "ball_orange": {
+            "x_m": 1.0,
+            "y_m": 3.0,
+            "interaction_state": "available",
+            "held": False,
+        }
+    }
+    subject.discovery_pub = Publisher()
+    subject.status = {}
+    subject.discovery_scan_complete = False
+    subject._next_discovery_inventory_revision = lambda: "revision-1"
+
+    inventory = subject._publish_discovery_inventory()
+
+    assert captured["robot_x_m"] == pytest.approx(2.0)
+    assert captured["robot_y_m"] == pytest.approx(3.0)
+    assert captured["robot_yaw_deg"] == pytest.approx(90.0)
+    assert captured["max_range_m"] >= 20.0
+    assert inventory["scan_origin"] == {"x_m": 2.0, "y_m": 3.0, "yaw_deg": 90.0}
+    detection = inventory["detections"][0]
+    assert detection["distance_m"] == pytest.approx(1.0)
+    assert detection["bearing_deg"] == pytest.approx(90.0)
+    published = json.loads(subject.discovery_pub.messages[0].data)
+    assert published["detections"][0]["bearing_deg"] == pytest.approx(90.0)
 
 
 def _interaction_runtime(object_class: str = "button"):
