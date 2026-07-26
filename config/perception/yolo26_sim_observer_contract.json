@@ -1,0 +1,47 @@
+{
+  "schema": "tfg.simulation.yolo-observer-contract.v1",
+  "identity": "yolo_inference",
+  "mode": "real_gazebo_frames_2d_diagnostic",
+  "camera": {
+    "camera_info_topic": "/tfg/sim/orbital/camera_info",
+    "frame_id": "tfg_orbital_camera_optical_frame",
+    "image_topic": "/tfg/sim/orbital/image_raw",
+    "publisher_qos": {
+      "durability": "volatile",
+      "reliability": "reliable"
+    }
+  },
+  "outputs": {
+    "health_topic": "/tfg/perception/yolo_inference/health",
+    "inventory_topic": "/tfg/perception/yolo_inference/detections"
+  },
+  "authority": {
+    "geometry": "simulated_orbital_camera_ground_truth",
+    "object_ids": "simulated_orbital_camera_ground_truth",
+    "movement_authorization": "none",
+    "safety_authority": "SafetySupervisor",
+    "task_authority": "TaskManager"
+  },
+  "reconciliation": {
+    "allowed_fields": [
+      "object_class",
+      "color",
+      "confidence",
+      "bbox"
+    ],
+    "forbidden_fields": [
+      "x_m",
+      "y_m",
+      "z_m",
+      "distance_m",
+      "bearing_deg",
+      "approach_goal"
+    ],
+    "strategy": "class_color_observability_only"
+  },
+  "fallback": {
+    "active_when_observer_not_ready": true,
+    "label": "catalog_geometry_fallback",
+    "source": "simulated_orbital_camera_ground_truth"
+  }
+}

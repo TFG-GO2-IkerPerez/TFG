@@ -174,7 +174,7 @@ def test_lab_obstacles_is_an_open_slalom_not_overlapping_clutter() -> None:
     assert len(vertical) == 2
     assert [
         float(item["y_m"]) for item in sorted(horizontal, key=lambda x: x["y_m"])
-    ] == [-0.65, 0.75, 1.90]
+    ] == [-0.68, 0.75, 1.90]
 
     for item in horizontal:
         left_gap = (

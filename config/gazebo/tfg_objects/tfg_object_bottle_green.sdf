@@ -2,7 +2,7 @@
   <model name="tfg_object_bottle_green">
     <static>false</static>
     <link name="interactable_bottle_green">
-      <pose>-2.35 1.2 0 0 0 0.000000</pose>
+      <pose>-0.75 -1.45 0 0 0 0.000000</pose>
       <collision name="collision">
         <pose>0 0 0.155 0 0 0</pose>
         <geometry>

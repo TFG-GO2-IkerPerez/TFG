@@ -35,6 +35,8 @@ SIMULATION_ONLY_SPATIAL_SOURCES: dict[str, str] = {
     "simulated_orbital_camera_ground_truth": "sim_ground_truth",
 }
 
+SIMULATION_CATALOG_SOURCES = frozenset(SIMULATION_ONLY_SPATIAL_SOURCES)
+
 SPATIAL_VALIDATION_SOURCES: dict[str, str] = {
     **REAL_SPATIAL_VALIDATION_SOURCES,
     **SIMULATION_ONLY_SPATIAL_SOURCES,
@@ -234,6 +236,117 @@ def _float_or_none(value: Any) -> float | None:
         return None
 
 
+def _relative_position_from_bearing(bearing_deg: float | None) -> str | None:
+    """Classify a current bearing for dialogue without using object identifiers."""
+
+    if bearing_deg is None or not math.isfinite(bearing_deg):
+        return None
+    normalized = (bearing_deg + 180.0) % 360.0 - 180.0
+    if abs(normalized) <= 45.0:
+        return "front"
+    if normalized >= 135.0 or normalized <= -135.0:
+        return "behind"
+    return "left" if normalized > 0.0 else "right"
+
+
+def _scan_origin(payload: object) -> tuple[float, float, float] | None:
+    if not isinstance(payload, dict):
+        return None
+    x_m = _float_or_none(payload.get("x_m"))
+    y_m = _float_or_none(payload.get("y_m"))
+    yaw_deg = _float_or_none(payload.get("yaw_deg"))
+    if x_m is None or y_m is None or yaw_deg is None:
+        return None
+    return x_m, y_m, yaw_deg
+
+
+def _is_simulation_catalog_evidence(raw: dict[str, Any], source: str) -> bool:
+    if _normalized_source(source) in SIMULATION_CATALOG_SOURCES:
+        return True
+    evidence = raw.get("evidence")
+    return isinstance(evidence, dict) and evidence.get("kind") == "simulation_catalog"
+
+
+def _runtime_relative_geometry(
+    *,
+    x_m: float | None,
+    y_m: float | None,
+    scan_origin: tuple[float, float, float] | None,
+) -> tuple[float, float] | None:
+    """Derive distance and bearing from the current pose in the simulation map."""
+
+    if x_m is None or y_m is None or scan_origin is None:
+        return None
+    origin_x, origin_y, origin_yaw_deg = scan_origin
+    dx = x_m - origin_x
+    dy = y_m - origin_y
+    distance_m = math.hypot(dx, dy)
+    bearing_deg = math.degrees(math.atan2(dy, dx)) - origin_yaw_deg
+    bearing_deg = (bearing_deg + 180.0) % 360.0 - 180.0
+    return round(distance_m, 3), round(bearing_deg, 1)
+
+
+def _runtime_approach_goal(
+    *,
+    x_m: float | None,
+    y_m: float | None,
+    scan_origin: tuple[float, float, float] | None,
+    stand_off_m: float = 0.55,
+) -> dict[str, float] | None:
+    """Refresh a moved simulated object's 2D approach pose from its current pose."""
+
+    if x_m is None or y_m is None or scan_origin is None:
+        return None
+    robot_x, robot_y, _robot_yaw_deg = scan_origin
+    dx = x_m - robot_x
+    dy = y_m - robot_y
+    distance_m = math.hypot(dx, dy)
+    if distance_m <= 1e-6:
+        return None
+    travel_m = max(0.0, distance_m - max(0.0, stand_off_m))
+    return {
+        "x_m": round(robot_x + dx / distance_m * travel_m, 3),
+        "y_m": round(robot_y + dy / distance_m * travel_m, 3),
+        "yaw_deg": round(math.degrees(math.atan2(dy, dx)), 1),
+    }
+
+
+def _catalog_pose_changed(
+    raw: dict[str, Any], x_m: float | None, y_m: float | None
+) -> bool:
+    catalog_pose = raw.get("catalog_pose")
+    if not isinstance(catalog_pose, dict) or x_m is None or y_m is None:
+        return False
+    catalog_x = _float_or_none(catalog_pose.get("x_m"))
+    catalog_y = _float_or_none(catalog_pose.get("y_m"))
+    return (
+        catalog_x is not None
+        and catalog_y is not None
+        and math.hypot(x_m - catalog_x, y_m - catalog_y) > 0.01
+    )
+
+
+def _normalized_evidence(raw: dict[str, Any], source: str) -> dict[str, Any]:
+    evidence = raw.get("evidence")
+    normalized = dict(evidence) if isinstance(evidence, dict) else {}
+    if _is_simulation_catalog_evidence(raw, source):
+        normalized.update(
+            {
+                "kind": "simulation_catalog",
+                "detector": "catalog_ground_truth",
+                "yolo_inference": False,
+                "spatial_authority": "simulation_only",
+            }
+        )
+    elif _normalized_source(source).startswith("yolo"):
+        normalized.setdefault("kind", "yolo_inference")
+        normalized.setdefault("yolo_inference", True)
+    else:
+        normalized.setdefault("kind", "reported_perception")
+        normalized.setdefault("yolo_inference", False)
+    return normalized
+
+
 def _clamp_confidence(value: Any) -> float:
     try:
         raw = float(value)
@@ -376,6 +489,7 @@ def normalize_detection(
     source: str,
     target_mode: str | None = None,
     requires_real_perception_replacement: bool = False,
+    scan_origin: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
     object_id = str(raw.get("object_id") or raw.get("name") or "unknown_object")
     label = str(raw.get("label") or object_id)
@@ -384,6 +498,12 @@ def normalize_detection(
     ambiguous = bool(raw.get("ambiguous", False))
     x_m = _float_or_none(raw.get("x_m"))
     y_m = _float_or_none(raw.get("y_m"))
+    simulation_catalog = _is_simulation_catalog_evidence(raw, item_source)
+    runtime_geometry = (
+        _runtime_relative_geometry(x_m=x_m, y_m=y_m, scan_origin=scan_origin)
+        if simulation_catalog
+        else None
+    )
     approach_goal = raw.get("approach_goal")
     approach_has_pose = (
         isinstance(approach_goal, dict)
@@ -456,6 +576,7 @@ def normalize_detection(
         ),
         "ambiguous": ambiguous,
         "stale": stale,
+        "evidence": _normalized_evidence(raw, item_source),
     }
     if observed_in_current_frame is not None:
         record["observed_in_current_frame"] = bool(observed_in_current_frame)
@@ -474,6 +595,10 @@ def normalize_detection(
         "presence_confirmed",
         "registered_at",
         "provenance",
+        "catalog_label",
+        "natural_label",
+        "catalog_pose",
+        "pose_revision",
     ):
         if key in raw:
             record[key] = raw[key]
@@ -489,6 +614,24 @@ def normalize_detection(
         value = _float_or_none(raw.get(key))
         if value is not None:
             record[key] = value
+    if runtime_geometry is not None:
+        record["distance_m"], record["bearing_deg"] = runtime_geometry
+        record["relative_position"] = _relative_position_from_bearing(
+            runtime_geometry[1]
+        )
+        if _catalog_pose_changed(raw, x_m, y_m):
+            goal = _runtime_approach_goal(
+                x_m=x_m,
+                y_m=y_m,
+                scan_origin=scan_origin,
+            )
+            if goal is not None:
+                record["approach_goal"] = goal
+                record["approach_goal_source"] = "runtime_relative_pose"
+    elif "bearing_deg" in record:
+        record["relative_position"] = _relative_position_from_bearing(
+            _float_or_none(record.get("bearing_deg"))
+        )
     if x_m is not None:
         record["x_m"] = x_m
     if y_m is not None:
@@ -519,6 +662,9 @@ def default_perception_inventory() -> dict[str, Any]:
             "operator_declared_count": 0,
             "motion_ready_count": 0,
             "localized_count": 0,
+            "fresh_count": 0,
+            "simulation_catalog_count": 0,
+            "yolo_inference_count": 0,
         },
     }
 
@@ -527,6 +673,7 @@ def normalize_inventory(
     payload: dict[str, Any], *, target_mode: str | None = None
 ) -> dict[str, Any]:
     source = str(payload.get("source") or payload.get("mode") or "ros_topic")
+    scan_origin = _scan_origin(payload.get("scan_origin"))
     available = True if "available" not in payload else payload.get("available") is True
     semantic_available = (
         available
@@ -545,6 +692,7 @@ def normalize_inventory(
             source=source,
             target_mode=target_mode,
             requires_real_perception_replacement=requires_real_perception_replacement,
+            scan_origin=scan_origin,
         )
         for item in raw_detections
         if isinstance(item, dict)
@@ -563,6 +711,11 @@ def normalize_inventory(
         "scenario": payload.get("scenario"),
         "mode": str(payload.get("mode") or "semantic_inventory"),
         "source": source,
+        "scan_origin": (
+            {"x_m": scan_origin[0], "y_m": scan_origin[1], "yaw_deg": scan_origin[2]}
+            if scan_origin is not None
+            else None
+        ),
         "updated_at": str(payload.get("updated_at") or now),
         "available": available,
         "semantic_available": semantic_available,
@@ -589,6 +742,19 @@ def normalize_inventory(
             ),
             "localized_count": sum(
                 1 for item in detections if bool(item.get("localized"))
+            ),
+            "fresh_count": sum(1 for item in detections if not bool(item.get("stale"))),
+            "simulation_catalog_count": sum(
+                1
+                for item in detections
+                if isinstance(item.get("evidence"), dict)
+                and item["evidence"].get("kind") == "simulation_catalog"
+            ),
+            "yolo_inference_count": sum(
+                1
+                for item in detections
+                if isinstance(item.get("evidence"), dict)
+                and item["evidence"].get("yolo_inference") is True
             ),
         },
     }

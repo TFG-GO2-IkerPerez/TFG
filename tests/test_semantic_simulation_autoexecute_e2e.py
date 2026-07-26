@@ -346,7 +346,7 @@ def test_rules_first_action_paraphrase_escapes_generic_menu_and_autoexecutes(
         (
             "inmortaliza el recipiente esmeralda",
             _green_bottle_inventory,
-            "robot, ensename la botella verde",
+            "robot, saca una foto de la botella verde",
             "CommandAction.TAKE_SNAPSHOT",
         ),
     ],

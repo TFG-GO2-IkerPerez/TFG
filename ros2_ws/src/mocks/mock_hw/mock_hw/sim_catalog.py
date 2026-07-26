@@ -3,8 +3,32 @@ from __future__ import annotations
 import math
 import os
 import random
+import importlib.util
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
+
+try:
+    from intent_parser.reference_catalog import object_approach_pose, station_pose
+except ModuleNotFoundError as exc:
+    if exc.name not in {"intent_parser", "intent_parser.reference_catalog"}:
+        raise
+    reference_path = (
+        Path(__file__).resolve().parents[3]
+        / "core"
+        / "intent_parser"
+        / "intent_parser"
+        / "reference_catalog.py"
+    )
+    reference_spec = importlib.util.spec_from_file_location(
+        "tfg_reference_catalog", reference_path
+    )
+    if reference_spec is None or reference_spec.loader is None:
+        raise RuntimeError(f"No se pudo cargar geometria compartida: {reference_path}")
+    reference_catalog = importlib.util.module_from_spec(reference_spec)
+    reference_spec.loader.exec_module(reference_catalog)
+    object_approach_pose = reference_catalog.object_approach_pose
+    station_pose = reference_catalog.station_pose
 
 # Distancia de parada al aproximarse a objetos discovery. Es mas conservadora que
 # las metas antiguas de slot (~0.8 m) porque Nav2/DWB ve los objetos como
@@ -57,6 +81,9 @@ def _discovery_object_approach_goal(
 
 
 GEOFENCE_POLYGON: tuple[tuple[float, float], ...] = (
+    # Perimetro visual/fisico del mundo. La zona navegable es mas pequena y la
+    # aplica la mascara keepout de Nav2; los contratos de metas de abajo usan
+    # ese limite real para no publicar objetivos inalcanzables.
     (-3.4, -3.0),
     (3.4, -3.0),
     (3.4, 3.5),
@@ -75,16 +102,14 @@ STATIONS: dict[str, dict[str, Any]] = {
         "label": "Estacion 23 - Inspeccion critica",
         "short_label": "Z23\nINS",
         "zone_type": "inspection",
-        "x_m": 1.0,
-        "y_m": 2.0,
+        **station_pose("inspection_station"),
         "label_dx": -0.42,
         "label_dy": 0.36,
-        "yaw_deg": 0.0,
         "marker_id": "23",
         "color": (0.0, 0.78, 0.9),
         "fixture": {
             "offset_x_m": 0.0,
-            "offset_y_m": 0.58,
+            "offset_y_m": 0.70,
             "sx": 0.48,
             "sy": 0.10,
             "height_m": 0.75,
@@ -94,15 +119,16 @@ STATIONS: dict[str, dict[str, Any]] = {
         "label": "Muestra A1 - Recogida mock",
         "short_label": "A1\nMUE",
         "zone_type": "pickup",
-        "x_m": -0.4,
-        "y_m": 1.2,
+        **station_pose("pickup_station"),
         "label_dx": -0.35,
         "label_dy": 0.24,
-        "yaw_deg": 90.0,
         "marker_id": "1",
         "color": (0.96, 0.72, 0.1),
         "fixture": {
             "offset_x_m": 0.0,
+            # With the station facing north, local +Y places the pickup table
+            # on its west side.  The previous sign put it between the station
+            # and checkpoint 32, splitting the Nav2 free-space graph.
             "offset_y_m": 0.75,
             "sx": 0.46,
             "sy": 0.46,
@@ -113,11 +139,9 @@ STATIONS: dict[str, dict[str, Any]] = {
         "label": "Zona de Carga Bateria",
         "short_label": "BAT\nCARGA",
         "zone_type": "charging",
-        "x_m": -1.5,
-        "y_m": -1.2,
+        **station_pose("charging_station"),
         "label_dx": -0.12,
         "label_dy": -0.44,
-        "yaw_deg": 180.0,
         "marker_id": "7",
         "color": (0.12, 0.8, 0.4),
         "fixture": {
@@ -132,27 +156,23 @@ STATIONS: dict[str, dict[str, Any]] = {
         "label": "Zona Segura / Inicio",
         "short_label": "SAFE\nBASE",
         "zone_type": "safe",
-        "x_m": 0.6,
-        "y_m": 0.6,
+        **station_pose("safe_zone"),
         "label_dx": -0.28,
         "label_dy": -0.35,
-        "yaw_deg": 0.0,
         "color": (0.25, 0.55, 1.0),
     },
     "hazard_dump": {
         "label": "Vertido HAZ-5 - Material peligroso",
         "short_label": "HAZ5\nRIESGO",
         "zone_type": "hazard",
-        "x_m": 1.85,
-        "y_m": -1.35,
+        **station_pose("hazard_dump"),
         "label_dx": 0.24,
         "label_dy": -0.42,
-        "yaw_deg": 180.0,
         "marker_id": "5",
         "color": (0.92, 0.14, 0.12),
         "fixture": {
             "offset_x_m": 0.0,
-            "offset_y_m": 0.65,
+            "offset_y_m": 0.80,
             "sx": 0.40,
             "sy": 0.30,
             "height_m": 0.40,
@@ -162,16 +182,14 @@ STATIONS: dict[str, dict[str, Any]] = {
         "label": "Laberinto - Obstaculos estaticos",
         "short_label": "LAB\nOBS",
         "zone_type": "obstacle_course",
-        "x_m": 0.25,
-        "y_m": -1.55,
+        **station_pose("obstacle_labyrinth"),
         "label_dx": -0.28,
         "label_dy": -0.42,
-        "yaw_deg": 90.0,
         "marker_id": "31",
         "color": (0.62, 0.35, 0.95),
         "fixture": {
             "offset_x_m": 0.0,
-            "offset_y_m": -0.65,
+            "offset_y_m": -0.75,
             "sx": 0.46,
             "sy": 0.34,
             "height_m": 0.32,
@@ -181,39 +199,21 @@ STATIONS: dict[str, dict[str, Any]] = {
         "label": "Punto 32 - Checkpoint conocido",
         "short_label": "P32\nCHECK",
         "zone_type": "known_checkpoint",
-        "x_m": -1.05,
-        "y_m": 2.15,
+        **station_pose("checkpoint_32"),
         "label_dx": -0.38,
         "label_dy": 0.34,
-        "yaw_deg": 45.0,
         "marker_id": "32",
         "color": (0.35, 0.55, 1.0),
-        "fixture": {
-            "offset_x_m": 0.75,
-            "offset_y_m": 0.0,
-            "sx": 0.28,
-            "sy": 0.08,
-            "height_m": 0.52,
-        },
     },
     "yellow_target": {
         "label": "Objetivo amarillo - busqueda visual mock",
         "short_label": "Y40\nVISUAL",
         "zone_type": "visual_target",
-        "x_m": 1.55,
-        "y_m": 0.95,
+        **station_pose("yellow_target"),
         "label_dx": 0.32,
         "label_dy": 0.3,
-        "yaw_deg": 90.0,
         "marker_id": "40",
         "color": (1.0, 0.88, 0.02),
-        "fixture": {
-            "offset_x_m": 0.0,
-            "offset_y_m": -0.70,
-            "sx": 0.32,
-            "sy": 0.32,
-            "height_m": 0.46,
-        },
     },
 }
 
@@ -223,16 +223,14 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "short_label": "BOT\nFRAGIL",
         "object_class": "bottle",
         "color_name": "green",
-        "x_m": -2.35,
-        "y_m": 1.2,
+        "x_m": -0.75,
+        "y_m": -1.45,
         "yaw_deg": 0.0,
         "label_dx": -0.34,
         "label_dy": 0.28,
         "collision": (0.14, 0.14, 0.31),
-        # Aproximacion sur segura: queda dentro del keepout real de Nav2 y fuera
-        # de la inflacion de CAJA. La variante oeste anterior caia fuera de la
-        # mascara de navegacion aunque siguiera dentro del geofence visual.
-        "approach_goal": {"x_m": -2.15, "y_m": 0.35, "yaw_deg": 77.0},
+        # Aproximacion norte con un corredor despejado hasta la botella.
+        "approach_goal": object_approach_pose("green", "bottle"),
         "risk": "fragile_or_spillable",
         "color": (0.05, 0.58, 0.22),
     },
@@ -241,15 +239,18 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "short_label": "BALL\nEMPUJE",
         "object_class": "ball",
         "color_name": "orange",
-        "x_m": -2.05,
-        "y_m": 2.65,
+        "x_m": 0.00,
+        "y_m": 0.75,
         "yaw_deg": 0.0,
         "label_dx": -0.28,
         "label_dy": 0.28,
         "collision": (0.2, 0.2, 0.2),
-        # Aproximacion sureste: conserva un standoff visible y deja el corredor
-        # de retorno a la zona segura fuera del PolygonStop de la botella verde.
-        "approach_goal": {"x_m": -1.25, "y_m": 2.35, "yaw_deg": 159.0},
+        # El robot llega por el nordeste: evita el pedestal de recogida y deja
+        # una aproximacion tangible antes del empuje hacia el suroeste. Quedan
+        # 1.26 m libres para tres empujes consecutivos de 0.42 m.
+        "approach_goal": object_approach_pose("orange", "ball"),
+        "push_clearance_m": 1.26,
+        "push_count": 3,
         "risk": "low_if_area_clear",
         "color": (1.0, 0.28, 0.02),
     },
@@ -258,15 +259,13 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "short_label": "BOX\nINS",
         "object_class": "box",
         "color_name": "blue",
-        "x_m": 2.18,
-        "y_m": 0.35,
+        "x_m": 1.75,
+        "y_m": -0.10,
         "yaw_deg": 0.0,
         "label_dx": 0.3,
         "label_dy": 0.24,
         "collision": (0.26, 0.22, 0.24),
-        # Aproximacion noroeste abierta: evita la pared este y el controller no
-        # pierde progreso al encadenar safe_zone -> caja durante la ruta guiada.
-        "approach_goal": {"x_m": 1.25, "y_m": 1.05, "yaw_deg": 323.0},
+        "approach_goal": object_approach_pose("blue", "box"),
         "risk": "unknown_weight",
         "color": (0.08, 0.48, 0.95),
     },
@@ -275,17 +274,15 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "short_label": "BTN\nD1",
         "object_class": "button",
         "color_name": "red",
-        "x_m": 2.72,
-        "y_m": -0.42,
-        # El pulsador sobresale por +Y local. Con 90 grados esa cara apunta al
-        # oeste, hacia el interior y hacia la meta de aproximacion.
-        "yaw_deg": 90.0,
+        "x_m": 1.85,
+        "y_m": 2.05,
+        # El pulsador sobresale por +Y local. Esta orientacion alinea su normal
+        # con el centro del laboratorio y evita una pulsacion lateral.
+        "yaw_deg": 138.0,
         "label_dx": -0.42,
         "label_dy": -0.32,
         "collision": (0.34, 0.28, 0.46),
-        # Aproximacion suroeste despejada: mantiene el boton visible sin forzar
-        # al local planner contra el margen este del mapa.
-        "approach_goal": {"x_m": 2.05, "y_m": -0.65, "yaw_deg": 20.0},
+        "approach_goal": object_approach_pose("red", "button"),
         "risk": "medium",
         "color": (0.95, 0.08, 0.06),
     },
@@ -393,91 +390,104 @@ DISCOVERY_SUPPORTED_CLASSES: tuple[str, ...] = (
 )
 
 DISCOVERY_SLOTS: tuple[dict[str, Any], ...] = (
+    # The inventory is distributed around the initial pose.  Each approach goal
+    # is radial, so it remains between the base and its object instead of
+    # crossing another slot when classes are shuffled by the deterministic seed.
     {
         "slot_id": "front_left",
-        "x_m": -1.55,
-        "y_m": 1.45,
-        "yaw_deg": 30.0,
+        "x_m": -1.20,
+        "y_m": 2.15,
+        "yaw_deg": 119.0,
+        "approach_x_m": -0.65,
+        "approach_y_m": 1.25,
     },
     {
         "slot_id": "front_right",
-        # Fuera de la corona de inflacion del objetivo amarillo. Cualquier clase
-        # discovery, incluida silla o persona, puede ocupar este slot.
-        "x_m": 2.10,
-        "y_m": 1.65,
-        "yaw_deg": -25.0,
+        "x_m": 1.20,
+        "y_m": 2.15,
+        "yaw_deg": 61.0,
+        "approach_x_m": 0.55,
+        "approach_y_m": 1.55,
     },
     {
         "slot_id": "left_mid",
-        # Separado del origen para no arrancar dentro del radio de stop del
-        # collision_monitor cuando el objeto aleatorio cae aqui.
-        "x_m": -2.55,
-        "y_m": 0.95,
-        "yaw_deg": 90.0,
+        "x_m": -2.45,
+        "y_m": 0.00,
+        "yaw_deg": 180.0,
+        "approach_x_m": -1.25,
+        "approach_y_m": 0.15,
     },
     {
         "slot_id": "right_mid",
-        "x_m": 2.25,
-        "y_m": 0.08,
-        "yaw_deg": -90.0,
+        "x_m": 2.35,
+        "y_m": 0.00,
+        "yaw_deg": 0.0,
+        "approach_x_m": 1.15,
+        "approach_y_m": -0.25,
     },
     {
         "slot_id": "back_left",
-        "x_m": -1.35,
-        "y_m": -1.55,
-        "yaw_deg": 15.0,
+        "x_m": -2.05,
+        "y_m": -1.20,
+        "yaw_deg": -150.0,
+        "approach_x_m": -1.00,
+        "approach_y_m": -0.75,
     },
     {
         "slot_id": "back_right",
-        "x_m": 1.35,
-        "y_m": -1.45,
-        "yaw_deg": -10.0,
+        "x_m": 2.05,
+        "y_m": -1.20,
+        "yaw_deg": -30.0,
+        "approach_x_m": 1.00,
+        "approach_y_m": -0.75,
     },
     {
         "slot_id": "front_center",
-        "x_m": 0.0,
-        "y_m": 2.25,
-        "yaw_deg": 0.0,
+        "x_m": 0.00,
+        "y_m": 2.45,
+        "yaw_deg": 90.0,
+        "approach_x_m": 0.00,
+        "approach_y_m": 1.30,
     },
     {
         "slot_id": "back_center",
-        "x_m": 0.0,
-        "y_m": -2.05,
-        "yaw_deg": 180.0,
+        "x_m": 0.00,
+        "y_m": -1.95,
+        "yaw_deg": -90.0,
+        "approach_x_m": 0.00,
+        "approach_y_m": -0.80,
     },
     {
         "slot_id": "outer_west",
-        "x_m": -3.00,
-        "y_m": 0.05,
-        "yaw_deg": 180.0,
-        # Entradas hacia el interior: mantienen los goals dentro de
-        # keepout sin cortar la corona de objetos de los ocho slots historicos.
-        "approach_dx": 1.0,
-        "approach_dy": 0.0,
+        "x_m": -2.05,
+        "y_m": 1.25,
+        "yaw_deg": 149.0,
+        "approach_x_m": -1.25,
+        "approach_y_m": 0.65,
     },
     {
         "slot_id": "outer_north",
-        "x_m": 0.50,
-        "y_m": 3.05,
-        "yaw_deg": 105.0,
-        "approach_dx": 0.259,
-        "approach_dy": -0.966,
+        "x_m": 2.50,
+        "y_m": 2.10,
+        "yaw_deg": 40.0,
+        "approach_x_m": 1.80,
+        "approach_y_m": 1.40,
     },
     {
         "slot_id": "outer_south_west",
-        "x_m": -3.00,
-        "y_m": -1.45,
-        "yaw_deg": -150.0,
-        "approach_dx": 0.866,
-        "approach_dy": 0.5,
+        "x_m": -1.20,
+        "y_m": -1.85,
+        "yaw_deg": -123.0,
+        "approach_x_m": -0.75,
+        "approach_y_m": -0.85,
     },
     {
         "slot_id": "outer_south_east",
-        "x_m": 2.25,
-        "y_m": -2.45,
-        "yaw_deg": -90.0,
-        "approach_dx": 0.0,
-        "approach_dy": 1.0,
+        "x_m": 1.20,
+        "y_m": -1.85,
+        "yaw_deg": -57.0,
+        "approach_x_m": 0.75,
+        "approach_y_m": -0.85,
     },
 )
 
@@ -644,6 +654,26 @@ def _discovery_approach_goal(
     stand_off_m = (
         PERSON_STAND_OFF_M if object_class == "person" else DISCOVERY_OBJECT_STAND_OFF_M
     )
+    explicit_x = slot.get("approach_x_m")
+    explicit_y = slot.get("approach_y_m")
+    if explicit_x is not None and explicit_y is not None:
+        object_x = float(slot["x_m"])
+        object_y = float(slot["y_m"])
+        offset_x = float(explicit_x) - object_x
+        offset_y = float(explicit_y) - object_y
+        explicit_distance = math.hypot(offset_x, offset_y)
+        if explicit_distance > 1e-6:
+            scale = max(1.0, stand_off_m / explicit_distance)
+            goal_x = object_x + offset_x * scale
+            goal_y = object_y + offset_y * scale
+            return {
+                "x_m": round(goal_x, 3),
+                "y_m": round(goal_y, 3),
+                "yaw_deg": round(
+                    math.degrees(math.atan2(object_y - goal_y, object_x - goal_x)),
+                    1,
+                ),
+            }
     approach_dx = float(slot.get("approach_dx", 0.0))
     approach_dy = float(slot.get("approach_dy", 0.0))
     approach_norm = math.hypot(approach_dx, approach_dy)
@@ -759,13 +789,14 @@ def build_discovery_interactables(seed: int | None = None) -> dict[str, dict[str
 
 
 MARKER_GOALS: dict[str, dict[str, Any]] = {
-    "23": {"x_m": 1.0, "y_m": 1.55, "yaw_deg": 90.0, "marker_id": "23"},
-    "1": {"x_m": -0.4, "y_m": 0.85, "yaw_deg": 90.0, "marker_id": "1"},
-    "5": {"x_m": 1.85, "y_m": -1.35, "yaw_deg": 180.0, "marker_id": "5"},
-    "7": {"x_m": -0.95, "y_m": -1.2, "yaw_deg": 180.0, "marker_id": "7"},
-    "31": {"x_m": 0.25, "y_m": -1.55, "yaw_deg": 90.0, "marker_id": "31"},
-    "32": {"x_m": -1.05, "y_m": 2.15, "yaw_deg": 45.0, "marker_id": "32"},
-    "40": {"x_m": 1.34, "y_m": 0.84, "yaw_deg": 90.0, "marker_id": "40"},
+    str(station["marker_id"]): {
+        "x_m": float(station["x_m"]),
+        "y_m": float(station["y_m"]),
+        "yaw_deg": float(station.get("yaw_deg", 0.0)),
+        "marker_id": str(station["marker_id"]),
+    }
+    for station in STATIONS.values()
+    if station.get("marker_id") is not None
 }
 
 # Puntos de repliegue a "zona segura" para abort/return: si Nav2 no consigue llegar a
@@ -774,10 +805,9 @@ MARKER_GOALS: dict[str, dict[str, Any]] = {
 # SEMANTIC_OBSTACLES y de la geometria propia de cada escenario. GARANTIZA que el
 # abort tenga alternativas viables; agotadas, el robot para de forma segura.
 SAFE_ZONE_FALLBACKS: list[dict[str, Any]] = [
-    {"x_m": 0.6, "y_m": 0.6, "yaw_deg": 0.0, "label": "Zona segura"},
-    {"x_m": -1.4, "y_m": -0.4, "yaw_deg": 0.0, "label": "Acceso oeste"},
-    {"x_m": 1.0, "y_m": 0.8, "yaw_deg": 180.0, "label": "Acceso este"},
-    {"x_m": 0.0, "y_m": 1.2, "yaw_deg": -90.0, "label": "Acceso norte"},
+    {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0, "label": "Zona segura"},
+    {"x_m": -1.05, "y_m": 0.0, "yaw_deg": 0.0, "label": "Acceso oeste"},
+    {"x_m": 1.4, "y_m": 1.1, "yaw_deg": -90.0, "label": "Acceso noreste"},
 ]
 
 
@@ -1041,11 +1071,11 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Laberinto - barrera norte de entrada",
         "short_label": "OBS-A",
-        "x_m": -1.65,
+        "x_m": -0.40,
         "y_m": 0.75,
         "label_dx": -0.16,
         "label_dy": 0.24,
-        "sx": 2.00,
+        "sx": 2.20,
         "sy": 0.14,
         "height_m": 0.95,
         "kind": "maze_wall",
@@ -1055,8 +1085,8 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Laberinto - barrera sur central",
         "short_label": "OBS-B",
-        "x_m": 0.75,
-        "y_m": -0.65,
+        "x_m": 0.40,
+        "y_m": -0.68,
         "label_dx": 0.18,
         "label_dy": 0.24,
         "sx": 2.20,
@@ -1069,11 +1099,11 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Laberinto - barrera norte de salida",
         "short_label": "CIEGA",
-        "x_m": 1.20,
+        "x_m": -0.40,
         "y_m": 1.90,
         "label_dx": 0.0,
         "label_dy": -0.23,
-        "sx": 2.00,
+        "sx": 2.20,
         "sy": 0.14,
         "height_m": 0.95,
         "kind": "maze_wall",
@@ -1083,12 +1113,12 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Laberinto - puerta lateral oeste",
         "short_label": "PASILLO",
-        "x_m": -2.55,
-        "y_m": -1.80,
+        "x_m": -2.32,
+        "y_m": 0.50,
         "label_dx": 0.0,
         "label_dy": -0.25,
         "sx": 0.14,
-        "sy": 1.30,
+        "sy": 0.45,
         "height_m": 0.95,
         "kind": "maze_wall",
         "maze_role": "west_entry_gate",
@@ -1097,19 +1127,19 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Objetivo bloqueado para recovery",
         "short_label": "RECOVERY",
-        "x_m": 2.55,
-        "y_m": 2.65,
+        "x_m": 2.40,
+        "y_m": 2.48,
         "label_dx": -0.48,
         "label_dy": 0.55,
-        "sx": 0.90,
-        "sy": 0.90,
+        "sx": 0.55,
+        "sy": 0.55,
         "color": (0.92, 0.18, 0.18),
     },
     {
         "label": "Caja baja izquierda",
         "short_label": "CAJA",
-        "x_m": -1.45,
-        "y_m": 0.85,
+        "x_m": -2.05,
+        "y_m": 0.10,
         "label_dx": -0.26,
         "label_dy": -0.28,
         "sx": 0.34,
@@ -1119,12 +1149,12 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Laberinto - puerta lateral este",
         "short_label": "PASO-S",
-        "x_m": 2.55,
-        "y_m": 0.65,
+        "x_m": 2.22,
+        "y_m": 0.55,
         "label_dx": 0.26,
         "label_dy": -0.22,
         "sx": 0.14,
-        "sy": 1.30,
+        "sy": 0.45,
         "height_m": 0.95,
         "kind": "maze_wall",
         "maze_role": "east_exit_gate",
@@ -1133,10 +1163,10 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Mesa de trabajo central",
         "short_label": "OF-MESA1",
-        "x_m": 0.20,
-        "y_m": -0.95,
-        "sx": 1.05,
-        "sy": 0.55,
+        "x_m": 0.15,
+        "y_m": -1.75,
+        "sx": 0.85,
+        "sy": 0.45,
         "height_m": 0.74,
         "kind": "desk",
         "color": (0.44, 0.27, 0.13),
@@ -1144,10 +1174,10 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Mesa de trabajo norte",
         "short_label": "OF-MESA2",
-        "x_m": 1.95,
-        "y_m": 2.55,
-        "sx": 0.90,
-        "sy": 0.50,
+        "x_m": 2.35,
+        "y_m": 2.75,
+        "sx": 0.75,
+        "sy": 0.40,
         "height_m": 0.74,
         "kind": "desk",
         "color": (0.38, 0.24, 0.14),
@@ -1155,8 +1185,8 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Armario de archivo",
         "short_label": "OF-ARM",
-        "x_m": 2.75,
-        "y_m": -2.25,
+        "x_m": 2.48,
+        "y_m": -1.78,
         "sx": 0.30,
         "sy": 0.95,
         "height_m": 1.10,
@@ -1166,8 +1196,8 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Separador de oficina",
         "short_label": "OF-PANEL",
-        "x_m": -0.25,
-        "y_m": -1.90,
+        "x_m": -0.20,
+        "y_m": -2.45,
         "sx": 1.20,
         "sy": 0.10,
         "height_m": 1.15,
@@ -1177,8 +1207,8 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Mesa auxiliar noroeste",
         "short_label": "OF-MESA3",
-        "x_m": -0.75,
-        "y_m": 3.10,
+        "x_m": -2.35,
+        "y_m": 2.85,
         "sx": 0.88,
         "sy": 0.48,
         "height_m": 0.72,
@@ -1188,8 +1218,8 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Armario bajo norte",
         "short_label": "OF-ARM2",
-        "x_m": 0.05,
-        "y_m": 3.08,
+        "x_m": -0.35,
+        "y_m": 2.60,
         "sx": 0.34,
         "sy": 0.72,
         "height_m": 0.92,
@@ -1199,8 +1229,8 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Separador lateral sureste",
         "short_label": "OF-PNL2",
-        "x_m": 1.35,
-        "y_m": -2.58,
+        "x_m": 1.10,
+        "y_m": -2.45,
         "sx": 1.05,
         "sy": 0.10,
         "height_m": 1.05,
@@ -1293,6 +1323,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "inspection_station",
             "pickup_station",
             "charging_station",
+            "hazard_dump",
+            "obstacle_labyrinth",
             "checkpoint_32",
             "yellow_target",
         ],
@@ -1314,14 +1346,23 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "lab_stress": {
         "label": "Laboratorio stress",
         "description": (
-            "Escenario completo con objetivo de recovery bloqueado, destinos HRI "
-            "libres y recuperacion esperada."
+            "Recorrido de recuperacion con slalom amplio, objetivo imposible "
+            "controlado y destinos de referencia alcanzables."
         ),
-        "station_keys": list(STATIONS.keys()),
-        "interactable_keys": list(INTERACTABLE_OBJECTS.keys()),
-        # El slalom completo pertenece a lab_obstacles. Reutilizarlo aqui
-        # taparia destinos que este escenario anuncia como disponibles.
-        "obstacle_short_labels": ["RECOVERY", "CAJA"],
+        "station_keys": ["safe_zone", "obstacle_labyrinth", "checkpoint_32"],
+        "interactable_keys": ["box_blue"],
+        # Reutiliza el slalom amplio del laboratorio de obstaculos. Ninguna
+        # meta se sitúa dentro de sus paredes: el objetivo es validar rutas,
+        # timeouts y recuperacion en un recorrido real, no un bloqueo artificial.
+        "obstacle_short_labels": [
+            "OBS-A",
+            "OBS-B",
+            "CIEGA",
+            "PASILLO",
+            "PASO-S",
+            "RECOVERY",
+            "CAJA",
+        ],
         "recommended_use": "smokes severos, objetivo imposible y saturacion de ordenes",
     },
 }

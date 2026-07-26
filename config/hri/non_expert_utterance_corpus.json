@@ -189,7 +189,7 @@
           "expect": {
             "object_class": "soft_object",
             "candidate_action": "inspect",
-            "command.action": "take_snapshot",
+            "command.action": "inspect",
             "safety.allowed": true
           }
         }
@@ -254,7 +254,7 @@
           "expect": {
             "object_class": "obstacle",
             "candidate_action": "inspect",
-            "command.action": "take_snapshot",
+            "command.action": "inspect",
             "safety.allowed": true
           }
         }

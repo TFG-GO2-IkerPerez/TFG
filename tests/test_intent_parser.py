@@ -1,4 +1,5 @@
 from intent_parser import CommandAction, CommandTarget, RuleIntentParser
+from intent_parser.reference_catalog import station_pose
 
 
 def test_parse_forward_distance() -> None:
@@ -107,8 +108,9 @@ def test_parse_named_location_as_navigation_goal() -> None:
 
     assert command.action == CommandAction.GO_TO_POSE
     assert command.parameters["location_name"] == "inspection_station"
-    assert command.parameters["x_m"] == 1.0
-    assert command.parameters["y_m"] == 2.0
+    assert {
+        key: command.parameters[key] for key in ("x_m", "y_m", "yaw_deg")
+    } == station_pose("inspection_station")
 
 
 def test_parse_demo_friendly_named_locations() -> None:
@@ -363,16 +365,18 @@ def test_parse_known_point_32_as_navigation_goal() -> None:
 def test_parse_visual_yellow_target_requires_search() -> None:
     parser = RuleIntentParser()
 
-    commands = (
-        parser.parse("robot, busca el punto amarillo"),
-        parser.parse("robot, ve al objetivo amarillo"),
-    )
+    search = parser.parse("robot, busca el punto amarillo")
+    navigate = parser.parse("robot, ve al objetivo amarillo")
 
-    for command in commands:
-        assert command.action == CommandAction.FIND_VISUAL_TARGET
-        assert command.target == CommandTarget.TASK
-        assert command.parameters["target_name"] == "yellow_target"
-        assert command.parameters["color"] == "yellow"
+    assert search.action == CommandAction.FIND_VISUAL_TARGET
+    assert search.target == CommandTarget.TASK
+    assert search.parameters["target_name"] == "yellow_target"
+    assert search.parameters["color"] == "yellow"
+    assert navigate.action == CommandAction.GO_TO_POSE
+    assert navigate.parameters == {
+        "location_name": "yellow_target",
+        **station_pose("yellow_target"),
+    }
 
 
 def test_parse_visual_portable_object_search() -> None:
@@ -512,8 +516,8 @@ def test_parse_catalog_locations_precede_visual_targets() -> None:
             assert command.action == CommandAction.GO_TO_POSE
 
     yellow_target = parser.parse("ve a yellow target")
-    assert yellow_target.action == CommandAction.FIND_VISUAL_TARGET
-    assert yellow_target.parameters["target_name"] == "yellow_target"
+    assert yellow_target.action == CommandAction.GO_TO_POSE
+    assert yellow_target.parameters["location_name"] == "yellow_target"
 
 
 def test_go_to_asr_repair_requires_a_destination_signal() -> None:

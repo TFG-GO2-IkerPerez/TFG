@@ -111,6 +111,12 @@ def test_interaction_navigation_budget_failure_releases_runtime() -> None:
 
     goal = CancelableGoal()
     states: list[tuple[str, str, dict[str, object]]] = []
+    recoveries: list[dict[str, object]] = []
+
+    def begin_forced_home_recovery(**kwargs: object) -> bool:
+        recoveries.append(dict(kwargs))
+        return True
+
     subject = SimpleNamespace(
         pending_task={
             "action": "grasp_object",
@@ -138,6 +144,7 @@ def test_interaction_navigation_budget_failure_releases_runtime() -> None:
         _publish_zero_twist=lambda: None,
         _clear_recovery=lambda: None,
         _cancel_interaction_animation=lambda: None,
+        _begin_forced_home_recovery=begin_forced_home_recovery,
         _set_action_state=_state_recorder(states),
         _publish_status=lambda: None,
     )
@@ -148,15 +155,21 @@ def test_interaction_navigation_budget_failure_releases_runtime() -> None:
 
     assert goal.cancel_calls == 1
     assert subject.nav_generation == 5
-    assert subject.nav_cancel_pending is True
-    assert subject.nav_cancel_deadline == 52.0
+    assert subject.nav_cancel_pending is False
+    assert subject.nav_cancel_deadline == 0.0
     assert subject.pending_task is None
     assert subject.interaction_approach is None
     assert subject.active_nav_goal is None
     assert subject.deferred_nav_goal is None
     assert subject.nav_queue == []
-    assert states[-1][0] == "failed"
-    assert states[-1][2]["nav2_status"] == "interaction_timeout"
+    assert states == []
+    assert recoveries == [
+        {
+            "failed_action": "grasp_object",
+            "reason": subject.status["last_message"],
+            "nav2_status": "interaction_timeout",
+        }
+    ]
 
 
 def test_start_interaction_retains_alternate_goals_for_nav2_retry() -> None:
@@ -215,6 +228,8 @@ def test_visible_completion_clears_workflow_for_the_next_action(monkeypatch) -> 
         status={"mode": "simulated_interaction"},
         gazebo_entity_updates={"available": True},
         button_depression_m=0.0,
+        guided_route_active=False,
+        guided_continue_pending=False,
         _sync_gazebo_object=lambda _key: None,
         _sync_gazebo_button_plunger=lambda _key: None,
         _publish_discovery_inventory=lambda **_kwargs: None,

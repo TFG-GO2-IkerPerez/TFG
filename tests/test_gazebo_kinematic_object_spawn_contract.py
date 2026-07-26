@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -153,8 +154,12 @@ def test_button_press_moves_the_independent_gazebo_plunger(monkeypatch) -> None:
     # SetEntityState therefore receives only the local press displacement.
     # Sending the button world pose here makes the independent plunger jump
     # away from the panel or disappear entirely.
-    assert request.state.pose.position.x == pytest.approx(0.0)
-    assert request.state.pose.position.y == pytest.approx(0.031)
+    offset_x = request.state.pose.position.x
+    offset_y = request.state.pose.position.y
+    yaw = math.radians(float(button["yaw_deg"]))
+    tangent_x, tangent_y = math.cos(yaw), math.sin(yaw)
+    assert math.hypot(offset_x, offset_y) == pytest.approx(0.031)
+    assert offset_x * tangent_x + offset_y * tangent_y == pytest.approx(0.0)
     assert request.state.pose.position.z == pytest.approx(0.0)
     assert request.state.pose.orientation.x == pytest.approx(0.0)
     assert request.state.pose.orientation.y == pytest.approx(0.0)

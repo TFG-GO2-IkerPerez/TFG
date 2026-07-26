@@ -562,6 +562,8 @@ def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None
             _definition, _stations, interactables, obstacles = scenario_visual_catalog(
                 scenario
             )
+            if target_name not in interactables:
+                continue
             blockers = [
                 *obstacles,
                 *[_object_blocker(key, item) for key, item in interactables.items()],
@@ -571,3 +573,10 @@ def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None
             )
 
     assert route_targets == set(INTERACTABLE_OBJECTS)
+    for scenario in ("lab_semantic", "lab_office"):
+        _definition, _stations, interactables, _obstacles = scenario_visual_catalog(
+            scenario
+        )
+        assert route_targets <= set(
+            interactables
+        ), f"{scenario} must expose every guided-object route target"

@@ -98,13 +98,13 @@ def test_launcher_spawns_at_the_shared_safe_zone_by_default() -> None:
 
 
 def test_nav2_tuned_for_traversability_without_breaking_recovery() -> None:
-    # Menos inflation abre corredores estrechos; mas tolerancia/tiempo de progreso
-    # evita abortar en el mapa semantico. El BT de recovery por defecto NO se anula.
+    # Menos inflation abre corredores estrechos; el progreso sigue admitiendo
+    # maniobras lentas, pero una ruta bloqueada debe liberar la sesion pronto.
     nav2 = NAV2.read_text(encoding="utf-8")
     assert nav2.count("inflation_radius: 0.38") == 2
     assert "tolerance: 0.7" in nav2
-    assert "movement_time_allowance: 35.0" in nav2
-    assert "required_movement_radius: 0.12" in nav2
+    assert "movement_time_allowance: 12.0" in nav2
+    assert "required_movement_radius: 0.08" in nav2
     # El recovery de Nav2 sigue configurado (no se ha desmantelado al tunear).
     assert "recovery" in nav2
 

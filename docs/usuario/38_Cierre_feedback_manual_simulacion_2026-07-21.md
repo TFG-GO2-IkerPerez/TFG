@@ -67,6 +67,9 @@ Los modelos solo proponen una reformulacion estructurada. ROS ejecuta y el
 | `explora el laboratorio` terminaba inmovil | una exploracion completa queda marcada como `presentation_tour` y, solo en simulacion, recorre objetivos navegables y narra llegadas | `tests/test_intent_parser.py`, `tests/test_turtlebot_sim_presentation_tour_contract.py` |
 | patrulla o destino ausente dejaba trabajo colgado | catalogo filtrado por escenario y terminal bloqueante que limpia el workflow | `tests/test_turtlebot_sim_runtime_regressions.py` |
 | marcadores o zonas inexistentes usaban coordenadas de otro mapa | resolucion limitada a estaciones y marcadores visibles del escenario activo | `tests/test_manual_simulation_feedback_regressions.py` |
+| parser, simulador y pruebas podian divergir en las poses | `reference_catalog.py` pasa a ser la unica geometria canonica compartida | `tests/test_manual_feedback_cross_layer_contract.py` |
+| checkpoints de suelo se trataban como obstaculos | `checkpoint_32`, `yellow_target`, marcadores y zonas son metas transitables; solo los volumenes fisicos bloquean | `tests/test_sim_visualization_contract.py` |
+| YOLO podia confundirse con el inventario geometrico | el observador orbital ejecuta inferencia 2D real en un topic separado; el catalogo sigue siendo la autoridad geometrica SIM | `tests/test_manual_feedback_yolo_simulation_path.py` |
 | parar podia responder que se cancelo la tarea de detenerse o liberar antes de tiempo | frases terminales especificas y correlacion con la terminal de la accion activa antes de liberar ordenes normales | `tests/test_phrasebook.py`, `tests/test_hri_response_planner.py`, `tests/test_voice_gateway_api.py` |
 | abortar a zona segura solo detenia la base | preempcion, frenado, limpieza y recuperacion Nav2 mediante candidatos seguros; no se anuncia llegada sin terminal observada | `tests/test_turtlebot_sim_runtime_regressions.py`, `tests/test_voice_gateway_api.py` |
 | empuje o boton se completaban a distancia | Nav2 aproxima, prueba poses alternativas y solo despues permite el tramo lento de contacto | `tests/test_turtlebot_sim_runtime_regressions.py` |
@@ -100,9 +103,9 @@ TFG_SEMANTIC_BACKEND=cloud
 ```
 
 La promocion local valida se carga desde `var/semantic/local_model.env`. El
-artefacto activo `tfg-semantic-hri-qwen3-1.7b-v8-final:latest` queda precargado
-en Ollama antes de probar voz. No se debe editar el contrato a mano para saltar
-el gate. El orden operativo es reglas, recuperacion local y Gemini solo de
+alias declarado en ese archivo queda precargado en Ollama antes de probar voz.
+No se debe editar el contrato a mano para saltar el gate. El orden operativo
+es reglas, recuperacion local y Gemini solo de
 forma excepcional al final. Un timeout, `429`, falta de red o salida invalida
 vuelve a reglas o aclaracion.
 
@@ -116,14 +119,14 @@ Comprobaciones vivas, sin mover ROS:
 
 ## Continuacion manual pendiente
 
-La continuacion exacta empieza en `lab_stress`; no reinicia ni da por aprobadas
-las secciones anteriores. Es una regresion pendiente, no un resultado final.
+La siguiente ejecucion es una campana limpia: no arrastra los comentarios ni
+aprobaciones de la revision anterior.
 
-1. Reinicia el stack con `go2_visual` y `lab_stress`.
-2. Ejecuta T01-T10 de la seccion 13 de
-   `TFG_SIMULACION_PLAN_PRUEBAS_MANUALES.md`.
-3. Ejecuta, en ese orden, las secciones 14-22 del mismo plan y repite solo los
-   casos U/B/S/O/I/D/F indicados alli como fallos corregidos.
+1. Reinicia el stack con `go2_visual` y `lab_basic`.
+2. Recorre los siete mapas del
+   `TFG_SIMULACION_PLAN_PRUEBAS_MANUALES.md`, incluido `lab_stress` T01-T10.
+3. Ejecuta despues, en ese orden, las secciones transversales del mismo plan y
+   repite solo los casos U/B/S/O/I/D/F que generen una incidencia nueva.
 4. Conserva evidencia de voz, `action_state`, pose y resultado visible; un
    resultado de UI aislado no cierra el caso.
 

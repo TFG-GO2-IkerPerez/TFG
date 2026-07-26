@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 from .models import CommandAction, CommandTarget, HighLevelCommand
+from .reference_catalog import REFERENCE_OBJECT_APPROACH_POSES, station_pose
 
 
 class RuleIntentParser:
@@ -23,18 +24,7 @@ class RuleIntentParser:
         "cincuenta": 50.0,
     }
 
-    # Pose de aproximacion (approach_goal) de los objetos conocidos del mundo
-    # semantico de simulacion, indexada por (color, clase). INTERIM: idealmente la
-    # capa de ejecucion (sim runtime) resolveria target_name -> coords leyendo
-    # mock_hw/sim_catalog.py; aqui se embeben para que el objetivo visual vaya al
-    # sitio REAL del objeto (no a coordenadas genericas) sin acoplar core->mock.
-    # Mantener en sync con INTERACTABLE_OBJECTS de sim_catalog.py.
-    _SIM_OBJECT_APPROACH: dict[tuple[str, str], tuple[float, float, float]] = {
-        ("orange", "ball"): (-1.25, 2.35, 159.0),
-        ("green", "bottle"): (-2.15, 0.35, 77.0),
-        ("blue", "box"): (1.25, 1.05, 323.0),
-        ("red", "button"): (2.05, -0.65, 20.0),
-    }
+    _SIM_OBJECT_APPROACH = REFERENCE_OBJECT_APPROACH_POSES
 
     def parse(self, text: str, source: str = "text") -> HighLevelCommand:
         normalized = self._normalize(text)
@@ -191,9 +181,7 @@ class RuleIntentParser:
             target=CommandTarget.SYSTEM,
             parameters={
                 "location_name": "safe_zone",
-                "x_m": 0.6,
-                "y_m": 0.6,
-                "yaw_deg": 0.0,
+                **station_pose("safe_zone"),
                 "priority": "emergency",
             },
             confidence=0.99,
@@ -310,7 +298,7 @@ class RuleIntentParser:
             normalized_text=normalized,
             action=CommandAction.RETURN_HOME,
             target=CommandTarget.BASE,
-            parameters={"x_m": 0.6, "y_m": 0.6, "yaw_deg": 0.0},
+            parameters=station_pose("safe_zone"),
             confidence=0.91,
             source=source,
             matched_rule="return_home",
@@ -342,9 +330,7 @@ class RuleIntentParser:
             target=CommandTarget.BASE,
             parameters={
                 "location_name": "charging_station",
-                "x_m": -1.5,
-                "y_m": -1.2,
-                "yaw_deg": 180.0,
+                **station_pose("charging_station"),
             },
             confidence=0.91,
             source=source,
@@ -396,9 +382,7 @@ class RuleIntentParser:
             target=CommandTarget.TASK,
             parameters={
                 "location_name": "hazard_dump",
-                "x_m": 1.85,
-                "y_m": -1.35,
-                "yaw_deg": 180.0,
+                **station_pose("hazard_dump"),
             },
             confidence=0.9,
             source=source,
@@ -1206,7 +1190,7 @@ class RuleIntentParser:
         }
 
     def _extract_named_location(self, normalized: str) -> dict[str, float | str] | None:
-        locations: tuple[tuple[tuple[str, ...], str, float, float, float], ...] = (
+        locations: tuple[tuple[tuple[str, ...], str], ...] = (
             (
                 (
                     "zona de inspeccion",
@@ -1220,9 +1204,6 @@ class RuleIntentParser:
                     "inspection station",
                 ),
                 "inspection_station",
-                1.0,
-                2.0,
-                0.0,
             ),
             (
                 (
@@ -1234,9 +1215,6 @@ class RuleIntentParser:
                     "pickup station",
                 ),
                 "pickup_station",
-                -0.4,
-                1.2,
-                90.0,
             ),
             (
                 (
@@ -1249,9 +1227,6 @@ class RuleIntentParser:
                     "charging station",
                 ),
                 "charging_station",
-                -1.5,
-                -1.2,
-                180.0,
             ),
             (
                 (
@@ -1261,18 +1236,13 @@ class RuleIntentParser:
                     "hazard dump",
                 ),
                 "hazard_dump",
-                1.85,
-                -1.35,
-                180.0,
             ),
             (
                 ("laberinto", "labyrinth", "obstaculos estaticos"),
                 "obstacle_labyrinth",
-                0.25,
-                -1.55,
-                90.0,
             ),
-            (("punto 32", "checkpoint 32"), "checkpoint_32", -1.05, 2.15, 45.0),
+            (("punto 32", "checkpoint 32"), "checkpoint_32"),
+            (("objetivo amarillo", "yellow target"), "yellow_target"),
             (
                 (
                     "zona segura",
@@ -1282,18 +1252,13 @@ class RuleIntentParser:
                     "safe zone",
                 ),
                 "safe_zone",
-                0.6,
-                0.6,
-                0.0,
             ),
         )
-        for phrases, location_name, x_m, y_m, yaw_deg in locations:
+        for phrases, location_name in locations:
             if any(phrase in normalized for phrase in phrases):
                 return {
                     "location_name": location_name,
-                    "x_m": x_m,
-                    "y_m": y_m,
-                    "yaw_deg": yaw_deg,
+                    **station_pose(location_name),
                 }
         return None
 

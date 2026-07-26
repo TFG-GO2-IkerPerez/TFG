@@ -1,0 +1,59 @@
+/**:
+  ros__parameters:
+    # Observador 2D de frames reales de Gazebo. Nunca sustituye el catalogo
+    # geometrico de simulacion ni genera autorizacion de movimiento.
+    backend: yolo26
+    deployment_profile: SIMULATION
+    yolo26:
+      model: yolo26n
+      weights_path: ""
+      device: cpu
+      confidence: 0.30
+      iou: 0.50
+      max_fps: 8.0
+      max_detections: 100
+    topics:
+      image: /tfg/sim/orbital/image_raw
+      # Gazebo no publica depth para esta camara. El topic deliberadamente
+      # ausente mantiene todas las inferencias en modo 2D.
+      depth: /tfg/perception/yolo_inference/depth_unavailable
+      camera_info: /tfg/sim/orbital/camera_info
+      scan: /scan
+    frames:
+      camera: tfg_orbital_camera_optical_frame
+      lidar: ""
+      target: map
+      base: base_link
+    camera:
+      source_mode: external_rgbd_map
+      alias: yolo_inference_sim_orbital
+      map_revision: simulation_unlocalized
+      calibration_manifest: ""
+      calibration_max_age_days: 30.0
+      max_reprojection_rmse_px: 2.0
+      max_position_rmse_m: 0.10
+      max_tf_translation_error_m: 0.03
+      max_tf_rotation_error_deg: 2.0
+    depth_aligned_to_color: false
+    depth:
+      max_image_depth_delta_s: 0.2
+    stand_off_m: 0.55
+    tracking:
+      merge_distance_m: 0.35
+      retention_s: 30.0
+      max_tracks: 128
+    lidar:
+      enabled: false
+      calibration_validated: false
+      camera_to_scan_yaw_deg: 0.0
+      max_scan_age_s: 0.5
+      max_image_scan_delta_s: 0.2
+      min_window_deg: 1.0
+      max_window_deg: 6.0
+      min_samples: 3
+      max_mad_m: 0.25
+    readiness:
+      max_frame_age_s: 1.5
+      min_fps: 2.0
+      min_confidence: 0.30
+      min_safe_distance_m: 0.35

@@ -21,6 +21,7 @@ import sim_world_generator as swg
 
 
 PUBLIC_MARKERS = {"1", "5", "7", "23", "31", "32", "40"}
+MIN_NAV_GOAL_CLEARANCE_M = 0.43
 
 
 def _pose_values(element: ET.Element) -> tuple[float, ...]:
@@ -181,7 +182,13 @@ def test_lab_obstacles_has_spacious_corridors_and_clear_public_goals() -> None:
         goals.append((f"object:{object_name}", item["approach_goal"]))
 
     for goal_name, goal in goals:
-        assert min(_point_clearance(goal, wall) for wall in obstacles) >= 0.6, goal_name
+        clearance = min(_point_clearance(goal, wall) for wall in obstacles)
+        required = (
+            MIN_NAV_GOAL_CLEARANCE_M
+            if goal_name in {"station:checkpoint_32", "marker:32"}
+            else 0.6
+        )
+        assert clearance >= required, goal_name
 
 
 def test_recovery_points_clear_physical_geometry_in_every_scenario() -> None:

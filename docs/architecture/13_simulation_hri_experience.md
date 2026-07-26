@@ -45,6 +45,23 @@ El heartbeat evita que una escena estatica parezca caida entre acciones, pero
 no crea detecciones, poses ni evidencia de un sensor real. No equivale a una
 validacion de percepcion en `HARDWARE_*`.
 
+## Taxonomia Geometrica Global
+
+Parser, simulador y contratos comparten las poses canonicas de
+`intent_parser/reference_catalog.py`; ningun mapa mantiene una copia privada de
+esas coordenadas. El mapa activo solo filtra que entidades existen.
+
+Hay dos roles geometricos distintos:
+
+- `floor_goal`: checkpoint, marcador, objetivo o zona pintada. Es una pose sin
+  colision y el robot puede pisarla o atravesarla.
+- `physical_obstacle`: pared, panel, mobiliario u objeto con volumen. Nav2 debe
+  rodearlo y la interaccion solo puede acercarse hasta su envolvente segura.
+
+Una referencia contextual puede combinar un `floor_goal` navegable con un
+elemento fisico desplazado que la haga visible. El robot puede ocupar la meta
+de suelo, pero no atravesar ese elemento fisico.
+
 ## Estrategia Visual Orbital-First
 
 La fuente visual primaria es una camara orbital externa, fija. Cuando su
@@ -69,6 +86,11 @@ En escenarios simulados conocidos, el lanzamiento publica un inventario inicial
 controlado por escenario/semilla. `lab_discovery` puede conservar exploracion
 dinamica para probar descubrimiento y dialogo, pero ese flujo no promete una
 coordenada Z real ni equivale a calibracion fisica.
+
+El observador YOLO procesa de verdad la imagen orbital y entrega observaciones
+2D en un topic diagnostico separado. No se presenta el catalogo geometrico como
+si fuese una inferencia: YOLO identifica; el inventario validado localiza; Nav2
+y Safety autorizan. Una bounding box sin geometria fresca nunca abre movimiento.
 
 La aproximacion visual Z1/D1-T existe solo en simulacion para ejercitar el
 contrato HRI, las affordances y los estados de manipulacion. En este proyecto no

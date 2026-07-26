@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from intent_parser import CommandAction, HighLevelCommand
+from intent_parser.reference_catalog import station_pose
 
 
 class MockHardwareRuntime:
@@ -59,11 +60,12 @@ class MockHardwareRuntime:
             self.base_state["moving"] = False
             self.base_state["last_nav_goal"] = goal
         elif command.action == CommandAction.RETURN_HOME:
-            self.base_state["x_m"] = 0.0
-            self.base_state["y_m"] = 0.0
-            self.base_state["heading_deg"] = 0.0
+            home = station_pose("safe_zone")
+            self.base_state["x_m"] = home["x_m"]
+            self.base_state["y_m"] = home["y_m"]
+            self.base_state["heading_deg"] = home["yaw_deg"]
             self.base_state["moving"] = False
-            self.base_state["last_nav_goal"] = {"x_m": 0.0, "y_m": 0.0, "yaw_deg": 0.0}
+            self.base_state["last_nav_goal"] = home
         elif command.action == CommandAction.APPROACH_MARKER:
             marker_id = command.parameters.get("marker_id")
             self.base_state["near_marker_id"] = marker_id
@@ -99,23 +101,28 @@ class MockHardwareRuntime:
             self.base_state["moving"] = False
             self.vision_state["last_inspection"] = "guided_route_continue_mock"
         elif command.action == CommandAction.EMERGENCY_ABORT_TO_SAFE_ZONE:
+            safe_zone = station_pose("safe_zone")
             self.base_state.update(
                 {
-                    "x_m": -2.0,
-                    "y_m": -0.5,
-                    "heading_deg": 0.0,
+                    "x_m": safe_zone["x_m"],
+                    "y_m": safe_zone["y_m"],
+                    "heading_deg": safe_zone["yaw_deg"],
                     "moving": False,
-                    "last_nav_goal": {"location_name": "safe_zone"},
+                    "last_nav_goal": {"location_name": "safe_zone", **safe_zone},
                 }
             )
         elif command.action == CommandAction.GO_TO_CHARGING_STATION:
+            charging_station = station_pose("charging_station")
             self.base_state.update(
                 {
-                    "x_m": -1.5,
-                    "y_m": -1.2,
-                    "heading_deg": 180.0,
+                    "x_m": charging_station["x_m"],
+                    "y_m": charging_station["y_m"],
+                    "heading_deg": charging_station["yaw_deg"],
                     "moving": False,
-                    "last_nav_goal": {"location_name": "charging_station"},
+                    "last_nav_goal": {
+                        "location_name": "charging_station",
+                        **charging_station,
+                    },
                 }
             )
         elif command.action == CommandAction.STOP:

@@ -31,6 +31,26 @@ except ImportError as exc:  # pragma: no cover - ROS integration only
     rclpy = None
     Node = object  # type: ignore[assignment]
     NavigateToPose = object  # type: ignore[assignment,misc]
+
+    class _FallbackVector3:
+        def __init__(self) -> None:
+            self.x = 0.0
+            self.y = 0.0
+            self.z = 0.0
+
+    class _FallbackTwist:
+        def __init__(self) -> None:
+            self.linear = _FallbackVector3()
+            self.angular = _FallbackVector3()
+
+    class _FallbackString:
+        def __init__(self, *, data: str = "") -> None:
+            self.data = data
+
+    # Pure runtime tests instantiate the adapter without sourcing ROS.  Keep
+    # the two message types used by lifecycle cleanup available in that mode.
+    Twist = _FallbackTwist  # type: ignore[assignment,misc]
+    String = _FallbackString  # type: ignore[assignment,misc]
     _ROS_IMPORT_ERROR = exc
 else:
     _ROS_IMPORT_ERROR = None
@@ -53,6 +73,8 @@ from .action_state import (
     ACTION_STATE_TOPIC,
     BUSY_PHASES,
     action_state_payload,
+    normalize_action_phase,
+    phase_releases_runtime,
     utc_now_iso,
 )
 from .environment_discovery import (
@@ -69,6 +91,7 @@ from .simulation_interaction import (
     object_approach_candidates,
     simulation_contact_approach,
     simulation_interaction_frame,
+    translation_path_has_clearance,
 )
 
 
@@ -96,6 +119,7 @@ GAZEBO_EFFECT_MIN_M = {
 GAZEBO_EFFECT_STABLE_CONFIRMATIONS = 2
 GAZEBO_EFFECT_CONFIRMATION_TIMEOUT_S = 2.0
 GAZEBO_READBACK_POSE_TOLERANCE_M = 0.035
+FORCED_HOME_RECOVERY_TIMEOUT_S = 60.0
 # The final approach validates the strict reach before an interaction starts.
 # Keep a separate hold hysteresis so residual odometry drift after braking does
 # not invalidate that already-proven contact; a real withdrawal still fails.
@@ -327,6 +351,18 @@ ACTION_COMPLETION: dict[str, tuple[str, list[str]]] = {
         "quieras.",
         ["report_status"],
     ),
+    "release_object": (
+        "He dejado el objeto con cuidado en esta posicion y la pinza queda abierta.",
+        ["report_status", "ask_goal"],
+    ),
+    "drop_object": (
+        "He bajado y soltado el objeto en esta posicion. Ya puedo continuar.",
+        ["report_status", "ask_goal"],
+    ),
+    "leave_object": (
+        "He dejado el objeto aqui y conservo su nueva posicion para la siguiente tarea.",
+        ["report_status", "ask_goal"],
+    ),
     "gripper_close": (
         "Pinza cerrada con firmeza suave. Si sujetaba algo lo mantengo; abro la "
         "pinza para soltarlo.",
@@ -542,6 +578,9 @@ def action_acceptance_message(action: str, parameters: dict[str, object]) -> str
         "press_button": (
             f"Me acerco hasta {target} y lo pulso una vez; te aviso al terminar."
         ),
+        "release_object": "Bajo el objeto y lo suelto con cuidado en esta posicion.",
+        "drop_object": "Bajo el objeto y lo dejo aqui con la pinza abierta.",
+        "leave_object": "Dejo el objeto aqui y actualizo su posicion en el entorno.",
         "take_snapshot": "Voy a sacar la foto y te aviso cuando este guardada.",
         "arm_ready": "Despliego el brazo y te aviso cuando este preparado.",
         "arm_stow": "Repliego el brazo.",
@@ -597,6 +636,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.declare_parameter("geofence_margin_m", 0.08)
         self.declare_parameter("scenario", "lab_semantic")
         self.declare_parameter("nav_goal_timeout_s", 150.0)
+        self.declare_parameter("nav_no_progress_timeout_s", 20.0)
         self.declare_parameter("interaction_navigation_timeout_s", 90.0)
         self.declare_parameter("nav_cancel_timeout_s", 5.0)
         self.declare_parameter("sim_contact_linear_speed", 0.09)
@@ -617,6 +657,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_goal_timeout_s = max(
             30.0, float(self.get_parameter("nav_goal_timeout_s").value)
         )
+        self.nav_no_progress_timeout_s = min(
+            60.0,
+            max(
+                8.0,
+                float(self.get_parameter("nav_no_progress_timeout_s").value),
+            ),
+        )
         self.interaction_navigation_timeout_s = min(
             120.0,
             max(
@@ -627,6 +674,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.nav_cancel_timeout_s = max(
             0.5, float(self.get_parameter("nav_cancel_timeout_s").value)
         )
+        # This adapter is simulation-only. A failed simulated navigation may
+        # therefore run one bounded home recovery without weakening hardware
+        # SafetySupervisor or TaskManager.
+        self.auto_recover_home_on_failure = True
+        self.cancel_navigation_emits_terminal_state = False
         self.sim_contact_linear_speed = min(
             0.12,
             max(
@@ -699,11 +751,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.guided_route_index = -1
         self.guided_current_waypoint: dict[str, object] | None = None
         self.guided_transit_active = False
+        self.guided_continue_pending = False
         self.nav_goal_deadline = 0.0
         self.nav_cancel_deadline = 0.0
+        self.nav_progress_pose: tuple[float, float] | None = None
+        self.nav_progress_yaw: float | None = None
+        self.nav_progress_at = 0.0
         self.recovery_active = False
         self.recovery_fallbacks: list[dict[str, object]] = []
         self.recovery_action: str | None = None
+        self.recovery_deadline = 0.0
         self.geofence_stop_engaged = False
         self.last_snapshot_camera: str | None = None
         self.snapshot_target_key: str | None = None
@@ -901,16 +958,22 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.active_action_started_at = utc_now_iso()
         self.active_action = str(command.action or "unknown")
         self.active_target = str(command.target or "system")
-        # Cualquier orden nueva cancela una recuperacion a zona segura en curso.
-        self.recovery_active = False
-        self.recovery_fallbacks = []
-        self.recovery_action = None
+        # Consultar el estado no cancela un repliegue que sigue físicamente en curso.
+        if self.active_action not in {"status", "report_status"}:
+            self.recovery_active = False
+            self.recovery_fallbacks = []
+            self.recovery_action = None
 
     def _prepare_action_identity(self, command: HighLevelCommandMsg) -> bool:
         """Keep the interrupted action identity while a soft stop settles it."""
 
-        phase = str(self.current_action_state.get("phase") or "idle")
-        preempting_active_action = command.action == "stop" and phase in BUSY_PHASES
+        current_state = getattr(self, "current_action_state", {})
+        phase = str(
+            current_state.get("phase") if isinstance(current_state, dict) else "idle"
+        )
+        preempting_active_action = (
+            command.action in {"stop", "cancel", "interrupt"} and phase in BUSY_PHASES
+        )
         physical_workflow_active = (
             getattr(self, "interaction_approach", None) is not None
             or getattr(self, "interaction_animation", None) is not None
@@ -944,14 +1007,48 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.recovery_fallbacks = list(fallbacks)
         self.recovery_active = True
         self.recovery_action = action
+        self.recovery_deadline = time.monotonic() + FORCED_HOME_RECOVERY_TIMEOUT_S
         self._advance_recovery(6)
 
     def _clear_recovery(self) -> str:
-        action = self.recovery_action or self.active_action
+        action = getattr(self, "recovery_action", None) or getattr(
+            self, "active_action", "unknown"
+        )
         self.recovery_active = False
         self.recovery_fallbacks = []
         self.recovery_action = None
+        self.recovery_deadline = 0.0
         return action
+
+    def _begin_forced_home_recovery(
+        self,
+        *,
+        failed_action: str,
+        reason: str,
+        nav2_status: int | str,
+    ) -> bool:
+        """Clear a failed simulated workflow and start one bounded home recovery."""
+
+        if not bool(getattr(self, "auto_recover_home_on_failure", False)):
+            return False
+        self._settle_terminal_runtime()
+        self.status["mode"] = "forced_home_recovery"
+        self.status["last_message"] = (
+            f"{reason} Regreso a la zona segura y te aviso cuando llegue."
+        )
+        self._set_action_state(
+            "preempting",
+            self.status["last_message"],
+            action=failed_action,
+            nav2_status=nav2_status,
+            suggested_next_actions=["stop", "report_status", "return_home"],
+        )
+        self._begin_recovery_nav(
+            SAFE_ZONE_FALLBACKS,
+            action=failed_action or "return_home",
+        )
+        self._publish_status()
+        return True
 
     def _advance_recovery(self, status: int) -> None:
         goal, rest = next_recovery_goal(status, self.recovery_fallbacks)
@@ -987,6 +1084,60 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return f"x={float(x_m):.2f}, y={float(y_m):.2f}"
         return None
 
+    def _settle_terminal_runtime(self) -> None:
+        """Release every simulation workflow before exposing a terminal phase."""
+
+        if bool(getattr(self, "_terminal_settle_in_progress", False)):
+            return
+        self._terminal_settle_in_progress = True
+        try:
+            active_goal = getattr(self, "active_nav_goal", None)
+            self.nav_generation = int(getattr(self, "nav_generation", 0)) + 1
+            if active_goal is not None:
+                self._request_nav_cancel(
+                    active_goal,
+                    context="cierre terminal del runtime simulado",
+                )
+            self.active_nav_goal = None
+            self.nav_request_pending = False
+            self.nav_request_generation = 0
+            self.deferred_nav_goal = None
+            self.nav_goal_deadline = 0.0
+            self.nav_progress_pose = None
+            self.nav_progress_yaw = None
+            self.nav_progress_at = 0.0
+            # nav_generation is the cancellation fence. A late callback may be
+            # consumed, but it cannot retain a lock or mutate the next action.
+            self.nav_cancel_pending = False
+            self.nav_cancel_deadline = 0.0
+
+            self._publish_zero_twist()
+            self.motion_twist = None
+            self.motion_kind = None
+            self.motion_start_pose = None
+            self.motion_start_yaw = None
+            self.motion_last_yaw = None
+            self.motion_accumulated_rotation = 0.0
+            self.motion_target = 0.0
+            self.motion_timeout = 0.0
+
+            self._clear_recovery()
+            self.nav_queue = []
+            self.pending_task = None
+            self.pending_execution_result = None
+            self.pending_execution_deadline = 0.0
+            self.interaction_approach = None
+            self._cancel_interaction_animation()
+            self.nav_dwell_until = 0.0
+            self.nav_dwell_time_s = 0.0
+            self.nav_route_name = None
+            self.pending_orbital_refresh_deadline = 0.0
+            self.pending_discovery_scan = False
+            self.snapshot_target_key = None
+            self._clear_guided_route()
+        finally:
+            self._terminal_settle_in_progress = False
+
     def _set_action_state(
         self,
         phase: str,
@@ -997,67 +1148,82 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         goal: dict[str, object] | None = None,
         nav2_status: int | str | None = None,
         suggested_next_actions: list[str] | None = None,
+        settle_runtime: bool = True,
     ) -> None:
-        effective_action = action or self.active_action
+        phase = normalize_action_phase(phase)
+        if settle_runtime and phase_releases_runtime(phase):
+            self._settle_terminal_runtime()
+        effective_action = action or getattr(self, "active_action", "unknown")
+        arm_state = getattr(self, "arm_state", {})
+        if not isinstance(arm_state, dict):
+            arm_state = {}
+        status = getattr(self, "status", {})
+        if not isinstance(status, dict):
+            status = {}
+        guided_current_waypoint = getattr(self, "guided_current_waypoint", None)
         guided_extra: dict[str, object] = {
-            "guided_route_active": self.guided_route_active,
-            "guided_route_id": self.guided_route_id,
-            "completed_guided_route_id": self.last_completed_guided_route_id,
-            "guided_route_index": self.guided_route_index,
-            "guided_route_total": self.guided_route_total,
-            "guided_transit_active": self.guided_transit_active,
-            "arm_pose": self.arm_state.get("pose"),
-            "gripper_state": self.arm_state.get("gripper"),
-            "held_object": self.arm_state.get("held_object"),
+            "guided_route_active": bool(getattr(self, "guided_route_active", False)),
+            "guided_route_id": getattr(self, "guided_route_id", None),
+            "completed_guided_route_id": getattr(
+                self, "last_completed_guided_route_id", None
+            ),
+            "guided_route_index": int(getattr(self, "guided_route_index", -1)),
+            "guided_route_total": int(getattr(self, "guided_route_total", 0)),
+            "guided_transit_active": bool(
+                getattr(self, "guided_transit_active", False)
+            ),
+            "arm_pose": arm_state.get("pose"),
+            "gripper_state": arm_state.get("gripper"),
+            "held_object": arm_state.get("held_object"),
         }
-        interaction_evidence = self.status.get("interaction_evidence")
+        interaction_evidence = status.get("interaction_evidence")
         if (
-            effective_action in {"push_object", "grasp_object", "press_button"}
+            effective_action
+            in {"push_object", "grasp_object", "press_button", "release_object"}
             and isinstance(interaction_evidence, dict)
             and str(interaction_evidence.get("action") or "") == effective_action
         ):
             guided_extra["interaction_evidence"] = deepcopy(interaction_evidence)
-        snapshot_evidence = self.status.get("last_snapshot")
+        snapshot_evidence = status.get("last_snapshot")
         if effective_action == "take_snapshot" and isinstance(snapshot_evidence, dict):
             guided_extra["snapshot_evidence"] = deepcopy(snapshot_evidence)
-        if self.guided_current_waypoint:
+        if isinstance(guided_current_waypoint, dict):
             guided_extra.update(
                 {
-                    "guided_target_name": self.guided_current_waypoint.get(
-                        "target_name"
-                    ),
-                    "guided_target_label": self.guided_current_waypoint.get("label"),
-                    "guided_object_class": self.guided_current_waypoint.get(
-                        "object_class"
-                    ),
+                    "guided_target_name": guided_current_waypoint.get("target_name"),
+                    "guided_target_label": guided_current_waypoint.get("label"),
+                    "guided_object_class": guided_current_waypoint.get("object_class"),
                     "guided_options": list(
-                        self.guided_current_waypoint.get("guided_options", [])
+                        guided_current_waypoint.get("guided_options", [])
                     ),
                 }
             )
         self.current_action_state = action_state_payload(
-            action_id=self.active_action_id,
-            command_id=self.active_command_id or None,
+            action_id=str(getattr(self, "active_action_id", "none")),
+            command_id=str(getattr(self, "active_command_id", "") or "") or None,
             action=effective_action,
-            target=target or self.active_target,
+            target=target or getattr(self, "active_target", "system"),
             phase=phase,
             message=message,
             goal_label=self._goal_label(goal),
             nav2_status=nav2_status,
-            started_at=self.active_action_started_at,
+            started_at=getattr(self, "active_action_started_at", None),
             updated_at=utc_now_iso(),
             suggested_next_actions=suggested_next_actions,
             extra={
-                "scenario": self.scenario_name,
-                "route_name": self.nav_route_name,
-                "route_remaining": len(self.nav_queue),
+                "scenario": getattr(self, "scenario_name", "unknown"),
+                "route_name": getattr(self, "nav_route_name", None),
+                "route_remaining": len(getattr(self, "nav_queue", [])),
                 **guided_extra,
             },
         )
         self._publish_action_state()
 
     def _publish_action_state(self) -> None:
-        self.action_state_pub.publish(
+        publisher = getattr(self, "action_state_pub", None)
+        if publisher is None or not callable(getattr(publisher, "publish", None)):
+            return
+        publisher.publish(
             String(data=json.dumps(self.current_action_state, sort_keys=True))
         )
 
@@ -1094,6 +1260,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _handle_result(self, msg: ExecutionResult) -> None:
         result_command_id = str(getattr(msg, "command_id", "") or "")
+        active_command_id = str(getattr(self, "active_command_id", "") or "")
+        if active_command_id and not result_command_id:
+            self.get_logger().warn(
+                "Ignorando ExecutionResult sin correlacion mientras hay una orden "
+                f"activa: active={active_command_id}."
+            )
+            return
         recent_command = (
             self.last_command
             if self.last_command is not None
@@ -1109,12 +1282,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             recent_command = None
         if (
             result_command_id
-            and self.active_command_id
-            and result_command_id not in {recent_command_id, self.active_command_id}
+            and active_command_id
+            and result_command_id not in {recent_command_id, active_command_id}
         ):
             self.get_logger().warn(
                 "Ignorando resultado HRI atrasado de otra orden: "
-                f"result={result_command_id} active={self.active_command_id}."
+                f"result={result_command_id} active={active_command_id}."
             )
             return
         if not msg.executed:
@@ -1141,8 +1314,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         already_dispatched = bool(
             result_command_id
-            and self.active_command_id
-            and result_command_id == self.active_command_id
+            and active_command_id
+            and result_command_id == active_command_id
         ) or (
             not result_command_id
             and time.monotonic() - self.last_command_execution_at <= 1.5
@@ -1209,6 +1382,15 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         pending = self.pending_execution_result
         self.pending_execution_result = None
         self.pending_execution_deadline = 0.0
+        pending_command_id = str(getattr(pending, "command_id", "") or "")
+        active_command_id = str(getattr(self, "active_command_id", "") or "")
+        if active_command_id and pending_command_id != active_command_id:
+            self.get_logger().warn(
+                "Descartando resultado HRI pendiente obsoleto antes del fallback: "
+                f"result={pending_command_id or 'sin_id'} "
+                f"active={active_command_id}."
+            )
+            return
         fallback_command = self._fallback_command_from_result(pending)
         if fallback_command is None:
             self.status.update(
@@ -1258,6 +1440,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             float(orientation.z),
             float(orientation.w),
         )
+        if self.active_nav_goal is not None or self.nav_request_pending:
+            progress_pose = getattr(self, "nav_progress_pose", None)
+            moved = (
+                progress_pose is None
+                or math.hypot(x_m - progress_pose[0], y_m - progress_pose[1]) >= 0.05
+            )
+            # Recovery spins are not translational progress. Counting yaw here
+            # allowed a blocked Nav2 goal to live forever while rotating.
+            if moved:
+                self.nav_progress_pose = (x_m, y_m)
+                self.nav_progress_yaw = self.current_yaw
+                self.nav_progress_at = time.monotonic()
         if (
             self.last_pose is None
             or math.hypot(x_m - self.last_pose[0], y_m - self.last_pose[1]) > 0.06
@@ -1414,6 +1608,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _execute(self, command: HighLevelCommandMsg) -> None:
         parameters = _safe_loads(command.parameters_json)
         action = command.action
+        if action in {"status", "report_status"}:
+            self._report_status_without_preemption(command)
+            self._publish_dynamic_outputs()
+            self._publish_status()
+            return
         active_interaction = (
             self.interaction_animation
             if isinstance(getattr(self, "interaction_animation", None), dict)
@@ -1436,9 +1635,6 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._publish_dynamic_outputs()
             self._publish_status()
             return
-        previous_state = deepcopy(self.current_action_state)
-        previous_action = str(previous_state.get("action") or "none")
-        previous_phase = str(previous_state.get("phase") or "idle")
         preempting_active_action = self._prepare_action_identity(command)
         guided_context_actions = {
             "continue_guided_route",
@@ -1479,6 +1675,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._cancel_navigation()
             self._turn(-float(parameters.get("degrees", 90.0)))
         elif action == "stop":
+            interrupted_action = self.active_action
             if self.pending_discovery_scan:
                 self._publish_discovery_inventory(
                     available=False,
@@ -1487,7 +1684,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 )
             self.pending_discovery_scan = False
             self._stop()
-            self.status["last_message"] = "Me he detenido y la tarea queda cancelada."
+            self.status["last_message"] = (
+                "Me he detenido. La tarea anterior queda cancelada y ya puedo "
+                "recibir otra orden."
+            )
             # Parada suave: cancela la tarea activa y LIBERA el runtime.
             # 'emergency_stopped' queda reservado para una emergencia real
             # con reset explicito; si el stop dejara esa fase, ninguna orden
@@ -1495,9 +1695,34 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._set_action_state(
                 "canceled",
                 self.status["last_message"],
-                action="stop",
+                action=interrupted_action,
                 suggested_next_actions=["report_status", "ask_goal"],
             )
+        elif action in {"cancel", "interrupt"}:
+            interrupted_action = self.active_action
+            self._stop()
+            if bool(getattr(self, "auto_recover_home_on_failure", False)):
+                self.status["mode"] = "cancel_recovery"
+                self.status["last_message"] = (
+                    "He cancelado la tarea. Regreso a la zona segura y te aviso "
+                    "cuando llegue."
+                )
+                self._set_action_state(
+                    "preempting",
+                    self.status["last_message"],
+                    action=interrupted_action,
+                    suggested_next_actions=["stop", "report_status", "return_home"],
+                )
+                self._begin_recovery_nav(SAFE_ZONE_FALLBACKS, action=action)
+            else:
+                self.status["last_message"] = (
+                    "He cancelado la tarea y ya puedo recibir otra orden."
+                )
+                self._set_action_state(
+                    "canceled",
+                    self.status["last_message"],
+                    action=interrupted_action,
+                )
         elif action == "emergency_abort_to_safe_zone":
             self._emergency_abort_to_safe_zone()
         elif action == "go_to_pose":
@@ -1571,6 +1796,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.vision_state["mode"] = "orbital_inventory_refresh"
                 self.discovery_scan_complete = False
                 self.pending_discovery_scan = False
+                self.status["exploration_evidence"] = {
+                    "kind": "orbital_refresh",
+                    "started_revision": self.discovery_inventory_revision,
+                    "completed_revision": None,
+                    "inventory_refreshed": False,
+                    "completed": False,
+                }
                 self.pending_orbital_refresh_deadline = time.monotonic() + 1.0
                 message = (
                     "Estoy actualizando el inventario del laboratorio. "
@@ -1603,6 +1835,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 return
             self.vision_state["mode"] = "navigation_exploration"
             self.status["exploration_visited_targets"] = []
+            self.status["exploration_skipped_goals"] = []
+            self.status["exploration_evidence"] = {
+                "kind": "navigation_tour",
+                "visited_targets": 0,
+                "completed": False,
+            }
             self.status["last_message"] = (
                 f"Empiezo a recorrer el entorno y visitare {len(self.nav_queue)} "
                 "puntos. Te ire contando lo que encuentre."
@@ -1804,24 +2042,55 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self.arm_state["pose"] = "stowed"
             self.arm_state["gripper"] = "closed"
             self._complete_action(action)
-        elif action == "gripper_open":
-            self._start_object_release(parameters)
+        elif action in {
+            "gripper_open",
+            "release_object",
+            "drop_object",
+            "leave_object",
+        }:
+            self._start_object_release(parameters, completion_action=action)
         elif action == "gripper_close":
             self.arm_state["gripper"] = "closed"
             self._complete_action(action)
         elif action == "inspect":
             self._start_object_inspection(parameters)
-        elif action in {"status", "report_status"}:
-            self._complete_action(
-                action,
-                default=self._runtime_status_message(
-                    previous_action=previous_action,
-                    previous_phase=previous_phase,
-                ),
-            )
-
         self._publish_dynamic_outputs()
         self._publish_status()
+
+    def _report_status_without_preemption(self, command: HighLevelCommandMsg) -> None:
+        """Publish a correlated status result without disturbing active SIM work."""
+
+        previous_identity = (
+            getattr(self, "active_action_id", "none"),
+            getattr(self, "active_command_id", ""),
+            getattr(self, "active_action_started_at", None),
+            getattr(self, "active_action", "none"),
+            getattr(self, "active_target", "system"),
+        )
+        previous_state = deepcopy(getattr(self, "current_action_state", {}))
+        previous_action = str(previous_state.get("action") or previous_identity[3])
+        previous_phase = str(previous_state.get("phase") or "idle")
+        self._begin_action(command)
+        message = self._runtime_status_message(
+            previous_action=previous_action,
+            previous_phase=previous_phase,
+        )
+        self.status["last_message"] = message
+        self._set_action_state(
+            "completed",
+            message,
+            action=str(command.action or "report_status"),
+            suggested_next_actions=["stop", "return_home", "ask_goal"],
+            settle_runtime=False,
+        )
+        (
+            self.active_action_id,
+            self.active_command_id,
+            self.active_action_started_at,
+            self.active_action,
+            self.active_target,
+        ) = previous_identity
+        self.current_action_state = previous_state
 
     def _hold_marker_sample(self, marker_id: str) -> str:
         sample_key = f"sample_{marker_id.strip() or '23'}"
@@ -1840,7 +2109,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         return sample_key
 
-    def _start_object_release(self, parameters: dict[str, object]) -> None:
+    def _start_object_release(
+        self,
+        parameters: dict[str, object],
+        *,
+        completion_action: str = "gripper_open",
+    ) -> None:
         held_key = str(self.arm_state.get("held_object") or "")
         target_requested = any(
             str(parameters.get(key) or "").strip()
@@ -1875,7 +2149,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         if not held_key:
             self.arm_state["gripper"] = "open"
-            self._complete_action("gripper_open")
+            self._complete_action(completion_action)
             return
 
         released = self.object_runtime[held_key]
@@ -1884,7 +2158,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         requires_gazebo_effect = not bool(released.get("virtual_marker_sample"))
         self.interaction_animation = {
             "action": "release_object",
-            "completion_action": "gripper_open",
+            "completion_action": completion_action,
             "object_key": held_key,
             "generation": self.interaction_generation,
             "started_at": started_at,
@@ -2057,7 +2331,17 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
     def _cancel_interaction_animation(self) -> None:
         animation = getattr(self, "interaction_animation", None)
         if not isinstance(animation, dict):
+            was_depressed = float(getattr(self, "button_depression_m", 0.0)) > 0.0
             self.button_depression_m = 0.0
+            if was_depressed:
+                for object_key, item in getattr(
+                    self, "visible_interactable_objects", {}
+                ).items():
+                    if (
+                        isinstance(item, dict)
+                        and str(item.get("object_class") or "") == "button"
+                    ):
+                        self._sync_gazebo_button_plunger(str(object_key))
             return
         self.interaction_generation = (
             max(
@@ -2068,12 +2352,23 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         action = str(animation.get("action") or "")
         object_key = str(animation.get("object_key") or "")
-        runtime = self.object_runtime.get(object_key)
+        object_runtime = getattr(self, "object_runtime", {})
+        runtime = (
+            object_runtime.get(object_key) if isinstance(object_runtime, dict) else None
+        )
         if isinstance(runtime, dict):
             runtime["interaction_state"] = "available"
             if action in {"grasp_object", "release_object"}:
-                runtime.update({"held": False, "z_offset_m": 0.0})
-                self.arm_state.update(
+                runtime.update(
+                    {
+                        "held": False,
+                        "z_offset_m": 0.0,
+                        "pose_revision": int(
+                            getattr(self, "interaction_generation", 0)
+                        ),
+                    }
+                )
+                getattr(self, "arm_state", {}).update(
                     {"pose": "ready", "gripper": "open", "held_object": None}
                 )
             self._sync_gazebo_object(object_key)
@@ -2089,6 +2384,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.guided_route_index = -1
         self.guided_current_waypoint = None
         self.guided_transit_active = False
+        self.guided_continue_pending = False
 
     def _active_scenario_route(self, route_name: str) -> list[dict[str, object]]:
         """Return only route goals represented by stations in this scenario.
@@ -2209,31 +2505,33 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self._send_next_guided_goal()
 
     def _continue_guided_route(self) -> None:
-        if not self.guided_route_active:
+        if not bool(getattr(self, "guided_route_active", False)):
             self.status["last_message"] = (
                 "No hay un recorrido guiado activo. Inicia una ruta guiada primero."
             )
             self._set_action_state("blocked", self.status["last_message"])
             return
-        if self.active_nav_goal is not None or self.nav_request_pending:
+        if getattr(self, "active_nav_goal", None) is not None or bool(
+            getattr(self, "nav_request_pending", False)
+        ):
             self.status["last_message"] = (
                 "El recorrido ya esta navegando hacia el objetivo actual."
             )
-            self._set_action_state("blocked", self.status["last_message"])
+            self._set_action_state("navigating", self.status["last_message"])
             return
         if (
             getattr(self, "interaction_approach", None) is not None
             or getattr(self, "interaction_animation", None) is not None
         ):
+            self.guided_continue_pending = True
             self.status["last_message"] = (
-                "Termino primero la interaccion visible de esta parada; despues "
-                "podras continuar o cancelar el recorrido."
+                "Continuare en cuanto termine la interaccion visible de esta parada."
             )
-            self._set_action_state("blocked", self.status["last_message"])
+            self._set_action_state("interacting", self.status["last_message"])
             self._publish_status()
             return
-        if not self.nav_queue:
-            route_id = self.guided_route_id or "guiado"
+        if not getattr(self, "nav_queue", []):
+            route_id = getattr(self, "guided_route_id", None) or "guiado"
             route_public = GUIDED_ROUTE_PUBLIC.get(route_id, {})
             self.status["mode"] = "ready"
             self.status["last_message"] = str(
@@ -2255,13 +2553,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 ],
             )
             return
+        self.guided_continue_pending = False
         self._send_next_guided_goal()
 
     def _send_next_guided_goal(self) -> None:
-        if not self.nav_queue:
+        if not getattr(self, "nav_queue", []):
             self._continue_guided_route()
             return
-        self.guided_route_index += 1
+        self.guided_route_index = int(getattr(self, "guided_route_index", -1)) + 1
         self.guided_current_waypoint = self.nav_queue.pop(0)
         transit_via = self.guided_current_waypoint.get("transit_via")
         if isinstance(transit_via, dict):
@@ -2293,6 +2592,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         ]
         self.status["mode"] = "guided_waiting_choice"
         self.status["last_message"] = prompt
+        self.guided_continue_pending = False
         self._set_action_state(
             "awaiting_choice",
             prompt,
@@ -2324,6 +2624,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 "interaction_state": "available",
             }
             self.object_runtime[object_key] = runtime
+        if runtime.get("present") is False or bool(runtime.get("removed")):
+            return None, None, None
         return object_key, item, runtime
 
     def _object_navigation_goals(
@@ -2347,7 +2649,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         obstacle_footprints: list[tuple[float, float, float]] = []
         for other_key, other_runtime in self.object_runtime.items():
-            if other_key == object_key or bool(other_runtime.get("held")):
+            if (
+                other_key == object_key
+                or bool(other_runtime.get("held"))
+                or other_runtime.get("present") is False
+                or bool(other_runtime.get("removed"))
+            ):
                 continue
             other_item = self.visible_interactable_objects.get(other_key)
             collision = (
@@ -2360,6 +2667,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     float(other_runtime["x_m"]),
                     float(other_runtime["y_m"]),
                     max(float(collision[0]), float(collision[1])) / 2.0,
+                )
+            )
+        for obstacle in getattr(self, "visible_semantic_obstacles", []):
+            if not isinstance(obstacle, dict):
+                continue
+            obstacle_footprints.append(
+                (
+                    float(obstacle["x_m"]),
+                    float(obstacle["y_m"]),
+                    max(
+                        float(obstacle.get("sx", 0.0)),
+                        float(obstacle.get("sy", 0.0)),
+                    )
+                    / 2.0,
                 )
             )
         stand_off_m = (
@@ -2375,10 +2696,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 fallback if isinstance(fallback, dict) and not object_moved else None
             ),
             obstacle_footprints=tuple(obstacle_footprints),
-            escape_goal=(
-                float(SAFE_ZONE_FALLBACKS[0]["x_m"]),
-                float(SAFE_ZONE_FALLBACKS[0]["y_m"]),
-            ),
+            # Nav2 validates the route itself. Requiring a straight escape
+            # corridor to the global safe zone here rejected locally valid
+            # interaction poses in furnished maps.
+            escape_goal=None,
             prefer_fallback=prefer_tuned_goal and not object_moved,
         )
         goals: list[dict[str, object]] = []
@@ -2525,6 +2846,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _fail_interaction_navigation_budget(self, *, now: float) -> None:
         task = self.pending_task if isinstance(self.pending_task, dict) else {}
+        failed_action = str(task.get("action") or self.active_action)
         public_target = _public_token(task.get("target_name"), "el objeto")
         active_goal = self.active_nav_goal
 
@@ -2540,8 +2862,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             active_goal,
             context="presupuesto total de aproximacion agotado",
         ):
-            self.nav_cancel_pending = True
-            self.nav_cancel_deadline = now + self.nav_cancel_timeout_s
+            # The incremented generation owns cancellation. Do not retain an
+            # interaction lock while waiting for a best-effort acknowledgement.
+            self.nav_cancel_pending = False
+            self.nav_cancel_deadline = 0.0
 
         self._publish_zero_twist()
         self._clear_recovery()
@@ -2559,6 +2883,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             f"No encuentro un acceso libre hasta {public_target}. He detenido la "
             "aproximacion y ya puedo aceptar otra orden."
         )
+        if self._begin_forced_home_recovery(
+            failed_action=failed_action,
+            reason=self.status["last_message"],
+            nav2_status="interaction_timeout",
+        ):
+            return
         self._set_action_state(
             "failed",
             self.status["last_message"],
@@ -2945,7 +3275,29 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 suggested_next_actions=["find_visual_target", "report_status"],
             )
             return
-        push_dx, push_dy = self._push_vector(runtime)
+        push_vector = (
+            self._push_vector(runtime) if action == "push_object" else (0.0, 0.0)
+        )
+        if push_vector is None:
+            runtime["interaction_state"] = "available"
+            self.status["interaction_space"] = {
+                "target": object_key,
+                "verified": False,
+                "reason": "push_corridor_blocked",
+            }
+            self.status["last_message"] = (
+                "No hay espacio libre suficiente para empujar ese objeto sin "
+                "acercarlo a un limite u obstaculo. Me quedo detenido y disponible."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                action=action,
+                suggested_next_actions=["report_status", "find_visual_target"],
+            )
+            self._publish_status()
+            return
+        push_dx, push_dy = push_vector
         self.interaction_generation = getattr(self, "interaction_generation", 0) + 1
         started_at = time.monotonic()
         requires_gazebo_effect = action in GAZEBO_EFFECT_MIN_M
@@ -3018,11 +3370,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             candidates.append(key)
         return candidates[0] if len(candidates) == 1 else None
 
-    def _push_vector(self, runtime: dict[str, object]) -> tuple[float, float]:
+    def _push_vector(self, runtime: dict[str, object]) -> tuple[float, float] | None:
         object_x = float(runtime["x_m"])
         object_y = float(runtime["y_m"])
         if self.current_pose is None:
-            return (0.42, 0.0)
+            return None
         dx = object_x - self.current_pose[0]
         dy = object_y - self.current_pose[1]
         norm = math.hypot(dx, dy)
@@ -3040,8 +3392,53 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             and candidate_y <= float(GEOFENCE_BOUNDS["max_y"]) - 0.18
         )
         if not safely_inside:
-            return (-distance * dx / norm, -distance * dy / norm)
-        return (distance * dx / norm, distance * dy / norm)
+            return None
+
+        obstacle_footprints: list[tuple[float, float, float]] = []
+        for other_key, other_runtime in self.object_runtime.items():
+            if other_runtime is runtime or bool(other_runtime.get("held")):
+                continue
+            item = getattr(self, "visible_interactable_objects", {}).get(other_key)
+            collision = item.get("collision") if isinstance(item, dict) else None
+            if not isinstance(collision, (list, tuple)) or len(collision) < 2:
+                continue
+            obstacle_footprints.append(
+                (
+                    float(other_runtime["x_m"]),
+                    float(other_runtime["y_m"]),
+                    max(float(collision[0]), float(collision[1])) / 2.0,
+                )
+            )
+        for obstacle in getattr(self, "visible_semantic_obstacles", []):
+            obstacle_footprints.append(
+                (
+                    float(obstacle["x_m"]),
+                    float(obstacle["y_m"]),
+                    max(float(obstacle.get("sx", 0.0)), float(obstacle.get("sy", 0.0)))
+                    / 2.0,
+                )
+            )
+        translation = (distance * dx / norm, distance * dy / norm)
+        if not translation_path_has_clearance(
+            (object_x, object_y),
+            translation,
+            tuple(obstacle_footprints),
+            min_clearance_m=0.12,
+        ):
+            return None
+        self.status["interaction_space"] = {
+            "target": next(
+                (
+                    key
+                    for key, candidate in self.object_runtime.items()
+                    if candidate is runtime
+                ),
+                None,
+            ),
+            "verified": True,
+            "translation_m": round(distance, 3),
+        }
+        return translation
 
     def _held_world_pose(self) -> tuple[float, float, float]:
         if self.current_pose is None:
@@ -3298,7 +3695,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
 
         if action == "grasp_object":
-            runtime.update({"held": True, "interaction_state": "held"})
+            runtime.update(
+                {
+                    "held": True,
+                    "interaction_state": "held",
+                    "pose_revision": int(animation.get("generation") or 0),
+                }
+            )
             self.arm_state["held_object"] = object_key
         elif action == "release_object":
             runtime.update(
@@ -3306,11 +3709,18 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                     "held": False,
                     "interaction_state": "available",
                     "z_offset_m": 0.0,
+                    "pose_revision": int(animation.get("generation") or 0),
                 }
             )
             self.arm_state["held_object"] = None
         else:
-            runtime.update({"held": False, "interaction_state": "available"})
+            runtime.update(
+                {
+                    "held": False,
+                    "interaction_state": "available",
+                    "pose_revision": int(animation.get("generation") or 0),
+                }
+            )
         self.button_depression_m = 0.0
         if action == "press_button":
             self._sync_gazebo_button_plunger(object_key)
@@ -3326,7 +3736,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.pending_task = None
         self.status["mode"] = "ready"
         self._publish_orbital_perception()
-        self._complete_action(str(animation.get("completion_action") or action))
+        if self.guided_route_active and self.guided_continue_pending:
+            self.guided_continue_pending = False
+            self.status["last_message"] = (
+                "Interaccion completada. Continuo con el siguiente objetivo guiado."
+            )
+            self._send_next_guided_goal()
+        else:
+            self._complete_action(str(animation.get("completion_action") or action))
         self._publish_dynamic_outputs()
         self._publish_status()
 
@@ -3388,6 +3805,19 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             )
         )
 
+    @staticmethod
+    def _button_press_offset(
+        item: dict[str, object], depression_m: float
+    ) -> tuple[float, float]:
+        """Translate into the panel along its authored face normal."""
+
+        yaw = math.radians(float(item.get("yaw_deg", 0.0)))
+        # The plunger protrudes on local +Y. Pressing moves along local -Y.
+        return (
+            math.sin(yaw) * float(depression_m),
+            -math.cos(yaw) * float(depression_m),
+        )
+
     def _sync_gazebo_button_plunger(self, object_key: str) -> None:
         if not self.gazebo_state_client.service_is_ready():
             return
@@ -3400,9 +3830,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         request = SetEntityState.Request()
         request.state.name = f"tfg_object_{object_key}_plunger"
         request.state.reference_frame = "world"
-        # The plunger entity also embeds its world placement. Its model pose is
-        # therefore only the local depression offset.
-        request.state.pose.position.y = float(self.button_depression_m)
+        # The entity embeds its world pose. SetEntityState receives only the
+        # press-depth delta, rotated to the panel normal; z and tangent stay zero.
+        press_x, press_y = self._button_press_offset(
+            item, float(self.button_depression_m)
+        )
+        request.state.pose.position.x = press_x
+        request.state.pose.position.y = press_y
         request.state.pose.orientation.w = 1.0
         effect_target = f"{object_key}_plunger"
         expected_pose = (
@@ -3622,6 +4056,52 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         )
         return inventory
 
+    def _discovery_entity_overrides(self) -> dict[str, dict[str, object]]:
+        """Expose the current movable-object snapshot to environment discovery."""
+
+        overrides: dict[str, dict[str, object]] = {}
+        visible = getattr(self, "visible_interactable_objects", {})
+        runtime_state = getattr(self, "object_runtime", {})
+        if not isinstance(visible, dict) or not isinstance(runtime_state, dict):
+            return overrides
+        for object_key, item in visible.items():
+            runtime = runtime_state.get(object_key)
+            if not isinstance(item, dict) or not isinstance(runtime, dict):
+                continue
+            present = runtime.get("present") is not False and not bool(
+                runtime.get("removed")
+            )
+            override: dict[str, object] = {
+                "present": present,
+                "x_m": float(runtime.get("x_m", item.get("x_m", 0.0))),
+                "y_m": float(runtime.get("y_m", item.get("y_m", 0.0))),
+                "yaw_deg": float(runtime.get("yaw_deg", item.get("yaw_deg", 0.0))),
+                "held": bool(runtime.get("held", False)),
+                "interaction_state": str(
+                    runtime.get("interaction_state") or "available"
+                ),
+                "pose_revision": int(
+                    runtime.get(
+                        "pose_revision",
+                        getattr(self, "interaction_generation", 0),
+                    )
+                    or 0
+                ),
+            }
+            if present and not bool(runtime.get("held")):
+                _, goals = self._object_navigation_goals(
+                    {
+                        "target_name": str(object_key),
+                        "object_class": str(item.get("object_class") or ""),
+                        "color": str(item.get("color_name") or ""),
+                    }
+                )
+                override["approach_goal"] = deepcopy(goals[0]) if goals else None
+            else:
+                override["approach_goal"] = None
+            overrides[str(object_key)] = override
+        return overrides
+
     def _publish_discovery_inventory(
         self,
         *,
@@ -3647,6 +4127,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 # The orbital camera covers the complete simulated laboratory.
                 max_range_m=20.0,
                 updated_at=revision,
+                entity_overrides=self._discovery_entity_overrides(),
             )
             inventory.update(
                 {
@@ -3880,24 +4361,48 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         return True
 
     def _cancel_navigation(self, clear_workflow: bool = True) -> None:
-        self.nav_generation += 1
+        self.nav_generation = int(getattr(self, "nav_generation", 0)) + 1
         self.deferred_nav_goal = None
         self.nav_goal_deadline = 0.0
-        if self.active_nav_goal is not None or self.nav_request_pending:
+        self.nav_progress_pose = None
+        self.nav_progress_yaw = None
+        self.nav_progress_at = 0.0
+        active_goal = getattr(self, "active_nav_goal", None)
+        had_navigation = active_goal is not None or bool(
+            getattr(self, "nav_request_pending", False)
+        )
+        self.nav_request_pending = False
+        self.nav_request_generation = 0
+        if had_navigation:
             self.nav_cancel_pending = True
-            self.nav_cancel_deadline = time.monotonic() + self.nav_cancel_timeout_s
+            self.nav_cancel_deadline = time.monotonic() + float(
+                getattr(self, "nav_cancel_timeout_s", 5.0)
+            )
             self._publish_zero_twist()
-            if self.active_nav_goal is not None:
+            if active_goal is not None:
                 self._request_nav_cancel(
-                    self.active_nav_goal,
+                    active_goal,
                     context="cancelacion solicitada por HRI",
                 )
             self.active_nav_goal = None
-            self._set_action_state("canceled", "Cancelando navegacion activa.")
+            if bool(getattr(self, "cancel_navigation_emits_terminal_state", True)):
+                # Compatibility for isolated legacy doubles. The production
+                # adapter publishes the terminal state from the owning action.
+                self._set_action_state("canceled", "Cancelando navegacion activa.")
+            else:
+                # The generation fence makes stale callbacks harmless, so a
+                # missing Nav2 cancel acknowledgement cannot lock the next task.
+                self.nav_cancel_pending = False
+                self.nav_cancel_deadline = 0.0
+        else:
+            self.nav_cancel_pending = False
+            self.nav_cancel_deadline = 0.0
         if clear_workflow:
             self._clear_recovery()
-            self.nav_queue.clear()
+            self.nav_queue = []
             self.pending_task = None
+            self.pending_execution_result = None
+            self.pending_execution_deadline = 0.0
             self.interaction_approach = None
             self._cancel_interaction_animation()
             self.nav_dwell_until = 0.0
@@ -3914,21 +4419,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._send_nav_goal(self.nav_queue.pop(0))
         else:
             completed_action = self.active_action
+            if completed_action == "explore_environment":
+                self._finish_navigation_exploration()
+                return
             self.nav_route_name = None
             self.status["mode"] = "ready"
-            if completed_action == "explore_environment":
-                self.pending_discovery_scan = False
-                self.vision_state["mode"] = "navigation_exploration_complete"
-                self._publish_orbital_perception()
-                if not self.discovery_scan_complete:
-                    self.status["mode"] = "perception_unavailable"
-                    self.status["last_message"] = (
-                        "He terminado el recorrido, pero la camara orbital no ha "
-                        "confirmado una imagen reciente; no cierro el inventario."
-                    )
-                    self._set_action_state("failed", self.status["last_message"])
-                    self._publish_status()
-                    return
             self._complete_action(
                 completed_action,
                 default="He terminado el recorrido y estoy detenido.",
@@ -4002,6 +4497,79 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             "No tengo objetos disponibles para interactuar en este escenario."
         )
 
+    def _finish_navigation_exploration(self) -> bool:
+        """Close exploration only after a reached goal and fresh perception."""
+
+        visited = self.status.get("exploration_visited_targets")
+        visit_count = len(visited) if isinstance(visited, list) else 0
+        self.nav_queue.clear()
+        self.pending_task = None
+        self.nav_dwell_until = 0.0
+        self.nav_dwell_time_s = 0.0
+        self.nav_route_name = None
+        self.pending_discovery_scan = False
+        self._publish_zero_twist()
+
+        inventory = self._publish_orbital_perception()
+        detections = inventory.get("detections")
+        evidence = {
+            "kind": "navigation_tour",
+            "visited_targets": visit_count,
+            "inventory_revision": inventory.get("updated_at"),
+            "detections": len(detections) if isinstance(detections, list) else 0,
+            "camera_confirmed": self.discovery_scan_complete,
+            "completed": visit_count > 0 and self.discovery_scan_complete,
+        }
+        self.status["exploration_evidence"] = evidence
+        if visit_count <= 0:
+            self.vision_state["mode"] = "navigation_exploration_no_progress"
+            self.status["mode"] = "exploration_failed"
+            self.status["last_message"] = (
+                "No he alcanzado ningun punto de observacion. He cerrado el "
+                "recorrido sin afirmar que explore el entorno y ya puedo recibir "
+                "otra orden."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                action="explore_environment",
+                nav2_status="no_observable_progress",
+                suggested_next_actions=["return_home", "report_status", "new_task"],
+            )
+            self._publish_status()
+            return False
+        if not self.discovery_scan_complete:
+            self.vision_state["mode"] = "navigation_exploration_unverified"
+            self.status["mode"] = "perception_unavailable"
+            self.status["last_message"] = (
+                "He terminado el recorrido, pero no tengo una imagen orbital "
+                "reciente para confirmar los objetos observados."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                action="explore_environment",
+            )
+            self._publish_status()
+            return False
+
+        self.vision_state["mode"] = "navigation_exploration_complete"
+        self.status["mode"] = "ready"
+        self.status["last_message"] = self._exploration_completion_message()
+        self._set_action_state(
+            "completed",
+            self.status["last_message"],
+            action="explore_environment",
+            suggested_next_actions=[
+                "report_status",
+                "take_snapshot",
+                "return_home",
+                "ask_goal",
+            ],
+        )
+        self._publish_status()
+        return True
+
     def _send_nav_goal(self, goal: dict[str, object]) -> None:
         if not self._goal_inside_geofence(goal):
             self.status.update(
@@ -4066,7 +4634,13 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         generation = self.nav_generation
         self.nav_cancel_pending = False
         self.nav_cancel_deadline = 0.0
-        self.nav_goal_deadline = time.monotonic() + self.nav_goal_timeout_s
+        now = time.monotonic()
+        self.nav_goal_deadline = now + self.nav_goal_timeout_s
+        self.nav_progress_pose = (
+            tuple(self.current_pose) if self.current_pose is not None else None
+        )
+        self.nav_progress_yaw = self.current_yaw
+        self.nav_progress_at = now
         pose = PoseStamped()
         pose.header.frame_id = "map"
         pose.header.stamp = self.get_clock().now().to_msg()
@@ -4147,38 +4721,11 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 stale_goal_handle = future.result()
             except Exception:  # A stale failure cannot overwrite the replacement task.
                 return
-            if getattr(self, "nav_request_generation", 0) == generation:
-                self.nav_request_pending = False
-                self.nav_request_generation = 0
-            if stale_goal_handle.accepted:
-                cancel_owner_generation = self.nav_generation
-                if self._request_nav_cancel(
+            if getattr(stale_goal_handle, "accepted", False):
+                self._request_nav_cancel(
                     stale_goal_handle,
                     context="respuesta aceptada de objetivo obsoleto",
-                ):
-                    try:
-                        stale_result = stale_goal_handle.get_result_async()
-                    except Exception as exc:  # noqa: BLE001 - middleware boundary.
-                        logger_factory = getattr(self, "get_logger", None)
-                        if callable(logger_factory):
-                            logger_factory().warn(
-                                "No se pudo observar el resultado Nav2 obsoleto: "
-                                f"{exc}"
-                            )
-                    else:
-                        stale_result.add_done_callback(
-                            lambda result, old_generation=generation, owner_generation=cancel_owner_generation: (
-                                self._goal_result_callback(
-                                    result,
-                                    old_generation,
-                                    cancel_owner_generation=owner_generation,
-                                )
-                            )
-                        )
-            elif self.deferred_nav_goal is not None and not self.nav_request_pending:
-                deferred_goal = self.deferred_nav_goal
-                self.deferred_nav_goal = None
-                self._dispatch_nav_goal(deferred_goal)
+                )
             return
         try:
             goal_handle = future.result()
@@ -4253,26 +4800,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         cancel_owner_generation: int | None = None,
     ) -> None:
         if generation != self.nav_generation:
-            # A late result from a canceled goal must not clear the deadline of
-            # the replacement goal already in flight.
-            if cancel_owner_generation != self.nav_generation:
-                return
-            if self.active_nav_goal is None and not self.nav_request_pending:
-                self.nav_cancel_pending = False
-                self.nav_cancel_deadline = 0.0
-            if (
-                self.active_nav_goal is None
-                and not self.nav_request_pending
-                and self.deferred_nav_goal is not None
-            ):
-                deferred_goal = self.deferred_nav_goal
-                self.deferred_nav_goal = None
-                self._dispatch_nav_goal(deferred_goal)
+            # Generation owns every navigation mutation. A stale result is
+            # observational only, even when it belongs to a canceled goal.
             return
         self.active_nav_goal = None
         self.nav_cancel_pending = False
         self.nav_cancel_deadline = 0.0
         self.nav_goal_deadline = 0.0
+        self.nav_progress_pose = None
+        self.nav_progress_yaw = None
+        self.nav_progress_at = 0.0
         try:
             result = future.result()
             status = int(result.status)
@@ -4441,34 +4978,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         else:
             if self.active_action == "explore_environment":
-                self._publish_orbital_perception()
-                if not self.discovery_scan_complete:
-                    self.pending_discovery_scan = False
-                    self.vision_state["mode"] = "navigation_exploration_unverified"
-                    self.status["mode"] = "perception_unavailable"
-                    self.status["last_message"] = (
-                        "He terminado el recorrido, pero no tengo una imagen orbital "
-                        "reciente para confirmar los objetos observados."
-                    )
-                    self._set_action_state("failed", self.status["last_message"])
-                    self._publish_dynamic_outputs()
-                    self._publish_status()
-                    return
-                message = self._exploration_completion_message()
-                self.status["last_message"] = message
-                self._set_action_state(
-                    "completed",
-                    message,
-                    action="explore_environment",
-                    suggested_next_actions=[
-                        "report_status",
-                        "take_snapshot",
-                        "return_home",
-                        "ask_goal",
-                    ],
-                )
-                self.pending_discovery_scan = False
-                self.vision_state["mode"] = "navigation_exploration_complete"
+                self._finish_navigation_exploration()
+                self._publish_dynamic_outputs()
+                return
             else:
                 self._complete_action(
                     self.active_action,
@@ -4518,6 +5030,24 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         self.pending_orbital_refresh_deadline = 0.0
         inventory = self._publish_orbital_perception()
         self.pending_discovery_scan = False
+        exploration_evidence = self.status.get("exploration_evidence")
+        started_revision = (
+            exploration_evidence.get("started_revision")
+            if isinstance(exploration_evidence, dict)
+            else None
+        )
+        completed_revision = inventory.get("updated_at")
+        inventory_refreshed = bool(
+            completed_revision and completed_revision != started_revision
+        )
+        self.status["exploration_evidence"] = {
+            "kind": "orbital_refresh",
+            "started_revision": started_revision,
+            "completed_revision": completed_revision,
+            "inventory_refreshed": inventory_refreshed,
+            "completed": inventory_refreshed and self.discovery_scan_complete,
+        }
+        self.nav_route_name = None
         if not self.discovery_scan_complete:
             self.vision_state["mode"] = "orbital_camera_unavailable"
             self.status["mode"] = "perception_unavailable"
@@ -4530,6 +5060,22 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 self.status["last_message"],
                 action="explore_environment",
                 suggested_next_actions=["report_status", "explore_environment"],
+            )
+            self._publish_dynamic_outputs()
+            self._publish_status()
+            return
+        if not inventory_refreshed:
+            self.vision_state["mode"] = "orbital_inventory_not_refreshed"
+            self.status["mode"] = "exploration_failed"
+            self.status["last_message"] = (
+                "La observacion no ha producido una revision nueva del inventario. "
+                "Cierro la tarea sin afirmar que la exploracion termino."
+            )
+            self._set_action_state(
+                "failed",
+                self.status["last_message"],
+                action="explore_environment",
+                nav2_status="no_observable_progress",
             )
             self._publish_dynamic_outputs()
             self._publish_status()
@@ -4558,6 +5104,36 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
 
     def _tick_nav_timeout(self) -> None:
         now = time.monotonic()
+        if (
+            bool(getattr(self, "recovery_active", False))
+            and float(getattr(self, "recovery_deadline", 0.0) or 0.0) > 0.0
+            and now >= float(getattr(self, "recovery_deadline", 0.0))
+        ):
+            recovery_action = str(
+                getattr(self, "recovery_action", None)
+                or getattr(self, "active_action", "return_home")
+            )
+            active_goal = getattr(self, "active_nav_goal", None)
+            if active_goal is not None:
+                self._request_nav_cancel(
+                    active_goal,
+                    context="presupuesto total de regreso a casa agotado",
+                )
+            self._settle_terminal_runtime()
+            self.status["mode"] = "safe_stop"
+            self.status["last_message"] = (
+                "No he encontrado una ruta a la zona segura dentro del tiempo "
+                "permitido. Me quedo detenido y disponible para estado o stop."
+            )
+            self._set_action_state(
+                "canceled",
+                self.status["last_message"],
+                action=recovery_action,
+                nav2_status="home_recovery_timeout",
+                suggested_next_actions=["report_status", "stop", "return_home"],
+            )
+            self._publish_status()
+            return
         # The cancellation watchdog can run one tick after a reset.  Treat a
         # partially cleared workflow as idle instead of raising and leaving the
         # next safe goal undispatched.
@@ -4612,42 +5188,62 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return
         if self.active_nav_goal is None or self.nav_goal_deadline <= 0.0:
             return
-        if now <= self.nav_goal_deadline:
+        deadline_expired = now > self.nav_goal_deadline
+        progress_at = float(getattr(self, "nav_progress_at", 0.0) or 0.0)
+        no_progress_expired = progress_at > 0.0 and now - progress_at > float(
+            getattr(self, "nav_no_progress_timeout_s", 20.0)
+        )
+        if not deadline_expired and not no_progress_expired:
             return
+        timeout_reason = "timeout" if deadline_expired else "no_progress"
+        failed_action = str(getattr(self, "active_action", "navigation"))
         self.nav_goal_deadline = 0.0
+        self.nav_progress_pose = None
+        self.nav_progress_yaw = None
+        self.nav_progress_at = 0.0
         self.nav_generation += 1
         self.nav_request_pending = False
         self.nav_request_generation = 0
         self._request_nav_cancel(
             self.active_nav_goal,
-            context="timeout de navegacion",
+            context=(
+                "timeout de navegacion"
+                if deadline_expired
+                else "navegacion sin progreso observable"
+            ),
         )
         self.active_nav_goal = None
         if self.recovery_active:
-            # Keep the recovery transaction alive. The next fallback remains
-            # deferred until Nav2 confirms cancellation (or its own timeout).
-            self.nav_cancel_pending = True
-            self.nav_cancel_deadline = now + self.nav_cancel_timeout_s
+            # The stale callback is fenced by generation; try the next bounded
+            # recovery point immediately.
+            self.nav_cancel_pending = False
+            self.nav_cancel_deadline = 0.0
             self._publish_zero_twist()
             self.status["mode"] = "recovery_retry"
             self.status["last_message"] = (
                 "Ese acceso no ha progresado; pruebo el siguiente punto seguro."
             )
             self._advance_recovery(0)
-            if not self.recovery_active:
-                self.nav_cancel_pending = False
-                self.nav_cancel_deadline = 0.0
             return
         self._publish_zero_twist()
-        self.nav_cancel_pending = True
-        self.nav_cancel_deadline = now + self.nav_cancel_timeout_s
-        if self._retry_interaction_navigation("timeout"):
-            return
-        if self._continue_exploration_after_failure("timeout"):
-            self._publish_status()
-            return
         self.nav_cancel_pending = False
         self.nav_cancel_deadline = 0.0
+        timeout_message = (
+            "No he detectado progreso hacia ese destino dentro del margen permitido."
+            if timeout_reason == "no_progress"
+            else "El desplazamiento ha superado su tiempo maximo."
+        )
+        if self._begin_forced_home_recovery(
+            failed_action=failed_action,
+            reason=timeout_message,
+            nav2_status=timeout_reason,
+        ):
+            return
+        if self._retry_interaction_navigation(timeout_reason):
+            return
+        if self._continue_exploration_after_failure(timeout_reason):
+            self._publish_status()
+            return
         self.deferred_nav_goal = None
         self._clear_recovery()
         self.nav_queue.clear()
@@ -4664,13 +5260,16 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._clear_guided_route()
         self.status["mode"] = "nav_timeout"
         self.status["last_message"] = (
-            "No he avanzado lo suficiente hacia ese destino, asi que he detenido "
-            "el recorrido. Puedo probar otra ruta o volver a la zona segura."
-        )
+            "No he detectado progreso hacia ese destino dentro del margen "
+            "permitido, asi que he detenido el recorrido. "
+            if timeout_reason == "no_progress"
+            else "El desplazamiento ha superado su tiempo maximo, asi que he "
+            "detenido el recorrido. "
+        ) + "Ya puedo probar otra ruta o volver a la zona segura."
         self._set_action_state(
-            "failed",
+            "timed_out",
             self.status["last_message"],
-            nav2_status="timeout",
+            nav2_status=timeout_reason,
             suggested_next_actions=["report_status", "return_home", "new_task"],
         )
         self._publish_status()

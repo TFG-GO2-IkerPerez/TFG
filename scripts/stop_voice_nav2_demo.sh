@@ -52,7 +52,7 @@ process_cmdline() {
   local pid="$1"
   # The process can disappear between the ownership check and this read. Let
   # cat own the open so its error redirection also covers that race.
-  cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' ' ' || true
+  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true
 }
 
 process_has_repo_marker() {
@@ -96,6 +96,7 @@ expected_regex_for_pid_name() {
     COLLISION_MONITOR_PID) printf '%s' 'nav2_collision_monitor collision_monitor' ;;
     FILTER_LIFECYCLE_PID) printf '%s' 'nav2_lifecycle_manager lifecycle_manager.*lifecycle_manager_filters' ;;
     HRI_PID) printf '%s' 'turtlebot_hri_adapter' ;;
+    YOLO_SIM_PID) printf '%s' 'ros2 launch perception_bridge perception_bridge.launch.py.*yolo_inference|perception_bridge.launch.py.*inventory_output_topic:=/tfg/perception/yolo_inference/detections' ;;
     *) return 1 ;;
   esac
 }
@@ -165,6 +166,8 @@ demo_process_patterns=(
   "(^|[ /])(amcl|behavior_server|bt_navigator|collision_monitor|controller_server|lifecycle_manager|map_server|planner_server|velocity_smoother|waypoint_follower)([ ]|$)"
   "costmap_filter_info_server|keepout_mask_server|lifecycle_manager_filters"
   "turtlebot_hri_adapter.*lab_(basic|semantic|obstacles|interaction|discovery|office|stress)"
+  "perception_bridge.launch.py.*yolo_inference"
+  "yolo26_perception_node.*__node:=yolo_inference"
   "(^|[ /])voice_orchestrator([ ]|$)"
   "voice_nav2_sim_demo.launch.py"
 )

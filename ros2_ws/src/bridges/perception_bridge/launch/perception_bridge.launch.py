@@ -27,6 +27,9 @@ def generate_launch_description() -> LaunchDescription:
     lidar_enabled = LaunchConfiguration("lidar_enabled")
     lidar_calibration_validated = LaunchConfiguration("lidar_calibration_validated")
     lidar_camera_to_scan_yaw_deg = LaunchConfiguration("lidar_camera_to_scan_yaw_deg")
+    node_name = LaunchConfiguration("node_name")
+    inventory_output_topic = LaunchConfiguration("inventory_output_topic")
+    health_output_topic = LaunchConfiguration("health_output_topic")
     return LaunchDescription(
         [
             DeclareLaunchArgument(
@@ -77,11 +80,32 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("lidar_enabled", default_value="false"),
             DeclareLaunchArgument("lidar_calibration_validated", default_value="false"),
             DeclareLaunchArgument("lidar_camera_to_scan_yaw_deg", default_value="0.0"),
+            DeclareLaunchArgument("node_name", default_value="perception_bridge"),
+            DeclareLaunchArgument(
+                "inventory_output_topic",
+                default_value="/tfg/perception/detections",
+                description=(
+                    "Permite aislar observadores diagnosticos sin sustituir el "
+                    "inventario geometrico canonico."
+                ),
+            ),
+            DeclareLaunchArgument(
+                "health_output_topic",
+                default_value="/tfg/perception/health",
+                description=(
+                    "Topic de salud del proceso. Los perfiles diagnosticos deben "
+                    "usar un topic separado del health autoritativo."
+                ),
+            ),
             Node(
                 package="perception_bridge",
                 executable="yolo26_perception_node",
-                name="perception_bridge",
+                name=node_name,
                 output="screen",
+                remappings=[
+                    ("/tfg/perception/detections", inventory_output_topic),
+                    ("/tfg/perception/health", health_output_topic),
+                ],
                 parameters=[
                     config,
                     {

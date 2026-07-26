@@ -2,7 +2,7 @@
   <model name="tfg_object_button_red">
     <static>false</static>
     <link name="interactable_button_red">
-      <pose>2.72 -0.42 0 0 0 1.570796</pose>
+      <pose>1.85 2.05 0 0 0 2.408554</pose>
       <collision name="collision">
         <pose>0 0 0.230 0 0 0</pose>
         <geometry>

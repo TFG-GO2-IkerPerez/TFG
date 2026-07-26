@@ -4,6 +4,7 @@ entiende mas formas de pedir aproximarse/empujar (sinonimos -> misma accion)."""
 from __future__ import annotations
 
 from intent_parser import CommandAction, RuleIntentParser
+from intent_parser.reference_catalog import object_approach_pose
 
 
 def _p(text: str):
@@ -20,10 +21,11 @@ def test_push_orange_ball_routes_to_real_object() -> None:
 
 def test_approach_orange_ball_goes_to_real_coords() -> None:
     c = _p("acercate a la pelota naranja")
+    expected = object_approach_pose("orange", "ball")
     assert c.action == CommandAction.FIND_VISUAL_TARGET
     assert c.parameters["target_name"] == "orange_ball"
-    assert c.parameters["x_m"] == -1.25
-    assert c.parameters["y_m"] == 2.35
+    assert c.parameters["x_m"] == expected["x_m"]
+    assert c.parameters["y_m"] == expected["y_m"]
 
 
 def test_approach_synonyms_all_reach_visual_target() -> None:
@@ -49,18 +51,22 @@ def test_approach_synonyms_all_reach_visual_target() -> None:
 
 def test_known_objects_use_real_world_coords() -> None:
     bottle = _p("ve a la botella verde")
+    bottle_pose = object_approach_pose("green", "bottle")
     assert bottle.parameters["target_name"] == "green_bottle"
-    assert bottle.parameters["x_m"] == -2.15 and bottle.parameters["y_m"] == 0.35
+    assert bottle.parameters["x_m"] == bottle_pose["x_m"]
+    assert bottle.parameters["y_m"] == bottle_pose["y_m"]
 
     box = _p("inspecciona la caja azul")
+    box_pose = object_approach_pose("blue", "box")
     assert box.parameters["target_name"] == "blue_box"
-    assert box.parameters["x_m"] == 1.25
-    assert box.parameters["y_m"] == 1.05
+    assert box.parameters["x_m"] == box_pose["x_m"]
+    assert box.parameters["y_m"] == box_pose["y_m"]
 
     button = _p("acercate al boton rojo")
+    button_pose = object_approach_pose("red", "button")
     assert button.parameters["target_name"] == "red_button"
-    assert button.parameters["x_m"] == 2.05
-    assert button.parameters["y_m"] == -0.65
+    assert button.parameters["x_m"] == button_pose["x_m"]
+    assert button.parameters["y_m"] == button_pose["y_m"]
 
 
 def test_unknown_object_keeps_generic_search_pose() -> None:
@@ -73,11 +79,17 @@ def test_object_without_color_resolves_to_its_only_catalog_instance() -> None:
     # "la botella"/"la pelota"/"la caja" (sin color) -> su unico objeto del catalogo,
     # a las MISMAS coords reales que la version con color (no al centro generico).
     bottle = _p("ve a la botella")
+    bottle_pose = object_approach_pose("green", "bottle")
     assert bottle.action == CommandAction.FIND_VISUAL_TARGET
-    assert bottle.parameters["x_m"] == -2.15 and bottle.parameters["y_m"] == 0.35
+    assert bottle.parameters["x_m"] == bottle_pose["x_m"]
+    assert bottle.parameters["y_m"] == bottle_pose["y_m"]
 
     ball = _p("acercate a la pelota")
-    assert ball.parameters["x_m"] == -1.25 and ball.parameters["y_m"] == 2.35
+    ball_pose = object_approach_pose("orange", "ball")
+    assert ball.parameters["x_m"] == ball_pose["x_m"]
+    assert ball.parameters["y_m"] == ball_pose["y_m"]
 
     box = _p("inspecciona la caja")
-    assert box.parameters["x_m"] == 1.25 and box.parameters["y_m"] == 1.05
+    box_pose = object_approach_pose("blue", "box")
+    assert box.parameters["x_m"] == box_pose["x_m"]
+    assert box.parameters["y_m"] == box_pose["y_m"]

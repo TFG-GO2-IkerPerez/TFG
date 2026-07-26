@@ -640,7 +640,7 @@ def test_text_command_recovers_unknown_via_semantic_interpreter_candidate(
     recovery = payload["semantic_recovery"]
     assert recovery["applied"] is True
     assert recovery["method"] == "semantic_interpreter"
-    assert recovery["canonical_text"] == "robot, ensename la botella verde"
+    assert recovery["canonical_text"] == "robot, saca una foto de la botella verde"
     assert recovery["candidate_source"] == "deterministic_rules"
 
 
@@ -1330,8 +1330,12 @@ def test_dialogue_turn_recovers_unknown_status_question_via_semantic_reparse(
     payload = response.json()
     attached = payload["semantic_interpreter"]
     assert payload["blocked"] is False
+    assert payload["candidate_action"] == "report_status"
     assert payload["command"]["action"] == "report_status"
+    assert payload["safety"]["allowed"] is True
+    assert payload["semantic_frame"]["requested_action"] == "report_status"
     assert payload["semantic_frame"]["command_action"] == "report_status"
+    assert payload["spoken_response"].strip()
     recovery = attached["recovery"]
     assert recovery["applied"] is True
     assert recovery["method"] == "semantic_interpreter"
@@ -1515,14 +1519,14 @@ def test_dialogue_turn_help_uses_validated_inventory_context(
     assert "pelota azul" in payload["spoken_response"].lower()
     assert "botella verde" in payload["spoken_response"].lower()
     assert "robot, busca la pelota azul" in payload["suggested_replies"]
-    assert "robot, ensename la pelota azul" in payload["suggested_replies"]
+    assert "robot, saca una foto de la pelota azul" in payload["suggested_replies"]
     assert len(payload["suggested_replies"]) == 3
     options = {item["id"]: item for item in payload["next_step_options"]}
     assert options["robot, busca la pelota azul"]["enabled"] is True
     assert options["robot, busca la pelota azul"]["command_text"] == (
         "robot, busca la pelota azul"
     )
-    assert options["robot, ensename la pelota azul"]["enabled"] is True
+    assert options["robot, saca una foto de la pelota azul"]["enabled"] is True
     attached = payload["semantic_interpreter"]
     assert attached["candidate"]["intent"] == "ask_capabilities"
     assert attached["candidate"]["constraints"]["read_only"] is True
@@ -1755,7 +1759,7 @@ def test_semantic_interpret_known_navigation_targets_are_non_executing_candidate
             "red",
             "left",
             None,
-            "robot, ensename la taza roja",
+            "robot, saca una foto de la taza roja",
         ),
         (
             "ensename la mochila negra del fondo",
@@ -1765,7 +1769,7 @@ def test_semantic_interpret_known_navigation_targets_are_non_executing_candidate
             "black",
             "back",
             None,
-            "robot, ensename la mochila negra",
+            "robot, saca una foto de la mochila negra",
         ),
         (
             "acercate al cono amarillo mas cercano",
@@ -1785,7 +1789,7 @@ def test_semantic_interpret_known_navigation_targets_are_non_executing_candidate
             "blue",
             "unspecified",
             2.0,
-            "robot, ensename la caja azul",
+            "robot, saca una foto de la caja azul",
         ),
         (
             "fotografia la taza roja de la izquierda",
@@ -1795,7 +1799,7 @@ def test_semantic_interpret_known_navigation_targets_are_non_executing_candidate
             "red",
             "left",
             None,
-            "robot, ensename la taza roja",
+            "robot, saca una foto de la taza roja",
         ),
         (
             "colocate al lado de la pelota azul",
@@ -2063,7 +2067,7 @@ def test_semantic_interpret_uses_speech_aid_execute_recovery(
     assert candidate["reparse_hint"]["mapping_reason"] == "speech_aid_recovery"
     assert (
         candidate["reparse_hint"]["canonical_text"]
-        == "robot, ensename la botella verde"
+        == "robot, saca una foto de la botella verde"
     )
     assert candidate["reparse_hint"]["requires_reparse"] is True
     assert candidate["safety"]["may_publish_ros"] is False
@@ -4390,8 +4394,10 @@ def test_dialogue_turn_obstacle_inspection_uses_read_only_candidate(
     assert payload["blocked"] is False
     assert payload["candidate_action"] == "inspect"
     assert payload["object_class"] == "obstacle"
-    assert payload["candidate_command_text"] == "robot, saca una foto"
-    assert payload["command"]["action"] == "take_snapshot"
+    assert payload["candidate_command_text"] == "robot, inspecciona el obstaculo"
+    assert payload["command"]["action"] == "inspect"
+    assert "observare de frente" in payload["spoken_response"].lower()
+    assert "foto" not in payload["spoken_response"].lower()
 
 
 def test_dialogue_state_and_reset_are_session_scoped(tmp_path: Path) -> None:
@@ -5342,7 +5348,9 @@ def test_dialogue_show_me_object_prepares_read_only_snapshot(
     payload = response.json()
     assert payload["object_class"] == "bottle"
     assert payload["candidate_action"] == "photo"
-    assert payload["candidate_command_text"] == "robot, saca una foto"
+    assert payload["candidate_command_text"] == (
+        "robot, saca una foto de la botella verde"
+    )
     assert payload["command"]["action"] == "take_snapshot"
     assert payload["safety"]["allowed"] is True
     assert payload["semantic_frame"]["perception_required"] is True
@@ -5480,7 +5488,7 @@ def test_dialogue_explains_seen_object_without_spatial_motion_contract(
     assert payload["object_id"] == "bottle_green_visual_1"
     assert payload["candidate_action"] == "approach"
     assert "fuente espacial" in payload["reason"]
-    assert "veo botella verde" in payload["spoken_response"].lower()
+    assert "veo la botella verde" in payload["spoken_response"].lower()
     assert "foto" in payload["spoken_response"]
     option_ids = {item["id"] for item in payload["next_step_options"]}
     assert {"take_snapshot", "inspect", "explore_environment", "report_status"} <= (

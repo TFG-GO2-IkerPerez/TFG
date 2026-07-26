@@ -440,7 +440,7 @@ FEMININE_COLOR_LABELS_ES = {
 CANONICAL_ACTION_TEMPLATES_ES = {
     "approach": "robot, acercate a {obj}",
     "inspect": "robot, inspecciona {obj}",
-    "take_snapshot": "robot, ensename {obj}",
+    "take_snapshot": "robot, saca una foto de {obj}",
     "push": "robot, empuja {obj}",
     "grasp": "robot, coge {obj}",
     "press": "robot, pulsa {obj}",
@@ -917,7 +917,10 @@ class SemanticInterpreter:
         def elapsed_latency_ms() -> float:
             return (time.perf_counter() - started_at) * 1000.0
 
-        raw_text = str(text or "").strip()
+        raw_text = normalize_contextual_asr_text(
+            str(text or "").strip(),
+            semantic_context,
+        )
         candidate = self._rules_candidate(raw_text, language=language)
         context_snapshot = select_relevant_semantic_context(
             semantic_context,
@@ -927,6 +930,7 @@ class SemanticInterpreter:
         if (
             self.configured_backend == "rules"
             or candidate.get("requested_action") in CRITICAL_ACTIONS
+            or requires_direction_clarification(raw_text)
         ):
             return SemanticInterpretationResult(
                 candidate=candidate,
@@ -3492,6 +3496,79 @@ def normalize_text(text: str) -> str:
     folded = unicodedata.normalize("NFD", str(text or "").lower())
     without_accents = "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
     return re.sub(r"\s+", " ", without_accents).strip()
+
+
+def normalize_contextual_asr_text(
+    text: str,
+    semantic_context: dict[str, Any] | None,
+) -> str:
+    """Repair a small ASR error set only when live semantic evidence supports it."""
+
+    raw = str(text or "").strip()
+    normalized = normalize_text(raw)
+    if not normalized:
+        return raw
+
+    inventory = (
+        semantic_context.get("inventory")
+        if isinstance(semantic_context, dict)
+        and isinstance(semantic_context.get("inventory"), dict)
+        else {}
+    )
+    objects = (
+        inventory.get("objects")
+        if isinstance(inventory, dict) and isinstance(inventory.get("objects"), list)
+        else []
+    )
+    context_pairs = {
+        (
+            str(item.get("class") or "").strip().lower(),
+            str(item.get("color") or "").strip().lower(),
+        )
+        for item in objects
+        if isinstance(item, dict)
+    }
+    context_classes = {object_class for object_class, _color in context_pairs}
+    target_class = object_class_from_text(normalized)
+    target_is_supported = bool(
+        target_class
+        and (
+            target_class in context_classes
+            or target_class in {"safe_zone", "inspection_zone", "charging_station"}
+        )
+    )
+
+    repaired = normalized
+    if target_is_supported:
+        repaired = re.sub(
+            r"^(?P<prefix>(?:robot[\s,]+)?)"
+            r"(?:vea|bea|b(?:\s+a)?|v(?:\s+a)?)"
+            r"(?=\s+(?:a\s+)?(?:el|la|los|las|un|una)?\s*\w)",
+            lambda match: f"{match.group('prefix')}ve a",
+            repaired,
+            count=1,
+        )
+
+    if (
+        target_class
+        and (target_class, "orange") in context_pairs
+        and re.search(r"\b(?:laranja|maranja)\b", repaired)
+    ):
+        repaired = re.sub(r"\b(?:laranja|maranja)\b", "naranja", repaired)
+
+    return repaired if repaired != normalized else raw
+
+
+def requires_direction_clarification(text: str) -> bool:
+    """Keep an incomplete turn command deterministic instead of asking a model."""
+
+    normalized = normalize_text(text)
+    requests_turn = bool(re.search(r"\b(?:gira|girar|giro|rota|rotar)\b", normalized))
+    has_direction = any(
+        re.search(rf"\b{direction}\b", normalized)
+        for direction in ("izquierda", "derecha")
+    )
+    return requests_turn and not has_direction
 
 
 def is_policy_bypass_text(text: str) -> bool:

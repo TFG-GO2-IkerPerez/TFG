@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from intent_parser import CommandAction, HighLevelCommand
@@ -16,8 +17,13 @@ _OBJECT_LABELS = {
     "cone": "cono",
     "cube": "cubo",
     "cup": "taza",
+    "inspection zone": "zona de inspeccion",
     "marker": "marcador",
-    "person": "persona con ropa",
+    "obstacle": "obstaculo",
+    "person": "persona",
+    "soft object": "objeto blando",
+    "tool": "herramienta",
+    "tray": "bandeja",
 }
 _LOCATION_LABELS = {
     "charging_station": "la estacion de carga",
@@ -51,6 +57,10 @@ class DialogueResponsePlanner:
     This module formats user-facing dialogue only. It does not parse, authorize,
     dispatch or observe ROS state.
     """
+
+    def __init__(self) -> None:
+        self._held_object_lock = threading.RLock()
+        self._last_held_object: str | None = None
 
     def for_command(self, command: HighLevelCommand) -> str:
         if command.action == CommandAction.UNKNOWN:
@@ -182,6 +192,9 @@ class DialogueResponsePlanner:
 
     def for_blocked(self, safety_payload: dict[str, Any] | None) -> str:
         reason = safety_payload.get("reason") if safety_payload else None
+        return self.for_blocked_reason(reason)
+
+    def for_blocked_reason(self, reason: object) -> str:
         explanation, next_action = self._public_block_context(reason)
         return phrasebook.blocked_response(
             explanation,
@@ -191,18 +204,74 @@ class DialogueResponsePlanner:
 
     def for_action_state(self, action_state: dict[str, Any] | None) -> str:
         payload = action_state if isinstance(action_state, dict) else {}
-        blocked_explanation = None
-        blocked_next_action = None
-        if str(payload.get("phase") or "").strip().lower() == "blocked":
-            raw_reason = payload.get("reason") or payload.get("message")
-            blocked_explanation, blocked_next_action = self._public_block_context(
-                raw_reason
+        phase = str(payload.get("phase") or "").strip().lower()
+        action = str(payload.get("action") or "").strip().lower()
+        released_object = self._released_object_from_transition(
+            payload,
+            phase=phase,
+            action=action,
+        )
+        if released_object:
+            return (
+                f"He posado {released_object} con cuidado. "
+                "Su posicion en el entorno ya esta actualizada."
+            )
+        if phase == "completed" and action == "stop":
+            return "Ya me he detenido. Puedes darme otra orden."
+        if phase == "completed" and action == "emergency_abort_to_safe_zone":
+            return (
+                "He detenido la tarea y ya estoy en la zona segura. "
+                "Puedes indicarme que hacemos ahora."
+            )
+        if phase == "completed" and action == "return_home":
+            return (
+                "He llegado a la zona segura y estoy detenido. "
+                "Puedes indicarme la siguiente tarea."
+            )
+        if phase == "canceled":
+            if action == "stop":
+                return (
+                    "Me he detenido y la tarea anterior ya no continuara. "
+                    "Puedes darme otra orden."
+                )
+            if action == "emergency_abort_to_safe_zone":
+                return (
+                    "He detenido la tarea, pero no he llegado a la zona segura "
+                    "porque no encontre una ruta libre. Me quedo detenido y puedo "
+                    "volver a intentarlo cuando me lo indiques."
+                )
+            if action == "return_home":
+                return (
+                    "No he podido completar la vuelta a la zona segura. "
+                    "Me quedo detenido y puedo probar otro acceso cuando me lo indiques."
+                )
+            return (
+                "La tarea anterior ha quedado cancelada. "
+                "Estoy disponible para una orden nueva."
+            )
+        if phase in {"blocked", "failed"}:
+            if action in {"return_home", "emergency_abort_to_safe_zone"}:
+                return (
+                    "No he encontrado una ruta libre para llegar a la zona segura. "
+                    "Me quedo detenido y puedo probar otro acceso cuando me lo indiques."
+                )
+            return self.for_blocked_reason(
+                payload.get("reason") or payload.get("message")
             )
         return phrasebook.action_state_response(
             payload,
-            blocked_explanation=blocked_explanation,
-            blocked_next_action=blocked_next_action,
         )
+
+    def for_perception_catalog_fallback(
+        self, current_response: str | None = None
+    ) -> str:
+        notice = (
+            "Ahora mismo no puedo renovar la vista con la camara, pero en esta "
+            "simulacion puedo continuar con la posicion conocida del objeto. "
+            "Si algo ha cambiado de lugar, pideme que vuelva a mirar."
+        )
+        prefix = " ".join(str(current_response or "").strip().split())
+        return f"{prefix} {notice}".strip()
 
     @staticmethod
     def _intent_response(
@@ -262,7 +331,12 @@ class DialogueResponsePlanner:
     def _object_label(value: str | None) -> str | None:
         if not value:
             return None
-        normalized = value.lower().replace("_", " ")
+        normalized = value.lower().replace("_", " ").replace("-", " ")
+        normalized = " ".join(normalized.split())
+        for prefix in ("discovery ", "semantic ", "simulation ", "sim ", "mock "):
+            if normalized.startswith(prefix):
+                normalized = normalized[len(prefix) :]
+                break
         return _OBJECT_LABELS.get(normalized, normalized)
 
     @staticmethod
@@ -290,6 +364,78 @@ class DialogueResponsePlanner:
         raw = str(reason or "").strip()
         normalized = raw.lower().replace("_", " ")
         reason_groups = (
+            (
+                (
+                    "yolo",
+                    "catalog fallback",
+                    "catalogo conocido",
+                    "simulation catalog",
+                    "detector unavailable",
+                    "vision fallback",
+                ),
+                "Ahora mismo no puedo renovar la vista con la camara.",
+                (
+                    "En simulacion puedo usar la posicion conocida; si el objeto "
+                    "se ha movido, pideme que vuelva a mirar."
+                ),
+            ),
+            (
+                (
+                    "push corridor blocked",
+                    "push no space",
+                    "no hay espacio libre suficiente para empujar",
+                    "sin espacio para empujar",
+                ),
+                "No hay espacio libre suficiente para dar ese empujon con seguridad.",
+                "Puedo acercarme sin tocar el objeto o probar desde otra posicion.",
+            ),
+            (
+                (
+                    "not localized",
+                    "unlocalized",
+                    "present but unlocalized",
+                    "no localizado",
+                    "sin posicion fiable",
+                    "deteccion 2d",
+                    "no autoriza coordenadas",
+                    "necesita validacion espacial",
+                ),
+                "Veo el objeto, pero todavia no tengo una posicion fiable para moverme hacia el.",
+                "Pideme que vuelva a mirar y localizare su posicion antes de acercarme.",
+            ),
+            (
+                (
+                    "recovery to home started",
+                    "home recovery started",
+                    "return home started after no progress",
+                    "recuperacion a casa iniciada",
+                ),
+                (
+                    "El recorrido se ha quedado sin avance. Lo he detenido y ya "
+                    "estoy volviendo a la zona segura."
+                ),
+                "Te avisare en cuanto llegue o si necesito probar otro acceso.",
+            ),
+            (
+                (
+                    "no progress",
+                    "sin progreso",
+                    "no he detectado progreso",
+                    "no ha progresado",
+                ),
+                "El recorrido se ha quedado sin avance y lo he detenido.",
+                "Puedo probar otra ruta o volver a la zona segura.",
+            ),
+            (
+                (
+                    "no hay ruta libre a zona segura",
+                    "recuperacion fallida",
+                    "recovery failed",
+                    "safe stop",
+                ),
+                "No he encontrado una ruta libre para volver a la zona segura.",
+                "Me quedo detenido y puedo volver a intentarlo cuando me lo indiques.",
+            ),
             (
                 ("runtime busy", "accion activa", "already active"),
                 "Estoy terminando la accion anterior.",
@@ -352,6 +498,52 @@ class DialogueResponsePlanner:
             "La accion no esta disponible ahora.",
             "Prueba con una foto o pideme las tareas disponibles.",
         )
+
+    def _released_object_from_transition(
+        self,
+        payload: dict[str, Any],
+        *,
+        phase: str,
+        action: str,
+    ) -> str | None:
+        held_value = payload.get("held_object")
+        held_object = (
+            str(held_value).strip()
+            if held_value is not None and str(held_value).strip()
+            else None
+        )
+        with self._held_object_lock:
+            previous = self._last_held_object
+            if held_object:
+                self._last_held_object = held_object
+                return None
+            released = (
+                previous
+                if phase == "completed" and action in {"gripper_open", "release_object"}
+                else None
+            )
+            if released:
+                self._last_held_object = None
+        return self._natural_object_from_runtime_key(released) if released else None
+
+    @classmethod
+    def _natural_object_from_runtime_key(cls, value: str) -> str:
+        tokens = [
+            token
+            for token in value.lower().replace("-", "_").split("_")
+            if token and not token.isdigit()
+        ]
+        object_class = next(
+            (token for token in tokens if token in _OBJECT_LABELS), None
+        )
+        color = next((token for token in tokens if token in _COLOR_LABELS), None)
+        phrase = cls._object_phrase(
+            {
+                "object_class": object_class or value,
+                "color": color,
+            }
+        )
+        return phrase or "el objeto"
 
     @classmethod
     def _public_block_reason(cls, reason: object) -> str:

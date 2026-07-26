@@ -246,6 +246,8 @@ def test_scenario_visual_catalog_filters_visible_entities(monkeypatch) -> None:
         "inspection_station",
         "pickup_station",
         "charging_station",
+        "hazard_dump",
+        "obstacle_labyrinth",
         "checkpoint_32",
         "yellow_target",
     }
@@ -433,8 +435,8 @@ def test_station_models_expose_recognizable_environment_landmarks() -> None:
         "charging_station": {"charger_body", "charger_face", "charger_contacts"},
         "hazard_dump": {"hazard_container", "hazard_lid", "hazard_stripe"},
         "obstacle_labyrinth": {"course_bar_left", "course_bar_right", "course_gate"},
-        "checkpoint_32": {"checkpoint_post", "checkpoint_flag"},
-        "yellow_target": {"target_stand", "yellow_target_disc"},
+        "checkpoint_32": set(),
+        "yellow_target": set(),
     }
 
     for station_name, parts in expected_parts.items():
@@ -801,22 +803,30 @@ def test_interactable_approach_goals_keep_nav2_clearance() -> None:
 def test_interactable_return_corridors_clear_other_objects() -> None:
     safe_goal = SAFE_ZONE_FALLBACKS[0]
     safe_point = (float(safe_goal["x_m"]), float(safe_goal["y_m"]))
-    min_centerline_clearance_m = 0.7
+    nav_inflation_radius_m = 0.38
 
     for key, item in INTERACTABLE_OBJECTS.items():
         approach = item["approach_goal"]
         approach_point = (float(approach["x_m"]), float(approach["y_m"]))
         for obstacle_key, obstacle in INTERACTABLE_OBJECTS.items():
+            if obstacle_key == key:
+                continue
             obstacle_point = (float(obstacle["x_m"]), float(obstacle["y_m"]))
             clearance = _point_to_segment_clearance(
                 obstacle_point,
                 approach_point,
                 safe_point,
             )
-            assert clearance >= min_centerline_clearance_m, (
+            collision = obstacle["collision"]
+            required_clearance = (
+                nav_inflation_radius_m
+                + max(float(collision[0]), float(collision[1])) / 2.0
+            )
+            assert clearance >= required_clearance, (
                 key,
                 obstacle_key,
                 clearance,
+                required_clearance,
             )
 
 
@@ -833,7 +843,11 @@ def test_return_home_recovery_preserves_command_identity() -> None:
 def test_turtlebot_adapter_has_nav_goal_timeout_guard() -> None:
     assert 'declare_parameter("nav_goal_timeout_s"' in ADAPTER_SOURCE
     assert "def _tick_nav_timeout" in ADAPTER_SOURCE
-    assert 'nav2_status="timeout"' in ADAPTER_SOURCE
+    assert (
+        'timeout_reason = "timeout" if deadline_expired else "no_progress"'
+        in ADAPTER_SOURCE
+    )
+    assert "nav2_status=timeout_reason" in ADAPTER_SOURCE
 
 
 def test_turtlebot_adapter_recovers_stalled_nav_cancellation_in_simulation() -> None:

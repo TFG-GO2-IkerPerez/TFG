@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from mock_hw.action_state import action_state_payload
-from mock_hw.sim_catalog import ROUTES
+from mock_hw.sim_catalog import ROUTES, SAFE_ZONE_FALLBACKS
 from voice_gateway.dialogue_manager import DialogueManager
 
 
@@ -35,8 +35,8 @@ def test_guided_routes_use_safe_transit_between_disconnected_areas() -> None:
     assert "transit_via" not in capabilities_route[3]
     transit = capabilities_route[2]["transit_via"]
     assert transit["zone_type"] == "safe"
-    assert transit["x_m"] == 0.6
-    assert transit["y_m"] == 0.6
+    assert transit["x_m"] == SAFE_ZONE_FALLBACKS[0]["x_m"]
+    assert transit["y_m"] == SAFE_ZONE_FALLBACKS[0]["y_m"]
 
 
 def test_guided_object_route_respects_object_affordances() -> None:

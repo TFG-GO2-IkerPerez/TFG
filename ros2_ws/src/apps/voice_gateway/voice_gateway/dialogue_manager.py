@@ -271,6 +271,7 @@ class DialogueManager:
         max_sessions: int = 64,
         clock: Callable[[], float] | None = None,
         perception_inventory_provider: Callable[[], dict[str, Any]] | None = None,
+        runtime_state_provider: Callable[[], dict[str, Any]] | None = None,
         response_planner: DialogueResponsePlanner | None = None,
     ) -> None:
         if session_idle_timeout_s <= 0:
@@ -284,6 +285,7 @@ class DialogueManager:
         self.max_sessions = int(max_sessions)
         self._clock = clock or monotonic
         self._perception_inventory_provider = perception_inventory_provider
+        self._runtime_state_provider = runtime_state_provider
         self.response_planner = response_planner or DialogueResponsePlanner()
         self.sessions: dict[str, DialogueSession] = {}
         self.expired_sessions_total = 0
@@ -308,6 +310,12 @@ class DialogueManager:
         action_intent = self._detect_action_intent(normalized)
 
         def finish(turn: DialogueTurn) -> DialogueTurn:
+            if not str(turn.spoken_response or "").strip():
+                turn.spoken_response = (
+                    self.response_planner.for_blocked_reason(turn.reason)
+                    if turn.blocked
+                    else self.response_planner.for_unknown_intent()
+                )
             turn.semantic_frame = self._semantic_frame_for_turn(
                 session=session,
                 turn=turn,
@@ -323,6 +331,20 @@ class DialogueManager:
             session = self._new_session(resolved_session_id)
             self.sessions[resolved_session_id] = session
             return finish(self._build_idle_turn(session, previous_graph_node))
+
+        if self._is_abort_to_safe_zone_request(normalized):
+            return finish(
+                self._build_existing_command_turn(
+                    session,
+                    previous_graph_node,
+                    "robot, parada segura",
+                    spoken_response=(
+                        "Detengo la tarea y comienzo el regreso a la zona segura. "
+                        "Te avisare cuando llegue."
+                    ),
+                    graph_node="navigation_confirm",
+                )
+            )
 
         if self._is_cancel_request(normalized):
             if runtime_action_active:
@@ -435,13 +457,49 @@ class DialogueManager:
                 self._build_inventory_summary_turn(session, previous_graph_node)
             )
 
+        if self._is_status_request(normalized):
+            return finish(self._build_status_summary_turn(session, previous_graph_node))
+
+        if self._is_directionless_turn_request(normalized):
+            return finish(
+                self._build_direction_clarification_turn(
+                    session,
+                    previous_graph_node,
+                )
+            )
+
+        if object_class in {
+            "safe_zone",
+            "charging_station",
+            "inspection_zone",
+        } and action_intent in {"approach", "find", "go"}:
+            return finish(
+                self._build_known_destination_turn(
+                    session,
+                    previous_graph_node,
+                    object_class,
+                )
+            )
+
         preparsed = self.parser.parse(clean_text, source="dialogue_route_precheck")
-        if preparsed.action in {
-            CommandAction.GUIDED_DEMO_ROUTE,
-            CommandAction.CONTINUE_GUIDED_ROUTE,
-        }:
+        if preparsed.action == CommandAction.GUIDED_DEMO_ROUTE:
             return finish(
                 self._build_general_turn(session, previous_graph_node, clean_text)
+            )
+        if preparsed.action == CommandAction.CONTINUE_GUIDED_ROUTE:
+            if (
+                session.guided_route_id
+                and session.graph_node == "object_affordance_menu"
+            ):
+                return finish(
+                    self._build_general_turn(
+                        session,
+                        previous_graph_node,
+                        "siguiente objetivo",
+                    )
+                )
+            return finish(
+                self._build_contextless_continue_turn(session, previous_graph_node)
             )
 
         if self._is_demo_start_request(normalized):
@@ -568,6 +626,15 @@ class DialogueManager:
                         perceived_object=perception_resolution.selected,
                     )
                 )
+
+        if self._is_other_reference_request(normalized) and session.target_object:
+            return finish(
+                self._build_other_reference_turn(
+                    session,
+                    previous_graph_node,
+                    normalized,
+                )
+            )
 
         if object_class:
             perception_resolution = self._resolve_perceived_object(
@@ -1478,6 +1545,12 @@ class DialogueManager:
                 or self._describe_object(object_label, normalized)
             )
         )
+        object_article = GUIDE_OBJECT_LABELS_ES.get(object_class, ("el", "objeto"))[0]
+        object_reference = (
+            object_descriptor
+            if re.match(r"^(?:el|la|los|las|un|una)\b", object_descriptor)
+            else f"{object_article} {object_descriptor}"
+        )
         parameter_overrides = (
             perception_parameters(perceived_object) if perceived_object else {}
         )
@@ -1511,7 +1584,7 @@ class DialogueManager:
                 graph_node=session.graph_node,
                 previous_graph_node=previous_graph_node,
                 spoken_response=(
-                    f"No puedo hacer eso con {object_descriptor} ahora. "
+                    f"No puedo hacer eso con {object_reference} ahora. "
                     "Podemos sacar una foto, mirarlo sin tocarlo o elegir otra opcion."
                 ),
                 candidate_action=action_intent,
@@ -1555,7 +1628,7 @@ class DialogueManager:
                 graph_node=session.graph_node,
                 previous_graph_node=previous_graph_node,
                 spoken_response=(
-                    f"Veo {object_descriptor}, pero aun no puedo acercarme con seguridad. "
+                    f"Veo {object_reference}, pero aun no puedo acercarme con seguridad. "
                     "Podemos sacar una foto, mirarlo sin tocarlo o revisar la sala de nuevo."
                 ),
                 candidate_action=action_intent,
@@ -1588,35 +1661,37 @@ class DialogueManager:
         )
 
         if action_intent in {"photo", "inspect"}:
-            graph_node = (
-                "manipulation_confirm"
-                if action_intent == "inspect"
-                else "task_complete"
-            )
+            graph_node = "manipulation_confirm"
             spoken_response = (
-                f"Puedo hacer una foto de {object_descriptor}."
+                (
+                    f"Me acercare a {object_reference}, orientare la camara "
+                    "y guardare la foto cuando quede bien encuadrado."
+                )
                 if action_intent == "photo"
-                else f"Puedo mirar de cerca {object_descriptor}."
+                else (
+                    f"Me acercare a {object_reference}, lo observare de frente "
+                    "y te contare lo que encuentre."
+                )
             )
         elif action_intent in {"find", "approach", "go"}:
             graph_node = "object_detected"
-            spoken_response = f"Puedo acercarme a {object_descriptor}."
+            spoken_response = f"Puedo acercarme a {object_reference}."
         elif action_intent in {"push", "kick"} and object_class in {
             "ball",
             "soft_object",
         }:
             graph_node = "manipulation_confirm"
-            spoken_response = f"Puedo empujar suavemente {object_descriptor}."
+            spoken_response = f"Puedo empujar suavemente {object_reference}."
         elif action_intent == "hold" and object_class in {"bottle", "soft_object"}:
             graph_node = "manipulation_confirm"
             spoken_response = (
-                f"Puedo simular un agarre de {object_descriptor}."
+                f"Puedo simular un agarre de {object_reference}."
                 if self._deployment_profile() == "SIMULATION"
-                else f"Puedo preparar el agarre de {object_descriptor}."
+                else f"Puedo preparar el agarre de {object_reference}."
             )
         elif action_intent == "press" and object_class == "button":
             graph_node = "manipulation_confirm"
-            spoken_response = f"Puedo pulsar {object_descriptor} una vez."
+            spoken_response = f"Puedo pulsar {object_reference} una vez."
 
         command_payload, safety_payload, execution_ready, requires_confirmation = (
             self._evaluate_candidate_command(
@@ -1888,6 +1963,79 @@ class DialogueManager:
                 session, session.graph_node, suggested_replies=suggestions
             ),
         )
+
+    def _build_direction_clarification_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        session.graph_node = "clarifying_task"
+        session.last_candidate_action = None
+        session.last_candidate_command_text = None
+        session.pending_parameter_overrides = {}
+        session.pending_ambiguity_object_ids = []
+        session.last_outcome = "needs_clarification"
+        session.last_reason = "missing_turn_direction"
+        session.turns += 1
+        suggestions = [
+            "gira 90 grados a la izquierda",
+            "gira 90 grados a la derecha",
+        ]
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=(
+                "Necesito saber hacia que lado quieres que gire. "
+                "Dime izquierda o derecha."
+            ),
+            reason=session.last_reason,
+            blocked=False,
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
+        )
+
+    def _build_known_destination_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        object_class: str,
+    ) -> DialogueTurn:
+        profile = self._object_profile(object_class)
+        object_label = str(profile.get("label") or object_class).replace("_", " ")
+        command_text, spoken_response = {
+            "safe_zone": (
+                "robot, ve a la zona segura",
+                "Voy hacia la zona segura. Te avisare cuando llegue.",
+            ),
+            "charging_station": (
+                "robot, ve a la estacion de carga",
+                "Voy hacia la estacion de carga. Te avisare cuando llegue.",
+            ),
+            "inspection_zone": (
+                "robot, ve a la zona de inspeccion",
+                "Voy hacia la zona de inspeccion. Te avisare cuando llegue.",
+            ),
+        }[object_class]
+        session.target_object = object_class
+        session.target_object_id = None
+        session.target_descriptor = object_label
+        session.target_perception_confidence = None
+        turn = self._build_existing_command_turn(
+            session,
+            previous_graph_node,
+            command_text,
+            spoken_response=spoken_response,
+            graph_node="navigation_confirm",
+        )
+        session.last_candidate_action = "go"
+        turn.candidate_action = "go"
+        turn.object_class = object_class
+        turn.object_label = object_label
+        turn.object_descriptor = object_label
+        turn.object_allowed_actions = list(profile.get("allowed_actions") or [])
+        turn.object_blocked_actions = list(profile.get("blocked_actions") or [])
+        return turn
 
     def _build_capability_turn(
         self, session: DialogueSession, previous_graph_node: str
@@ -2462,6 +2610,86 @@ class DialogueManager:
             ),
         )
 
+    def _build_status_summary_turn(
+        self, session: DialogueSession, previous_graph_node: str
+    ) -> DialogueTurn:
+        candidate_command_text = "robot, estado"
+        command, safety, execution_ready, requires_confirmation = (
+            self._evaluate_candidate_command(candidate_command_text)
+        )
+        runtime = self._runtime_state_snapshot()
+        phase = str(runtime.get("phase") or "").strip().lower()
+        action = str(runtime.get("action") or "").strip().lower()
+        action_labels = {
+            "approach_marker": "acercandome al marcador",
+            "arm_ready": "preparando el brazo",
+            "arm_stow": "recogiendo el brazo",
+            "continue_guided_route": "continuando el recorrido",
+            "explore_environment": "explorando el entorno",
+            "find_visual_target": "acercandome al objeto indicado",
+            "go_to_pose": "navegando al destino",
+            "grasp_object": "preparando el agarre",
+            "guided_demo_route": "realizando el recorrido guiado",
+            "inspect": "inspeccionando el objetivo",
+            "inspect_marker": "inspeccionando el marcador",
+            "press_button": "acercandome para pulsar el boton",
+            "push_object": "preparando el empuje",
+            "return_home": "volviendo a la zona segura",
+            "stop": "terminando de detenerme",
+            "take_snapshot": "encuadrando la fotografia",
+        }
+        if not runtime.get("available"):
+            runtime_phrase = "No tengo una lectura reciente del movimiento."
+        elif phase in {"idle", "completed", "canceled"}:
+            runtime_phrase = "Estoy libre y preparado para una nueva tarea."
+        elif phase in {"blocked", "failed"}:
+            explanation, _next = self.response_planner._public_block_context(
+                runtime.get("reason") or runtime.get("message")
+            )
+            runtime_phrase = f"La tarea anterior no pudo terminar. {explanation}"
+        else:
+            activity = action_labels.get(action, "ocupado con la tarea actual")
+            runtime_phrase = f"Ahora estoy {activity}."
+
+        detections = self._validated_inventory_detections()
+        if detections:
+            described = [
+                describe_detection({**item, "label": self._guide_object_phrase(item)})
+                for item in detections[:2]
+            ]
+            extra = len(detections) - len(described)
+            inventory_phrase = f"Tengo identificados {', '.join(described)}"
+            if extra > 0:
+                inventory_phrase += f" y {extra} objeto mas"
+            inventory_phrase += "."
+        else:
+            inventory_phrase = "No tengo objetos visibles confirmados ahora mismo."
+
+        session.graph_node = "goal_selection"
+        session.last_candidate_action = "report_status"
+        session.last_candidate_command_text = candidate_command_text
+        session.last_outcome = "informative"
+        session.last_reason = None
+        session.turns += 1
+        suggestions = ["que objetos ves", "que puedes hacer", "robot para"]
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=f"{runtime_phrase} {inventory_phrase}",
+            candidate_action="report_status",
+            candidate_command_text=candidate_command_text,
+            execution_ready=execution_ready,
+            requires_confirmation=requires_confirmation,
+            blocked=False,
+            suggested_replies=suggestions,
+            next_step_options=self._next_step_options(
+                session, session.graph_node, suggested_replies=suggestions
+            ),
+            safety=safety,
+            command=command,
+        )
+
     def _perception_inventory_snapshot(self) -> dict[str, Any]:
         if self._perception_inventory_provider is None:
             return {}
@@ -2470,6 +2698,15 @@ class DialogueManager:
         except Exception:
             return {}
         return inventory if isinstance(inventory, dict) else {}
+
+    def _runtime_state_snapshot(self) -> dict[str, Any]:
+        if self._runtime_state_provider is None:
+            return {}
+        try:
+            runtime = self._runtime_state_provider()
+        except Exception:
+            return {}
+        return runtime if isinstance(runtime, dict) else {}
 
     @staticmethod
     def _float_or_default(value: Any, fallback: float) -> float:
@@ -2518,7 +2755,14 @@ class DialogueManager:
         fallback = str(
             item.get("label") or item.get("object_id") or "el objeto mas cercano"
         ).strip()
-        return fallback.replace("_", " ")
+        fallback = re.sub(
+            r"^(?:discovery|semantic|simulation|sim|mock)[_-]+",
+            "",
+            fallback,
+            flags=re.IGNORECASE,
+        )
+        fallback = re.sub(r"[_-]+\d+$", "", fallback)
+        return fallback.replace("_", " ").replace("-", " ")
 
     def _contextual_inventory_help(self) -> tuple[str | None, list[str]]:
         detections = self._validated_inventory_detections()
@@ -2557,7 +2801,7 @@ class DialogueManager:
             suggestions.extend(
                 [
                     f"robot, busca {phrase}",
-                    f"robot, ensename {phrase}",
+                    f"robot, saca una foto de {phrase}",
                 ]
             )
             if object_class in {"ball", "soft_object"} and motion_target_ready(item):
@@ -2570,6 +2814,66 @@ class DialogueManager:
             if suggestion not in deduped:
                 deduped.append(suggestion)
         return deduped[:7]
+
+    def _build_other_reference_turn(
+        self,
+        session: DialogueSession,
+        previous_graph_node: str,
+        normalized: str,
+    ) -> DialogueTurn:
+        candidates = [
+            item
+            for item in self._validated_inventory_detections()
+            if str(item.get("object_class") or "") == session.target_object
+            and str(item.get("object_id") or "") != session.target_object_id
+            and (
+                not session.pending_ambiguity_object_ids
+                or str(item.get("object_id") or "")
+                in set(session.pending_ambiguity_object_ids)
+            )
+        ]
+        if len(candidates) == 1:
+            return self._build_object_turn(
+                session,
+                previous_graph_node,
+                normalized,
+                normalized,
+                str(session.target_object),
+                session.last_candidate_action,
+                perceived_object=candidates[0],
+            )
+
+        session.graph_node = "clarifying_object"
+        session.last_outcome = "needs_clarification"
+        session.last_reason = "alternate_reference_not_unique"
+        session.last_candidate_command_text = None
+        session.turns += 1
+        descriptions = [
+            describe_detection({**item, "label": self._guide_object_phrase(item)})
+            for item in candidates[:3]
+        ]
+        spoken = (
+            f"Tengo varias alternativas: {'; '.join(descriptions)}. "
+            "Dime el color, el lado o el numero."
+            if descriptions
+            else (
+                "No veo otra alternativa que coincida. "
+                "Puedes describirla por su color o pedirme que mire alrededor."
+            )
+        )
+        suggestions = ["la primera", "la segunda", "mira alrededor"]
+        return DialogueTurn(
+            session_id=session.session_id,
+            graph_node=session.graph_node,
+            previous_graph_node=previous_graph_node,
+            spoken_response=spoken,
+            candidate_action=session.last_candidate_action,
+            blocked=False,
+            reason=session.last_reason,
+            object_class=session.target_object,
+            suggested_replies=suggestions,
+            next_step_options=[],
+        )
 
     def _build_ambiguous_reference_turn(
         self,
@@ -2974,8 +3278,20 @@ class DialogueManager:
         perceived_label = (
             self._guide_object_phrase(perceived_object) if perceived_object else ""
         )
+
+        def natural_target(value: str) -> str:
+            clean = str(value or "").strip()
+            if re.match(r"^(?:el|la|los|las|un|una)\b", clean):
+                return clean
+            article = GUIDE_OBJECT_LABELS_ES.get(object_class, ("el", "objeto"))[0]
+            return f"{article} {clean}".strip()
+
         if action_intent == "photo":
-            return "robot, saca una foto"
+            target = perceived_label or self._describe_object(
+                str(self._object_profile(object_class).get("label", object_class)),
+                normalized,
+            )
+            return f"robot, saca una foto de {natural_target(target)}"
         if object_class == "marker":
             marker_id = self._extract_marker_id(normalized) or 32
             if action_intent == "approach":
@@ -2988,14 +3304,14 @@ class DialogueManager:
             target = perceived_label or (
                 "la pelota naranja" if object_class == "ball" else "el objeto blando"
             )
-            return f"robot, empuja {target}"
+            return f"robot, empuja {natural_target(target)}"
         if object_class in {"bottle", "soft_object"} and action_intent == "hold":
             target = perceived_label or (
                 "la botella verde" if object_class == "bottle" else "el objeto blando"
             )
-            return f"robot, coge {target}"
+            return f"robot, coge {natural_target(target)}"
         if object_class == "button" and action_intent == "press":
-            return f"robot, pulsa {perceived_label or 'el boton rojo'}"
+            return f"robot, pulsa {natural_target(perceived_label or 'el boton rojo')}"
         if object_class in {
             "ball",
             "soft_object",
@@ -3008,7 +3324,7 @@ class DialogueManager:
             "chair",
         } and action_intent in {"approach", "find", "go"}:
             if perceived_label:
-                return f"robot, busca {perceived_label}"
+                return f"robot, busca {natural_target(perceived_label)}"
             # Aproximarse/ir a un objeto fisico: reusar la frase del usuario para que
             # el parser la resuelva a un objetivo visual con las coords REALES del
             # objeto (color+clase). Antes devolvia None -> "habla pero no va".
@@ -3035,9 +3351,17 @@ class DialogueManager:
         }:
             return "robot, ve a la zona de inspeccion"
         if object_class == "obstacle" and action_intent in {"inspect", "avoid"}:
-            return "robot, saca una foto"
+            return (
+                f"robot, inspecciona {natural_target(perceived_label or 'el obstaculo')}"
+                if action_intent == "inspect"
+                else "robot, saca una foto"
+            )
         if action_intent == "inspect":
-            return "robot, saca una foto"
+            target = perceived_label or self._describe_object(
+                str(self._object_profile(object_class).get("label", object_class)),
+                normalized,
+            )
+            return f"robot, inspecciona {natural_target(target)}"
         return None
 
     def _response_for_command(self, command: HighLevelCommand) -> str:
@@ -3250,6 +3574,19 @@ class DialogueManager:
             or has_action_without_target
             or missing_required_target
         )
+
+    def _is_other_reference_request(self, normalized: str) -> bool:
+        compact = re.sub(r"[^\w\s]", " ", normalized)
+        compact = re.sub(r"\s+", " ", compact).strip()
+        return compact in {
+            "otra",
+            "la otra",
+            "el otro",
+            "no la otra",
+            "no el otro",
+            "no esa la otra",
+            "no ese el otro",
+        }
 
     def _detect_object_class(self, normalized: str) -> str | None:
         for object_class, aliases in self._OBJECT_ALIASES.items():
@@ -3478,6 +3815,16 @@ class DialogueManager:
             "vamos al siguiente",
         }
 
+    def _is_directionless_turn_request(self, normalized: str) -> bool:
+        requests_turn = bool(
+            re.search(r"\b(?:gira|girar|giro|rota|rotar)\b", normalized)
+        )
+        has_direction = any(
+            self._contains_phrase(normalized, direction)
+            for direction in ("izquierda", "derecha")
+        )
+        return requests_turn and not has_direction
+
     def _is_stop_request(self, normalized: str) -> bool:
         return any(
             self._contains_phrase(normalized, phrase)
@@ -3499,6 +3846,16 @@ class DialogueManager:
                 "aborta la orden",
                 "aborta la tarea",
             )
+        )
+
+    def _is_abort_to_safe_zone_request(self, normalized: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(?:aborta|cancela|deten|para|interrumpe)\w*\b"
+                r".{0,48}\b(?:vuelve|regresa|retirate|zona segura)\b",
+                normalized,
+            )
+            and self._contains_phrase(normalized, "zona segura")
         )
 
     def _is_greeting_request(self, normalized: str) -> bool:
@@ -3672,6 +4029,8 @@ class DialogueManager:
                 "status",
                 "diagnostico",
                 "que esta pasando",
+                "que estas haciendo",
+                "que haces ahora",
                 "como estas",
                 "informe",
             )

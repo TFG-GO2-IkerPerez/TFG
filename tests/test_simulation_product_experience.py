@@ -78,6 +78,7 @@ def test_lab_discovery_publishes_orbital_camera_as_primary_without_base_turn(
         discovery_scan_complete=True,
         discovery_pub=publisher,
         status={},
+        _discovery_entity_overrides=lambda: {},
         _next_discovery_inventory_revision=lambda: ("2026-07-17T10:00:00.000001+00:00"),
     )
 
@@ -310,6 +311,8 @@ def _interaction_subject(action: str, *, start_z_m: float = 0.0) -> SimpleNamesp
         interaction_approach=None,
         pending_task=None,
         interaction_generation=0,
+        guided_route_active=False,
+        guided_continue_pending=False,
         _held_world_pose=lambda: (1.15, 0.5, 0.48),
         _sync_gazebo_object=synced.append,
         _sync_gazebo_button_plunger=plunger_synced.append,

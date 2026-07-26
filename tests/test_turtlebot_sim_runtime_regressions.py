@@ -469,6 +469,7 @@ def test_guided_continue_waits_for_contact_then_advances_without_deadlock() -> N
         guided_route_active=True,
         interaction_approach=None,
         interaction_animation={"action": "press_button"},
+        guided_continue_pending=False,
         active_nav_goal=None,
         nav_request_pending=False,
         nav_queue=[{"x_m": 1.0, "y_m": 0.0}],
@@ -479,7 +480,8 @@ def test_guided_continue_waits_for_contact_then_advances_without_deadlock() -> N
     )
 
     sim_adapter.TurtleBotHriAdapter._continue_guided_route(subject)
-    assert states == ["blocked"]
+    assert states == ["interacting"]
+    assert subject.guided_continue_pending is True
     assert advances == []
 
     subject.interaction_animation = None
@@ -487,6 +489,7 @@ def test_guided_continue_waits_for_contact_then_advances_without_deadlock() -> N
     subject.gazebo_update_sequence = 0
     sim_adapter.TurtleBotHriAdapter._continue_guided_route(subject)
     assert advances == ["next"]
+    assert subject.guided_continue_pending is False
 
 
 def test_runtime_status_message_only_narrates_confirmed_fields() -> None:
@@ -826,6 +829,8 @@ def _interaction_runtime(object_class: str = "button"):
     subject.status = {"mode": "ready"}
     subject.gazebo_entity_updates = {"available": True}
     subject.button_depression_m = 0.0
+    subject.guided_route_active = False
+    subject.guided_continue_pending = False
     subject._sync_gazebo_object = lambda _key: None
     subject._sync_gazebo_button_plunger = lambda _key: None
     subject._publish_discovery_inventory = lambda **_kwargs: {}
@@ -896,6 +901,8 @@ def test_nav_dispatch_exception_cleans_every_workflow_flag(monkeypatch) -> None:
     subject.nav_request_pending = False
     subject.deferred_nav_goal = {"stale": True}
     subject.active_nav_goal = None
+    subject.current_pose = None
+    subject.current_yaw = None
     subject.nav_goal_deadline = 0.0
     subject.nav_goal_timeout_s = 10.0
     subject.nav_client = FailingNavClient()
@@ -970,6 +977,8 @@ def _physical_interaction_subject(
     subject.status = {}
     subject.gazebo_entity_updates = {"available": True}
     subject.button_depression_m = 0.0
+    subject.guided_route_active = False
+    subject.guided_continue_pending = False
     subject._sync_gazebo_object = lambda _key: None
     subject._sync_gazebo_button_plunger = lambda _key: None
     subject._publish_discovery_inventory = lambda **_kwargs: {}
@@ -1582,7 +1591,7 @@ def test_navigation_timeout_clears_terminal_workflow_state(monkeypatch) -> None:
     assert subject.pending_orbital_refresh_deadline == 0.0
     assert subject.pending_discovery_scan is False
     assert subject.snapshot_target_key is None
-    assert phases[-1] == "failed"
+    assert phases[-1] == "timed_out"
 
 
 def test_late_failed_goal_response_cannot_overwrite_the_next_task() -> None:

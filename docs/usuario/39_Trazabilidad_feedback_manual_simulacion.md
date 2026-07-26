@@ -175,7 +175,7 @@ movimiento real del Go2 y el brazo real permanecen deshabilitados.
 | F14 | Capacidades actuales: dialogue public-language tests. | PARCIAL: falta TTS. |
 | F15 | Consulta durante accion sin cancelar: dialogue/action lifecycle tests. | PARCIAL: falta prueba manual concurrente. |
 
-## Pendiente manual: lab_stress T01-T10
+## Pendiente manual: lab_stress T01-T11
 
 Estos casos son el siguiente bloque de laboratorio de simulacion. Los contratos
 existentes reducen el riesgo, pero no los certifican:
@@ -186,16 +186,17 @@ existentes reducen el riesgo, pero no los certifican:
 | T02 | Botella: aproximar, fotografiar, agarrar y liberar. | Pose, efecto y terminal ROS. |
 | T03 | Pelota: aproximar y empujar con contacto corporal. | Distancia, desplazamiento y recuperacion. |
 | T04 | Objeto desconocido o ausente. | Aclaracion hablada, sin movimiento fantasma. |
-| T05 | Marcador/estacion en mapa con obstaculos. | Plan alcanzable y llegada real. |
+| T05 | Marcador/estacion en mapa con obstaculos. | Puede pisar la meta de suelo; rodea cualquier fixture fisico asociado. |
 | T06 | Persona y seguridad. | Bloqueo explicativo y posterior disponibilidad. |
 | T07 | Parada de emergencia/prioritaria durante accion. | Cero velocidad, terminal y voz coherente. |
 | T08 | Recuperacion tras objetivo imposible o Nav2 bloqueado. | Cancelacion, limpieza y nueva orden funcional. |
 | T09 | Exploracion/ruta guiada con narracion. | Varias llegadas, inventario fresco y `siguiente`. |
 | T10 | Saturacion de ordenes y cambio de escenario. | Sin deadlock, sin stale goals y teardown limpio. |
+| T11 | Orbital -> YOLO -> inventario. | Frame fresco, inferencia 2D real y geometria catalogada explicitamente separadas. |
 
 ## Procedimiento de cierre
 
-Ejecutar `lab_stress` con `go2_visual`, registrar cada caso T01-T10 y repetir
+Ejecutar `lab_stress` con `go2_visual`, registrar cada caso T01-T11 y repetir
 solo las filas U/B/S/O/I/D/F que fallen. Un caso se cierra unicamente cuando
 coinciden texto ASR, backend, semantic frame, `action_state`, pose/efecto en
 Gazebo y respuesta hablada. El resultado de un smoke o de la interfaz por si

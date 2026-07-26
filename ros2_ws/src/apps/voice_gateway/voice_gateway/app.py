@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from intent_parser import RuleIntentParser
+from intent_parser.reference_catalog import station_pose
 from intent_parser.speech_aid import interpret as _speech_aid_interpret
 from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
@@ -81,6 +82,7 @@ from .semantic_interpreter import (
     SemanticInterpreter,
     build_semantic_context_snapshot,
     canonical_text_from_candidate,
+    normalize_contextual_asr_text,
     object_phrase_from_payload,
 )
 from .tts import TTSCancelled, TTSService
@@ -2309,37 +2311,22 @@ def _load_go2_real_adapter_contract() -> tuple[dict[str, object], str]:
 
 
 def _load_environment_state() -> dict[str, dict[str, object]]:
+    fallback_labels = {
+        "safe_zone": "Zona Segura / Inicio",
+        "inspection_station": "Estacion 23 - Inspeccion critica",
+        "charging_station": "Zona de Carga Bateria",
+    }
     default_state: dict[str, dict[str, object]] = {
-        "safe_zone": {
-            "name": "safe_zone",
-            "label": "Zona Segura / Inicio",
-            "x_m": -2.0,
-            "y_m": -0.5,
+        name: {
+            "name": name,
+            "label": label,
+            **station_pose(name),
             "kind": "known_map_zone",
             "source": "sim_catalog_fallback",
             "confidence": 1.0,
             "validated": True,
-        },
-        "inspection_station": {
-            "name": "inspection_station",
-            "label": "Estacion 23 - Inspeccion critica",
-            "x_m": 1.0,
-            "y_m": 2.0,
-            "kind": "known_map_zone",
-            "source": "sim_catalog_fallback",
-            "confidence": 1.0,
-            "validated": True,
-        },
-        "charging_station": {
-            "name": "charging_station",
-            "label": "Zona de Carga Bateria",
-            "x_m": -1.5,
-            "y_m": -1.2,
-            "kind": "known_map_zone",
-            "source": "sim_catalog_fallback",
-            "confidence": 1.0,
-            "validated": True,
-        },
+        }
+        for name, label in fallback_labels.items()
     }
     if _current_target_mode() == "HARDWARE":
         return default_state
@@ -3182,6 +3169,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parser=parser,
         safety_supervisor=safety_supervisor,
         perception_inventory_provider=perception_inventory_store.snapshot,
+        runtime_state_provider=runtime_action_store.snapshot,
         response_planner=response_planner,
     )
 
@@ -3639,7 +3627,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         templates = {
             "approach": "robot, acercate a {obj}",
             "inspect": "robot, inspecciona {obj}",
-            "take_snapshot": "robot, ensename {obj}",
+            "take_snapshot": "robot, saca una foto de {obj}",
             "push": "robot, empuja {obj}",
             "grasp": "robot, coge {obj}",
             "press": "robot, pulsa {obj}",
@@ -4597,12 +4585,17 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             runtime_action_active or guided_route_waiting_for_choice
         )
         runtime_cancel_payload: dict[str, object] | None = None
+        dialogue_context = semantic_context_snapshot()
+        normalized_dialogue_text = normalize_contextual_asr_text(
+            request.text,
+            dialogue_context,
+        )
         try:
             app.state.dialogue_manager.sync_runtime_state(
                 request.session_id,
                 runtime_state,
             )
-            dialogue_text = request.text
+            dialogue_text = normalized_dialogue_text
             if (
                 simulation_immediate_priority
                 and priority_action == "stop"
@@ -4690,10 +4683,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 }
             else:
                 semantic_attachment = await asyncio.to_thread(
-                    dialogue_semantic_interpretation, request.text
+                    dialogue_semantic_interpretation, normalized_dialogue_text
                 )
                 canonical_recovery = _semantic_dialogue_recovery(
-                    request.text,
+                    normalized_dialogue_text,
                     request.source,
                     turn,
                     semantic_attachment,
@@ -4709,6 +4702,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         payload = turn.to_dict()
+        semantic_attachment["input_normalization"] = {
+            "applied": normalized_dialogue_text != request.text.strip(),
+            "original_text": request.text,
+            "effective_text": normalized_dialogue_text,
+            "policy": "bounded_live_context_only",
+        }
         payload["semantic_interpreter"] = semantic_attachment
         payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
             turn.graph_node
@@ -4747,6 +4746,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     "Un reconocimiento actualizara los objetos visibles."
                 ),
             }
+            turn.spoken_response = response_planner.for_perception_catalog_fallback(
+                turn.spoken_response
+            )
+            payload["spoken_response"] = turn.spoken_response
             payload["scan_gate"] = dialogue_gate
         elif (
             dialogue_gate
@@ -4767,6 +4770,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 dict.fromkeys([*turn.object_blocked_actions, "scan_first"])
             )
             turn.suggested_replies = ["explore_environment", "report_status"]
+            turn.spoken_response = response_planner.for_blocked_reason(gate_reason)
             payload["scan_gate"] = dialogue_gate
             payload.update(turn.to_dict())
         auto_execute_enabled = bool(
