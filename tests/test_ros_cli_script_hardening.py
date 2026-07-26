@@ -617,9 +617,22 @@ def test_action_catalog_releases_payload_and_restores_safe_start() -> None:
     release = content.index('submit_expected "gripper_open" "robot, abre pinza"')
     released = content.index("wait_status_contains '\"held_object\": null' 45")
     home = content.index('submit_expected "return_home" "robot, vuelve a casa"')
-    safe = content.index("wait_odom_near 0.6 0.6 0.45 120")
+    safe = content.index('wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120')
 
     assert pick < held < release < released < home < safe
+
+
+def test_navigation_smokes_read_safe_zone_from_shared_catalog() -> None:
+    for path in (
+        "scripts/smoke_voice_nav2_action_catalog.sh",
+        "scripts/smoke_voice_nav2_contract.sh",
+        "scripts/smoke_voice_nav2_stress.sh",
+        "scripts/smoke_nav2_safety_layers.sh",
+    ):
+        content = _read(path)
+        assert 'source "$repo_root/scripts/lib/simulation_catalog.sh"' in content
+        assert 'tfg_sim_station_xy "$repo_root" safe_zone' in content
+        assert "wait_odom_near 0.6 0.6" not in content
 
 
 def test_stop_script_reads_proc_cmdline_without_redirection_race() -> None:

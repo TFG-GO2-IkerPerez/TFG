@@ -3,6 +3,9 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 port="${VOICE_GATEWAY_PORT:-8000}"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/simulation_catalog.sh"
+read -r safe_zone_x safe_zone_y < <(tfg_sim_station_xy "$repo_root" safe_zone)
 
 set +u
 # shellcheck disable=SC1091
@@ -214,7 +217,7 @@ submit_expected "go_to_pose" "robot, ve al punto 32"
 wait_status_contains 'Punto 32 - Checkpoint conocido' 60
 echo "[PASS] Punto 32 validado como destino conocido de mapa."
 submit_expected "return_home" "robot, vuelve al origen"
-wait_odom_near 0.6 0.6
+wait_odom_near "$safe_zone_x" "$safe_zone_y"
 echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
 submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
@@ -225,11 +228,11 @@ wait_status_contains '"primary_camera": "external_orbital"' 20
 wait_status_contains '"base_rotation_required_for_inventory": false' 20
 echo "[PASS] Exploracion real iniciada con inventario orbital."
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
-wait_odom_near 0.6 0.6
+wait_odom_near "$safe_zone_x" "$safe_zone_y"
 submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
 submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
 submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
-wait_odom_near 0.6 0.6
+wait_odom_near "$safe_zone_x" "$safe_zone_y"
 require_catalog_perception_object
 submit_expected "find_visual_target" "robot, busca la pelota naranja"
 wait_status_contains "visual_target_found_mock" 60
@@ -246,7 +249,7 @@ submit_expected "gripper_close" "robot, cierra pinza"
 submit_expected "arm_stow" "robot, recoge brazo"
 submit_expected "stop" "robot para"
 submit_expected "return_home" "robot, vuelve a casa"
-wait_odom_near 0.6 0.6 0.45 120
+wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120
 wait_status_contains '"held_object": null' 15
 
 timeout --kill-after=1s 10 ros2 topic echo --once /tfg/sim_demo/status >/dev/null
