@@ -617,9 +617,63 @@ def test_action_catalog_releases_payload_and_restores_safe_start() -> None:
     release = content.index('submit_expected "gripper_open" "robot, abre pinza"')
     released = content.index("wait_status_contains '\"held_object\": null' 45")
     home = content.index('submit_expected "return_home" "robot, vuelve a casa"')
-    safe = content.index('wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120')
+    safe = content.index(
+        'wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120',
+        home,
+    )
 
     assert pick < held < release < released < home < safe
+
+
+def test_action_catalog_serializes_physical_navigation_before_recovery() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+
+    assert "/api/runtime/events-snapshot?last_id=" in content
+    assert 'state.get("can_accept_normal_command") is not True' in content
+    for command in (
+        'submit_expected "move_forward" "robot, avanza medio metro" 1 60',
+        'submit_expected "move_backward" "robot, retrocede medio metro" 1 60',
+        'submit_expected "turn_left" "robot, gira izquierda 45 grados" 1 60',
+        'submit_expected "turn_right" "robot, gira derecha 45 grados" 1 60',
+        'submit_expected "go_to_pose" "robot, ve al punto 32" 1 120',
+        'submit_expected "return_home" "robot, vuelve al origen" 1 120',
+    ):
+        assert command in content
+
+    point = content.index('submit_expected "go_to_pose" "robot, ve al punto 32" 1 120')
+    home = content.index(
+        'submit_expected "return_home" "robot, vuelve al origen" 1 120',
+        point,
+    )
+    assert point < home
+
+
+def test_action_catalog_canonicalizes_start_before_relative_motion() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+
+    reset = content.index(
+        'submit_expected "return_home" "robot, vuelve al origen" 1 120'
+    )
+    safe = content.index(
+        'wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120',
+        reset,
+    )
+    forward = content.index(
+        'submit_expected "move_forward" "robot, avanza medio metro" 1 60'
+    )
+    assert reset < safe < forward
+
+
+def test_motion_smoke_waits_for_terminal_runtime_before_returning() -> None:
+    content = _read("scripts/smoke_voice_nav2_motion.sh")
+
+    assert "/api/runtime/events-snapshot?last_id=" in content
+    assert 'state.get("action") != actual_action' in content
+    assert '"move_backward",' in content
+    assert '"turn_left",' in content
+    assert '"turn_right",' in content
+    assert 'phase != "completed"' in content
+    assert 'state.get("can_accept_normal_command") is True' in content
 
 
 def test_navigation_smokes_read_safe_zone_from_shared_catalog() -> None:

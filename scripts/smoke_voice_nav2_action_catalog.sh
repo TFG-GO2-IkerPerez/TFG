@@ -17,11 +17,78 @@ source "$repo_root/scripts/source_active_simulation_env.sh"
 submit_expected() {
   local expected_action="$1"
   local text="$2"
-  EXPECTED_ACTION="$expected_action" COMMAND_TEXT="$text" VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
+  local wait_for_completion="${3:-0}"
+  local completion_timeout="${4:-120}"
+  EXPECTED_ACTION="$expected_action" \
+    COMMAND_TEXT="$text" \
+    VOICE_GATEWAY_PORT="$port" \
+    WAIT_FOR_COMPLETION="$wait_for_completion" \
+    COMPLETION_TIMEOUT="$completion_timeout" \
+    python3 - <<'PY'
 import json
 import os
+import time
 import urllib.request
 
+base = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
+
+
+def http_json(path: str) -> dict:
+    with urllib.request.urlopen(base + path, timeout=5) as response:
+        return json.loads(response.read().decode())
+
+
+def last_event_id() -> int:
+    payload = http_json("/api/runtime/events-snapshot?last_id=0")
+    return max(
+        (int(event.get("id", 0)) for event in payload.get("events", [])),
+        default=0,
+    )
+
+
+def wait_completed(expected: str, baseline: int, timeout_seconds: float) -> None:
+    terminal = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
+    deadline = time.monotonic() + timeout_seconds
+    cursor = baseline
+    action_id = None
+    seen: list[str] = []
+    last_state: dict = {}
+    while time.monotonic() < deadline:
+        payload = http_json(f"/api/runtime/events-snapshot?last_id={cursor}")
+        for event in payload.get("events", []):
+            cursor = max(cursor, int(event.get("id", 0)))
+            state = event.get("state", {})
+            if not isinstance(state, dict) or state.get("action") != expected:
+                continue
+            candidate_id = str(state.get("action_id") or "")
+            if action_id is None and candidate_id and candidate_id != "none":
+                action_id = candidate_id
+            if action_id is not None and candidate_id not in {"", "none", action_id}:
+                continue
+            phase = str(state.get("phase") or "")
+            if phase and (not seen or seen[-1] != phase):
+                seen.append(phase)
+            last_state = state
+            if phase in terminal:
+                if phase != "completed":
+                    raise SystemExit(
+                        f"[FAIL] {expected} termino en {phase}: {state}"
+                    )
+                if state.get("can_accept_normal_command") is not True:
+                    continue
+                print(
+                    f"[PASS] {expected} alcanzo completed y libero el runtime "
+                    f"(fases={seen})."
+                )
+                return
+        time.sleep(0.15)
+    raise SystemExit(
+        f"[FAIL] Timeout esperando completed de {expected}. "
+        f"Fases={seen} ultimo={last_state}"
+    )
+
+
+baseline_event_id = last_event_id()
 payload = json.dumps(
     {
         "text": os.environ["COMMAND_TEXT"],
@@ -31,7 +98,7 @@ payload = json.dumps(
     }
 ).encode()
 request = urllib.request.Request(
-    f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}/api/text-command",
+    base + "/api/text-command",
     data=payload,
     headers={"Content-Type": "application/json"},
 )
@@ -45,6 +112,12 @@ outcome = body.get("outcome", {})
 if not outcome.get("executed"):
     raise SystemExit(f"[FAIL] Accion no ejecutada para {expected}: {body}")
 print(f"[PASS] {expected}: {os.environ['COMMAND_TEXT']}")
+if os.environ["WAIT_FOR_COMPLETION"] == "1":
+    wait_completed(
+        expected,
+        baseline_event_id,
+        float(os.environ["COMPLETION_TIMEOUT"]),
+    )
 PY
 }
 
@@ -208,15 +281,18 @@ echo "[TFG] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
 require_contract_actions
 
+submit_expected "return_home" "robot, vuelve al origen" 1 120
+wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120
+echo "[PASS] Catalogo iniciado desde la zona segura canonica."
 submit_expected "report_status" "robot, estado"
-submit_expected "move_forward" "robot, avanza medio metro"
-submit_expected "move_backward" "robot, retrocede medio metro"
-submit_expected "turn_left" "robot, gira izquierda 45 grados"
-submit_expected "turn_right" "robot, gira derecha 45 grados"
-submit_expected "go_to_pose" "robot, ve al punto 32"
+submit_expected "move_forward" "robot, avanza medio metro" 1 60
+submit_expected "move_backward" "robot, retrocede medio metro" 1 60
+submit_expected "turn_left" "robot, gira izquierda 45 grados" 1 60
+submit_expected "turn_right" "robot, gira derecha 45 grados" 1 60
+submit_expected "go_to_pose" "robot, ve al punto 32" 1 120
 wait_status_contains 'Punto 32 - Checkpoint conocido' 60
 echo "[PASS] Punto 32 validado como destino conocido de mapa."
-submit_expected "return_home" "robot, vuelve al origen"
+submit_expected "return_home" "robot, vuelve al origen" 1 120
 wait_odom_near "$safe_zone_x" "$safe_zone_y"
 echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
 submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
@@ -248,7 +324,7 @@ wait_status_contains '"held_object": null' 45
 submit_expected "gripper_close" "robot, cierra pinza"
 submit_expected "arm_stow" "robot, recoge brazo"
 submit_expected "stop" "robot para"
-submit_expected "return_home" "robot, vuelve a casa"
+submit_expected "return_home" "robot, vuelve a casa" 1 120
 wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120
 wait_status_contains '"held_object": null' 15
 

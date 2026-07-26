@@ -63,9 +63,22 @@ fi
 COMMAND_TEXT="$command_text" VOICE_GATEWAY_PORT="$port" python3 - <<'PY'
 import json
 import os
+import time
 import urllib.request
 
 base = "http://127.0.0.1:" + os.environ["VOICE_GATEWAY_PORT"]
+
+
+def http_json(path: str) -> dict:
+    with urllib.request.urlopen(base + path, timeout=5) as response:
+        return json.loads(response.read().decode())
+
+
+events = http_json("/api/runtime/events-snapshot?last_id=0").get("events", [])
+baseline_event_id = max(
+    (int(event.get("id", 0)) for event in events),
+    default=0,
+)
 payload = {
     "text": os.environ["COMMAND_TEXT"],
     "auto_confirm": True,
@@ -82,6 +95,47 @@ with urllib.request.urlopen(request, timeout=30) as response:
 print(json.dumps(body, ensure_ascii=False, sort_keys=True))
 if not body.get("outcome", {}).get("executed"):
     raise SystemExit("La orden no fue ejecutada por el gateway.")
+actual_action = str(body.get("command", {}).get("action") or "")
+if actual_action not in {
+    "move_forward",
+    "move_backward",
+    "turn_left",
+    "turn_right",
+}:
+    raise SystemExit(f"La orden no produjo una accion de movimiento: {actual_action}")
+
+terminal = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
+deadline = time.monotonic() + 60.0
+cursor = baseline_event_id
+seen = []
+last_state = {}
+while time.monotonic() < deadline:
+    payload = http_json(f"/api/runtime/events-snapshot?last_id={cursor}")
+    for event in payload.get("events", []):
+        cursor = max(cursor, int(event.get("id", 0)))
+        state = event.get("state", {})
+        if not isinstance(state, dict) or state.get("action") != actual_action:
+            continue
+        phase = str(state.get("phase") or "")
+        if phase and (not seen or seen[-1] != phase):
+            seen.append(phase)
+        last_state = state
+        if phase in terminal:
+            if phase != "completed":
+                raise SystemExit(
+                    f"Movimiento termino en fase {phase}: {state}"
+                )
+            if state.get("can_accept_normal_command") is True:
+                print(
+                    "[TFG] Movimiento completo y runtime liberado "
+                    f"(fases={seen})."
+                )
+                raise SystemExit(0)
+    time.sleep(0.15)
+raise SystemExit(
+    f"Timeout esperando completed de {actual_action}. "
+    f"Fases={seen} ultimo={last_state}"
+)
 PY
 
 after_pose=""

@@ -1273,7 +1273,7 @@ run_step "smoke_nav2_safety_layers" "$step_timeout_s" "$repo_root/scripts/smoke_
 run_step "smoke_voice_nav2_contract" "$step_timeout_s" "$repo_root/scripts/smoke_voice_nav2_contract.sh"
 run_step "smoke_hri_safety_invariants" "$step_timeout_s" "$repo_root/scripts/smoke_hri_safety_invariants.sh"
 run_step "smoke_hri_action_lifecycle" "$step_timeout_s" \
-  "$repo_root/scripts/smoke_hri_action_lifecycle.sh" "robot, ve a la estacion de carga"
+  "$repo_root/scripts/smoke_hri_action_lifecycle.sh" "robot, ve al punto 32"
 run_step "smoke_voice_nav2_motion" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_motion.sh"
 run_step "smoke_voice_nav2_action_catalog" "$step_timeout_s" \
